@@ -26,7 +26,12 @@
 import type { Browser, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { randomMnemonic, regtestReceiveAddress } from './fixtures/bip84';
-import { installPrfAuthenticator, openWallet, registerWallet, type VirtualPasskeyDevice } from './fixtures/passkey-wallet';
+import {
+  installPrfAuthenticator,
+  openWallet,
+  registerWallet,
+  type VirtualPasskeyDevice,
+} from './fixtures/passkey-wallet';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import {
   outgoingTransactions,
@@ -271,7 +276,9 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await expect(sheet.getByText('No transactions yet.')).toBeVisible({ timeout: 30_000 });
 
     // The words come back from the ciphertext only after the warning is acknowledged.
-    await sheet.getByLabel('Anyone who sees these words can take the coins. Show them only where nobody watches.').check();
+    await sheet
+      .getByLabel('Anyone who sees these words can take the coins. Show them only where nobody watches.')
+      .check();
     await sheet.getByRole('button', { name: 'Show recovery words' }).click();
     const shown = sheet.getByRole('listitem').filter({ hasText: /^\d+\. / });
     await expect(shown).toHaveCount(12, { timeout: 30_000 });
@@ -296,7 +303,9 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await waitForImportSynced(stored.id);
     await openImport(sheet, 'E2E with passphrase');
     expect(await importReceiveAddress(sheet)).toBe(regtestReceiveAddress(words, 0, passphrase));
-    await sheet.getByLabel('Anyone who sees these words can take the coins. Show them only where nobody watches.').check();
+    await sheet
+      .getByLabel('Anyone who sees these words can take the coins. Show them only where nobody watches.')
+      .check();
     await sheet.getByRole('button', { name: 'Show recovery words' }).click();
     await expect(sheet.getByText(`BIP39 passphrase: ${passphrase}`)).toBeVisible({ timeout: 30_000 });
 
@@ -397,7 +406,11 @@ test.describe('Imported wallets of the passkey wallet', () => {
     const sheet = await openImports(page);
     await addImport(sheet, { words: randomMnemonic(), name: 'E2E to remove' });
     const [stored] = await importsOfAccount(account);
-    await waitFor('the sync service to watch the import', () => rowsOfImport(stored.id), (rows) => rows.watched > 0);
+    await waitFor(
+      'the sync service to watch the import',
+      () => rowsOfImport(stored.id),
+      (rows) => rows.watched > 0,
+    );
 
     await openImport(sheet, 'E2E to remove');
     await sheet.getByRole('button', { name: 'Remove wallet' }).click();
@@ -439,7 +452,10 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await reopenUntilShown(
       sheet,
       name,
-      history.getByRole('listitem').filter({ hasText: incoming.slice(0, 12) }).filter({ hasText: '+0.00200000 BTC' }),
+      history
+        .getByRole('listitem')
+        .filter({ hasText: incoming.slice(0, 12) })
+        .filter({ hasText: '+0.00200000 BTC' }),
     );
     await expect(balanceRow(sheet, 'Native SegWit (BIP84)')).toContainText('0.00200000 BTC');
     await waitForAccountSynced(account);

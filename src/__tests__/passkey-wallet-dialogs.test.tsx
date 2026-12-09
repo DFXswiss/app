@@ -58,7 +58,13 @@ describe('Passkey wallet dialogs', () => {
   });
 
   it('warns about imported wallets only this passkey opens, and stays quiet without them', () => {
-    const props = { acknowledged: false, busy: false, onAcknowledged: jest.fn(), onRevoke: jest.fn(), onClose: jest.fn() };
+    const props = {
+      acknowledged: false,
+      busy: false,
+      onAcknowledged: jest.fn(),
+      onRevoke: jest.fn(),
+      onClose: jest.fn(),
+    };
     const view = render(<PasskeyRevokeSheet {...props} importNames={[]} />);
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
     view.rerender(<PasskeyRevokeSheet {...props} importNames={['Old wallet']} />);
@@ -66,7 +72,13 @@ describe('Passkey wallet dialogs', () => {
   });
 
   it('waits for the check of imported wallets before blocking, and warns in general terms when it failed', () => {
-    const props = { acknowledged: true, busy: false, onAcknowledged: jest.fn(), onRevoke: jest.fn(), onClose: jest.fn() };
+    const props = {
+      acknowledged: true,
+      busy: false,
+      onAcknowledged: jest.fn(),
+      onRevoke: jest.fn(),
+      onClose: jest.fn(),
+    };
     const view = render(<PasskeyRevokeSheet {...props} importNames="checking" />);
     expect(screen.getByRole('status')).toHaveTextContent('Checking imported wallets…');
     expect(screen.getByRole('button', { name: 'Block' })).toBeDisabled();

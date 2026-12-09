@@ -23,7 +23,12 @@ function polymod(values: number[]): number {
 }
 
 function expandPrefix(prefix: string): number[] {
-  return [...prefix].map((c) => c.charCodeAt(0) >>> 5).concat([0], [...prefix].map((c) => c.charCodeAt(0) & 31));
+  return [...prefix]
+    .map((c) => c.charCodeAt(0) >>> 5)
+    .concat(
+      [0],
+      [...prefix].map((c) => c.charCodeAt(0) & 31),
+    );
 }
 
 function toFiveBit(bytes: Uint8Array): number[] {
@@ -48,7 +53,10 @@ export function segwitV0Address(prefix: string, program: Uint8Array): string {
   const checksumInput = expandPrefix(prefix).concat(data, [0, 0, 0, 0, 0, 0]);
   const mod = polymod(checksumInput) ^ 1;
   const checksum = Array.from({ length: 6 }, (_, index) => (mod >>> (5 * (5 - index))) & 31);
-  return `${prefix}1${data.concat(checksum).map((value) => CHARSET[value]).join('')}`;
+  return `${prefix}1${data
+    .concat(checksum)
+    .map((value) => CHARSET[value])
+    .join('')}`;
 }
 
 /**
