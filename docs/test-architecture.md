@@ -1229,6 +1229,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
   from the wallet) is not exercised by these cases yet. The wallet-api outage case switches the gateway's
   wallet-api route to a refused connection; it does not prove a slow or half-answering wallet-api.
+- **`e2e-stack/specs/passkey-wallet.spec.ts`: Bitcoin Core stands in for the other wallet of "Open your wallet
+  outside DFX".** The case gives the descriptors of the sheet to the harness's bitcoind, which plays the standard
+  wallet (Sparrow, BlueWallet, Electrum or Blockstream App) a user would open. A green run proves that Bitcoin Core
+  accepts the multipath descriptor and both single descriptors with their checksums, derives the same first
+  receive address as the desk and wallet-api, and sees a payment to it in a watch-only wallet without private keys.
+  It does not prove that any of the named wallets imports the descriptors, the zpub/vpub or the 12 words, it does
+  not check the master fingerprint against the seed (Bitcoin Core ignores the key origin), and it does not open
+  the guide on docs.dfx.swiss.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

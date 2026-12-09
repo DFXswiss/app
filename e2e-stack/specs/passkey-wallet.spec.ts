@@ -359,8 +359,13 @@ test.describe('Passkey wallet with wallet-api', () => {
     // Bitcoin Core accepts the descriptor with its checksum and derives the same first address from it.
     const info = await bitcoinRpc<{ isrange: boolean; hasprivatekeys: boolean }>('getdescriptorinfo', [multipath]);
     expect(info).toMatchObject({ isrange: true, hasprivatekeys: false });
-    const [receiveChain] = await bitcoinRpc<string[][]>('deriveaddresses', [multipath, [0, 0]]);
+    const [receiveChain, changeChain] = await bitcoinRpc<string[][]>('deriveaddresses', [multipath, [0, 0]]);
     expect(receiveChain[0]).toBe(firstAddress);
+    // The two single descriptors are the two halves of the multipath one.
+    const receiveOnly = await shown('passkey-exit-receive');
+    const changeOnly = await shown('passkey-exit-change');
+    expect(await bitcoinRpc<string[]>('deriveaddresses', [receiveOnly, [0, 0]])).toEqual(receiveChain);
+    expect(await bitcoinRpc<string[]>('deriveaddresses', [changeOnly, [0, 0]])).toEqual(changeChain);
 
     // A watch-only wallet with this descriptor sees a payment to the DFX wallet and holds no key to spend it.
     const watchName = `e2e-watch-${Date.now()}`;
