@@ -264,6 +264,14 @@ This section lists the fakes introduced by this repository's own suites and stat
 run does not prove for each one; the taxonomy and cross-repository entries live in
 `DFXswiss/backend` under `docs/test-architecture.md`.
 
+- **The debug-query visuals answer the debug endpoint themselves.** `e2e/support-debug.spec.ts` fulfils
+  `POST /v1/support/debug` with a fixed three-row result, a 400 with one validation message and a 403
+  `Endpoint disabled`, so a green run proves that the page renders those answers, not that the API produces them;
+  `e2e-stack/specs/support-debug.spec.ts` runs the page against the real API.
+- **The full-stack debug-query case switches the endpoint off through a planted setting.**
+  `e2e-stack/specs/support-debug.spec.ts` writes `["SupportDebug"]` into the `disabledProcess` setting row as the
+  starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
+  answer for a switched-off endpoint, not how an operator switches it off in a deployed environment.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes
@@ -1534,8 +1542,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** `e2e-stack/env/api.env`
-  enables the Scorechain, risk-status, buy-gate and sell-gate processes
-  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell`) and maps the address of
+  enables the Scorechain, risk-status, buy-gate, sell-gate and debug-endpoint processes
+  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`) and maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
   mock form `NoCoverage` in `SCORECHAIN_LOC_MOCK`; every other address gets `NoRisk`. `Buy` and `Sell` are the request gates the API checks on the buy and sell routes, not
   jobs, so the processing chain still never executes. The mock answers after `SCORECHAIN_LOC_MOCK_DELAY_MS` (5 s),
@@ -1889,16 +1897,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 All five points below concern the full-stack harness.
 
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell` (`e2e-stack/env/api.env`); what that
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug` (`e2e-stack/env/api.env`); what that
   switches off in the API is described in the companion document there — every process-gated cron
   job — so the processing chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
   interaction, HTTP, validation, authorisation, persistence, display. (A cron without a `process` field
   is not covered by that switch and keeps running — see the companion document in `DFXswiss/backend`.)
-  Four processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
+  Five processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
   `SCORECHAIN_LOC_MOCK_DELAY_MS`), so no provider is called; `UserDataRiskStatus` only opens the
-  risk-status endpoint, and `Buy` and `Sell` only open the request gates of the buy and sell routes;
-  none of the four runs a job, so the processing chain stays off. A process added to the API later is off
+  risk-status endpoint, `Buy` and `Sell` only open the request gates of the buy and sell routes, and
+  `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`;
+  none of the five runs a job, so the processing chain stays off. A process added to the API later is off
   under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
