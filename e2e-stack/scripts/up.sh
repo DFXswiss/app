@@ -8,7 +8,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # (E2E_API_IMAGE, E2E_WALLET_API_IMAGE and E2E_ELECTRS_IMAGE, E2E_FRONT_API_IMAGE); otherwise it is built from a
 # checkout: E2E_API_REPO, E2E_WALLET_API_REPO and E2E_FRONT_API_REPO, by default the sibling directories `api`,
 # `wallet-api` and `front-api` next to this repository. There is no pinned revision: the caller decides which
-# commit each checkout holds (CI checks out the current branch heads, scripts/resolve-heads.sh).
+# commit each checkout holds (CI builds the images of the resolved commits and passes them as E2E_*_IMAGE).
 resolve_repo() {
   local raw=$1 marker=$2 what=$3 variable=$4 dir
   if [[ "$raw" = /* ]]; then
@@ -141,7 +141,7 @@ fi
 # (src/index-widget.tsx or anything it imports) would leave the previous widget image running,
 # and widget.spec.ts would keep testing stale code while staying green — the exact failure mode
 # this harness exists to catch. A prebuilt image passed in via E2E_WIDGET_IMAGE does not have
-# that problem: CI pulls it SHA-tagged for exactly the revision it checked out.
+# that problem: CI builds it from exactly the resolved revision of this run.
 if [[ -z "$widget_prebuilt" ]]; then
   log_info "Building frontend-widget image..."
   compose build frontend-widget

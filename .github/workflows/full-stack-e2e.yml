@@ -85,6 +85,7 @@ jobs:
           FRONT_API: ${{ inputs.front_api }}
           BACKEND: ${{ inputs.backend }}
           KEY: ${{ secrets.E2E_API_CHECKOUT_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           case "$BRANCH" in
@@ -102,29 +103,39 @@ jobs:
           umask 077
           printf '%s\n' "$KEY" > "$key"
           # Host keys from GitHub's published meta, not from ssh-keyscan.
-          curl --silent --show-error --fail https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
+          curl --silent --show-error --fail -H "Authorization: Bearer ${GH_TOKEN}" https://api.github.com/meta \
+            | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
 
           origins=''
-          # resolve <name> <url> <override>: prints the commit, records where it came from.
+          # resolve <name> <url> <override>: prints the commit. The ref is matched by its exact full name (git
+          # ls-remote alone also matches any ref that only ends in the name); a branch wins over a tag, and an
+          # annotated tag resolves to the commit it points at (its peeled `^{}` line).
           resolve() {
-            local name=$1 url=$2 want=$3 ref sha
-            if [ -z "$want" ]; then
-              ref="refs/heads/${BRANCH}"
-            elif [[ "$want" =~ ^#?([1-9][0-9]*)$ ]]; then
-              ref="refs/pull/${BASH_REMATCH[1]}/head"
-            elif [[ "$want" =~ ^[0-9a-f]{40}$ ]]; then
+            local name=$1 url=$2 want=$3 sha
+            if [[ "$want" =~ ^[0-9a-f]{40}$ ]]; then
               echo "$want"
               return
+            fi
+            local head='' tag=''
+            if [ -z "$want" ]; then
+              head="refs/heads/${BRANCH}"
+            elif [[ "$want" =~ ^#?([1-9][0-9]*)$ ]]; then
+              head="refs/pull/${BASH_REMATCH[1]}/head"
             elif [[ "$want" =~ ^[A-Za-z0-9._/-]+$ ]]; then
-              ref="$want"
+              head="refs/heads/${want#refs/heads/}"
+              tag="refs/tags/${want#refs/tags/}"
             else
               echo "::error::${name}: '${want}' is no pull request number, branch, tag or commit SHA." >&2
               return 1
             fi
-            sha="$(git ls-remote "$url" "$ref" "refs/heads/${ref}" "refs/tags/${ref}" | awk 'NR == 1 {print $1}')"
+            sha="$(git ls-remote "$url" | awk -v h="$head" -v t="$tag" '
+              $2 == h { b = $1 }
+              t != "" && $2 == t "^{}" { p = $1 }
+              t != "" && $2 == t { g = $1 }
+              END { print (b != "" ? b : (p != "" ? p : g)) }')"
             if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::${name}: ${ref} does not exist." >&2
+              echo "::error::${name}: '${want:-$BRANCH}' does not exist." >&2
               return 1
             fi
             echo "$sha"
@@ -425,7 +436,7 @@ jobs:
           path: shards
 
       - name: Merge the report
-        if: always()
+        if: always() && needs.heads.result == 'success'
         working-directory: e2e-stack
         run: |
           set -euo pipefail
@@ -445,7 +456,7 @@ jobs:
             npx playwright test --project=coverage-gate --no-deps --reporter=list
 
       - name: Upload the report
-        if: always()
+        if: always() && needs.heads.result == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: full-stack-e2e-report
@@ -454,8 +465,9 @@ jobs:
           if-no-files-found: warn
 
       - name: Summary
-        if: always()
+        if: always() && needs.heads.result == 'success'
         env:
+          GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ needs.heads.outputs.branch }}
           ORIGINS: ${{ needs.heads.outputs.origins }}
           APP: ${{ needs.heads.outputs.app }}
@@ -473,7 +485,8 @@ jobs:
           trap 'rm -f -- "$key" "$known_hosts"' EXIT
           umask 077
           printf '%s\n' "$KEY" > "$key"
-          curl --silent --fail https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
+          curl --silent --fail -H "Authorization: Bearer ${GH_TOKEN}" https://api.github.com/meta \
+            | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
           now() { git ls-remote "$1" "refs/heads/${BRANCH}" | awk '{print $1}'; }
           row() {

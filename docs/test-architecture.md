@@ -1031,7 +1031,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The creating shots open the welcome step and press Create wallet while `navigator.credentials.create` returns a promise that never settles. A green run does not prove a real passkey prompt or a real authenticator.
 - **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
   `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
-  the pull request's base branch (or its own pull request head), behind the real front-api, with its own Postgres, its real migration chain and its sync service.
+  the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.
   What is replaced: the Bitcoin network is a local regtest chain (bitcoind and electrs; the tests pay the wallet
   from a funding wallet and mine blocks), the price source is `e2e-stack/images/price-mock` with fixed BTC
   prices, front-api reaches wallet-api through `e2e-stack/images/wallet-link`, and the device is a Chromium virtual authenticator with PRF.
@@ -1751,8 +1751,8 @@ All five points below concern the full-stack harness.
 - **The harness does not exercise the migration chain.** It builds the schema from the entities,
   because one migration requires a seed row that does not exist at migration time on a fresh
   database. Migrations are covered in `DFXswiss/backend` instead.
-- **The harness lives in the wrong repository.** It tests the API as much as this frontend, and
-  `DFXswiss/backend` has to check this repository out to obtain it. See the target below.
+- **The harness lives in the wrong repository.** It tests the API as much as this frontend, but only
+  this repository has its workflow. See the target below.
 - **The suite is serialised.** All specs share one database and one API instance — `e2e-stack/compose.yml`
   declares a single `db` and a single `api` service — with no per-test isolation, so it runs on a single
   worker with retries disabled (`workers: 1` and `retries: 0` in `e2e-stack/playwright.config.ts`, whose

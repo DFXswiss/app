@@ -800,9 +800,8 @@ guard clauses and the state combinations a screen only reaches in production. If
 a line genuinely cannot be exercised, delete it rather than excluding it from the
 measurement.
 
-CI runs the Jest suite without a coverage gate; the Node suites of the pairing
-coordinator and of the lint-job checks are enforced at 100 % lines, branches
-and functions, and the review-gate Python suite at 100 % lines and branches.
+CI runs the Jest suite without a coverage gate; the Node suites of the
+lint-job checks are enforced at 100 % lines, branches and functions.
 The rule is still mandatory for every file (see
 [Complete test coverage is mandatory](#complete-test-coverage-is-mandatory)) and
 reviewers reject a pull request that leaves a touched file below 100 %: state
@@ -923,9 +922,8 @@ commit in your pull request:
   when it starts, so adding the label again starts the next update whatever the
   outcome.
 - GitHub does not run the workflows of the baseline commits by itself: their
-  runs wait for a maintainer's approval ("requires action"). Push your next
-  commit (or run `gh workflow run visual.yml --ref <branch>`) to run the gate on
-  the new head.
+  runs wait for a maintainer's approval ("requires action"). Run
+  `gh workflow run visual.yml --ref <branch>` to compare the new head.
 - A pull request from a fork cannot use the label. Its author runs the same
   workflow in the fork
   (`gh workflow run visual-update.yml --repo <fork> --ref <branch>`), which

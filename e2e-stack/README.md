@@ -2,7 +2,7 @@
 
 ## What this is and what it's for
 
-This harness runs the full product in one pass: the frontend, the real DFX API with a real Postgres database, front-api as the public entry in front of the backends, and wallet-api. A pull request is checked against the real interplay of those parts before merge, not only against unit-test mocks. The goal is confidence that screens, API contracts, and persistence still work together after a change.
+This harness runs the full product in one pass: the frontend, the real DFX API with a real Postgres database, front-api as the public entry in front of the backends, and wallet-api. A change is checked against the real interplay of those parts, not only against unit-test mocks, in a run started on demand. The goal is confidence that screens, API contracts, and persistence still work together after a change.
 
 ## What is real and what is mocked
 
@@ -157,9 +157,8 @@ start once electrs has indexed the chain.
 **Which wallet-api.** `scripts/up.sh` builds wallet-api and electrs from the checkout in
 `E2E_WALLET_API_REPO` (default `../wallet-api`), or uses `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`. The
 first electrs build compiles Rust for several minutes; Docker's layer cache keeps it afterwards. In CI
-(`.github/workflows/full-stack-e2e.yml`) the commit is the current head of the pull request's base branch, or
-the pull request head when the pull request is one of wallet-api's own; the images are built once per run with
-the GitHub Actions cache.
+(`.github/workflows/full-stack-e2e.yml`) the commit is the current head of the branch the run was started for,
+or the override given for wallet-api; the images are built once per run with the GitHub Actions cache.
 
 **What is switched off, and why that is not a gap of the harness.** wallet-api's `loc` environment, like
 every deployed one, offers Bitcoin only: Spark, Lightning and EVM answer 403 `WalletFamilyDisabled`, and
