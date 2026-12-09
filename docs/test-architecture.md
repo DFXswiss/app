@@ -71,9 +71,9 @@ suite; the number of tests is not pinned anywhere.
 
 Re-measured on `develop` `4151309f` (after #1797 and #1816; wallet-api and front-api at the head of their `develop`),
 full run with `e2e-stack/scripts/run.sh` on a build host on a single worker: 476 tests, of which 443 passed, 11
-failed, 13 were skipped and 9 did not run, in 23.8 minutes. The six hosted relying-party cases of #1797 pass. The
-failed cases are nine in `specs/realunit.spec.ts`, `specs/support-debug.spec.ts:82`, and
-`specs/passkey-wallet.spec.ts:106`, which waits for the total balance in euros after a payment.
+failed, 13 were skipped and 9 did not run, in 23.8 minutes. The six hosted relying-party cases, all added by #1797 and
+unchanged by #1816, pass. The failed cases are nine in `specs/realunit.spec.ts`, `specs/support-debug.spec.ts:82` for
+the Debug role, and `specs/passkey-wallet.spec.ts:106`, which waits for the total balance in euros after a payment.
 
 The harness runs the following for real: Postgres, the API, this frontend, a browser, and the passkey
 wallet's backend DFXswiss/wallet-api with its own Postgres and its sync service against a local Bitcoin
