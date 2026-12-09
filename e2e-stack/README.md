@@ -166,7 +166,10 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
 The API's `loc` configuration switches `paymentLinks`, `lightning` and the Lightning sell chain on, as production
 does (DFXswiss/backend#6730), and `env/api.env` opens the payment-link payment gate (`!PaymentLinkPayment` in
 `DISABLED_PROCESSES`), so a payment-link case fails on HTTP 404 (routes unmounted) or 503 `TRANSACTIONS_PAUSED`
-instead of passing on it. No payment is settled: the jobs that confirm and forward payments stay off. The public
+instead of passing on it. The `Lightning` process stays off, because it would start the API's Spark client, which
+needs the Spark network: payment links offer no Lightning method, so `/pl` gets no quote and a Lightning sell route
+comes without its deposit (declared in `docs/test-architecture.md`). No payment is settled: the jobs that confirm and
+forward payments stay off. The public
 screens `/invoice` and `/stickers` find a route only while its owner is open to anonymous invoices
 (`openToAnonymousInvoices` in `specs/fixtures/factories.ts`, a staff setting no customer endpoint writes).
 

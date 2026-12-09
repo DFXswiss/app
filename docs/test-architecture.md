@@ -374,8 +374,17 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices`
   (`e2e-stack/specs/fixtures/factories.ts`). A green run does not prove how staff set it or that a route stays hidden
   without it.
+- **The Lightning process is off in the stack, so payment links get no Lightning quote.** The API's `loc`
+  configuration switches `paymentLinks` and `lightning` on, but `e2e-stack/env/api.env` leaves the `Lightning` process
+  in `DISABLED_PROCESSES`: switching it on also starts the API's Spark client, which needs the Spark network the stack
+  cannot reach (measured: endless Spark connection errors, and `/routes` showed an error instead of its empty state).
+  Without the process a payment link offers no Lightning method, so `GET /v1/paymentLink/payment` answers
+  `404 No BTC transfer amount found`, the lnurlp callbacks answer `503` and a Lightning sell route comes without its
+  deposit. The `/pl` cases of `e2e-stack/specs/payment-links.spec.ts` accept that answer and assert `NO PAYMENT ACTIVE`;
+  the `/pl/pos` case with an access key stays `test.fixme`. A green run proves nothing about a Lightning quote, an
+  invoice or a payment through `/pl`.
 - **The mixed payment routes list case does not run until the screen handles a route without deposit.** With the
-  Lightning sell chain on, `GET /v1/route` lists the payment link's Lightning sell route without `deposit`, and
+  Lightning process off, `GET /v1/route` lists the payment link's Lightning sell route without `deposit`, and
   `src/screens/payment-routes.screen.tsx` reads `route.deposit` unchecked and throws. The mixed `/routes` case of
   `e2e-stack/specs/payment-links.spec.ts` (buy, sell, payment link and pending payment) is marked `test.fixme` until
   DFXswiss/app#1810 fixes the screen. A green run proves nothing about the payment routes list with a buy, a sell and

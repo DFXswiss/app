@@ -351,12 +351,11 @@ test.describe('Payment links / routes / invoice', () => {
     await page.goto(`/pl?routeId=${pl.routeId}&externalId=${encodeURIComponent(externalId)}&amount=22&currency=CHF`);
     await waitForPublicPath(page, '/pl');
 
-    // The real, verified rendering in this harness: PaymentLinkService.createPayRequest finds
-    // the pending payment and builds a quote, but quote generation needs a live BTC transfer
-    // amount (GET .../paymentLink/payment returns 404 "No BTC transfer amount found" here,
-    // confirmed directly against the API) -- the exact "live price-based payment infos" gap
-    // documented in test-data.md (outbound HTTP is mocked under ENVIRONMENT=loc). The frontend
-    // still renders correctly for that response shape: no `quote` key and no "payment complete"
+    // The real rendering in this harness: PaymentLinkService.createPayRequest finds the pending
+    // payment and builds a quote, but the stack keeps the Lightning process off (env/api.env), so
+    // the quote has no Lightning method and GET .../paymentLink/payment answers 404 "No BTC
+    // transfer amount found" -- declared in docs/test-architecture.md (Lightning process off).
+    // The frontend renders that response shape correctly: no `quote` key and no "payment complete"
     // message resolve to NoPaymentLinkPaymentStatus.NO_PAYMENT, and PaymentStatusTile shows its
     // real "NO PAYMENT ACTIVE" copy -- screen-specific content proving /pl rendered.
     await expect(page.getByText('NO PAYMENT ACTIVE', { exact: true })).toBeVisible({ timeout: 20000 });
@@ -394,8 +393,8 @@ test.describe('Payment links / routes / invoice', () => {
     await waitForPublicPath(page, '/pl');
 
     // No "Failed to fetch" anymore -- the real lnurl resolves, and rendering lands on the same
-    // documented pricing boundary as the invoice-param test above (live BTC/Lightning pricing is
-    // unavailable under ENVIRONMENT=loc's mocked outbound HTTP, test-data.md), not a network error.
+    // declared answer as the invoice-param test above (no Lightning quote while the stack keeps
+    // the Lightning process off, docs/test-architecture.md), not a network error.
     await expect(page.getByText('Failed to fetch', { exact: false })).toHaveCount(0);
     await expect(page.getByText('NO PAYMENT ACTIVE', { exact: true })).toBeVisible({ timeout: 20000 });
 
@@ -679,16 +678,11 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test.fixme('/pl/pos: with a real access key shows Create Payment and proves a UI-driven payment', async () => {
-    // Re-checked after the tests-container forwarder (commit "Forward localhost:3000 to the
-    // api service in the tests container") and the price_rule freshness fix (commit "Give
-    // staff sessions clearance and seed the data the API expects to already exist") -- both
-    // landed, but this specific gap is unrelated to either and is still open, reproduced fresh
-    // directly against the API with curl on this run: `GET /paymentLink/payment` for a route
-    // with a real Pending payment still answers `404 No BTC transfer amount found`, and
-    // price_rule rows carry the container's own boot timestamp (not stale), so the remaining
-    // blocker is not price staleness -- it looks like Lightning/BTC quote generation itself has
-    // no live counterpart under ENVIRONMENT=loc's mocked outbound HTTP, independent of the
-    // price_rule table.
+    // `GET /paymentLink/payment` for a route with a real Pending payment answers
+    // `404 No BTC transfer amount found`: the stack keeps the Lightning process off
+    // (env/api.env), because it would start the API's Spark client, which needs the Spark
+    // network, so the quote has no Lightning method. Declared in docs/test-architecture.md
+    // (Lightning process off).
     //
     // PaymentPosContext.checkAuthentication calls GET paymentLink/history with
     // `externalLinkId: payRequest?.externalId`. `externalId` is only ever present on the
