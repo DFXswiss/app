@@ -17,6 +17,7 @@ jest.mock('../hooks/layout-config.hook', () => ({
 
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { FeatureFlags } from '../config/feature-flags';
 import SitemapScreen from '../screens/sitemap.screen';
 
 describe('Sitemap personal-iban navigation', () => {
@@ -31,6 +32,39 @@ describe('Sitemap personal-iban navigation', () => {
       'href',
       '/partner/onboarding-fee',
     );
+  });
+
+  describe('switch debugQuery', () => {
+    const original = FeatureFlags.debugQuery;
+
+    afterEach(() => {
+      FeatureFlags.debugQuery = original;
+    });
+
+    function renderSitemap(): void {
+      render(
+        <MemoryRouter>
+          <SitemapScreen />
+        </MemoryRouter>,
+      );
+    }
+
+    it('lists the debug query under Support Dashboard while the switch is on', () => {
+      FeatureFlags.debugQuery = true;
+      renderSitemap();
+
+      const link = screen.getByRole('link', { name: 'Debug Query (/support/debug)' });
+      expect(link).toHaveAttribute('href', '/support/debug');
+      expect(link.closest('div')).toHaveTextContent('Support Dashboard');
+    });
+
+    it('leaves the debug query out while the switch is off', () => {
+      FeatureFlags.debugQuery = false;
+      renderSitemap();
+
+      expect(screen.queryByRole('link', { name: 'Debug Query (/support/debug)' })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Support Templates (/templates)' })).toBeInTheDocument();
+    });
   });
 
   it('carries only personal-iban into the Buy link', () => {
