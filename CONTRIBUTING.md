@@ -189,7 +189,8 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
 - `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
   asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
   and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
-  chart as well, and without `assetList` it leaves out the asset list. `src/__tests__/passkey-desk.test.tsx` tests
+  chart as well, and without `assetList` it leaves out the asset list and keeps the wallet rows it showed before.
+  `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart that Staging and Production show; a production build ignores it.
 

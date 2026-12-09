@@ -910,6 +910,8 @@ export default function PasskeyDesk({
     },
   ];
   const shownAssets = assets ?? accountAssets;
+  // The asset list replaces the account's own rows; while wallet-api has no registry (403) they stay.
+  const assetListShown = portfolioOn && !registry?.disabled;
   const shownHistory: PasskeyHistory | undefined =
     history ??
     (account && {
@@ -1065,7 +1067,7 @@ export default function PasskeyDesk({
         focused={leftPage && PAGE_ACTION[leftPage]}
         onAction={onAction}
       />
-      {portfolioOn && !registry?.disabled && (
+      {assetListShown && (
         <PasskeyAssetList
           rows={shownPortfolio?.data && registry?.data ? assetRows(shownPortfolio.data, registry.data) : undefined}
           failed={shownPortfolio?.failed || registry?.failed}
@@ -1076,7 +1078,7 @@ export default function PasskeyDesk({
         <section id="passkey-wallet-details" className="mt-6">
           <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
           <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-            {(portfolioOn ? undefined : shownAssets)?.map((asset, index) => {
+            {(assetListShown ? undefined : shownAssets)?.map((asset, index) => {
               const fiat = asset[fiatKey(currentSymbol)];
               return (
                 <div

@@ -3292,8 +3292,9 @@ describe('PasskeyDesk with the portfolio', () => {
     await click('Reload data');
     expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
     expect(chart()).toBeInTheDocument();
-    // The registry is still off: the asset list stays away.
+    // The registry is still off: the asset list stays away, and the account's own row keeps the holding visible.
     expect(screen.queryByRole('region', { name: 'Your assets' })).not.toBeInTheDocument();
+    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
   });
 
   it('shows the balance chart in a handbook build that switches the portfolio off, never in production', async () => {
