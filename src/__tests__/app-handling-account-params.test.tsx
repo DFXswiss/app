@@ -295,14 +295,16 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
     });
 
     it('leaves the host page storage alone for a widget when the account changes (SEC-076)', async () => {
+      // attributes with nothing storable, so the account change reaches the widget guard
+      const attributes = { mail: 'customer@example.com' };
       const earlier = localStorage.getItem(QUERY_PARAMS_KEY);
       mockAuth = { isInitialized: true, session: { account: 1 } };
-      const result = await renderProvider({ wallet: 'Partner' });
+      const result = await renderProvider(attributes);
 
-      await setAuth(result, { isInitialized: true, session: { account: 2 } }, { wallet: 'Partner' });
+      await setAuth(result, { isInitialized: true, session: { account: 2 } }, attributes);
 
       expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBe(earlier);
-      expect(ctx.params).toEqual({ wallet: 'Partner' });
+      expect(ctx.params).toEqual(attributes);
     });
 
     it('drops them for a page load whose address brought only account-changing parameters', async () => {
