@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const webpack = require('webpack');
 const { toWalletHtml } = require('./scripts/wallet-html');
+const { applyTailwind4 } = require('./scripts/tailwind-postcss');
 const version = require('./package.json').version;
 const widgetVersion = version.split('.').slice(0, 2).join('.');
 
@@ -55,6 +56,9 @@ function override(config, env) {
       );
     }
   }
+
+  // Tailwind CSS 4 instead of the PostCSS plugin react-scripts hard-wires (scripts/tailwind-postcss.js)
+  applyTailwind4(config);
 
   // add support for WASM
   const wasmExtensionRegExp = /\.wasm$/;

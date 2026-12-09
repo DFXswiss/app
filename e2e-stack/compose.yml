@@ -45,6 +45,19 @@ services:
       # never committed. The API honours it only in its local environment (loc), which this stack runs; dev, stg and
       # prd ignore it. It lets hardware-key.spec.ts run a real self-registration with a stand-in YubiKey.
       LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      # The sandbox network has no route out, so every lookup of an external host name (an EVM RPC provider, for
+      # example, from POST /v1/blockchain/balances or a cron job) fails only after about 5 s (EAI_AGAIN) and holds one
+      # thread of Node's libuv pool that long. With the default of 4 threads such lookups also made the lookup of the
+      # database host wait when the pg pool reopened a connection, so GET /v1/fiat, /v2/user and /v1/bankAccount
+      # answered after 9-22 s late in a full run and the sell hand-off reload case timed out. A larger pool keeps them
+      # from blocking the rest; production resolves host names at once.
+      UV_THREADPOOL_SIZE: "64"
+      # Overrides DISABLED_PROCESSES of env/api.env as a whole (environment wins over env_file), so it carries the full
+      # list: the processes of env/api.env plus SupportDebug, which opens POST /v1/support/debug for the staff page
+      # /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess setting). It
+      # lives here because the agent platform cannot commit env/api.env: that file holds a throwaway test key that its
+      # commit check refuses. Change the list here; env/api.env keeps its older value.
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
     # unhandled rejection for the whole run, including ones introduced later, which is exactly the
