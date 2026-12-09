@@ -495,11 +495,12 @@ export default function PasskeyDesk({
   // An invitation link signs in to DFX as soon as the passkey is open, once per open passkey: the invitation then
   // belongs to the DFX account on the server, also when the customer buys only days later. A failure shows as
   // a toast, since the wallet home has no note; the next buy or sell signs in again with the same invitation.
+  // The attempt counts only once its run has started: while another run is busy, the effect tries again after it.
   const invitationAttempt = useRef<string>();
   useEffect(() => {
-    if (!dfxAccount.invitationPending || !token || !keys || invitationAttempt.current === token) return;
-    invitationAttempt.current = token;
+    if (!dfxAccount.invitationPending || !token || !keys || busy || invitationAttempt.current === token) return;
     void run(async (_client, session) => {
+      invitationAttempt.current = token;
       try {
         await dfxAccount.connect(keys);
       } catch (caught) {
@@ -507,7 +508,7 @@ export default function PasskeyDesk({
         if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
       }
     });
-  }, [dfxAccount.invitationPending, token, keys]);
+  }, [dfxAccount.invitationPending, token, keys, busy]);
 
   // Total and chart for the chosen currency and period, from the wallet-api balance history (or the
   // BTC price history for an empty wallet). On a currency or period change a cached answer of the same

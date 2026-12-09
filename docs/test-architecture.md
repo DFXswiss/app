@@ -1014,6 +1014,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The send-flow shots answer `prepare` with a PSBT the spec builds with `bitcoinjs-lib`: one input of 150 000 sats at the first offered address, spending output 0 of a made-up previous transaction that pays those 150 000 sats to that address and travels in the PSBT as `nonWitnessUtxo` (the SDK signs an input only when that transaction hashes to the input's txid and proves its amount), 50 000 sats to a fixed regtest address and the rest less a fee of 282 sats (2 sat/vB × 141 vB) to the requested change address. The SDK verifies and signs it on the page. `submit` answers with the txid of that PSBT or the same marked `alreadySubmitted`. A green run proves that the review, sent and already-submitted screens render for a payment the SDK accepts; it does not prove a real wallet-api prepare, coin selection, fee, broadcast or the network seeing the transaction. The other send screens come from `e2e/passkey-wallet.spec.ts`, which replaces the payment with test props.
 - **`e2e/passkey-wallet-states.spec.ts`: held and failed answers.**
   The loading, busy and error shots hold or fail single routes (the Bitcoin account, `credentials`, `revoke/finish`, `prepare`), and `window.__deskGetMode` makes the fixed authenticator keep its next prompt open or dismiss it. The seed-mismatch shot answers `addresses` with a regtest address of another seed. The other-host shot opens the app on `127.0.0.1`, the frame shot frames `/wallet` in a test page, and the transaction shots open `/wallet/tx/<txid>` through a history push inside the app. A green run does not prove real wallet-api errors or timing, a real passkey prompt, a real framing site or a real deep link after a reload.
+- **`e2e/passkey-wallet-states.spec.ts`: invitation sign-in answer.**
+  The invitation shots store `{ "invite": "Partner" }` in the stored parameters before the page loads, hold
+  `GET /v1/auth/signMessage` for the busy home and then answer it with 503. A green run does not prove a real DFX
+  sign-in, a real API error or that the API knows the invitation wallet.
 - **Visual gate: closed API port and no other host.**
   The gate's dev server talks to `http://127.0.0.1:9`, a closed port, and `playwright.config.ts` sends every request to another host through a proxy that refuses it; the specs answer what they need with `page.route`. Every gate spec takes its `test` from `e2e/visual/fixtures.ts`, which answers pictures of other hosts (the DFX logo, the wallet card background, tiles, partner logos) from copies taken once into `e2e/fixtures/external/<host>/<path>`; a picture without a copy fails the test with its address. `e2e/visual/screenshot.css` hides the moving arc of the loading spinner (spinners-react `SpinnerCircular`) in every gate screenshot. A green run does not prove what those hosts serve today, any answer of a deployed environment, or how that spinner arc looks.
 - **`e2e/test-simulation.spec.ts`: simulation fixtures.**
@@ -1852,7 +1856,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 
 ## Known gaps
 
-All five points below concern the full-stack harness.
+All six points below concern the full-stack harness.
 
 - **No layer here verifies a payment end to end.** The harness sets
   `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug` (`e2e-stack/compose.yml`, which
@@ -1872,6 +1876,12 @@ All five points below concern the full-stack harness.
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
   and payment-info cases end at the unavailable answer, HTTP 404 while the routes are unmounted or HTTP 503
   `TRANSACTIONS_PAUSED` with the flag on and the process off (see the reality-declaration entry on the swap cases).
+- **The passkey wallet's sign-in through an invitation link does not run here.** The harness has no wallet-api, so no
+  passkey wallet opens and its automatic DFX sign-in for `?invite=<wallet name>` cannot run against the real API. The
+  harness covers the invitation link through the mail login (`e2e-stack/specs/auth.spec.ts`, the `/login/mail?invite=…`
+  case: the login sends the invitation wallet, and the API records the confirmed wallet invitation and the trade
+  approval in Postgres). The passkey path is covered by `src/__tests__/passkey-desk.test.tsx` and the shots of
+  `e2e/passkey-wallet-states.spec.ts`; neither proves a real sign-in.
 - **The harness does not exercise the migration chain.** It builds the schema from the entities,
   because one migration requires a seed row that does not exist at migration time on a fresh
   database. Migrations are covered in `DFXswiss/backend` instead.

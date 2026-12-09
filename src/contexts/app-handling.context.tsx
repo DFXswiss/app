@@ -317,12 +317,18 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   function clearCustomerSessionState() {
+    // An invitation is the link the visitor came with, not session state: a logout keeps it for the next sign-in.
+    const stored = storeQueryParams.get();
+    const invite = stored ? withoutSwitchedOffParams(stored).invite : undefined;
     storeQueryParams.remove();
+    if (invite !== undefined) storeQueryParams.set({ invite });
     storeRedirectUri.remove();
     launchCredentials.remove();
     // The widget's attributes are the host page's configuration, not customer session state: keep
     // them (minus the one-shot credentials) so a forced logout returns to the configured flow.
-    setParams(props.params ? removeNonStorageParams(extractWidgetParams(props.params)) : {});
+    const widgetParams =
+      props.params && withoutSwitchedOffParams(removeNonStorageParams(extractWidgetParams(props.params)));
+    setParams({ ...(invite !== undefined && { invite }), ...widgetParams });
     setRedirectUri(undefined);
   }
 
@@ -363,6 +369,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       };
       storeQueryParams.set(removeRedirectUri(removeNonStorageParams(queryParams)));
     } else if (paramsIsNotEmpty(urlStoreParams)) {
+      // An invitation outlives later links: one that brings other parameters but no invite keeps the stored one.
+      if (urlStoreParams.invite === undefined && storedParams?.invite !== undefined) {
+        queryParams.invite = urlStoreParams.invite = storedParams.invite;
+      }
       storeQueryParams.set(removeRedirectUri(urlStoreParams));
     } else {
       Object.assign(queryParams, removeRedirectUri(storedParams ?? {}));

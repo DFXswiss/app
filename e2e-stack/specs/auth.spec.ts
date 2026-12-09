@@ -34,7 +34,9 @@ import {
   test,
   testEmail,
   testWallet,
+  trackRow,
   waitForRow,
+  withDb,
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
@@ -1294,6 +1296,90 @@ test.describe('Auth area e2e', () => {
     expect(normPath(new URL(page.url()).pathname)).toBe('/connect');
 
     await waitForRow<{ id: number; mail: string }>(`SELECT id, mail FROM user_data WHERE mail = $1`, [email], 20000);
+  });
+
+  // An invitation link (?invite=<wallet name>) sends that wallet at the mail login. The account the login creates
+  // belongs to the wallet's referrer: a confirmed wallet invitation and the trade approval it brings, without any
+  // recommendation step of its own. The referrer and the invitation wallet are the starting state.
+  test('/login/mail?invite=… makes the new account an invitation of the wallet referrer', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const referrer = await createUser({
+      tag: 'invite-referrer',
+      kycLevel: 50,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const referrerUser = required(
+      await queryOne<{ ref: string | null }>(`SELECT ref FROM "user" WHERE id = $1`, [referrer.userId]),
+      'referrer user',
+    );
+    const ref = referrerUser.ref ?? `e2e-${referrer.userId}`;
+    await withDb(async (client) => {
+      await client.query(`UPDATE "user" SET ref = $1 WHERE id = $2`, [ref, referrer.userId]);
+      await client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [referrer.userDataId]);
+    });
+    const walletName = `E2E-Invite-${referrer.userDataId}`;
+    const wallet = required(
+      await queryOne<{ id: number }>(
+        `INSERT INTO wallet (name, "usedRef", "autoTradeApproval") VALUES ($1, $2, true) RETURNING id`,
+        [walletName, ref],
+      ),
+      'invitation wallet',
+    );
+    trackRow('wallet', wallet.id);
+
+    const email = testEmail('auth-invite');
+    await page.goto(`/login/mail?invite=${encodeURIComponent(walletName)}`);
+    await page.waitForLoadState('networkidle');
+    expect(new URL(page.url()).searchParams.get('invite')).toBeNull();
+    await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+    await page.getByPlaceholder('example@mail.com').fill(email);
+
+    const mailPost = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth/mail';
+    });
+    await page.getByRole('button', { name: 'Next' }).click();
+    const response = await mailPost;
+    expect(response.ok(), `POST /v1/auth/mail returned ${response.status()}`).toBe(true);
+    expect((response.request().postDataJSON() as { wallet?: unknown }).wallet).toBe(walletName);
+
+    const row = await waitForRow<{ data: string }>(
+      `SELECT n.data
+       FROM notification n
+       JOIN user_data ud ON ud.id = n."userDataId"
+       WHERE ud.mail = $1 AND n.context = 'Login'
+       ORDER BY n.id DESC LIMIT 1`,
+      [email],
+      20000,
+    );
+    await page.goto(loginUrlFromNotification(decryptPii(row.data)));
+    await expect
+      .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')).catch(() => null), {
+        timeout: 30000,
+      })
+      .toBeTruthy();
+
+    const account = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', account.id);
+    const invitation = await waitForRow<{ recommenderId: number; isConfirmed: boolean; type: string; method: string }>(
+      `SELECT "recommenderId" AS "recommenderId", "isConfirmed" AS "isConfirmed", type, method
+       FROM recommendation WHERE "recommendedId" = $1`,
+      [account.id],
+      20000,
+    );
+    expect(invitation).toEqual({
+      recommenderId: referrer.userDataId,
+      isConfirmed: true,
+      type: 'Invitation',
+      method: 'Wallet',
+    });
+    const approval = await queryOne<{ tradeApprovalDate: Date | null }>(
+      `SELECT "tradeApprovalDate" AS "tradeApprovalDate" FROM user_data WHERE id = $1`,
+      [account.id],
+    );
+    expect(approval?.tradeApprovalDate).not.toBeNull();
   });
 
   // A mail login leaves the page and returns as a new launch with a session. The partner redirect-uri

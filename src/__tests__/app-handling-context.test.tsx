@@ -393,6 +393,30 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.params.invite).toBe('Partner');
       });
 
+      it('keeps a stored invite when a later link brings other parameters but no invite', async () => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
+        window.history.pushState({}, '', '/buy?blockchain=ethereum');
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('Partner');
+        expect(ctx.params.wallet).toBeUndefined();
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner', blockchain: 'Ethereum' });
+        expect(storedQueryParams()).not.toHaveProperty('wallet');
+      });
+
+      it('replaces a stored invite with the one a later link brings', async () => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Old' }));
+        window.history.pushState({}, '', '/buy?invite=New');
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('New');
+        expect(storedQueryParams()).toMatchObject({ invite: 'New' });
+      });
+
       it('reads no invite from the URL, the store or the widget while switched off', async () => {
         FeatureFlags.walletInvitation = false;
         window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
@@ -411,6 +435,48 @@ describe('AppHandlingContextProvider', () => {
         await renderProvider({ isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } });
         expect(ctx.params.invite).toBeUndefined();
         expect(ctx.params.wallet).toBe('Widget');
+      });
+
+      it('keeps the invite through a logout and drops the rest of the session state', async () => {
+        FeatureFlags.walletInvitation = true;
+        mockSession = { ...mockSession, isLoggedIn: true };
+        window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link&mode=partner');
+        const result = await renderProvider();
+
+        await setLoggedIn(result, false);
+
+        expect(ctx.params).toEqual({ invite: 'Partner' });
+        expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+      });
+
+      it('keeps no invite through a logout while switched off', async () => {
+        FeatureFlags.walletInvitation = false;
+        mockSession = { ...mockSession, isLoggedIn: true };
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+        const result = await renderProvider();
+
+        await setLoggedIn(result, false);
+
+        expect(ctx.params).toEqual({});
+        expect(storedQueryParams()).toBeUndefined();
+      });
+
+      it('gives a widget its own invite back after a logout only while switched on', async () => {
+        const options = { isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } };
+        mockSession = { ...mockSession, isLoggedIn: true };
+
+        FeatureFlags.walletInvitation = true;
+        const switchedOnWidget = await renderProvider(options);
+        await setLoggedIn(switchedOnWidget, false, options);
+        expect(ctx.params).toEqual({ invite: 'Partner', wallet: 'Widget' });
+        switchedOnWidget.unmount();
+        localStorage.clear();
+
+        mockSession = { ...mockSession, isLoggedIn: true };
+        FeatureFlags.walletInvitation = false;
+        const switchedOffWidget = await renderProvider(options);
+        await setLoggedIn(switchedOffWidget, false, options);
+        expect(ctx.params).toEqual({ wallet: 'Widget' });
       });
     });
 
