@@ -195,6 +195,10 @@ sets them), and point 5 as follows:
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
+- `walletInvitation`: while it is off, the app reads no `invite` from the URL, the widget attributes or the stored
+  parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
+  `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
+  test both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
@@ -576,7 +580,8 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
 A launch is a standalone page load whose URL brings login credentials:
 `?session=`, or `?address=` together with `&signature=`. Before React starts,
 such a load clears what an earlier visit stored — the session token, the active
-wallet, the stored parameters and the redirect target — and only then stores
+wallet, the stored parameters except a non-empty invitation (`invite`, which outlives a
+launch as it outlives a logout while `walletInvitation` is on) and the redirect target — and only then stores
 what it brings itself (`src/util/boot-standalone.ts`). A load that brings only
 `redirect-uri` is not a launch: it replaces the stored redirect target and keeps
 the session.
