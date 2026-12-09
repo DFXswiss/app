@@ -378,8 +378,9 @@ test.describe('Cross-cutting', () => {
       expect(normPath(new URL(page.url()).pathname)).toBe('/');
       await expectParamStripped(page, 'redirect-uri');
 
-      // The flow goes on as without a redirect-uri: nothing stored, no way back to it.
-      await expect(page.locator('img[alt="logo"]')).toBeVisible({ timeout: 15000 });
+      // The flow goes on as without a redirect-uri: nothing stored, no way back to it. Standalone, `/` has the wallet
+      // design, whose header logo is the bundled one with the alt text "DFX" (DfxLogo in src/components/navigation.tsx).
+      await expect(page.locator('img[alt="DFX"]')).toBeVisible({ timeout: 15000 });
       expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri'))).toBeNull();
       await expect(headerBackButton(page)).toHaveCount(0);
     });
