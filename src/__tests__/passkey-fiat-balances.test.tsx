@@ -136,10 +136,6 @@ describe('loadFiatBalances', () => {
     await expect(loadFiatBalances({ getFiatBalances: () => Promise.resolve(answer) })).resolves.toBe(answer);
   });
 
-  it('reads a client without the fiat balance call as off', async () => {
-    await expect(loadFiatBalances({})).resolves.toBe('off');
-  });
-
   it('calls the client as its own method', async () => {
     const client = {
       answer: balances(),

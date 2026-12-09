@@ -1,35 +1,24 @@
+import type { useWalletApi, WalletFiatBalance, WalletFiatBalanceCurrency, WalletFiatBalances } from '@dfx.swiss/react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatMoney } from './passkey-price';
 
 // EUR and CHF balances of the linked DFX account, as wallet-api answers GET /v1/wallet/fiat from its own database
 // (the DFX API order routes place the orders behind them; nothing here reads a balance from the DFX API). Amounts
 // arrive as decimal strings with two places and are only formatted here; available, reserved and pending stay apart,
-// as wallet-api sends them.
+// as wallet-api sends them. The types are those of the wallet-api client.
 
-export type FiatBalanceCurrency = 'EUR' | 'CHF';
+export type FiatBalanceCurrency = WalletFiatBalanceCurrency;
 
 // The currencies of the balances, in the order wallet-api sends them.
 export const FIAT_CURRENCIES: FiatBalanceCurrency[] = ['EUR', 'CHF'];
 
 // ok: synced; stale: the last sync is older than its limit; notLinked: no DFX account is linked yet; notSynced: the
 // account is linked and the first sync has not finished. notLinked and notSynced come without balances.
-export type FiatBalanceState = 'ok' | 'stale' | 'notLinked' | 'notSynced';
+export type FiatBalanceState = WalletFiatBalances['state'];
 
-export interface FiatBalance {
-  currency: FiatBalanceCurrency;
-  available: string;
-  reserved: string;
-  pending: string;
-  total: string;
-  state: 'ok' | 'stale';
-  syncedAt: string;
-}
+export type FiatBalance = WalletFiatBalance;
 
-export interface FiatBalances {
-  state: FiatBalanceState;
-  syncedAt: string | null;
-  balances: FiatBalance[];
-}
+export type FiatBalances = WalletFiatBalances;
 
 export type FiatAction = 'deposit' | 'buy' | 'sell' | 'payout';
 
@@ -55,19 +44,14 @@ export const WALLET_FEATURE_DISABLED = 'WalletFeatureDisabled';
 // undefined: still loading; 'failed': wallet-api did not answer with balances; 'off': wallet-api has them switched off.
 export type ShownFiatBalances = FiatBalances | 'failed' | 'off' | undefined;
 
-export interface FiatBalanceReader {
-  getFiatBalances: () => Promise<FiatBalances>;
-}
+// The call of useWalletApi (@dfx.swiss/react) that reads GET /v1/wallet/fiat.
+export type FiatBalanceReader = Pick<ReturnType<typeof useWalletApi>, 'getFiatBalances'>;
 
-// useWalletApi of @dfx.swiss/react reads GET /v1/wallet/fiat with getFiatBalances from the release that brings it. A
-// client without it cannot read the balances at all, so the section stays away, as while wallet-api has them off.
 // An answer without a list of balances is no answer of GET /v1/wallet/fiat; the section then shows it as failed.
-export async function loadFiatBalances(api: object): Promise<FiatBalances | 'off'> {
-  const reader = (api as Partial<FiatBalanceReader>).getFiatBalances;
-  if (typeof reader !== 'function') return 'off';
+export async function loadFiatBalances(api: FiatBalanceReader): Promise<FiatBalances | 'off'> {
   let answer: FiatBalances;
   try {
-    answer = await reader.call(api);
+    answer = await api.getFiatBalances();
   } catch (caught) {
     if ((caught as { code?: unknown } | undefined)?.code === WALLET_FEATURE_DISABLED) return 'off';
     throw caught;
