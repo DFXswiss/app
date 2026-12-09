@@ -222,10 +222,7 @@ function fundingTransaction(from: string): bitcoin.Transaction {
 }
 
 // A wallet-api prepare answer the SDK verifies: one input of the first offered address holding the
-// account's balance, the destination and the change to the requested change address. Since
-// @dfx.swiss/wallet 1.0 the SDK proves every input amount by the input's previous transaction
-// (`nonWitnessUtxo`, as wallet-api's psbt-builder sends it), so the input spends output 0 of a previous
-// transaction built here, and its txid is that transaction's id.
+// account's balance, the destination and the change to the requested change address.
 export function preparedPayment(raw: string | null): Record<string, unknown> {
   const request = parseBody(raw);
   const addresses = Array.isArray(request.addresses) ? (request.addresses as string[]) : [];
