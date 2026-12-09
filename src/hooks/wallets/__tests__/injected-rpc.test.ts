@@ -116,6 +116,10 @@ describe('balance and signature', () => {
     expect(wallet.request).toHaveBeenCalledWith({ method: 'eth_getBalance', params: [LOWER, 'latest'] });
   });
 
+  it('reads an empty hex balance as 0', async () => {
+    await expect(getBalance(answering({ eth_getBalance: '0x' }), ADDRESS)).resolves.toBe('0');
+  });
+
   it.each([
     ['all lower case', LOWER, LOWER],
     ['all upper case', `0x${ADDRESS.slice(2).toUpperCase()}`, LOWER],
@@ -331,8 +335,25 @@ describe('tokens', () => {
     });
   });
 
-  it('gives no value for an empty answer', async () => {
-    await expect(callToken(answering({ eth_call: null }), TOKEN, 'decimals')).resolves.toBeNull();
+  it.each([null, undefined, ''])('passes on the empty answer %p as it came', async (answer) => {
+    await expect(callToken(answering({ eth_call: answer }), TOKEN, 'decimals')).resolves.toBe(answer);
+  });
+
+  it('adds the prefix to an owner without 0x', async () => {
+    const wallet = answering({ eth_call: `0x${word(6n)}` });
+
+    await expect(callToken(wallet, TOKEN, 'balanceOf', [ADDRESS.slice(2)])).resolves.toBe('6');
+    expect(wallet.request.mock.calls[0][0].params[0].data).toBe(`0x70a08231${word(BigInt(ADDRESS))}`);
+  });
+
+  it('refuses an owner with a wrong checksum with the text of ethers', async () => {
+    const wallet = answering({});
+    const bad = `${ADDRESS.slice(0, -1)}e`;
+
+    await expect(callToken(wallet, TOKEN, 'balanceOf', [bad])).rejects.toThrow(
+      `bad address checksum (argument="address", value="${bad}", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_owner", value="${bad}", code=INVALID_ARGUMENT, version=abi/5.8.0)`,
+    );
+    expect(wallet.request).not.toHaveBeenCalled();
   });
 
   it('fails on an answer without data', async () => {
@@ -353,7 +374,59 @@ describe('tokens', () => {
   });
 
   it('encodes a transfer', () => {
-    expect(encodeTransfer(ADDRESS, '1500000')).toBe(`0xa9059cbb${word(BigInt(ADDRESS))}${word(1500000n)}`);
+    const data = `0xa9059cbb${word(BigInt(ADDRESS))}${word(1500000n)}`;
+
+    expect(encodeTransfer(ADDRESS, '1500000')).toBe(data);
+    expect(encodeTransfer(ADDRESS.slice(2), '1500000')).toBe(data);
+    expect(encodeTransfer(`0x${ADDRESS.slice(2).toUpperCase()}`, '0x16e360')).toBe(data);
+  });
+
+  it.each([
+    [
+      'a recipient with a wrong checksum',
+      `${ADDRESS.slice(0, -1)}e`,
+      '1',
+      `bad address checksum (argument="address", value="${ADDRESS.slice(0, -1)}e", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_to", value="${ADDRESS.slice(0, -1)}e", code=INVALID_ARGUMENT, version=abi/5.8.0)`,
+    ],
+    [
+      'a recipient without 0x with a wrong checksum',
+      `${ADDRESS.slice(2, -1)}e`,
+      '1',
+      `bad address checksum (argument="address", value="${ADDRESS.slice(0, -1)}e", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_to", value="${ADDRESS.slice(2, -1)}e", code=INVALID_ARGUMENT, version=abi/5.8.0)`,
+    ],
+    [
+      'a recipient that is no address',
+      'abc',
+      '1',
+      'invalid address (argument="address", value="abc", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_to", value="abc", code=INVALID_ARGUMENT, version=abi/5.8.0)',
+    ],
+    [
+      'an amount with decimals',
+      ADDRESS,
+      '1123456.7',
+      'invalid BigNumber string (argument="value", value="1123456.7", code=INVALID_ARGUMENT, version=bignumber/5.8.0)',
+    ],
+    [
+      'a negative amount',
+      ADDRESS,
+      '-1',
+      'value out-of-bounds (argument="_value", value="-1", code=INVALID_ARGUMENT, version=abi/5.8.0)',
+    ],
+    [
+      'an amount beyond 256 bits',
+      ADDRESS,
+      (2n ** 256n).toString(),
+      `value out-of-bounds (argument="_value", value="${2n ** 256n}", code=INVALID_ARGUMENT, version=abi/5.8.0)`,
+    ],
+  ])('refuses %s with the text of ethers', (_case, to, amount, message) => {
+    let error: any;
+    try {
+      encodeTransfer(to, amount);
+    } catch (e) {
+      error = e;
+    }
+    expect(error.message).toBe(message);
+    expect(error.code).toBe('INVALID_ARGUMENT');
   });
 });
 
@@ -365,8 +438,24 @@ describe('numbers', () => {
     expect(toBigInt(7)).toBe(7n);
   });
 
-  it.each(['1.5', '1e+21', 'abc'])('refuses %s', (value) => {
-    expect(() => toBigInt(value)).toThrow(`[number-to-bn] while converting number "${value}" to BN.js instance`);
+  it('reads like web3: empty and 0x are 0, hex digits without 0x are hex', () => {
+    expect(toBigInt('0x')).toBe(0n);
+    expect(toBigInt('')).toBe(0n);
+    expect(toBigInt('-0x')).toBe(-0n);
+    expect(toBigInt('abc')).toBe(2748n);
+    expect(toBigInt('1a')).toBe(26n);
+    expect(toBigInt('-12')).toBe(-12n);
+  });
+
+  it.each([
+    ['1.5', '"1.5"'],
+    ['1e+21', '"1e+21"'],
+    ['0x1g', '"0x1g"'],
+    [1.5, '1.5'],
+  ])('refuses %s with the text of web3', (value, json) => {
+    expect(() => toBigInt(value)).toThrow(
+      `Error: [number-to-bn] while converting number ${json} to BN.js instance, error: invalid number value. Value must be an integer, hex string, BN or BigNumber instance. Note, decimals are not supported. Given value: "${value}"`,
+    );
   });
 
   it('converts ether to wei exactly', () => {
@@ -523,6 +612,43 @@ describe('sendTransaction', () => {
       status: null,
       cumulativeGasUsed: 21000,
     });
+  });
+
+  it('gives the receipt of a reverted token transaction its events instead of its logs', async () => {
+    skipWaits();
+    let looks = 0;
+    const receipt = minedReceipt({ status: '0x0' });
+    const wallet = answering({
+      eth_sendTransaction: HASH,
+      eth_getTransactionReceipt: () => Promise.resolve(looks++ ? receipt : null),
+    });
+
+    const error = await sendTransaction(wallet, coin, true).catch((e) => e);
+    const formatted: Record<string, unknown> = {
+      ...receipt,
+      transactionIndex: 0,
+      blockNumber: 1,
+      cumulativeGasUsed: 21000,
+      gasUsed: 21000,
+      effectiveGasPrice: 1000000000,
+      status: false,
+    };
+    delete formatted.logs;
+    formatted.events = {};
+    expect(error.message).toBe(`Transaction has been reverted by the EVM:\n${JSON.stringify(formatted, null, 2)}`);
+    expect(Object.keys(error.receipt)).toEqual(Object.keys(formatted));
+  });
+
+  it.each([
+    ['logs', { logs: [{ address: TOKEN }] }],
+    ['no logs at all', { logs: undefined }],
+  ])('leaves a token receipt with %s as it came', async (_case, fields) => {
+    const receipt = minedReceipt({ status: '0x0', ...fields });
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: receipt });
+
+    const error = await sendTransaction(wallet, coin, true).catch((e) => e);
+    expect(error.receipt).not.toHaveProperty('events');
+    expect(error.receipt.logs).toEqual(fields.logs);
   });
 
   it('accepts a receipt without a status', async () => {

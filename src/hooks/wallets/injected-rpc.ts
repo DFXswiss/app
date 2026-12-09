@@ -1,4 +1,4 @@
-import { Abi, decodeFunctionResult, encodeFunctionData, getAddress, parseEther, stringToHex } from 'viem';
+import { Abi, AbiFunction, decodeFunctionResult, encodeFunctionData, getAddress, parseEther, stringToHex } from 'viem';
 import ERC20_ABI from '../../static/erc20.abi.json';
 import { USER_REJECTED_CODE } from '../../util/user-rejection';
 
@@ -136,15 +136,73 @@ function hexToNumber(value: any): any {
   return Number(value);
 }
 
+/** A number as web3's toBN read it: hex with 0x, decimal, or hex digits that are no decimal number; empty is 0. */
 export function toBigInt(value: string | number): bigint {
   const text = String(value).toLowerCase().trim();
-  if (!/^-?(0x[0-9a-f]+|[0-9]+)$/.test(text)) {
+  const hexPrefixed = text.startsWith('0x') || text.startsWith('-0x');
+  let digits = text.replace(/^0x/, '');
+  const negative = digits.startsWith('-');
+  if (negative) digits = digits.slice(1).replace(/^0x/, '');
+  digits = digits || '0';
+
+  const decimal = /^-?[0-9]+$/.test(digits);
+  const hex = /^[0-9a-f]+$/.test(digits);
+  let number: bigint;
+  if (hex && (!decimal || hexPrefixed)) {
+    number = BigInt(`0x${digits}`);
+  } else if (decimal && !hexPrefixed) {
+    number = BigInt(digits);
+  } else {
     throw new Error(
-      `[number-to-bn] while converting number ${JSON.stringify(value)} to BN.js instance, error: invalid number value. Value must be an integer, hex string, BN or BigNumber instance. Note, decimals are not supported.`,
+      `Error: [number-to-bn] while converting number ${JSON.stringify(value)} to BN.js instance, error: invalid number value. Value must be an integer, hex string, BN or BigNumber instance. Note, decimals are not supported. Given value: "${value}"`,
     );
   }
-  const number = BigInt(text.replace('-', ''));
-  return text.startsWith('-') ? -number : number;
+  return negative ? -number : number;
+}
+
+// --- ABI arguments, checked as ethers 5.8 did for web3 --- //
+
+function invalidArgument(reason: string, argument: string, value: unknown, version: string): Error {
+  const details = `argument=${JSON.stringify(argument)}, value=${JSON.stringify(value)}, code=INVALID_ARGUMENT`;
+  return Object.assign(new Error(`${reason} (${details}, version=${version})`), {
+    reason,
+    code: 'INVALID_ARGUMENT',
+    argument,
+    value,
+  });
+}
+
+function abiAddress(address: string, argument: string): string {
+  const prefixed = /^[0-9a-fA-F]{40}$/.test(address) ? `0x${address}` : address;
+
+  let failure: Error | undefined;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(prefixed)) {
+    failure = invalidArgument('invalid address', 'address', address, 'address/5.8.0');
+  } else if (/([A-F].*[a-f])|([a-f].*[A-F])/.test(prefixed) && getAddress(prefixed.toLowerCase()) !== prefixed) {
+    failure = invalidArgument('bad address checksum', 'address', prefixed, 'address/5.8.0');
+  }
+  if (failure) throw invalidArgument(failure.message, argument, address, 'abi/5.8.0');
+
+  return getAddress(prefixed.toLowerCase());
+}
+
+function abiUint(value: string, argument: string): bigint {
+  if (!/^-?0x[0-9a-f]+$/i.test(value) && !/^-?[0-9]+$/.test(value)) {
+    throw invalidArgument('invalid BigNumber string', 'value', value, 'bignumber/5.8.0');
+  }
+  const number = value.startsWith('-') ? -BigInt(value.slice(1)) : BigInt(value);
+  if (number < 0n || number >= 2n ** 256n) throw invalidArgument('value out-of-bounds', argument, value, 'abi/5.8.0');
+  return number;
+}
+
+// the token functions take only addresses and amounts
+function abiArgs(functionName: string, args: unknown[]): unknown[] {
+  const fn = ERC20.find((item) => item.type === 'function' && item.name === functionName) as AbiFunction;
+  return fn.inputs.map((input, i) =>
+    input.type === 'address'
+      ? abiAddress(String(args[i]), input.name as string)
+      : abiUint(String(args[i]), input.name as string),
+  );
 }
 
 function numberToHex(value: any): any {
@@ -225,20 +283,20 @@ export async function personalSign(
   return rpc(provider, 'personal_sign', [signInput(message), inputAddress(address), '']);
 }
 
-/** Calls a read function of an ERC-20 token; numbers come back as decimal strings. */
+/** Calls a read function of an ERC-20 token; numbers come back as decimal strings, an empty answer as it came. */
 export async function callToken(
   provider: InjectedProvider | undefined,
   token: string | undefined,
   functionName: 'symbol' | 'decimals' | 'balanceOf',
   args: unknown[] = [],
-): Promise<string | null> {
+): Promise<any> {
   const to = tokenAddress(token);
-  const data = encodeFunctionData({ abi: ERC20, functionName, args });
+  const data = encodeFunctionData({ abi: ERC20, functionName, args: abiArgs(functionName, args) });
   // the empty fields are the ones web3 handed over, too
   const call = { data, from: undefined, gasPrice: undefined, gas: undefined, to };
   const result: string = await rpc(provider, 'eth_call', [call, 'latest']);
 
-  if (!result) return null;
+  if (!result) return result;
   if (result.length <= 2) {
     throw new Error(
       "Returned values aren't valid, did it run Out of Gas? You might also see this error if you are not using the correct ABI for the contract you are retrieving data from, requesting data from a block number that does not exist, or querying a node which is not fully synced.",
@@ -256,16 +314,20 @@ export function tokenAddress(token: string | undefined): string {
 }
 
 export function encodeTransfer(to: string, amount: string): string {
-  return encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [to, toBigInt(amount)] });
+  return encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: abiArgs('transfer', [to, amount]) });
 }
 
-/** Hands the transaction to the wallet and waits until it is mined, like web3; returns the hash of the receipt. */
+/**
+ * Hands the transaction to the wallet and waits until it is mined, like web3; returns the hash of the receipt. The
+ * receipt of a token transaction (`token`) carries its events instead of its logs, as web3's contract send gave it.
+ */
 export async function sendTransaction(
   provider: InjectedProvider | undefined,
   transaction: Record<string, unknown>,
+  token = false,
 ): Promise<string> {
   const hash = await rpc(provider, 'eth_sendTransaction', [inputTransaction(transaction)]);
-  const receipt = await waitForReceipt(provider, hash);
+  const receipt = await waitForReceipt(provider, hash, token);
   return receipt.transactionHash;
 }
 
@@ -273,10 +335,19 @@ function getReceipt(provider: InjectedProvider | undefined, hash: string): Promi
   return rpc(provider, 'eth_getTransactionReceipt', [hash], formatReceipt);
 }
 
-async function waitForReceipt(provider: InjectedProvider | undefined, hash: string): Promise<Receipt> {
+// Only a failed transaction shows its receipt, and a failed transaction has no logs, so its events are empty.
+function withEvents(receipt: Receipt, token: boolean): Receipt {
+  if (!token || !Array.isArray(receipt.logs) || receipt.logs.length) return receipt;
+
+  const formatted: Receipt = { ...receipt, events: {} };
+  delete formatted.logs;
+  return formatted;
+}
+
+async function waitForReceipt(provider: InjectedProvider | undefined, hash: string, token: boolean): Promise<Receipt> {
   // a failure of the first look only starts the polling
   const first = await getReceipt(provider, hash).catch(() => undefined);
-  if (first?.blockHash) return checkReceipt(first);
+  if (first?.blockHash) return checkReceipt(withEvents(first, token));
 
   for (let poll = 1; ; poll++) {
     await new Promise((resolve) => setTimeout(resolve, RECEIPT_POLL_INTERVAL));
@@ -287,7 +358,7 @@ async function waitForReceipt(provider: InjectedProvider | undefined, hash: stri
     } catch (e) {
       throw web3Error({ message: 'Failed to check for transaction receipt:', data: e });
     }
-    if (receipt?.blockHash) return checkReceipt(receipt);
+    if (receipt?.blockHash) return checkReceipt(withEvents(receipt, token));
 
     if (poll > RECEIPT_POLL_LIMIT) {
       throw Object.assign(

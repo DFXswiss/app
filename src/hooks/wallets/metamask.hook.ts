@@ -279,15 +279,20 @@ export function useMetaMask(): MetaMaskInterface {
       }
 
       const data = encodeTransfer(to, adjustedAmount);
-      return sendTransaction(ethereum(), {
-        from,
-        maxPriorityFeePerGas: null,
-        maxFeePerGas: null,
-        gasPrice: config?.gasPrice,
-        data,
-        gas: undefined,
-        to: token,
-      });
+      // web3's contract send left out a gas price that is not set or zero
+      return sendTransaction(
+        ethereum(),
+        {
+          from,
+          maxPriorityFeePerGas: null,
+          maxFeePerGas: null,
+          gasPrice: config?.gasPrice ? String(config.gasPrice) : undefined,
+          data,
+          gas: undefined,
+          to: token,
+        },
+        true,
+      );
     }
   }
 

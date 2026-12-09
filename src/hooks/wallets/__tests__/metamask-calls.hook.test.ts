@@ -452,6 +452,24 @@ describe('createTransaction', () => {
     });
   });
 
+  it.each([0, null, NaN])('leaves out a token gas price of %p, as web3 did', async (gasPrice) => {
+    await setup().createTransaction(new BigNumber(1500000), token, ADDRESS, TO, {
+      isWeiAmount: true,
+      gasPrice: gasPrice as number,
+    });
+
+    const sent = requests()[0].params[0];
+    expect(Object.keys(sent)).toContain('gasPrice');
+    expect(sent.gasPrice).toBeUndefined();
+  });
+
+  it('refuses a token gas price with decimals before asking the wallet', async () => {
+    await expect(
+      setup().createTransaction(new BigNumber(1500000), token, ADDRESS, TO, { isWeiAmount: true, gasPrice: 1.5 }),
+    ).rejects.toThrow('Error: [number-to-bn] while converting number "1.5" to BN.js instance');
+    expect(ethereum.request).not.toHaveBeenCalled();
+  });
+
   it('does not send a token without its address', async () => {
     await expect(
       setup().createTransaction(new BigNumber(1), { type: AssetType.TOKEN } as Asset, ADDRESS, TO, {
