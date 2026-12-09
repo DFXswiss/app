@@ -163,6 +163,38 @@ describe('createWalletClient', () => {
     expect(window.localStorage.getItem(locKey)).toBe(locEntries);
   });
 
+  it('moves the cache a STG build on localhost kept under the app host key to its own key', () => {
+    mockRpIdFor.mockReturnValue('localhost');
+    const oldKey = 'dfx.wallet.credentials.v1.stg-app.dfx.swiss';
+    const entries = JSON.stringify([
+      { credentialId: 'bW92ZWQ', rpId: 'localhost', state: 'active', seedCheckAddress: '0x3', createdAt: 1 },
+    ]);
+    window.localStorage.setItem(oldKey, entries);
+    let seenByCache: string | null = null;
+    mockCacheCreated.mockImplementationOnce(() => {
+      seenByCache = window.localStorage.getItem('dfx.wallet.credentials.v1.stg.localhost');
+      return undefined;
+    });
+
+    createWalletClient();
+
+    expect(seenByCache).toBe(entries);
+    expect(window.localStorage.getItem(oldKey)).toBeNull();
+  });
+
+  it('leaves the app host key alone on the hosted page', () => {
+    const key = 'dfx.wallet.credentials.v1.stg-app.dfx.swiss';
+    const entries = JSON.stringify([
+      { credentialId: 'aG9zdGVk', rpId: 'stg-app.dfx.swiss', state: 'active', createdAt: 1 },
+    ]);
+    window.localStorage.setItem(key, entries);
+
+    createWalletClient();
+
+    expect(window.localStorage.getItem(key)).toBe(entries);
+    expect(storageEntries().map(([stored]) => stored)).toEqual([key]);
+  });
+
   it('keeps the cache of the loc app on localhost under the plain key', () => {
     mockWalletEnvForHost.mockReturnValue('loc');
     mockRpIdFor.mockReturnValue('localhost');

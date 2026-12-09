@@ -15,7 +15,12 @@ import {
 import { Api } from '../../../config/api';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { credentialBytes } from './passkey-bytes';
-import { browserStorage, credentialCacheStorageKey, dropLegacyCredentialEntries } from './passkey-cache-legacy';
+import {
+  browserStorage,
+  credentialCacheStorageKey,
+  dropLegacyCredentialEntries,
+  moveCredentialEntries,
+} from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
 import type { OpenPasskey } from './passkey-session';
 
@@ -86,6 +91,14 @@ export function createWalletClient() {
   // with the loc app on the same address but not its wallet-api, so its cache gets a key of its own.
   const rpId = rpIdFor(env, window.location.hostname);
   const cachePrefix = rpId === RP_IDS[env] ? CREDENTIAL_CACHE_PREFIX : `${CREDENTIAL_CACHE_PREFIX}.${env}`;
+  // Before that, such a build kept its cache under the key of the environment's app host; those entries move over.
+  if (cachePrefix !== CREDENTIAL_CACHE_PREFIX) {
+    moveCredentialEntries(
+      browserStorage(),
+      credentialCacheStorageKey(CREDENTIAL_CACHE_PREFIX, RP_IDS[env]),
+      credentialCacheStorageKey(cachePrefix, rpId),
+    );
+  }
   // Entries the earlier backend-passkey app left under the same key break registration; they go first.
   dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId));
   const cache = new CredentialCache(undefined, cachePrefix, rpId);

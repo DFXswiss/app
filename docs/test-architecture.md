@@ -1373,7 +1373,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   on the retired staging host stg.app.dfx.swiss with placeholder values, stored under the cache key of the new staging
   host stg-app.dfx.swiss; the "current" entry is a guess at what `@dfx.swiss/wallet` writes (credentialId, rpId,
   state), not a value taken from the SDK. A green run does not prove that the published SDK writes
-  entries the cleanup keeps, nor how a real browser behaves when storage is full or blocked.
+  entries the cleanup keeps, nor how a real browser behaves when storage is full or blocked. The `moveCredentialEntries`
+  cases (a STG build on localhost moving its cache from the app-host key to `<prefix>.stg.localhost`) use hand-written
+  entries in the shape the SDK's `CachedPasskeyCredential` declares (credentialId, rpId, state, createdAt); a green run
+  does not prove a cache the SDK wrote on a real page, nor that the SDK reads the merged list.
 - **The wallet entry unit test replaces the session, the page tree, and the connect form.**
   `src/__tests__/wallet-entry.test.tsx` replaces the service names from `App`, `@dfx.swiss/react`,
   `react-i18next`, `@dfx.swiss/react-components`, the connect wrapper, the custody-asset list, and the layout,
