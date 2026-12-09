@@ -2,6 +2,9 @@
 #   docker compose -p dfx-e2e-stack -f e2e-stack/compose.yml -f e2e-stack/compose.tests.yml run --rm tests
 services:
   tests:
+    # Same pattern as E2E_FRONTEND_IMAGE in compose.yml: CI builds this image with the GitHub Actions cache and
+    # passes its tag, and scripts/up.sh then skips its own build.
+    image: ${E2E_TESTS_IMAGE:-dfx-e2e-stack-tests:e2e}
     build:
       # Relative to this file's directory (e2e-stack/), so `..` is the repo root.
       context: ..
@@ -20,15 +23,15 @@ services:
       # be a mapping; a bare key fails schema validation and takes the entire stack with it.
       frontend-widget:
         condition: service_healthy
-      # The browser's API host (localhost:3000 in the bundle) is the gateway, which also carries /v1/wallet/*.
-      gateway:
+      # The browser's API host (localhost:3000 in the bundle) is front-api, which also carries /v1/wallet/*.
+      front-api:
         condition: service_healthy
       # wallet-api is healthy before the sync service starts (compose.yml), and the sync service is healthy only
       # once its chain index is within 2 blocks of the node, so the passkey wallet specs start against a synced wallet-api.
       wallet-sync:
         condition: service_healthy
       # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts): tls-edge is healthy once its certificate
-      # exists, and it fronts the STG and DEV builds and gateways; the sync services of wallet-api in STG and DEV
+      # exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
       # are healthy only after their wallet-api.
       tls-edge:
         condition: service_healthy
@@ -39,12 +42,12 @@ services:
     environment:
       E2E_FRONTEND_URL: ${E2E_FRONTEND_URL:-http://frontend.e2e.test}
       E2E_API_URL: ${E2E_API_URL:-http://api:3000}
-      # Where images/playwright/entrypoint.sh forwards the browser's localhost:3000: the gateway, which routes
-      # /v1/wallet/* to wallet-api and every other path to the API (the role of front-api).
-      E2E_LOOPBACK_UPSTREAM: ${E2E_LOOPBACK_UPSTREAM:-http://gateway:3000}
+      # Where images/playwright/entrypoint.sh forwards the browser's localhost:3000: front-api, which answers its
+      # own routes, forwards /v1/wallet/* to wallet-api and every other path to the API.
+      E2E_LOOPBACK_UPSTREAM: ${E2E_LOOPBACK_UPSTREAM:-http://front-api:3000}
       # The passkey wallet's backend (specs/fixtures/wallet-api.ts, specs/fixtures/regtest.ts).
       E2E_WALLET_API_URL: ${E2E_WALLET_API_URL:-http://wallet-api:3000}
-      E2E_GATEWAY_CONTROL_URL: ${E2E_GATEWAY_CONTROL_URL:-http://gateway:3999}
+      E2E_WALLET_LINK_CONTROL_URL: ${E2E_WALLET_LINK_CONTROL_URL:-http://wallet-link:3999}
       E2E_PRICE_MOCK_CONTROL_URL: ${E2E_PRICE_MOCK_CONTROL_URL:-http://price-mock:8081}
       E2E_WALLET_SYNC_URL: ${E2E_WALLET_SYNC_URL:-http://wallet-sync:3001}
       E2E_WALLET_PG_URL: ${E2E_WALLET_PG_URL:-postgres://wallet:wallet@wallet-db:5432/wallet}
@@ -63,7 +66,8 @@ services:
       E2E_PG_PASSWORD: ${E2E_PG_PASSWORD:-LocalDev2026}
       E2E_PG_DATABASE: ${E2E_PG_DATABASE:-dfx}
       CI: ${CI:-}
-      # Set by scripts/run.sh and by both CI workflows. Tells the coverage gate that every spec was
+      # Set by scripts/run.sh; the shards of full-stack-e2e.yml pass it empty (its last job runs the route gate once
+      # over all shards). Tells the coverage gate that every spec was
       # in scope, so it can require each route to have been navigated to and not just claimed.
       E2E_FULL_RUN: ${E2E_FULL_RUN:-}
       # This default MUST stay in sync with EVM_DEPOSIT_SEED in env/api.env (owned by the stack
