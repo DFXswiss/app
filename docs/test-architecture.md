@@ -1819,6 +1819,25 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   fake timers. A green run proves which quote the screen passes to `closeServices` and when it asks for a new one.
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
+- **The payment-link foreign-host full-stack cases abort the requests to that host.** The SEC-080 cases in
+  `e2e-stack/specs/payment-links.spec.ts` open `/pl` and `/pl/pos` with a `lightning=` link to
+  `https://attacker.example`, or put that address into `sessionStorage` before `/pl` loads, and abort every request
+  to that host while recording it. A green run proves that the page asks that host nothing and shows the refusal.
+  It does not prove what the page would show for a foreign host that answers.
+- **The payment-link origin unit tests replace the SDK, the network and the session store.**
+  `src/__tests__/payment-link-origin.context.test.tsx` renders the real `PaymentLinkProvider` with the real LNURL
+  helper against stubbed `@dfx.swiss/react` hooks, `fetchJson`, polling, navigation and session store. A green run
+  proves that a foreign link, stored address, callback or polled callback is neither fetched nor kept. It does not
+  prove what the API answers. `src/__tests__/payment-link-origin.test.ts` checks the address rule alone.
+- **The payment-link POS context unit test replaces the SDK and the network.**
+  `src/__tests__/payment-link-pos.context.test.tsx` renders the real `PaymentLinkPosContext` against a stubbed
+  `useApi().call` and `fetchJson`. A green run proves which requests the context sends for a link, a key, a payment,
+  a cancellation and the history, and that a foreign link is never loaded. It does not prove what the API answers.
+- **The payment-link MetaMask asset-order unit test replaces the SDK, MetaMask and the network.**
+  `src/__tests__/payment-link-metamask-asset-order.context.test.tsx` renders the real `PaymentLinkProvider` in the
+  in-app browser state with stubbed `@dfx.swiss/react` assets, a stubbed `useMetaMask` and `fetchJson`. A green run
+  proves that the balances are read dEURO first, wherever the pay request lists dEURO, and which asset is chosen. It
+  does not prove what a wallet reports or that a payment is sent.
 - **The staff hardware-key handbook spec answers the API and the local signing helper itself.**
   `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap` and `/admin/hardware-keys` with synthetic
   unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`, `hardwareKey`,
