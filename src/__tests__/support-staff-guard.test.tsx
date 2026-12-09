@@ -115,29 +115,36 @@ describe('guard.hook', () => {
     });
   });
 
+  // The RealUnit dashboard is for DFX internal staff only: RealUnit's own role is sent away like any foreign role.
   describe('useRealunitGuard', () => {
-    it('does not navigate for REALUNIT', () => {
-      mockSession = { role: UserRole.REALUNIT, address: '0x1' };
+    it.each([[UserRole.ADMIN], [UserRole.COMPLIANCE]])('does not navigate for %s', (role) => {
+      mockSession = { role, address: '0x1' };
       renderHook(() => useRealunitGuard());
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('navigates for a foreign role', () => {
-      mockSession = { role: UserRole.MARKETING, address: '0x1' };
-      renderHook(() => useRealunitGuard('/home'));
-      expect(mockNavigate).toHaveBeenCalledWith('/home', { setRedirect: true });
-    });
+    it.each([[UserRole.REALUNIT], [UserRole.SUPPORT], [UserRole.USER], [UserRole.MARKETING]])(
+      'navigates for %s',
+      (role) => {
+        mockSession = { role, address: '0x1' };
+        renderHook(() => useRealunitGuard('/home'));
+        expect(mockNavigate).toHaveBeenCalledWith('/home', { setRedirect: true });
+      },
+    );
   });
 
   describe('useRealunitQuotesGuard', () => {
-    it.each([[UserRole.ADMIN], [UserRole.REALUNIT], [UserRole.COMPLIANCE], [UserRole.SUPPORT]])(
-      'does not navigate for %s',
-      (role) => {
-        mockSession = { role, address: '0x1' };
-        renderHook(() => useRealunitQuotesGuard());
-        expect(mockNavigate).not.toHaveBeenCalled();
-      },
-    );
+    it.each([[UserRole.ADMIN], [UserRole.COMPLIANCE], [UserRole.SUPPORT]])('does not navigate for %s', (role) => {
+      mockSession = { role, address: '0x1' };
+      renderHook(() => useRealunitQuotesGuard());
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('navigates for REALUNIT', () => {
+      mockSession = { role: UserRole.REALUNIT, address: '0x1' };
+      renderHook(() => useRealunitQuotesGuard('/denied'));
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+    });
 
     it('navigates for MARKETING', () => {
       mockSession = { role: UserRole.MARKETING, address: '0x1' };

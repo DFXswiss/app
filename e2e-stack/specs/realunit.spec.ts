@@ -1,8 +1,8 @@
 /**
  * RealUnit area screens.
  *
- * Quotes screens use useRealunitQuotesGuard (Admin | RealUnit | Compliance | Support).
- * All other RealUnit routes use useRealunitGuard (Admin | RealUnit | Compliance only).
+ * Quotes screens use useRealunitQuotesGuard (Admin | Compliance | Support).
+ * All other RealUnit routes use useRealunitGuard (Admin | Compliance only); the RealUnit role is sent away from both.
  *
  * getAdminQuotes is a DB query against transaction_request (not the subgraph). A SQL-inserted
  * WaitingForPayment Buy row can exercise list/detail/deactivate against the real API; that does
@@ -110,14 +110,14 @@ function tableHeader(page: Page, label: string): Locator {
 
 test.describe('RealUnit area', () => {
   test.beforeAll(async () => {
-    const { wallet } = await loginAs('RealUnit');
+    const { wallet } = await loginAs('Compliance');
     const userRow = await queryOne<{ userDataId: number }>('SELECT "userDataId" FROM "user" WHERE address = $1', [
       wallet.address,
     ]);
     if (userRow?.userDataId == null) {
-      throw new Error(`beforeAll: no userDataId for RealUnit wallet ${wallet.address}`);
+      throw new Error(`beforeAll: no userDataId for Compliance wallet ${wallet.address}`);
     }
-    await ensureStaffKycClearance(userRow.userDataId, 'RealUnit');
+    await ensureStaffKycClearance(userRow.userDataId, 'Compliance');
   });
 
   test.afterAll(async () => {
@@ -151,37 +151,65 @@ test.describe('RealUnit area', () => {
     expect(status, 'GET /v1/realunit/compliance/customers must reject a plain User role').toBe(403);
   });
 
-  // The section nav lives outside the overview body, so its links mount even while the body
-  // is still a spinner. The body bug is unchanged: fetchHolders()/fetchTokenInfo() have no
-  // .catch(), so a rejected subgraph request leaves holders empty and tokenInfo undefined and
-  // the overview headings never replace the spinner.
-  test.fail(
-    '/realunit empty state — overview body stuck on spinner (fetchHolders/fetchTokenInfo no .catch)',
-    async ({ page }) => {
-      const { jwt } = await loginAs('RealUnit');
-      const { pageErrors, consoleErrors } = attachErrorListeners(page);
+  // RealUnit's own staff do not reach the dashboard yet (REALUNIT_DASHBOARD_ROLES): every route sends the role away,
+  // and the menu has no RealUnit entry for it.
+  test('RealUnit role is denied all RealUnit routes and sees no RealUnit menu entry', async ({ page }) => {
+    const { jwt } = await loginAs('RealUnit');
 
-      await openScreen(page, '/realunit', jwt);
+    for (const route of REALUNIT_ROUTES) {
+      const target = concretePath(route);
+      await gotoWithSession(page, target, jwt);
+      await page.waitForLoadState('networkidle');
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: `RealUnit must be redirected away from ${target}`,
+          timeout: 15000,
+        })
+        .not.toBe(normPath(target));
+    }
 
-      await expect(page.getByRole('link', { name: 'RealUnit Support' })).toBeVisible();
-      await expect(page.getByRole('link', { name: 'RealUnit Compliance' })).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Promo codes' })).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Referrals' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Top Holders' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Pending Transactions' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Received Transactions' })).toBeVisible();
-      await expect(page.getByText('No pending transactions found')).toBeVisible();
-      await expect(page.getByText('No received transactions found')).toBeVisible();
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    const menu = page.locator('#dfx-navigation-menu');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(0);
+  });
 
-      assertNoErrors(pageErrors, consoleErrors);
-    },
-  );
+  // The public holder list and token info come from routes the API serves only with realUnit on. The E2E API runs
+  // with realUnit off, so both answer 404 and the overview shows them as not available; the pending and received
+  // transactions below still render.
+  test('/realunit overview shows holders and token info as not available and the rest of the page', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    let public404 = 0;
+    page.on('response', (response) => {
+      const url = response.url();
+      if (response.status() === 404 && (url.includes('/v1/realunit/holders') || url.includes('/v1/realunit/tokenInfo')))
+        public404 += 1;
+    });
+
+    await openScreen(page, '/realunit', jwt);
+
+    await expect(page.getByRole('link', { name: 'RealUnit Support' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'RealUnit Compliance' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Promo codes' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Referrals' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Top Holders' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Pending Transactions' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Received Transactions' })).toBeVisible();
+    await expect(page.getByText('Not available')).toHaveCount(4);
+    expect(public404, 'GET realunit/holders and realunit/tokenInfo answered 404').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
 
   // The E2E API has no RealUnit graph URL, so GET /v1/realunit/admin/stats/holders returns 503
   // "RealUnit graph URL is not configured". The screen shows the hint. The browser line names
   // no URL, so only one such line is dropped per counted holder-stats 503. pageerror stays strict.
-  test('RealUnit opens treasury and insights from the section nav', async ({ page }) => {
-    const { jwt } = await loginAs('RealUnit');
+  test('Compliance opens treasury and insights from the section nav', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
     let holderStats503 = 0;
@@ -247,7 +275,7 @@ test.describe('RealUnit area', () => {
   test('/realunit/treasury: payouts panel shows the error hint while admin/payouts is not mounted', async ({
     page,
   }) => {
-    const { jwt } = await loginAs('RealUnit');
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
     let payouts404 = 0;
@@ -275,49 +303,48 @@ test.describe('RealUnit area', () => {
   // GET /v1/realunit/admin/holders returns 503 when the graph URL is not configured. The screen
   // shows the failure sentence. The browser line names no URL, so only one such line is dropped
   // per counted admin-holders 503. pageerror stays strict.
-  test(
-    '/realunit/holders empty state — uncaught ApiException from fetchHolders() (no .catch; reading document)',
-    async ({ page }) => {
-      const { jwt } = await loginAs('RealUnit');
-      const { pageErrors, consoleErrors } = attachErrorListeners(page);
+  test('/realunit/holders empty state — uncaught ApiException from fetchHolders() (no .catch; reading document)', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
-      let adminHolders503 = 0;
-      page.on('response', (response) => {
-        if (response.status() === 503 && response.url().includes('/v1/realunit/admin/holders')) {
-          adminHolders503 += 1;
+    let adminHolders503 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 503 && response.url().includes('/v1/realunit/admin/holders')) {
+        adminHolders503 += 1;
+      }
+    });
+
+    await openScreen(page, '/realunit/holders', jwt);
+
+    await expect(page.getByRole('heading', { name: /All Holders/ })).toBeVisible();
+    await expect(tableHeader(page, 'Address')).toBeVisible();
+    await expect(tableHeader(page, 'Balance')).toBeVisible();
+    await expect(tableHeader(page, 'Percentage')).toBeVisible();
+    await expect(tableHeader(page, 'E-mail')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await expect(page.locator('tbody tr')).toHaveCount(0);
+    await expect(page.getByText('Failed to load holders.')).toBeVisible();
+
+    const adminHolders503Line =
+      'Failed to load resource: the server responded with a status of 503 (Service Unavailable)';
+    let remainingAdminHolders503 = adminHolders503;
+    assertNoErrors(
+      pageErrors,
+      consoleErrors.filter((msg) => {
+        if (msg === adminHolders503Line && remainingAdminHolders503 > 0) {
+          remainingAdminHolders503 -= 1;
+          return false;
         }
-      });
-
-      await openScreen(page, '/realunit/holders', jwt);
-
-      await expect(page.getByRole('heading', { name: /All Holders/ })).toBeVisible();
-      await expect(tableHeader(page, 'Address')).toBeVisible();
-      await expect(tableHeader(page, 'Balance')).toBeVisible();
-      await expect(tableHeader(page, 'Percentage')).toBeVisible();
-      await expect(tableHeader(page, 'E-mail')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
-      await expect(page.locator('tbody tr')).toHaveCount(0);
-      await expect(page.getByText('Failed to load holders.')).toBeVisible();
-
-      const adminHolders503Line =
-        'Failed to load resource: the server responded with a status of 503 (Service Unavailable)';
-      let remainingAdminHolders503 = adminHolders503;
-      assertNoErrors(
-        pageErrors,
-        consoleErrors.filter((msg) => {
-          if (msg === adminHolders503Line && remainingAdminHolders503 > 0) {
-            remainingAdminHolders503 -= 1;
-            return false;
-          }
-          return true;
-        }),
-      );
-    },
-  );
+        return true;
+      }),
+    );
+  });
 
   test('/realunit/quotes list renders empty or ErrorHint without crash', async ({ page }) => {
-    const { jwt } = await loginAs('RealUnit');
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
     await openScreen(page, '/realunit/quotes', jwt);
@@ -341,7 +368,7 @@ test.describe('RealUnit area', () => {
   });
 
   test('/realunit/quotes/:id with implausible id shows not-found or ErrorHint', async ({ page }) => {
-    const { jwt } = await loginAs('RealUnit');
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
     const path = `/realunit/quotes/${IMPLAUSIBLE_ID}`;
 
@@ -385,9 +412,9 @@ test.describe('RealUnit area', () => {
     return id;
   }
 
-  test('RealUnit can deactivate a seeded WaitingForPayment Buy quote', async ({ page }) => {
+  test('Compliance can deactivate a seeded WaitingForPayment Buy quote', async ({ page }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
-    const { jwt } = await loginAs('RealUnit');
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
     await openScreen(page, `/realunit/quotes/${quoteId}`, jwt);
@@ -492,7 +519,7 @@ test.describe('RealUnit area', () => {
   });
 
   test('/realunit/transactions list renders empty or ErrorHint without crash', async ({ page }) => {
-    const { jwt } = await loginAs('RealUnit');
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
     await openScreen(page, '/realunit/transactions', jwt);
@@ -512,7 +539,7 @@ test.describe('RealUnit area', () => {
   });
 
   test('/realunit/transactions/:id with implausible id shows not-found or ErrorHint', async ({ page }) => {
-    const { jwt } = await loginAs('RealUnit');
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
     const path = `/realunit/transactions/${IMPLAUSIBLE_ID}`;
 
@@ -535,7 +562,7 @@ test.describe('RealUnit area', () => {
   // browser line names no URL, so only one such line is dropped per counted account 503. pageerror stays
   // strict: it is what the missing .catch() used to raise.
   test('/realunit/user/:address empty state for an address that never held REALU', async ({ page }) => {
-    const { jwt } = await loginAs('RealUnit');
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
     const path = `/realunit/user/${NEVER_HELD_ADDRESS}`;
 
@@ -570,7 +597,7 @@ test.describe('RealUnit area', () => {
     const customer = await createUser({ tag: 'ru-support' });
     await createSupportIssue(customer.jwt, { type: 'GenericIssue' });
 
-    const { jwt } = await loginAs('RealUnit');
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
     await openScreen(page, '/realunit/support', jwt);
@@ -586,7 +613,7 @@ test.describe('RealUnit area', () => {
   });
 
   test('/realunit/support/issue/:id with implausible id shows clean ErrorHint', async ({ page }) => {
-    const { jwt } = await loginAs('RealUnit');
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
     const path = `/realunit/support/issue/${IMPLAUSIBLE_ID}`;
 
@@ -601,7 +628,7 @@ test.describe('RealUnit area', () => {
   });
 
   test('/realunit/compliance list renders search UI and result count or empty copy', async ({ page }) => {
-    const { jwt } = await loginAs('RealUnit');
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
     await openScreen(page, '/realunit/compliance', jwt);
@@ -619,7 +646,7 @@ test.describe('RealUnit area', () => {
   });
 
   test('/realunit/compliance/user/:id with implausible id shows clean ErrorHint', async ({ page }) => {
-    const { jwt } = await loginAs('RealUnit');
+    const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
     const path = `/realunit/compliance/user/${IMPLAUSIBLE_ID}`;
 
