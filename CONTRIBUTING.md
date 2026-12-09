@@ -675,7 +675,9 @@ at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
 [`.github/workflows/a38-pr-event.yml`](.github/workflows/a38-pr-event.yml)
 (`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
 the guard on `workflow_run`; the pinned guard resolves the pull request by its
-head branch and head commit. The signal follows the open draft DFXswiss/agent#623,
+head branch and head commit. A finished CI run (PR CI, Visual regression) starts
+no guard run (the owner's lean-CI rule of 2026-12-09): the guard's sweep at
+minutes 17 and 47 of each hour picks it up. The signal follows the open draft DFXswiss/agent#623,
 which the pinned guard documentation does not describe yet. `workflow_approval.workflows` stays a required field
 there but no longer filters: after a fresh enforce pass the guard approves
 every initial held fork `pull_request` run. `dfx pr guard` is
@@ -687,7 +689,8 @@ on the same fork and branch still needs, with the `actions: write` permission it
 has. Protection rules and bounds are in the pinned guard documentation.
 
 This is a **public** repository. GitHub-hosted runners execute the heavy suite
-(Jest, `build:dev`, `widget:dev`, handbook smoke, full-stack E2E, CodeQL).
+(Jest, `build:dev`, `widget:dev`, handbook smoke, and on demand full-stack E2E
+and CodeQL).
 A38 does not replace those GitHub checks. The author report only covers the
 light local jobs in `.github/a38.json` (`npm run lint` and
 `npm run format:md:check`). Do not run Jest, production builds, widget
@@ -1225,9 +1228,11 @@ in the pull request.
 | ----------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | Full-stack E2E    | [`.github/workflows/full-stack-e2e.yml`](.github/workflows/full-stack-e2e.yml) | `gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop` |
 | Visual regression | [`.github/workflows/visual.yml`](.github/workflows/visual.yml)                 | `gh workflow run visual.yml --repo DFXswiss/app --ref <your branch>`       |
+| CodeQL            | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)                 | `gh workflow run codeql.yml --repo DFXswiss/app --ref <your branch>`       |
 
-In the web: **Actions** → the workflow (**Full-stack E2E** or **Visual
-regression**) → **Run workflow**, choose the inputs, **Run workflow**.
+In the web: **Actions** → the workflow (**Full-stack E2E**, **Visual
+regression** or **CodeQL Advanced**) → **Run workflow**, choose the inputs,
+**Run workflow**.
 
 **Full-stack E2E** runs the four services of the product at their current
 heads. All four repositories have the branches `develop`, `staging` and `main`.

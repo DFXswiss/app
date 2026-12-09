@@ -14,7 +14,6 @@
     "workflows": [
       ".github/workflows/pr.yml",
       ".github/workflows/pr-review-bot.yml",
-      ".github/workflows/codeql.yml",
       ".github/workflows/ci-on-ready.yaml",
       ".github/workflows/handbook-check.yaml",
       ".github/workflows/release-source-branch.yml"
