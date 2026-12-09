@@ -57,7 +57,8 @@ services:
       E2E_PG_PASSWORD: ${E2E_PG_PASSWORD:-LocalDev2026}
       E2E_PG_DATABASE: ${E2E_PG_DATABASE:-dfx}
       CI: ${CI:-}
-      # Set by scripts/run.sh and by the last job of full-stack-e2e.yml (over all shards). Tells the coverage gate that every spec was
+      # Set by scripts/run.sh; the shards of full-stack-e2e.yml pass it empty (its last job runs the route gate once
+      # over all shards). Tells the coverage gate that every spec was
       # in scope, so it can require each route to have been navigated to and not just claimed.
       E2E_FULL_RUN: ${E2E_FULL_RUN:-}
       # This default MUST stay in sync with EVM_DEPOSIT_SEED in env/api.env (owned by the stack
