@@ -455,9 +455,9 @@ test.describe('SEPA + misc e2e', () => {
   });
 
   test('/stickers valid Lightning payment route validates and enables Download', async ({ page }) => {
-    // The e2e API (ENVIRONMENT=loc) has the product switches paymentLinks and lightning off on develop, so the
-    // payment-link routes are unmounted; DFXswiss/backend#6730 switches them on as in production and
-    // DFXswiss/app#1809 removes this mark. Declared in docs/test-architecture.md (reality declaration, payment links).
+    // The e2e API (ENVIRONMENT=loc) has the product switches paymentLinks and lightning on on the API's develop branch,
+    // as in production; DFXswiss/app#1809 removes this mark with the fixes the run needs (the reason text below is
+    // older). Declared in docs/test-architecture.md (reality declaration, payment links).
     test.fixme(
       true,
       'payment links and Lightning are off in the e2e API (loc) until DFXswiss/backend#6730; DFXswiss/app#1809 runs this case',

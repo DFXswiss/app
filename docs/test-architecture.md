@@ -378,17 +378,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   (`/safe shows the error hint while the custody routes are not mounted`) accepts that unavailable answer: the `404`,
   the title `My DFX Safe` and the error hint instead of the portfolio. A green run proves only that unavailable state,
   not that the portfolio, its balances, history or orders load.
-- **Eight payment-link cases do not run until the e2e API switches payment links on.** The e2e API runs
-  `ENVIRONMENT=loc`, where DFXswiss/backend develop keeps the product switches `paymentLinks` and `lightning` off
-  (production has both on), so the payment-link routes are unmounted and `GET /v1/paymentLink` answers `404`. Seven
-  cases of `e2e-stack/specs/payment-links.spec.ts` (`/routes` empty and mixed, `/pl` merchant display and real
-  `lightning=` URL, `/pl/assign`, `/pl/pos` unauthenticated, `/invoice` valid recipient) and the `/stickers` valid
-  route case of `e2e-stack/specs/sepa-misc.spec.ts` are marked `test.fixme` with the reason `PAYMENT_LINKS_PENDING`.
-  A green run proves nothing about payment links, the payment routes list, `/pl`, `/pl/assign`, `/pl/pos`, `/invoice`
-  or `/stickers` with a real route, except the payment of a real link on `/pl` with the injected wallet of an in-app
-  browser, which runs against an API whose `loc` configuration has both switches on (entry "The in-app wallet payment
-  case on `/pl`" below). DFXswiss/backend#6730 turns both on in `loc`, and DFXswiss/app#1809
-  removes the marks together with the fixes those runs need.
+- **Eight payment-link cases do not run yet.** The e2e API runs `ENVIRONMENT=loc`, whose configuration on the API's
+  develop branch has the product switches `paymentLinks` and `lightning` on, as production does. Seven cases of
+  `e2e-stack/specs/payment-links.spec.ts` (`/routes` empty and mixed, `/pl` merchant display and real `lightning=`
+  URL, `/pl/assign`, `/pl/pos` unauthenticated, `/invoice` valid recipient) and the `/stickers` valid route case of
+  `e2e-stack/specs/sepa-misc.spec.ts` stay marked `test.fixme` with the reason `PAYMENT_LINKS_PENDING` until #1809
+  removes the marks together with the fixes those runs need. A green run proves nothing about payment links, the
+  payment routes list, `/pl`, `/pl/assign`, `/pl/pos`, `/invoice` or `/stickers` with a real route, except the payment
+  of a real link on `/pl` with the injected wallet of an in-app browser (entry "The in-app wallet payment case on
+  `/pl`" below).
 - **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
   `api` service. The
   stack's network has no route out, so each lookup of an external host name fails only after about 5 s and holds a
