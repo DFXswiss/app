@@ -2,5 +2,6 @@
   "serviceNotice": true,
   "passwordWallet": true,
   "walletManagement": true,
-  "debugQuery": true
+  "debugQuery": true,
+  "walletInvitation": true
 }
