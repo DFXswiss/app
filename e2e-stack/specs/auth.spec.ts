@@ -270,7 +270,7 @@ test.describe('Auth area e2e', () => {
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/');
     // Root page uses dfxStyle hero copy + home tiles (img fragments from feature-tree).
-    await expect(page.getByText(/Access all/i)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
     await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
     await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
     await expect(page.locator('img[src*="swap"]')).toBeVisible();
@@ -1014,8 +1014,8 @@ test.describe('Auth area e2e', () => {
   // /wallet/* — passkey wallet subpages. Without an open passkey (a reload ends it, keys live in tab
   // memory only) each one shows the unlock form and keeps its own route, so the desk opens that same
   // page after the unlock. The language query is a one-shot configuration parameter and is removed
-  // after setup; `feature` stays. The unlocked pages are covered by the Jest desk tests and the
-  // e2e/passkey-wallet.spec.ts visual spec; this stack does not start wallet-api.
+  // after setup; `feature` stays. The unlocked wallet runs against the real wallet-api in
+  // passkey-wallet.spec.ts.
   // ---------------------------------------------------------------------------
 
   for (const subpage of [
@@ -1230,6 +1230,13 @@ test.describe('Auth area e2e', () => {
 
     // ConnectMail auto-selected: email field + Next.
     await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+    // The disabled mail-login action keeps its grey label in the wallet design.
+    const disabledNext = page
+      .locator('.dfx-wallet-shell .dfx-wallet-auth-content')
+      .getByRole('button', { name: 'Next' });
+    await expect(disabledNext).toBeVisible();
+    await expect(disabledNext).toBeDisabled();
+    await expect(disabledNext).toHaveCSS('color', 'rgb(116, 128, 149)');
     await page.getByPlaceholder('example@mail.com').fill(email);
 
     const mailPost = page.waitForResponse((response) => {

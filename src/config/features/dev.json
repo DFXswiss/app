@@ -1,3 +1,5 @@
 {
-  "serviceNotice": true
+  "serviceNotice": true,
+  "passwordWallet": true,
+  "debugQuery": true
 }

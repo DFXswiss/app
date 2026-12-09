@@ -952,10 +952,12 @@ test('PR CI never brings the stack up and its sequential jobs share 9 minutes', 
   assert.ok(minutes('lint') <= 9, 'lint ends within 9 minutes');
   assert.equal(jobNeeds(pr, 'lint'), null, 'lint waits for no job');
   const stack = read('.github/workflows/e2e-stack.yml');
-  const called = Number(
-    job(stack, 'e2e').match(/timeout-minutes: \$\{\{ \(inputs\.called && !inputs\.full\) && (\d+) \|\| 45 \}\}/)?.[1],
+  const limits = job(stack, 'e2e').match(
+    /timeout-minutes: \$\{\{ \(inputs\.called && !inputs\.full\) && (\d+) \|\| (\d+) \}\}/,
   );
+  const called = Number(limits?.[1]);
   assert.ok(called > 0, 'the called path has its own limit');
+  assert.ok(Number(limits?.[2]) > called, 'a full run has its own, longer limit');
   // Build and test is three parallel jobs. The summary job and Full-stack E2E both start after
   // the slowest of them, side by side, so the run shares 9 minutes: the parts, then the longer
   // of the two.

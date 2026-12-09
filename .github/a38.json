@@ -100,6 +100,11 @@
       "reason": "Publishes SHA-tagged E2E accelerator images to GHCR. The workflow is explicitly not a merge gate."
     },
     {
+      "workflow": ".github/workflows/e2e-images.yml",
+      "job": "warm-wallet-api-cache",
+      "reason": "Warms the GitHub Actions cache of the wallet-api and electrs images on develop. Cache housekeeping, not a code or test suite, and not a merge gate."
+    },
+    {
       "workflow": ".github/workflows/visual.yml",
       "job": "compare",
       "reason": "GitHub-hosted visual regression shards in the pinned Playwright image on ubuntu-24.04-arm. The baselines exist only for that image, so the comparison is not a local author-measured job."

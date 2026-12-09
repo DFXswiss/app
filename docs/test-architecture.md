@@ -19,7 +19,7 @@ built yet; nothing here may describe a capability as existing when it does not.
 | Translations        | `scripts/checks/translation-catalogs.mjs`                    | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders                                      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                     | `pr.yml` lint job on every pull request: `node --test` with 100 % lines/branches/functions, then the check                                                                                           |
 | Full-stack E2E      | `e2e-stack/`                                                 | the seam between frontend, API and database: screens, contracts, persistence                                                                    | any money movement — every process-gated job except Scorechain is off during the run; the Buy and Sell request gates are open; any swap function, because the API's `loc` feature flag `swap: false` leaves the swap routes unmounted | drafts run (mode=none unless paired; stack runs by hand); paired: local mode=paired-attested, stack once in the coordinator; else a run started by hand (any base_ref) or the nightly run on develop |
 | Route ownership     | `e2e-stack/specs/route-coverage.spec.ts`                     | every route in `src/App.tsx` has exactly one registry claim, naming an existing suite                                                           | that the claiming suite opened the route (checked on full runs only)                                                                                                                                                                  | `pr.yml` lint job on every pull request: `npx playwright test --project=coverage-gate --no-deps`                                                                                                     |
-| Visual regression   | `e2e/`                                                       | appearance against committed screenshot baselines                                                                                               | function                                                                                                                                                                                                                              | every pull request: `visual.yml`, six shards in the pinned Playwright image on `ubuntu-24.04-arm`; specs in `e2e/visual/live-backend-specs.json` only by hand                                        |
+| Visual regression   | `e2e/`                                                       | appearance against committed screenshot baselines                                                                                               | function                                                                                                                                                                                                                              | every pull request: `visual.yml`, ten shards in the pinned Playwright image on `ubuntu-24.04-arm`; specs in `e2e/visual/live-backend-specs.json` only by hand                                        |
 
 A develop app/backend pull request that declares a pair runs the same stack once in the trusted
 coordinator instead of starting it in either repository's local job. PR CI never brings the stack up;
@@ -80,7 +80,9 @@ skipped and 1 failed, in 9.6 minutes on a single worker. The failure was the rou
 the merge target had gained a route the registry did not claim yet. Re-measure after any change to the
 suite; the number of tests is not pinned anywhere.
 
-The harness runs the following for real: Postgres, the API, this frontend, a browser. It fakes every
+The harness runs the following for real: Postgres, the API, this frontend, a browser, and the passkey
+wallet's backend DFXswiss/wallet-api with its own Postgres and its sync service against a local Bitcoin
+regtest chain (see the reality-declaration entry "wallet-api in the harness"). It fakes every
 external provider through two independent mechanisms: the API mocks its own outbound calls, and the
 Docker network it sits on has no route to the internet at all. The second is what carries the guarantee,
 and `e2e-stack/env/api.env` says so itself: the `loc` mock "only covers calls made through the API's
@@ -251,7 +253,8 @@ an existing entry already states its limit:
 - every SQL write that sets a starting row or value for a new or changed test, directly or through a
   fixture, such as a verified name (#1731) or a failed sale (#1724); cleanup after the test is not one;
 - a `page.route(…)` in an `e2e/` spec that answers or rewrites an API request with a fixture (#1699);
-- a change to `e2e-stack/env/api.env`, in particular to `DISABLED_PROCESSES` (#1686).
+- a change to `e2e-stack/env/api.env`, in particular to `DISABLED_PROCESSES` (#1686), or to the `DISABLED_PROCESSES`
+  of the api service in `e2e-stack/compose.yml`, which overrides the one in `env/api.env`.
 
 When the change makes an existing entry or statement here wrong, for example by enabling another
 process, correct it in the same pull request (#1684).
@@ -262,6 +265,14 @@ This section lists the fakes introduced by this repository's own suites and stat
 run does not prove for each one; the taxonomy and cross-repository entries live in
 `DFXswiss/backend` under `docs/test-architecture.md`.
 
+- **The debug-query visuals answer the debug endpoint themselves.** `e2e/support-debug.spec.ts` fulfils
+  `POST /v1/support/debug` with a fixed three-row result, a 400 with one validation message and a 403
+  `Endpoint disabled`, so a green run proves that the page renders those answers, not that the API produces them;
+  `e2e-stack/specs/support-debug.spec.ts` runs the page against the real API.
+- **The full-stack debug-query case switches the endpoint off through a planted setting.**
+  `e2e-stack/specs/support-debug.spec.ts` writes `["SupportDebug"]` into the `disabledProcess` setting row as the
+  starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
+  answer for a switched-off endpoint, not how an operator switches it off in a deployed environment.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes
@@ -668,8 +679,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   ownership of an unassigned bank credit only through approved bank data. `e2e-stack/specs/transactions.spec.ts`
   (`assign route opens list with unassigned row and assigns to single buy target` and
   `public uid assign route opens the guest assign form and assigns to the single buy target`) adds a bank account with
-  its own fresh IBAN (`uniqueTestIban()`, because an approved IBAN belongs to one account only) and sets `approved`
-  with SQL. A green run does **not** prove that compliance approval of bank data, or the name-match fallback of
+  its own fresh IBAN (`syntheticSwissIban()`, because an approved IBAN belongs to one account only) and sets `approved`
+  and `status = 'Completed'` with SQL. A green run does **not** prove that compliance approval of bank data, or the name-match fallback of
   `BankTxService.getUserDataForBankTx`, makes the owner of the sender IBAN see and assign the credit.
 - **Full-stack buy specs SQL-write `user_data.depositLimit`.**
   `e2e-stack/specs/buy.spec.ts` (`openQuoteCapableBuy` and older quote cases) updates the limit
@@ -1144,7 +1155,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`src/__tests__/connect-passkey.test.tsx`: route parameter and transaction page substitutes.**
   `useParams` from `react-router-dom` returns a test-controlled `txid`, and the transaction page is a stub that shows the txid and a back button. A green run does not prove the real router passes `/wallet/tx/:txid` to the form or the real page inside it (tested in `src/__tests__/passkey-tx-detail.test.tsx`).
 - **`e2e-stack/specs/auth.spec.ts`: the transaction route case stops at the unlock form.**
-  The `/wallet/tx/:txid` case opens a synthetic 64-character txid without a passkey session and checks only that the unlock form appears on that URL. The stack does not start wallet-api, so a green run does not prove that a login on that URL opens the transaction page, that a real history contains the txid, or the not-found state against real data.
+  The `/wallet/tx/:txid` case opens a synthetic 64-character txid without a passkey session and checks only that the unlock form appears on that URL. A green run of it does not prove that a login on that URL opens the transaction page or the not-found state against real data; `e2e-stack/specs/passkey-wallet.spec.ts` opens the page of a real regtest payment from the history.
 - **`src/__tests__/passkey-transfer.test.tsx`: send callback substitute.**
   The send callback is a test function that calls `confirm` with a fixed summary, and the resubmit callback is a `jest.fn`; a failed submit is an `Error` with the `code` (`submit-unknown`, `submit-refused`), a placeholder `prepared` and `signed`, and for a refusal a cause with a fixed message; a refusal for missing funds is an `Error` with wallet-api's code `InsufficientFunds` and a placeholder message. A green run proves the review, confirm, back, error, Try again and result states of the panel, and that Try again calls the resubmit with the kept failure and never the send callback again; it does not prove that the SDK verified the summary, signed the PSBT, that wallet-api broadcast it, or that the published SDK throws exactly that shape.
 - **`src/__tests__/passkey-transfer.test.tsx`: clipboard-hook substitute.**
@@ -1197,20 +1208,27 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
   `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`) signed out with the
   virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
-  and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run does not
-  prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX hand-off, because this
-  stack does not start wallet-api.
+  and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run of these
+  cases does not prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX
+  hand-off; the unlocked desk, Receive and Send against the real wallet-api are in
+  `e2e-stack/specs/passkey-wallet.spec.ts`.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome and creating shots.**
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**
   The creating shots open the welcome step and press Create wallet while `navigator.credentials.create` returns a promise that never settles. A green run does not prove a real passkey prompt or a real authenticator.
-- **No full-stack case runs the passkey ceremony.**
-  The passkey wallet runs against DFXswiss/wallet-api, which the stack does not start, so
-  `e2e-stack/specs/auth.spec.ts` has no case that registers or unlocks a passkey. A green
-  full-stack run does not prove passkey registration, login, the desk, the wallet-api routes or the
-  DFX sign-in of the passkey address. The earlier case against the retired DFX API passkey routes
-  (`/v1/auth/passkey/*`) was removed together with its harness configuration; starting wallet-api in
-  the stack is a declared follow-up.
+- **wallet-api in the harness: a regtest chain, a price mock, a gateway and a virtual authenticator.**
+  `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the commit
+  pinned in `e2e-stack/wallet-api.ref`, with its own Postgres, its real migration chain and its sync service.
+  What is replaced: the Bitcoin network is a local regtest chain (bitcoind and electrs; the tests pay the wallet
+  from a funding wallet and mine blocks), the price source is `e2e-stack/images/price-mock` with fixed BTC
+  prices, front-api is `e2e-stack/images/gateway`, and the device is a Chromium virtual authenticator with PRF.
+  A green run does not prove Bitcoin mainnet or testnet4, real fee estimates (regtest has none, wallet-api
+  answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, the
+  real front-api, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
+  Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
+  every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
+  from the wallet) is not exercised by these cases yet. The wallet-api outage case switches the gateway's
+  wallet-api route to a refused connection; it does not prove a slow or half-answering wallet-api.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with
@@ -1444,13 +1462,44 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test
   replaces `window.PublicKeyCredential` with a class that reports passkeys as available. The suite
   runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. The
-  MetaMask and hardware-wallet images and the other wallet tiles come from their copies in `e2e/fixtures/external/` and are pinned in the
-  baseline. A green run proves that the first three buttons have the accessible names `DFX Bitcoin Wallet`,
-  `MetaMask or Rabby` and `Hardware wallet` in that order, that no button contains `Alby`, that no `dfx-wallet` tile is
-  rendered, and that clicking `DFX Bitcoin Wallet` opens `/wallet` with the `feature` parameter kept and the idle
-  passkey card. It does not prove the PRD rule (no tile without `?feature=Passkey` on a production host; the unit test
-  `src/__tests__/wallet-ungated.test.tsx` covers it with a replaced page host), a real API, a real session, a real
-  browser passkey report, a passkey ceremony, or that the image host keeps serving the same bytes.
+  image-backed wallet choices use the app's own files under `public/images/wallets/`; the passkey-backed
+  `DFX Bitcoin Wallet` keeps develop's `DfxIcon` wallet fallback: its feature-tree tile is not a wallet tile (it has no
+  `wallet` field), so the choice does not render the tile image,
+  the hardware-wallet choice shows the same fallback, and the command-line choice shows `>_`. The phone case opens
+  `/login/wallet` at 390×844. The
+  Monero and TRON cases start on `/?lang=en` and click the feature-tree paths Buy → Monero and Buy → TRON → TRX,
+  so the final choice lists inherit the wallet design. Remote tile pictures on those unphotographed intermediate
+  pages are served by the shared visual fixture from each picture's own committed copy under
+  `e2e/fixtures/external/dfx.swiss/images/app/`. A green run proves that the first three buttons have the accessible
+  names `DFX Bitcoin Wallet`, `MetaMask or Rabby` and `Hardware wallet` in that order, that no button contains `Alby`,
+  that no `dfx-wallet` tile is rendered, that `DFX Bitcoin Wallet` has no image and shows the wallet fallback icon,
+  that exactly six images use `/images/wallets/` and decode with non-zero
+  dimensions, that `MetaMask or Rabby` contains exactly `metamask.svg` and `rabby.svg`, that no image uses
+  `dfx.swiss/images/app/`, and that at phone width the combined MetaMask/Rabby logo and each of its images measure
+  32 and 20 px respectively. It also proves that the hardware sub-page shows
+  BitBox, Ledger and Trezor, the Monero sub-page shows Cake Wallet, Monero Wallet and the command-line wallet, and the
+  TRON sub-page shows Trust Wallet, TronLink and the command-line wallet, with each local logo path present and
+  decoding, and that clicking `DFX Bitcoin Wallet` opens `/wallet` with the `feature` parameter kept and the idle
+  passkey card. It does not prove the PRD rule (no tile
+  without `?feature=Passkey` on a production host; the unit test `src/__tests__/wallet-ungated.test.tsx` covers it
+  with a replaced page host), a real API, a real browser passkey report, a passkey ceremony, or that a logo file shows
+  the brand named by its path (the screenshots cover the rendered appearance).
+- **The embedded-title visual spec answers the API itself and stores a synthetic account token.**
+  `e2e/embedded-title.spec.ts` first opens the app origin in the top page and then loads the home and account routes
+  in a same-origin iframe. It fulfils geolocation and every `/v1/**` and `/v2/**` request with local fixtures; the
+  account case plants a synthetic unsigned JWT in `dfx.authenticationToken` before navigation and uses synthetic user
+  data with the account screen's trading limit and volume fields. Account list endpoints return arrays, while the
+  referral and profile endpoints return objects. After each screenshot, the spec also checks that the dev server's
+  error overlay is absent inside the iframe. A green run proves that the embedded home page and the loaded signed-in
+  account page render exactly `DFX` in the header, never `DFX services`, with the home toolbox and account activity
+  content visible and without that iframe error overlay. It does not prove a real API, production authentication, an
+  embedding partner's host page or permissions, or any account data.
+- **The signed-out navigation-menu visual spec answers the bootstrap itself.**
+  `e2e/navigation-menu.spec.ts` fulfils geolocation-db with `CH`, the bootstrap GETs with fixtures and every `/v2/**`
+  call with 401, then opens the burger menu on the loaded home page. A green run proves that the signed-out menu is
+  visible at 1280×1040, contains the `Login` action but no `Logout` action, and that its first SVG uses the wallet
+  accent fill `rgb(30, 110, 247)`. It does not prove a real API, a real session, the destinations behind the menu
+  entries, or the signed-in menu.
 - **The full-stack wallet selection case runs on the stack hostname.**
   In `e2e-stack/specs/auth.spec.ts`, `/login/wallet` opens on the stack frontend host (default
   `frontend.e2e.test`), which is not a test network host, so the DFX Wallet tile follows the PRD rule
@@ -1547,9 +1596,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   enums, the order hook, the debounce hook and the payment-info component. A green run proves the
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
-- **The full-stack harness answers Scorechain through the API's loc mock.** `e2e-stack/env/api.env`
-  enables the Scorechain, risk-status, buy-gate and sell-gate processes
-  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell`) and maps the address of
+- **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
+  risk-status, buy-gate, sell-gate and debug-endpoint processes
+  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`, set for the api service in
+  `e2e-stack/compose.yml`, which overrides the older value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
+  maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
   mock form `NoCoverage` in `SCORECHAIN_LOC_MOCK`; every other address gets `NoRisk`. `Buy` and `Sell` are the request gates the API checks on the buy and sell routes, not
   jobs, so the processing chain still never executes. The mock answers after `SCORECHAIN_LOC_MOCK_DELAY_MS` (5 s),
@@ -1903,16 +1954,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 All five points below concern the full-stack harness.
 
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell` (`e2e-stack/env/api.env`); what that
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug` (`e2e-stack/compose.yml`, which
+  overrides `e2e-stack/env/api.env`); what that
   switches off in the API is described in the companion document there — every process-gated cron
   job — so the processing chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
   interaction, HTTP, validation, authorisation, persistence, display. (A cron without a `process` field
   is not covered by that switch and keeps running — see the companion document in `DFXswiss/backend`.)
-  Four processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
+  Five processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
   `SCORECHAIN_LOC_MOCK_DELAY_MS`), so no provider is called; `UserDataRiskStatus` only opens the
-  risk-status endpoint, and `Buy` and `Sell` only open the request gates of the buy and sell routes;
-  none of the four runs a job, so the processing chain stays off. A process added to the API later is off
+  risk-status endpoint, `Buy` and `Sell` only open the request gates of the buy and sell routes, and
+  `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`;
+  none of the five runs a job, so the processing chain stays off. A process added to the API later is off
   under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
