@@ -24,25 +24,32 @@ compose() {
 
 # `compose logs` for the failure output of these scripts. With E2E_PUBLIC_LOGS=1 (set by the full-stack-e2e.yml
 # workflow, whose job logs are public) the services of the private API and its database (`api`, `db`) are left
-# out; when no service is left, nothing is printed.
+# out; when no service is left, nothing is printed. In that mode the arguments are an allowlist: options only in
+# the `--name=value` form, and service names of compose.yml other than api and db; anything else (for example the
+# value of `--tail 200`) prints nothing, because `logs` without a service name prints every service.
 service_logs() {
-  local args=() arg dropped=0 named=0
-  for arg in "$@"; do
-    if [[ "${E2E_PUBLIC_LOGS:-}" == "1" && ( "$arg" == "api" || "$arg" == "db" ) ]]; then
-      dropped=1
-      continue
-    fi
-    [[ "$arg" == -* ]] || named=1
-    args+=("$arg")
-  done
-  if (( dropped == 1 )); then
-    log_warn "The logs of the private API and its database are not printed here (E2E_PUBLIC_LOGS=1)."
+  if [[ "${E2E_PUBLIC_LOGS:-}" != "1" ]]; then
+    compose logs "$@"
+    return
   fi
-  # `logs` without a service name prints every service, api and db included.
-  if [[ "${E2E_PUBLIC_LOGS:-}" == "1" ]] && (( named == 0 )); then
+  local args=() names=() arg services
+  services="$(compose config --services 2>/dev/null | grep -vxE 'api|db' || true)"
+  for arg in "$@"; do
+    if [[ "$arg" == --*=* ]]; then
+      args+=("$arg")
+    elif [[ "$arg" != -* ]] && grep -Fxq -- "$arg" <<< "$services"; then
+      names+=("$arg")
+    elif [[ "$arg" == "api" || "$arg" == "db" ]]; then
+      log_warn "The logs of the private API and its database are not printed here (E2E_PUBLIC_LOGS=1)."
+    else
+      log_warn "service_logs: '${arg}' is no --name=value option and no public service; no log is printed."
+      return 0
+    fi
+  done
+  if (( ${#names[@]} == 0 )); then
     return 0
   fi
-  compose logs "${args[@]}"
+  compose logs "${args[@]}" "${names[@]}"
 }
 
 # Rebuild the `tests` image so that spec-file edits are actually picked up. The image COPYs
