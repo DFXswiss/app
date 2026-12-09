@@ -337,41 +337,39 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   because no API creates banks. A green run proves that the export writes that stored bank title as a text cell
   and keeps the sum numeric, not that a real bank account carries such a name.
 - **The RealUnit payouts CSV export has no full-stack case.** `src/components/realunit/payouts-panel.tsx` builds
-  the payouts file with `toSemicolonCsv`, but the e2e API runs `ENVIRONMENT=loc` (`e2e-stack/env/api.env`), where
-  `realUnit` is off and `GET /v1/realunit/referral/admin/payouts` is not mounted, so no payout row reaches the
-  panel and its export cannot be clicked against the real API. No green run proves that this export writes a
-  formula-leading cell as text. `e2e-stack/specs/realunit.spec.ts`
-  (`/realunit/treasury: payouts panel shows the error hint while admin/payouts is not mounted`) accepts the
-  unavailable answer: the `404` of that GET, the panel's error hint, a disabled `Export CSV` button and no table. A
-  green run proves only that unavailable state, not that the export writes a formula-leading cell as text.
-  `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
+  the payouts file with `toSemicolonCsv`. The e2e API runs `ENVIRONMENT=loc` (`e2e-stack/env/api.env`), where
+  `realUnit` is off and the RealUnit staff dashboard switch is on, so `GET /v1/realunit/referral/admin/payouts`
+  answers DFX internal staff, but the e2e database holds no prize payout, so no payout row reaches the panel and its
+  export cannot be clicked against the real API. `e2e-stack/specs/realunit.spec.ts`
+  (`/realunit/treasury: payouts panel loads the payouts from admin/payouts`) proves the `200` of that GET and the
+  loaded panel without an error hint. A green run does not prove that the export writes a formula-leading cell as
+  text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
-- **The RealUnit quote actions and the RealUnit compliance list have no full-stack case.** The e2e API runs
-  `ENVIRONMENT=loc`, where the product switch `realUnit` is off (as on dev, stg and prd), so DFXswiss/backend mounts
-  none of its RealUnit staff controllers (`realunit.module.ts`): `GET /v1/realunit/admin/quotes`,
-  `PUT /v1/realunit/admin/quotes/:id/deactivate` and every `/v1/realunit/compliance/*` route answer `404` for every
-  role. `e2e-stack/specs/realunit.spec.ts` accepts that unavailable answer: a plain User and the RealUnit role both get
-  `404` from `GET /v1/realunit/compliance/customers`; for a quote seeded by SQL, RealUnit and Support see
-  `Failed to load quote details.`, no `Deactivate Quote` and no `Confirm Payment Received`, and the row stays
-  `WaitingForPayment` with no `deactivatedAt`; `/realunit/compliance` keeps its search UI, shows the error hint of the
-  `404` of `GET /v1/realunit/compliance/name-check` and keeps `Screen all` disabled. A green run proves only those
-  unavailable states, not that deactivating or confirming a quote works, not that the server's `RoleGuard` rejects a
-  plain User, and not that the compliance search, list or screening works.
-- **The RealUnit holders list and holder count have no full-stack case.** For the same reason
-  `GET /v1/realunit/admin/holders` (RealUnitController) and `GET /v1/realunit/admin/stats/holders`
-  (RealUnitStatsController) are not mounted and answer `404`. `e2e-stack/specs/realunit.spec.ts` accepts that
-  unavailable answer: `/realunit/holders shows the failure sentence while admin/holders is not mounted` expects the
-  `404`, `Failed to load holders.`, the empty table and disabled paging; the Insights part of
-  `RealUnit opens treasury and insights from the section nav` expects the `404` and `Failed to load holder count.`.
-  A green run proves only those unavailable states, not that the holders list or the holder count loads data. The
-  quotes list expects the `404` of `GET /v1/realunit/admin/quotes` and its load error with no row, and proves no
-  list. The Promo codes part of `RealUnit opens treasury and insights from the section nav` expects the `404` of
-  `GET /v1/realunit/referral/promo` and `GET /v1/realunit/referral/admin/relations` (the staff referral controller
-  `RealUnitReferralAdminController` is mounted only with `realUnit` on; the customer referral controller, mounted in
-  `loc` through `realUnitReferral` since DFXswiss/backend#6643, serves neither route) and the two error hints instead of a promo list or the redemption table's empty hint; it proves
-  neither list nor the redemption search. The other RealUnit staff screens of that spec (transactions, support,
-  referrals, and the quote detail and compliance dossier with an implausible id) accept an empty state or an error
-  hint and prove no more than that the screen does not crash.
+- **The RealUnit quote actions and the RealUnit compliance screening have no full-stack case.** The e2e API runs
+  `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switch `realUnitStaffDashboard` is on
+  (as on dev, stg and prd), so DFXswiss/backend mounts its RealUnit staff controllers (`realunit.module.ts`) for DFX
+  internal staff only and only for reading: every staff change answers `403` `REALUNIT_STAFF_READ_ONLY`.
+  `e2e-stack/specs/realunit.spec.ts` proves that the staff reads the screens call answer Compliance with `200` and the
+  RealUnit role and a plain User with `403`; for a quote seeded by SQL, Compliance sees `Deactivate Quote` and
+  `Confirm Payment Received`, Support only `Deactivate Quote`, and the deactivation answers `403`, the overlay shows
+  the API's sentence and the row stays `WaitingForPayment` with no `deactivatedAt`; `/realunit/compliance` loads the
+  `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
+  deactivating or confirming a quote works (the API refuses both here), and not that the compliance search, list or
+  screening works.
+- **The RealUnit holders list and holder count have no full-stack case with data.**
+  `GET /v1/realunit/admin/holders` (RealUnitAdminController) and `GET /v1/realunit/admin/stats/holders`
+  (RealUnitStatsController) are mounted but read the RealUnit graph, which the e2e API has no URL for, so they answer
+  `503`. `e2e-stack/specs/realunit.spec.ts` accepts that answer:
+  `/realunit/holders shows the failure sentence while the RealUnit graph is not configured` expects the `503`,
+  `Failed to load holders.`, the empty table and disabled paging; the Insights part of
+  `Compliance opens treasury, promo codes, referrals and insights from the section nav` expects the `503` and
+  `Failed to load holder count.`. A green run proves only those states, not that the holders list or the holder count
+  loads data. The quotes list proves the `200` of `GET /v1/realunit/admin/quotes` and a loaded list (empty or with a
+  seeded quote). The Promo codes part of that case proves the `200` of `GET /v1/realunit/referral/promo` and
+  `GET /v1/realunit/referral/admin/relations` and the redemption table's empty hint for a search without a match, but
+  no promo code or relation row, because the e2e database holds none. The other RealUnit staff screens of that spec
+  (transactions, support, referrals, and the quote detail and compliance dossier with an implausible id) accept an
+  empty state or an error hint and prove no more than that the screen does not crash.
 - **The custody dashboard `/safe` has no full-stack case with data.** The e2e API runs `ENVIRONMENT=loc`, where the
   product switch `custody` is off (as on dev, stg and prd), so DFXswiss/backend mounts no custody controller
   (`custody.module.ts`) and `GET /v1/custody/account` answers `404`. `e2e-stack/specs/account.spec.ts`
