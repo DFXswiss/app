@@ -3,5 +3,6 @@
   "passwordWallet": true,
   "debugQuery": true,
   "walletInvitation": true,
+  "pwaAppShell": true,
   "ultra": true
 }
