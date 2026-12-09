@@ -395,7 +395,7 @@ function HomeScreenContent(): JSX.Element {
           ) : connectContent ? (
             connectContent
           ) : framedWallet ? (
-            <PasskeyFrameNote />
+            <PasskeyFrameNote invite={appParams.invite} />
           ) : (
             <>
               <div className="flex self-start mb-6">
