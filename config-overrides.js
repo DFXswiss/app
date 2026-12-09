@@ -85,18 +85,11 @@ function override(config, env) {
   config.ignoreWarnings = [
     ...(config.ignoreWarnings || []),
     { module: /node_modules/, message: /Failed to parse source map/ },
-    // @wagmi/core 3 and viem 2.5x carry Tempo features that load optional packages through imports this app never
-    // reaches (it uses no Tempo feature), and the packages are not installed, so webpack warns about each of them. Only
-    // these warnings, in exactly these modules, are ignored. (The connectors of @wagmi/connectors 8 are imported by
-    // their own subpath, `@wagmi/connectors/walletConnect`, so the other connectors and their SDKs are not built.)
-    {
-      module: /node_modules[\\/]@wagmi[\\/]core[\\/]dist[\\/]esm[\\/]tempo[\\/]Connectors\.js$/,
-      message: /Can't resolve 'accounts'/,
-    },
-    {
-      module: /node_modules[\\/]viem[\\/]_esm[\\/]tempo[\\/]GatewayDecorator\.js$/,
-      message: /Can't resolve 'mppx\/client'/,
-    },
+    // viem 2.5x lists its Tempo chains in `viem/chains`, which `@wagmi/core/chains` re-exports, and they reach ox's
+    // salt mining (`mineSaltAsync` of ox/tempo/VirtualMaster.js). Its worker pool loads `node:worker_threads` through
+    // `import(id)` with the name in a variable, which webpack cannot resolve and reports as a critical dependency. That
+    // import runs only under Node.js (`isNode`) when `mineSaltAsync` is called, and neither viem nor this app calls it
+    // (the app uses no Tempo feature), so the warning of exactly this module is ignored.
     {
       module:
         /node_modules[\\/]viem[\\/]node_modules[\\/]ox[\\/]_esm[\\/]tempo[\\/]internal[\\/]virtualMasterPool\.js$/,
