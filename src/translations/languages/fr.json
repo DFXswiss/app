@@ -963,6 +963,7 @@
     "You get": "Vous obtenez",
     "You get about": "Vous obtenez environ",
     "Target address": "Adresse de destination",
+    "Receiving address": "Adresse de réception",
     "Switch address": "Changer l'adresse",
     "Login with a different address": "Se connecter avec une autre adresse",
     "Are you sure you want to send to a different address?": "Êtes-vous sûr de vouloir envoyer à une autre adresse ?",
@@ -992,6 +993,7 @@
     "Transaction hash": "Hachage de transaction",
     "Transaction failed. Click Retry to see the deposit address for manual transfer.": "Échec de la transaction. Cliquez sur Réessayer pour voir l'adresse de dépôt pour un transfert manuel.",
     "Optional - Account Designation": "Facultatif - Désignation du compte",
+    "The link you opened suggests this bank account for your payout. Add it only if it is your own account.": "Le lien que vous avez ouvert propose ce compte bancaire pour votre versement. Ajoutez-le uniquement s'il s'agit de votre propre compte.",
     "e.g. Deutsche Bank": "par exemple, la Deutsche Bank",
     "As soon as the transaction arrives in our wallet, we will transfer your money to your bank account.": "Dès que la transaction arrive dans notre portefeuille, nous transférons votre argent sur votre compte bancaire.",
     "The output amount is computed as the input amount times the base rate minus the DFX fee, bank fee and the network fee. That is, {{output}} {{inputSymbol}} = {{input}} {{outputSymbol}} × {{baseRate}} - {{dfxFee}} {{feeSymbol}} - {{bankFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}.": "Le montant de sortie est calculé comme le montant d'entrée multiplié par le taux de base moins les frais DFX, les frais bancaires et les frais de réseau. C'est-à-dire, {{output}} {{inputSymbol}} = {{input}} {{outputSymbol}} × {{baseRate}} - {{dfxFee}} {{feeSymbol}} - {{bankFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}.",
@@ -1443,7 +1445,9 @@
     "No, don't call me": "Non, ne m'appelez pas",
     "Verification may require a phone call. Should we call you?": "La vérification peut nécessiter un appel téléphonique. Devons-nous vous appeler?",
     "Phone verification": "Vérification téléphonique",
-    "Danger Zone": "Zone de danger"
+    "Danger Zone": "Zone de danger",
+    "Deleting your account, an address or a bank account does not work inside another page. Open the settings in their own tab to do it.": "La suppression de votre compte, d’une adresse ou d’un compte bancaire ne fonctionne pas à l’intérieur d’une autre page. Pour cela, ouvrez les paramètres dans un onglet séparé.",
+    "Open settings in their own tab": "Ouvrir les paramètres dans un onglet séparé"
   },
   "screens/safe": {
     "My DFX Safe": "Mon DFX Safe",
@@ -1695,6 +1699,12 @@
     "Invite": "Invitation",
     "Promo": "Promo"
   },
+  "components/special-code": {
+    "Special code": "Code spécial",
+    "The link you opened contains a special code. Add it to your account only if you trust the sender.": "Le lien que vous avez ouvert contient un code spécial. Ajoutez-le à votre compte uniquement si vous faites confiance à l'expéditeur.",
+    "Dismiss": "Ignorer",
+    "Add special code": "Ajouter le code spécial"
+  },
   "screens/partner": {
     "Onboarding fee": "Frais d'onboarding",
     "Enter the wallet address of your customer and the onboarding fee. The customer is attributed to your referral code.": "Saisissez l'adresse du portefeuille de votre client et les frais d'onboarding. Le client est attribué à votre code de parrainage.",
@@ -1718,6 +1728,16 @@
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Toutes les fonctionnalités principales de DFX sont de nouveau disponibles. N'envoyez pas de tokens crypto aux adresses de dépôt que vous avez reçues de DFX avant le 18 novembre 2026.",
     "More": "En savoir plus"
+  },
+  "components/url-login": {
+    "Switch account?": "Changer de compte ?",
+    "This link signs you in to another DFX account. Your current account stays signed in unless you switch.": "Ce lien vous connecte à un autre compte DFX. Votre compte actuel reste connecté tant que vous ne changez pas.",
+    "Signed in now": "Connecté actuellement",
+    "Account in the link": "Compte du lien",
+    "Account {{account}}": "Compte {{account}}",
+    "Unknown account": "Compte inconnu",
+    "Keep current account": "Garder le compte actuel",
+    "Switch account": "Changer de compte"
   },
   "screens/hardware-key": {
     "Staff sign-in": "Connexion du personnel",

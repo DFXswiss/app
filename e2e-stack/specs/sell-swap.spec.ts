@@ -10,6 +10,9 @@
  * or HTTP 503 `TRANSACTIONS_PAUSED`) and assert the rest only when the API serves swaps.
  * Passing `bank-account` used to recreate accounts in a loop; that regression is pinned by the
  * dedicated test at the end of this file (select the existing account, do not POST again).
+ * SEC-077: the unsigned `bank-account` parameter adds a new IBAN on /sell and /sell/info only after the
+ * customer confirms it, never replaces the account the customer picks, and is not kept for a later visit; a value
+ * an older version stored is not read back.
  * Factory-only tests remain as independent API-path proofs: `createSell` always, `createSwap` only
  * when swap is served.
  * /sell also proves three wallet address-check outcomes through the real API: Ok without a banner,
@@ -68,6 +71,7 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
+import { startEmbedder } from './fixtures/embedder';
 import { injectWallet, recordAuthAndErrorReports, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
 import {
   expectQuoteFeeDisclosure,
@@ -2529,6 +2533,59 @@ test.describe('Sell + Swap e2e', () => {
     await expect(page.locator('input[inputmode="decimal"]').first()).toBeVisible();
   });
 
+  // SEC-074: hide-target-selection is a setting of an embedding partner only. The swap form renders in the stack
+  // without a quote, so these cases need no swap pricing.
+  test('/swap: a link with hide-target-selection opened as a page of its own keeps the address selection', async ({
+    page,
+  }) => {
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'swap-hide-target-link',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+
+    await page.goto(`/swap?session=${encodeURIComponent(user.jwt)}&hide-target-selection=true&lang=en`);
+    await page.waitForLoadState('networkidle');
+    expect(normPath(new URL(page.url()).pathname)).toBe('/swap');
+
+    const getSection = page.locator('h2', { hasText: /You get/ }).locator('..');
+    const addressSelection = getSection.locator('button#dropDownButton');
+    await expect(addressSelection).toBeVisible({ timeout: 20000 });
+    await expect(addressSelection).toContainText(new RegExp(user.address.slice(0, 8), 'i'));
+    await expect(page.getByTestId('receiving-address')).toHaveCount(0);
+
+    const stored = await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'));
+    expect(stored ?? '').not.toContain('hideTargetSelection');
+  });
+
+  test('/swap framed by a partner with hide-target-selection shows the receiving address read-only', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'swap-hide-target-frame',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+
+    const embedder = await startEmbedder(page);
+    const app = await embedder.frame(
+      `${frontend}/swap?session=${encodeURIComponent(user.jwt)}&hide-target-selection=true&lang=en`,
+    );
+
+    const receivingAddress = app.getByTestId('receiving-address');
+    await expect(receivingAddress).toBeVisible({ timeout: 30000 });
+    await expect(receivingAddress).toContainText('Receiving address');
+    await expect(receivingAddress).toContainText(new RegExp(user.address, 'i'));
+    const appGetSection = app.locator('h2', { hasText: /You get/ }).locator('..');
+    await expect(appGetSection.locator('button#dropDownButton')).toHaveCount(0);
+  });
+
   // ---------------------------------------------------------------------------
   // Service notice: slim above the form on /sell and /swap, absent on every other page
   // ---------------------------------------------------------------------------
@@ -2997,6 +3054,237 @@ test.describe('Sell + Swap e2e', () => {
 
     expect(bankAccountPosts, 'an existing bank account must not be created again').toBe(0);
     expect(paymentInfos.last, 'the screen must get as far as requesting payment information').toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SEC-077 — the unsigned `bank-account` link parameter
+// ---------------------------------------------------------------------------
+
+/** A second valid CH IBAN, for an account next to TEST_IBAN. */
+const OTHER_IBAN = 'CH5604835012345678009';
+const BANK_ACCOUNT_PARAM_HINT =
+  'The link you opened suggests this bank account for your payout. Add it only if it is your own account.';
+
+/** Counts the bank-account creations (`POST /v1/bankAccount`) the page sends. */
+function countBankAccountPosts(page: Page): { count: number } {
+  const box = { count: 0 };
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/v1/bankAccount')) box.count += 1;
+  });
+  return box;
+}
+
+/** The IBANs (without spaces) of the sell quotes (`PUT …/sell/paymentInfos`) the page requests, in order. */
+function trackSellQuoteIbans(page: Page): string[] {
+  const ibans: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() !== 'PUT' || !req.url().includes('/sell/paymentInfos')) return;
+    const iban = (req.postDataJSON() as { iban?: string } | null)?.iban;
+    if (iban) ibans.push(iban.replace(/\s/g, ''));
+  });
+  return ibans;
+}
+
+async function bankDataIbans(userDataId: number): Promise<string[]> {
+  const rows = await queryRows<{ iban: string }>(`SELECT iban FROM bank_data WHERE "userDataId" = $1 ORDER BY id`, [
+    userDataId,
+  ]);
+  return rows.map((r) => r.iban.replace(/\s/g, ''));
+}
+
+test.describe('SEC-077 bank-account link parameter', () => {
+  test('/sell?bank-account=<new iban> adds the IBAN only after the customer confirms it', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'sell-ba-confirm',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const posts = countBankAccountPosts(page);
+    const quoteIbans = trackSellQuoteIbans(page);
+
+    await gotoWithSession(
+      page,
+      `/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1&bank-account=${encodeURIComponent(TEST_IBAN)}`,
+      user.jwt,
+    );
+    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    // The link only offers the IBAN: it is shown, and nothing is created while the customer does nothing.
+    await expect(page.getByText(BANK_ACCOUNT_PARAM_HINT, { exact: true })).toBeVisible({ timeout: 15000 });
+    const shown = page.getByTestId('bank-account-param-iban');
+    await expect.poll(async () => (await shown.textContent())?.replace(/\s/g, '')).toBe(TEST_IBAN);
+    await page.waitForTimeout(5000);
+    expect(posts.count, 'no bank account may be created without the customer confirming it').toBe(0);
+    expect(await bankDataIbans(user.userDataId)).toEqual([]);
+    expect(quoteIbans, 'no sell quote may carry the unconfirmed link IBAN').not.toContain(TEST_IBAN);
+
+    // One explicit confirmation adds the account, selects it and quotes with it.
+    await page.getByRole('button', { name: 'Add bank account', exact: true }).click();
+    await waitForRow(
+      `SELECT id FROM bank_data WHERE "userDataId" = $1 AND REPLACE(iban, ' ', '') = $2`,
+      [user.userDataId, TEST_IBAN],
+      20000,
+    );
+    await expect(page.getByText(BANK_ACCOUNT_PARAM_HINT, { exact: true })).toHaveCount(0, { timeout: 15000 });
+    await expect.poll(() => quoteIbans[quoteIbans.length - 1], { timeout: 20000 }).toBe(TEST_IBAN);
+    expect(posts.count, 'the confirmation creates the account exactly once').toBe(1);
+  });
+
+  test('/sell/info?bank-account=<new iban> adds the IBAN only after the customer confirms it', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'sell-info-ba-confirm',
+      // Level 50: the default wallet's RULE_3 refuses sell quotes below it (sell-wallet-aml.spec.ts).
+      kycLevel: 50,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const posts = countBankAccountPosts(page);
+    const quoteIbans = trackSellQuoteIbans(page);
+
+    await gotoWithSession(
+      page,
+      `/sell/info?asset-in=ETH&asset-out=CHF&amount-in=0.1&bank-account=${encodeURIComponent(TEST_IBAN)}`,
+      user.jwt,
+    );
+    expect(normPath(new URL(page.url()).pathname)).toBe('/sell/info');
+
+    await expect(page.getByText(BANK_ACCOUNT_PARAM_HINT, { exact: true })).toBeVisible({ timeout: 20000 });
+    const shown = page.getByTestId('bank-account-param-iban');
+    await expect.poll(async () => (await shown.textContent())?.replace(/\s/g, '')).toBe(TEST_IBAN);
+    await page.waitForTimeout(5000);
+    expect(posts.count, 'no bank account may be created without the customer confirming it').toBe(0);
+    expect(await bankDataIbans(user.userDataId)).toEqual([]);
+    expect(quoteIbans, 'no sell quote may be requested before the confirmation').toEqual([]);
+
+    await page.getByRole('button', { name: 'Add bank account', exact: true }).click();
+    await waitForRow(
+      `SELECT id FROM bank_data WHERE "userDataId" = $1 AND REPLACE(iban, ' ', '') = $2`,
+      [user.userDataId, TEST_IBAN],
+      20000,
+    );
+    await expect.poll(() => quoteIbans[quoteIbans.length - 1], { timeout: 20000 }).toBe(TEST_IBAN);
+    await expect(page.getByText(BANK_ACCOUNT_PARAM_HINT, { exact: true })).toHaveCount(0);
+    expect(posts.count, 'the confirmation creates the account exactly once').toBe(1);
+  });
+
+  test('/sell keeps the account the customer picks over the bank-account link parameter', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'sell-ba-pick',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Link account' });
+    await createBankAccount(user.jwt, { iban: OTHER_IBAN, label: 'Own account' });
+    const posts = countBankAccountPosts(page);
+    const quoteIbans = trackSellQuoteIbans(page);
+
+    await gotoWithSession(
+      page,
+      `/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1&bank-account=${encodeURIComponent(TEST_IBAN)}`,
+      user.jwt,
+    );
+    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    // An account of the customer named by the link is the default of the empty selection.
+    await expect.poll(() => quoteIbans[quoteIbans.length - 1], { timeout: 20000 }).toBe(TEST_IBAN);
+
+    // The customer picks the other account: it stays selected and is quoted.
+    await page.getByText('Link account', { exact: true }).first().click();
+    const ownAccount = page.getByText('Own account', { exact: true }).first();
+    await expect(ownAccount).toBeVisible({ timeout: 10000 });
+    await ownAccount.click();
+    await expect.poll(() => quoteIbans[quoteIbans.length - 1], { timeout: 20000 }).toBe(OTHER_IBAN);
+    const quotesAfterPick = quoteIbans.length;
+    await page.waitForTimeout(5000);
+    expect(quoteIbans.slice(quotesAfterPick - 1), 'the link IBAN must not replace the customer pick').not.toContain(
+      TEST_IBAN,
+    );
+    await expect(page.getByText('Own account', { exact: true }).first()).toBeVisible();
+    expect(posts.count).toBe(0);
+  });
+
+  test('a later visit does not take the bank-account link parameter of an earlier one', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'sell-ba-stored',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const posts = countBankAccountPosts(page);
+
+    await gotoWithSession(
+      page,
+      `/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1&bank-account=${encodeURIComponent(TEST_IBAN)}`,
+      user.jwt,
+    );
+    await expect(page.getByText(BANK_ACCOUNT_PARAM_HINT, { exact: true })).toBeVisible({ timeout: 20000 });
+    const stored = await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'));
+    expect(stored, 'the visit stores its other parameters').toContain('assetIn');
+    expect(stored, 'the link IBAN is not stored').not.toContain(TEST_IBAN);
+
+    // A later visit without parameters, still signed in, neither offers nor creates the earlier link IBAN.
+    await page.goto('/sell');
+    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.waitForTimeout(5000);
+    await expect(page.getByText(BANK_ACCOUNT_PARAM_HINT, { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('bank-account-param-iban')).toHaveCount(0);
+    expect(posts.count).toBe(0);
+    expect(await bankDataIbans(user.userDataId)).toEqual([]);
+  });
+
+  test('/sell ignores a bank-account parameter an older version stored', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'sell-ba-legacy',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    await createBankAccount(user.jwt, { iban: OTHER_IBAN, label: 'Own account' });
+    const posts = countBankAccountPosts(page);
+    const quoteIbans = trackSellQuoteIbans(page);
+
+    // Sign in first: a launch with `session` clears the stored parameters before the app starts.
+    await gotoWithSession(page, '/sell', user.jwt);
+    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    // The stored parameters as an older version wrote them, with the unsigned link IBAN in them.
+    await page.evaluate(
+      (iban) =>
+        window.localStorage.setItem(
+          'dfx.srv.queryParams',
+          JSON.stringify({ assetIn: 'ETH', assetOut: 'CHF', amountIn: '0.1', bankAccount: iban }),
+        ),
+      TEST_IBAN,
+    );
+
+    // A later visit, still signed in, reads the stored parameters but neither offers, creates nor quotes the IBAN.
+    await page.goto('/sell');
+    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Own account', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    await page.waitForTimeout(5000);
+    await expect(page.getByText(BANK_ACCOUNT_PARAM_HINT, { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('bank-account-param-iban')).toHaveCount(0);
+    expect(posts.count, 'no bank account may be created from a stored link IBAN').toBe(0);
+    expect(quoteIbans, 'no sell quote may carry the stored link IBAN').not.toContain(TEST_IBAN);
+    expect(await bankDataIbans(user.userDataId)).toEqual([OTHER_IBAN]);
   });
 });
 
