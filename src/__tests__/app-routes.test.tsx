@@ -190,9 +190,7 @@ describe('App routes', () => {
     });
 
     function loadUltraRoute(): unknown {
-      const loader = findRoute(Routes as RouteObject[], 'wallet/ultra').loader as (
-        args: LoaderFunctionArgs,
-      ) => unknown;
+      const loader = findRoute(Routes as RouteObject[], 'wallet/ultra').loader as (args: LoaderFunctionArgs) => unknown;
       return loader({ request: new Request('https://app.example/wallet/ultra'), params: {} });
     }
 

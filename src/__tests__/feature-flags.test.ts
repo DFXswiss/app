@@ -121,7 +121,13 @@ describe('exactFeatureFlags', () => {
 
 describe('checkedFeatureFlags', () => {
   it('returns a copy of a complete configuration', () => {
-    const config = { serviceNotice: false, passwordWallet: true, debugQuery: false, walletInvitation: false, ultra: true };
+    const config = {
+      serviceNotice: false,
+      passwordWallet: true,
+      debugQuery: false,
+      walletInvitation: false,
+      ultra: true,
+    };
     const flags = checkedFeatureFlags('test', config);
 
     expect(flags).toEqual({
