@@ -1012,6 +1012,8 @@ describe('AppHandlingContextProvider', () => {
         handOff({ type: CloseType.SELL, isComplete: false, sell });
         result.unmount();
 
+        // React 19 queues its own work as a microtask, which the fake timers count; run those jobs, no timer.
+        jest.runAllTicks();
         expect(jest.getTimerCount()).toBe(0);
         advance(3000);
         expect(consoleError).not.toHaveBeenCalled();

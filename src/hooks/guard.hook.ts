@@ -41,13 +41,22 @@ export function useSupportStaffGuard(redirectPath = '/', isActive = true) {
   useUserRoleGuard(SUPPORT_STAFF_ROLES, redirectPath, isActive);
 }
 
+// The roles of the API's RoleGuard(UserRole.DEBUG) on POST support/debug: Debug and every role above it in the API's
+// hierarchy. Debug and SuperAdmin are not members of UserRole of @dfx.swiss/react, but the API issues both, so they are
+// named here by their string values (as in HARDWARE_KEY_ROLES of src/util/hardware-key-session.ts).
+export const DEBUG_QUERY_ROLES: readonly string[] = ['Debug', 'Support', 'Compliance', 'Admin', 'SuperAdmin'];
+
+export function useDebugQueryGuard(redirectPath = '/', isActive = true) {
+  useUserRoleGuard(DEBUG_QUERY_ROLES, redirectPath, isActive);
+}
+
 export function usePartnerGuard(redirectPath = '/', isActive = true) {
   useUserRoleGuard([UserRole.PARTNER], redirectPath, isActive);
 }
 
 // No default arguments here: every caller above is a public guard that already applies its own
 // defaults and passes both values on, so defaults on this one would be unreachable branches.
-function useUserRoleGuard(requiresUserRoles: UserRole[], redirectPath: string, isActive: boolean) {
+function useUserRoleGuard(requiresUserRoles: readonly string[], redirectPath: string, isActive: boolean) {
   const { isLoggedIn } = useSessionContext();
   const { isInitialized } = useWalletContext();
   const { navigate } = useNavigation();
