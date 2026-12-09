@@ -61,20 +61,68 @@ jest.mock('react-device-detect', () => ({
 import { Asset, AssetType, Blockchain } from '@dfx.swiss/react';
 import { renderHook, waitFor } from '@testing-library/react';
 import BigNumber from 'bignumber.js';
+import { EventEmitter } from 'events';
 import { createWalletClient, custom, numberToHex, parseEther, parseUnits, UserRejectedRequestError } from 'viem';
 import { sendTransaction as viemSendTransaction } from 'viem/actions';
 import { UserRejectedError } from '../../../util/user-rejection';
 import { useWalletConnect } from '../wallet-connect.hook';
 
 const ADDRESS = '0x1234567890123456789012345678901234567890';
-const connector = {
-  id: 'walletConnect',
-  getProvider: () =>
-    Promise.resolve({
-      events: { on: mockProviderOn, removeListener: mockProviderRemoveListener },
-      request: mockProviderRequest,
-    }),
-};
+let walletProvider: Record<string, unknown>;
+const connector = { id: 'walletConnect', getProvider: () => Promise.resolve(walletProvider) };
+
+// A WalletConnect session as @walletconnect/ethereum-provider 2.26.1 and @walletconnect/universal-provider 2.26.1 run
+// it, reduced to the events of a chain switch:
+// - the wallet accepts wallet_switchEthereumChain, the eip155 provider sets the new default chain (providers/eip155.ts
+//   lines 166-187), and the UniversalProvider emits chainChanged and the session's accounts on that chain, an empty
+//   list when the session lists none (UniversalProvider.ts lines 500-533);
+// - EthereumProvider takes both over and forwards them (EthereumProvider.ts lines 467-477);
+// - the connector of @wagmi/connectors 8.2.5 disconnects on an empty list (walletConnect.ts lines 408-409).
+function walletConnectSession(sessionAccounts: string[], { exposeSigner = true } = {}) {
+  const signerEvents = new EventEmitter();
+  const providerEvents = new EventEmitter();
+  const state = { chainId: 1, accounts: [ADDRESS] as string[], connected: true };
+  const accountsOn = (chainId: number) =>
+    sessionAccounts.filter((account) => account.startsWith(`eip155:${chainId}:`)).map((a) => a.split(':')[2]);
+
+  signerEvents.on('chainChanged', (chainId: string) => {
+    state.chainId = Number(chainId);
+    providerEvents.emit('chainChanged', numberToHex(state.chainId));
+  });
+  signerEvents.on('accountsChanged', (accounts: string[]) => {
+    state.accounts = accounts;
+    providerEvents.emit('accountsChanged', accounts);
+  });
+  providerEvents.on('accountsChanged', (accounts: string[]) => {
+    if (accounts.length === 0) state.connected = false;
+  });
+
+  mockProviderRequest.mockImplementation(
+    async ({ method, params }: { method: string; params: { chainId: string }[] }) => {
+      if (method !== 'wallet_switchEthereumChain') throw new Error(`unexpected ${method}`);
+      const chainId = parseInt(params[0].chainId, 16);
+      signerEvents.emit('chainChanged', `${chainId}`);
+      signerEvents.emit('accountsChanged', accountsOn(chainId));
+      return null;
+    },
+  );
+  if (exposeSigner) walletProvider.signer = { events: signerEvents };
+
+  // a session_update of the wallet that approves accounts on more chains reaches the app as accountsChanged with them
+  const sessionUpdate = (accounts: string[]) => {
+    sessionAccounts.push(...accounts);
+    signerEvents.emit('accountsChanged', accountsOn(state.chainId));
+  };
+
+  return { state, signerEvents, sessionUpdate };
+}
+
+function runTimersAtOnce() {
+  jest.spyOn(global, 'setTimeout').mockImplementation(((callback: () => void) => {
+    callback();
+    return 0;
+  }) as unknown as typeof setTimeout);
+}
 
 const listing = (id: string, desktop: string, mobile: string) => ({
   id,
@@ -94,6 +142,10 @@ async function setup() {
 }
 
 beforeEach(() => {
+  walletProvider = {
+    events: { on: mockProviderOn, removeListener: mockProviderRemoveListener },
+    request: mockProviderRequest,
+  };
   mockIsMobile = false;
   mockGetConnection.mockReturnValue({ isDisconnected: false, chainId: 1 });
   mockGetConnectors.mockReturnValue([{ id: 'injected' }, connector]);
@@ -284,6 +336,81 @@ describe('signMessage', () => {
     await expect(result.current.signMessage('message', ADDRESS, Blockchain.ETHEREUM)).rejects.toThrow(
       'An unexpected error occurred.',
     );
+  });
+});
+
+describe('the session account across a chain switch of the app', () => {
+  const ONLY_MAINNET = [`eip155:1:${ADDRESS}`];
+
+  it('stays connected with the account when the wallet switches to a chain the session lists none for', async () => {
+    const { state, signerEvents } = walletConnectSession([...ONLY_MAINNET]);
+    mockSignMessage.mockResolvedValue('0xsignature');
+    const { result } = await setup();
+    runTimersAtOnce();
+
+    await expect(result.current.requestChangeToBlockchain(Blockchain.POLYGON)).resolves.toBeUndefined();
+
+    expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
+    await expect(result.current.signMessage('message', ADDRESS, Blockchain.POLYGON)).resolves.toBe('0xsignature');
+    // only the switch of the app is covered: an empty list afterwards (the wallet ends the session) still disconnects
+    expect(signerEvents.emit).toBe(EventEmitter.prototype.emit);
+    signerEvents.emit('accountsChanged', []);
+    expect(state.connected).toBe(false);
+  });
+
+  it('takes the accounts of a session_update that follows the reply of the wallet', async () => {
+    const { state, sessionUpdate } = walletConnectSession([...ONLY_MAINNET]);
+    const { result } = await setup();
+    runTimersAtOnce();
+
+    await result.current.requestChangeToBlockchain(Blockchain.POLYGON);
+    sessionUpdate([`eip155:137:${ADDRESS}`]);
+
+    expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
+  });
+
+  it('passes the accounts of a session that lists the chain', async () => {
+    const other = '0x0000000000000000000000000000000000000137';
+    const { state } = walletConnectSession([...ONLY_MAINNET, `eip155:137:${other}`]);
+    const { result } = await setup();
+    runTimersAtOnce();
+
+    await result.current.requestChangeToBlockchain(Blockchain.POLYGON);
+
+    expect(state).toEqual({ chainId: 137, accounts: [other], connected: true });
+  });
+
+  it('leaves the switch as it is when the provider has no UniversalProvider emitter', async () => {
+    const { state } = walletConnectSession([...ONLY_MAINNET], { exposeSigner: false });
+    const { result } = await setup();
+    runTimersAtOnce();
+
+    await expect(result.current.requestChangeToBlockchain(Blockchain.POLYGON)).resolves.toBeUndefined();
+
+    expect(state).toEqual({ chainId: 137, accounts: [], connected: false });
+  });
+
+  it('leaves the switch as it is when the UniversalProvider emitter has no emit', async () => {
+    const { state } = walletConnectSession([...ONLY_MAINNET], { exposeSigner: false });
+    walletProvider.signer = { events: {} };
+    const { result } = await setup();
+    runTimersAtOnce();
+
+    await expect(result.current.requestChangeToBlockchain(Blockchain.POLYGON)).resolves.toBeUndefined();
+
+    expect(state.connected).toBe(false);
+  });
+
+  it('restores the emitter when the wallet rejects the switch', async () => {
+    const { signerEvents } = walletConnectSession([...ONLY_MAINNET]);
+    mockProviderRequest.mockRejectedValue(Object.assign(new Error('Request denied.'), { code: 4001 }));
+    const { result } = await setup();
+
+    await expect(result.current.requestChangeToBlockchain(Blockchain.POLYGON)).rejects.toBeInstanceOf(
+      UserRejectedError,
+    );
+
+    expect(signerEvents.emit).toBe(EventEmitter.prototype.emit);
   });
 });
 
@@ -523,6 +650,24 @@ describe('createTransaction', () => {
     ]);
     expect(requests[0].params).toEqual([{ chainId: '0x89' }]);
     expect((requests[3].params as unknown[])[0]).toEqual(expect.objectContaining({ gas: GAS }));
+  });
+
+  it('keeps the account when the send switches the wallet to a chain the session lists none for', async () => {
+    const { state } = walletConnectSession([`eip155:1:${ADDRESS}`]);
+    const { client } = walletRequests(answers);
+    // getConnectorClient gets the connector's provider for the chain, and the connector switches the wallet there
+    mockGetConnectorClient.mockImplementation(async () => {
+      await (walletProvider.request as typeof mockProviderRequest)({
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: '0x89' }],
+      });
+      return client;
+    });
+    const { result } = await setup();
+
+    await expect(result.current.createTransaction(amount, coin, ADDRESS, TO)).resolves.toBe('0xhash');
+
+    expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
   });
 
   it('fails a coin send that cannot succeed before the wallet is asked', async () => {

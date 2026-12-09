@@ -42,6 +42,8 @@ interface WalletConnectProvider {
     on: (event: 'display_uri', listener: (uri: string) => void) => void;
     removeListener: (event: 'display_uri', listener: (uri: string) => void) => void;
   };
+  // the UniversalProvider, a private field of EthereumProvider
+  signer?: { events?: { emit?: (event: string, ...args: unknown[]) => boolean } };
 }
 
 export interface WalletListings {
@@ -112,6 +114,8 @@ export function useWalletConnect(): WalletConnectInterface {
       provider.events.on('display_uri', onConnectUri);
 
       const { accounts } = await wagmiConnect(config, {
+        // a string on purpose: a numeric chainId would make the post-connect switch of connectors 8 hang; the string
+        // finds no configured chain there, so that switch is skipped as on develop
         chainId: toChainId(blockchain) as any,
         connector,
       });
@@ -163,9 +167,11 @@ export function useWalletConnect(): WalletConnectInterface {
     try {
       if (getConnection(config).chainId !== chainId) {
         const connector = getWalletConnectConnector();
-        if (!(await switchInWallet(connector, chainId))) {
-          await switchChain(config, { chainId: chainId as any, connector });
-        }
+        await keepSessionAccounts(connector, async () => {
+          if (!(await switchInWallet(connector, chainId))) {
+            await switchChain(config, { chainId: chainId as any, connector });
+          }
+        });
         await new Promise((resolve) => setTimeout(resolve, 5000)); // delay to allow chain switch in wallet
       }
     } catch (error) {
@@ -181,6 +187,29 @@ export function useWalletConnect(): WalletConnectInterface {
       if (isRejection) throw new UserRejectedError();
 
       throw new Error(typeof message === 'string' && message ? message : 'An unexpected error occurred.');
+    }
+  }
+
+  // Runs a chain switch of the app so that the WalletConnect connection keeps the session's account, as with the
+  // provider of @wagmi/connectors 5. @walletconnect/universal-provider from 2.19.2 on (2.26.1 here) emits
+  // `accountsChanged` with an empty list when the wallet switches to a chain the session lists no account for
+  // (`emitAccountsChangedOnChainChange`); EthereumProvider then clears its accounts and the connector disconnects. While
+  // the switch runs, only that empty list is dropped at the UniversalProvider's emitter (the provider's `signer`); every
+  // other event passes. Without that emitter the switch runs unchanged.
+  async function keepSessionAccounts<T>(connector: Connector, run: () => Promise<T>): Promise<T> {
+    const provider = (await connector.getProvider()) as WalletConnectProvider;
+    const events = provider.signer?.events;
+    const emit = events?.emit;
+    if (!events || typeof emit !== 'function') return run();
+
+    events.emit = (event: string, ...args: unknown[]) =>
+      event === 'accountsChanged' && (args[0] as unknown[] | undefined)?.length === 0
+        ? false
+        : emit.call(events, event, ...args);
+    try {
+      return await run();
+    } finally {
+      events.emit = emit;
     }
   }
 
@@ -218,12 +247,14 @@ export function useWalletConnect(): WalletConnectInterface {
         // fails here before the wallet opens
         // no chain assertion, as in 2.x: when the wallet is on another chain, getProvider({ chainId }) switches it
         // instead of failing before any request (3.x's own sendTransaction does not assert here either)
-        const client = await getConnectorClient(config, {
-          account: from as Address,
-          assertChainId: false,
-          chainId: chainId as any,
-          connector,
-        });
+        const client = await keepSessionAccounts(connector, () =>
+          getConnectorClient(config, {
+            account: from as Address,
+            assertChainId: false,
+            chainId: chainId as any,
+            connector,
+          }),
+        );
         const gas = await estimateGas(client, {
           ...transaction,
           account: from as Address,

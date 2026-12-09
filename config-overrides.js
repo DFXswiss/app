@@ -85,6 +85,28 @@ function override(config, env) {
   config.ignoreWarnings = [
     ...(config.ignoreWarnings || []),
     { module: /node_modules/, message: /Failed to parse source map/ },
+    // @wagmi/connectors 8 exports every connector from its only entry point ("." in its package.json, no subpath per
+    // connector), and @wagmi/core 3 and viem 2.5x carry Tempo features. These load optional packages through dynamic
+    // imports that this app never reaches (it uses only the walletConnect connector and no Tempo feature), and the
+    // packages are not installed, so webpack warns about each of them. Only these warnings, in exactly these modules,
+    // are ignored.
+    {
+      module: /node_modules[\\/]@wagmi[\\/]connectors[\\/]dist[\\/]esm[\\/](baseAccount|coinbaseWallet|metaMask)\.js$/,
+      message: /Can't resolve '(@base-org\/account|@coinbase\/wallet-sdk|@metamask\/connect-evm)'/,
+    },
+    {
+      module: /node_modules[\\/]@wagmi[\\/]core[\\/]dist[\\/]esm[\\/]tempo[\\/]Connectors\.js$/,
+      message: /Can't resolve 'accounts'/,
+    },
+    {
+      module: /node_modules[\\/]viem[\\/]_esm[\\/]tempo[\\/]GatewayDecorator\.js$/,
+      message: /Can't resolve 'mppx\/client'/,
+    },
+    {
+      module:
+        /node_modules[\\/]viem[\\/]node_modules[\\/]ox[\\/]_esm[\\/]tempo[\\/]internal[\\/]virtualMasterPool\.js$/,
+      message: /Critical dependency: the request of a dependency is an expression/,
+    },
   ];
 
   // Production app documents under /wallet are served from wallet.html (see public/_redirects).
