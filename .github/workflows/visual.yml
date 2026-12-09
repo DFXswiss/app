@@ -8,7 +8,7 @@
 # answer the API themselves and playwright.config.ts refuses every other request.
 #
 # Every job has a limit below 9 minutes, and the jobs that run one after another add up to 8 minutes
-# of runtime (runner queue time comes on top): six shards run side by side, each with
+# of runtime (runner queue time comes on top): ten shards run side by side, each with
 # `timeout-minutes: 7`, and `Visual regression` after them has 1 minute. A fork pull request runs with
 # a read-only token and no secrets (`pull_request`, never `pull_request_target`). A skipped shard
 # counts as passed on GitHub, so the required check is the summary job: it runs always, also after a
@@ -42,7 +42,7 @@ concurrency:
 
 jobs:
   compare:
-    name: Visual shard ${{ matrix.shard }}/6
+    name: Visual shard ${{ matrix.shard }}/10
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 7
     container:
@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -75,7 +75,7 @@ jobs:
         id: compare
         env:
           CI: 'true'
-        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/6 --update-snapshots=none
+        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/10 --update-snapshots=none
 
       # A failure before the comparison (checkout, install) is no visual difference: say so.
       - name: Name a failure before the comparison

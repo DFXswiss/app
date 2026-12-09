@@ -106,7 +106,7 @@ describe('featureEnvironment', () => {
 // the file on, and checkedFeatureFlags below refuses such a file.
 describe('exactFeatureFlags', () => {
   it('returns the configuration it checks', () => {
-    const config = { serviceNotice: true, hardwareWallets: false, passwordWallet: false };
+    const config = { serviceNotice: true, passwordWallet: false, debugQuery: false, hardwareWallets: false };
 
     expect(exactFeatureFlags(config)).toBe(config);
   });
@@ -114,10 +114,10 @@ describe('exactFeatureFlags', () => {
 
 describe('checkedFeatureFlags', () => {
   it('returns a copy of a complete configuration', () => {
-    const config = { serviceNotice: false, hardwareWallets: true, passwordWallet: true };
+    const config = { serviceNotice: false, passwordWallet: true, debugQuery: false, hardwareWallets: true };
     const flags = checkedFeatureFlags('test', config);
 
-    expect(flags).toEqual({ serviceNotice: false, hardwareWallets: true, passwordWallet: true });
+    expect(flags).toEqual({ serviceNotice: false, passwordWallet: true, debugQuery: false, hardwareWallets: true });
     expect(flags).not.toBe(config);
   });
 
@@ -126,31 +126,36 @@ describe('checkedFeatureFlags', () => {
     [
       'a missing second switch',
       { serviceNotice: true },
-      'Feature configuration of test does not set hardwareWallets to true or false',
-    ],
-    [
-      'a missing third switch',
-      { serviceNotice: true, hardwareWallets: false },
       'Feature configuration of test does not set passwordWallet to true or false',
     ],
     [
+      'a missing third switch',
+      { serviceNotice: true, passwordWallet: true },
+      'Feature configuration of test does not set debugQuery to true or false',
+    ],
+    [
+      'a missing fourth switch',
+      { serviceNotice: true, passwordWallet: true, debugQuery: false },
+      'Feature configuration of test does not set hardwareWallets to true or false',
+    ],
+    [
       'a switch that is not true or false',
-      { serviceNotice: 'true', hardwareWallets: false, passwordWallet: true },
+      { serviceNotice: 'true', passwordWallet: true, debugQuery: false, hardwareWallets: false },
       'Feature configuration of test does not set serviceNotice to true or false',
     ],
     [
       'a null switch',
-      { serviceNotice: true, hardwareWallets: null, passwordWallet: true },
+      { serviceNotice: true, passwordWallet: true, debugQuery: false, hardwareWallets: null },
       'Feature configuration of test does not set hardwareWallets to true or false',
     ],
     [
       'a null first switch',
-      { serviceNotice: null, hardwareWallets: false, passwordWallet: true },
+      { serviceNotice: null, passwordWallet: true, debugQuery: false, hardwareWallets: false },
       'Feature configuration of test does not set serviceNotice to true or false',
     ],
     [
       'an unknown switch',
-      { serviceNotice: true, hardwareWallets: false, passwordWallet: true, passkey: true },
+      { serviceNotice: true, passwordWallet: true, debugQuery: true, hardwareWallets: false, passkey: true },
       'Feature configuration of test has the unknown switch passkey',
     ],
     ['null', null, 'Feature configuration of test is not an object'],

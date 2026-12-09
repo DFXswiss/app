@@ -281,6 +281,7 @@ describe('App routes', () => {
       'kyc/log',
       'file/download',
       'admin/hardware-keys',
+      'support/debug',
     ])('puts the staff route %s behind the gate', (path) => {
       expect(gated).toContain(path);
     });
@@ -294,6 +295,48 @@ describe('App routes', () => {
 
     it('serves the staff sign-in screen itself without a second gate', () => {
       expect(gated).not.toContain('hardware-key');
+    });
+  });
+
+  describe('switch debugQuery', () => {
+    const original = FeatureFlags.debugQuery;
+
+    afterEach(() => {
+      FeatureFlags.debugQuery = original;
+    });
+
+    function loadDebugRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'support/debug').loader as (
+        args: LoaderFunctionArgs,
+      ) => unknown;
+      return loader({ request: new Request('https://app.example/support/debug'), params: {} });
+    }
+
+    it('opens /support/debug while the switch is on', () => {
+      FeatureFlags.debugQuery = true;
+
+      expect(loadDebugRoute()).toBeNull();
+    });
+
+    it('answers /support/debug like an unknown path while the switch is off', () => {
+      FeatureFlags.debugQuery = false;
+
+      let thrown: unknown;
+      try {
+        loadDebugRoute();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+
+    it('lets featureRoute pass a switch that is on and refuse one that is off', () => {
+      FeatureFlags.debugQuery = true;
+      expect(featureRoute('debugQuery')).toBeNull();
+
+      FeatureFlags.debugQuery = false;
+      expect(() => featureRoute('debugQuery')).toThrow(Response);
     });
   });
 

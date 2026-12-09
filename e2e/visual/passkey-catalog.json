@@ -199,6 +199,42 @@
       "description": "The unlock step with a wrong password: its message, the field empty"
     },
     {
+      "id": "password-unlock-empty",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-unlock-empty",
+      "description": "Unlock with an empty field: \"Please enter the password.\" under it"
+    },
+    {
+      "id": "password-change-empty",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-change-empty",
+      "description": "Password change without the current password, with the device line"
+    },
+    {
+      "id": "password-change-short",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-change-short",
+      "description": "Password change with a new password shorter than the package's minimum, with the device line"
+    },
+    {
+      "id": "password-change-mismatch",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-change-mismatch",
+      "description": "Password change with a confirmation that does not match, with the device line"
+    },
+    {
+      "id": "words-password-rate-limited",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-words-rate-limited",
+      "description": "Recovery words of a password wallet while wallet-api limits the seed read: the message under the field"
+    },
+    {
+      "id": "words-password-failed",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-words-failed",
+      "description": "Recovery words of a password wallet after another failure of the seed read: the generic message under the field"
+    },
+    {
       "id": "password-busy",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-busy",
@@ -220,25 +256,25 @@
       "id": "password-change-failed",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-change-failed",
-      "description": "Password change refused by wallet-api: the generic message"
+      "description": "Password change refused by wallet-api: the generic message, with the device line"
     },
     {
       "id": "password-change-busy",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-change-busy",
-      "description": "Password change running: the working state, both Close buttons wait"
+      "description": "Password change running: the working state, both Close buttons wait, with the device line"
     },
     {
       "id": "password-change-wrong",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-change-wrong",
-      "description": "Password change with a wrong current password: its message, the current field empty"
+      "description": "Password change with a wrong current password: its message, the current field empty, with the device line"
     },
     {
       "id": "password-changed",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-changed",
-      "description": "The password was changed after the passkey step-up"
+      "description": "The password was changed after the passkey step-up, with the device line"
     },
     {
       "id": "words-password-wrong",

@@ -173,9 +173,9 @@ export async function expectQuoteFeeDisclosure(
   expectedLabels.push('Total fee');
   const total = canonicalDecimal(requiredDecimal(fees.total, `${feeField}.total`));
   await expect(valueForLabel(rows, 'Total fee')).toHaveText(`${total} ${currency}`);
-  await expect(
-    details.locator('summary').getByText('Total fee', { exact: true }).locator('xpath=following-sibling::strong[1]'),
-  ).toHaveText(`${total} ${currency}`);
+  await expect(details.locator('summary').getByText('Exchange rate', { exact: true })).toBeVisible();
+  await expect(details.locator('summary').getByText('Total fee', { exact: true })).toHaveCount(0);
+  await expect(details.getByText('Total fee', { exact: true })).toHaveCount(1);
 
   expect(await rows.locator('.dfx-wallet-rate-fee-label').allTextContents()).toEqual(expectedLabels);
   await expect(rows.getByText('Bank fee (fixed)', { exact: true })).toHaveCount(0);

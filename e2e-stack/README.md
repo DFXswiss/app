@@ -257,7 +257,9 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
   `!<Process>` in `DISABLED_PROCESSES` here. The status code does not tell the two apart: the
   risk-status route answers 404 while `UserDataRiskStatus` is off (#1684), the `Buy` and `Sell`
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
-- When you change `DISABLED_PROCESSES` in `env/api.env`, update in the same pull request every
+- `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
+  `env/api.env` as a whole, so it carries the full list (the platform that opens agent pull requests cannot
+  commit `env/api.env`, which holds a throwaway test key). When you change it, update in the same pull request every
   place that names the enabled processes: its comment there, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
   `DISABLED_PROCESSES` and the process names). A stale list there claims a coverage the run does

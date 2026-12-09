@@ -1,5 +1,6 @@
 {
   "serviceNotice": true,
-  "hardwareWallets": false,
-  "passwordWallet": false
+  "passwordWallet": false,
+  "debugQuery": false,
+  "hardwareWallets": false
 }

@@ -470,11 +470,11 @@ describe('layout states', () => {
 
     mockAppHandling = { canClose: true, isEmbedded: true };
     view.rerender(<AccountScreen />);
-    expect(mockLastLayoutOptions).toEqual({ title: 'DFX services', backButton: false, onBack: undefined });
+    expect(mockLastLayoutOptions).toEqual({ title: 'DFX', backButton: false, onBack: undefined });
 
     mockAppHandling = { canClose: false, isEmbedded: true };
     view.rerender(<AccountScreen />);
-    expect(mockLastLayoutOptions).toEqual({ title: 'DFX services', backButton: false, onBack: undefined });
+    expect(mockLastLayoutOptions).toEqual({ title: 'DFX', backButton: false, onBack: undefined });
   });
 
   it('opens and closes the recommendation layout state', async () => {

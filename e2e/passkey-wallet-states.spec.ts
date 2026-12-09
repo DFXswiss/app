@@ -23,6 +23,10 @@ import { installDeskAuthenticator } from './passkey-desk-authenticator';
 // wallet-api answers are fixtures (see helpers/passkey-wallet.ts); these shots do not prove a signature, a
 // wallet-api answer or a broadcast.
 
+// Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
+// CI shards instead of running one after another in one worker (a render shard timed out on them).
+test.describe.configure({ mode: 'parallel' });
+
 const MOBILE = { width: 390, height: 844 };
 
 type DeskWindow = { __deskGetMode?: 'hold' | 'fail' };

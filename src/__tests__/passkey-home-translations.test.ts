@@ -226,6 +226,7 @@ const addedHomeKeys = [
   'At least {{min}} characters.',
   'The password needs at least {{min}} characters.',
   'The passwords do not match.',
+  'Please enter the password.',
   'This password is not correct.',
   'Too many attempts. Please wait a while and try again.',
   'Set password',
