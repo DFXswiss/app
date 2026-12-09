@@ -1,11 +1,13 @@
-import type { OpenDevice } from './device-transport';
+import type { HardwareBitcoinSigner } from '@dfx.swiss/wallet/hardware';
 
-// The thin adapter to the hardware signers of @dfx.swiss/wallet/hardware (DFXswiss/packages#312). That package is
-// not released yet; these types are the API shape of its branch, and the app builds against them. The release is a
-// dependency of this feature, not something the app replaces: until the version that exports the signers is
-// installed and handed to installHardwareSigners below, every signer request fails with HardwareSignerMissing and the
-// screens say so. No key, no seed and no private key ever reaches this app: the device signs, the signer hands back
-// the signed PSBT.
+// The thin adapter to the hardware signers of @dfx.swiss/wallet/hardware (DFXswiss/packages#312, released in
+// 1.0.0-beta.9). The signers open the device themselves (device-transport.ts picks and builds the one of a device): the
+// device keeps its keys, `connect` reads the public account, `showAddress` has the device show an address and compares
+// it with the address the account derives, and `signPsbt` has the device sign. No key, no seed and no private key ever
+// reaches this app.
+
+/** A connected signer of @dfx.swiss/wallet/hardware. */
+export type DeviceSigner = HardwareBitcoinSigner;
 
 /** The public account of a device: the account xpub with its origin. Never a private key. */
 export interface HardwareAccount {
@@ -15,46 +17,6 @@ export interface HardwareAccount {
   fingerprint: string;
   /** The account path, for example `m/84'/0'/0'`. */
   path: string;
-  scriptType: 'wpkh';
-}
-
-export type HardwareNetwork = 'mainnet' | 'testnet';
-
-/** `BitcoinPsbtSigner` of @dfx.swiss/wallet/hardware: every signature happens on the device. */
-export interface BitcoinPsbtSigner {
-  /** Reads the public account from the device. */
-  account(): Promise<HardwareAccount>;
-  /** Shows the receive (0) or change (1) address at `index` on the device and answers what the device shows. */
-  displayAddress(chain: 0 | 1, index: number): Promise<string>;
-  /** Signs every input of `psbt` (base64) that carries a BIP-32 derivation of this device; answers the signed PSBT. */
-  signPsbt(psbt: string): Promise<string>;
-}
-
-export type HardwareSignerFactory = (device: OpenDevice, network: HardwareNetwork) => BitcoinPsbtSigner;
-
-export const HARDWARE_SIGNER_MISSING =
-  'Signing with a hardware wallet needs the next release of the DFX wallet package. Your device was not used.';
-
-export class HardwareSignerMissing extends Error {
-  constructor() {
-    super(HARDWARE_SIGNER_MISSING);
-    this.name = 'HardwareSignerMissing';
-  }
-}
-
-let factory: HardwareSignerFactory | undefined;
-
-export function installHardwareSigners(next: HardwareSignerFactory | undefined): void {
-  factory = next;
-}
-
-export function hardwareSignersAvailable(): boolean {
-  return factory !== undefined;
-}
-
-export function hardwareSigner(device: OpenDevice, network: HardwareNetwork): BitcoinPsbtSigner {
-  if (!factory) throw new HardwareSignerMissing();
-  return factory(device, network);
 }
 
 // A public extended key of a Bitcoin account (xpub, ypub, zpub and their test network forms). A private one (xprv,
@@ -67,10 +29,12 @@ export const NOT_A_PUBLIC_ACCOUNT = 'The device did not answer a public account 
 
 /**
  * The account key wallet-api registers for a device account (`POST wallet/wallets/xpub`), with its origin. Refuses
- * anything that is not a public account key with a hardened account path, so no private key can leave the app.
+ * anything that is not a public account key with a hardened account path, so no private key can leave the app, also
+ * when a signer answered something else than the package checks.
  */
-export function accountKey(account: HardwareAccount): string {
+export function accountKey(account: HardwareAccount | undefined): string {
   if (
+    !account ||
     !PUBLIC_EXTENDED_KEY.test(account.xpub) ||
     !FINGERPRINT.test(account.fingerprint) ||
     !ACCOUNT_PATH.test(account.path)

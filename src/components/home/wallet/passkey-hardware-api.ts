@@ -1,9 +1,9 @@
 import type { PasskeyBitcoinBlockchain } from './passkey-bitcoin';
 
-// The wallet-api calls the hardware wallet screens use, in the API shape of the wallet management client of
-// DFXswiss/packages#310 (wallet-api#93, `wallet/wallets`). That client is not released yet; the installed
-// @dfx.swiss/react has no getWallets or createXpubWallet. The screens take these calls from useWalletApi when it has
-// them and say otherwise that hardware wallets are not available in this version; nothing is called another way.
+// The wallet-api calls the hardware wallet screens use: getWallets and createXpubWallet of useWalletApi
+// (@dfx.swiss/react 1.12.0-beta.5, DFXswiss/packages#310; wallet-api#93, `wallet/wallets`), the fields these screens
+// read. The screens take these calls from useWalletApi only, and say that hardware wallets are not available in this
+// version when a client lacks them; nothing is called another way.
 
 /** One address of a wallet (`GET wallet/wallets`); `chain` and `index` for an xpub wallet. */
 export interface HardwareWalletAddress {

@@ -471,6 +471,13 @@ not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.
 sell flows run against it. Nothing else: not swap, not KYC, not banking, and wallet data (balances, history, prices,
 fees, the blocklist) never comes through the DFX API, only from wallet-api.
 
+There is a second named exception, for the hardware wallets and drawn as narrowly: Trezor Connect. It is allowed only
+inside the separate device transport module `src/hardware/`, where the Trezor signer of `@dfx.swiss/wallet/hardware`
+loads it. Trezor Connect runs in a popup of `connect.trezor.io`, which talks to the device, and makes its own backend
+calls for the device flow. Nothing else: the wallet files may not load it, and wallet data (accounts, addresses,
+balances, history, prepared payments) still comes only from wallet-api. The signer hands Trezor Connect every previous
+transaction of a payment (`refTxs`), so it fetches no wallet data to sign.
+
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
 sync service instead of from the device to Spark operators and Breez; only then is it switched on. Until then Spark is
@@ -490,14 +497,14 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 the device store of a password wallet (`createDefaultKeyValueStore`), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
 `useWalletContext`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
-device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `DeviceTransportError`,
-`DEVICE_ERROR_TEXT`, `hardwareSigner`, `HardwareSignerMissing`, `HARDWARE_SIGNER_MISSING`, `accountKey` and the
-platform check of `platform-support.ts`), and the wallet files read a feature switch through `FeatureFlags`. That
-module is device transport only: it opens the browser's connection to a Ledger, Trezor or BitBox02 and reads no wallet
-data; the same test checks that it loads only the device SDKs (`@ledgerhq/hw-transport`,
-`@ledgerhq/hw-transport-webhid`, `@ledgerhq/hw-transport-web-ble`, `@trezor/connect-web`, `bitbox-api`) and its own
-files and uses no network global. Trezor Connect runs in a popup of `connect.trezor.io`; whether that is acceptable is
-an open owner decision, named in `docs/hardware-wallets.md`. These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
+device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
+`DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey` and the platform check of `platform-support.ts`), and the
+wallet files read a feature switch through `FeatureFlags`. That module is device transport only: its signers open the
+browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data; the same test checks that it loads only
+the hardware signers of `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`,
+`trezor`, `bitbox02`, which load their device SDK themselves) and its own files and uses no network global. The Trezor
+signer is the named Trezor Connect exception above; its entry in the test's allowlist says so, and the wallet files may
+not import it. These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
 `WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
 `return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in

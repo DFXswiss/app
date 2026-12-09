@@ -1,17 +1,4 @@
-import type { OpenDevice } from '../hardware/device-transport';
-import {
-  HARDWARE_SIGNER_MISSING,
-  HardwareSignerMissing,
-  NOT_A_PUBLIC_ACCOUNT,
-  accountKey,
-  hardwareSigner,
-  hardwareSignersAvailable,
-  installHardwareSigners,
-  type BitcoinPsbtSigner,
-  type HardwareAccount,
-} from '../hardware/hardware-signer';
-
-const device = { device: 'ledger', transport: 'webhid', ledger: {} } as unknown as OpenDevice;
+import { NOT_A_PUBLIC_ACCOUNT, accountKey, type HardwareAccount } from '../hardware/hardware-signer';
 
 // Public test keys of the BIP-32 and BIP-84 documents (no funds). The check reads the form of a key, so these stand
 // for every public account key and every private key a signer could answer.
@@ -25,29 +12,10 @@ const TPRV =
   'tprv8ZgxMBicQKsPd7Uf69XL1XwhmjHopUGep8GuEiJDZmbQz6o58LninorQAfcKZWARbtRtfnLcJ5MQ2AtHcQJCCRUcMRvmDUjyEmNUWwx8UbK';
 
 function account(patch: Partial<HardwareAccount> = {}): HardwareAccount {
-  return { xpub: XPUB, fingerprint: 'F23A9C01', path: "m/84'/0'/0'", scriptType: 'wpkh', ...patch };
+  return { xpub: XPUB, fingerprint: 'F23A9C01', path: "m/84'/0'/0'", ...patch };
 }
 
 describe('hardware signer adapter', () => {
-  afterEach(() => installHardwareSigners(undefined));
-
-  it('refuses every signer while the wallet package has not installed its signers', () => {
-    expect(hardwareSignersAvailable()).toBe(false);
-    expect(() => hardwareSigner(device, 'mainnet')).toThrow(HardwareSignerMissing);
-    expect(() => hardwareSigner(device, 'mainnet')).toThrow(HARDWARE_SIGNER_MISSING);
-    expect(new HardwareSignerMissing().name).toBe('HardwareSignerMissing');
-  });
-
-  it('hands the device and the network to the installed signers', () => {
-    const signer = {} as BitcoinPsbtSigner;
-    const factory = jest.fn(() => signer);
-    installHardwareSigners(factory);
-
-    expect(hardwareSignersAvailable()).toBe(true);
-    expect(hardwareSigner(device, 'testnet')).toBe(signer);
-    expect(factory).toHaveBeenCalledWith(device, 'testnet');
-  });
-
   it('writes the account key with its origin for wallet-api', () => {
     expect(accountKey(account())).toBe(`[f23a9c01/84h/0h/0h]${XPUB}`);
     expect(accountKey(account({ xpub: TPUB, path: "m/84'/1'/0'" }))).toBe(`[f23a9c01/84h/1h/0h]${TPUB}`);
@@ -70,5 +38,9 @@ describe('hardware signer adapter', () => {
     ['a path that is not an account path', { path: "84'/0'/0'" }],
   ])('refuses %s', (_name, patch) => {
     expect(() => accountKey(account(patch))).toThrow(NOT_A_PUBLIC_ACCOUNT);
+  });
+
+  it('refuses a signer that answered no account', () => {
+    expect(() => accountKey(undefined)).toThrow(NOT_A_PUBLIC_ACCOUNT);
   });
 });

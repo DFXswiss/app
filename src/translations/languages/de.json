@@ -943,7 +943,6 @@
     "The pairing was not confirmed on the device. Try again and confirm the code.": "Die Kopplung wurde auf dem Gerät nicht bestätigt. Versuche es erneut und bestätige den Code.",
     "The device connection could not be started. Reload the page and try again.": "Die Verbindung zum Gerät konnte nicht gestartet werden. Lade die Seite neu und versuche es erneut.",
     "The device did not answer. Unlock it, open the Bitcoin app and try again.": "Das Gerät hat nicht geantwortet. Entsperre es, öffne die Bitcoin-App und versuche es erneut.",
-    "Signing with a hardware wallet needs the next release of the DFX wallet package. Your device was not used.": "Das Signieren mit einer Hardware-Wallet braucht die nächste Version des DFX-Wallet-Pakets. Dein Gerät wurde nicht verwendet.",
     "The account could not be added. Try again.": "Das Konto konnte nicht hinzugefügt werden. Versuche es erneut.",
     "Your hardware wallet accounts could not be loaded. Try again later.": "Deine Hardware-Wallet-Konten konnten nicht geladen werden. Versuche es später erneut.",
     "Your hardware wallet accounts": "Deine Hardware-Wallet-Konten",

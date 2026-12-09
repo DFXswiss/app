@@ -1,16 +1,16 @@
-// The device SDKs are replaced at their import, the transport boundary: no device and no browser API is reached.
-const mockHidCreate = jest.fn();
-const mockBleCreate = jest.fn();
-const mockTrezor = { init: jest.fn(), dispose: jest.fn() };
-const mockBitBoxConnect = jest.fn();
+// The signers of @dfx.swiss/wallet/hardware are replaced at their import, the device boundary: no device SDK, no
+// device and no browser API is reached. Their own tests (DFXswiss/packages) cover what they ask the device.
+const mockLedger = jest.fn();
+const mockLedgerBle = jest.fn();
+const mockTrezor = jest.fn();
+const mockBitBox = jest.fn();
+const mockSigner = { connect: jest.fn(), disconnect: jest.fn() };
 
-jest.mock('@ledgerhq/hw-transport-webhid', () => ({ __esModule: true, default: { create: () => mockHidCreate() } }));
-jest.mock('@ledgerhq/hw-transport-web-ble', () => ({ __esModule: true, default: { create: () => mockBleCreate() } }));
-jest.mock('@trezor/connect-web', () => ({ __esModule: true, default: mockTrezor }));
-// bitbox-api ships only an ES module with WebAssembly, which Jest does not resolve; the mock stands in for it.
-jest.mock('bitbox-api', () => ({ bitbox02ConnectWebHID: (onClose: () => void) => mockBitBoxConnect(onClose) }), {
-  virtual: true,
-});
+// Jest 27 does not read the package's `exports`; the subpaths are virtual here.
+jest.mock('@dfx.swiss/wallet/hardware/ledger', () => ({ LedgerSigner: mockLedger }), { virtual: true });
+jest.mock('@dfx.swiss/wallet/hardware/ledger-ble', () => ({ LedgerBleSigner: mockLedgerBle }), { virtual: true });
+jest.mock('@dfx.swiss/wallet/hardware/trezor', () => ({ TrezorSigner: mockTrezor }), { virtual: true });
+jest.mock('@dfx.swiss/wallet/hardware/bitbox02', () => ({ BitBox02Signer: mockBitBox }), { virtual: true });
 
 import {
   DEVICE_ERROR_TEXT,
@@ -18,14 +18,11 @@ import {
   closeDeviceTransport,
   deviceError,
   openDeviceTransport,
-  type OpenDevice,
+  trezorManifest,
 } from '../hardware/device-transport';
+import type { DeviceSigner } from '../hardware/hardware-signer';
 
-function pairing(code: string | undefined, paired: unknown) {
-  return {
-    unlockAndPair: jest.fn(async () => ({ getPairingCode: () => code, waitConfirm: jest.fn(async () => paired) })),
-  };
-}
+const MAINNET = { bitcoinNetwork: 'mainnet' as const };
 
 async function failure(promise: Promise<unknown>): Promise<DeviceTransportError> {
   try {
@@ -36,109 +33,111 @@ async function failure(promise: Promise<unknown>): Promise<DeviceTransportError>
   throw new Error('no failure');
 }
 
+// A signer error as the package throws it: a WalletError with its code and the SDK's error as cause.
+function walletError(code: string, cause?: unknown): Error {
+  return Object.assign(new Error('device'), { name: 'HardwareWalletError', code, cause });
+}
+
 describe('hardware device transport', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockTrezor.init.mockResolvedValue(undefined);
-  });
-
-  it('opens a Ledger over WebHID and over Bluetooth', async () => {
-    const hid = { close: jest.fn() };
-    const ble = { close: jest.fn() };
-    mockHidCreate.mockResolvedValue(hid);
-    mockBleCreate.mockResolvedValue(ble);
-
-    await expect(openDeviceTransport('ledger', 'webhid')).resolves.toEqual({
-      device: 'ledger',
-      transport: 'webhid',
-      ledger: hid,
-    });
-    await expect(openDeviceTransport('ledger', 'bluetooth')).resolves.toEqual({
-      device: 'ledger',
-      transport: 'bluetooth',
-      ledger: ble,
-    });
-  });
-
-  it('starts Trezor Connect over WebUSB with the app manifest, also when it was started before', async () => {
-    await expect(openDeviceTransport('trezor', 'webusb')).resolves.toEqual({
-      device: 'trezor',
-      transport: 'webusb',
-      trezor: mockTrezor,
-    });
-    expect(mockTrezor.init).toHaveBeenCalledWith(
-      expect.objectContaining({
-        popup: true,
-        transports: ['WebUsbTransport'],
-        manifest: expect.objectContaining({ appName: 'DFX Wallet', appUrl: window.location.origin }),
-      }),
+    mockSigner.connect.mockResolvedValue({});
+    mockSigner.disconnect.mockResolvedValue(undefined);
+    [mockLedger, mockLedgerBle, mockTrezor, mockBitBox].forEach((signer) =>
+      signer.mockImplementation(() => mockSigner),
     );
-
-    mockTrezor.init.mockRejectedValueOnce(new Error('TrezorConnect has been already initialized'));
-    await expect(openDeviceTransport('trezor', 'webusb')).resolves.toMatchObject({ device: 'trezor' });
   });
 
-  it('reports a Trezor Connect that does not start', async () => {
-    mockTrezor.init.mockRejectedValueOnce(new Error('Init_IframeBlocked'));
+  it('connects a Ledger over WebHID and over Bluetooth through its signer', async () => {
+    await expect(openDeviceTransport('ledger', 'webhid', MAINNET)).resolves.toBe(mockSigner);
+    expect(mockLedger).toHaveBeenCalledWith({ bitcoinNetwork: 'mainnet', gate: undefined });
 
-    const error = await failure(openDeviceTransport('trezor', 'webusb'));
-    expect(error).toBeInstanceOf(DeviceTransportError);
-    expect(error.code).toBe('unavailable');
+    await expect(openDeviceTransport('ledger', 'bluetooth', { bitcoinNetwork: 'testnet4' })).resolves.toBe(mockSigner);
+    expect(mockLedgerBle).toHaveBeenCalledWith({ bitcoinNetwork: 'testnet4', gate: undefined });
+    expect(mockSigner.connect).toHaveBeenCalledTimes(2);
   });
 
-  it('pairs a BitBox02 and shows its pairing code', async () => {
-    const paired = { free: jest.fn() };
-    mockBitBoxConnect.mockResolvedValue(pairing('ABCD EFGH', paired));
-    const onPairingCode = jest.fn();
+  it('hands the wallet environment to the regtest gate of the signer', async () => {
+    await openDeviceTransport('ledger', 'webhid', { bitcoinNetwork: 'regtest', env: 'loc' });
+    expect(mockLedger).toHaveBeenCalledWith({ bitcoinNetwork: 'regtest', gate: { env: 'loc' } });
+  });
 
-    await expect(openDeviceTransport('bitbox02', 'webhid', { onPairingCode })).resolves.toEqual({
-      device: 'bitbox02',
-      transport: 'webhid',
-      bitbox: paired,
+  it('starts Trezor Connect over WebUSB in its popup with the app manifest', async () => {
+    await expect(openDeviceTransport('trezor', 'webusb', MAINNET)).resolves.toBe(mockSigner);
+    expect(mockTrezor).toHaveBeenCalledWith({
+      bitcoinNetwork: 'mainnet',
+      gate: undefined,
+      manifest: { appName: 'DFX Wallet', email: 'support@dfx.swiss', appUrl: window.location.origin },
+      settings: { popup: true, debug: false, lazyLoad: false, transports: ['WebUsbTransport'] },
     });
-    expect(onPairingCode).toHaveBeenCalledWith('ABCD EFGH');
-    // The close callback of the SDK is given and does nothing.
-    expect(mockBitBoxConnect.mock.calls[0][0]()).toBeUndefined();
+    expect(trezorManifest('https://app.example')).toEqual(expect.objectContaining({ appUrl: 'https://app.example' }));
   });
 
-  it('pairs a BitBox02 that shows no code (already paired), with or without a listener', async () => {
-    mockBitBoxConnect.mockResolvedValue(pairing(undefined, { free: jest.fn() }));
+  it('pairs a BitBox02 and hands its pairing code to the screen', async () => {
     const onPairingCode = jest.fn();
-
-    await openDeviceTransport('bitbox02', 'webhid', { onPairingCode });
-    expect(onPairingCode).not.toHaveBeenCalled();
-
-    mockBitBoxConnect.mockResolvedValue(pairing('CODE', { free: jest.fn() }));
-    await expect(openDeviceTransport('bitbox02', 'webhid')).resolves.toMatchObject({ device: 'bitbox02' });
+    await expect(openDeviceTransport('bitbox02', 'webhid', { ...MAINNET, onPairingCode })).resolves.toBe(mockSigner);
+    expect(mockBitBox).toHaveBeenCalledWith({ bitcoinNetwork: 'mainnet', gate: undefined, onPairingCode });
   });
 
   it.each([
     ['ledger', 'webusb'],
     ['trezor', 'webhid'],
     ['bitbox02', 'bluetooth'],
-  ] as const)('refuses %s over %s', async (device, transport) => {
-    const error = await failure(openDeviceTransport(device, transport));
+  ] as const)('refuses %s over %s and loads no signer', async (device, transport) => {
+    const error = await failure(openDeviceTransport(device, transport, MAINNET));
     expect(error.code).toBe('unavailable');
     expect(error.message).toBe(`${device} does not connect over ${transport}`);
+    expect(mockSigner.connect).not.toHaveBeenCalled();
+  });
+
+  it('closes the signer when the device does not connect', async () => {
+    mockSigner.connect.mockRejectedValueOnce(walletError('hardware-cancelled'));
+    const error = await failure(openDeviceTransport('ledger', 'webhid', MAINNET));
+    expect(error.code).toBe('cancelled');
+    expect(mockSigner.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a signer that cannot be built (for example the regtest gate)', async () => {
+    mockLedger.mockImplementationOnce(() => {
+      throw walletError('network-not-allowed');
+    });
+    const error = await failure(openDeviceTransport('ledger', 'webhid', { bitcoinNetwork: 'regtest' }));
+    expect(error.code).toBe('failed');
+    expect(mockSigner.disconnect).not.toHaveBeenCalled();
   });
 
   it.each([
-    // Ledger: an Error with its own name; WebHID/WebUSB: a DOMException; bitbox-api: a plain { code, message }.
+    // The signer's own codes, and the SDK errors it keeps as cause: Ledger an Error with its own name, WebHID/WebUSB
+    // a DOMException, bitbox-api a plain { code, message }.
+    [walletError('hardware-cancelled'), 'cancelled'],
+    [walletError('hardware-address-mismatch'), 'mismatch'],
+    [walletError('hardware-account-mismatch'), 'mismatch'],
+    [walletError('hardware-sdk-unavailable'), 'unavailable'],
     [
-      Object.assign(new Error('Access denied to use Ledger device'), { name: 'TransportOpenUserCancelled' }),
+      walletError(
+        'hardware-device-error',
+        Object.assign(new Error('Access denied to use Ledger device'), { name: 'TransportOpenUserCancelled' }),
+      ),
       'cancelled',
     ],
-    [new DOMException('No device selected.', 'NotFoundError'), 'cancelled'],
-    [{ code: 'bitbox-user-abort', message: 'User aborted' }, 'cancelled'],
-    [{ code: 'could-not-open', message: 'Could not open device' }, 'busy'],
-    [new DOMException('The device is already open.', 'InvalidStateError'), 'busy'],
-    [{ code: 'pairing-rejected', message: 'Pairing rejected' }, 'pairing-rejected'],
-    [new Error('Timeout'), 'failed'],
+    [walletError('hardware-device-error', new DOMException('No device selected.', 'NotFoundError')), 'cancelled'],
+    [walletError('hardware-device-error', { code: 'could-not-open', message: 'Could not open device' }), 'busy'],
+    [
+      walletError('hardware-device-error', new DOMException('The device is already open.', 'InvalidStateError')),
+      'busy',
+    ],
+    [
+      walletError('hardware-device-error', { code: 'pairing-rejected', message: 'Pairing rejected' }),
+      'pairing-rejected',
+    ],
+    [walletError('hardware-device-error', new Error('Timeout')), 'failed'],
+    [walletError('hardware-invalid-answer'), 'failed'],
     ['bare text', 'failed'],
     [{}, 'failed'],
+    [null, 'failed'],
   ])('maps %p to %s', async (thrown, code) => {
-    mockHidCreate.mockRejectedValueOnce(thrown);
-    const error = await failure(openDeviceTransport('ledger', 'webhid'));
+    mockSigner.connect.mockRejectedValueOnce(thrown);
+    const error = await failure(openDeviceTransport('ledger', 'webhid', MAINNET));
     expect(error.code).toBe(code);
     expect(DEVICE_ERROR_TEXT[error.code]).toEqual(expect.any(String));
   });
@@ -151,19 +150,11 @@ describe('hardware device transport', () => {
     expect(own.name).toBe('DeviceTransportError');
   });
 
-  it('closes each device and never throws', async () => {
-    const ledger = { close: jest.fn().mockResolvedValue(undefined) };
-    const bitbox = { free: jest.fn() };
-    await closeDeviceTransport({ device: 'ledger', transport: 'webhid', ledger } as unknown as OpenDevice);
-    await closeDeviceTransport({ device: 'bitbox02', transport: 'webhid', bitbox } as unknown as OpenDevice);
-    await closeDeviceTransport({ device: 'trezor', transport: 'webusb', trezor: mockTrezor } as unknown as OpenDevice);
-    expect(ledger.close).toHaveBeenCalled();
-    expect(bitbox.free).toHaveBeenCalled();
-    expect(mockTrezor.dispose).toHaveBeenCalled();
+  it('closes a signer and never throws', async () => {
+    await closeDeviceTransport(mockSigner as unknown as DeviceSigner);
+    expect(mockSigner.disconnect).toHaveBeenCalledTimes(1);
 
-    const unplugged = { close: jest.fn().mockRejectedValue(new Error('gone')) };
-    await expect(
-      closeDeviceTransport({ device: 'ledger', transport: 'bluetooth', ledger: unplugged } as unknown as OpenDevice),
-    ).resolves.toBeUndefined();
+    const unplugged = { disconnect: jest.fn().mockRejectedValue(new Error('gone')) };
+    await expect(closeDeviceTransport(unplugged as unknown as DeviceSigner)).resolves.toBeUndefined();
   });
 });

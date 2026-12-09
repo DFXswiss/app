@@ -1126,7 +1126,7 @@
       "id": "hardware-open",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
-      "description": "/wallet/hardware of an open wallet, opened from the settings, while the wallet-api client has no wallet management"
+      "description": "/wallet/hardware of an open wallet, opened from the settings: the connect buttons and the device accounts of wallet-api"
     },
     {
       "id": "hardware-unsupported",
@@ -1137,49 +1137,49 @@
     {
       "id": "hardware-devices",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs getWallets and createXpubWallet of @dfx.swiss/react (DFXswiss/packages#310, not released yet): until then an open wallet shows hardware-open.",
-      "description": "The connect buttons of the devices this browser reaches"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
+      "description": "The connect buttons of the devices this browser reaches (shown in hardware-open)"
     },
     {
       "id": "hardware-connecting",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs the signers of @dfx.swiss/wallet/hardware (DFXswiss/packages#312) and the wallet management calls of DFXswiss/packages#310, both not released yet.",
+      "unreachable": "Needs a connected Ledger, Trezor or BitBox02 (or a device emulator), which the visual run has none of.",
       "description": "A device is asked to unlock and confirm"
     },
     {
       "id": "hardware-pairing",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs the signers of @dfx.swiss/wallet/hardware (DFXswiss/packages#312) and the wallet management calls of DFXswiss/packages#310, both not released yet.",
+      "unreachable": "Needs a connected BitBox02 (or a device emulator), which the visual run has none of.",
       "description": "The BitBox02 pairing code to compare"
     },
     {
       "id": "hardware-connect-error",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs the signers of @dfx.swiss/wallet/hardware (DFXswiss/packages#312) and the wallet management calls of DFXswiss/packages#310, both not released yet.",
-      "description": "A device did not connect, or signing is not available yet"
+      "unreachable": "Needs a device chooser answered by a person or a device emulator, which the visual run has none of.",
+      "description": "A device did not connect, or its account could not be added"
     },
     {
       "id": "hardware-accounts",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs getWallets and createXpubWallet of @dfx.swiss/react (DFXswiss/packages#310, not released yet): until then an open wallet shows hardware-open.",
-      "description": "The device accounts wallet-api holds"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
+      "description": "The device accounts wallet-api holds (shown in hardware-open)"
     },
     {
       "id": "hardware-load-error",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs getWallets and createXpubWallet of @dfx.swiss/react (DFXswiss/packages#310, not released yet): until then an open wallet shows hardware-open.",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-load-error",
       "description": "The device accounts could not be loaded"
     },
     {
       "id": "hardware-receive",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs getWallets and createXpubWallet of @dfx.swiss/react (DFXswiss/packages#310, not released yet): until then an open wallet shows hardware-open.",
-      "description": "The receive address of a device account"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-receive",
+      "description": "The receive address of a device account, without a connected device"
     },
     {
       "id": "hardware-receive-check",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs the signers of @dfx.swiss/wallet/hardware (DFXswiss/packages#312) and the wallet management calls of DFXswiss/packages#310, both not released yet.",
+      "unreachable": "Needs a connected device (or a device emulator) to show the address on, which the visual run has none of.",
       "description": "The address check on the device: comparing, same address, another address"
     }
   ]

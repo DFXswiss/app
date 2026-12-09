@@ -6,14 +6,15 @@
  * Owns no route: /wallet/hardware is claimed by auth.spec.ts (registry/auth-account.ts), which checks the page before
  * a wallet is open. This file covers the page of an open wallet.
  *
- * Covered: the visitor opens the hardware wallets from the settings of an open wallet; while the installed wallet-api
- * client (@dfx.swiss/react) has no wallet management, the page says so, offers no device connection and asks
- * wallet-api nothing about wallets; Back returns to the wallet.
+ * Covered: the visitor opens the hardware wallets from the settings of an open wallet; the pinned wallet-api client
+ * (@dfx.swiss/react 1.12.0-beta.5) has the wallet management calls, so the page offers the devices this Chromium
+ * reaches and asks wallet-api for its wallets (`GET wallet/wallets`) and nothing else; while wallet-api at the commit
+ * of wallet-api.ref has no wallet management (wallet-api#93) the page says the accounts could not be loaded; Back
+ * returns to the wallet.
  *
- * Pending (test.fixme below), each on what is not merged or released yet - see docs/hardware-wallets.md:
- * - registering a device account needs xpub wallets in wallet-api (wallet-api#93) at the commit of wallet-api.ref,
- *   the wallet management client of @dfx.swiss/react (getWallets, createXpubWallet) and the signers of
- *   @dfx.swiss/wallet/hardware in the version the app pins, and a device emulator in the harness for the signer;
+ * Pending (test.fixme below), each on what is not merged yet - see docs/hardware-wallets.md:
+ * - registering a device account needs xpub wallets in wallet-api (wallet-api#93) at the commit of wallet-api.ref and
+ *   a device emulator in the harness for the signer of @dfx.swiss/wallet/hardware;
  * - paying from a device account needs prepared payments with BIP-32 derivations (wallet-api#95) as well.
  * Nothing is planted and no request is answered by the test.
  */
@@ -27,7 +28,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     await setWalletApiReachable(true);
   });
 
-  test('an open wallet opens the hardware wallets from its settings and asks wallet-api nothing about wallets', async ({
+  test('an open wallet opens the hardware wallets from its settings and asks wallet-api only for its wallets', async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -35,8 +36,8 @@ test.describe('Hardware wallets with wallet-api', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E hardware wallet');
 
-    // Every request the page makes from here on: the hardware page must not ask wallet-api for wallets while the
-    // installed client has no wallet management.
+    // Every wallet management request the page makes from here on: opening the page reads the wallet list and
+    // registers nothing.
     const walletRequests: string[] = [];
     page.on('request', (request) => {
       const { pathname } = new URL(request.url());
@@ -52,30 +53,32 @@ test.describe('Hardware wallets with wallet-api', () => {
     for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
       await expect(devices.getByRole('heading', { name: device, exact: true })).toBeVisible();
     }
-    await expect(
-      page
-        .getByRole('status')
-        .filter({ hasText: 'Hardware wallets are not available in this version of the wallet yet.' }),
-    ).toBeVisible();
+    // Chromium reaches every device over USB (WebHID, WebUSB); nothing connects before the visitor chooses one.
+    await expect(devices.getByRole('button', { name: 'Connect with USB' })).toHaveCount(3);
+    await expect(page.getByText('Hardware wallets are not available in this version of the wallet yet.')).toHaveCount(
+      0,
+    );
     // The wallet is open, so the page does not send the visitor to open it.
     await expect(page.getByText('Open your wallet first to add a hardware wallet.')).toHaveCount(0);
-    await expect(devices.getByRole('button')).toHaveCount(0);
+    // wallet-api at the commit of wallet-api.ref has no wallet management yet (wallet-api#93): the list cannot load.
+    await expect(
+      page
+        .getByRole('alert')
+        .filter({ hasText: 'Your hardware wallet accounts could not be loaded. Try again later.' }),
+    ).toBeVisible({ timeout: 30_000 });
 
     await page.getByRole('button', { name: 'Back' }).click();
     await expectDesk(page);
-    expect(walletRequests).toEqual([]);
+    expect(walletRequests.length).toBeGreaterThan(0);
+    expect(new Set(walletRequests)).toEqual(new Set(['GET /v1/wallet/wallets']));
   });
 
-  test.fixme(
-    'a device account is registered with wallet-api as an xpub wallet and its receive address checked on the device',
-    async () => {
-      // Pending on wallet-api#93 (xpub wallets) at the commit of wallet-api.ref, on a release of @dfx.swiss/react
-      // with getWallets and createXpubWallet and of @dfx.swiss/wallet with the hardware signers in the versions the
-      // app pins, and on a device emulator in the harness. The case: open the wallet, Settings > Hardware wallets,
-      // connect the emulated device, check that wallet-api stores the account key with its origin (and no private
-      // key), that the page shows the receive address wallet-api derived, and that the device shows the same one.
-    },
-  );
+  test.fixme('a device account is registered with wallet-api as an xpub wallet and its receive address checked on the device', async () => {
+    // Pending on wallet-api#93 (xpub wallets) at the commit of wallet-api.ref and on a device emulator in the
+    // harness for the signer of @dfx.swiss/wallet/hardware. The case: open the wallet, Settings > Hardware wallets,
+    // connect the emulated device, check that wallet-api stores the account key with its origin (and no private
+    // key), that the page shows the receive address wallet-api derived, and that the device shows the same one.
+  });
 
   test.fixme('a payment from a device account is prepared by wallet-api, signed on the device and sent', async () => {
     // Pending on wallet-api#95 (prepared payments with BIP-32 derivations for an xpub wallet) in addition to the case

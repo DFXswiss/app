@@ -1,25 +1,20 @@
-import type Transport from '@ledgerhq/hw-transport';
-import type TrezorConnectWeb from '@trezor/connect-web';
-import type { PairedBitBox } from 'bitbox-api';
+import type { HardwareSignerOptions } from '@dfx.swiss/wallet/hardware';
+import type { DeviceSigner } from './hardware-signer';
 import type { DeviceTransport, HardwareDevice } from './platform-support';
 
-type TrezorConnect = typeof TrezorConnectWeb;
-
-// The device transport of the hardware wallets, and nothing else: it opens the browser's connection to a Ledger
-// (WebHID or Web Bluetooth), a Trezor (Trezor Connect over WebUSB) or a BitBox02 (WebHID, with pairing) and closes
-// it again. It reads no wallet data and calls no service; signing and the account key come from the signers of
-// @dfx.swiss/wallet/hardware (hardware-signer.ts), wallet data only from wallet-api. The device SDKs load only when
-// a customer connects a device, so a switched-off feature loads none of them.
+// The device connection of the hardware wallets, and nothing else: it picks the signer of @dfx.swiss/wallet/hardware
+// for a device and its transport (Ledger over WebHID or Web Bluetooth, Trezor through Trezor Connect over WebUSB,
+// BitBox02 over WebHID with pairing), lets it open the device and closes it again. The signers load their device SDK
+// themselves when a customer connects a device, and each signer module loads only when its device is chosen, so a
+// switched-off feature loads none of them. This module reads no wallet data and calls no service; wallet data comes
+// only from wallet-api.
 //
-// Trezor Connect is the exception to "calls no service": it runs its code in a popup of connect.trezor.io, which
-// then talks to the device. docs/hardware-wallets.md names this as an open owner decision.
+// Trezor Connect is the one named exception of the wallet client rule (CONTRIBUTING.md, "Wallet client rule"), and only
+// here: Trezor Connect runs its code in a popup of connect.trezor.io, which talks to the device, and makes its own
+// backend calls for the device flow. Wallet data still comes only from wallet-api, and the signer hands Connect every
+// previous transaction of a payment (`refTxs`), so Connect needs no blockchain backend to sign.
 
-export type OpenDevice =
-  | { device: 'ledger'; transport: 'webhid' | 'bluetooth'; ledger: Transport }
-  | { device: 'trezor'; transport: 'webusb'; trezor: TrezorConnect }
-  | { device: 'bitbox02'; transport: 'webhid'; bitbox: PairedBitBox };
-
-export type DeviceErrorCode = 'cancelled' | 'busy' | 'pairing-rejected' | 'unavailable' | 'failed';
+export type DeviceErrorCode = 'cancelled' | 'busy' | 'pairing-rejected' | 'unavailable' | 'mismatch' | 'failed';
 
 export class DeviceTransportError extends Error {
   constructor(
@@ -32,7 +27,11 @@ export class DeviceTransportError extends Error {
 }
 
 export interface OpenDeviceOptions {
-  // BitBox02 pairing: the code the device shows, to be compared on screen.
+  /** BIP-84 network of the open wallet. */
+  bitcoinNetwork: HardwareSignerOptions['bitcoinNetwork'];
+  /** The wallet environment, for the regtest gate of the signers (`loc` and `dev` only). */
+  env?: NonNullable<HardwareSignerOptions['gate']>['env'];
+  /** BitBox02 pairing: the code the device shows, to be compared on screen. */
   onPairingCode?: (code: string) => void;
 }
 
@@ -42,8 +41,16 @@ export const DEVICE_ERROR_TEXT: Record<DeviceErrorCode, string> = {
   busy: 'Another app is using the device. Close Ledger Live, BitBoxApp or Trezor Suite and try again.',
   'pairing-rejected': 'The pairing was not confirmed on the device. Try again and confirm the code.',
   unavailable: 'The device connection could not be started. Reload the page and try again.',
+  mismatch: 'The device shows another address. Do not use this address.',
   failed: 'The device did not answer. Unlock it, open the Bitcoin app and try again.',
 };
+
+/** The settings of Trezor Connect: its popup, WebUSB, and the manifest Connect requires. */
+export function trezorManifest(origin: string): { appName: string; appUrl: string; email: string } {
+  return { appName: 'DFX Wallet', email: 'support@dfx.swiss', appUrl: origin };
+}
+
+const TREZOR_SETTINGS = { popup: true, debug: false, lazyLoad: false, transports: ['WebUsbTransport'] };
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return `${error.name} ${error.message}`;
@@ -54,75 +61,82 @@ function errorText(error: unknown): string {
   return String(error);
 }
 
-// One mapping for the three SDKs: they report a closed chooser, a device in use and a refused pairing in their own
-// words (Ledger TransportOpenUserCancelled, BitBox bitbox-user-abort and could-not-open, ...).
+// One mapping for the signers and the SDKs below them: a signer answers a `WalletError` with its `code`
+// (`hardware-cancelled`, `hardware-address-mismatch`, `hardware-sdk-unavailable`, …) and keeps the SDK's error as
+// `cause`, which names a closed chooser, a device in use or a refused pairing in the SDK's own words.
 export function deviceError(error: unknown): DeviceTransportError {
   if (error instanceof DeviceTransportError) return error;
-  const text = errorText(error);
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  const cause = (error as { cause?: unknown } | null | undefined)?.cause;
+  const text = `${errorText(error)} ${cause === undefined ? '' : errorText(cause)}`;
+  if (code === 'hardware-address-mismatch' || code === 'hardware-account-mismatch') {
+    return new DeviceTransportError('mismatch', text);
+  }
+  if (code === 'hardware-sdk-unavailable') return new DeviceTransportError('unavailable', text);
   if (/pairing-rejected/i.test(text)) return new DeviceTransportError('pairing-rejected', text);
-  if (/cancel|user-abort|NotFoundError|No device selected/i.test(text))
+  if (code === 'hardware-cancelled' || /cancel|user-abort|NotFoundError|No device selected/i.test(text)) {
     return new DeviceTransportError('cancelled', text);
-  if (/could-not-open|already open|InvalidStateError|TransportRaceCondition|in use/i.test(text))
+  }
+  if (/could-not-open|already open|InvalidStateError|TransportRaceCondition|in use/i.test(text)) {
     return new DeviceTransportError('busy', text);
+  }
   return new DeviceTransportError('failed', text);
 }
 
-async function openLedger(transport: 'webhid' | 'bluetooth'): Promise<OpenDevice> {
-  const ledger =
-    transport === 'webhid'
-      ? await (await import('@ledgerhq/hw-transport-webhid')).default.create()
-      : await (await import('@ledgerhq/hw-transport-web-ble')).default.create();
-  return { device: 'ledger', transport, ledger };
-}
-
-async function openTrezor(): Promise<OpenDevice> {
-  const trezor = (await import('@trezor/connect-web')).default;
-  try {
-    await trezor.init({
-      popup: true,
-      debug: false,
-      lazyLoad: false,
-      manifest: { appName: 'DFX Wallet', email: 'support@dfx.swiss', appUrl: window.location.origin },
-      transports: ['WebUsbTransport'],
-    });
-  } catch (error) {
-    // A second init in the same page is refused; the first one stays usable.
-    if (!/already initialized/i.test(errorText(error))) throw new DeviceTransportError('unavailable', errorText(error));
+/** The signer of a device over its transport; each signer module loads only here. */
+async function createSigner(
+  device: HardwareDevice,
+  transport: DeviceTransport,
+  options: OpenDeviceOptions,
+): Promise<DeviceSigner | undefined> {
+  const base: HardwareSignerOptions = {
+    bitcoinNetwork: options.bitcoinNetwork,
+    gate: options.env ? { env: options.env } : undefined,
+  };
+  if (device === 'ledger' && transport === 'webhid') {
+    return new (await import('@dfx.swiss/wallet/hardware/ledger')).LedgerSigner(base);
   }
-  return { device: 'trezor', transport: 'webusb', trezor };
+  if (device === 'ledger' && transport === 'bluetooth') {
+    return new (await import('@dfx.swiss/wallet/hardware/ledger-ble')).LedgerBleSigner(base);
+  }
+  if (device === 'trezor' && transport === 'webusb') {
+    return new (await import('@dfx.swiss/wallet/hardware/trezor')).TrezorSigner({
+      ...base,
+      manifest: trezorManifest(window.location.origin),
+      settings: TREZOR_SETTINGS,
+    });
+  }
+  if (device === 'bitbox02' && transport === 'webhid') {
+    return new (await import('@dfx.swiss/wallet/hardware/bitbox02')).BitBox02Signer({
+      ...base,
+      onPairingCode: options.onPairingCode,
+    });
+  }
+  return undefined;
 }
 
-async function openBitBox(options: OpenDeviceOptions): Promise<OpenDevice> {
-  const { bitbox02ConnectWebHID } = await import('bitbox-api');
-  const unpaired = await bitbox02ConnectWebHID(() => undefined);
-  const pairing = await unpaired.unlockAndPair();
-  const code = pairing.getPairingCode();
-  if (code) options.onPairingCode?.(code);
-  const bitbox = await pairing.waitConfirm();
-  return { device: 'bitbox02', transport: 'webhid', bitbox };
-}
-
+/** Opens the device through its signer, which reads the public account; the signer stays connected. */
 export async function openDeviceTransport(
   device: HardwareDevice,
   transport: DeviceTransport,
-  options: OpenDeviceOptions = {},
-): Promise<OpenDevice> {
+  options: OpenDeviceOptions,
+): Promise<DeviceSigner> {
+  let signer: DeviceSigner | undefined;
   try {
-    if (device === 'ledger' && transport !== 'webusb') return await openLedger(transport);
-    if (device === 'trezor' && transport === 'webusb') return await openTrezor();
-    if (device === 'bitbox02' && transport === 'webhid') return await openBitBox(options);
+    signer = await createSigner(device, transport, options);
+    if (signer) await signer.connect();
   } catch (error) {
+    if (signer) await closeDeviceTransport(signer);
     throw deviceError(error);
   }
-  throw new DeviceTransportError('unavailable', `${device} does not connect over ${transport}`);
+  if (!signer) throw new DeviceTransportError('unavailable', `${device} does not connect over ${transport}`);
+  return signer;
 }
 
 // Closing never throws: a device that was unplugged is closed already.
-export async function closeDeviceTransport(open: OpenDevice): Promise<void> {
+export async function closeDeviceTransport(signer: DeviceSigner): Promise<void> {
   try {
-    if (open.device === 'ledger') await open.ledger.close();
-    else if (open.device === 'bitbox02') open.bitbox.free();
-    else open.trezor.dispose();
+    await signer.disconnect();
   } catch {
     // nothing left to close
   }

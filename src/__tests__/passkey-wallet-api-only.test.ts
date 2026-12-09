@@ -137,23 +137,18 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
-  // The switches of src/config/features/ (no wallet data, no request).
-  'config/feature-flags': new Set(['FeatureFlags']),
-  // The device transport of the hardware wallets (src/hardware/, checked below by HARDWARE_PACKAGES): it opens the
-  // browser's connection to a Ledger, Trezor or BitBox02 and reads no wallet data. Only these names, and only the
+  // The device transport of the hardware wallets (src/hardware/, checked below by HARDWARE_PACKAGES): its signers open
+  // the browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data. Only these names, and only the
   // device transport: wallet data still comes from wallet-api alone.
   'hardware/device-transport': new Set([
     'openDeviceTransport',
     'closeDeviceTransport',
+    'deviceError',
     'DeviceTransportError',
     'DEVICE_ERROR_TEXT',
   ]),
-  'hardware/hardware-signer': new Set([
-    'hardwareSigner',
-    'HardwareSignerMissing',
-    'HARDWARE_SIGNER_MISSING',
-    'accountKey',
-  ]),
+  // The check that only a public account key with its origin goes to wallet-api.
+  'hardware/hardware-signer': new Set(['accountKey']),
   'hardware/platform-support': new Set([
     'readPlatform',
     'deviceSupport',
@@ -166,17 +161,21 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
 
 /**
  * The device transport module of the hardware wallets (`src/hardware/`). It is not wallet code: it may import exactly
- * these device SDKs (and its own files), which reach the device over WebHID, WebUSB or Web Bluetooth, and nothing
- * else. Trezor Connect runs in a popup of connect.trezor.io; docs/hardware-wallets.md names that as an open owner
- * decision. No file of the module uses a network global.
+ * the hardware signers of @dfx.swiss/wallet (and its own files), which load their device SDK themselves and reach the
+ * device over WebHID, WebUSB or Web Bluetooth, and nothing else. No file of the module uses a network global.
  */
 const HARDWARE_DIR = join(__dirname, '../hardware');
 const HARDWARE_PACKAGES = new Set([
-  '@ledgerhq/hw-transport',
-  '@ledgerhq/hw-transport-webhid',
-  '@ledgerhq/hw-transport-web-ble',
-  '@trezor/connect-web',
-  'bitbox-api',
+  // Errors and types only; it loads no device SDK.
+  '@dfx.swiss/wallet/hardware',
+  '@dfx.swiss/wallet/hardware/ledger',
+  '@dfx.swiss/wallet/hardware/ledger-ble',
+  // Named exception of the wallet client rule (CONTRIBUTING.md, "Wallet client rule"), for this module only: Trezor
+  // Connect, which this signer loads, runs in a popup of connect.trezor.io and makes its own backend calls for the device
+  // flow. The wallet files may not import it (ALLOWED_IMPORTS has no name of it), and wallet data still comes only from
+  // wallet-api.
+  '@dfx.swiss/wallet/hardware/trezor',
+  '@dfx.swiss/wallet/hardware/bitbox02',
 ]);
 
 /**
@@ -962,15 +961,26 @@ describe('wallet client rule: the device transport module of the hardware wallet
     ['a.ts', "const m = require('../config/api');", "a.ts:1: imports '../config/api', which is not a device SDK"],
     ['a.ts', "export * from '../hooks/api.hook';", "a.ts:1: imports '../hooks/api.hook', which is not a device SDK"],
     ['a.ts', 'await fetch(url);', 'a.ts:1: uses the network global fetch'],
+    // The device SDKs load only through the signers; the module itself imports none of them.
+    [
+      'a.ts',
+      "import TrezorConnect from '@trezor/connect-web';",
+      "a.ts:1: imports '@trezor/connect-web', which is not a device SDK",
+    ],
+    [
+      'a.ts',
+      "import { EsploraClient } from '@dfx.swiss/wallet';",
+      "a.ts:1: imports '@dfx.swiss/wallet', which is not a device SDK",
+    ],
   ])('reports %s: %s', (file, text, finding) => {
     expect(hardwareModuleViolations(file, text)).toEqual([finding]);
   });
 
   it.each([
-    "import TransportWebHID from '@ledgerhq/hw-transport-webhid';",
-    "const m = await import('bitbox-api');",
+    "const { TrezorSigner } = await import('@dfx.swiss/wallet/hardware/trezor');",
+    "const m = await import('@dfx.swiss/wallet/hardware/bitbox02');",
     "import { deviceSupport } from './platform-support';",
-    "import type Transport from '@ledgerhq/hw-transport';",
+    "import type { HardwareBitcoinSigner } from '@dfx.swiss/wallet/hardware';",
   ])('accepts %s', (text) => {
     expect(hardwareModuleViolations('a.ts', text)).toEqual([]);
   });
@@ -1496,6 +1506,17 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       'a.ts',
       "import { EsploraClient } from '@dfx.swiss/wallet/dist/providers/esplora';",
       "a.ts:1: uses EsploraClient of '@dfx.swiss/wallet/dist/providers/esplora', not wallet-api",
+    ],
+    // The Trezor Connect exception holds only in src/hardware/: a wallet file reaches no signer itself.
+    [
+      'passkey-hardware-page.tsx',
+      "import { TrezorSigner } from '@dfx.swiss/wallet/hardware/trezor';",
+      "passkey-hardware-page.tsx:1: uses TrezorSigner of '@dfx.swiss/wallet/hardware/trezor', not wallet-api",
+    ],
+    [
+      'passkey-hardware-page.tsx',
+      "const m = await import('@trezor/connect-web');",
+      "passkey-hardware-page.tsx:1: imports '@trezor/connect-web', which is not an allowed package for the wallet",
     ],
     [
       'passkey-desk.tsx',

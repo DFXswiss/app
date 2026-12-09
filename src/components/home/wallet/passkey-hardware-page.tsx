@@ -5,16 +5,11 @@ import {
   DEVICE_ERROR_TEXT,
   DeviceTransportError,
   closeDeviceTransport,
+  deviceError,
   openDeviceTransport,
 } from '../../../hardware/device-transport';
-import type { OpenDevice } from '../../../hardware/device-transport';
-import {
-  HARDWARE_SIGNER_MISSING,
-  HardwareSignerMissing,
-  accountKey,
-  hardwareSigner,
-} from '../../../hardware/hardware-signer';
-import type { BitcoinPsbtSigner } from '../../../hardware/hardware-signer';
+import { accountKey } from '../../../hardware/hardware-signer';
+import type { DeviceSigner } from '../../../hardware/hardware-signer';
 import {
   DEVICE_NAMES,
   HARDWARE_DEVICES,
@@ -35,6 +30,7 @@ import {
   type HardwareWalletBackend,
   type HardwareWalletEntry,
 } from './passkey-hardware-api';
+import { walletEnvForHost } from './passkey-host';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import PasskeyWalletPage from './passkey-wallet-page';
 
@@ -45,7 +41,7 @@ import PasskeyWalletPage from './passkey-wallet-page';
 // One connected device per wallet-api wallet, for this tab only.
 interface ConnectedDevice {
   device: HardwareDevice;
-  signer: BitcoinPsbtSigner;
+  signer: DeviceSigner;
 }
 
 type ConnectState =
@@ -67,7 +63,6 @@ interface PasskeyHardwarePageProps {
 
 function errorMessage(error: unknown): string {
   if (error instanceof DeviceTransportError) return DEVICE_ERROR_TEXT[error.code];
-  if (error instanceof HardwareSignerMissing) return HARDWARE_SIGNER_MISSING;
   return 'The account could not be added. Try again.';
 }
 
@@ -116,18 +111,19 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
     const { device, transport } = entry;
     setConnect({ step: 'connecting', device });
     setVerify({ step: 'idle' });
-    let opened: OpenDevice | undefined;
+    let signer: DeviceSigner | undefined;
     try {
-      opened = await openDeviceTransport(device, transport, {
+      // The signer opens the device and reads its public account (xpub, master fingerprint, path).
+      signer = await openDeviceTransport(device, transport, {
+        bitcoinNetwork: session.bitcoinNetwork,
+        env: walletEnvForHost(window.location.hostname),
         onPairingCode: (pairingCode: string) => setConnect({ step: 'connecting', device, pairingCode }),
       });
-      const signer = hardwareSigner(opened, session.bitcoinNetwork === 'mainnet' ? 'mainnet' : 'testnet');
-      const account = await signer.account();
       // Checked before any wallet-api call: only a public account key is ever sent.
-      const extendedKey = accountKey(account);
+      const extendedKey = accountKey(signer.account()?.bitcoinAccount());
       const { items } = await api.getWallets();
       const wallet =
-        registeredAccount(items, account.xpub) ??
+        registeredAccount(items, extendedKey.slice(extendedKey.indexOf(']') + 1)) ??
         (await api.createXpubWallet({
           blockchain: bitcoinBlockchain(session.bitcoinNetwork),
           extendedKey,
@@ -138,7 +134,7 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
       setConnect({ step: 'idle' });
       await load(api, session);
     } catch (error) {
-      if (opened) await closeDeviceTransport(opened);
+      if (signer) await closeDeviceTransport(signer);
       setConnect({ step: 'error', device, message: errorMessage(error) });
     }
   }
@@ -146,10 +142,12 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
   async function verifyAddress(device: ConnectedDevice, address: string, index: number): Promise<void> {
     setVerify({ step: 'verifying' });
     try {
-      const shown = await device.signer.displayAddress(0, index);
+      // The signer has the device show the address and compares it with the one the account derives itself.
+      const shown = await device.signer.showAddress(0, index);
       setVerify(shown === address ? { step: 'matched' } : { step: 'mismatch' });
     } catch (error) {
-      setVerify({ step: 'error', message: errorMessage(error) });
+      const mapped = deviceError(error);
+      setVerify(mapped.code === 'mismatch' ? { step: 'mismatch' } : { step: 'error', message: errorMessage(mapped) });
     }
   }
 

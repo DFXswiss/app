@@ -1,6 +1,6 @@
 // The hardware wallet page with wallet-api answered by a client stub and the device replaced at its transport
-// (openDeviceTransport) and its signer (installHardwareSigners). This covers the page's own states; the real
-// test of the function runs in the full-stack harness (docs/hardware-wallets.md names what it still needs).
+// (openDeviceTransport answers the connected signer of @dfx.swiss/wallet/hardware). This covers the page's own states;
+// the real test of the function runs in the full-stack harness (docs/hardware-wallets.md names what it still needs).
 const mockNavigate = jest.fn();
 const mockOpenDevice = jest.fn();
 const mockCloseDevice = jest.fn();
@@ -14,6 +14,8 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('@dfx.swiss/react', () => ({ useWalletApi: () => mockWalletApi }));
+// The wallet environment of the host, for the regtest gate of the signers.
+jest.mock('../components/home/wallet/passkey-host', () => ({ walletEnvForHost: () => 'loc' }));
 jest.mock('../hardware/device-transport', () => ({
   ...jest.requireActual('../hardware/device-transport'),
   openDeviceTransport: (...args: unknown[]) => mockOpenDevice(...args),
@@ -25,7 +27,7 @@ import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page
 import type { HardwareWalletEntry } from '../components/home/wallet/passkey-hardware-api';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { DeviceTransportError } from '../hardware/device-transport';
-import { installHardwareSigners, type BitcoinPsbtSigner } from '../hardware/hardware-signer';
+import type { DeviceSigner, HardwareAccount } from '../hardware/hardware-signer';
 import type { PlatformNavigator } from '../hardware/platform-support';
 
 const CHROME: PlatformNavigator = {
@@ -77,18 +79,30 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function signer(patch: Partial<BitcoinPsbtSigner> = {}): BitcoinPsbtSigner {
-  return {
-    account: jest
-      .fn()
-      .mockResolvedValue({ xpub: XPUB, fingerprint: 'F23A9C01', path: "m/84'/0'/0'", scriptType: 'wpkh' }),
-    displayAddress: jest.fn().mockResolvedValue(ADDRESS),
-    signPsbt: jest.fn(),
-    ...patch,
-  };
+const PUBLIC_ACCOUNT: HardwareAccount = { xpub: XPUB, fingerprint: 'F23A9C01', path: "m/84'/0'/0'" };
+
+// A connected signer of @dfx.swiss/wallet/hardware as openDeviceTransport answers it: `account()` is the public
+// account the device answered on connect, `showAddress` what the device showed after the package compared it.
+interface FakeSigner {
+  connect: jest.Mock;
+  account: jest.Mock;
+  showAddress: jest.Mock;
+  signPsbt: jest.Mock;
+  disconnect: jest.Mock;
 }
 
-const opened = { device: 'ledger', transport: 'webhid', ledger: {} };
+function signer(answer: Partial<HardwareAccount> | null = {}): FakeSigner & DeviceSigner {
+  const fake: FakeSigner = {
+    connect: jest.fn(),
+    account: jest.fn(() => (answer ? { bitcoinAccount: () => ({ ...PUBLIC_ACCOUNT, ...answer }) } : undefined)),
+    showAddress: jest.fn().mockResolvedValue(ADDRESS),
+    signPsbt: jest.fn(),
+    disconnect: jest.fn(),
+  };
+  return fake as unknown as FakeSigner & DeviceSigner;
+}
+
+let opened = signer();
 
 describe('PasskeyHardwarePage', () => {
   let getWallets: jest.Mock;
@@ -99,14 +113,13 @@ describe('PasskeyHardwarePage', () => {
     getWallets = jest.fn().mockResolvedValue({ items: [] });
     createXpubWallet = jest.fn().mockResolvedValue(wallet());
     mockWalletApi = { getWallets, createXpubWallet };
-    mockOpenDevice.mockResolvedValue(opened);
+    opened = signer();
+    mockOpenDevice.mockImplementation(async () => opened);
     mockCloseDevice.mockResolvedValue(undefined);
-    installHardwareSigners(undefined);
     setOpenPasskey(undefined);
   });
 
   afterAll(() => {
-    installHardwareSigners(undefined);
     setOpenPasskey(undefined);
   });
 
@@ -241,9 +254,7 @@ describe('PasskeyHardwarePage', () => {
   });
 
   it('connects a device, registers its account key with wallet-api and checks the address on the device', async () => {
-    const device = signer();
-    const factory = jest.fn(() => device);
-    installHardwareSigners(factory);
+    const device = opened;
     getWallets
       .mockResolvedValueOnce({ items: [] })
       .mockResolvedValueOnce({ items: [] })
@@ -263,8 +274,11 @@ describe('PasskeyHardwarePage', () => {
     expect(within(ledger).getByRole('button', { name: 'Connect with USB' })).toBeDisabled();
     await act(async () => connecting.resolve(opened));
 
-    expect(mockOpenDevice).toHaveBeenCalledWith('ledger', 'webhid', expect.any(Object));
-    expect(factory).toHaveBeenCalledWith(opened, 'mainnet');
+    expect(mockOpenDevice).toHaveBeenCalledWith(
+      'ledger',
+      'webhid',
+      expect.objectContaining({ bitcoinNetwork: 'mainnet', env: 'loc' }),
+    );
     expect(createXpubWallet).toHaveBeenCalledWith({
       blockchain: 'Bitcoin',
       extendedKey: `[f23a9c01/84h/0h/0h]${XPUB}`,
@@ -274,25 +288,31 @@ describe('PasskeyHardwarePage', () => {
     expect(mockCloseDevice).not.toHaveBeenCalled();
 
     const checking = deferred<string>();
-    (device.displayAddress as jest.Mock).mockReturnValueOnce(checking.promise);
+    device.showAddress.mockReturnValueOnce(checking.promise);
     fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' }));
     expect(screen.getByText('Compare the address on the device with the one shown here.')).toBeInTheDocument();
     await act(async () => checking.resolve(ADDRESS));
-    expect(device.displayAddress).toHaveBeenCalledWith(0, 0);
+    expect(device.showAddress).toHaveBeenCalledWith(0, 0);
     expect(screen.getByText('The device shows the same address.')).toBeInTheDocument();
 
-    (device.displayAddress as jest.Mock).mockResolvedValueOnce('bc1qsomethingelse');
+    // The package compares what the device showed with the address the account derives and refuses another one.
+    device.showAddress.mockRejectedValueOnce(
+      Object.assign(new Error('another address'), { code: 'hardware-address-mismatch' }),
+    );
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' })));
     expect(screen.getByRole('alert')).toHaveTextContent('The device shows another address. Do not use this address.');
 
-    (device.displayAddress as jest.Mock).mockRejectedValueOnce(new DeviceTransportError('cancelled', 'x'));
+    // The account derives another address than wallet-api answered.
+    device.showAddress.mockResolvedValueOnce('bc1qsomethingelse');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' })));
+    expect(screen.getByRole('alert')).toHaveTextContent('The device shows another address. Do not use this address.');
+
+    device.showAddress.mockRejectedValueOnce(new DeviceTransportError('cancelled', 'x'));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' })));
     expect(screen.getByRole('alert')).toHaveTextContent('No device was selected. Connect your device and try again.');
   });
 
   it('reuses the wallet of an account wallet-api already holds, on a test network', async () => {
-    const factory = jest.fn(() => signer());
-    installHardwareSigners(factory);
     getWallets.mockResolvedValue({ items: [wallet({ blockchains: ['BitcoinTestnet4'] })] });
     setOpenPasskey(session('testnet4'));
     render(<PasskeyHardwarePage platform={CHROME} />);
@@ -301,14 +321,16 @@ describe('PasskeyHardwarePage', () => {
     const trezor = screen.getByRole('heading', { name: 'Trezor' }).closest('li') as HTMLElement;
     await act(async () => fireEvent.click(within(trezor).getByRole('button', { name: 'Connect with USB' })));
 
-    expect(mockOpenDevice).toHaveBeenCalledWith('trezor', 'webusb', expect.any(Object));
-    expect(factory).toHaveBeenCalledWith(opened, 'testnet');
+    expect(mockOpenDevice).toHaveBeenCalledWith(
+      'trezor',
+      'webusb',
+      expect.objectContaining({ bitcoinNetwork: 'testnet4' }),
+    );
     expect(createXpubWallet).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Check the address on the device' })).toBeEnabled();
   });
 
   it('shows the BitBox02 pairing code while the device waits for its confirmation', async () => {
-    installHardwareSigners(() => signer());
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
@@ -326,18 +348,18 @@ describe('PasskeyHardwarePage', () => {
     await act(async () => pairing.resolve(opened));
   });
 
-  it('closes the device and says why when signing is not available yet', async () => {
+  it('closes the device and asks wallet-api nothing when the signer holds no account', async () => {
+    opened = signer(null);
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
-    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+    await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
 
     const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
     await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' })));
 
     expect(mockCloseDevice).toHaveBeenCalledWith(opened);
-    expect(within(ledger).getByRole('alert')).toHaveTextContent(
-      'Signing with a hardware wallet needs the next release of the DFX wallet package. Your device was not used.',
-    );
+    expect(within(ledger).getByRole('alert')).toHaveTextContent('The account could not be added. Try again.');
+    expect(getWallets).toHaveBeenCalledTimes(1);
     expect(createXpubWallet).not.toHaveBeenCalled();
   });
 
@@ -366,8 +388,7 @@ describe('PasskeyHardwarePage', () => {
     ],
     ['an unhardened path', { path: 'm/84/0/0' }],
   ])('sends nothing to wallet-api when the device answers %s', async (_name, patch) => {
-    const answer = { xpub: XPUB, fingerprint: 'F23A9C01', path: "m/84'/0'/0'", scriptType: 'wpkh', ...patch };
-    installHardwareSigners(() => signer({ account: jest.fn().mockResolvedValue(answer) }));
+    opened = signer(patch);
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
@@ -384,8 +405,7 @@ describe('PasskeyHardwarePage', () => {
   });
 
   it('hands wallet-api only the public account key and keeps nothing of the device in the browser', async () => {
-    const device = signer();
-    installHardwareSigners(() => device);
+    const device = opened;
     localStorage.clear();
     sessionStorage.clear();
     setOpenPasskey(session());
@@ -407,7 +427,6 @@ describe('PasskeyHardwarePage', () => {
   });
 
   it('says when wallet-api refuses the account', async () => {
-    installHardwareSigners(() => signer());
     createXpubWallet.mockRejectedValue(new Error('409'));
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
