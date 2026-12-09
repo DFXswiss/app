@@ -54,7 +54,9 @@ export default function PaymentLinkAssignScreen(): JSX.Element {
   return (
     <>
       <h2 className="ml-1.5 mt-2 mb-1.5 text-dfxGray-700 align-left flex">
-        {translate('screens/payment', "Assign payment link '{{id}}'", { id: payRequest?.externalId ?? 'undefined' })}
+        {payRequest?.externalId
+          ? translate('screens/payment', "Assign payment link '{{id}}'", { id: payRequest.externalId })
+          : translate('screens/payment', 'Assign payment link')}
       </h2>
 
       <Form

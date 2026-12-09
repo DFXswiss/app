@@ -90,7 +90,7 @@ interface PaymentLinkInterface {
     selectedAsset?: string,
   ) => Promise<void>;
   payWithMetaMask: () => Promise<void>;
-  assignLink: (uniqueId: string, externalId: string | undefined, publicName: string) => Promise<void>;
+  assignLink: (uniqueId: string, externalId: string | null | undefined, publicName: string) => Promise<void>;
 }
 
 const PaymentLinkContext = createContext<PaymentLinkInterface>(undefined as any);
@@ -533,10 +533,16 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   }
 
   // The backend authenticates the anonymous assignment by the blank's random uniqueId (the `id` of the
-  // "not assigned" answer, taken from its QR code); the externalId only narrows the lookup.
-  async function assignLink(uniqueId: string, externalId: string | undefined, publicName: string): Promise<void> {
+  // "not assigned" answer, taken from its QR code); the externalId only narrows the lookup. That answer
+  // carries `"externalId": null` for a blank without one, and the query builder drops only `undefined`,
+  // so a null is sent as no narrowing instead of `externalLinkId=null`.
+  async function assignLink(
+    uniqueId: string,
+    externalId: string | null | undefined,
+    publicName: string,
+  ): Promise<void> {
     const body: AssignPaymentLinkBody = { uniqueId, publicName };
-    await assignPaymentLink(body, undefined, externalId);
+    await assignPaymentLink(body, undefined, externalId ?? undefined);
     await fetchPayRequest(sessionApiUrl.current);
   }
 
