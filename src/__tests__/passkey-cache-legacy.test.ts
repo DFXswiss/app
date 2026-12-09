@@ -3,6 +3,7 @@ import {
   credentialCacheStorageKey,
   dropLegacyCredentialEntries,
   isCurrentCredentialEntry,
+  moveCredentialEntries,
 } from '../components/home/wallet/passkey-cache-legacy';
 
 const KEY = 'dfx.wallet.credentials.v1.stg-app.dfx.swiss';
@@ -201,5 +202,73 @@ describe('dropLegacyCredentialEntries', () => {
 
     expect(dropLegacyCredentialEntries(full, KEY, now)).toBe('cleared');
     expect(removeItem).toHaveBeenCalledWith(KEY);
+  });
+});
+
+describe('moveCredentialEntries', () => {
+  const FROM = 'dfx.wallet.credentials.v1.stg-app.dfx.swiss';
+  const TO = 'dfx.wallet.credentials.v1.stg.localhost';
+  const first = { credentialId: 'Zmlyc3Q', rpId: 'localhost', state: 'active', createdAt: 1 };
+  const second = { credentialId: 'c2Vjb25k', rpId: 'localhost', state: 'pending', createdAt: 2 };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('reports unavailable without a storage', () => {
+    expect(moveCredentialEntries(undefined, FROM, TO)).toBe('unavailable');
+  });
+
+  it('does nothing when the old key is empty', () => {
+    window.localStorage.setItem(TO, JSON.stringify([first]));
+
+    expect(moveCredentialEntries(window.localStorage, FROM, TO)).toBe('clean');
+    expect(snapshot()).toEqual({ [TO]: JSON.stringify([first]) });
+  });
+
+  it('moves the entries to an empty new key and removes the old key', () => {
+    window.localStorage.setItem(FROM, JSON.stringify([first, second]));
+
+    expect(moveCredentialEntries(window.localStorage, FROM, TO)).toBe('moved');
+    expect(snapshot()).toEqual({ [TO]: JSON.stringify([first, second]) });
+  });
+
+  it('keeps the entries under the new key and adds only credential ids it does not hold', () => {
+    const newer = { ...first, state: 'revoked', createdAt: 3 };
+    window.localStorage.setItem(TO, JSON.stringify([newer]));
+    window.localStorage.setItem(FROM, JSON.stringify([first, second, 'not an entry']));
+
+    expect(moveCredentialEntries(window.localStorage, FROM, TO)).toBe('merged');
+    expect(snapshot()).toEqual({ [TO]: JSON.stringify([newer, second, 'not an entry']) });
+  });
+
+  it('leaves both keys alone when the old value is not a JSON list', () => {
+    window.localStorage.setItem(FROM, '{"credentialId":"x"}');
+    expect(moveCredentialEntries(window.localStorage, FROM, TO)).toBe('clean');
+    window.localStorage.setItem(FROM, 'not json');
+    expect(moveCredentialEntries(window.localStorage, FROM, TO)).toBe('clean');
+    expect(snapshot()).toEqual({ [FROM]: 'not json' });
+  });
+
+  it('leaves both keys alone when the new value is not a JSON list', () => {
+    window.localStorage.setItem(FROM, JSON.stringify([first]));
+    window.localStorage.setItem(TO, 'not json');
+
+    expect(moveCredentialEntries(window.localStorage, FROM, TO)).toBe('clean');
+    expect(snapshot()).toEqual({ [FROM]: JSON.stringify([first]), [TO]: 'not json' });
+  });
+
+  it('reports unavailable and keeps the old key when the storage refuses the write', () => {
+    const removeItem = jest.fn();
+    const full = storageStub({
+      getItem: jest.fn((key: string) => (key === FROM ? JSON.stringify([first]) : null)),
+      setItem: jest.fn(() => {
+        throw new Error('QuotaExceededError');
+      }),
+      removeItem,
+    });
+
+    expect(moveCredentialEntries(full, FROM, TO)).toBe('unavailable');
+    expect(removeItem).not.toHaveBeenCalled();
   });
 });
