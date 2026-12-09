@@ -115,7 +115,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 
 import { RP_IDS } from '@dfx.swiss/wallet';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { createRef, StrictMode, useLayoutEffect, useState } from 'react';
+import { createRef, StrictMode, useLayoutEffect, useState, type JSX } from 'react';
 import ConnectPasskey from '../components/home/wallet/connect-passkey';
 import { FeatureFlags } from '../config/feature-flags';
 import {
@@ -161,12 +161,14 @@ function namedError(name: string): Error {
   return error;
 }
 
-function renderPasskey() {
+function renderPasskey(invitation?: boolean, invite?: string) {
   const scrollRef = createRef<HTMLDivElement>();
   return render(
     <ConnectPasskey
       rootRef={createRef<HTMLDivElement>()}
       scrollRef={scrollRef}
+      invitation={invitation}
+      invite={invite}
       wallet={'Passkey' as never}
       isConnect={false}
       onLogin={mockOnLogin}
@@ -176,9 +178,9 @@ function renderPasskey() {
   );
 }
 
-async function renderReady(report: unknown = READY) {
+async function renderReady(report: unknown = READY, invite?: string) {
   mockCheckPasskeyPlatform.mockResolvedValue(report);
-  const view = renderPasskey();
+  const view = renderPasskey(undefined, invite);
   await act(async () => undefined);
   return view;
 }
@@ -295,6 +297,34 @@ describe('ConnectPasskey', () => {
       window.history.pushState({}, '', '/');
     });
 
+    // the address bar no longer shows the invitation, and the system browser has its own storage
+    it('hands the invitation the page came with to the system browser and the copied link', async () => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android Telegram' });
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      window.history.pushState({}, '', '/wallet?lang=en#section');
+      await renderReady(IN_APP, 'Partner & Co');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+      await click('Copy link');
+
+      const expected = `${window.location.origin}/wallet?lang=en&invite=Partner+%26+Co`;
+      expect(mockOpenInSystemBrowser).toHaveBeenCalledWith(expected);
+      expect(writeText).toHaveBeenCalledWith(expected);
+      window.history.pushState({}, '', '/');
+    });
+
+    it('keeps an invite the address bar still shows', async () => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android Telegram' });
+      window.history.pushState({}, '', '/wallet?invite=Shown');
+      await renderReady(IN_APP, 'Stored');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+
+      expect(mockOpenInSystemBrowser).toHaveBeenCalledWith(`${window.location.origin}/wallet?invite=Shown`);
+      window.history.pushState({}, '', '/');
+    });
+
     it('copies the link, shows Copied for 1200 ms and restarts the timer on a second copy', async () => {
       Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android Telegram' });
       const writeText = jest.fn().mockResolvedValue(undefined);
@@ -356,6 +386,13 @@ describe('ConnectPasskey', () => {
     expect(screen.getByTestId('desk')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'desk-home' }));
     expect(mockNavigate).toHaveBeenCalledWith('/');
+  });
+
+  it('hands a pending invitation link to the desk', () => {
+    setOpenPasskey(session());
+    renderPasskey(true);
+
+    expect(mockDeskProps.mock.calls.at(-1)?.[0].invitation).toBe(true);
   });
 
   it('passes handbook fixtures to the desk outside production only', async () => {

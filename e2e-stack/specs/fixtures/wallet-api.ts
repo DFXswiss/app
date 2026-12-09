@@ -1,8 +1,8 @@
 import { Client } from 'pg';
 
 /**
- * wallet-api in the harness (compose.yml): the service, its own database, its sync service, the gateway that
- * forwards `/v1/wallet/*` to it (front-api's role) and the price mock its sync service reads.
+ * wallet-api in the harness (compose.yml): the service, its own database, its sync service, front-api that
+ * forwards `/v1/wallet/*` to it (through wallet-link) and the price mock its sync service reads.
  *
  * Tests use these helpers to set up a starting state and to check where a function left its outcome: the rows
  * wallet-api wrote, the transaction its sync service sent. The function itself always runs through the screen.
@@ -12,14 +12,14 @@ import { Client } from 'pg';
 
 const WALLET_API_URL = process.env.E2E_WALLET_API_URL ?? 'http://wallet-api:3000';
 const WALLET_SYNC_URL = process.env.E2E_WALLET_SYNC_URL ?? 'http://wallet-sync:3001';
-const GATEWAY_CONTROL_URL = process.env.E2E_GATEWAY_CONTROL_URL ?? 'http://gateway:3999';
+const WALLET_LINK_CONTROL_URL = process.env.E2E_WALLET_LINK_CONTROL_URL ?? 'http://wallet-link:3999';
 const PRICE_MOCK_CONTROL_URL = process.env.E2E_PRICE_MOCK_CONTROL_URL ?? 'http://price-mock:8081';
 const WALLET_PG_URL = process.env.E2E_WALLET_PG_URL ?? 'postgres://wallet:wallet@wallet-db:5432/wallet';
 
 /** The blockchain id the app uses on the loc relying party (`@dfx.swiss/wallet` walletApiBitcoinNetwork). */
 export const REGTEST = 'BitcoinRegtest';
 
-/** A GET of wallet-api itself, past the gateway; `path` starts with `/v1/wallet/`. */
+/** A GET of wallet-api itself, past front-api; `path` starts with `/v1/wallet/`. */
 export async function walletApiGet(path: string): Promise<{ status: number; body: unknown }> {
   const response = await fetch(`${WALLET_API_URL}${path}`);
   const text = await response.text();
@@ -144,15 +144,14 @@ async function control(url: string, body: unknown): Promise<void> {
 }
 
 /**
- * Switches the gateway's `/v1/wallet/*` route off (`false`) or on (`true`). Off, the gateway's connection to
- * wallet-api is refused and the browser gets the gateway's 502 for an unreachable upstream. The DFX API route
- * stays on.
+ * Switches the link between front-api and wallet-api off (`false`) or on (`true`). Off, front-api's connection to
+ * wallet-api fails and the browser gets front-api's 503 `wallet-api unavailable`. The DFX API route stays on.
  */
 export async function setWalletApiReachable(reachable: boolean): Promise<void> {
-  await control(`${GATEWAY_CONTROL_URL}/wallet-api`, { reachable });
+  await control(`${WALLET_LINK_CONTROL_URL}/wallet-api`, { reachable });
 }
 
-/** Runs `run` while wallet-api is unreachable through the gateway, and always switches it back on. */
+/** Runs `run` while wallet-api is unreachable behind front-api, and always switches it back on. */
 export async function whileWalletApiUnreachable<T>(run: () => Promise<T>): Promise<T> {
   await setWalletApiReachable(false);
   try {

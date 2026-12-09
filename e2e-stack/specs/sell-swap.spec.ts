@@ -24,7 +24,9 @@
  * enters the mail of a verified account there, confirms the merge mail in a new browser context and checks
  * that OK in the WebView stays on /sell, signed in to the verified account. A third one starts the same way but
  * confirms the merge mail in a new page of the signed-in browser context and checks that "My account" returns to
- * /sell with a session of the verified account.
+ * /sell with a session of the verified account. A fourth one opens an invitation link before the partner launch,
+ * merges the launched account into the verified one through the merge mail and checks that the verified account is
+ * the referrer's wallet invitation.
  */
 
 import type { Locator, Page, Response } from '@playwright/test';
@@ -73,6 +75,7 @@ import {
   type QuoteForFeeDisclosure,
   type QuoteRequestExpectation,
 } from './fixtures/quote-fees';
+import { createInvitationWallet, expectWalletInvitation, storedInvite } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
@@ -596,15 +599,17 @@ async function userDataRow<T>(id: number, columns: string): Promise<T> {
 }
 
 /**
- * The start of both merge cases: a verified account from `createUser` (KYC level 50) and a fresh sign-up without a
+ * The start of the merge cases: a verified account from `createUser` (KYC level 50) and a fresh sign-up without a
  * mail as the KYC level 0 account. `page` opens `/sell` like a partner WebView with `address`+`signature` of that
  * wallet, the amount, the asset and the partner redirect URI, follows "I am already verified with DFX" to `/link`,
  * enters the verified account's mail there and checks the `redirectUri` it sends. Returns the two accounts, the launch
  * signature, the spend field and the `/account-merge` link of the merge mail, whose `return-url` is that redirectUri.
+ * `beforeLaunch`: what the browser opens before the partner launch, such as an invitation link.
  */
 async function startPartnerMerge(
   page: Page,
   tag: string,
+  beforeLaunch?: (page: Page) => Promise<void>,
 ): Promise<{
   master: SellSwapUser;
   slave: { id: number; userDataId: number };
@@ -640,6 +645,7 @@ async function startPartnerMerge(
   await apiPut<unknown>('user', { language: { id: english.id } }, { jwt: slaveJwt, version: 'v2', expectOk: true });
 
   const signature = await loginSignature(slaveWallet);
+  if (beforeLaunch) await beforeLaunch(page);
   await page.goto(
     `/sell?address=${encodeURIComponent(slaveWallet.address)}&signature=${encodeURIComponent(signature)}` +
       `&blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.2${WALLET_REDIRECT_QUERY}`,
@@ -1040,14 +1046,15 @@ test.describe('Sell + Swap e2e', () => {
       completePersonalData: true,
       language: 'EN',
     });
-    const redirectUri = 'https://wallet.e2e.test/trade-return';
+    // No redirect-uri: the trade tabs belong to the standalone design, which a page with a known return target
+    // (isKnownReturnTarget) does not show because it can close, and any other redirect-uri is ignored (cross-cutting
+    // spec). The integration context here is the session and the feature, scope, ref and client parameters.
     await gotoWithSession(
       page,
       '/buy?amount=300&amount-in=300&amount-out=0.01&asset=BTC&assets=Bitcoin&asset-in=CHF&asset-out=BTC' +
         '&currency=CHF&blockchain=Bitcoin&payment-method=Bank&bank-account=old-bank' +
         '&external-transaction-id=old-order&lightning=old-invoice&key=old-key' +
-        '&feature=trade-tabs&scope=orders&ref=campaign&client=Aktionariat' +
-        `&redirect-uri=${encodeURIComponent(redirectUri)}`,
+        '&feature=trade-tabs&scope=orders&ref=campaign&client=Aktionariat',
       user.jwt,
     );
     await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
@@ -1064,7 +1071,6 @@ test.describe('Sell + Swap e2e', () => {
       ['client', 'Aktionariat'],
     ]);
     expect(await sessionAccount(page)).toBe(user.userDataId);
-    expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri'))).toBe(redirectUri);
 
     const stored = await page.evaluate(() => {
       const raw = window.localStorage.getItem('dfx.srv.queryParams');
@@ -1919,6 +1925,46 @@ test.describe('Sell + Swap e2e', () => {
       WALLET_REDIRECT_URI,
     );
     expect(await redirectUriInLocalStorage(page)).toEqual({ key: null, queryParams: undefined });
+  });
+
+  // The invitation of a link outlives the merge that a partner launch starts: the launch signs the slave in with the
+  // stored invitation, and the verified master the slave is merged into is the referrer's invitation afterwards.
+  test('/sell: an invitation link before a partner launch whose account is merged into a verified one keeps the referrer', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(180000);
+    const { referrer, walletName } = await createInvitationWallet('invite-merge-referrer');
+    const { master, slave, mergeLink } = await startPartnerMerge(page, 'invite-merge', async (launchPage) => {
+      await launchPage.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);
+      await expect.poll(() => storedInvite(launchPage), { timeout: 20000 }).toBe(walletName);
+    });
+    // the launch signed the slave in with the invitation wallet
+    await expectWalletInvitation(slave.userDataId, referrer.userDataId);
+    // the merge mail's return page keeps the invitation like every other page parameter
+    const returnPage = new URL(required(mergeLink.searchParams.get('return-url'), 'return-url of the merge mail'));
+    expect(returnPage.searchParams.get('invite')).toBe(walletName);
+
+    const mailBrowser = await browser.newContext();
+    try {
+      const mailPage = await mailBrowser.newPage();
+      await isolateFromExternalHosts(mailPage);
+      await mailPage.goto(mergeLink.href);
+      await addAddressOnPreview(mailPage);
+      await expect(mailPage.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30000 });
+      await waitForRow<{ isCompleted: boolean }>(
+        `SELECT "isCompleted" AS "isCompleted" FROM account_merge
+         WHERE "masterId" = $1 AND "slaveId" = $2 AND "isCompleted" = true
+         ORDER BY id DESC LIMIT 1`,
+        [master.userDataId, slave.userDataId],
+        20000,
+      );
+    } finally {
+      await mailBrowser.close();
+    }
+
+    // the invitation moved with the slave to the master, which now has the referrer and its trade approval
+    await expectWalletInvitation(master.userDataId, referrer.userDataId);
   });
 
   // The partner case: `page` is the partner's WebView, opened with `address`+`signature` of a fresh wallet. The merge
@@ -2959,29 +3005,22 @@ test.describe('Sell + Swap e2e', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('Partner sell wallet lists', () => {
-  test('bitcoinonly sell offers only the partner wallet tiles and opens the hardware wallets', async ({ page }) => {
+  test('bitcoinonly sell offers only the hardware-wallet tile and opens the hardware wallets', async ({ page }) => {
     test.setTimeout(90000);
 
     await page.goto('/?mode=bitcoinonly&lang=en');
     await page.waitForLoadState('networkidle');
     await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
-    // bitcoinonly-sell has a single Bitcoin tile, so the app descends straight into the wallet list.
-    await expect(page.locator('[data-dfx-tile="hw-wallet"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
-
-    // The DFX app tile supports only Lightning, so the preset Bitcoin blockchain hides it here.
-    const tileIds = await page
+    // bitcoinonly-sell has a single Bitcoin tile, so the app descends into its wallet list, which offers the DFX Wallet
+    // and the hardware-wallet tile. The DFX Wallet tile needs the feature `passkey` (or a test network), which the e2e
+    // build does not have, so the hardware-wallet tile is the only one left and the app descends one step further into
+    // the hardware-wallet selection right away (as in the kevinsoell case below).
+    await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
+    const hardwareTileIds = await page
       .locator('[data-dfx-tile]:visible')
       .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
-    expect(tileIds.sort()).toEqual(['hw-wallet']);
-
-    await page.locator('[data-dfx-tile="hw-wallet"]').click();
-
-    // The hardware-wallet selection, still without Alby.
-    await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('[data-dfx-tile="ledger"]')).toBeVisible();
-    await expect(page.locator('[data-dfx-tile="trezor"]')).toBeVisible();
+    expect(hardwareTileIds.sort()).toEqual(['bitbox', 'ledger', 'trezor']);
     await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
   });
 
