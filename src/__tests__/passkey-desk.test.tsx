@@ -3466,11 +3466,14 @@ describe('PasskeyDesk with the portfolio', () => {
     await click('Reload data');
     expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
     expect(chart()).toBeInTheDocument();
-    // The registry is still off: the asset list stays away, and the account's own row keeps the holding visible,
-    // valued with the portfolio's total because the balance chart is not read while the portfolio is on.
+    // The registry is still off: the asset list stays away, and the account's own row keeps the holding visible
+    // with its own value from the balance history (CHF 12.00 for 0.00015 BTC), while the card shows the portfolio's
+    // total of the whole account.
     expect(screen.queryByRole('region', { name: 'Your assets' })).not.toBeInTheDocument();
     const bitcoinRow = screen.getByText('0.00015 BTC').parentElement as HTMLElement;
-    expect(bitcoinRow).toHaveTextContent('CHF 1,200.00');
+    await waitFor(() => expect(bitcoinRow).toHaveTextContent('CHF 12.00'));
+    expect(bitcoinRow).not.toHaveTextContent('1,200');
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
   });
 
   it('shows the balance chart in a handbook build that switches the portfolio off, never in production', async () => {

@@ -608,9 +608,11 @@ export default function PasskeyDesk({
   // source paints at once and is replaced by the fresh one. A new source (sign-in, reload, after a send)
   // drops the cache, so total and fiat row wait for the fresh answer instead of showing the value from
   // before. An answer for a key that is no longer shown is only cached, and only while its source is
-  // the current one and its session is still open.
+  // the current one and its session is still open. While the portfolio is on, it is read only for the account's own
+  // wallet row, and only while wallet-api has the registry off (403), because only then that row shows.
+  const balanceChartRead = !portfolioOn || registry?.disabled === true;
   useEffect(() => {
-    if (!chartSource || portfolioOn) return;
+    if (!chartSource || !balanceChartRead) return;
     if (cachedSource.current !== chartSource) {
       cachedSource.current = chartSource;
       clearChartCache();
@@ -629,7 +631,7 @@ export default function PasskeyDesk({
     return () => {
       current = false;
     };
-  }, [chartSource, currentSymbol, period, portfolioOn]);
+  }, [chartSource, currentSymbol, period, balanceChartRead]);
 
   // The portfolio of the session in the chosen currency, its history for the chosen period and the registry,
   // each read from wallet-api as soon as the session is open: none waits for the discovery above, and the
@@ -898,9 +900,8 @@ export default function PasskeyDesk({
   const shownPortfolioHistory =
     portfolioHistory?.key === historyKey(currentSymbol, period) ? portfolioHistory : undefined;
   const portfolioTotal = shownPortfolio?.data?.total ?? undefined;
-  // While the portfolio is on, the balance chart is not read: the account's value is the portfolio's total.
-  const accountValue = portfolioOn ? portfolioTotal : accountTotal;
-  let total = accountValue;
+  // The card shows the portfolio's total while the portfolio is on; the account's own row keeps its own value.
+  let total = portfolioOn ? portfolioTotal : accountTotal;
   if (balance) total = balance[fiatKey(currentSymbol)];
   const chartShown = families === undefined || (families.includes('bitcoin') && canUseKeys(open));
   const accountAssets: ShownAsset[] | undefined = account && [
@@ -908,7 +909,7 @@ export default function PasskeyDesk({
       name: 'Bitcoin',
       amount: formatBtc(account.balance.total),
       network: t(bitcoinLabel(network)),
-      ...fiatField(currentSymbol, accountValue),
+      ...fiatField(currentSymbol, accountTotal),
     },
   ];
   const shownAssets = assets ?? accountAssets;
