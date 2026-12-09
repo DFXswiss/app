@@ -69,9 +69,10 @@ skipped and 1 failed, in 9.6 minutes on a single worker. The failure was the rou
 the merge target had gained a route the registry did not claim yet. Re-measure after any change to the
 suite; the number of tests is not pinned anywhere.
 
-Re-measured on the head `e644ed7f` of #1797 (which adds the four hosted relying-party cases), full run on a build
-host on a single worker: 462 tests, of which 353 passed, 12 failed, 3 were skipped and 94 did not run, in 21.4
-minutes. The same 12 cases fail on `develop` `abdd64a1` with the same API; they are not caused by #1797.
+Re-measured on the code merged with #1797 (the six hosted relying-party cases), rebased on `develop` `068cc121`,
+full run on a build host on a single worker: 474 tests, of which 451 passed, 1 failed, 13 were skipped and 9 did not
+run, in 25.3 minutes. The failed case, `specs/support-debug.spec.ts:82` (#1822), fails the same way on `develop`
+`951eb3e6` without #1797.
 
 The harness runs the following for real: Postgres, the API, this frontend, a browser, and the passkey
 wallet's backend DFXswiss/wallet-api with its own Postgres and its sync service against a local Bitcoin
