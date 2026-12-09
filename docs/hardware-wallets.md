@@ -14,10 +14,11 @@ is loaded.
 - Receive shows the address wallet-api derived and lets the customer compare it with the address the device shows
   (`showAddress`, which also compares it with the address the account derives). A different address is reported as
   "Do not use this address".
-- Sending, and the payouts and deposits of buy, sell and swap from the device account, run through the prepared
-  payment of wallet-api with BIP-32 derivations (wallet-api#95) and the signer-based `BitcoinSend` of
-  `@dfx.swiss/wallet` with a signer of `@dfx.swiss/wallet/hardware`: wallet-api prepares, the device signs, wallet-api
-  submits.
+- Planned, not part of this page yet: sending from the device account, through the prepared payment of wallet-api with
+  BIP-32 derivations (wallet-api#95) and the signer-based `BitcoinSend` of `@dfx.swiss/wallet` with a signer of
+  `@dfx.swiss/wallet/hardware` (wallet-api prepares, the device signs, wallet-api submits), and later buy and sell from
+  it within the wallet's DFX API exception. The page today adds an account and checks its receive address; it signs
+  nothing.
 
 ## Modules
 
@@ -37,18 +38,24 @@ its own files and uses no network global. The signers load their device SDK them
 
 ## Device and platform
 
-| Platform                                                | Ledger                              | Trezor                | BitBox02                     |
-| ------------------------------------------------------- | ----------------------------------- | --------------------- | ---------------------------- |
-| Chrome, Edge, Brave, Opera on desktop                   | USB (WebHID)                        | USB (WebUSB, Connect) | USB (WebHID, pairing)        |
-| Chrome on Android                                       | Bluetooth only (Nano X, Stax, Flex) | USB (WebUSB, Connect) | not possible from a web page |
-| Firefox (every platform)                                | not possible                        | not possible          | not possible                 |
-| Safari on macOS                                         | not possible                        | not possible          | not possible                 |
-| iPhone and iPad (every browser, also the installed PWA) | not possible                        | not possible          | not possible                 |
+| Platform                                                | Ledger                             | Trezor                | BitBox02                     |
+| ------------------------------------------------------- | ---------------------------------- | --------------------- | ---------------------------- |
+| Chrome, Edge, Brave, Opera on desktop                   | USB (WebHID)                       | USB (WebUSB, Connect) | USB (WebHID, pairing)        |
+| Chrome on Android                                       | not offered (Bluetooth, see below) | USB (WebUSB, Connect) | not possible from a web page |
+| Firefox (every platform)                                | not possible                       | not possible          | not possible                 |
+| Safari on macOS                                         | not possible                       | not possible          | not possible                 |
+| iPhone and iPad (every browser, also the installed PWA) | not possible                       | not possible          | not possible                 |
 
 Reasons: a web page reaches a device only through WebHID, WebUSB or Web Bluetooth. Firefox and Safari implement none
 of them; on iOS every browser is WebKit and has none either, also as an installed app. Chrome on Android has WebUSB and
 Web Bluetooth but no WebHID: a Ledger connects there only over Bluetooth (a Nano S and Nano S Plus have none), and a
 BitBox02 only through the BitBoxApp. Trezor Connect needs WebUSB (Trezor Bridge, its other way, is retired).
+
+The app's Permissions-Policy switches Web Bluetooth off for every page (`bluetooth=()` in `public/_headers`), and
+Chrome on Android still has `navigator.bluetooth` then, so a Bluetooth connect would always fail. The page offers
+Bluetooth only where the page's own policy allows it (`document.permissionsPolicy`, or Chrome's
+`document.featurePolicy`), so a Ledger on Android shows the Android reason today. Offering it needs `bluetooth=(self)`
+for the wallet pages in `public/_headers`, a change of the app's security headers that is not made yet.
 
 Where a device cannot connect, the page shows the reason instead of a button (`UNSUPPORTED_TEXT`).
 

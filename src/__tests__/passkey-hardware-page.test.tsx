@@ -27,7 +27,7 @@ import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page
 import type { HardwareWalletEntry } from '../components/home/wallet/passkey-hardware-api';
 import { setOpenPasskey, updateOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { DeviceTransportError } from '../hardware/device-transport';
-import type { DeviceSigner, HardwareAccount } from '../hardware/hardware-signer';
+import type { DeviceSigner } from '../hardware/hardware-signer';
 import type { PlatformNavigator } from '../hardware/platform-support';
 
 const CHROME: PlatformNavigator = {
@@ -79,7 +79,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const PUBLIC_ACCOUNT: HardwareAccount = { xpub: XPUB, fingerprint: 'F23A9C01', path: "m/84'/0'/0'" };
+// The account key with its origin as the package's `originKey()` writes it.
+const ORIGIN_KEY = `[f23a9c01/84'/0'/0']${XPUB}`;
 
 // A connected signer of @dfx.swiss/wallet/hardware as openDeviceTransport answers it: `account()` is the public
 // account the device answered on connect, `showAddress` what the device showed after the package compared it.
@@ -91,10 +92,10 @@ interface FakeSigner {
   disconnect: jest.Mock;
 }
 
-function signer(answer: Partial<HardwareAccount> | null = {}): FakeSigner & DeviceSigner {
+function signer(answer: string | null = ORIGIN_KEY): FakeSigner & DeviceSigner {
   const fake: FakeSigner = {
     connect: jest.fn(),
-    account: jest.fn(() => (answer ? { bitcoinAccount: () => ({ ...PUBLIC_ACCOUNT, ...answer }) } : undefined)),
+    account: jest.fn(() => (answer === null ? undefined : { originKey: () => answer })),
     showAddress: jest.fn().mockResolvedValue(ADDRESS),
     signPsbt: jest.fn(),
     disconnect: jest.fn(),
@@ -281,7 +282,7 @@ describe('PasskeyHardwarePage', () => {
     );
     expect(createXpubWallet).toHaveBeenCalledWith({
       blockchain: 'Bitcoin',
-      extendedKey: `[f23a9c01/84h/0h/0h]${XPUB}`,
+      extendedKey: ORIGIN_KEY,
       scriptType: 'wpkh',
     });
     expect(screen.getByTestId('hardware-receive-address')).toHaveTextContent(ADDRESS);
@@ -381,14 +382,11 @@ describe('PasskeyHardwarePage', () => {
   // No seed and no private key leaves the device: a signer that answers anything but a public account key is
   // refused before wallet-api is asked anything, and the device is closed.
   it.each([
-    ['a private extended key', { xpub: XPRV }],
-    [
-      'a seed phrase',
-      { xpub: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' },
-    ],
-    ['an unhardened path', { path: 'm/84/0/0' }],
-  ])('sends nothing to wallet-api when the device answers %s', async (_name, patch) => {
-    opened = signer(patch);
+    ['a private extended key', `[f23a9c01/84'/0'/0']${XPRV}`],
+    ['a seed phrase', 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'],
+    ['an unhardened path', `[f23a9c01/84/0/0]${XPUB}`],
+  ])('sends nothing to wallet-api when the device answers %s', async (_name, answer) => {
+    opened = signer(answer);
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
@@ -401,7 +399,7 @@ describe('PasskeyHardwarePage', () => {
     expect(createXpubWallet).not.toHaveBeenCalled();
     expect(mockCloseDevice).toHaveBeenCalledWith(opened);
     // What the device answered is not shown either.
-    expect(document.body.textContent).not.toContain(Object.values(patch)[0]);
+    expect(document.body.textContent).not.toContain(answer);
   });
 
   it('hands wallet-api only the public account key and keeps nothing of the device in the browser', async () => {
@@ -418,7 +416,7 @@ describe('PasskeyHardwarePage', () => {
     expect(createXpubWallet).toHaveBeenCalledTimes(1);
     const [request] = createXpubWallet.mock.calls[0];
     expect(Object.keys(request).sort()).toEqual(['blockchain', 'extendedKey', 'scriptType']);
-    expect(request.extendedKey).toMatch(/^\[f23a9c01\/84h\/0h\/0h\]xpub/);
+    expect(request.extendedKey).toMatch(/^\[f23a9c01\/84'\/0'\/0'\]xpub/);
     expect(JSON.stringify(createXpubWallet.mock.calls)).not.toMatch(/[xyztuv]prv/);
     // Adding an account signs nothing.
     expect(device.signPsbt).not.toHaveBeenCalled();
@@ -639,5 +637,94 @@ describe('PasskeyHardwarePage', () => {
 
     expect(within(ledger).getByRole('alert')).toHaveTextContent('The account could not be added. Try again.');
     expect(mockCloseDevice).toHaveBeenCalledWith(opened);
+  });
+
+  it('registers the account again on another test network than the one it is registered on', async () => {
+    getWallets.mockResolvedValue({ items: [wallet({ blockchains: ['BitcoinRegtest'] })] });
+    setOpenPasskey(session('testnet4'));
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+
+    await connectLedger();
+
+    expect(createXpubWallet).toHaveBeenCalledWith({
+      blockchain: 'BitcoinTestnet4',
+      extendedKey: ORIGIN_KEY,
+      scriptType: 'wpkh',
+    });
+  });
+
+  it('offers no Ledger on Android while the page may not use Bluetooth', () => {
+    const android: PlatformNavigator = {
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+      usb: {},
+      bluetooth: {},
+    };
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={android} policy={{ allowsFeature: (feature) => feature !== 'bluetooth' }} />);
+
+    expect(screen.queryByRole('button', { name: 'Connect with Bluetooth' })).not.toBeInTheDocument();
+    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
+    expect(ledger).toHaveTextContent(
+      'This device cannot be connected from a browser on Android. Open the wallet on a computer with Chrome, Edge or Brave.',
+    );
+    const trezor = screen.getByRole('heading', { name: 'Trezor' }).closest('li') as HTMLElement;
+    expect(within(trezor).getByRole('button', { name: 'Connect with USB' })).toBeInTheDocument();
+  });
+
+  it('starts a new session without the error, the chosen account or the address check of the one before', async () => {
+    getWallets.mockResolvedValue({ items: [wallet()] });
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
+    await connectLedger();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' })));
+    expect(screen.getByText('The device shows the same address.')).toBeInTheDocument();
+    mockOpenDevice.mockRejectedValueOnce(new DeviceTransportError('busy', 'in use'));
+    const trezor = screen.getByRole('heading', { name: 'Trezor' }).closest('li') as HTMLElement;
+    await act(async () => fireEvent.click(within(trezor).getByRole('button', { name: 'Connect with USB' })));
+    expect(within(trezor).getByRole('alert')).toBeInTheDocument();
+
+    getWallets.mockRejectedValueOnce(new Error('500'));
+    await act(async () => setOpenPasskey(session('mainnet', 'other')));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Your hardware wallet accounts could not be loaded. Try again later.',
+    );
+    expect(within(trezor).queryByRole('alert')).not.toBeInTheDocument();
+
+    await act(async () => setOpenPasskey(session('mainnet', 'third')));
+    // The load error of the session before is gone, and no account is chosen.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
+    expect(screen.getByRole('button', { name: 'Receive' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('The device shows the same address.')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['an address', (check: ReturnType<typeof deferred<string>>) => check.resolve(ADDRESS)],
+    ['an error', (check: ReturnType<typeof deferred<string>>) => check.reject(new DeviceTransportError('failed', 'x'))],
+  ])('shows nothing of an address check that answers %s after the session changed', async (_name, settle) => {
+    const device = opened;
+    getWallets.mockResolvedValue({ items: [wallet()] });
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
+    await connectLedger();
+    const checking = deferred<string>();
+    device.showAddress.mockReturnValueOnce(checking.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' }));
+    expect(screen.getByText('Compare the address on the device with the one shown here.')).toBeInTheDocument();
+
+    await act(async () => setOpenPasskey(session('mainnet', 'other')));
+    expect(mockCloseDevice.mock.calls).toEqual([[device]]);
+    await act(async () => settle(checking));
+
+    await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
+    fireEvent.click(screen.getByRole('button', { name: 'Receive' }));
+    expect(screen.queryByText('The device shows the same address.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Compare the address on the device with the one shown here.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
   });
 });

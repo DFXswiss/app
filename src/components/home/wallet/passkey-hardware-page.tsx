@@ -16,9 +16,10 @@ import {
   TRANSPORT_TEXT,
   UNSUPPORTED_TEXT,
   deviceSupport,
+  documentPolicy,
   readPlatform,
 } from '../../../hardware/platform-support';
-import type { DeviceSupport, HardwareDevice, PlatformNavigator } from '../../../hardware/platform-support';
+import type { DeviceSupport, HardwareDevice, PagePolicy, PlatformNavigator } from '../../../hardware/platform-support';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { bitcoinBlockchain } from './passkey-bitcoin';
 import {
@@ -59,6 +60,8 @@ type VerifyState =
 interface PasskeyHardwarePageProps {
   // A test or the handbook passes its own browser; the page reads `navigator` otherwise.
   platform?: PlatformNavigator;
+  // A test passes the page's Permissions-Policy; the page reads the document's otherwise.
+  policy?: PagePolicy;
 }
 
 function errorMessage(error: unknown): string {
@@ -66,7 +69,7 @@ function errorMessage(error: unknown): string {
   return 'The account could not be added. Try again.';
 }
 
-export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePageProps): JSX.Element {
+export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwarePageProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
@@ -77,9 +80,9 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
   const walletApi = useWalletApi(open?.token);
   const backend = useMemo(() => hardwareBackend(walletApi), [walletApi]);
   const support = useMemo<DeviceSupport[]>(() => {
-    const browser = readPlatform(platform ?? navigator);
+    const browser = readPlatform(platform ?? navigator, policy ?? documentPolicy());
     return HARDWARE_DEVICES.map((device) => deviceSupport(device, browser));
-  }, [platform]);
+  }, [platform, policy]);
   const [accounts, setAccounts] = useState<HardwareWalletEntry[]>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [connect, setConnect] = useState<ConnectState>({ step: 'idle' });
@@ -113,8 +116,14 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
     }
   }
 
+  // A new session starts with a clean page: nothing of the session before (its accounts, a load or connect error, the
+  // chosen account, an address check) is shown in it.
   useEffect(() => {
     setAccounts(undefined);
+    setLoadFailed(false);
+    setConnect({ step: 'idle' });
+    setSelected(undefined);
+    setVerify({ step: 'idle' });
     if (open && backend) void load(backend, open);
   }, [sessionKey, backend]);
 
@@ -154,16 +163,14 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
       // Checked after every wait: a connect the page or the session left asks and writes nothing more.
       if (stale()) return await abandon(signer);
       // Checked before any wallet-api call: only a public account key is ever sent.
-      const extendedKey = accountKey(signer.account()?.bitcoinAccount());
+      // The package writes the account key with its origin (`originKey()`), the form wallet-api takes.
+      const extendedKey = accountKey(signer.account()?.originKey());
+      const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
       const { items } = await api.getWallets();
       if (stale()) return await abandon(signer);
       const wallet =
-        registeredAccount(items, extendedKey.slice(extendedKey.indexOf(']') + 1)) ??
-        (await api.createXpubWallet({
-          blockchain: bitcoinBlockchain(session.bitcoinNetwork),
-          extendedKey,
-          scriptType: 'wpkh',
-        }));
+        registeredAccount(items, extendedKey, blockchain) ??
+        (await api.createXpubWallet({ blockchain, extendedKey, scriptType: 'wpkh' }));
       if (stale()) return await abandon(signer);
       // The same account on another device (one seed on two devices): only the device connected last stays open.
       // It is stored before the earlier one is closed, so leaving the page during that close still closes it.
@@ -180,12 +187,16 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
   }
 
   async function verifyAddress(device: ConnectedDevice, address: string, index: number): Promise<void> {
+    const started = generation.current;
     setVerify({ step: 'verifying' });
     try {
       // The signer has the device show the address and compares it with the one the account derives itself.
       const shown = await device.signer.showAddress(0, index);
+      // A check the page or the session left (its device is closed by then) shows nothing in the next one.
+      if (generation.current !== started) return;
       setVerify(shown === address ? { step: 'matched' } : { step: 'mismatch' });
     } catch (error) {
+      if (generation.current !== started) return;
       const mapped = deviceError(error);
       setVerify(mapped.code === 'mismatch' ? { step: 'mismatch' } : { step: 'error', message: errorMessage(mapped) });
     }

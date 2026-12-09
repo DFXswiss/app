@@ -9,38 +9,20 @@ import type { HardwareBitcoinSigner } from '@dfx.swiss/wallet/hardware';
 /** A connected signer of @dfx.swiss/wallet/hardware. */
 export type DeviceSigner = HardwareBitcoinSigner;
 
-/** The public account of a device: the account xpub with its origin. Never a private key. */
-export interface HardwareAccount {
-  /** The extended public key of the account (depth 3). */
-  xpub: string;
-  /** Hex master fingerprint of the device (4 bytes). */
-  fingerprint: string;
-  /** The account path, for example `m/84'/0'/0'`. */
-  path: string;
-}
-
-// A public extended key of a Bitcoin account (xpub, ypub, zpub and their test network forms). A private one (xprv,
-// tprv, …) or anything else is refused before it can be sent anywhere.
-const PUBLIC_EXTENDED_KEY = /^[xyztuv]pub[1-9A-HJ-NP-Za-km-z]{100,112}$/;
-const FINGERPRINT = /^[0-9a-f]{8}$/i;
-const ACCOUNT_PATH = /^m(\/\d+')+$/;
+// The account key with its origin as the package writes it (`originKey()` of the signer's `BitcoinWatchAccount`):
+// `[fingerprint/84'/coin'/account']xpub…`, a 4-byte master fingerprint, a hardened account path and a public extended
+// key of the BIP-84 account (xpub, or tpub on a test network). A private key (xprv, tprv, …), a seed or anything else
+// is refused before it can be sent anywhere.
+const ORIGIN_KEY = /^\[[0-9a-fA-F]{8}(\/\d+'){1,6}\][xt]pub[1-9A-HJ-NP-Za-km-z]{100,112}$/;
 
 export const NOT_A_PUBLIC_ACCOUNT = 'The device did not answer a public account key. Nothing was sent.';
 
 /**
- * The account key wallet-api registers for a device account (`POST wallet/wallets/xpub`), with its origin. Refuses
- * anything that is not a public account key with a hardened account path, so no private key can leave the app, also
- * when a signer answered something else than the package checks.
+ * The account key wallet-api registers for a device account (`extendedKey` of `POST wallet/wallets/xpub`): the
+ * package's `originKey()`, passed on only when it is a public account key with a hardened account path, so no private
+ * key can leave the app, also when a signer answered something else than the package checks.
  */
-export function accountKey(account: HardwareAccount | undefined): string {
-  if (
-    !account ||
-    !PUBLIC_EXTENDED_KEY.test(account.xpub) ||
-    !FINGERPRINT.test(account.fingerprint) ||
-    !ACCOUNT_PATH.test(account.path)
-  ) {
-    throw new Error(NOT_A_PUBLIC_ACCOUNT);
-  }
-  const origin = account.path.replace(/^m\//, '').replace(/'/g, 'h');
-  return `[${account.fingerprint.toLowerCase()}/${origin}]${account.xpub}`;
+export function accountKey(originKey: string | undefined): string {
+  if (!originKey || !ORIGIN_KEY.test(originKey)) throw new Error(NOT_A_PUBLIC_ACCOUNT);
+  return originKey;
 }

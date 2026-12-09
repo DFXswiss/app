@@ -35,7 +35,22 @@ export interface PlatformNavigator {
   bluetooth?: unknown;
 }
 
-export function readPlatform(nav: PlatformNavigator): BrowserPlatform {
+// The page's Permissions-Policy as the browser reports it (`document.permissionsPolicy`, or Chrome's
+// `document.featurePolicy`); a test passes its own.
+export interface PagePolicy {
+  allowsFeature: (feature: string) => boolean;
+}
+
+/** The Permissions-Policy of this page, where the browser reports it. */
+export function documentPolicy(): PagePolicy | undefined {
+  const page = document as unknown as { permissionsPolicy?: PagePolicy; featurePolicy?: PagePolicy };
+  return page.permissionsPolicy ?? page.featurePolicy;
+}
+
+// Web Bluetooth counts only where the page may use it: the app's Permissions-Policy switches it off
+// (`bluetooth=()` in public/_headers), and Chrome on Android still has `navigator.bluetooth` then, so a Bluetooth
+// button would always fail.
+export function readPlatform(nav: PlatformNavigator, policy?: PagePolicy): BrowserPlatform {
   const agent = nav.userAgent;
   // iPadOS reports itself as a Mac; only its touch points tell it apart.
   const ios = /iPhone|iPad|iPod/.test(agent) || (nav.platform === 'MacIntel' && (nav.maxTouchPoints ?? 0) > 1);
@@ -49,7 +64,7 @@ export function readPlatform(nav: PlatformNavigator): BrowserPlatform {
     safari,
     hid: nav.hid != null,
     usb: nav.usb != null,
-    bluetooth: nav.bluetooth != null,
+    bluetooth: nav.bluetooth != null && (policy?.allowsFeature('bluetooth') ?? true),
   };
 }
 
@@ -61,11 +76,12 @@ function unsupported(device: HardwareDevice, reason: UnsupportedReason): DeviceS
   return { device, supported: false, reason };
 }
 
-// Android Chrome has no WebHID: a Ledger connects there over Bluetooth only (Nano X, Stax, Flex), a Trezor over
-// WebUSB, and a BitBox02 not at all from a web page (only the BitBoxApp reaches it).
+// Android Chrome has no WebHID: a Ledger connects there over Bluetooth only (Nano X, Stax, Flex), and only where the
+// page may use Bluetooth, a Trezor over WebUSB, and a BitBox02 not at all from a web page (only the BitBoxApp reaches
+// it).
 function androidSupport(device: HardwareDevice, platform: BrowserPlatform): DeviceSupport {
   if (device === 'ledger')
-    return platform.bluetooth ? supported(device, 'bluetooth') : unsupported(device, 'no-transport');
+    return platform.bluetooth ? supported(device, 'bluetooth') : unsupported(device, 'android-device');
   if (device === 'trezor') return platform.usb ? supported(device, 'webusb') : unsupported(device, 'no-transport');
   return unsupported(device, 'android-device');
 }

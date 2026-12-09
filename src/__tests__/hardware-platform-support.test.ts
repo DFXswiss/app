@@ -4,6 +4,7 @@ import {
   TRANSPORT_TEXT,
   UNSUPPORTED_TEXT,
   deviceSupport,
+  documentPolicy,
   readPlatform,
   type BrowserPlatform,
   type HardwareDevice,
@@ -93,11 +94,41 @@ describe('hardware wallet platform support', () => {
       trezor: 'webusb',
       bitbox02: 'no:android-device',
     });
+    // Without Web Bluetooth nothing reaches a Ledger from an Android browser.
     expect(support({ userAgent: AGENTS.chromeAndroid })).toEqual({
-      ledger: 'no:no-transport',
+      ledger: 'no:android-device',
       trezor: 'no:no-transport',
       bitbox02: 'no:android-device',
     });
+  });
+
+  // The app's Permissions-Policy switches Bluetooth off (public/_headers); Android Chrome still has
+  // navigator.bluetooth then, and every Bluetooth connect would fail.
+  it('offers no Bluetooth where the page policy does not allow it', () => {
+    const blocked = { allowsFeature: (feature: string) => feature !== 'bluetooth' };
+    const platform = readPlatform({ userAgent: AGENTS.chromeAndroid, usb: {}, bluetooth: {} }, blocked);
+    expect(platform.bluetooth).toBe(false);
+    expect(deviceSupport('ledger', platform)).toEqual({ device: 'ledger', supported: false, reason: 'android-device' });
+    expect(deviceSupport('trezor', platform)).toEqual({ device: 'trezor', supported: true, transport: 'webusb' });
+    const allowed = { allowsFeature: () => true };
+    expect(readPlatform({ userAgent: AGENTS.chromeAndroid, bluetooth: {} }, allowed).bluetooth).toBe(true);
+  });
+
+  it('reads the policy the browser reports for the page', () => {
+    const page = document as unknown as Record<string, unknown>;
+    const permissionsPolicy = { allowsFeature: () => true };
+    const featurePolicy = { allowsFeature: () => false };
+    try {
+      // jsdom reports none.
+      expect(documentPolicy()).toBeUndefined();
+      page.featurePolicy = featurePolicy;
+      expect(documentPolicy()).toBe(featurePolicy);
+      page.permissionsPolicy = permissionsPolicy;
+      expect(documentPolicy()).toBe(permissionsPolicy);
+    } finally {
+      delete page.featurePolicy;
+      delete page.permissionsPolicy;
+    }
   });
 
   it.each([

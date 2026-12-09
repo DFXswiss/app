@@ -56,9 +56,18 @@ export function deviceAccounts(
   return entries.filter((entry) => entry.kind === 'xpub' && entry.blockchains.includes(blockchain));
 }
 
-/** The wallet a device account is already registered as (its descriptor names the account key), if any. */
-export function registeredAccount(entries: HardwareWalletEntry[], xpub: string): HardwareWalletEntry | undefined {
-  return entries.find((entry) => entry.kind === 'xpub' && entry.descriptor?.includes(xpub) === true);
+/**
+ * The wallet a device account is already registered as on this blockchain (its descriptor names the public key of the
+ * account key `[origin]xpub…`), if any. Until wallet-api answers the existing wallet itself (docs/hardware-wallets.md,
+ * "Required API work"), this lookup keeps a second connect from registering the account again.
+ */
+export function registeredAccount(
+  entries: HardwareWalletEntry[],
+  extendedKey: string,
+  blockchain: PasskeyBitcoinBlockchain,
+): HardwareWalletEntry | undefined {
+  const xpub = extendedKey.slice(extendedKey.indexOf(']') + 1);
+  return deviceAccounts(entries, blockchain).find((entry) => entry.descriptor?.includes(xpub) === true);
 }
 
 /** The master fingerprint of an account descriptor (`wpkh([f23a9c01/84h/0h/0h]xpub…/<0;1>/*)`), for the label. */

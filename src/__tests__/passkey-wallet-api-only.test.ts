@@ -151,6 +151,8 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'hardware/hardware-signer': new Set(['accountKey']),
   'hardware/platform-support': new Set([
     'readPlatform',
+    // Reads the page's own Permissions-Policy (whether Bluetooth may be used); no request.
+    'documentPolicy',
     'deviceSupport',
     'HARDWARE_DEVICES',
     'DEVICE_NAMES',
