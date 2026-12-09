@@ -381,6 +381,14 @@ describe('tokens', () => {
     expect(encodeTransfer(`0x${ADDRESS.slice(2).toUpperCase()}`, '0x16e360')).toBe(data);
   });
 
+  it('encodes amounts longer than 32 characters unchanged by the padding', () => {
+    const transfer = (amount: bigint) => `0xa9059cbb${word(BigInt(ADDRESS))}${word(amount)}`;
+
+    expect(encodeTransfer(ADDRESS, `1${'0'.repeat(40)}`)).toBe(transfer(10n ** 40n));
+    expect(encodeTransfer(ADDRESS, `0X${'a'.repeat(40)}`)).toBe(transfer(BigInt(`0x${'a'.repeat(40)}`)));
+    expect(encodeTransfer(ADDRESS, (2n ** 256n - 1n).toString())).toBe(transfer(2n ** 256n - 1n));
+  });
+
   it.each([
     [
       'a recipient with a wrong checksum',
@@ -413,10 +421,22 @@ describe('tokens', () => {
       'value out-of-bounds (argument="_value", value="-1", code=INVALID_ARGUMENT, version=abi/5.8.0)',
     ],
     [
-      'an amount beyond 256 bits',
+      'an amount beyond 256 bits, quoted with web3 padding',
       ADDRESS,
       (2n ** 256n).toString(),
-      `value out-of-bounds (argument="_value", value="${2n ** 256n}", code=INVALID_ARGUMENT, version=abi/5.8.0)`,
+      `value out-of-bounds (argument="_value", value="${'0'.repeat(178)}${2n ** 256n}", code=INVALID_ARGUMENT, version=abi/5.8.0)`,
+    ],
+    [
+      'a long amount in exponent notation, quoted with web3 padding',
+      ADDRESS,
+      '1.2345678901234567890123456789012345e+40',
+      `invalid BigNumber string (argument="value", value="${'0'.repeat(216)}1.2345678901234567890123456789012345e+40", code=INVALID_ARGUMENT, version=bignumber/5.8.0)`,
+    ],
+    [
+      'a long negative hex amount, quoted with web3 padding',
+      ADDRESS,
+      `-0x${'1'.repeat(40)}`,
+      `value out-of-bounds (argument="_value", value="-0x${'0'.repeat(216)}${'1'.repeat(40)}", code=INVALID_ARGUMENT, version=abi/5.8.0)`,
     ],
   ])('refuses %s with the text of ethers', (_case, to, amount, message) => {
     let error: any;

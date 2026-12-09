@@ -186,7 +186,18 @@ function abiAddress(address: string, argument: string): string {
   return getAddress(prefixed.toLowerCase());
 }
 
-function abiUint(value: string, argument: string): bigint {
+// web3 padded a uint argument longer than 32 characters to 256 digits before ethers checked it
+function web3Pad(value: string): string {
+  if (value.length <= 32) return value;
+
+  const negative = value.startsWith('-');
+  const unsigned = negative ? value.slice(1) : value;
+  const prefix = /^0x/i.test(unsigned) ? '0x' : '';
+  return `${negative ? '-' : ''}${prefix}${unsigned.replace(/^0x/i, '').padStart(256, '0')}`;
+}
+
+function abiUint(argumentValue: string, argument: string): bigint {
+  const value = web3Pad(argumentValue);
   if (!/^-?0x[0-9a-f]+$/i.test(value) && !/^-?[0-9]+$/.test(value)) {
     throw invalidArgument('invalid BigNumber string', 'value', value, 'bignumber/5.8.0');
   }
