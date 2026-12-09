@@ -11,21 +11,20 @@ name: dfx pr guard
 
 on:
   workflow_run:
-    # "a38 pr event" (a38-pr-event.yml) brings the pull request events. The
-    # other names are the workflows whose completion can change readiness:
-    # exactly the lifecycle.required_workflows of .github/pr-guard.json, by
-    # workflow name. Never list this guard workflow, or its own completion
-    # starts it again.
+    # Only "a38 pr event" (a38-pr-event.yml), which brings the pull request
+    # events. A finished CI run (PR CI, Visual regression) starts no guard run
+    # (the owner's lean-CI rule of 2026-12-09), so the guard runs once per pull
+    # request event; the sweep below picks up a finished CI run within half an
+    # hour. Never list this guard workflow, or its own completion starts it again.
     workflows:
       - a38 pr event
-      - PR CI
-      - Visual regression
     types: [completed]
 
   issue_comment:
     types: [created, edited, deleted]
+  # The sweep of every open pull request, twice an hour (was every 5 minutes).
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
       pr_number:
@@ -56,8 +55,8 @@ jobs:
       group: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && format('a38-pr-guard-sweep-{0}', github.repository) || format('a38-pr-guard-event-{0}-{1}', github.repository, github.event.workflow_run.head_sha || github.event.issue.number || inputs.pr_number || github.run_id) }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    # Event runs are started by pull requests (through a38 pr event, at most 1 minute), comments
-    # and the completion of PR CI and Visual regression: waiting plus running must stay under
+    # Event runs are started by pull requests (through a38 pr event, at most 1 minute) and
+    # comments: waiting plus running must stay under
     # 10 minutes, so the limit is 4 (at most 4 waiting behind one run of the same head, plus 4
     # running; a pass takes under 2 minutes). The sweep is neither a pull-request nor a push run
     # and reconciles every open pull request, so it keeps the standard's 45 minutes.

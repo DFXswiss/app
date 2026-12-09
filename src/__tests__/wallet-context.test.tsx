@@ -234,13 +234,14 @@ describe('WalletContextProvider initialisation', () => {
     expect(result.current.isInitialized).toBe(false);
   });
 
-  it('adds the special code once the session and the app params are initialized', async () => {
+  // SEC-082: the special code of a link waits for the customer's confirmation (special-code-confirmation.tsx)
+  it('does not add the special code of the link to a signed-in account by itself', async () => {
     mockLoggedIn = true;
-    mockAddSpecialCode.mockRejectedValue(new Error('special code failed'));
     mockAppParams = { specialCode: 'code' };
-    await ready();
+    const { result } = await ready();
 
-    await waitFor(() => expect(mockAddSpecialCode).toHaveBeenCalledWith('code'));
+    expect(result.current.isInitialized).toBe(true);
+    expect(mockAddSpecialCode).not.toHaveBeenCalled();
   });
 });
 
@@ -646,6 +647,30 @@ describe('WalletContextProvider public API', () => {
     expect(result.current.activeWallet).toBe(WalletType.LEDGER_BTC);
     expect(result.current.blockchain).toBe(Blockchain.BITCOIN);
     expect(mockReloadUser).toHaveBeenCalled();
+  });
+
+  // SEC-082: the API adds a special code sent with the login to the account, also to an existing one
+  it('does not send the special code of the link with the login', async () => {
+    mockLoggedIn = true;
+    mockAppParams = { specialCode: 'code', wallet: 'partner-wallet' };
+    const { result } = await ready();
+
+    await act(async () => {
+      await result.current.login(WalletType.LEDGER_BTC, 'address', Blockchain.BITCOIN, async () => 'signature');
+    });
+
+    expect(mockAuthenticate).toHaveBeenCalledWith(
+      'address',
+      'signature',
+      undefined,
+      undefined,
+      'partner-wallet',
+      undefined,
+      'Ledger',
+      undefined,
+      'EN',
+    );
+    expect(mockAddSpecialCode).not.toHaveBeenCalled();
   });
 
   it('uses the detected MetaMask wallet type for a MetaMask login', async () => {

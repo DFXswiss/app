@@ -6,9 +6,16 @@ jest.mock('../util/client-error', () => ({
   markEmbedded: jest.fn(),
 }));
 
+// the order of the session reset and the App render within one render pass
+const mockRenderOrder: string[] = [];
+jest.mock('../hooks/widget-session.hook', () => ({
+  useWidgetSessionReset: () => mockRenderOrder.push('reset'),
+}));
+
 jest.mock('../App', () => ({
   __esModule: true,
   default: function AppStub() {
+    mockRenderOrder.push('app');
     return <div data-testid="app-stub" />;
   },
 }));
@@ -50,5 +57,15 @@ describe('MainWidget', () => {
     expect(Array.from(links).some((link) => (link.getAttribute('href') ?? '').includes('fonts.googleapis.com'))).toBe(
       true,
     );
+  });
+
+  it('runs the widget session reset before App renders, on every render (SEC-076)', () => {
+    mockRenderOrder.length = 0;
+
+    const { rerender } = render(<MainWidget lang="en" />);
+    rerender(<MainWidget lang="de" />);
+
+    // the hook itself limits the reset to the first render of a mount (widget-session.hook.test.ts)
+    expect(mockRenderOrder).toEqual(['reset', 'app', 'reset', 'app']);
   });
 });
