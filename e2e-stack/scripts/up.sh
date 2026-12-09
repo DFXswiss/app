@@ -52,7 +52,8 @@ if [[ -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
 fi
 
 if [[ -z "${E2E_FRONT_API_IMAGE:-}" ]]; then
-  front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" server.js 'front-api' E2E_FRONT_API_REPO)"
+  # Dockerfile, as for the other two: front-api's entry file moved from server.js into its NestJS build.
+  front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" Dockerfile 'front-api' E2E_FRONT_API_REPO)"
   log_info "Building front-api image dfx-front-api:${E2E_PROJECT} from ${front_api_repo} ..."
   docker build -t "dfx-front-api:${E2E_PROJECT}" "$front_api_repo"
   export E2E_FRONT_API_IMAGE="dfx-front-api:${E2E_PROJECT}"
