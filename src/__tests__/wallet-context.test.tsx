@@ -410,8 +410,9 @@ describe('WalletContextProvider param sessions', () => {
   });
 });
 
-// The redirect parameter against the real router: an http(s) URL opens its in-app path as with React Router 6
-// on the web; React Router 7 refuses any other external target with a rejected promise, which must not end as
+// The redirect parameter against the real router: an absolute http(s) URL opens its in-app path as with React
+// Router 6 on the web, a relative value resolves against the current page; React Router 7 refuses any other
+// external target with a rejected promise, which must not end as
 // an unhandled rejection, and the customer stays where they are.
 describe('WalletContextProvider redirect parameter with the real router', () => {
   const unhandled: unknown[] = [];
@@ -426,15 +427,17 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
     process.off('unhandledRejection', onUnhandled);
   });
 
+  // A param session starts on the page of the link, with the session in its query.
   async function startWithRedirect(redirect: string): Promise<Router> {
     const realRouter = createMemoryRouter(
       [
         { path: '/', element: null },
         { path: '/account', element: null },
         { path: '/buy', element: null },
+        { path: '/buy/sell', element: null },
         { path: '/sell', element: null },
       ],
-      { initialEntries: ['/'] },
+      { initialEntries: ['/buy?session=x'] },
     ) as unknown as Router;
     mockAppParams = { session: 'jwt.token', type: 'MetaMask', redirect };
     renderHook(() => useWalletContext(), {
@@ -450,13 +453,18 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
     return realRouter;
   }
 
-  // As React Router 6 did on the web: the path, query and fragment of an http(s) URL of any origin open in the app.
+  // As React Router 6 did on the web: the path, query and fragment of an absolute http(s) URL of any origin open
+  // in the app; a relative value resolves against the current page.
   it.each([
     ['https://attacker.example/buy?x=1#h', '/buy', '?x=1', '#h'],
-    ['//attacker.example/buy', '/buy', '', ''],
+    ['  HTTPS://attacker.example/account', '/account', '', ''],
+    ['//attacker.example/sell', '/sell', '', ''],
     [`${window.location.origin}/account?tab=1`, '/account', '?tab=1', ''],
     ['/sell', '/sell', '', ''],
-  ])('opens the in-app path of the redirect %s', async (redirect, pathname, search, hash) => {
+    ['?tab=1', '/buy', '?tab=1', ''],
+    ['#h', '/buy', '', '#h'],
+    ['sell', '/buy/sell', '', ''],
+  ])('opens the in-app target of the redirect %s', async (redirect, pathname, search, hash) => {
     const realRouter = await startWithRedirect(redirect);
 
     expect(mockUpdateSession).toHaveBeenCalledWith('jwt.token');
@@ -473,17 +481,17 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
       const realRouter = await startWithRedirect(redirect);
 
       expect(mockUpdateSession).toHaveBeenCalledWith('jwt.token');
-      expect(realRouter.state.location.pathname).toBe('/');
-      expect(realRouter.state.location.search).toBe('');
+      expect(realRouter.state.location.pathname).toBe('/buy');
+      expect(realRouter.state.location.search).toBe('?session=x');
       expect(unhandled).toEqual([]);
     },
   );
 
-  // A value that is no URL at all goes to the router unchanged, which treats it as an in-app path.
-  it('hands a value that is no URL to the router as it is', async () => {
+  // An http value that is no valid URL goes to the router unchanged, which resolves it as a relative path.
+  it('hands an invalid http URL to the router as it is', async () => {
     const realRouter = await startWithRedirect('http://[');
 
-    expect(realRouter.state.location.pathname).toBe('/http:/[');
+    expect(realRouter.state.location.pathname).toBe('/buy/http:/[');
     expect(unhandled).toEqual([]);
   });
 });

@@ -118,20 +118,22 @@ export function supportsBlockchain(wallet: WalletType, blockchain: Blockchain): 
   return !supportedChains || supportedChains.includes(blockchain);
 }
 
-// The in-app target of the `redirect` URL parameter. React Router 6 opened the path of an http(s) URL of any
-// origin in the app (`https://host/buy?x=1` -> `/buy?x=1`); version 7 refuses another origin, so the path is
-// taken here. Any other value (another scheme such as javascript:, or no URL at all) goes to the router as it
-// is, which refuses an external one.
+// The in-app target of the `redirect` URL parameter. React Router 6 opened the path of an absolute http(s) URL
+// of any origin in the app (`https://host/buy?x=1` -> `/buy?x=1`); version 7 refuses another origin, so the
+// path is taken here. Every other value goes to the router as it is: a relative one (`?tab=1`, `#h`, `sell`)
+// resolves against the current page as before, and the router refuses another scheme such as javascript:.
+const ABSOLUTE_HTTP_URL = /^(?:https?:)?\/\//i;
+
 function redirectTarget(redirect: string): string {
+  if (!ABSOLUTE_HTTP_URL.test(redirect.trim())) return redirect;
   try {
-    const target = new URL(redirect, window.location.origin);
-    if (target.protocol === 'http:' || target.protocol === 'https:') {
-      return `${target.pathname}${target.search}${target.hash}`;
-    }
+    // The pattern admits only http(s) and protocol-relative URLs, which take the protocol of the page.
+    const target = new URL(redirect.trim(), window.location.origin);
+    return `${target.pathname}${target.search}${target.hash}`;
   } catch {
-    // not a URL
+    // not a valid URL
+    return redirect;
   }
-  return redirect;
 }
 
 const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
