@@ -18,10 +18,10 @@ import {
   useFiat,
   useSell,
   useSessionContext,
+  useUserContext,
 } from '@dfx.swiss/react';
 import {
   AssetIconVariant,
-  Form,
   SpinnerSize,
   StyledButton,
   StyledButtonColor,
@@ -34,7 +34,7 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FieldPath, FieldPathValue, useForm, useWatch } from 'react-hook-form';
 import { BankAccountSelector } from 'src/components/order/bank-account-selector';
 import { AddressSwitch } from 'src/components/payment/address-switch';
@@ -45,15 +45,19 @@ import { Urls } from 'src/config/urls';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { ErrorHint } from '../components/error-hint';
-import { ExchangeRate } from '../components/exchange-rate';
+import { AlreadyVerifiedLink } from '../components/already-verified-link';
+import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-rate';
 import { SellCompletion } from '../components/payment/sell-completion';
 import { QuoteErrorHint } from '../components/quote-error-hint';
+import { QuoteRequestError, SESSION_EXPIRED_ERROR } from '../components/quote-request-error';
 import { SanctionHint } from '../components/sanction-hint';
+import { SellAddressCheckHint } from '../components/sell-address-check-hint';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
+import { TradeForm } from '../components/trade-form';
+import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
 import useDebounce from '../hooks/debounce.hook';
@@ -61,7 +65,7 @@ import { useAddressGuard } from '../hooks/guard.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import { getKycErrorFromMessage } from '../util/api-error';
-import { blankedAddress } from '../util/utils';
+import { displayWalletAddress } from '../util/lnurl';
 
 enum Side {
   SPEND = 'SPEND',
@@ -98,9 +102,10 @@ export default function SellScreen(): JSX.Element {
   useAddressGuard('/login');
 
   const { translate, translateError, currency: prefCurrency } = useSettingsContext();
-  const { isInitialized, closeServices } = useAppHandlingContext();
+  const { isInitialized, handOff, isHandingOff } = useAppHandlingContext();
   const { logout } = useSessionContext();
-  const { session } = useAuthContext();
+  const { session, isLoggedIn } = useAuthContext();
+  const { user, isUserLoading } = useUserContext();
   const { width } = useWindowContext();
   const { bankAccounts, updateAccount } = useBankAccountContext();
   const { blockchain: walletBlockchain, activeWallet, switchBlockchain } = useWalletContext();
@@ -123,8 +128,14 @@ export default function SellScreen(): JSX.Element {
   } = useAppParams();
   const { toDescription, getCurrency, getDefaultCurrency } = useFiat();
   const { currencies, receiveFor } = useSell();
+  const sellableCurrencies = useMemo(() => currencies?.filter((c) => c.sellable), [currencies]);
   const { toString } = useBlockchain();
   const { rootRef } = useLayoutContext();
+  const walletDesign = useWalletDesign();
+  const customerIdentity = typeof session?.account === 'number' ? session.account : undefined;
+  const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
+  const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
+  const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
 
   const [availableAssets, setAvailableAssets] = useState<Asset[]>();
   const [customAmountError, setCustomAmountError] = useState<CustomAmountError>();
@@ -132,13 +143,16 @@ export default function SellScreen(): JSX.Element {
   const [kycError, setKycError] = useState<TransactionError>();
   const [isLoading, setIsLoading] = useState<Side>();
   const [paymentInfo, setPaymentInfo] = useState<Sell>();
+  const [isQuoteFinal, setIsQuoteFinal] = useState(false);
   const [balances, setBalances] = useState<AssetBalance[]>();
   const [isProcessing, setIsProcessing] = useState(false);
   const [isTxDone, setTxDone] = useState<boolean>(false);
+  const [confirmedPaymentInfo, setConfirmedPaymentInfo] = useState<Sell>();
   const [sellTxId, setSellTxId] = useState<string>();
   const [bankAccountSelection, setBankAccountSelection] = useState(false);
   const [showsSwitchScreen, setShowsSwitchScreen] = useState(false);
   const [validatedData, setValidatedData] = useState<ValidatedData>();
+  const [retryToken, setRetryToken] = useState(0);
 
   // form
   const { control, handleSubmit, setValue, resetField } = useForm<FormData>({ mode: 'onTouched' });
@@ -149,6 +163,19 @@ export default function SellScreen(): JSX.Element {
   const selectedCurrency = useWatch({ control, name: 'currency' });
   const selectedTargetAmount = useWatch({ control, name: 'targetAmount' });
   const selectedAddress = useWatch({ control, name: 'address' });
+
+  const previousAmountRef = useRef<string>();
+  const previousTargetAmountRef = useRef<string>();
+  const spendClearedByUserRef = useRef(false);
+  const targetClearedByUserRef = useRef(false);
+  const isExactPriceWriteRef = useRef(false);
+  const quoteGeneration = useRef(0);
+  const enteredAmountLiveRef = useRef(enteredAmount);
+  const selectedTargetAmountLiveRef = useRef(selectedTargetAmount);
+  enteredAmountLiveRef.current = enteredAmount;
+  selectedTargetAmountLiveRef.current = selectedTargetAmount;
+  if (!enteredAmount && previousAmountRef.current) spendClearedByUserRef.current = true;
+  if (!selectedTargetAmount && previousTargetAmountRef.current) targetClearedByUserRef.current = true;
 
   const availableBalance = selectedAsset && findBalance(selectedAsset);
 
@@ -195,19 +222,24 @@ export default function SellScreen(): JSX.Element {
 
   useEffect(() => {
     const currency =
-      getCurrency(currencies, assetOut) ??
-      getCurrency(currencies, prefCurrency?.name) ??
-      getDefaultCurrency(currencies);
+      getCurrency(sellableCurrencies, assetOut) ??
+      getCurrency(sellableCurrencies, prefCurrency?.name) ??
+      getDefaultCurrency(sellableCurrencies);
     if (prefCurrency && currency) setVal('currency', currency);
-  }, [assetOut, getCurrency, prefCurrency, currencies]);
+  }, [assetOut, getCurrency, prefCurrency, sellableCurrencies]);
 
   useEffect(() => {
     if (amountIn) {
-      setVal('amount', amountIn);
+      if (!spendClearedByUserRef.current) setVal('amount', amountIn);
     } else if (amountOut) {
-      setVal('targetAmount', amountOut);
-    } else if (selectedAsset && !enteredAmount) {
-      // Asset-specific default amounts
+      if (!targetClearedByUserRef.current) setVal('targetAmount', amountOut);
+    } else if (
+      selectedAsset &&
+      !enteredAmount &&
+      !selectedTargetAmount &&
+      !spendClearedByUserRef.current &&
+      !targetClearedByUserRef.current
+    ) {
       const defaultAmount =
         selectedAsset.name === 'BTC' ? '0.001' : selectedAsset.name === 'ETH' ? '0.1' : '300';
       setVal('amount', defaultAmount);
@@ -233,9 +265,10 @@ export default function SellScreen(): JSX.Element {
   }, [selectedAddress]);
 
   useEffect(() => {
-    if (selectedBankAccount && selectedBankAccount.preferredCurrency)
-      setVal('currency', selectedBankAccount.preferredCurrency);
-  }, [selectedBankAccount]);
+    if (!selectedBankAccount?.preferredCurrency) return;
+    const currency = getCurrency(sellableCurrencies, selectedBankAccount.preferredCurrency.name);
+    if (currency) setVal('currency', currency);
+  }, [selectedBankAccount, sellableCurrencies, getCurrency]);
 
   useEffect(() => {
     if (!enteredAmount) {
@@ -243,27 +276,67 @@ export default function SellScreen(): JSX.Element {
     }
   }, [enteredAmount]);
 
+  // A field the user emptied stays an edit in progress until they type again.
   // SPEND data changed
   useEffect(() => {
+    const exactPriceWrite = isExactPriceWriteRef.current;
+    if (enteredAmount) {
+      spendClearedByUserRef.current = false;
+      if (enteredAmount !== previousAmountRef.current && !exactPriceWrite) {
+        targetClearedByUserRef.current = false;
+      }
+    } else if (previousAmountRef.current) {
+      spendClearedByUserRef.current = true;
+    }
+    if (enteredAmount !== previousAmountRef.current) isExactPriceWriteRef.current = false;
+    previousAmountRef.current = enteredAmount;
+
     const requiresUpdate =
       enteredAmount !== paymentInfo?.amount?.toString() || selectedAsset?.uniqueName !== paymentInfo?.asset.uniqueName;
 
     const hasSpendData = enteredAmount && selectedAsset;
     const hasGetData = selectedTargetAmount && selectedCurrency && selectedBankAccount;
 
+    if (spendClearedByUserRef.current || targetClearedByUserRef.current) {
+      quoteGeneration.current += 1;
+      isExactPriceWriteRef.current = false;
+      setIsQuoteFinal(false);
+    } else if (requiresUpdate && !exactPriceWrite) {
+      quoteGeneration.current += 1;
+      setIsQuoteFinal(false);
+      setPaymentInfo(undefined);
+    }
+
     if (requiresUpdate) {
-      if (hasSpendData) {
+      if (hasSpendData && !targetClearedByUserRef.current) {
         updateData(Side.GET);
+      } else if (spendClearedByUserRef.current || targetClearedByUserRef.current) {
+        setValidatedData(undefined);
+        setPaymentInfo(undefined);
+        setKycError(undefined);
+        setErrorMessage(undefined);
+        setCustomAmountError(undefined);
+        setIsLoading(undefined);
       } else if (hasGetData) {
         updateData(Side.SPEND);
       }
     }
-
-    // requiresUpdate && updateData(Side.GET);
   }, [enteredAmount, selectedAsset]);
 
   // GET data changed
   useEffect(() => {
+    const exactPriceWrite = isExactPriceWriteRef.current;
+    if (selectedTargetAmount) {
+      targetClearedByUserRef.current = false;
+      if (selectedTargetAmount !== previousTargetAmountRef.current && !exactPriceWrite) {
+        spendClearedByUserRef.current = false;
+      }
+    } else if (previousTargetAmountRef.current) {
+      targetClearedByUserRef.current = true;
+    }
+    if (selectedTargetAmount !== previousTargetAmountRef.current) isExactPriceWriteRef.current = false;
+    previousTargetAmountRef.current = selectedTargetAmount;
+
     const requiresUpdate =
       selectedTargetAmount !== paymentInfo?.estimatedAmount?.toString() ||
       selectedCurrency?.name !== paymentInfo?.currency?.name ||
@@ -272,15 +345,35 @@ export default function SellScreen(): JSX.Element {
     const hasSpendData = enteredAmount && selectedAsset;
     const hasGetData = selectedTargetAmount && selectedCurrency && selectedBankAccount;
 
+    if (spendClearedByUserRef.current || targetClearedByUserRef.current) {
+      quoteGeneration.current += 1;
+      isExactPriceWriteRef.current = false;
+      setIsQuoteFinal(false);
+    } else if (requiresUpdate && !exactPriceWrite) {
+      quoteGeneration.current += 1;
+      setIsQuoteFinal(false);
+      setPaymentInfo(undefined);
+    }
+
     if (requiresUpdate) {
-      if (hasGetData) {
-        updateData(Side.SPEND);
+      if (hasGetData && !spendClearedByUserRef.current) {
+        const ibanOnlyChange =
+          Boolean(enteredAmount) &&
+          selectedBankAccount?.iban !== validatedData?.iban &&
+          selectedTargetAmount === paymentInfo?.estimatedAmount?.toString() &&
+          selectedCurrency?.name === paymentInfo?.currency?.name;
+        updateData(ibanOnlyChange ? Side.GET : Side.SPEND);
+      } else if (targetClearedByUserRef.current || spendClearedByUserRef.current) {
+        setValidatedData(undefined);
+        setPaymentInfo(undefined);
+        setKycError(undefined);
+        setErrorMessage(undefined);
+        setCustomAmountError(undefined);
+        setIsLoading(undefined);
       } else if (hasSpendData) {
         updateData(Side.GET);
       }
     }
-
-    // requiresUpdate && updateData(isSameTargetAmount && enteredAmount ? Side.GET : Side.SPEND);
   }, [selectedTargetAmount, selectedCurrency, selectedBankAccount]);
 
   function updateData(sideToUpdate: Side) {
@@ -292,62 +385,81 @@ export default function SellScreen(): JSX.Element {
       bankAccount: selectedBankAccount,
     });
 
-    data && setValidatedData({ ...data, sideToUpdate });
+    setValidatedData(data ? { ...data, sideToUpdate } : undefined);
   }
 
   useEffect(() => {
     let isRunning = true;
 
     setErrorMessage(undefined);
+    setKycError(undefined);
     setPaymentInfo(undefined);
+    setIsQuoteFinal(false);
     setIsLoading(undefined);
 
     if (!validatedData) return;
 
+    const generation = quoteGeneration.current;
     const data: SellPaymentInfo = { ...validatedData, externalTransactionId };
 
     setIsLoading(validatedData.sideToUpdate);
     receiveFor(data)
       .then((sell) => {
-        if (isRunning) {
-          validateSell(sell);
-          setPaymentInfo(sell);
-
-          // load exact price
-          if (sell) {
-            return receiveFor({ ...data, exactPrice: true });
-          }
-        }
+        if (!isRunning || !sell || generation !== quoteGeneration.current) return;
+        validateSell(sell);
+        setPaymentInfo(sell);
+        return receiveFor({ ...data, exactPrice: true });
       })
       .then((info) => {
-        if (isRunning && info) {
-          validatedData.sideToUpdate === Side.SPEND
-            ? setVal('amount', info.amount.toString())
-            : setVal('targetAmount', info.estimatedAmount.toString());
-          setPaymentInfo(info);
+        if (!isRunning || !info) return;
+        if (spendClearedByUserRef.current || targetClearedByUserRef.current) return;
+        if (generation !== quoteGeneration.current) return;
+        if (validatedData.sideToUpdate === Side.SPEND) {
+          const nextAmount = info.amount.toString();
+          if (enteredAmountLiveRef.current !== nextAmount) {
+            isExactPriceWriteRef.current = true;
+            setVal('amount', nextAmount);
+          } else {
+            isExactPriceWriteRef.current = false;
+          }
+        } else {
+          const nextTarget = info.estimatedAmount.toString();
+          if (selectedTargetAmountLiveRef.current !== nextTarget) {
+            isExactPriceWriteRef.current = true;
+            setVal('targetAmount', nextTarget);
+          } else {
+            isExactPriceWriteRef.current = false;
+          }
         }
+        setPaymentInfo(info);
+        setIsQuoteFinal(true);
       })
       .catch((error: ApiError) => {
-        if (isRunning) {
-          if (error.statusCode === 400 && error.message === 'Ident data incomplete') {
-            navigate('/profile');
+        if (!isRunning || generation !== quoteGeneration.current) return;
+        if (error.statusCode === 400 && error.message === 'Ident data incomplete') {
+          navigate('/profile');
+        } else {
+          setPaymentInfo(undefined);
+          setIsQuoteFinal(false);
+          const kycErrorFromMessage = getKycErrorFromMessage(error.message);
+          if (error.statusCode === 401) {
+            // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
+            setErrorMessage(SESSION_EXPIRED_ERROR);
+          } else if (kycErrorFromMessage) {
+            setKycError(kycErrorFromMessage);
           } else {
-            setPaymentInfo(undefined);
-            const kycErrorFromMessage = getKycErrorFromMessage(error.message);
-            if (kycErrorFromMessage) {
-              setKycError(kycErrorFromMessage);
-            } else {
-              setErrorMessage(error.message ?? 'Unknown error');
-            }
+            setErrorMessage(error.message ?? 'Unknown error');
           }
         }
       })
-      .finally(() => isRunning && setIsLoading(undefined));
+      .finally(() => {
+        if (isRunning && generation === quoteGeneration.current) setIsLoading(undefined);
+      });
 
     return () => {
       isRunning = false;
     };
-  }, [useDebounce(validatedData, 500)]);
+  }, [useDebounce(validatedData, 500), retryToken]);
 
   function validateSell(sell: Sell): void {
     setCustomAmountError(undefined);
@@ -418,7 +530,7 @@ export default function SellScreen(): JSX.Element {
     asset,
     targetAmount: targetAmountStr,
     bankAccount,
-  }: Partial<FormData> = {}): SellPaymentInfo | undefined {
+  }: Partial<FormData>): SellPaymentInfo | undefined {
     const amount = Number(amountStr);
     const targetAmount = Number(targetAmountStr);
     if (asset != null && currency != null && bankAccount != null) {
@@ -467,8 +579,20 @@ export default function SellScreen(): JSX.Element {
     return assets.filter((a) => allowedAssets.some((f) => isSameAsset(a, f)));
   }
 
-  function onSubmit(_data: FormData) {
-    // TODO: (Krysh fix broken form validation and onSubmit
+  function onSubmit(_data?: FormData) {
+    if (spendClearedByUserRef.current || targetClearedByUserRef.current) return;
+    if (
+      !paymentInfo ||
+      !isQuoteFinal ||
+      kycError ||
+      errorMessage ||
+      customAmountError?.hideInfos ||
+      isProcessing ||
+      isHandingOff
+    )
+      return;
+    if (selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private')) return;
+    void handleNext(paymentInfo);
   }
 
   function setAddress() {
@@ -487,17 +611,18 @@ export default function SellScreen(): JSX.Element {
     setIsProcessing(true);
     setErrorMessage(undefined);
 
-    await updateBankAccount();
-
-    if (canSendTransaction() && !activeWallet) {
-      closeServices({ type: CloseType.SELL, isComplete: false, sell: paymentInfo }, false);
-      return;
-    }
-
     try {
+      await updateBankAccount();
+
+      if (canSendTransaction() && !activeWallet) {
+        handOff({ type: CloseType.SELL, isComplete: false, sell: paymentInfo });
+        return;
+      }
+
       if (canSendTransaction()) {
         await sendTransaction(paymentInfo).then(setSellTxId);
       }
+      setConfirmedPaymentInfo(paymentInfo);
       setTxDone(true);
     } catch (error: any) {
       // User rejected in wallet - silently return, user stays on form
@@ -515,134 +640,168 @@ export default function SellScreen(): JSX.Element {
     currency: Validations.Required,
     amount: Validations.Required,
   });
+  const handleFormSubmit = handleSubmit(onSubmit);
 
   useLayoutOptions({
     title: bankAccountSelection
       ? translate('screens/sell', 'Select payment account')
-      : translate('navigation/links', 'Sell'),
+      : isTxDone
+        ? translate('screens/buy', 'Done!')
+        : showsSwitchScreen
+          ? translate('screens/buy', 'Switch address')
+          : translate('navigation/links', 'Sell'),
     onBack: bankAccountSelection ? () => setBankAccountSelection(false) : undefined,
     textStart: true,
   });
+
+  const hasVisibleQuoteDisclosure =
+    paymentInfo != null &&
+    !kycError &&
+    !errorMessage &&
+    !customAmountError?.hideInfos &&
+    !(selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private'));
+
+  const quoteDisclosure = hasVisibleQuoteDisclosure && paymentInfo ? (
+    <ExchangeRate
+      exchangeRate={1 / paymentInfo.exchangeRate}
+      rate={1 / paymentInfo.rate}
+      fees={paymentInfo.feesTarget}
+      feeCurrency={paymentInfo.currency}
+      from={paymentInfo.currency}
+      to={paymentInfo.asset}
+      steps={paymentInfo.priceSteps}
+      amountIn={paymentInfo.amount}
+      amountOut={paymentInfo.estimatedAmount}
+      type={TransactionType.SELL}
+      walletDesign={walletDesign}
+    />
+  ) : null;
 
   return (
     <>
       {showsSwitchScreen ? (
         <AddressSwitch onClose={(r) => (r ? onAddressSwitch() : setShowsSwitchScreen(false))} />
-      ) : paymentInfo && isTxDone ? (
-        <SellCompletion paymentInfo={paymentInfo} navigateOnClose={true} txId={sellTxId} />
+      ) : isTxDone && confirmedPaymentInfo ? (
+        <SellCompletion paymentInfo={confirmedPaymentInfo} navigateOnClose={true} txId={sellTxId} />
       ) : (
-        <Form
-          control={control}
-          rules={rules}
-          errors={{}}
-          onSubmit={handleSubmit(onSubmit)}
-          translate={translateError}
-          hasFormElement={false}
-        >
-          {availableAssets && currencies && bankAccounts && (
-            <StyledVerticalStack gap={8} full center className="relative">
-              <StyledVerticalStack gap={2} full>
-                <h2 className="text-dfxGray-700">{translate('screens/buy', 'You spend')}</h2>
-                <StyledHorizontalStack gap={1}>
-                  <div className="flex-[3_1_9rem]">
-                    <StyledInput
-                      type="number"
-                      placeholder="0.00"
-                      prefix={selectedAsset && selectedAsset.name}
-                      name="amount"
-                      buttonLabel={availableBalance ? 'MAX' : undefined}
-                      buttonClick={() => availableBalance && setVal('amount', `${availableBalance}`)}
-                      forceError={
-                        (kycError &&
-                          [
-                            TransactionError.BANK_TRANSACTION_MISSING,
-                            TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING,
-                          ].includes(kycError)) ||
-                        customAmountError != null
-                      }
-                      forceErrorMessage={
-                        customAmountError &&
-                        translate(
-                          customAmountError.key,
-                          customAmountError.defaultValue,
-                          customAmountError.interpolation,
-                        )
-                      }
-                      loading={isLoading === Side.SPEND}
-                      disabled={isLoading === Side.SPEND}
-                      full
-                    />
-                  </div>
+        <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
+          {availableAssets && sellableCurrencies && bankAccounts && (
+            <StyledVerticalStack gap={8} full center className="dfx-wallet-trade-stack relative">
+              <SellAddressCheckHint blockchain={selectedAsset?.blockchain} />
+              <div className="dfx-wallet-amount-card">
+                <StyledVerticalStack gap={2} full className="dfx-wallet-amount-row">
+                  <h2 className="text-dfxGray-700">{translate('screens/buy', 'You spend')}</h2>
+                  <StyledHorizontalStack gap={1}>
+                    <div className="flex-[3_1_9rem]">
+                      <StyledInput
+                        type="number"
+                        placeholder="0.00"
+                        prefix={selectedAsset && selectedAsset.name}
+                        name="amount"
+                        buttonLabel={availableBalance ? 'MAX' : undefined}
+                        buttonClick={() => availableBalance && setVal('amount', `${availableBalance}`)}
+                        forceError={
+                          (kycError &&
+                            [
+                              TransactionError.BANK_TRANSACTION_MISSING,
+                              TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING,
+                            ].includes(kycError)) ||
+                          customAmountError != null
+                        }
+                        forceErrorMessage={
+                          customAmountError &&
+                          translate(
+                            customAmountError.key,
+                            customAmountError.defaultValue,
+                            customAmountError.interpolation,
+                          )
+                        }
+                        loading={isLoading === Side.SPEND}
+                        disabled={isLoading === Side.SPEND}
+                        full
+                      />
+                    </div>
 
-                  <div className="flex-[1_0_9rem]">
-                    <StyledSearchDropdown<Asset>
+                    <div className="flex-[1_0_9rem]">
+                      <StyledSearchDropdown<Asset>
+                        rootRef={rootRef}
+                        name="asset"
+                        placeholder={translate('general/actions', 'Select') + '...'}
+                        items={availableAssets.sort((a, b) => {
+                          const balanceA = findBalance(a) || 0;
+                          const balanceB = findBalance(b) || 0;
+                          return balanceB - balanceA;
+                        })}
+                        labelFunc={(item) => item.name}
+                        balanceFunc={findBalanceString}
+                        assetIconFunc={(item) => item.name as AssetIconVariant}
+                        descriptionFunc={(item) => toString(item.blockchain)}
+                        filterFunc={(item: Asset, search?: string | undefined) =>
+                          !search || item.name.toLowerCase().includes(search.toLowerCase())
+                        }
+                        hideBalanceWhenClosed
+                        full
+                      />
+                    </div>
+                  </StyledHorizontalStack>
+                  {!hideTargetSelection && (
+                    <StyledDropdown<Address>
                       rootRef={rootRef}
-                      name="asset"
-                      placeholder={translate('general/actions', 'Select') + '...'}
-                      items={availableAssets.sort((a, b) => {
-                        const balanceA = findBalance(a) || 0;
-                        const balanceB = findBalance(b) || 0;
-                        return balanceB - balanceA;
-                      })}
-                      labelFunc={(item) => item.name}
-                      balanceFunc={findBalanceString}
-                      assetIconFunc={(item) => item.name as AssetIconVariant}
-                      descriptionFunc={(item) => toString(item.blockchain)}
-                      filterFunc={(item: Asset, search?: string | undefined) =>
-                        !search || item.name.toLowerCase().includes(search.toLowerCase())
-                      }
-                      hideBalanceWhenClosed
+                      name="address"
+                      items={addressItems}
+                      labelFunc={(item) => displayWalletAddress(item.address, { width })}
+                      descriptionFunc={(item) => item.label}
                       full
+                      forceEnable
                     />
-                  </div>
-                </StyledHorizontalStack>
-                {!hideTargetSelection && (
-                  <StyledDropdown<Address>
-                    rootRef={rootRef}
-                    name="address"
-                    items={addressItems}
-                    labelFunc={(item) => blankedAddress(item.address, { width })}
-                    descriptionFunc={(item) => item.label}
-                    full
-                    forceEnable
+                  )}
+                </StyledVerticalStack>
+
+                <StyledVerticalStack gap={2} full className="dfx-wallet-amount-row">
+                  <h2 className="text-dfxGray-700">
+                    {translate('screens/buy', paymentInfo?.rate === 1 ? 'You get' : 'You get about')}
+                  </h2>
+                  <StyledHorizontalStack gap={1}>
+                    <div className="flex-[3_1_9rem]">
+                      <StyledInput
+                        type="number"
+                        name="targetAmount"
+                        loading={isLoading === Side.GET}
+                        disabled={isLoading === Side.GET}
+                        full
+                      />
+                    </div>
+                    <div className="flex-[1_0_9rem]">
+                      <StyledDropdown<Fiat>
+                        rootRef={rootRef}
+                        name="currency"
+                        placeholder={translate('general/actions', 'Select') + '...'}
+                        items={sellableCurrencies}
+                        labelFunc={(item) => item.name}
+                        descriptionFunc={(item) => toDescription(item)}
+                        full
+                      />
+                    </div>
+                  </StyledHorizontalStack>
+                  <BankAccountSelector
+                    value={selectedBankAccount}
+                    onChange={(account) => setVal('bankAccount', account)}
+                    placeholder={translate('screens/sell', 'Add or select your IBAN')}
+                    isModalOpen={bankAccountSelection}
+                    onModalToggle={setBankAccountSelection}
                   />
-                )}
-              </StyledVerticalStack>
+                  {!isLoading && !paymentInfo && !kycError && !errorMessage && <AlreadyVerifiedLink />}
+                </StyledVerticalStack>
 
-              <StyledVerticalStack gap={2} full>
-                <h2 className="text-dfxGray-700">
-                  {translate('screens/buy', paymentInfo?.rate === 1 ? 'You get' : 'You get about')}
-                </h2>
-                <StyledHorizontalStack gap={1}>
-                  <div className="flex-[3_1_9rem]">
-                    <StyledInput
-                      type="number"
-                      name="targetAmount"
-                      loading={isLoading === Side.GET}
-                      disabled={isLoading === Side.GET}
-                      full
-                    />
-                  </div>
-                  <div className="flex-[1_0_9rem]">
-                    <StyledDropdown<Fiat>
-                      rootRef={rootRef}
-                      name="currency"
-                      placeholder={translate('general/actions', 'Select') + '...'}
-                      items={currencies}
-                      labelFunc={(item) => item.name}
-                      descriptionFunc={(item) => toDescription(item)}
-                      full
-                    />
-                  </div>
-                </StyledHorizontalStack>
-                <BankAccountSelector
-                  value={selectedBankAccount}
-                  onChange={(account) => setVal('bankAccount', account)}
-                  placeholder={translate('screens/sell', 'Add or select your IBAN')}
-                  isModalOpen={bankAccountSelection}
-                  onModalToggle={setBankAccountSelection}
-                />
-              </StyledVerticalStack>
+                {walletDesign &&
+                  (hasVisibleQuoteDisclosure && paymentInfo ? (
+                    <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">
+                      {quoteDisclosure}
+                    </div>
+                  ) : (
+                    <UnavailableFeeDisclosure />
+                  ))}
+              </div>
 
               {isLoading && !paymentInfo ? (
                 <StyledVerticalStack center>
@@ -650,20 +809,23 @@ export default function SellScreen(): JSX.Element {
                 </StyledVerticalStack>
               ) : (
                 <>
-                  {kycError && !customAmountError && <QuoteErrorHint type={TransactionType.SELL} error={kycError} />}
+                  {kycError && !customAmountError && (
+                    <QuoteErrorHint
+                      type={TransactionType.SELL}
+                      error={kycError}
+                      showAlreadyVerifiedLink={
+                        !walletDesign ||
+                        (hasAuthenticatedCustomer &&
+                          !isActiveUserLoading &&
+                          activeUser !== undefined &&
+                          activeUser.kyc.level === 0)
+                      }
+                      alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
+                    />
+                  )}
 
                   {errorMessage && (
-                    <StyledVerticalStack center className="text-center">
-                      <ErrorHint message={errorMessage} />
-
-                      <StyledButton
-                        width={StyledButtonWidth.MIN}
-                        label={translate('general/actions', 'Retry')}
-                        onClick={() => updateData(Side.GET)} // re-trigger
-                        className="mt-4"
-                        color={StyledButtonColor.STURDY_WHITE}
-                      />
-                    </StyledVerticalStack>
+                    <QuoteRequestError message={errorMessage} onRetry={() => setRetryToken((token) => token + 1)} />
                   )}
 
                   {paymentInfo &&
@@ -674,18 +836,7 @@ export default function SellScreen(): JSX.Element {
                       <PrivateAssetHint asset={selectedAsset} />
                     ) : (
                       <>
-                        <ExchangeRate
-                          exchangeRate={1 / paymentInfo.exchangeRate}
-                          rate={1 / paymentInfo.rate}
-                          fees={paymentInfo.feesTarget}
-                          feeCurrency={paymentInfo.currency}
-                          from={paymentInfo.currency}
-                          to={paymentInfo.asset}
-                          steps={paymentInfo.priceSteps}
-                          amountIn={paymentInfo.amount}
-                          amountOut={paymentInfo.estimatedAmount}
-                          type={TransactionType.SELL}
-                        />
+                        {!walletDesign && quoteDisclosure}
 
                         <PaymentInformationContent
                           info={paymentInfo}
@@ -712,10 +863,12 @@ export default function SellScreen(): JSX.Element {
                                 ? 'Complete transaction in your wallet'
                                 : 'Click here once you have issued the transaction',
                             )}
-                            onClick={() => handleNext(paymentInfo)}
+                            onClick={() => onSubmit()}
+                            disabled={!isQuoteFinal}
                             caps={false}
-                            className="mt-4"
-                            isLoading={isProcessing}
+                            className="mt-4 dfx-wallet-primary-action"
+                            isLoading={isProcessing || isHandingOff}
+                            color={walletDesign ? StyledButtonColor.BLUE : undefined}
                           />
                         </div>
                       </>
@@ -724,7 +877,7 @@ export default function SellScreen(): JSX.Element {
               )}
             </StyledVerticalStack>
           )}
-        </Form>
+        </TradeForm>
       )}
     </>
   );

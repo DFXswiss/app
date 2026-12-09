@@ -1,0 +1,401 @@
+{
+  "standalone-trade-design": {
+    "title": "Eigenständiges Handelsdesign",
+    "description": "Kaufen, Verkaufen und Swap auf 360 px, 390 px (Mobil) und 1366 px (Desktop). Eingeklappt zeigen die Angebotsdetails nur den Wechselkurs; ausgeklappt zeigen sie die Gebührenaufschlüsselung mit der Gesamtgebühr genau einmal als letzte Zeile. Die Angebotsdetails fassen Bank- und Netzwerkgebühren in je einer Zeile zusammen. Währungsauswahl und Bestandskundenhinweis werden auf Mobil und Desktop gezeigt."
+  },
+  "buy-process": {
+    "title": "Kaufprozess",
+    "description": "Buy-Flow: CHF-Betrag, ETH-Schätzung, Wechselkurs und Zahlungsdetails sowie der E-Mail-Hinweis beim zweiten Wallet. Dazu Collection-/Personal-IBAN-Umschaltung und Bank-Frick-/Yapeal-Provider-Umschaltung für Bestandskunden. Der Mismatch-Hinweis und der Währungsfehler nennen bei angezeigtem USD die Währungen EUR, CHF und USD, sonst nur EUR und CHF. Zusätzlich werden der KYC-Fallback auf die bestehende Yapeal-IBAN und der Fehlerfall eines nicht verfügbaren Personal-IBAN-Providers gezeigt. Die provisorische Freigabe zeigt die Einzahlungsdetails mit einem Hinweis und ohne Bestätigungsbutton. Im eigenständigen Kauf zeigt ein Angebot den Wechselkurs. «Details» öffnet die Aufschlüsselung mit der Gesamtgebühr."
+  },
+  "buy-info": {
+    "title": "Kauf-Infoseite",
+    "description": "Buy-Info-Flow (/buy/info): Personal-IBAN-Mismatch-Hinweis für eine Nicht-Frick-Währung. Bei angezeigtem USD nennen der Mismatch-Satz und der Währungsfehler EUR, CHF und USD, sonst nur EUR und CHF. Bestandskunden können zwischen Bank-Frick- und Yapeal-IBAN wechseln. Zusätzlich werden der KYC-Fallback auf die bestehende Yapeal-IBAN und der Fehlerfall eines nicht verfügbaren Personal-IBAN-Providers gezeigt. Die provisorische Freigabe zeigt die Einzahlungsdetails mit einem Hinweis und ohne Bestätigungsbutton."
+  },
+  "buy-bitcoin": {
+    "title": "Bitcoin kaufen",
+    "description": "Buy-Flow für Bitcoin: CHF-Betrag, BTC-Schätzung, Wechselkurs und Zahlungsinformationen."
+  },
+  "buy-lightning": {
+    "title": "Lightning kaufen",
+    "description": "Buy-Flow für Lightning Network."
+  },
+  "buy-lightning-linked": {
+    "title": "Lightning kaufen (verknüpft)",
+    "description": "Buy-Flow für Lightning mit verknüpftem Wallet-Konto."
+  },
+  "buy-ethereum-linked": {
+    "title": "Ethereum kaufen (verknüpft)",
+    "description": "Buy-Flow für Ethereum mit verknüpftem Wallet-Konto: CHF-Betrag, ETH-Schätzung, Wechselkurs und Zahlungsinformationen."
+  },
+  "buy-crypto-fail-refund": {
+    "title": "Fehlgeschlagener Kauf & Refund",
+    "description": "Gefüllte Transaktionsliste, Details und Refund-Formular nach fehlgeschlagenem Crypto-Kauf bis zum synthetischen Pending-Status."
+  },
+  "assign-transaction": {
+    "title": "Transaktion zuordnen",
+    "description": "Zuweisungs-Formular für nicht zugeordnete Banküberweisungen: Liste, Vorauswahl bei genau einem Ziel und deaktivierter Button bei mehreren Zielen."
+  },
+  "error-screen": {
+    "title": "Fehlerseite",
+    "description": "Fehlerseite mit drei Fällen: Ein fremder Text in der Adresse (?msg=) erscheint nicht, stattdessen der allgemeine Hinweis. Ein abgelaufener Mail-Login-Link zeigt den bekannten Text der API als Text der App („Login link expired“). Ein fehlgeschlagener Mail-Login zeigt die Meldung der API, die der Screen im Router-State übergibt."
+  },
+  "unknown-recipient": {
+    "title": "Unbekannter Empfänger",
+    "description": "Hinweis auf /invoice und /stickers, wenn DFX den Empfänger bzw. die Route nicht kennt. Der Name kommt aus einem geteilten Link und enthält Tags; sie erscheinen als Text im fett gesetzten Namen, nicht als Link oder Formatierung."
+  },
+  "compliance-csv-lists": {
+    "title": "Compliance-Listen mit CSV-Export",
+    "description": "KYC-File-Liste, KYC-File-Details und Transaktionsliste mit einem Kundennamen, der mit „=“ beginnt. Der CSV-Export dieser Listen schreibt solche Zellen als Text (mit vorangestelltem Apostroph) und verdoppelt Anführungszeichen."
+  },
+  "transaction-invoice": {
+    "title": "Rechnung bei offenem Kauf",
+    "description": "Transaktionsliste mit einem Bankkauf, der auf die Zahlung wartet: Aufgeklappt zeigt die Zeile den Button „Open invoice“ („Rechnung öffnen“); „Open receipt“ („Bestätigung öffnen“) erscheint erst nach Abschluss des Kaufs."
+  },
+  "guest-tx-action-secret": {
+    "title": "Einzahlungs-Mail: Aktions-Secret",
+    "description": "Öffentliche Statusseite mit Aktions-Secret (Assign- und Refund-Buttons), dieselbe Seite ohne Secret, das Guest-Assign-Formular und das Guest-Refund-Formular."
+  },
+  "test-simulation": {
+    "title": "STG/DEV-Simulationen",
+    "description": "Nur auf DEV, STG und localhost: Der offene Kauf zeigt «Simulate payment» mit dem Hinweis «Test environment only»; danach steht «Payment simulated. The purchase is now processed like a real bank transfer.». Jede Zahlung sendet ihren eigenen Idempotenzschlüssel aus Transaktionsanfrage, Betrag und einem eindeutigen Wert dieser Abschlussseite (Zeitstempel und ein Zähler pro Tab): Ein Doppelklick oder ein erneuter Versuch nach einem Fehler sendet denselben Schlüssel, ein zweiter Kauf auf derselben Route einen neuen und wird ebenfalls gebucht. Ein Fehler der API erscheint unter dem Button, der Button bleibt. Der abgeschlossene Verkauf zeigt «Simulate payout», danach «Payout simulated.». Auf app.dfx.swiss erscheinen beide Buttons nicht."
+  },
+  "sell-process": {
+    "title": "Verkaufsprozess",
+    "description": "Sell-Flow mit ETH-Betrag, CHF-Schätzung, Wechselkurs, synthetischem Auszahlungskonto und Zahlungsinformationen sowie Sepolia-ETH/USDT-Verkaufsschritten. Im eigenständigen Verkauf öffnet «Details» die Aufschlüsselung der Gesamtgebühr. Bei einer erforderlichen Verifizierung steht der Link für bereits identifizierte DFX-Kunden im KYC-Hinweis."
+  },
+  "sell-kyc0-link": {
+    "title": "Verkauf mit KYC-Stufe 0",
+    "description": "Das eingebettete Formular zeigt einem Konto mit KYC-Stufe 0 ohne Bankkonto unter der IBAN-Auswahl den Link „I am already verified with DFX“, wenn noch kein Angebot vorliegt."
+  },
+  "sell-info": {
+    "title": "Verkaufs-Infoseite",
+    "description": "Sell-Info-Flow (/sell/info): Liegt der Betrag unter dem Minimum, zeigt die Seite den Mindestbetrag und den Button zum Schliessen. Verlangt das Angebot eine Verifizierung, zeigt sie den KYC-Hinweis mit dem Button zum KYC-Verfahren. Beide Varianten erscheinen ohne Zahlungsinformationen."
+  },
+  "sell-bitcoin": {
+    "title": "Bitcoin verkaufen",
+    "description": "Sell-Flow für Bitcoin mit BTC-Betrag, CHF-Schätzung, Wechselkurs, synthetischem Auszahlungskonto und Zahlungsinformationen."
+  },
+  "sell-address-check": {
+    "title": "Verkauf: Hinweis zur Wallet-Adresse",
+    "description": "Sell-Seite mit und ohne Banner, wenn Einzahlungen von der verbundenen Wallet voraussichtlich zurückgesendet werden."
+  },
+  "sell-lightning": {
+    "title": "Lightning verkaufen",
+    "description": "Sell-Flow für Lightning Network."
+  },
+  "sell-lightning-linked": {
+    "title": "Lightning verkaufen (verknüpft)",
+    "description": "Sell-Flow für Lightning mit verknüpftem Wallet-Konto."
+  },
+  "sell-ethereum-linked": {
+    "title": "Ethereum verkaufen (verknüpft)",
+    "description": "Sell-Flow für Ethereum mit verknüpftem Wallet-Konto, CHF-Schätzung, Wechselkurs, synthetischem Auszahlungskonto und Zahlungsinformationen."
+  },
+  "sell-complete": {
+    "title": "Verkauf vollständig (MetaMask)",
+    "description": "End-to-End-Sell mit MetaMask: Seite, Betrag, Transaktion und Etherscan-Verifikation für zwei Wallets."
+  },
+  "compliance": {
+    "title": "Compliance",
+    "description": "Compliance-Suche mit Quick-Links (Aktennotiz, unzugeordnete Bankeingänge, offene Chargebacks, offene Kontozusammenlegungen), Trefferliste und Nutzerdossier mit Tabs (KYC, Transaktionen, Bankdaten, Routen) sowie Provisional-Approval- und VIP-Toggles für Kunden im laufenden Onboarding. Eine Zahl wird zugleich als Kunden-ID und als Transaktions-ID gesucht; eine gefundene Transaktion erscheint als eigener Treffer mit Link zum Kunden. Hat die Transaktion keinen Kunden, bleiben UserData-ID und Name leer und der Link fehlt. Beim Wechsel zu einem anderen Kunden erscheint ein Ladezustand, bis dessen Dossier geladen ist; schlägt der Wechsel fehl, ersetzt eine Fehlermeldung das vorherige Dossier. Kann eine KYC-Datei nicht geladen werden, bleibt das Dossier sichtbar und der Fehler erscheint im Dateivorschaubereich. Für Admins zeigt das Dossier zusätzlich das Onboarding-Fee-Formular: frei eingegebener ganzer CHF-Betrag von 1 bis 1'000'000 mit den vorgeschlagenen Beträgen als Auswahlliste (ein Betrag ausserhalb des Bereichs zeigt einen Hinweis mit dem erlaubten Bereich und sperrt das Speichern), Adresse, die Zuordnung zum Key-Account-Manager und das Entfernen der Gebühr. Im Nutzerdossier kann Admin die persönlichen Daten und den KYC-Status mit Pflicht-Begründung bearbeiten, Compliance dieselben Angaben ohne Vor- und Nachname; jede Änderung wird im KYC-Log protokolliert. Für Support, Compliance und Admin zeigt es zudem das Risikostatus-Formular: die fünf Werte der bisherigen Tabelle, eine Pflicht-Begründung und den verifizierten Bearbeiter; die Fehlermeldung der API erscheint unverändert, ein abgeschalteter Endpunkt als Hinweis. Compliance und Admin können im Nutzerdossier zwei Konten zusammenführen: andere UserData-ID laden, bleibendes Konto wählen, die künftige Mailadresse sehen und mit Pflicht-Begründung bestätigen; ein niedrigeres KYC-Level beim bleibenden Konto oder ein bereits zusammengeführtes Konto wird vorab abgelehnt."
+  },
+  "compliance-recommendation-graph": {
+    "title": "Compliance-Empfehlungsgraph",
+    "description": "Initialansicht, Expansion, Load-More und Fehlerzustand des Empfehlungsgraphen."
+  },
+  "compliance-chargeback-list": {
+    "title": "Compliance: Offene Chargebacks",
+    "description": "Liste offener Chargebacks mit Blockgründen, Namensvergleich und Leerzustand."
+  },
+  "staff-hardware-key": {
+    "title": "Mitarbeiterbereich: Anmeldung mit YubiKey",
+    "description": "Der YubiKey-Schritt vor jedem Mitarbeiterbereich: Bestätigung, fehlende DFX-YubiKey-App, kein YubiKey eingesteckt, Registrierung des eigenen YubiKey, Warten auf Freigabe (auch mit einem anderen eingesteckten YubiKey), abgelehnter und gesperrter YubiKey, falscher YubiKey, abgelaufene Anmeldung, Verbindungsfehler, abgelehnte Registrierung, ein bereits registrierter YubiKey, ein Konto ohne Zugang zum Mitarbeiterbereich, eine abgelehnte Signatur, eine von der DFX-YubiKey-App abgelehnte Anfrage, die laufende Prüfung und Registrierung, der Menüeintrag «Mitarbeiter-Anmeldung» und die Erneuerung vor Ablauf der Bestätigung. Dazu die Admin-Seite der Hardware-Schlüssel mit offenen und aktiven Schlüsseln, den Bestätigungen für Freigeben, Ablehnen und Sperren, dem Leerzustand, dem Ladefehler, dem Speicherfehler und dem Menüeintrag «Hardware-Schlüssel»."
+  },
+  "compliance-pending-merges": {
+    "title": "Compliance: Offene Kontozusammenlegungen",
+    "description": "Liste offener Merge-Anfragen mit Grund, Ablaufdatum, Status und beiden Konten (Link zum Nutzerdossier) sowie Leerzustand."
+  },
+  "compliance-account-merge": {
+    "title": "Compliance-Kontozusammenführung",
+    "description": "Nach dem Laden des anderen Kontos zeigt das Formular, welcher verifizierte Name nach der Zusammenführung erhalten bleibt. Bei abweichenden verifizierten Namen zeigt die API-Ablehnung beide Namen und eine Bestätigung, dass beide Konten derselben Person gehören, mit dem Namen, den das verbleibende Konto behält; erst nach dieser Bestätigung ist die Zusammenführung möglich."
+  },
+  "compliance-tag-list": {
+    "title": "Compliance: Tag-Liste",
+    "description": "Versteckte Kundenliste über /compliance?tag=…: Trefferliste mit Kunden des Tags, Leerzustand und unbekannter Tag."
+  },
+  "compliance-bank-tx-return": {
+    "title": "Compliance: Bank-Tx-Rückzahlung freigeben",
+    "description": "Rückzahlungsformular mit Banner für manuelle Freigabe und klarer Meldung wenn die Rückzahlung bereits freigegeben/ausgezahlt ist."
+  },
+  "compliance-review-kyc-status": {
+    "title": "Compliance KYC-Status",
+    "description": "KYC-Status und AML-Reset in der Compliance-Review sowie das ausstehende ManualCheck-Entscheidungsformular. Liegt InvalidKycStatusRefUser im Kommentar, zeigt die Zeile Empfehler blockiert die Zahlung mit Empfehler-Check aufheben. Liegt ScorechainHighRisk im Kommentar, zeigt die Zeile Scorechain-Warnung blockiert die Zahlung mit Scorechain quittieren; der Hinweis nennt, dass bei einem Kauf per Banküberweisung auch die Auszahlungsadresse 180 Tage als geprüft gilt. ScorechainUnavailable zeigt Scorechain-Prüfung ohne Ergebnis mit demselben Button. Liegt NameCheckUnavailable im Kommentar, sagt ein Hinweis, dass der Namenscheck nicht ausgeführt werden konnte, kein Treffer ist und Reset ihn wiederholt. Fail zeigt AmlReason ohne priceDefinitionAllowedDate; Reset zeigt den Hinweis ohne diese Felder und warnt, wenn Reset den Grund nicht lösen kann. Ein Statuten-Schritt in Manual Review zeigt den Tab Statuten mit Akzeptiert/Abgelehnt auch auf einem Konto ohne Kontotyp. Liegt MonthlyLimitReached im Kommentar, zeigt die Zeile Monatslimit blockiert die Zahlung mit Monatslimit quittieren. Reset zeigt den Hinweis, dass das Monatslimit bei jeder Prüfung wiederkommt und «Monatslimit quittieren» der Weg ist. Eine gescheiterte Verkaufszahlung (BuyFiat), die weder ausbezahlt noch zurückerstattet ist, zeigt im Abschnitt «Bestehenden AML-Check zurücksetzen» den Eintrag BuyFiat mit Bestätigung; der Reset schreibt das KYC-Log."
+  },
+  "compliance-bank-tx-unassigned": {
+    "title": "Compliance: Unzugeordnete Bankeingänge",
+    "description": "Liste unzugeordneter Bankeingänge mit hervorgehobener Lastschrift-Zeile und das aufgeklappte Zuordnungsformular für die Admin-Rolle."
+  },
+  "compliance-call-queue-outcome": {
+    "title": "Compliance: Call-Queue-Outcome",
+    "description": "Outcome-Formular mit der Signatur als verified name des eingeloggten Bearbeiters, ohne Clerks-Auswahlliste."
+  },
+  "compliance-call-queue-list": {
+    "title": "Compliance: Call-Queue-Liste",
+    "description": "Anrufzeiten unmittelbar vor dem Datum für ManualCheckPhone und ManualCheckIpCountryPhone, ohne diese Spalte für UnavailableSuspicious. Die Callback-Liste zeigt Status, Markierungsdatum und Frist, eine offene und eine abgelaufene Frist in Rot."
+  },
+  "realunit-compliance": {
+    "title": "RealUnit Compliance",
+    "description": "RealUnit-Compliance: Kundenliste erst nach Load all oder Suche, Filter nach Balance und Insider, Screen pro Zeile und Screen all (jeweils mit Kosten-Bestätigung), laufender Batch mit Fortschritt, reduziertes Kundendossier mit Mark-as-insider-Bestätigung und markiertem Insider."
+  },
+  "realunit-support": {
+    "title": "RealUnit Support",
+    "description": "RealUnit-Support: Fallliste und Issue-Detail."
+  },
+  "realunit-quotes": {
+    "title": "RealUnit Quotes",
+    "description": "RealUnit-Quote-Liste und -Detail: aktives WaitingForPayment-Buy mit Confirm Payment und Deactivate, Bestätigungs-Overlay, deaktiviertes Quote mit Deactivated At ohne Aktions-Buttons, und Support sieht bei aktivem WaitingForPayment-Buy nur Deactivate (kein Confirm Payment)."
+  },
+  "realunit-referral": {
+    "title": "RealUnit Promo-Codes und Empfehlungen",
+    "description": "Zwei Menüpunkte im RealUnit-Arbeitsbereich. Promo-Codes: Maske zum Starten eines Promo-Codes (Code, Einlösungslimit, Mindestkauf, Gültigkeit); leere Liste „Noch keine Promo-Codes“; Code-Liste mit Status (Aktiv, Geplant, Ausgeschöpft, Abgelaufen, Deaktiviert), den Filtern „Deaktivierte ausblenden“ (Standard an) und „Abgelaufene ausblenden“ (Standard aus), Zähler „x von y angezeigt“, Hinweis „Kein Promo-Code passt zu den Filtern“, wenn die Filter alle Codes ausblenden und Sortierung nach „Gültig bis“ (neueste oben, Klick dreht die Reihenfolge); Direktlink realunit.app/promo/{code} mit QR-Dialog (Ansicht plus Download SVG/PNG/JPG); Zeile bearbeiten (Code, Einlösungslimit, Mindestkauf, Gültigkeitsdaten), deaktivieren und wieder aktivieren, wobei eine in diesem Besuch deaktivierte Zeile sichtbar bleibt; darunter die eingelösten Promo-Codes mit dem Filter „Nur gutgeschriebene“ (Standard aus, mit Anzahl der gutgeschriebenen), dem Filter „Unvollständige anzeigen“ (Standard aus, mit Anzahl; blendet Einlösungen ohne Namen ein, deren Gast den Prozess nicht abgeschlossen hat) und einem Suchfeld über Name, Gast-Konto und Verwendungszweck (Zähler „x von y angezeigt“, Hinweis „Keine Einträge gefunden“, wenn nichts passt) und die Detailansicht einer Promo-Einlösung ohne Empfehler-Zeile. Empfehlungen: nur Einladungs-Einlösungen mit den Filtern „Nur zu prüfende“, „Nur gutgeschriebene“ und „Unvollständige anzeigen“, demselben Suchfeld und Zähler wie bei den Promo-Einlösungen und übersetztem Prüfstatus; Detail mit Prüf-/Auszahlungsverlauf und den Aktionen Genehmigen/Ablehnen/Manuelle Prämie (jeweils mit Pflicht-Begründung), die nur bei einer zurückgehaltenen Empfehlung erscheinen. Die Prämie entsteht, wenn der abgeschlossene Erstkauf der eingeladenen Person die serverseitig konfigurierte Mindestmenge erreicht; Promo-Codes haben ihr eigenes Mindestkauf-Feld."
+  },
+  "realunit-dashboard": {
+    "title": "RealUnit Dashboard",
+    "description": "RealUnit-Arbeitsbereich mit Abschnittsnavigation. Übersicht: gefüllte Kennzahlen und Tabellen, Prämien-Buchungen mit Empfehler und Eingeladenem, leere Listen, sowie More bei mehr als drei Zeilen. Kasse: Kauflimit leer, gesetzt, ungültig und Ladefehler; Prize-Wallet mit QR, fehlend und Fehler; Prize-payouts gefüllt (mit Empfehler und Eingeladenem) und leer; Bestandswarnung als Liste und Formular. Kennzahlen: Preisverlauf, Kaufvolumen in CHF und Shares, Holder, Registrierung, Zeitrahmen 1M und die vier Fehlerzustände. Dazu Holder-Liste mit Spalte E-Mail und Filter Alle, Registriert und Nicht registriert, leere Liste, nächste Seite und Ladefehler, erhaltene Transaktionen, Detail, leer, Fehler und nicht gefunden, sowie Konto in CHF, REALU und ohne Daten."
+  },
+  "responsive": {
+    "title": "Responsive Layout",
+    "description": "Homepage, Buy und Login auf Mobile, Tablet und Desktop."
+  },
+  "refund-flow": {
+    "title": "Refund-Flow",
+    "description": "Refund von einer gefüllten Transaktionsliste über Adresse und Land bis Submit und synthetischem Pending-Status."
+  },
+  "safe": {
+    "title": "Safe",
+    "description": "Safe-Portfolio (CHF/USD), Einzahlung, Auszahlung, Swap und PDF-Modal."
+  },
+  "safe-accounts": {
+    "title": "Safe-Konten",
+    "description": "Kontoauswahl: eigenes Konto, Picker, geteilt read-only und mit Schreibmandat."
+  },
+  "user-flows": {
+    "title": "User-Flows",
+    "description": "Übergreifende Nutzerflüsse der Services-App. Konto zeigt Handelsvolumen, KYC-Level, Limit und das aktive benannte Wallet; Settings zeigt ausschliesslich das synthetische Auszahlungskonto."
+  },
+  "info-banner-layout": {
+    "title": "Info-Banner in der App",
+    "description": "CMS-Info-Banner auf Support sitzt in der Inhaltsspalte unter dem Header, nicht als Streifen darüber. Varianten: Support-Startseite und Ticket-Liste."
+  },
+  "settings-verification-call": {
+    "title": "Verifizierungsanruf (Settings)",
+    "description": "Settings-Sektion Verifizierungsanruf: ungesetzte Einwilligung (Platzhalter Auswählen), Ja mit bevorzugter Anrufzeit, und Nein ohne Zeitauswahl. Die Sektion ist der Ort, an dem Kundinnen den Anruf erlauben oder ablehnen."
+  },
+  "settings-danger-zone": {
+    "title": "Gefahrenzone (Settings)",
+    "description": "Settings-Sektion Gefahrenzone: zugeklappt bleibt Konto löschen verborgen; aufgeklappt erscheinen der Hinweis zur zehnjährigen Aufbewahrung nach Schweizer Recht und der Lösch-Button; die Bestätigung zeigt denselben Hinweis."
+  },
+  "settings-add-bank-account-kyc-only": {
+    "title": "Bankkonto hinzufügen ohne Wallet (Settings)",
+    "description": "Ein Konto ohne verknüpfte Wallet (Mail-Login) versucht in den Settings eine IBAN hinzuzufügen. Statt des generischen Fehlers erscheint der Hinweis, dass zuerst eine Wallet verknüpft werden muss, mit Link in den Connect-Flow. Varianten: Englisch und Deutsch."
+  },
+  "swap-process": {
+    "title": "Swap-Prozess",
+    "description": "ETH-zu-USDT-Swap mit Schätzung, Wechselkurs und Einzahlungsadresse. Beim eigenständigen Swap steht nur der Wechselkurs unter den Beträgen; die Gesamtgebühr steht in «Details». «Details» zeigt die vom Angebot gelieferten Gebührenpositionen."
+  },
+  "swap-btc-to-ln": {
+    "title": "Swap Bitcoin → Lightning",
+    "description": "Manuelle Screenshots: Swap von Bitcoin zu Lightning (geladen und abgeschlossen)."
+  },
+  "swap-ln-to-btc": {
+    "title": "Swap Lightning → Bitcoin",
+    "description": "Manuelle Screenshots: Swap von Lightning zu Bitcoin."
+  },
+  "swap-lightning-url-param": {
+    "title": "Swap Lightning (URL-Parameter)",
+    "description": "Swap-Flow mit Lightning-URL-Parameter."
+  },
+  "login-process": {
+    "title": "Startseite",
+    "description": "Die Startseite zeigt unter «Access DFX with this easy toolbox» die Kacheln Buy, Sell und Swap."
+  },
+  "passkey-login": {
+    "title": "Passkey-Login",
+    "description": "Das Passkey-Wallet läuft vollständig über wallet-api (/v1/wallet/*): Passkey-Sitzung, die Familien aus /v1/wallet/config (derzeit nur Bitcoin), Guthaben, Verlauf, Gebühren und die vorbereitete Zahlung. Der Seed bleibt auf dem Gerät; es leitet die Adressen ab und signiert. Auf diesem Host ist das Netz Bitcoin Regtest (bcrt1…). Die Passkey-Abfrage läuft nur auf einem Host, den das eingebundene @dfx.swiss/wallet als Relying Party nennt; die gepinnte 1.0.0-beta.10 nennt app.dfx.swiss, dev-app.dfx.swiss, stg-app.dfx.swiss und localhost; auf jedem anderen Host zeigt die Wallet nur «The wallet is not available on this host.» und Close. Anmeldung: Login mit ?feature=Passkey zeigt die Passkey-Kachel, danach die Vorschau der Wallet-Karte, «Log in with your passkey» und Anmelden, ohne E-Mail-Schritt. Solange die Plattformprüfung offen ist, steht «Preparing your login…» und Close. Bricht die Anmeldung ab, folgt die Kontenwahl mit derselben Wallet-Karte ohne Namen über der Frage, ob schon ein Konto besteht, danach eine weitere Anmeldung oder direkt ein neues Konto. «Open a new account» öffnet zuerst den Willkommensschritt «Welcome to your DFX wallet»: eine Wallet-Karte im Stil der Wallet-Seite (dunkelblauer Verlauf über dem Bergbild, DFX-Logo, der gewählte Name), ein Absatz aus drei Textbausteinen: «We are now creating your new DFX wallet, secured with a passkey.», «A passkey is a digital key that replaces passwords.» und «You log in to your wallet only with this passkey. DFX never sees your keys.», und das Feld «Wallet name», vorbelegt mit «DFX Wallet <JJJJ-MM-TT hh:mm>» (1 bis 64 Zeichen und höchstens 64 Byte UTF-8 nach dem Trimmen, keine Steuer-, Trenn- oder Bidi-Zeichen; ein ungültiger Name zeigt den Fehler rot unter dem Hinweis zum Namen und startet nichts; die Bilder sind passkey-login-welcome-invalid («Please enter a wallet name.»), passkey-login-welcome-too-long («The wallet name can have at most 64 characters.»), passkey-login-welcome-bytes («The wallet name is too long. Use fewer special characters or emoji.») und passkey-login-welcome-control («The wallet name cannot contain control characters.»); auf einem Telefon (390×844) folgen die Schaltflächen dem Inhalt; passkey-login-choice-phone zeigt die Kontenwahl und passkey-login-welcome-phone den Willkommensschritt). Erst «Create wallet» öffnet die Passkey-Abfrage des Geräts. Solange der Passkey entsteht, zeigt zuerst die Wallet-Karte den gewählten Namen, darunter steht «Creating your wallet», mit dem Hinweis, dass der Browser bittet, den Passkey zu speichern, und «Cancel» (passkey-login-creating, auf dem Telefon passkey-login-creating-phone). «Back» führt zur vorherigen Karte zurück, eine abgebrochene Abfrage zurück in den Willkommensschritt mit demselben Namen. Der gewählte Name wird bei der Registrierung an @dfx.swiss/wallet übergeben und ist der Name, unter dem das Gerät das Passkey speichert; lehnt das Paket den Namen ab, zeigt der Willkommensschritt den Fehler rot unter dem Hinweis zum Namen. Ein unbekanntes Passkey zeigt eine eigene Karte. Ein Browser ohne Passkeys zeigt nur den Hinweis ohne deaktivierte Passkey-Schaltfläche. Ein In-App-Browser zeigt den Hinweis, die Seite im Browser zu öffnen; auf dem iPhone steht dort zusätzlich der Hinweis auf den Kompass oder Safari. Ein zu altes System zeigt den Versionshinweis. Kann das Passkey kein Wallet auf diesem Gerät halten, zeigt die Fehlerkarte «This passkey cannot hold a wallet on this device.» und Try again; passt das Passkey nicht zu den Adressen dieses Kontos, zeigt sie «This passkey does not match the addresses of this account. The wallet was not opened.» und Try again; jeder andere Fehler zeigt «Something went wrong. Please try again.» und Try again. Eine Anmeldung, die die Wallet nicht öffnet, bleibt auf der Anmeldekarte mit «This passkey did not unlock the wallet. Please try again with the passkey of this wallet.»; gespeichert wird keine Sitzung. Passwort-Wallet (Schalter passwordWallet): Ein Passkey ohne PRF öffnet die Wallet mit einem persönlichen Passwort, das das Gerät nie verlässt. Ein neues Konto zeigt nach der Registrierung «Set your wallet password» mit Passwort, Bestätigung, dem Hinweis «Nobody can reset a lost password, not even DFX. Write it down and keep it in a safe place.» und dem Häkchen «Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.», standardmässig gesetzt (passkey-login-password-set; zu kurz passkey-login-password-short; ungleiche Bestätigung passkey-login-password-mismatch; während das Paket den Schlüssel ableitet und den Seed speichert «Securing your wallet. This can take a few seconds…», passkey-login-password-busy). Ein Konto mit gespeichertem Seed zeigt «Unlock your wallet» (passkey-login-password-unlock), ausser dieses Gerät hält aus einer früheren Eingabe mit gesetztem Häkchen noch den Schlüssel: dann öffnet sich die Wallet nach der Passkey-Anmeldung ohne Passwort. Ist der Seed beim Setzen schon gespeichert, wechselt der Schritt zum Entsperren mit «The password of this wallet is already set. Enter it to open the wallet.» und behält die Wahl des Häkchens (passkey-login-password-elsewhere). Ein leeres Feld zeigt beim Entsperren «Please enter the password.» (passkey-login-password-unlock-empty). Ein falsches Passwort zeigt «This password is not correct.» und leert das Feld (passkey-login-password-wrong). Ein anderer Fehler beim Entsperren zeigt «Something went wrong. Please try again.» (passkey-login-password-failed), die Ratenbegrenzung von wallet-api «Too many attempts. Please wait a while and try again.» (passkey-login-password-rate-limited; schon bei der Anmeldung als Fehlerkarte mit Try again, passkey-login-password-login-rate-limited)."
+  },
+  "passkey-wallet": {
+    "title": "Passkey-Wallet",
+    "description": "Wallet-Seite: Gesamtguthaben in der gewählten Währung (CHF, EUR oder USD), genau der Fiat-Wert des letzten Punkts der Guthaben-Historie von wallet-api; nennt dieser Punkt keinen lesbaren Wert, steht «Not available yet» und nie der Wert eines älteren Punkts. Die App rechnet nichts um. Darunter ein schlankes Diagramm fester Höhe mit Zeitraumwahl 1D/1W/1M/1Y/All (Standard 1W) und dem aktuellen Wert; eine Veränderung in Prozent zeigt es nicht, bis wallet-api sie liefert. Während es lädt, steht ein Platzhalter gleicher Höhe, nach einem Fehler «Chart not available». Hält das Wallet im ganzen Zeitraum 0 Sats, zeigt das Diagramm stattdessen den BTC-Preisverlauf von wallet-api («Bitcoin price»); lädt dieser Preisverlauf nicht, steht «Chart not available», das Gesamtguthaben aus der Guthaben-Historie (hier 0) und der Testwert-Hinweis bleiben stehen. Die letzte Antwort je Wallet, Währung und Zeitraum bleibt nur im Speicher der Seite (nicht in localStorage oder sessionStorage), sodass ein Wechsel von Währung oder Zeitraum sofort zeichnet und dann aktualisiert. Nach «Reload data» und nach einem Senden zeigen Gesamtguthaben und Fiat-Zeile ab dem Start erst die neue Antwort, bis dahin «Not available yet»; schlägt dieses Neuladen fehl, bleibt es dabei und das Diagramm zeigt «Chart not available»; «Use another passkey» und das Sperren leeren diesen Speicher. Genau zwei Aktionen «Receive» und «Send» und der Bitcoin-Verlauf aus wallet-api; die Zeilen tragen keinen Fiat-Wert, weil wallet-api je Transaktion keinen nennt. Markiert wallet-api den Wert als Testwert (Regtest, Testnet4 zum Mainnet-Preis), steht unter dem Gesamtguthaben «Test value at the Bitcoin price». «Not available yet» steht nur, solange die Historie lädt oder nicht gelesen werden konnte. Die Karte hat keinen Währungsumschalter mehr; ein Bild zeigt die Wallet nach der Wahl von EUR in den Einstellungen. Tauschen bietet die Wallet-Seite nicht an. «Receive» öffnet direkt /wallet/receive mit dem QR-Code der Bitcoin-Adresse, «Copy», «Share» wenn der Browser das Teilen kann, und der Kachel «Bank purchase»; solange die Wallet noch lädt, steht dort keine Adresskarte und «Bank purchase» ist sichtbar und deaktiviert. «Send» öffnet direkt die Kamera auf /wallet/send mit genau vier Kacheln in einer Reihe: «Paste», «Enter», der sichtbaren und immer deaktivierten Kachel «Contacts» und «To bank». Während die DFX-Anmeldung für «To bank» läuft, zeigt die Kachel «Opening…», trägt aria-busy und ist deaktiviert, «Paste» und «Enter» sind ebenfalls deaktiviert, und ein gescannter QR-Code wird nicht übernommen; danach steht sie wieder auf «To bank» und ist aktiv. /wallet/receive/address und /wallet/send/address bleiben eigene Adressen; «Back» ersetzt sie durch /wallet/receive bzw. /wallet/send. Eine Seite /wallet/pay gibt es nicht. Jede dieser Seiten hat ihre eigene Adresse, behält den Query-String (also auch ?feature=Passkey; ein ?lang= entfernt die App wie überall nach dem Start aus der Adresse, die Sprache bleibt eingestellt), und nennt sich im Browser-Tab «‹Titel› · DFX Wallet». Oben stehen «Back» und der Seitentitel als Überschrift, die nach dem Öffnen den Fokus hat, ausser auf dem Abschluss «Payment sent»: dort gibt es keine Kopfzeile. «Back» führt nur auf dem Kamera-Schritt von /wallet/send und auf /wallet/receive zu /wallet zurück; dort hat die Aktion wieder den Fokus. Auf /wallet/send führt «Back» in der Kopfzeile vom Betrag und von der Vorbereitung zur Kamera zurück, von der Prüfung, vom Vorbereitungsfehler und vom Fehler nach der Bestätigung zum Betrag. Während «Sending…» ist «Back» auf der Prüfung deaktiviert. Browser-Zurück und -Vor wechseln zwischen denselben Seiten. Nach einem Neuladen ist die Passkey-Sitzung weg (sie lebt nur im Tab), es steht die Passkey-Anmeldung, und nach dem Entsperren öffnet sich dieselbe Seite. «Bank purchase» bleibt auf /wallet/receive, «To bank» bleibt auf /wallet/send. Während die DFX-Anmeldung läuft, ist die Kachel deaktiviert; auf Send zeigt sie «Opening…». Danach öffnet die Kachel /buy bzw. /sell als neuen Eintrag im Verlauf, sodass Zurück wieder zu Empfangen bzw. Senden führt. Die früheren Adressen /wallet/buy und /wallet/sell zeigen Empfangen bzw. Senden, melden sich beim Öffnen bei DFX an und ersetzen sich danach durch /buy bzw. /sell; schlägt die Anmeldung fehl, zeigen sie «DFX could not be reached» statt der früheren Übergabeseite mit «Try again». Lehnt die Anmeldung ab, bleibt die Seite stehen und zeigt «DFX could not be reached» mit «Your wallet is fine. Try again in a moment.»: auf Send zwischen Kamera und Kacheln, auf Empfangen unter der Adresskarte. Die Kachel bleibt im Bildausschnitt; auf Send ist sie danach wieder «To bank» und aktiv, auf Empfangen bleibt «Bank purchase» aktiv. Die Strecken hinter /buy und /sell sind unverändert, auf STG samt «Simulate payment». Einen Tausch bezahlt das Passkey-Wallet nicht: der Tausch-Bildschirm bietet dann «Complete transaction in your wallet» nicht an, sondern die Einzahlungsadresse für die manuelle Überweisung, mit QR-Code, wenn die DFX API eine Zahlungsanforderung liefert (der Zahlungsweg selbst lehnt einen Tausch ohne Asset mit «Swap is not available with the passkey wallet.» ab). Ein Verkauf bietet «Complete transaction in your wallet» mit dem Passkey-Wallet nur an, solange die Wallet offen ist und die DFX-Sitzung zu ihr gehört, also mit deren DFX-Login-Adresse angemeldet ist; nach einem Neuladen (die DFX-Sitzung bleibt, die Passkey-Sitzung nicht) oder mit einer fremden Sitzung zeigt er stattdessen die Einzahlungsadresse für die manuelle Überweisung. Signiert wird nur, wenn die DFX-Sitzung zur offenen Wallet gehört, wenn die Ausgänge der Transaktion genau den Betrag an die Einzahlungsadresse und den Rest an die eigene Wechselgeldadresse zahlen und wenn die Gebühr der Transaktion (Eingänge minus Ausgänge) geteilt durch die Grösse der signierten Transaktion mit Signaturen in ihrer Höchstlänge von 72 Byte nicht über dem aktuellen Fast-Satz von wallet-api liegt und die Gebühr höchstens 10 % des Betrags ausmacht. Lehnt das Gerät die Zahlung ab, wird nichts signiert; der Verkaufsbildschirm zeigt dann wie bei jeder Wallet «Transaction failed. Click Retry to see the deposit address for manual transfer.». Diese Grösse in vB rechnet das Gerät selbst aus: aus ihren P2WPKH-Eingängen und den Skripten, an die ihre Ausgänge zahlen (P2WPKH, P2WSH, P2TR, P2PKH oder P2SH); auf derselben Grösse rechnet wallet-api die Gebühr zum Normal-Satz, mit dem der Verkauf vorbereitet wird, sodass eine solche Zahlung auch dann durchgeht, wenn Normal- und Fast-Satz gleich sind. Der tatsächlich gezahlte Satz kann leicht über dem Fast-Satz liegen: Jedes Byte, das eine Signatur kürzer als 72 Byte ausfällt, macht die Transaktion um 0,25 vB je Eingang kleiner; typisch sind 71 Byte, also 0,25 vB je Eingang, mehr ist selten. Eine Adresse anderen Typs bricht die Zahlung ab; der von wallet-api gemeldete Satz zählt dafür nicht; sonst bricht die Zahlung mit einem Fehler ab. «Show wallet» klappt die Wallet auf und zeigt das Bitcoin-Guthaben und genau eine Adresszeile «Bitcoin Regtest» mit der Empfangsadresse aus der Gerätesuche und Kopieren; «Hide wallet» klappt sie wieder zu. Sind alle 50 Adressen, die die Gerätesuche abfragt, benutzt, bleibt die Empfangsadresse auf der letzten abgefragten Adresse, und Adressliste und Empfangen zeigen den Hinweis, dass diese Adresse erneut verwendet wird. Empfangen zeigt die Bitcoin-Regtest-Adresse gruppiert, mit Kopieren, QR-Code und, wenn der Browser es kann, Teilen. Senden öffnet die Kamera mit «Point the camera at a Bitcoin QR code» und den vier Kacheln «Paste», «Enter», «Contacts» (sichtbar, immer deaktiviert) und «To bank». Ein QR-Code oder ein nicht leerer Inhalt der Zwischenablage setzt das Ziel und öffnet den Betrag. Eine leere Zwischenablage zeigt «No Bitcoin address to paste» mit «Copy a Bitcoin address first, or enter it by hand.», und nichts wird Empfänger. Fehlt der Zugriff, steht an derselben Stelle dieselbe Hinweiskarte mit «Paste is not available in this browser.». Fehlt BarcodeDetector oder getUserMedia, steht «QR scanning is not available in this browser.» ohne Schaltfläche. Ist die Kamera abgelehnt, steht «Camera access is off» mit «Allow the camera to scan a QR code, or paste or enter the address below.» und «Allow camera». «Enter» öffnet «Enter address» mit dem Feld «Bitcoin address» und dem Netzhint der Wallet (auf diesem Host «Starts with bcrt1.»); «Continue» ist aktiv, sobald das Feld nicht leer ist. Die App prüft das Zielformat nicht. Der Betrag steht in Sats, ohne Fiat-Zeile; die App rechnet nichts um. Ist das Bitcoin-Guthaben von wallet-api bekannt, steht «Available {{amount}} sats». «Send everything» ist eine einfache Schaltfläche und zeigt «The network fee is taken from the amount.» statt einer Zahl, in einem Kasten von der Grösse des Betragsfelds und auf höchstens zwei Zeilen. «Continue» bleibt deaktiviert, bis der Betrag eine ganze Zahl über 0 ist oder «Send everything» gesetzt ist. Eine eingetippte 0 zeigt «Enter an amount above 0 sats.». Lehnt wallet-api die Vorbereitung wegen unzureichender Mittel ab («InsufficientFunds» oder «Insufficient funds»), bleibt der Betragsschritt stehen und zeigt «That is more than you have.» mit «Enter a smaller amount, or use Send everything.»; der Rohcode erscheint nicht. «Check the payment» zeigt den Betrag in Sats, «Network fee» als Fast, Normal und Slow mit dem sat/vB von wallet-api, und die Fakten To (die gruppierte volle Adresse; bei einer Viewport-Höhe von 700 px oder weniger ersetzt die Kurzform sie; der zugängliche Name bleibt die volle Adresse), Network fee in Sats, so wie wallet-api sie zurückgibt; eine Summe rechnet die App nicht selbst aus. Die Schaltflächen sind «Back» und «Confirm and send» («Sending…», solange gesendet wird). Die Prüfung lehnt eine Transaktion ab, die an ein anderes Ziel, einen anderen Betrag oder zusätzlich an eine fremde Adresse zahlt («The prepared payment does not match your request. Nothing was signed.»), und nichts wird signiert. Schlägt die Vorbereitung vor der Bestätigung aus einem anderen Grund fehl, steht «The payment could not be prepared» mit «Nothing was sent. Try again.» und «Try again»; jede Meldung von wallet-api oder vom Passkey erscheint dort als weiterer Satz, ausser «Something went wrong. Please try again.»; das gilt auch nach einem Wechsel der Gebühr oder einem geänderten Betrag, dann stehen Betrag und Gebühr der vorherigen Prüfung nicht mehr da. Schlägt es nach der Bestätigung fehl, bevor die signierte Zahlung eingereicht ist, ist die echte Meldung der Titel, ohne Hinweis und ohne «Try again». Schlägt das Einreichen fehl, zeigt die Seite nach dem dokumentierten Code von @dfx.swiss/wallet bei submit-unknown «The payment may have been sent.» mit «Try again submits this same payment again.» (passkey-desk-send-submit-unknown, passkey-phone-send-submit-unknown) und bei submit-refused «The payment was refused.» mit der Antwort von wallet-api (passkey-desk-send-submit-refused, passkey-phone-send-submit-refused); «Try again» reicht dieselbe signierte Zahlung noch einmal ein, nie eine neue, und «Back» führt zum Betrag. Danach steht «Payment sent» mit dem Betrag in Sats, der kurzen Zieladresse, dem Status «Waiting for confirmation», der kurzen Transaktions-ID mit dem Kopier-Symbol (für Screenreader «Copy transaction ID», nach dem Kopieren «Copied») in einer grauen Gruppe, so breit wie «Done», und «Done». Der Satz «This payment was already submitted.» bleibt, wenn die Zahlung schon abgeschickt war. Die Zahl im Betragsfeld beginnt bei 48 px und geht in Zweierschritten herunter, bis sie in das Feld passt, mindestens auf 16 px. Auf einem Telefon (Viewport höchstens 639 px breit), auf einem Host unter 720 px Höhe und auf dem Abschluss wird ein Sende-Schritt, der höher ist als der freie Platz, abgeschnitten statt in der Fläche gescrollt. Auf einem Desktop mit einer Scrollfläche von mindestens 720 px Höhe werden Betrag und Prüfung nicht abgeschnitten, solange das sichtbare Fenster den Layout-Viewport nicht beschneidet. Der Verlauf zeigt fünf Einträge; jeder Eintrag aus wallet-api öffnet seine Detailseite /wallet/tx/<txid>. «Show more» klappt ihn auf, und am Ende steht «That is all your transactions.»; hat wallet-api den Verlauf gekürzt, steht dort stattdessen «Only your most recent transactions are shown.». Lädt das Bitcoin-Konto nicht, erscheint die Fehlermeldung unten als Hinweis und der Verlauf bleibt «Not available yet». Aus Test-Props stammen in den entsprechenden Bildern das Guthaben mit Wert, die aufgeklappte Wallet mit Zeilen je Asset und Wert, der leere und der befüllte Verlauf, das fehlgeschlagene Nachladen mit «Could not load transactions.» und «Try again», die Platzhalterzeilen während des Nachladens und die aufgeklappte Wallet, in der die Bitcoin-Adresse nicht abgeleitet werden kann: Dort zeigt die Zeile statt der Adresse «Something went wrong. Please try again.» und kein Kopieren. Einstellungen: das Passkey auf diesem Gerät mit seinem Zustand, unter Anzeige die Währung (CHF, EUR, USD; die Wahl bleibt im Browser gespeichert, frühere CHF/EUR-Wahlen gelten weiter) und die Sprache der App (dieselben Sprachen und dieselbe Einstellung wie in den allgemeinen Einstellungen; ein Bild zeigt diesen Abschnitt), unter Sicherheit «Export recovery phrase» und bei einer Passwort-Wallet «Change password» (passkey-login-password-settings), unter Hilfe «Reload data» (danach «Data reloaded.»), «Check passkey status» (danach die Zahl der Passkeys des Kontos), «Record a diagnostic» (danach «Diagnostic recorded.») und «Use another passkey», in der Gefahrenzone «Block passkey». Der Wörter-Dialog «Export recovery phrase» zeigt zuerst keine Wörter, sondern unter «Before you continue» sechs Sicherheitshinweise in fester Reihenfolge, jeder mit eigenem Häkchen: wer die Wörter hat, verfügt über das Guthaben; DFX fragt nie danach und kann sie nicht wiederherstellen; nie auf einer Website, in Chat, E-Mail, Screenshot, Foto oder Cloud; offline auf Papier notieren und sicher aufbewahren; niemand schaut zu, keine Bildschirmfreigabe oder -aufnahme; sind Passkey und Wörter beide verloren, ist das Guthaben verloren. «Show recovery phrase» bleibt deaktiviert, bis alle sechs Häkchen gesetzt sind; erst dann fragt das Gerät den Passkey nach den Wörtern, und die Häkchen sind gesperrt. Danach zeigt der Dialog «Your 12 recovery words» mit den 12 Wörtern in Reihenfolge, darunter die Schlusserinnerung «Before you close this window» und Done. Scheitert der Export, steht der Fehler im Dialog und «Show recovery phrase» versucht es erneut. Cancel, Close oder Escape schliessen den Dialog; beim nächsten Öffnen sind alle Häkchen leer und keine Wörter zu sehen. Den Satz zum Safe-Schlüssel gibt es nicht mehr. Nach «Use another passkey» steht wieder die Passkey-Anmeldung mit Anmelden. Der Sperrdialog fragt nach keinem Grund; nach «I understand that this cannot be undone.» bestätigt «Block» mit diesem Passkey. Lehnt wallet-api ab, steht der Fehler im Dialog; nach dem Sperren steht wieder die Anmeldekarte mit «The passkey wallet was revoked.». Passwort-Wallet: «Change password» zeigt zuerst «Unlocked on this device until …» mit «Ask for the password on this device» (danach «This device now asks for the password at the next sign-in.», passkey-login-password-device-forgotten), darunter aktuelles Passwort, neues Passwort und Bestätigung; danach fragt der Browser den Passkey zur Bestätigung (passkey-login-password-change). Das Gerät prüft zuerst die Eingaben: ein leeres aktuelles Passwort («Please enter the password.», passkey-login-password-change-empty), ein zu kurzes neues (passkey-login-password-change-short) und eine abweichende Bestätigung (passkey-login-password-change-mismatch). Ein falsches aktuelles Passwort scheitert auf dem Gerät vor dem Passkey (passkey-login-password-change-wrong), ein Fehler von wallet-api zeigt «Something went wrong. Please try again.» (passkey-login-password-change-failed), während der Änderung warten beide Close (passkey-login-password-change-busy), danach steht «The password was changed.» (passkey-login-password-changed). Der Wörter-Dialog einer Passwort-Wallet fragt nach den sechs Häkchen das Passwort statt des Passkeys (passkey-login-password-words); ein falsches Passwort steht unter dem Feld (passkey-login-password-words-wrong), ebenso die Ratenbegrenzung des Seed-Lesens (passkey-login-password-words-rate-limited) und jeder andere Fehler als «Something went wrong. Please try again.» (passkey-login-password-words-failed). Das Sperren des Passkeys löscht auch den Schlüssel dieses Geräts."
+  },
+  "passkey-wallet-states": {
+    "title": "Passkey-Wallet: alle Zustände",
+    "description": "Die Zustände des Passkey-Wallets, die passkey-login, passkey-wallet und wallet-entry nicht zeigen: der falsche Host, der kopierte Link im In-App-Browser, ein Passkey mit fremdem Seed und der Rahmenhinweis; Chart beim Laden, Preisverlauf einer leeren Wallet, anderer Zeitraum, Karte ohne Bitcoin, Hinweis zur Adress-Wiederverwendung, kopierte Adresse und gekürzter Verlauf; die Startseite, während ein Einladungslink bei DFX anmeldet, und der Hinweis, wenn diese Anmeldung fehlschlägt; Empfangen mit mehreren Familien vor und nach der Wahl und mit dem Wiederverwendungs-Hinweis; Senden ohne Bitcoin, ohne Gebührenschätzung, während der Vorbereitung, die Prüfung eines echten PSBT, gesendet und bereits gesendet; Einstellungen, Wiederherstellungswörter und Sperren während einer Aktion oder nach einem Fehler; die Transaktionsseite (empfangen, gesendet, unbestätigt, laden, Fehler, nicht gefunden, kopiert, keine Zwischenablage). e2e/visual/passkey-catalog.json listet jeden Zustand mit seiner Baseline."
+  },
+  "wallet-entry": {
+    "title": "Passkey über /wallet",
+    "description": "/wallet und alle Wallet-Seiten öffnen das Passkey-Wallet auf jeder Umgebung, auch auf PRD, ohne ?feature=Passkey; der Parameter steuert nur die Einstiege (Wallet-Kachel der Startseite, Menüeintrag Wallet, Kachel «DFX Wallet» der Wallet-Auswahl). /wallet bleibt auf dieser Adresse; dasselbe gilt für die Wallet-Seiten /wallet/receive, /wallet/receive/address, /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell und /wallet/tx/<txid>. Ohne Anmeldung erscheint die Passkey-Anmeldung ohne E-Mail-Feld; bei fehlender Passkey-Unterstützung nur der Hinweis und Close. Während das Konto lädt, erscheint der Ladekreis. Eine offene Passkey-Sitzung bleibt auch mit einer DFX-Sitzung sichtbar. Eine DFX-Sitzung, die beim Öffnen der Seite schon besteht, zeigt ebenfalls die Passkey-Anmeldung, auch die eines anderen Wallets (zum Beispiel E-Mail): die Wallet-Kachel und der Menüeintrag Wallet führen so immer zur Wallet. Die DFX-Sitzung des Passkey-Wallets selbst (nach Kauf oder Verkauf über die Wallet) übersteht ein Neuladen, die Passkey-Sitzung nicht: dann erscheint wieder die Passkey-Anmeldung. Nur eine DFX-Anmeldung eines anderen Wallets, die auf der Seite selbst abgeschlossen wird (etwa die E-Mail-Anmeldung), schliesst die Passkey-Anmeldung ohne offene Passkey-Sitzung; die nächste Wallet-Seite zeigt sie wieder. /wallet und alle Wallet-Seiten lassen sich nicht direkt in einen Iframe einer anderen Website laden (Content-Security-Policy frame-ancestors 'self', X-Frame-Options: DENY). Erreicht ein eingebettetes App-Fenster eine Wallet-Seite über die Navigation in der App, startet dort weder die Passkey-Anmeldung noch die Wallet; es erscheint nur der Hinweis «The wallet does not open inside another page. Open it in its own tab to log in with your passkey.» mit dem Link «Open in its own tab», der /wallet in einem neuen Tab öffnet. Wird /wallet oder eine Wallet-Seite direkt im Browser geöffnet, legt «Zum Home-Bildschirm» (iPhone Safari) bzw. «App installieren» (Chrome, Edge) eine App «DFX Wallet» an, die /wallet öffnet."
+  },
+  "home-wallet-tile": {
+    "title": "Startseite: Wallet-Kachel",
+    "description": "Die Toolbox der Startseite zeigt ohne ?feature=Passkey nur Kaufen, Verkaufen und Swap. Mit ?feature=Passkey steht nach Swap eine vierte Kachel «Wallet»; sie zeigt das eigene Bild mit der Aufschrift «WALLET» und öffnet /wallet mit der Passkey-Anmeldung. Auf /wallet selbst und in einem Iframe einer anderen Website erscheint die Kachel nicht. Nur die Kachel hängt am Parameter: /wallet selbst ist auch ohne ihn direkt erreichbar."
+  },
+  "special-code-confirmation": {
+    "title": "Spezialcode aus einem Link",
+    "description": "Öffnet eine angemeldete Kundin einen Link mit ?special-code=…, erscheint über dem Bildschirm die Bestätigung «Special code» mit dem Hinweis, den Code nur bei vertrauenswürdigem Absender hinzuzufügen, und dem Code selbst. Erst «Add special code» fügt ihn dem Konto hinzu; während des Hinzufügens lädt die Schaltfläche, nach einer Ablehnung steht der Fehler der API in der Bestätigung. «Dismiss» verwirft den Code, ohne etwas zu senden. Der Code wird nie gespeichert und beim Login nicht mitgesendet."
+  },
+  "link-prefill": {
+    "title": "Formulare aus einem Link vorausgefüllt",
+    "description": "Werte aus einem Link füllen Formulare nur vor: ?mail=… das E-Mail-Feld des KYC-Schritts «Contact data» und das E-Mail-Feld nach einem Kauf («Done!»), ?account-type=…, ?first-name=… und die weiteren Personen- und Adressfelder das KYC-Formular «Personal data», für eine Organisation auch Firmenname und Firmenadresse. Gesendet wird erst, wenn die Kundin das Formular absendet; der Link allein ändert am Konto nichts."
+  },
+  "login-wallets": {
+    "title": "Login: Wallet-Auswahl",
+    "description": "Über «Krypto-Wallet» öffnet sich die eigenständige Wallet-Auswahl (/login/wallet) mit DFX Bitcoin Wallet, MetaMask oder Rabby und Hardware-Wallet in dieser Reihenfolge. DFX Bitcoin Wallet zeigt das blaue Wallet-Symbol; die anderen Wallets zeigen ihr eigenes Logo, und «MetaMask oder Rabby» zeigt beide Logos gleich gross und diagonal versetzt. Die Auswahl wird auch bei 390 px Telefonbreite fotografiert; dort ist das kombinierte MetaMask-/Rabby-Logo 32 px gross. Hardware-Wallet führt zur Auswahl von BitBox, Ledger und Trezor. Die Tests erreichen die weiteren Wallet-Listen von der Startseite über Kaufen → Monero beziehungsweise Kaufen → TRON → TRX: Monero zeigt Cake Wallet, Monero Wallet und Command line wallet; TRON zeigt Trust Wallet, TronLink und Command line wallet. Ohne eigenes Logo zeigt Hardware-Wallet ebenfalls das blaue Wallet-Symbol und Command line wallet «>_». DFX Bitcoin Wallet öffnet /wallet mit der Passkey-Anmeldung und übernimmt die Query. Auf DEV, STG und localhost ist sie immer sichtbar, auf PRD nur mit ?feature=Passkey; ohne Query öffnet sie /wallet ohne Query. In einem Iframe einer anderen Website erscheint sie nie, ebenso wenig die Passkey-Kachel auf /login. Nur die Kachel hängt am Parameter: /wallet selbst ist auch ohne ihn direkt erreichbar. Alby wird nicht mehr angeboten."
+  },
+  "embedded-title": {
+    "title": "Eingebettete Ansicht",
+    "description": "Im Same-Origin-Iframe zeigt die Kopfzeile den Titel «DFX» statt «DFX services»: einmal auf der Startseite mit den Kacheln der Toolbox und einmal auf der angemeldeten Kontoseite mit dem Abschnitt «Activity». Vor dem Einbetten öffnet der Test die App im Hauptdokument auf demselben Origin; für die Kontoseite legt er den synthetischen Token vor der Navigation unter dfx.authenticationToken ab, statt eine session-Query zu verwenden. Der Test prüft zusätzlich, dass das Fehler-Overlay des Entwicklungsservers im Iframe nicht geöffnet ist."
+  },
+  "navigation-menu": {
+    "title": "Navigationsmenü",
+    "description": "Das geöffnete Burger-Menü eines abgemeldeten Besuchers auf der Startseite. Die Menü-Icons erscheinen im Wallet-Blau, und die Aktion am Ende lautet «Login»; das angemeldete Menü mit «Logout» zeigen die Hardware-Key-Screenshots."
+  },
+  "sitemap": {
+    "title": "Sitemap",
+    "description": "Die Sitemap listet die Seiten. Unter Auth & Account steht der Eintrag Passkey login (/wallet)."
+  },
+  "support-debug": {
+    "title": "Mitarbeiterbereich: Debug Query",
+    "description": "Die interne Seite /support/debug (Debug, Support, Compliance, Admin) schickt eine strukturierte Abfrage als JSON an POST /v1/support/debug und zeigt das Ergebnis als Tabelle. Gezeigt werden die Seite mit der Beispielabfrage, das Ergebnis, ein Text, der kein JSON ist, eine Abfrage, die die API ablehnt, und der in der API abgeschaltete Endpunkt."
+  },
+  "signature-login": {
+    "title": "Signatur-Login",
+    "description": "Wallet-Signatur-Login: Home, Buy, Sell, Settings, Transaktionen und Fehlerfall."
+  },
+  "link-merged-redirect": {
+    "title": "Link-Screen: Weiterleitung bei zusammengeführtem Account",
+    "description": "/link-Screen für einen Account, der zu einem anderen zusammengeführt wurde: statt des rohen Backend-Fehlertexts landet die Nutzerin auf dem KYC-Screen des Hauptaccounts."
+  },
+  "account-merge": {
+    "title": "Wallet-Adresse hinzufügen oder ablehnen (Account-Merge)",
+    "description": "Bestätigungsseite /account-merge nach dem Link aus der Merge-Mail, geöffnet ohne Anmeldung (z. B. in der Mail-App): Die Seite zeigt zuerst nur, welche (maskierte) Wallet-Adresse welchem (maskierten) Konto hinzugefügt wird, mit den Buttons „Add wallet address“ und „Reject wallet address“ (ohne aufgeführte Adresse „Confirm“ und „Reject“). Nach „Add wallet address“ erscheint „Wallet address added“ mit dem Button „My account“, nach „Reject wallet address“ die Bestätigung, dass nichts zusammengeführt wurde. Weitere Zustände ohne Buttons: Ladekreis, bereits bestätigte, abgelehnte oder abgelaufene Anfrage, eine Anfrage mit unbekanntem Status, ungültiger Link, bereits verwendeter Link, seit der Anfrage geänderte Konten und ein Fehler beim Laden. Scheitert das Hinzufügen aus einem anderen Grund, bleiben die Vorschau und beide Buttons mit dem Fehlerhinweis stehen."
+  },
+  "known-rejections": {
+    "title": "Bekannte API-Ablehnungen",
+    "description": "Nicht unterstützte Zeichen im KYC-Formular als Feldfehler; lehnt die API Name oder Adresse trotzdem ab, erscheint ein übersetzter Hinweis statt «Something went wrong»; eine gesperrte Bank im Rückerstattungsformular zeigt einen Hinweis, das Formular bleibt sichtbar."
+  },
+  "connect-address-switch": {
+    "title": "Abgelehnter Adresswechsel",
+    "description": "Eine Sitzung ohne Adresse (z. B. nach Mail-Login) öffnet /connect; die App wechselt automatisch auf die einzige Adresse des Kontos. Lehnt die API den Wechsel ab, wird er nicht wiederholt: über der Adressauswahl erscheint ein übersetzter Hinweis, dass diese Adresse nicht ausgewählt werden konnte (ohne den Text der API), die Auswahl ist leer und bleibt bedienbar. Weitere Varianten: ein anderer Fehler beim Wechsel (z. B. ein Serverfehler) zeigt nun den allgemeinen Fehlerhinweis über der Adressauswahl; schlägt die Safe-Eröffnung ohne Fehlertext fehl, erscheint der allgemeine Hinweis mit «Unknown error» statt eines endlosen Ladekreises."
+  },
+  "cli-signature-format": {
+    "title": "Signaturformat beim Kommandozeilen-Login",
+    "description": "Beim Login per Kommandozeilen-Wallet wird die eingefügte Signatur ohne umgebende Leerzeichen verwendet. Kann der Text keine Signatur der gewählten Wallet sein, etwa ein ganzer signierter Nachrichtenblock, zeigt das Feld einen Formatfehler, Login bleibt deaktiviert und es wird nichts gesendet."
+  },
+  "deleted-address": {
+    "title": "Gelöschte Adresse",
+    "description": "Ist die angemeldete Wallet-Adresse gelöscht, zeigt die App statt Kauf und Verkauf einen Hinweis mit dem Button zum Wiederaktivieren. Nach einer erfolgreichen Aktivierung verschwindet der Hinweis, und auf den Login-Seiten geht es weiter: zum Screen, der zur Anmeldung geschickt hat, sonst von /login nach /buy und von /connect nach /account; im eingebetteten Widget mit service=connect schließt sich stattdessen das Widget. Varianten: Hinweis mit Button und Hinweis nach einer fehlgeschlagenen Aktivierung mit der Fehlermeldung der API."
+  },
+  "login-redirect": {
+    "title": "Login-Weiterleitung",
+    "description": "Hat kein Screen zur Anmeldung geschickt, führt die Anmeldung auf /login per Wallet nach /buy und der Mail-Link ebenfalls über /buy; weil eine Mail-Session keine Adresse hat, geht es danach weiter auf /connect. Eine Anmeldung per Wallet auf /connect endet dann auf /account. Hat ein Screen zur Anmeldung geschickt, führen Wallet und Mail-Link stattdessen direkt dorthin zurück. Im eingebetteten Widget mit service=connect schließt sich nach einer Anmeldung auf der Seite stattdessen das Widget, auf /login wie auf /connect und auch dann, wenn ein Screen zur Anmeldung geschickt hat. Die Bilder zeigen die Kommandozeilen-Wallet."
+  },
+  "tfa-merged-redirect": {
+    "title": "2FA-Screen: Weiterleitung bei zusammengeführtem Account",
+    "description": "/2fa-Screen für einen Account, der zu einem anderen zusammengeführt wurde: statt des rohen Backend-Fehlertexts landet die Nutzerin auf dem KYC-Screen des Hauptaccounts."
+  },
+  "sepolia-dual-wallet": {
+    "title": "Sepolia Dual-Wallet",
+    "description": "ETH- und USDT-Verkauf über zwei Sepolia-Testwallets mit CHF-Schätzung, Wechselkurs, synthetischem Auszahlungskonto und Zahlungsinformationen."
+  },
+  "trading-flows": {
+    "title": "Trading-Flows",
+    "description": "Trading-bezogene End-to-End-Flows."
+  },
+  "support-issue-receiver-iban": {
+    "title": "Support-Ticket Formular",
+    "description": "Kunden-Supportformular: Empfänger-IBAN-Check; Ticket erst nach gesetzter Konto-Mail."
+  },
+  "support-dashboard": {
+    "title": "Support-Dashboard",
+    "description": "Support-Dashboard: Übersicht und Detailansichten; Limit-Requests-Tab neben Open."
+  },
+  "support-limit-request": {
+    "title": "Support-Ticket Limit-Antrag",
+    "description": "Ticket eines Limit-Antrags im Support-Dashboard: beantragtes Limit, Mittelherkunft und, wenn der Kunde sie beschrieben hat, die Mittelherkunft in seinen Worten (Fund Origin Details); die interne Mail trägt sie nicht mehr."
+  },
+  "support-dashboard-overview": {
+    "title": "Support-Dashboard Übersicht",
+    "description": "Support-Dashboard-Übersicht und Statistiken."
+  },
+  "dashboard-financial-kundengelder": {
+    "title": "Kundengelder-Jahresauszug",
+    "description": "Admin-Financial-Dashboard: pro Konto und Jahr ein Kontenblatt, auch für ein laufendes Bankkonto ohne Bewegung, und die Prüfung wenn der Folge-Anfangsbestand abweicht. Eine Kontenzeile öffnet ihre Buchungen auf einer eigenen Seite. Darunter die Abweichung zur Buchhaltung und der CSV-Export."
+  },
+  "dashboard-financial-log-validity": {
+    "title": "Financial-Log-Gültigkeit",
+    "description": "Admin-Screen: Gültigkeit einzelner Logs per ID oder von Financial-Logs per Zeitraum/Schwelle setzen, mit Pflicht-Begründung und Info-Punkt für den Treasury-Chart; Bestätigung vor dem Info-Punkt und Erfolgsmeldung danach."
+  },
+  "support-ticket-note": {
+    "title": "Support-Ticket Kundennotiz",
+    "description": "Staff-Issue: interne Kundennotiz mit Ticket-Betreff und Entwurf, nicht in den Kunden-Thread."
+  },
+  "support-kyc-file-transfer": {
+    "title": "Support-Ticket KYC-File-Übernahme",
+    "description": "Staff-Ticket: Anhang aus dem Nachrichten-Thread ins KYC-File des Kunden übernehmen."
+  },
+  "support-message-origin": {
+    "title": "Support-Ticket Herkunft",
+    "description": "Staff-Thread: Kundennachrichten tragen E-Mail oder In-App. Eine Kundennachricht ohne Herkunft und die Antwort des Supports bleiben ohne Tag."
+  },
+  "subpage": {
+    "title": "Unterseiten",
+    "description": "Buy-, Sell-, Swap- und Transaktions-Unterseiten."
+  },
+  "bug-session": {
+    "title": "Session-Wechsel (Debug)",
+    "description": "Debug-Screenshots zum Session-/Account-Wechsel."
+  },
+  "merchant-page": {
+    "title": "Händlerseite",
+    "description": "Zahlungslink mit Händler (/pl?merchant=<Route>), jeweils die ganze Seite: Name, Empfänger, Zahlungsmethoden und die empfohlenen, kompatiblen und teilweise kompatiblen Apps aus der Händler-Info, ohne dass eine Zahlung angelegt wird; die gewählte App mit den Zahlungsmethoden, die sie unterstützt, auch direkt über ?wallet-id=<ID> geöffnet; und der Fehlertext, wenn die Händler-Info nicht geladen werden kann (z.B. unbekannte Route oder Händler ohne öffentliche Händler-Info)."
+  },
+  "spar-place-map": {
+    "title": "SPAR-Standorte",
+    "description": "Zahlungslink mit Händler SPAR, jeweils die ganze Seite und fest nur SPAR-Läden in der Schweiz, ohne Länder- oder Shop-Auswahl: Standortkarte, geöffneter Standort, leere Liste, der Fehler wenn die Standortliste nicht geladen werden kann, und das Ladebild bevor die Orte da sind."
+  },
+  "kyc-wallet-mismatch": {
+    "title": "KYC Wallet-Hinweis",
+    "description": "Die KYC-Seite, wenn die verbundene Wallet nicht die Adresse aus dem Link ist. Der Hinweis nennt die verlangte Adresse und bietet Abmelden. Einwilligung und Ident starten nicht."
+  },
+  "kyc-link-prompts": {
+    "title": "KYC-Link: Konto und Schritt bestätigen",
+    "description": "Die KYC-Seite für angemeldete Benutzer. Gehört der Code im Link zu einem anderen Konto, fragt sie, ob mit dem eigenen Konto fortgefahren oder der Link geöffnet werden soll. Ein Schritt aus dem Link startet erst nach Klick auf Starten; Abbrechen zeigt die Übersicht."
+  },
+  "wallet-cancel": {
+    "title": "Abbruch im Wallet",
+    "description": "Bricht der Benutzer im Wallet ab (EIP-1193-Code 4001), endet der Vorgang ohne Fehlermeldung und ohne Fehlerbericht: beim Verbinden wieder bei der Wallet-Auswahl, beim Verkauf im Formular, wo ein neuer Versuch möglich ist. Varianten: abgebrochene Verbindung zurück bei der Wallet-Auswahl; eine vom Wallet fehlgeschlagene Verbindung, die weiterhin \"Connection failed!\" mit der Meldung des Wallets zeigt; eine im Wallet abgebrochene Verkaufstransaktion, nach der das Formular ohne Fehler stehen bleibt; eine vom Wallet fehlgeschlagene Verkaufstransaktion, die weiterhin \"Transaction failed\" zeigt."
+  },
+  "partner-onboarding-fee": {
+    "title": "Partner-Onboarding-Gebühr",
+    "description": "Der Partner-Screen /partner/onboarding-fee zum Zuweisen einer Onboarding-Gebühr zu einer Kundenadresse und zum Entfernen mit Bestätigung. Der Betrag ist frei: ein ganzer CHF-Betrag von 1 bis 1'000'000; die vorgeschlagenen Beträge der API erscheinen als Schnellauswahl, die das Feld füllt. Ein ungültiger Betrag zeigt nach Verlassen des Feldes einen Hinweis mit dem erlaubten Bereich, und Zuweisen bleibt gesperrt. Schlägt das Laden der Vorschläge fehl, erscheint ein Hinweis, das Zuweisen bleibt möglich."
+  },
+  "partner-wallet-selection": {
+    "title": "Partner-Wallet-Auswahl",
+    "description": "Die Wallet-Liste der zwei geänderten Partner-Verkaufsflüsse und die Bitcoin-Lightning-Wallet-Liste nach dem Entfernen von Alby, ohne Alby-Kachel: bitcoinonly → Verkaufen → Bitcoin mit der Wallet-Auswahl des Partners (Hardware-Wallets; die DFX-App-Kachel ist Lightning-only und wird durch die vorausgewählte Bitcoin-Blockchain ausgeblendet), kevinsoell → Verkaufen → Bitcoin, wo nur die Hardware-Wallet-Kachel erlaubt ist und die App direkt zur Hardware-Wallet-Auswahl weitergeht, sowie die Bitcoin-Lightning-Seite mit DFX-App und Kommandozeilen-Wallet."
+  },
+  "docs": {
+    "docs/EIP7702-Implementierungsplan.md": {
+      "title": "EIP-7702 Implementierungsplan"
+    },
+    "infrastructure/Readme.md": {
+      "title": "Infrastruktur (Azure, Legacy)"
+    },
+    "src/README.md": {
+      "title": "NPM-Package: Export und Einbindung"
+    }
+  },
+  "service-notice-banner": {
+    "title": "Service-Hinweis",
+    "description": "Schmaler Hinweis zuoberst im Inhalt, nur auf Verkaufen und Tauschen über dem Formular. Varianten: Verkaufen, Tauschen."
+  }
+}

@@ -1,4 +1,4 @@
-import { Buy, Utils } from '@dfx.swiss/react';
+import { Buy, PersonalIbanProvider, Utils } from '@dfx.swiss/react';
 import {
   AlignContent,
   CopyButton,
@@ -11,8 +11,10 @@ import {
   StyledTabContainer,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { useState } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useClipboard } from '../../hooks/clipboard.hook';
+import { getOfferableCollectionIban, toCollectionIbanGiroCode } from '../../util/personal-iban';
 import { PaymentQrCode } from './payment-qr-code';
 
 interface PaymentInformationContentProps {
@@ -23,10 +25,126 @@ interface PaymentInformationContentProps {
    * that flag, and selector-free customers must keep the pre-change presentation.
    */
   showBank?: boolean;
+  /** Renders a provider toggle and requests a fresh quote pinned to its target. */
+  personalIbanProviderSwitch?: {
+    target: PersonalIbanProvider;
+    onSwitch: (provider: PersonalIbanProvider) => void;
+  };
 }
 
-export function PaymentInformationContent({ info, showBank }: PaymentInformationContentProps): JSX.Element {
+type IbanSwitchTarget =
+  | { kind: 'personal' }
+  | { kind: 'collection' }
+  | {
+      kind: 'provider';
+      provider: PersonalIbanProvider;
+      onSwitch: (provider: PersonalIbanProvider) => void;
+    };
+
+/** Applies the next IBAN-switch target; provider targets carry their own callback. */
+function applyIbanSwitchTarget(next: IbanSwitchTarget, setShowCollectionIban: (value: boolean) => void): void {
+  if (next.kind === 'personal') {
+    setShowCollectionIban(false);
+    return;
+  }
+  if (next.kind === 'collection') {
+    setShowCollectionIban(true);
+    return;
+  }
+
+  next.onSwitch(next.provider);
+}
+
+function ibanSwitchLabelKey(target: IbanSwitchTarget): string {
+  if (target.kind === 'personal') {
+    return 'Show personal IBAN';
+  }
+  if (target.kind === 'collection') {
+    return 'Show collection IBAN';
+  }
+  return target.provider === PersonalIbanProvider.YAPEAL ? 'Show legacy Yapeal IBAN' : 'Show Bank Frick IBAN';
+}
+
+interface PaymentInformationTextProps {
+  info: Buy;
+  showBank?: boolean;
+  showCollectionIban: boolean;
+  offerCollectionIban: boolean;
+  collectionIban: string | undefined;
+  ibanSwitch?: {
+    label: string;
+    onClick: () => void;
+  };
+}
+
+export function PaymentInformationContent({
+  info,
+  showBank,
+  personalIbanProviderSwitch,
+}: PaymentInformationContentProps): JSX.Element {
   const { translate } = useSettingsContext();
+  const [showCollectionIban, setShowCollectionIban] = useState(false);
+  const collectionIban = getOfferableCollectionIban(info);
+  const offerCollectionIban = collectionIban !== undefined;
+
+  // Cycle: personal → collection (if offered) → provider (if offered) → wrap to personal.
+  const switchTargets: IbanSwitchTarget[] = [{ kind: 'personal' }];
+  if (collectionIban !== undefined) {
+    switchTargets.push({ kind: 'collection' });
+  }
+  if (personalIbanProviderSwitch !== undefined) {
+    switchTargets.push({
+      kind: 'provider',
+      provider: personalIbanProviderSwitch.target,
+      onSwitch: personalIbanProviderSwitch.onSwitch,
+    });
+  }
+
+  let ibanSwitch: PaymentInformationTextProps['ibanSwitch'];
+  if (switchTargets.length >= 2) {
+    // Collection is always at index 1 when offered; provider is never the "current" local state.
+    const currentIndex = showCollectionIban && collectionIban !== undefined ? 1 : 0;
+    const nextTarget = switchTargets[(currentIndex + 1) % switchTargets.length];
+    ibanSwitch = {
+      label: translate('screens/payment', ibanSwitchLabelKey(nextTarget)),
+      onClick: () => applyIbanSwitchTarget(nextTarget, setShowCollectionIban),
+    };
+  }
+
+  const textContent = (
+    <PaymentInformationText
+      info={info}
+      showBank={showBank}
+      showCollectionIban={showCollectionIban}
+      offerCollectionIban={offerCollectionIban}
+      collectionIban={collectionIban}
+      ibanSwitch={ibanSwitch}
+    />
+  );
+
+  // Same expression as the Text-branch display: QR image and invoice must not diverge.
+  const showCollectionAccount = collectionIban !== undefined && showCollectionIban;
+
+  const qrTabContent = (() => {
+    if (!info.paymentRequest) return null;
+    if (!showCollectionAccount) {
+      return <PaymentQrCode value={info.paymentRequest} txId={info.id} />;
+    }
+
+    return (
+      <PaymentQrCode
+        value={toCollectionIbanGiroCode(
+          info.paymentRequest,
+          info.iban,
+          info.remittanceInfo,
+          info.amount,
+          info.currency?.name,
+        )}
+        txId={info.id}
+        collectionAccount
+      />
+    );
+  })();
 
   return (
     <>
@@ -50,11 +168,11 @@ export function PaymentInformationContent({ info, showBank }: PaymentInformation
             tabs={[
               {
                 title: translate('screens/payment', 'Text'),
-                content: <PaymentInformationText info={info} showBank={showBank} />,
+                content: textContent,
               },
               {
                 title: translate('screens/payment', 'QR Code'),
-                content: <PaymentQrCode value={info.paymentRequest} txId={info.id} />,
+                content: qrTabContent,
               },
             ]}
             darkTheme
@@ -62,16 +180,24 @@ export function PaymentInformationContent({ info, showBank }: PaymentInformation
             small
           />
         ) : (
-          <PaymentInformationText info={info} showBank={showBank} />
+          textContent
         )}
       </StyledVerticalStack>
     </>
   );
 }
 
-function PaymentInformationText({ info, showBank }: PaymentInformationContentProps): JSX.Element {
+function PaymentInformationText({
+  info,
+  showBank,
+  showCollectionIban,
+  offerCollectionIban,
+  collectionIban,
+  ibanSwitch,
+}: PaymentInformationTextProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { copy } = useClipboard();
+  const displayedIban = showCollectionIban && collectionIban !== undefined ? collectionIban : info.iban;
 
   return (
     <>
@@ -82,16 +208,42 @@ function PaymentInformationText({ info, showBank }: PaymentInformationContentPro
           {info.amount}
           <CopyButton onCopy={() => copy(`${info.amount}`)} />
         </StyledDataTableRow>
-        <StyledDataTableRow label={translate('screens/payment', 'IBAN')}>
+        <StyledDataTableRow
+          label={translate('screens/payment', 'IBAN')}
+          infoText={
+            offerCollectionIban
+              ? showCollectionIban
+                ? translate(
+                    'screens/payment',
+                    'This is the collection account of DFX AG. Please be sure to enter the remittance info below, otherwise we cannot assign your payment.',
+                  )
+                : translate(
+                    'screens/payment',
+                    'Your bank does not accept this IBAN? Use the swap symbol to switch to our collection account.',
+                  )
+              : undefined
+          }
+        >
           <div>
-            <p>{Utils.formatIban(info.iban)}</p>
+            <p>{Utils.formatIban(displayedIban)}</p>
             {info.sepaInstant && (
               <div className="text-white">
                 <DfxIcon icon={IconVariant.SEPA_INSTANT} color={IconColor.RED} />
               </div>
             )}
           </div>
-          <CopyButton onCopy={() => copy(info.iban)} />
+          {ibanSwitch !== undefined && (
+            <button
+              type="button"
+              className="flex h-full hover:scale-110 transition ease-in-out delay-100 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dfxRed-100"
+              onClick={ibanSwitch.onClick}
+              aria-label={ibanSwitch.label}
+              title={ibanSwitch.label}
+            >
+              <DfxIcon icon={IconVariant.SWAP} />
+            </button>
+          )}
+          <CopyButton onCopy={() => copy(displayedIban)} />
         </StyledDataTableRow>
         <StyledDataTableRow label={translate('screens/payment', 'BIC')}>
           {info.bic}

@@ -1,12 +1,14 @@
-import { Asset, Blockchain, Sell, Swap, useAuthContext, useSell, useSwap } from '@dfx.swiss/react';
+import { Asset, Blockchain, Sell, Swap, useAuthContext, useSell, useSwap, useWalletApi } from '@dfx.swiss/react';
 import BigNumber from 'bignumber.js';
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
+import { DFX_SESSION_MISMATCH, dfxLoginAddress } from '../components/home/wallet/passkey-dfx-account';
+import { PASSKEY_LOCKED, sendPasskeyPayment } from '../components/home/wallet/passkey-payment';
+import { getOpenPasskey, subscribeOpenPasskey } from '../components/home/wallet/passkey-session';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance, useBalanceContext } from '../contexts/balance.context';
 import { WalletType, useWalletContext } from '../contexts/wallet.context';
 import { TranslatedError } from '../util/translated-error';
 import { useBlockchainBalance } from './blockchain-balance.hook';
-import { useAlby } from './wallets/alby.hook';
 import { Eip7702AuthorizationData, useMetaMask } from './wallets/metamask.hook';
 import { usePhantom } from './wallets/phantom.hook';
 import { useTronLinkTrx } from './wallets/tronlink-trx.hook';
@@ -25,7 +27,8 @@ type SwapWithGasless = Swap & GaslessPaymentInfo;
 export interface TxHelperInterface {
   getBalances: (assets: Asset[], address: string, blockchain?: Blockchain) => Promise<AssetBalance[] | undefined>;
   sendTransaction: (tx: Sell | Swap) => Promise<string>;
-  canSendTransaction: () => boolean;
+  // `order` names the kind of order when it matters for the wallet: the passkey wallet pays no swap.
+  canSendTransaction: (order?: 'swap') => boolean;
 }
 
 // CAUTION: This is a helper hook for all blockchain transaction functionalities. Think about lazy loading, as soon as it gets bigger.
@@ -40,7 +43,6 @@ export function useTxHelper(): TxHelperInterface {
     createTransaction: createTransactionWalletConnect,
     requestChangeToBlockchain: requestChangeToBlockchainWalletConnect,
   } = useWalletConnect();
-  const { sendPayment } = useAlby();
   const { createTransaction: createTransactionPhantomSol } = usePhantom();
   const { createTransaction: createTransactionTrustSol } = useTrustSol();
   const { createTransaction: createTransactionTrustTrx } = useTrustTrx();
@@ -52,6 +54,8 @@ export function useTxHelper(): TxHelperInterface {
   const { getAddressBalances } = useBlockchainBalance();
   const { confirmSell } = useSell();
   const { confirmSwap } = useSwap();
+  const passkey = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
+  const walletApi = useWalletApi(passkey?.token);
 
   async function getBalances(
     assets: Asset[],
@@ -141,11 +145,6 @@ export function useTxHelper(): TxHelperInterface {
 
         return createTransactionMetaMask(new BigNumber(tx.amount), asset, session.address, tx.depositAddress);
 
-      case WalletType.ALBY:
-        if (!tx.paymentRequest) throw new Error('Payment request not defined');
-
-        return sendPayment(tx.paymentRequest).then((p) => p.preimage);
-
       case WalletType.WALLET_CONNECT:
         if (!session?.address) throw new Error('Address is not defined');
         await requestChangeToBlockchainWalletConnect(asset.blockchain);
@@ -167,21 +166,44 @@ export function useTxHelper(): TxHelperInterface {
         if (!session?.address) throw new Error('Address is not defined');
         return createTransactionTronLinkTrx(new BigNumber(tx.amount), asset, session.address, tx.depositAddress);
 
+      case WalletType.PASSKEY: {
+        if (!('asset' in tx)) throw new TranslatedError('Swap is not available with the passkey wallet.');
+        // The DFX session and type=Passkey can both come from the URL, so the session that created this
+        // sell may belong to someone else. The open wallet pays only for its own DFX session: the
+        // one signed in with its DFX login address, the same address usePasskeyDfxAccount() signs in with.
+        const keys = getOpenPasskey()?.keys;
+        if (!keys) throw new Error(PASSKEY_LOCKED);
+        if (!session?.address || session.address !== dfxLoginAddress(keys)) throw new Error(DFX_SESSION_MISMATCH);
+        // wallet-api prepares and submits; the device signs only after the fee check against
+        // wallet-api's current rates (see passkey-payment.ts).
+        return sendPasskeyPayment(tx.depositAddress, tx.amount, (blockchain) => walletApi.getBitcoinFees(blockchain));
+      }
+
       default:
         throw new Error('Not supported yet');
     }
   }
 
-  function canSendTransaction(): boolean {
+  function canSendTransaction(order?: 'swap'): boolean {
     if (!activeWallet) return canClose;
 
     switch (activeWallet) {
       case WalletType.META_MASK:
-      case WalletType.ALBY:
       case WalletType.WALLET_CONNECT:
       case WalletType.PHANTOM_SOL:
       case WalletType.TRUST_SOL:
         return true;
+
+      case WalletType.PASSKEY: {
+        // The passkey wallet pays no swap (sendTransaction refuses it), so the swap screen offers the
+        // manual transfer instead of a payment that always fails.
+        if (order === 'swap') return false;
+        // Only an open wallet signs, and only for its own DFX session. After a reload (the DFX session
+        // survives, the key ring does not) or with a session of someone else, the screen offers the manual
+        // transfer instead of a payment that sendTransaction would refuse.
+        const keys = passkey?.keys;
+        return Boolean(keys && session?.address && session.address === dfxLoginAddress(keys));
+      }
 
       default:
         return false;
@@ -192,7 +214,6 @@ export function useTxHelper(): TxHelperInterface {
     [
       createTransactionMetaMask,
       createTransactionWalletConnect,
-      sendPayment,
       activeWallet,
       session,
       getParamBalances,
@@ -204,6 +225,8 @@ export function useTxHelper(): TxHelperInterface {
       signEip7702Authorization,
       confirmSell,
       confirmSwap,
+      walletApi,
+      passkey,
     ],
   );
 }

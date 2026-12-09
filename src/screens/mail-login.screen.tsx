@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import type { ErrorScreenState } from 'src/screens/error.screen';
 
 interface RedirectResponse {
   redirectUrl: string;
@@ -29,13 +30,14 @@ export default function MailLoginScreen() {
       })
         .then(({ redirectUrl }) => {
           window.location.href = redirectUrl;
-        })
-        .catch((error: ApiError) => {
-          navigate({ pathname: `/error`, search: `?msg=${error.message}` });
-        })
-        .finally(() => {
           urlParams.delete('otp');
           setUrlParams(urlParams);
+        })
+        .catch((error: ApiError) => {
+          // One navigation only: a later one (e.g. clearing the otp) would carry no state and drop
+          // the message. The otp is cleared from the error screen's URL in the same step.
+          const state: ErrorScreenState = { msg: error.message };
+          navigate({ pathname: '/error' }, { state, clearParams: ['otp'] });
         });
     } else {
       navigate('/login');

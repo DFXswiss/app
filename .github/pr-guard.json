@@ -1,0 +1,36 @@
+{
+  "schema": "pr-guard/v1",
+  "a38": {
+    "enforce": ["develop"],
+    "exclude": ["staging", "main"],
+    "default": "enforce"
+  },
+  "one_review_authors": ["davidleomay", "TaprootFreak", "TaprootFreakAI", "Danswar", "davidleomayAI", "Daniel-DFX"],
+  "held_run_drain": {
+    "enabled": true
+  },
+  "workflow_approval": {
+    "enabled": true,
+    "workflows": [
+      ".github/workflows/pr.yml",
+      ".github/workflows/pr-review-bot.yml",
+      ".github/workflows/ci-on-ready.yaml",
+      ".github/workflows/handbook-check.yaml",
+      ".github/workflows/release-source-branch.yml"
+    ]
+  },
+  "lifecycle": {
+    "enabled": true,
+    "auto_ready": true,
+    "required_workflows": [".github/workflows/pr.yml"],
+    "ignored_workflows": [
+      ".github/workflows/a38-guard.yml",
+      ".github/workflows/a38-pr-event.yml",
+      ".github/workflows/ci-on-ready.yaml",
+      ".github/workflows/visual-update.yml"
+    ],
+    "required_checks": {
+      ".github/workflows/pr.yml": ["Lint and Markdown format", "Build and test"]
+    }
+  }
+}

@@ -1,0 +1,351 @@
+import {
+  clearDeskSendProgress,
+  getDeskSend,
+  getOpenPasskey,
+  installHandbookSessionHook,
+  reserveDeskSend,
+  reserveSellPayment,
+  sameSession,
+  setOpenPasskey,
+  settleDeskSend,
+  settleSellPayment,
+  subscribeDeskSend,
+  subscribeOpenPasskey,
+  updateOpenPasskey,
+  withDeskRevocation,
+  type OpenPasskey,
+} from '../components/home/wallet/passkey-session';
+
+function settlePendingPayment(): void {
+  const pending = getDeskSend();
+  if (!pending?.operation) return;
+  if (pending.kind === 'desk') settleDeskSend(pending.session, pending.operation, undefined);
+  else settleSellPayment(pending.session, pending.operation);
+}
+
+const session: OpenPasskey = { token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' };
+
+it('compares sessions by wallet token and credential', () => {
+  expect(sameSession({ ...session }, session)).toBe(true);
+  expect(sameSession({ ...session, receiveIndex: 4 }, session)).toBe(true);
+  expect(sameSession(undefined, session)).toBe(false);
+  expect(sameSession({ ...session, token: 'other' }, session)).toBe(false);
+  expect(sameSession({ ...session, credentialId: 'other' }, session)).toBe(false);
+});
+
+it('compares sessions without a credential id by wallet token alone', () => {
+  const withoutId: OpenPasskey = { token: 'token', bitcoinNetwork: 'regtest' };
+  expect(sameSession({ ...withoutId }, withoutId)).toBe(true);
+  expect(sameSession({ ...withoutId, token: 'other' }, withoutId)).toBe(false);
+  expect(sameSession(session, withoutId)).toBe(false);
+});
+
+describe('installHandbookSessionHook', () => {
+  it('skips production and a missing window', () => {
+    const target = {} as Window;
+    installHandbookSessionHook(target, 'production');
+    expect('__dfxSetOpenPasskey' in target).toBe(false);
+    expect(() => installHandbookSessionHook(undefined, 'test')).not.toThrow();
+  });
+
+  it('installs setOpenPasskey when env is test', () => {
+    const target = {} as Window;
+    installHandbookSessionHook(target, 'test');
+    expect(target.__dfxSetOpenPasskey).toBe(setOpenPasskey);
+  });
+
+  it('skips the hook when the bundle is a production build', () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const target = {} as Window;
+      installHandbookSessionHook(target, 'test');
+      expect('__dfxSetOpenPasskey' in target).toBe(false);
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
+  });
+});
+
+describe('open passkey store', () => {
+  afterEach(() => {
+    setOpenPasskey(undefined);
+    settlePendingPayment();
+  });
+
+  it('notifies subscribers until they unsubscribe', () => {
+    const seen: Array<OpenPasskey | undefined> = [];
+    const unsubscribe = subscribeOpenPasskey(() => seen.push(getOpenPasskey()));
+    setOpenPasskey(session);
+    expect(getOpenPasskey()).toBe(session);
+    unsubscribe();
+    setOpenPasskey(undefined);
+    expect(seen).toEqual([session]);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('updates the receive index only on the same open session', () => {
+    updateOpenPasskey(session, { receiveIndex: 1 });
+    expect(getOpenPasskey()).toBeUndefined();
+
+    setOpenPasskey({ ...session, token: 'newer' });
+    updateOpenPasskey(session, { receiveIndex: 2 });
+    expect(getOpenPasskey()?.receiveIndex).toBeUndefined();
+
+    setOpenPasskey(session);
+    updateOpenPasskey(session, { receiveIndex: 3 });
+    expect(getOpenPasskey()).toEqual({ ...session, receiveIndex: 3 });
+  });
+});
+
+describe('desk send lock', () => {
+  afterEach(() => {
+    setOpenPasskey(undefined);
+    settlePendingPayment();
+  });
+
+  it('does nothing when no send is reserved', () => {
+    expect(getDeskSend()).toBeUndefined();
+    settleDeskSend(session, Promise.resolve('none'), 'progress');
+    clearDeskSendProgress(undefined);
+    clearDeskSendProgress(session);
+    expect(getDeskSend()).toBeUndefined();
+  });
+
+  it('keeps the first reservation and ignores a settle or clear from anyone else', () => {
+    const operation = Promise.resolve('one');
+    expect(reserveDeskSend(session, operation, 'progress')).toBe(false);
+
+    setOpenPasskey(session);
+    expect(reserveDeskSend({ ...session, token: 'other' }, operation, 'progress')).toBe(false);
+    expect(getDeskSend()).toBeUndefined();
+
+    expect(reserveDeskSend(session, operation, 'first')).toBe(true);
+    expect(reserveDeskSend(session, Promise.resolve('two'), 'second')).toBe(false);
+    expect(getDeskSend()?.operation).toBe(operation);
+    expect(getDeskSend()?.progress).toBe('first');
+
+    settleDeskSend({ ...session, token: 'other' }, operation, 'nope');
+    settleDeskSend(session, Promise.resolve('two'), 'nope');
+    clearDeskSendProgress(undefined);
+    clearDeskSendProgress(session);
+    expect(getDeskSend()?.operation).toBe(operation);
+    expect(getDeskSend()?.progress).toBe('first');
+  });
+
+  it('stores the outcome for the open session and drops it when that session changes', () => {
+    const events: string[] = [];
+    const unsubscribe = subscribeDeskSend(() => events.push('desk'));
+    try {
+      setOpenPasskey(session);
+      const operation = Promise.resolve('ok');
+      expect(reserveDeskSend(session, operation, 'submitting')).toBe(true);
+      updateOpenPasskey(session, { receiveIndex: 4 });
+      expect(getOpenPasskey()?.receiveIndex).toBe(4);
+      expect(getDeskSend()?.operation).toBe(operation);
+      expect(events).toEqual(['desk']);
+
+      settleDeskSend(session, operation, 'done');
+      expect(getDeskSend()).toEqual({ kind: 'desk', session, progress: 'done' });
+      expect(getDeskSend()?.operation).toBeUndefined();
+      settleDeskSend(session, operation, 'later');
+      expect(getDeskSend()?.progress).toBe('done');
+      expect(events).toEqual(['desk', 'desk']);
+
+      clearDeskSendProgress({ ...session, token: 'other' });
+      expect(getDeskSend()?.progress).toBe('done');
+      clearDeskSendProgress(session);
+      expect(getDeskSend()).toBeUndefined();
+      expect(events).toEqual(['desk', 'desk', 'desk']);
+
+      const again = Promise.resolve('again');
+      expect(reserveDeskSend(session, again, 'submitting')).toBe(true);
+      settleDeskSend(session, again, 'kept');
+      const afterSettle = events.length;
+      setOpenPasskey({ ...session, receiveIndex: 8 });
+      expect(getDeskSend()?.progress).toBe('kept');
+      expect(events).toHaveLength(afterSettle);
+
+      setOpenPasskey({ ...session, token: 'other' });
+      expect(getDeskSend()).toBeUndefined();
+      expect(events).toHaveLength(afterSettle + 1);
+
+      setOpenPasskey(session);
+      const credentialed = Promise.resolve('credential');
+      expect(reserveDeskSend(session, credentialed, 'progress')).toBe(true);
+      settleDeskSend(session, credentialed, 'progress');
+      setOpenPasskey({ ...session, credentialId: 'other' });
+      expect(getDeskSend()).toBeUndefined();
+
+      setOpenPasskey(session);
+      const signedOut = Promise.resolve('signed-out');
+      expect(reserveDeskSend(session, signedOut, 'progress')).toBe(true);
+      settleDeskSend(session, signedOut, 'progress');
+      setOpenPasskey(undefined);
+      expect(getDeskSend()).toBeUndefined();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('drops a settled send when the session is gone and stops notifying after unsubscribe', () => {
+    const events: string[] = [];
+    const unsubscribe = subscribeDeskSend(() => events.push('desk'));
+    try {
+      setOpenPasskey(session);
+      const operation = Promise.resolve('flight');
+      expect(reserveDeskSend(session, operation, 'submitting')).toBe(true);
+      const afterReserve = events.length;
+      setOpenPasskey({ ...session, token: 'newer' });
+      expect(getDeskSend()?.operation).toBe(operation);
+      expect(events).toHaveLength(afterReserve);
+
+      settleDeskSend(session, operation, 'late');
+      expect(getDeskSend()).toBeUndefined();
+      expect(events).toHaveLength(afterReserve + 1);
+    } finally {
+      unsubscribe();
+    }
+
+    setOpenPasskey(session);
+    const operation = Promise.resolve('after');
+    expect(reserveDeskSend(session, operation, 'progress')).toBe(true);
+    settleDeskSend(session, operation, 'progress');
+    expect(events).toHaveLength(2);
+    setOpenPasskey(undefined);
+    expect(getDeskSend()).toBeUndefined();
+    expect(events).toHaveLength(2);
+  });
+
+  it('shares one slot between desk and sell payments and ignores stale sell settlements', () => {
+    setOpenPasskey(session);
+    const deskOperation = Promise.resolve('desk');
+    const sellOperation = Promise.resolve('sell');
+
+    expect(reserveDeskSend(session, deskOperation, 'submitting')).toBe(true);
+    expect(getDeskSend()).toMatchObject({ kind: 'desk', session, operation: deskOperation });
+    expect(reserveSellPayment(session, sellOperation)).toBe(false);
+    settleSellPayment(session, deskOperation);
+    expect(getDeskSend()?.operation).toBe(deskOperation);
+
+    settleDeskSend(session, deskOperation, 'done');
+    expect(reserveSellPayment(session, sellOperation)).toBe(true);
+    expect(getDeskSend()).toEqual({ kind: 'sell', session, operation: sellOperation });
+    expect(reserveDeskSend(session, Promise.resolve('other'), 'submitting')).toBe(false);
+    settleDeskSend(session, sellOperation, 'not-desk-progress');
+    clearDeskSendProgress(session);
+    expect(getDeskSend()?.operation).toBe(sellOperation);
+
+    settleSellPayment({ ...session, token: 'other' }, sellOperation);
+    expect(getDeskSend()?.operation).toBe(sellOperation);
+    settleSellPayment(session, Promise.resolve('stale'));
+    expect(getDeskSend()?.operation).toBe(sellOperation);
+    setOpenPasskey({ ...session, token: 'newer' });
+    expect(getDeskSend()?.operation).toBe(sellOperation);
+    settleSellPayment(session, sellOperation);
+    expect(getDeskSend()).toBeUndefined();
+
+    setOpenPasskey(session);
+    const newerDesk = Promise.resolve('newer');
+    expect(reserveDeskSend(session, newerDesk, 'submitting')).toBe(true);
+    settleSellPayment(session, sellOperation);
+    expect(getDeskSend()?.operation).toBe(newerDesk);
+  });
+});
+
+describe('desk revoke lock', () => {
+  let releaseRevoke = (): void => undefined;
+  let revokeSettled: Promise<unknown> = Promise.resolve();
+
+  afterEach(async () => {
+    releaseRevoke();
+    releaseRevoke = () => undefined;
+    await revokeSettled;
+    revokeSettled = Promise.resolve();
+    settlePendingPayment();
+    setOpenPasskey(undefined);
+  });
+
+  it('refuses another revoke and a send while a revoke is running, then releases the lock', async () => {
+    setOpenPasskey(session);
+    const called = jest.fn();
+    revokeSettled = withDeskRevocation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseRevoke = resolve;
+        }),
+    );
+    const overlap = withDeskRevocation(async () => {
+      called();
+    });
+    await expect(overlap).resolves.toBe(false);
+    expect(called).not.toHaveBeenCalled();
+    const operation = Promise.resolve('send');
+    expect(reserveDeskSend(session, operation, 'progress')).toBe(false);
+    expect(getDeskSend()).toBeUndefined();
+
+    releaseRevoke();
+    await expect(revokeSettled).resolves.toBe(true);
+    expect(reserveDeskSend(session, operation, 'progress')).toBe(true);
+    expect(getDeskSend()?.operation).toBe(operation);
+    expect(getDeskSend()).toMatchObject({ session, progress: 'progress' });
+  });
+
+  it('refuses a revoke while a desk send is in flight and allows one after it settles', async () => {
+    setOpenPasskey(session);
+    const operation = Promise.resolve('send');
+    expect(reserveDeskSend(session, operation, 'submitting')).toBe(true);
+    const called = jest.fn();
+    await expect(
+      withDeskRevocation(async () => {
+        called();
+      }),
+    ).resolves.toBe(false);
+    expect(called).not.toHaveBeenCalled();
+
+    settleDeskSend(session, operation, 'done');
+    expect(getDeskSend()).toEqual({ kind: 'desk', session, progress: 'done' });
+    await expect(
+      withDeskRevocation(async () => {
+        called();
+      }),
+    ).resolves.toBe(true);
+    expect(called).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a revoke while a sell payment is in flight', async () => {
+    setOpenPasskey(session);
+    const operation = Promise.resolve('sell');
+    expect(reserveSellPayment(session, operation)).toBe(true);
+    const called = jest.fn();
+
+    await expect(
+      withDeskRevocation(async () => {
+        called();
+      }),
+    ).resolves.toBe(false);
+    expect(called).not.toHaveBeenCalled();
+
+    settleSellPayment(session, operation);
+    await expect(
+      withDeskRevocation(async () => {
+        called();
+      }),
+    ).resolves.toBe(true);
+    expect(called).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the revoke lock when the callback fails', async () => {
+    setOpenPasskey(session);
+    await expect(
+      withDeskRevocation(async () => {
+        throw new Error('PasskeyInvalid');
+      }),
+    ).rejects.toThrow('PasskeyInvalid');
+    const operation = Promise.resolve('after');
+    expect(reserveDeskSend(session, operation, 'progress')).toBe(true);
+    settleDeskSend(session, operation, 'done');
+    setOpenPasskey(undefined);
+    expect(getDeskSend()).toBeUndefined();
+  });
+});

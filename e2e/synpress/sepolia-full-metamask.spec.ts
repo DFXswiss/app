@@ -515,11 +515,9 @@ test.describe('Full MetaMask Sepolia USDT Sell', () => {
 
     // Step 2: Click CRYPTO WALLET tile on login page
     console.log('Step 2: Clicking CRYPTO WALLET tile...');
-    const cryptoWalletTile = appPage.locator('img[src*="wallet"]').first();
-    if (await cryptoWalletTile.isVisible({ timeout: 5000 }).catch(() => false)) {
-      await cryptoWalletTile.click();
-      console.log('Clicked CRYPTO WALLET tile');
-    }
+    const cryptoWalletTile = appPage.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
+    await expect(cryptoWalletTile).toBeVisible({ timeout: 5000 });
+    await cryptoWalletTile.click();
 
     await appPage.waitForTimeout(2000);
     await appPage.screenshot({ path: 'e2e/screenshots/debug/full-test-02-wallet-selection.png', fullPage: true });
@@ -528,33 +526,14 @@ test.describe('Full MetaMask Sepolia USDT Sell', () => {
     console.log('Step 3: Clicking MetaMask tile on wallet selection page...');
 
     // Wait for the wallet selection page to load
-    // IMPORTANT: Use "metamaskrabby" or "metamask" to distinguish from "hardwarewallets"
-    const metamaskImg = appPage.locator('img[src*="metamask"], img[src*="rabby"]').first();
-    const metamaskText = appPage.locator('text=METAMASK').first();
-    const rabbyText = appPage.locator('text=RABBY').first();
+    // Use the canonical FeatureTree tile id so the control remains stable across presentations.
+    const metamaskTile = appPage.locator('[data-dfx-tile="metamask"]').first();
 
     // Start waiting for MetaMask popup BEFORE clicking MetaMask option
     const connectPopupPromise = context.waitForEvent('page', { timeout: 30000 }).catch(() => null);
 
-    // Try multiple selectors in order of specificity
-    if (await metamaskImg.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await metamaskImg.click();
-      console.log('Clicked MetaMask tile (img selector)');
-    } else if (await rabbyText.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await rabbyText.click();
-      console.log('Clicked MetaMask tile (RABBY text)');
-    } else if (await metamaskText.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await metamaskText.click();
-      console.log('Clicked MetaMask tile (METAMASK text)');
-    } else {
-      console.log('WARNING: Could not find MetaMask tile!');
-      // Log available tiles for debugging
-      const allImages = await appPage.locator('img').all();
-      for (const img of allImages) {
-        const src = await img.getAttribute('src').catch(() => '');
-        console.log(`  Available img: ${src}`);
-      }
-    }
+    await expect(metamaskTile).toBeVisible({ timeout: 3000 });
+    await metamaskTile.click();
 
     await appPage.waitForTimeout(2000);
     await appPage.screenshot({ path: 'e2e/screenshots/debug/full-test-03-metamask-loading.png', fullPage: true });
@@ -742,7 +721,7 @@ test.describe('Full MetaMask Sepolia USDT Sell', () => {
     await activeAppPage.screenshot({ path: 'e2e/screenshots/debug/full-test-06-initial.png', fullPage: true });
 
     let appPageContent = await activeAppPage.textContent('body');
-    let isAuthenticated = !appPageContent?.includes('Login to DFX');
+    let isAuthenticated = !appPageContent?.includes('Log in to DFX');
     console.log(`Initial auth check: ${isAuthenticated ? 'SUCCESS' : 'FAILED'}`);
 
     // If not authenticated, reconnect MetaMask (session was lost)
@@ -750,14 +729,14 @@ test.describe('Full MetaMask Sepolia USDT Sell', () => {
       console.log('Session lost - reconnecting MetaMask...');
 
       // Click CRYPTO WALLET tile
-      const cryptoWalletTile = activeAppPage.locator('img[src*="wallet"]').first();
+      const cryptoWalletTile = activeAppPage.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
       if (await cryptoWalletTile.isVisible({ timeout: 3000 }).catch(() => false)) {
         await cryptoWalletTile.click();
         await activeAppPage.waitForTimeout(2000);
       }
 
       // Click MetaMask tile
-      const metamaskImg = activeAppPage.locator('img[src*="metamask"], img[src*="rabby"]').first();
+      const metamaskImg = activeAppPage.locator('[data-dfx-tile="metamask"]').first();
       if (await metamaskImg.isVisible({ timeout: 3000 }).catch(() => false)) {
         await metamaskImg.click();
         console.log('Clicked MetaMask for reconnect');
@@ -792,7 +771,7 @@ test.describe('Full MetaMask Sepolia USDT Sell', () => {
     // Final auth check
     await activeAppPage.screenshot({ path: 'e2e/screenshots/debug/full-test-06-after-auth.png', fullPage: true });
     appPageContent = await activeAppPage.textContent('body');
-    isAuthenticated = !appPageContent?.includes('Login to DFX');
+    isAuthenticated = !appPageContent?.includes('Log in to DFX');
     console.log(`Final auth result: ${isAuthenticated ? 'SUCCESS' : 'FAILED'}`);
 
     if (isAuthenticated) {
