@@ -19,10 +19,11 @@ const deploys = {
 // by a comment.
 const JOB_KEY = /^ {2}([A-Za-z_][A-Za-z0-9_-]*):\s*(#.*)?$/;
 
-// Every way a workflow reads secrets: `secrets.X`, `secrets['X']`, `toJSON(secrets)`, `secrets: inherit`.
-// Comment lines are left out, so a comment that mentions secrets does not make a job a secret reader.
+// Every way a workflow reads secrets: `secrets.X`, `secrets['X']`, `toJSON(secrets)`, `secrets: inherit`, in any
+// letter case (expression contexts are case-insensitive). A comment line that mentions secrets does not count, but a
+// `#` line holding an expression does: inside a `run: |` block it is a shell comment that GitHub still expands.
 export function readsSecret(text) {
-  return text.split('\n').some((line) => !/^\s*#/.test(line) && /\bsecrets\b/.test(line));
+  return text.split('\n').some((line) => !(/^\s*#/.test(line) && !line.includes('${{')) && /\bsecrets\b/i.test(line));
 }
 
 // The text of each job: from its key at two spaces up to the next job key. Any other line at two spaces or less
@@ -83,6 +84,9 @@ test('readsSecret finds every form of reading secrets and ignores comments', () 
   assert.equal(readsSecret("    run: echo ${{ secrets['TOKEN'] }}"), true);
   assert.equal(readsSecret('    env:\n      ALL: ${{ toJSON(secrets) }}'), true);
   assert.equal(readsSecret('    secrets: inherit'), true);
+  assert.equal(readsSecret('    run: echo ${{ SECRETS.TOKEN }}'), true);
+  assert.equal(readsSecret('    run: echo ${{ Secrets.TOKEN }}'), true);
+  assert.equal(readsSecret('      run: |\n        # ${{ secrets.TOKEN }}\n        true'), true);
   assert.equal(readsSecret('    # the deploy secrets live in the environment\n    runs-on: ubuntu-latest'), false);
 });
 
