@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { DFX_LINK_ACTIVE, DFX_LINK_INFO, dfxLinkNotice, type DfxLinkState } from './passkey-business';
 

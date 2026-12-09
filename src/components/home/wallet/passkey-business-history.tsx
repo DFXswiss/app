@@ -1,4 +1,5 @@
 import { useWalletApi } from '@dfx.swiss/react';
+import type { JSX } from 'react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -79,7 +80,7 @@ export default function PasskeyBusinessHistory({
   // Raised on every new load, so a late page of an earlier session or attempt never lands in this list.
   const generation = useRef(0);
   // The session and attempt of the last load: a load for the same ones is a reload, which keeps a shown list.
-  const loadedFor = useRef<string>();
+  const loadedFor = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     const current = ++generation.current;

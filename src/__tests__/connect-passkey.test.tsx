@@ -128,6 +128,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 
 import { RP_IDS } from '@dfx.swiss/wallet';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { JSX } from 'react';
 import { createRef, StrictMode, useLayoutEffect, useState } from 'react';
 import ConnectPasskey from '../components/home/wallet/connect-passkey';
 import { FeatureFlags } from '../config/feature-flags';
