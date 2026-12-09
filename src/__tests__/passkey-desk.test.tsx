@@ -436,26 +436,31 @@ describe('PasskeyDesk', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/t1');
   });
 
-  it('shows the merged business history when it is available and opens an entry by its history id', async () => {
-    window.__dfxHandbookBusinessHistory = {
-      getHistory: jest.fn().mockResolvedValue({
-        entries: [{ id: 'h7', kind: 'buy', state: 'completed', time: '2026-12-01T10:30:00.000Z', legs: [] }],
-        nextCursor: null,
-      }),
+  // The history calls of useWalletApi next to the wallet calls of beforeEach.
+  function withBusinessHistory(getHistory: jest.Mock): void {
+    const wallet = mockUseWalletApi.getMockImplementation() as (token?: string) => object;
+    mockUseWalletApi.mockImplementation((token?: string) => ({
+      ...wallet(token),
+      getHistory,
       getHistoryEntry: jest.fn(),
       getHistoryReceipt: jest.fn(),
       getCoinTrackingExport: jest.fn(),
-    };
-    try {
-      open();
-      await renderDesk();
-      mockNavigate.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: /Bought/ }));
-      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/h7');
-      expect(screen.queryByRole('button', { name: /Received Bitcoin/ })).not.toBeInTheDocument();
-    } finally {
-      delete window.__dfxHandbookBusinessHistory;
-    }
+    }));
+  }
+
+  it('shows the merged business history when it is available and opens an entry by its history id', async () => {
+    withBusinessHistory(
+      jest.fn().mockResolvedValue({
+        entries: [{ id: 'h7', kind: 'buy', state: 'completed', time: '2026-12-01T10:30:00.000Z', legs: [] }],
+        nextCursor: null,
+      }),
+    );
+    open();
+    await renderDesk();
+    mockNavigate.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /Bought/ }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/h7');
+    expect(screen.queryByRole('button', { name: /Received Bitcoin/ })).not.toBeInTheDocument();
   });
 
   it('loads the merged business history again with «Reload data»', async () => {
@@ -469,23 +474,14 @@ describe('PasskeyDesk', () => {
         entries: [{ id: 'h8', kind: 'sell', state: 'completed', time: '2026-12-02T10:30:00.000Z', legs: [] }],
         nextCursor: null,
       });
-    window.__dfxHandbookBusinessHistory = {
-      getHistory,
-      getHistoryEntry: jest.fn(),
-      getHistoryReceipt: jest.fn(),
-      getCoinTrackingExport: jest.fn(),
-    };
-    try {
-      open();
-      await renderDesk();
-      expect(screen.getByRole('button', { name: /Bought/ })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Reload data' }));
-      await waitFor(() => expect(screen.getByRole('button', { name: /Sold/ })).toBeInTheDocument());
-      expect(getHistory).toHaveBeenCalledTimes(2);
-    } finally {
-      delete window.__dfxHandbookBusinessHistory;
-    }
+    withBusinessHistory(getHistory);
+    open();
+    await renderDesk();
+    expect(screen.getByRole('button', { name: /Bought/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload data' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Sold/ })).toBeInTheDocument());
+    expect(getHistory).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the keyless handbook history static', async () => {

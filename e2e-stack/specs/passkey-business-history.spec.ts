@@ -9,15 +9,18 @@
  * Owns no route: /wallet and /wallet/tx/:txid are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: nothing in wallet-api. The starting state is a payment from the funding wallet of the regtest
- * chain to the address the wallet shows, and the block the test mines. The DFX account is not linked, so wallet-api
- * answers the wallet's own chain transactions only and the screen says so; a linked DFX account needs the read-only
- * history credential of the DFX API, whose delivery to wallet-api is not decided yet.
+ * chain to the address the wallet shows, and the block the test mines. Case 1: the DFX account is not linked, so
+ * wallet-api answers the wallet's own chain transactions only and the screen says so. The linked case: the visitor
+ * grants the link on the history (the DFX login with the wallet key, the read-only history credential of the DFX API,
+ * PUT /v1/wallet/dfx-link), and the screen says that the DFX account is linked.
  *
  * Pending (test.fixme in each test), switched on in the pull request that brings what it waits for into this
  * repository; until then a test marked so is no run of its function:
- * - every test: an @dfx.swiss/react whose useWalletApi offers the history calls (the pinned release has none, so the
- *   wallet shows its Bitcoin history), and e2e-stack/wallet-api.ref on a wallet-api with the merged history
- *   (DFXswiss/wallet-api#96) and its switch dfxHistory on in wallet-api's loc environment;
+ * - every test: e2e-stack/wallet-api.ref on a wallet-api with the merged history (DFXswiss/wallet-api#96), also for a
+ *   wallet without a registered descriptor, and its switch dfxHistory on in wallet-api's loc environment;
+ * - the linked case also: the history-grant routes of the DFX API in the harness's API image (POST /v1/history-grant,
+ *   GET /v1/history-grant/transactions) and the credential key pair of wallet-api and its sync service in compose.yml
+ *   (WALLET_DFX_CREDENTIAL_PUBLIC_KEY, SYNC_DFX_CREDENTIAL_KEY);
  * - the receipt and the exports also: the business receipts of DFXswiss/wallet-api#97 (switch businessReceipts).
  */
 
@@ -36,10 +39,12 @@ import { blockCount, mineBlocks, payTo } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitForChainTip, waitForSyncJobSuccess } from './fixtures/wallet-api';
 
 const NOT_LINKED = 'Your DFX account is not linked to this wallet. Only the transactions of this wallet are shown.';
+const LINKED = 'Your DFX account is linked. Its buys, sells, swaps and bank deposits are shown here.';
 const COINTRACKING_HEADER =
   'type,buyAmount,buyAsset,sellAmount,sellAsset,fee,feeAsset,exchange,tradeGroup,comment,date,txid,buyValueInEur,sellValueInEur';
 const WAITS_FOR_HISTORY =
-  'Waits for an @dfx.swiss/react with the history calls and wallet-api with the merged history (DFXswiss/wallet-api#96) in e2e-stack/wallet-api.ref';
+  'Waits for wallet-api with the merged history (DFXswiss/wallet-api#96) and dfxHistory on in loc in e2e-stack/wallet-api.ref';
+const WAITS_FOR_LINK = `${WAITS_FOR_HISTORY}, the history-grant routes of the DFX API in the harness and the credential key pair in compose.yml`;
 const WAITS_FOR_RECEIPTS = `${WAITS_FOR_HISTORY}, and for its business receipts (DFXswiss/wallet-api#97)`;
 
 /**
@@ -105,6 +110,21 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     // Back on the desk, the history still holds the entry.
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(received).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('the visitor links the DFX account on the history and the history says so', async ({ page }) => {
+    test.fixme(true, WAITS_FOR_LINK);
+    test.setTimeout(360_000);
+    const { received } = await walletWithPayment(page, 'E2E business link wallet');
+
+    // The grant names what it grants before the DFX login; the login signs with the wallet key on this device.
+    await expect(page.getByText(/gives the DFX wallet service read-only access/)).toBeVisible();
+    await page.getByRole('button', { name: 'Link DFX account', exact: true }).click();
+    await expect(page.getByText(LINKED, { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(NOT_LINKED, { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    // The wallet's own payment stays in the merged history.
+    await expect(received).toBeVisible();
   });
 
   test('the entry page downloads the PDF receipt wallet-api renders for the payment', async ({ page }) => {

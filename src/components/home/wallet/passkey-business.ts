@@ -96,7 +96,7 @@ export interface BusinessFile {
   headers?: Record<string, string>;
 }
 
-// The link of the DFX account to this wallet (GET wallet/dfx-link of wallet-api#96). Only an active link brings the
+// The link of the DFX account to this wallet (GET and PUT wallet/dfx-link of wallet-api#96). Only an active link brings the
 // buys, sells, swaps and bank deposits of the DFX account into the history; without it wallet-api answers the wallet's
 // own chain transactions only.
 export type DfxLinkState = 'none' | 'active' | 'revoking' | 'refused' | 'revoked';
@@ -117,11 +117,28 @@ export function dfxLinkNotice(state: DfxLinkState | undefined): string | undefin
   return state === undefined || state === 'active' ? undefined : DFX_LINK_NOTICES[state];
 }
 
+// The history grant (PUT wallet/dfx-link of wallet-api#96): what the user grants, said before the DFX login.
+export const DFX_LINK_GRANT =
+  'Link your DFX account to see its buys, sells, swaps and bank deposits here. This signs you in to DFX with this wallet and gives the DFX wallet service read-only access to the transaction history of your DFX account. It cannot move money or change your account, and you can revoke it at DFX at any time. Your recovery words, keys and password stay on this device.';
+export const DFX_LINK_ACTION = 'Link DFX account';
+export const DFX_LINK_BUSY = 'Linking your DFX account…';
+export const DFX_LINK_ACTIVE = 'Your DFX account is linked. Its buys, sells, swaps and bank deposits are shown here.';
+export const DFX_LINK_FAILED = 'Your DFX account could not be linked. Try again.';
+
+// The states in which the user can grant the link: never linked, removed, or refused by DFX. While a link is being
+// removed wallet-api refuses a new one (409 DfxLinkActive).
+export function dfxLinkGrantable(state: DfxLinkState | undefined): boolean {
+  return state === 'none' || state === 'revoked' || state === 'refused';
+}
+
 // The calls this screen needs from useWalletApi (DFXswiss/packages#310). A package without all four
 // keeps the wallet's Bitcoin history, the same as while wallet-api keeps the switch off. getDfxLink is optional: without
-// it, or when it fails, the history shows without a notice about the DFX account.
+// it, or when it fails, the history shows without a notice about the DFX account. saveDfxLink is optional: without it
+// the history offers no link.
 export interface BusinessHistoryClient {
   getDfxLink?: () => Promise<DfxLink>;
+  // The body is the credential and nothing else (wallet-api#96, WalletDfxLinkRequest of @dfx.swiss/core).
+  saveDfxLink?: (request: { credential: string }) => Promise<DfxLink>;
   getHistory: (query: { limit?: number; cursor?: string }) => Promise<BusinessHistoryPage>;
   getHistoryEntry: (id: string) => Promise<BusinessDetail>;
   getHistoryReceipt: (

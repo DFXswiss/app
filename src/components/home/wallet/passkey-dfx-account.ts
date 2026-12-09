@@ -1,4 +1,4 @@
-import { Blockchain, useAuthContext, useSessionContext } from '@dfx.swiss/react';
+import { Blockchain, useApi, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { LoginAutoSigner, LoginMessageMismatchError, type KeyRing } from '@dfx.swiss/wallet';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
 import { walletEnvForHost } from './passkey-host';
@@ -16,9 +16,21 @@ export const DFX_LOGIN_MISMATCH = 'The DFX login request does not match this wal
 // one signed in with this wallet's DFX login address (useTxHelper refuses to sign then).
 export const DFX_SESSION_MISMATCH = 'The DFX session does not belong to this wallet. Nothing was signed.';
 
+// The DFX API route that issues the read-only history credential of the signed-in DFX account (wallet-api README,
+// "DFX history"; the owner's order of 2026-12-08 in wallet-api's docs/architecture-rule.md). The credential is
+// `dfxh_` and 43 base64url characters; the user can revoke it at DFX.
+export const HISTORY_GRANT_PATH = 'history-grant';
+export const HISTORY_CREDENTIAL_PATTERN = /^dfxh_[A-Za-z0-9_-]{43}$/;
+// Shown when the DFX API answers without a history credential; nothing reaches wallet-api then.
+export const HISTORY_GRANT_INVALID = 'DFX did not issue the read-only access to your history.';
+
 export interface PasskeyDfxAccount {
   // Signs in to the DFX API with the passkey Bitcoin login address unless that session is already open.
   connect: (keys: KeyRing) => Promise<void>;
+  // The history grant at the DFX login: signs in like connect, then asks the DFX API for the read-only history
+  // credential of that DFX account and returns it. The request carries the DFX session only, no body: no seed, key,
+  // password or wallet-api session leaves the device with it.
+  grantHistory: (keys: KeyRing) => Promise<string>;
   // Ends the DFX session only when it belongs to the passkey wallet.
   disconnect: () => Promise<void>;
 }
@@ -33,6 +45,7 @@ export function usePasskeyDfxAccount(): PasskeyDfxAccount {
   const { login, activeWallet } = useWalletContext();
   const { session } = useAuthContext();
   const { isLoggedIn, logout } = useSessionContext();
+  const { call } = useApi();
 
   async function connect(keys: KeyRing): Promise<void> {
     const address = dfxLoginAddress(keys);
@@ -50,10 +63,20 @@ export function usePasskeyDfxAccount(): PasskeyDfxAccount {
     });
   }
 
+  async function grantHistory(keys: KeyRing): Promise<string> {
+    await connect(keys);
+    const answer = await call<{ credential?: unknown } | undefined>({ url: HISTORY_GRANT_PATH, method: 'POST' });
+    const credential = answer?.credential;
+    if (typeof credential !== 'string' || !HISTORY_CREDENTIAL_PATTERN.test(credential)) {
+      throw new Error(HISTORY_GRANT_INVALID);
+    }
+    return credential;
+  }
+
   async function disconnect(): Promise<void> {
     if (activeWallet !== WalletType.PASSKEY) return;
     await logout();
   }
 
-  return { connect, disconnect };
+  return { connect, grantHistory, disconnect };
 }

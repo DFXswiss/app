@@ -182,7 +182,12 @@ const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false } };
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
 
-const DESK_FEES = { blockchain: 'BitcoinRegtest', source: 'fallback', unit: 'sat/vB', rates: { fast: 3, normal: 2, slow: 1 } };
+const DESK_FEES = {
+  blockchain: 'BitcoinRegtest',
+  source: 'fallback',
+  unit: 'sat/vB',
+  rates: { fast: 3, normal: 2, slow: 1 },
+};
 
 // The fiat value wallet-api names for the account's 150 000 sats per currency (the SDK asks in lower
 // case). The app shows it as it is and converts nothing. Placeholder values, not real prices.
@@ -247,7 +252,9 @@ function deskAccount(addresses: string[]): Record<string, unknown> {
 function postedAddresses(raw: string | null): string[] {
   try {
     const body = JSON.parse(raw ?? '{}') as { addresses?: unknown };
-    return Array.isArray(body.addresses) ? body.addresses.filter((item): item is string => typeof item === 'string') : [];
+    return Array.isArray(body.addresses)
+      ? body.addresses.filter((item): item is string => typeof item === 'string')
+      : [];
   } catch {
     return [];
   }
@@ -279,6 +286,15 @@ async function installDeskRoutes(page: Page): Promise<void> {
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) return fulfillJson(route, DESK_FEES);
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
       return fulfillJson(route, deskBalanceHistory(request.postData()));
+    }
+    // The merged history of wallet-api#96 is off here, as in wallet-api's loc environment: the desk keeps its Bitcoin
+    // history (403 WalletFeatureDisabled, wallet-api's WalletFeatureGuard).
+    if (path.includes('/wallet/history') || path.includes('/wallet/dfx-link')) {
+      return fulfillJson(
+        route,
+        { statusCode: 403, code: 'WalletFeatureDisabled', message: 'This wallet feature is disabled' },
+        403,
+      );
     }
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);
   });
@@ -450,7 +466,12 @@ export async function captureBankPurchasePending(page: Page, device: BankBaselin
   await expect(page.getByTestId('passkey-handoff-spinner')).toHaveCount(0);
   await expect(page.getByText('Connecting to your DFX account…')).toHaveCount(0);
   await expect(buy).toBeDisabled();
-  await shootFitted(page, `passkey-${device}-receive-bank-pending.png`, receive.getByTestId('passkey-receive-stage'), buy);
+  await shootFitted(
+    page,
+    `passkey-${device}-receive-bank-pending.png`,
+    receive.getByTestId('passkey-receive-stage'),
+    buy,
+  );
 }
 
 export async function captureBankSalePending(page: Page, device: BankBaselineDevice): Promise<void> {
@@ -489,7 +510,12 @@ export async function captureBankPurchaseError(page: Page, device: BankBaselineD
   await expect(notice).toContainText('Your wallet is fine. Try again in a moment.');
   await expect(receive.getByText('DFX sign-in failed.')).toHaveCount(0);
   await expect(buy).toBeEnabled();
-  await shootFitted(page, `passkey-${device}-receive-bank-error.png`, receive.getByTestId('passkey-receive-stage'), buy);
+  await shootFitted(
+    page,
+    `passkey-${device}-receive-bank-error.png`,
+    receive.getByTestId('passkey-receive-stage'),
+    buy,
+  );
 }
 
 export async function captureBankSaleError(page: Page, device: BankBaselineDevice): Promise<void> {
@@ -516,13 +542,7 @@ export const SEND_TXID = 'a'.repeat(64);
 export const PREPARE_CHECK = 'The network fee rate of this payment is above the current fast rate.';
 
 type HandbookSendMode =
-  | 'complete'
-  | 'sending'
-  | 'prepare-error'
-  | 'confirmed-error'
-  | 'submit-unknown'
-  | 'submit-refused'
-  | 'insufficient';
+  'complete' | 'sending' | 'prepare-error' | 'confirmed-error' | 'submit-unknown' | 'submit-refused' | 'insufficient';
 
 // Replaces only the desk send callback. wallet-api still answers fees; nothing is signed or broadcast.
 export async function installHandbookSend(page: Page, mode: HandbookSendMode): Promise<void> {

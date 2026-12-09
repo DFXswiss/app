@@ -14,11 +14,18 @@ jest.mock('../components/home/wallet/passkey-business', () => ({
   saveFile: (...args: unknown[]) => mockSaveFile(...args),
 }));
 const mockSaveFile = jest.fn();
+const mockGrantHistory = jest.fn();
+jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
+  usePasskeyDfxAccount: () => ({ connect: jest.fn(), disconnect: jest.fn(), grantHistory: mockGrantHistory }),
+}));
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import {
+  DFX_LINK_ACTION,
+  DFX_LINK_ACTIVE,
+  DFX_LINK_GRANT,
   DFX_LINK_NOTICES,
   type BusinessEntry,
   type BusinessHistoryClient,
@@ -79,22 +86,17 @@ async function show() {
 }
 
 describe('PasskeyBusinessHistory', () => {
-  const env = process.env as Record<string, string | undefined>;
-  const nodeEnv = env.NODE_ENV;
-
   beforeEach(() => {
     FeatureFlags.walletBusinessHistory = true;
     setOpenPasskey({ token: 'wallet-token', bitcoinNetwork: 'mainnet' });
-    delete window.__dfxHandbookBusinessHistory;
     onOpen.mockReset();
     mockSaveFile.mockReset();
+    mockGrantHistory.mockReset();
   });
 
   afterEach(() => {
     // Unmount first: closing the session under a shown list would start a new load.
     cleanup();
-    env.NODE_ENV = nodeEnv;
-    delete window.__dfxHandbookBusinessHistory;
     setOpenPasskey(undefined);
   });
 
@@ -194,11 +196,13 @@ describe('PasskeyBusinessHistory', () => {
     expect(screen.getByText('Swapped')).toBeInTheDocument();
   });
 
-  it('shows no notice for an active link, and the history without one when the link cannot be read', async () => {
+  it('says that an active link is linked, and shows the history without a notice when the link cannot be read', async () => {
     mockUseWalletApi.mockReturnValue(client({ getDfxLink: jest.fn().mockResolvedValue({ state: 'active' }) }));
     const view = await show();
     expect(screen.getByText('Swapped')).toBeInTheDocument();
+    expect(screen.getByText(DFX_LINK_ACTIVE)).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: DFX_LINK_ACTION })).not.toBeInTheDocument();
     view.unmount();
 
     mockUseWalletApi.mockReturnValue(
@@ -208,6 +212,37 @@ describe('PasskeyBusinessHistory', () => {
     expect(screen.getByText('Swapped')).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(DFX_LINK_ACTIVE)).not.toBeInTheDocument();
+  });
+
+  it('links the DFX account from the history and loads the first page again while the list stays', async () => {
+    setOpenPasskey({ token: 'wallet-token', bitcoinNetwork: 'mainnet', keys: { ring: true } as never });
+    mockGrantHistory.mockResolvedValue(`dfxh_${'B'.repeat(43)}`);
+    const again = deferred<{ entries: BusinessEntry[]; nextCursor: null }>();
+    const api = client({
+      getDfxLink: jest.fn().mockResolvedValueOnce({ state: 'none' }).mockResolvedValue({ state: 'active' }),
+      saveDfxLink: jest.fn().mockResolvedValue({ state: 'active' }),
+      getHistory: jest
+        .fn()
+        .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: null })
+        .mockReturnValueOnce(again.promise),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+
+    await show();
+    expect(screen.getByText(DFX_LINK_GRANT)).toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: DFX_LINK_ACTION })));
+
+    expect(mockGrantHistory).toHaveBeenCalledWith({ ring: true });
+    expect(api.saveDfxLink).toHaveBeenCalledWith({ credential: `dfxh_${'B'.repeat(43)}` });
+    expect(screen.getByText(DFX_LINK_ACTIVE)).toBeInTheDocument();
+    expect(api.getHistory).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Swapped')).toBeInTheDocument();
+    expect(screen.queryByText('Loading transactions…')).not.toBeInTheDocument();
+
+    await act(async () => again.resolve({ entries: [entry('d-1', { kind: 'buy' })], nextCursor: null }));
+    expect(screen.getByText('Bought')).toBeInTheDocument();
+    expect(screen.getByText(DFX_LINK_ACTIVE)).toBeInTheDocument();
   });
 
   it('shows the loading state until the answer is in, then a failed load with a retry', async () => {
@@ -400,17 +435,14 @@ describe('PasskeyBusinessHistory', () => {
     expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-wallet-cointracking-withoutDfxExport.csv');
   });
 
-  it('takes the handbook answers outside production only', async () => {
-    const api = client();
+  it('takes no answers of the page in place of wallet-api', async () => {
     mockUseWalletApi.mockReturnValue({ getConfig: jest.fn() });
-    window.__dfxHandbookBusinessHistory = api;
-
-    const view = await show();
-    expect(screen.getByText('Swapped')).toBeInTheDocument();
-    view.unmount();
-
-    env.NODE_ENV = 'production';
-    await show();
-    expect(screen.getByText('Bitcoin history')).toBeInTheDocument();
+    (window as unknown as { __dfxHandbookBusinessHistory?: unknown }).__dfxHandbookBusinessHistory = client();
+    try {
+      await show();
+      expect(screen.getByText('Bitcoin history')).toBeInTheDocument();
+    } finally {
+      delete (window as unknown as { __dfxHandbookBusinessHistory?: unknown }).__dfxHandbookBusinessHistory;
+    }
   });
 });

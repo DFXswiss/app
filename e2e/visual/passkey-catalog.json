@@ -634,13 +634,19 @@
       "id": "business-history",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history",
-      "description": "Merged history: a swap as one entry, a pending buy, an unassigned deposit, the CoinTracking export and link"
+      "description": "Merged history of a linked DFX account (the linked note): a swap as one entry, a pending buy, an unassigned deposit, the CoinTracking export and link"
     },
     {
       "id": "business-history-chain-only",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-chain-only",
-      "description": "Merged history while the DFX account is not linked: the notice and only the wallet's own chain transactions"
+      "description": "Merged history while the DFX account is not linked: the notice, the history grant with Link DFX account, and only the wallet's own chain transactions"
+    },
+    {
+      "id": "business-link-failed",
+      "source": "src/components/home/wallet/passkey-dfx-link.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-link-failed",
+      "description": "History grant after a link that failed: the DFX login or the history credential did not succeed, nothing reached wallet-api"
     },
     {
       "id": "business-history-empty",

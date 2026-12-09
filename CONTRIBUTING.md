@@ -186,8 +186,9 @@ sets them), and point 5 as follows:
   is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
   login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
 - `walletBusinessHistory`: when it is off, the passkey wallet shows its Bitcoin history and transaction page and asks
-  wallet-api for none of `GET /v1/wallet/dfx-link`, `GET /v1/wallet/history`, `GET /v1/wallet/history/:id`, the
-  receipt of an entry or the CoinTracking export; no export button and no link to the CoinTracking connection show.
+  wallet-api for none of `GET /v1/wallet/dfx-link`, `PUT /v1/wallet/dfx-link`, `GET /v1/wallet/history`,
+  `GET /v1/wallet/history/:id`, the receipt of an entry or the CoinTracking export, and asks the DFX API for no history
+  credential; no export button, no link to the CoinTracking connection and no history grant show.
   The same holds while the installed `@dfx.swiss/react` offers no history calls, and when wallet-api answers 403
   `WalletFeatureDisabled` (its switches `dfxHistory` and `businessReceipts`).
   `src/__tests__/passkey-business-history.test.tsx` and `src/__tests__/passkey-business-detail.test.tsx` test both
@@ -472,7 +473,11 @@ the user opens (for example a transaction on a block explorer) are not calls.
 There is one exception, decided by the owner on 2026-12-01 and drawn narrowly: the DFX API is DFX's own core service,
 not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.ts`) and the app's existing buy and
 sell flows run against it. Nothing else: not swap, not KYC, not banking, and wallet data (balances, history, prices,
-fees, the blocklist) never comes through the DFX API, only from wallet-api.
+fees, the blocklist) never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask
+the DFX API for the read-only history credential of the user's DFX account and hand only that credential to wallet-api
+(`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's `docs/architecture-rule.md`), after the user
+granted it on the history (`passkey-dfx-link.tsx`, `grantHistory` in `passkey-dfx-account.ts`). The wallet never reads
+the DFX history itself; wallet-api's sync service does.
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
