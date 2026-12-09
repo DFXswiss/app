@@ -1,7 +1,7 @@
 /**
  * Passkey wallet lock and sign-out against the real wallet-api (measure M-07): the real frontend, wallet-api with
- * its own Postgres and the gateway, a Chromium virtual authenticator with the PRF extension
- * (fixtures/passkey-wallet.ts). Every closed session of the app must be ended on wallet-api (`POST
+ * its own Postgres, front-api (which forwards `/v1/wallet/*` to it through wallet-link), and a Chromium virtual
+ * authenticator with the PRF extension (fixtures/passkey-wallet.ts). Every closed session of the app must be ended on wallet-api (`POST
  * /v1/wallet/logout`), so the token the browser held is refused afterwards.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts). This file covers what
