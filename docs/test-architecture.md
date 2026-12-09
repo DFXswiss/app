@@ -1338,14 +1338,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   opened without an account do not call that stub and keep the same in-memory passkey object. It does
   not prove a real DFX session, the published SDK, the real layout shell or destruction of actual key
   material.
-- **The logout lock unit tests replace the lock and the chart cache.**
+- **The logout lock unit tests replace the lock, the chart cache and the portfolio cache.**
   `src/__tests__/wallet.context.test.tsx` replaces `lockOpenPasskey` with a `jest.fn` next to its
   in-memory session hooks; a green run proves the provider calls it exactly on the step from logged in to
   logged out (not for a session that was never logged in, not while the session is uninitialised, and not
   when a passkey hand-off sign-in fails). `src/__tests__/passkey-lock.test.ts` replaces `clearChartCache`
-  of `passkey-chart` with a `jest.fn` and uses a `jest.fn` for `keys.wipe`; a green run proves the lock
-  wipes the ring, closes the session and asks for the cache to be cleared. Neither proves a real DFX
-  logout, that the real chart cache is emptied, or destruction of actual key material.
+  of `passkey-chart` and `clearPortfolioCache` of `passkey-portfolio` with `jest.fn`s and uses a `jest.fn` for
+  `keys.wipe`; a green run proves the lock wipes the ring, closes the session and asks for both caches to be
+  cleared. Neither proves a real DFX logout, that the real chart or portfolio cache is emptied, or destruction of
+  actual key material.
 - **The CSP report function test calls the Pages Function by hand.**
   `src/__tests__/csp-report-function.test.ts` calls `onRequest` with a hand-built `{ request }` context
   instead of the Cloudflare runtime, captures `console.log` (the Workers Logs sink) with a spy and spies on
