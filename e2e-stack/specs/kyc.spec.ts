@@ -251,6 +251,36 @@ test.describe('KYC area e2e', () => {
     await expect(page.getByText('Terminated', { exact: true })).toBeVisible();
   });
 
+  // The country list of the KYC forms and the language list of the app come from front-api's database routes
+  // (compose.yml, front-api: FRONT_API_DB_ROUTES), read with its read-only login: the browser's requests are answered
+  // with `x-front-api: db`, and each body is the API's own answer for the same rows.
+  test('/kyc loads countries and languages from front-api database routes', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-db-routes', kycLevel: 0, language: 'EN' });
+    const answerOf = (path: string) =>
+      page.waitForResponse(
+        (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === path,
+      );
+    const countryResponse = answerOf('/v1/country');
+    const languageResponse = answerOf('/v1/language');
+
+    await openScreen(page, '/kyc', user.jwt);
+    await expect(page.getByText('KYC level', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    for (const [path, pending] of [
+      ['/v1/country', countryResponse],
+      ['/v1/language', languageResponse],
+    ] as const) {
+      const response = await pending;
+      expect(response.status(), path).toBe(200);
+      expect(response.headers()['x-front-api'], path).toBe('db');
+      const upstream = await fetch(`${apiBase()}${path}`);
+      expect(upstream.status, path).toBe(200);
+      expect(await response.json(), path).toEqual(await upstream.json());
+    }
+    const countries = (await (await countryResponse).json()) as { symbol: string }[];
+    expect(countries.map((country) => country.symbol)).toContain('CH');
+  });
+
   test('/kyc without session redirects to login (useUserGuard)', async ({ page }) => {
     await page.goto('/kyc');
     await page.waitForURL((url) => url.pathname.includes('/login'), { timeout: 15000 });
