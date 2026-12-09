@@ -1,7 +1,7 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from './visual/fixtures';
 
 // Bootstrap calls are mocked so the signed-out home toolbox renders without a live API. The
-// BUY/SELL/SWAP images still load from dfx.swiss. A green run does not prove the passkey sign-in
+// BUY/SELL/SWAP images come from their copies in e2e/fixtures/external (e2e/visual/fixtures.ts). A green run does not prove the passkey sign-in
 // behind /wallet; wallet-entry.spec.ts and passkey-login.spec.ts cover that screen.
 
 const LANGUAGES = [

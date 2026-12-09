@@ -32,6 +32,14 @@ enum StoreKey {
   QUERY_PARAMS = 'dfx.srv.queryParams',
 }
 
+function removeHideTargetSelection(params: AppParams): AppParams {
+  const copy = { ...params };
+
+  delete copy.hideTargetSelection;
+
+  return copy;
+}
+
 export function useStore(): StoreInterface {
   function set(key: StoreKey, value: string) {
     storageSet('localStorage', key, value);
@@ -81,15 +89,21 @@ export function useStore(): StoreInterface {
       set: (value: InfoBanner) => setJson(StoreKey.INFO_BANNER, value),
       remove: () => remove(StoreKey.INFO_BANNER),
     },
+    // `hideTargetSelection` is never stored: it hides the receiving address and is accepted only from the
+    // embedding partner of the current page (SEC-074); a value an older version stored is dropped when read
     queryParams: {
-      // Older versions stored the unsigned `bank-account` link parameter here; it never applies to a later visit
-      // (SEC-077), so a stored one is not returned.
+      // Older versions stored the unsigned `bank-account` link parameter (SEC-077) and `hide-target-selection`
+      // (SEC-074) here; neither applies to a later visit, so a stored one is dropped from the store when it is read.
       get: () => {
         const params = getJson<AppParams>(StoreKey.QUERY_PARAMS);
-        if (params) delete params.bankAccount;
-        return params;
+        if (params?.hideTargetSelection === undefined && params?.bankAccount === undefined) return params;
+
+        const storable = removeHideTargetSelection(params);
+        delete storable.bankAccount;
+        setJson(StoreKey.QUERY_PARAMS, storable);
+        return storable;
       },
-      set: (value: AppParams) => setJson(StoreKey.QUERY_PARAMS, value),
+      set: (value: AppParams) => setJson(StoreKey.QUERY_PARAMS, removeHideTargetSelection(value)),
       remove: () => remove(StoreKey.QUERY_PARAMS),
     },
   };

@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const MASTER_ID = 322301;
 const OTHER_ID = 322302;
@@ -182,7 +182,6 @@ test.describe('Compliance account merge form', () => {
     await sectionHeading.evaluate((element) => element.scrollIntoView({ block: 'start' }));
     await expect(page).toHaveScreenshot('compliance-account-merge-01-preview.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
     expect(unexpectedRequests).toEqual([]);
 
@@ -199,7 +198,6 @@ test.describe('Compliance account merge form', () => {
     await sectionHeading.evaluate((element) => element.scrollIntoView({ block: 'start' }));
     await expect(page).toHaveScreenshot('compliance-account-merge-02-name-mismatch.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
     expect(unexpectedRequests).toEqual([]);
   });

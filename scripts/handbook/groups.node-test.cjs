@@ -10,10 +10,21 @@ const {
   candidateKeyFromFilename,
   comparisonBaseFromFilename,
   listPngFiles,
+  parseBadges,
   resolveGroupKeys,
   screenshotNames,
   sortStrings,
 } = require('./groups.js');
+
+test('badges: MetaMask macOS, macOS, CI linux, none', () => {
+  assert.deepEqual(parseBadges('a.spec.ts-x-chromium-metamask-darwin.png'), {
+    project: 'chromium-metamask',
+    platform: 'darwin',
+  });
+  assert.deepEqual(parseBadges('a.spec.ts-x-chromium-darwin.png'), { project: 'chromium', platform: 'darwin' });
+  assert.deepEqual(parseBadges('a.spec.ts-x-chromium-linux.PNG'), { project: 'chromium', platform: 'linux' });
+  assert.deepEqual(parseBadges('manual.png'), { project: null, platform: null });
+});
 
 test('candidate keys: spec prefix, numbered step, first dash, whole name', () => {
   assert.equal(candidateKeyFromFilename('buy.spec.ts-buy-01-chromium-darwin.png'), 'buy');

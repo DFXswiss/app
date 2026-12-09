@@ -13,12 +13,15 @@ import {
   expect,
   gotoWithSession,
   headerBackButton,
+  loginSignature,
   normPath,
   openScreen,
   PARTNER_RETURN_URI,
   queryOne,
+  signatureLogin,
   test,
   testWallet,
+  UNKNOWN_RETURN_URI,
 } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 
@@ -289,6 +292,179 @@ test.describe('Cross-cutting', () => {
       expect(await authToken(page), 'JWT without account claim must not authenticate').toBeFalsy();
     });
 
+    // SEC-083: a link never replaces a session of another account without the visitor's confirmation.
+    test.describe('a login link while signed in', () => {
+      const SWITCH_PROMPT = { name: 'Switch account?' };
+
+      function exactly(address: string): RegExp {
+        return new RegExp(`^${escapeRegExp(address)}$`, 'i');
+      }
+
+      /** Records the sign-ins the browser sends to POST /v1/auth. */
+      function recordSignIns(page: Page): string[] {
+        const signIns: string[] = [];
+        page.on('request', (request) => {
+          if (request.method() === 'POST' && /\/v1\/auth$/.test(new URL(request.url()).pathname)) {
+            signIns.push(request.postData() ?? '');
+          }
+        });
+        return signIns;
+      }
+
+      test('a session link of another account asks first; Keep stays in the current account', async ({ page }) => {
+        const visitor = await createUser({ tag: 'cc-link-keep-visitor', language: 'EN' });
+        const author = await createUser({ tag: 'cc-link-keep-author', language: 'EN' });
+        await gotoWithSession(page, '/', visitor.jwt);
+
+        await page.goto(`/buy?session=${encodeURIComponent(author.jwt)}&hide-target-selection=true`);
+
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toBeVisible({ timeout: 15000 });
+        await expect(page.getByText(exactly(visitor.address))).toBeVisible();
+        await expect(page.getByText(exactly(author.address))).toBeVisible();
+        expect(await authToken(page), 'the prompt must not replace the session').toBe(visitor.jwt);
+        await expectParamStripped(page, 'session');
+        const signIns = recordSignIns(page);
+
+        await page.getByRole('button', { name: 'Keep current account' }).click();
+
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
+        await page.waitForLoadState('networkidle');
+        expect(await authToken(page), 'Keep must leave the session of the visitor').toBe(visitor.jwt);
+        expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.launchCredentials'))).toBeNull();
+        expect(signIns, 'Keep sends no sign-in').toEqual([]);
+      });
+
+      test('a session link of another account switches after the visitor confirms', async ({ page }) => {
+        const visitor = await createUser({ tag: 'cc-link-switch-visitor', language: 'EN' });
+        const author = await createUser({ tag: 'cc-link-switch-author', language: 'EN' });
+        await gotoWithSession(page, '/', visitor.jwt);
+
+        await page.goto(`/buy?session=${encodeURIComponent(author.jwt)}&hide-target-selection=true`);
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toBeVisible({ timeout: 15000 });
+        await page.getByRole('button', { name: 'Switch account' }).click();
+
+        await expect
+          .poll(() => authToken(page), { message: 'Switch must sign in to the account of the link', timeout: 15000 })
+          .toBe(author.jwt);
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
+        await expectParamStripped(page, 'session');
+        // SEC-074: a link that switched the account does not hide where the purchase is paid out.
+        const storedParams = await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'));
+        expect(storedParams ?? '').not.toContain('hideTargetSelection');
+      });
+
+      test('an address and signature link of another account asks first and switches on confirm', async ({ page }) => {
+        const visitor = await createUser({ tag: 'cc-link-addr-visitor', language: 'EN' });
+        const author = await createUser({ tag: 'cc-link-addr-author', language: 'EN' });
+        await gotoWithSession(page, '/', visitor.jwt);
+        const signIns = recordSignIns(page);
+
+        const signature = await loginSignature(author.wallet);
+        await page.goto(`/?address=${encodeURIComponent(author.address)}&signature=${encodeURIComponent(signature)}`);
+
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toBeVisible({ timeout: 15000 });
+        await expect(page.getByText(exactly(author.address))).toBeVisible();
+        expect(signIns, 'nothing signs in before the visitor decides').toEqual([]);
+        expect(await authToken(page)).toBe(visitor.jwt);
+
+        await page.getByRole('button', { name: 'Switch account' }).click();
+
+        await expect
+          .poll(
+            async () => {
+              const token = await authToken(page);
+              return token ? decodeJwtPayload(token).account : undefined;
+            },
+            { message: 'Switch must sign in to the account of the link', timeout: 20000 },
+          )
+          .toBe(decodeJwtPayload(author.jwt).account);
+        expect(signIns).toHaveLength(1);
+      });
+
+      test('a malformed or expired session link keeps the current session', async ({ page }) => {
+        const visitor = await createUser({ tag: 'cc-link-malformed', language: 'EN' });
+        await gotoWithSession(page, '/', visitor.jwt);
+
+        for (const session of [
+          'not-a-jwt-at-all',
+          makeJwt({ role: 'User', exp: Math.floor(Date.now() / 1000) + 3600 }),
+          makeJwt({ account: 999999, role: 'User', exp: Math.floor(Date.now() / 1000) - 60 }),
+        ]) {
+          await page.goto(`/?session=${encodeURIComponent(session)}`);
+          await page.waitForLoadState('networkidle');
+          await expectParamStripped(page, 'session');
+          await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
+          expect(await authToken(page), `the link "${session}" must not end the session`).toBe(visitor.jwt);
+        }
+      });
+
+      test('a session link of the same account that the API rejects keeps the session', async ({ page }) => {
+        const visitor = await createUser({ tag: 'cc-link-same-forged', language: 'EN' });
+        await gotoWithSession(page, '/', visitor.jwt);
+        // The visitor's own claims (account and address, not expired) with a signature the API does not accept.
+        const [header, payload] = visitor.jwt.split('.');
+        const forged = `${header}.${payload}.${'A'.repeat(43)}`;
+        const signIns = recordSignIns(page);
+        // Public endpoints answer 200 also to the forged session; only GET user proves or refutes it. Wait for the
+        // API's 401 to that request instead of relying on the order of the answers.
+        const userRejected = page.waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' &&
+            /\/v\d+\/user\/?$/.test(new URL(response.url()).pathname) &&
+            response.request().headers()['authorization'] === `Bearer ${forged}`,
+          { timeout: 15000 },
+        );
+
+        await page.goto(`/buy?session=${encodeURIComponent(forged)}`);
+
+        expect((await userRejected).status(), 'the API rejects the forged session').toBe(401);
+        await expectParamStripped(page, 'session');
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
+        await expect
+          .poll(() => authToken(page), { message: 'the rejected link must give the session back', timeout: 15000 })
+          .toBe(visitor.jwt);
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(2000);
+        expect(await authToken(page), 'the visitor stays signed in on the buy screen').toBe(visitor.jwt);
+        expect(signIns, 'a session link sends no sign-in').toEqual([]);
+      });
+
+      test('a failing address link of the same account keeps the session on the buy screen', async ({ page }) => {
+        const visitor = await createUser({ tag: 'cc-link-same-bad-signature', language: 'EN' });
+        await gotoWithSession(page, '/', visitor.jwt);
+        // A real signature of another wallet: well-formed, but not the visitor's.
+        const wrongSignature = await loginSignature(testWallet(41));
+        const signIns = recordSignIns(page);
+
+        await page.goto(
+          `/buy?address=${encodeURIComponent(visitor.address)}&signature=${encodeURIComponent(wrongSignature)}`,
+        );
+
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
+        await expect.poll(() => signIns.length, { message: 'the link signs in once', timeout: 15000 }).toBe(1);
+        await expect
+          .poll(() => authToken(page), { message: 'the failed link must give the session back', timeout: 15000 })
+          .toBe(visitor.jwt);
+        // The buy screen changes its parameters (blockchain) after the restore; that must not try the link again.
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(2000);
+        expect(signIns, 'the failed link is not tried again').toHaveLength(1);
+        expect(await authToken(page), 'the visitor stays signed in on the buy screen').toBe(visitor.jwt);
+      });
+
+      test('a session link of the same account signs in without asking', async ({ page }) => {
+        const visitor = await createUser({ tag: 'cc-link-same', language: 'EN' });
+        await gotoWithSession(page, '/', visitor.jwt);
+        const again = await signatureLogin(visitor.wallet);
+
+        await page.goto(`/?session=${encodeURIComponent(again)}`);
+
+        await expect.poll(() => authToken(page), { timeout: 15000 }).toBe(again);
+        await page.waitForLoadState('networkidle');
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
+      });
+    });
+
     test('address+signature params log in and are stripped', async ({ page }) => {
       // Fresh wallet so we exercise the URL credential path, not a pre-minted session JWT.
       const wallet = testWallet(40);
@@ -368,6 +544,20 @@ test.describe('Cross-cutting', () => {
       // Closing navigates about 2 s later (setTimeout in closeServices); assert the URL only, because
       // the page then lives on the partner origin with storage of its own.
       await page.waitForURL((url) => url.href === PARTNER_RETURN_URI, { timeout: 15000 });
+    });
+
+    test('session launch ignores a redirect-uri that is not a known return target', async ({ page }) => {
+      const user = await createUser({ tag: 'cc-unknown-redirect', language: 'EN' });
+
+      await gotoWithSession(page, '/?redirect-uri=' + encodeURIComponent(UNKNOWN_RETURN_URI), user.jwt);
+      expect(normPath(new URL(page.url()).pathname)).toBe('/');
+      await expectParamStripped(page, 'redirect-uri');
+
+      // The flow goes on as without a redirect-uri: nothing stored, no way back to it. Standalone, `/` has the wallet
+      // design, whose header logo is the bundled one with the alt text "DFX" (DfxLogo in src/components/navigation.tsx).
+      await expect(page.locator('img[alt="DFX"]')).toBeVisible({ timeout: 15000 });
+      expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri'))).toBeNull();
+      await expect(headerBackButton(page)).toHaveCount(0);
     });
 
     test('lang param changes UI language and is stripped', async ({ page }) => {

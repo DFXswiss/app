@@ -11,6 +11,8 @@ ARG REACT_APP_BUILD_ID=e2e-stack-widget
 ENV REACT_APP_API_URL=${REACT_APP_API_URL}
 ENV REACT_APP_PUBLIC_URL=${REACT_APP_PUBLIC_URL}
 ENV REACT_APP_BUILD_ID=${REACT_APP_BUILD_ID}
+# Feature switches of local builds (src/config/features/loc.json); without it this production build would use prd.json.
+ENV REACT_APP_FEATURE_ENV=loc
 ENV BUILD_PATH=./widget
 ENV GENERATE_SOURCEMAP=false
 ENV CUSTOM_CHUNK_PATH=/widget/

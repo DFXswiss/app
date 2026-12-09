@@ -684,7 +684,7 @@ test.describe('Sepolia USDT Sell E2E Flow', () => {
     console.log('STEP 6: Verifying authentication...');
 
     const authPageContent = await appPage.textContent('body');
-    const isAuthenticated = !authPageContent?.includes('Login to DFX');
+    const isAuthenticated = !authPageContent?.includes('Log in to DFX');
 
     if (!isAuthenticated) {
       console.log('Authentication may have failed, retrying connection...');
@@ -971,7 +971,7 @@ test.describe('MetaMask Login Verification', () => {
 
     // Verify authenticated state
     const pageContent = await appPage.textContent('body');
-    const isAuthenticated = !pageContent?.includes('Login to DFX');
+    const isAuthenticated = !pageContent?.includes('Log in to DFX');
 
     expect(isAuthenticated).toBe(true);
 

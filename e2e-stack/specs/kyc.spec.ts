@@ -377,6 +377,72 @@ test.describe('KYC area e2e', () => {
     expect(await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).toBeNull();
   });
 
+  test('/kyc?code of a merged account does not carry the return target into the account it was merged into', async ({
+    page,
+  }) => {
+    const own = await createUser({ tag: 'kyc-link-merge-return-own', kycLevel: 0, language: 'EN' });
+    const master = await createUser({ tag: 'kyc-link-merge-return-master', kycLevel: -10, language: 'EN' });
+    const merged = await createUser({ tag: 'kyc-link-merge-return-slave', kycLevel: 0, language: 'EN' });
+    await withDb(async (client) => {
+      await client.query(`UPDATE user_data SET status = 'Merged', firstname = $2 WHERE id = $1`, [
+        merged.userDataId,
+        `Merged into ${master.userDataId}`,
+      ]);
+    });
+    const mergedHash = await kycHashOf(merged.userDataId);
+    const masterHash = await kycHashOf(master.userDataId);
+    const target = `/kyc?code=${mergedHash}&kyc-redirect=${encodeURIComponent('https://shares.realunit.ch/done')}`;
+
+    // a session launch clears sessionStorage, so the stored return target is set after it and read on the next load
+    await gotoWithSession(page, '/kyc', own.jwt);
+    await page.evaluate((value) => window.sessionStorage.setItem('dfx.kyc.redirect', value), target);
+    await page.goto(target);
+    await page.getByRole('button', { name: 'Open link' }).click({ timeout: 15000 });
+
+    await expect(page.getByText('Terminated', { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+    const url = new URL(page.url());
+    expect(url.pathname).toBe('/kyc');
+    expect(url.searchParams.get('code')).toBe(masterHash);
+    expect(url.searchParams.get('kyc-redirect')).toBeNull();
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).toBeNull();
+    expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.kyc.redirect'))).toBeNull();
+  });
+
+  test('/profile?code of a merged account does not go back to the return target of the merged account', async ({
+    page,
+  }) => {
+    const own = await createUser({ tag: 'kyc-link-merge-back-own', kycLevel: 0, language: 'EN' });
+    const master = await createUser({
+      tag: 'kyc-link-merge-back-master',
+      kycLevel: 30,
+      language: 'EN',
+      completePersonalData: true,
+    });
+    const merged = await createUser({ tag: 'kyc-link-merge-back-slave', kycLevel: 0, language: 'EN' });
+    await withDb(async (client) => {
+      await client.query(`UPDATE user_data SET status = 'Merged', firstname = $2 WHERE id = $1`, [
+        merged.userDataId,
+        `Merged into ${master.userDataId}`,
+      ]);
+    });
+    const mergedHash = await kycHashOf(merged.userDataId);
+    const target = `/kyc?code=${mergedHash}&kyc-redirect=${encodeURIComponent('https://shares.realunit.ch/done')}`;
+
+    // the app context reads the stored return target into memory on load; the master account already meets the
+    // profile level, so its profile screen goes back right after the handoff
+    await gotoWithSession(page, '/kyc', own.jwt);
+    await page.evaluate((value) => window.sessionStorage.setItem('dfx.kyc.redirect', value), target);
+    await page.goto(`/profile?code=${mergedHash}`);
+    await page.getByRole('button', { name: 'Open link' }).click({ timeout: 15000 });
+
+    await page.waitForURL((url) => !url.pathname.endsWith('/profile'), { timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+    expect(new URL(page.url()).pathname).not.toBe('/kyc');
+    expect(page.url()).not.toContain(mergedHash);
+    expect(page.url()).not.toContain('kyc-redirect');
+  });
+
   test('/kyc after a session switch shows only the new account', async ({ page }) => {
     const first = await createUser({ tag: 'kyc-switch-first', kycLevel: 0, language: 'EN' });
     const second = await createUser({ tag: 'kyc-switch-second', kycLevel: -10, language: 'EN' });
@@ -386,7 +452,7 @@ test.describe('KYC area e2e', () => {
     await gotoWithSession(page, '/kyc', first.jwt);
     await expect(page.getByText('Level 0', { exact: true })).toBeVisible({ timeout: 15000 });
 
-    // the first account's token stays stored while the link applies the second account's session
+    // the link of the second account asks first; gotoWithSession confirms the switch
     const codes = recordKycCodes(page);
     await gotoWithSession(page, '/kyc', second.jwt);
 

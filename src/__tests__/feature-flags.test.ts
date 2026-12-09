@@ -1,0 +1,293 @@
+import { execFileSync } from 'child_process';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import {
+  checkedFeatureFlags,
+  exactFeatureFlags,
+  FEATURE_CONFIG,
+  FEATURE_ENVIRONMENT,
+  FEATURE_FLAG_NAMES,
+  FeatureEnvironment,
+  featureEnvironment,
+  FeatureFlags,
+} from 'src/config/feature-flags';
+
+const ROOT = join(__dirname, '..', '..');
+const FEATURES_DIR = join(ROOT, 'src', 'config', 'features');
+const ENVIRONMENTS: FeatureEnvironment[] = ['dev', 'stg', 'prd', 'loc'];
+
+function readConfigFile(environment: string): unknown {
+  return JSON.parse(readFileSync(join(FEATURES_DIR, `${environment}.json`), 'utf8'));
+}
+
+describe('feature configuration files', () => {
+  it('has exactly one file per environment', () => {
+    expect(readdirSync(FEATURES_DIR).sort()).toEqual(ENVIRONMENTS.map((environment) => `${environment}.json`).sort());
+    expect(Object.keys(FEATURE_CONFIG).sort()).toEqual([...ENVIRONMENTS].sort());
+  });
+
+  it.each(ENVIRONMENTS)('defines every switch in %s, and nothing else, as true or false', (environment) => {
+    const config = readConfigFile(environment) as Record<string, unknown>;
+
+    expect(Object.keys(config).sort()).toEqual([...FEATURE_FLAG_NAMES].sort());
+    for (const name of FEATURE_FLAG_NAMES) expect(typeof config[name]).toBe('boolean');
+    expect(checkedFeatureFlags(environment, config)).toEqual(config);
+    expect(FEATURE_CONFIG[environment]).toEqual(config);
+  });
+
+  // JSON.parse keeps only the last of two equal keys, so a file must read back exactly as it parses: this refuses a
+  // switch that is written twice.
+  it.each(ENVIRONMENTS)('writes every switch of %s once', (environment) => {
+    const text = readFileSync(join(FEATURES_DIR, `${environment}.json`), 'utf8');
+
+    expect(text).toBe(`${JSON.stringify(JSON.parse(text), null, 2)}\n`);
+  });
+
+  // Staging and Production have the same feature configuration; loc.json is excluded, like from the rule for new
+  // features. An activation or deactivation changes stg.json and prd.json in the same pull request.
+  it('gives Staging the feature configuration of Production', () => {
+    expect(readConfigFile('stg')).toEqual(readConfigFile('prd'));
+  });
+
+  // The files hold the same values today, so only identity shows that each environment reads its own file.
+  it.each(ENVIRONMENTS)('maps %s to its own file', (environment) => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    expect(FEATURE_CONFIG[environment]).toBe(require(`src/config/features/${environment}.json`));
+  });
+});
+
+describe('featureEnvironment', () => {
+  it.each(ENVIRONMENTS)('selects %s by its name', (environment) => {
+    expect(featureEnvironment(environment, 'production')).toBe(environment);
+    expect(featureEnvironment(environment, 'development')).toBe(environment);
+  });
+
+  it.each([
+    [undefined, 'production'],
+    ['', 'production'],
+    [undefined, 'staging'],
+  ])('treats a build without an environment (%p) and NODE_ENV %p as production', (value, nodeEnv) => {
+    expect(featureEnvironment(value, nodeEnv)).toBe('prd');
+  });
+
+  it.each([
+    [undefined, 'development'],
+    ['', 'test'],
+  ])('treats a run without an environment (%p) and NODE_ENV %p as local', (value, nodeEnv) => {
+    expect(featureEnvironment(value, nodeEnv)).toBe('loc');
+  });
+
+  it('reads NODE_ENV when it is not given', () => {
+    expect(process.env.NODE_ENV).toBe('test');
+    expect(featureEnvironment(undefined)).toBe('loc');
+  });
+
+  it('treats a build without an environment and without NODE_ENV as production', () => {
+    const env = process.env as Record<string, string | undefined>;
+    const nodeEnv = env.NODE_ENV;
+    delete env.NODE_ENV;
+    try {
+      expect(featureEnvironment(undefined)).toBe('prd');
+    } finally {
+      env.NODE_ENV = nodeEnv;
+    }
+  });
+
+  it.each(['prod', 'production', 'DEV', 'toString', '__proto__', 'hasOwnProperty'])(
+    'refuses the unknown environment %s',
+    (value) => {
+      expect(() => featureEnvironment(value)).toThrow(`Unknown feature environment "${value}"`);
+    },
+  );
+});
+
+// The type check of the build refuses a file with an unknown or a missing switch; at runtime the helper only hands
+// the file on, and checkedFeatureFlags below refuses such a file.
+describe('exactFeatureFlags', () => {
+  it('returns the configuration it checks', () => {
+    const config = { serviceNotice: true, passwordWallet: false, debugQuery: false, walletInvitation: true };
+
+    expect(exactFeatureFlags(config)).toBe(config);
+  });
+});
+
+describe('checkedFeatureFlags', () => {
+  it('returns a copy of a complete configuration', () => {
+    const config = { serviceNotice: false, passwordWallet: true, debugQuery: false, walletInvitation: false };
+    const flags = checkedFeatureFlags('test', config);
+
+    expect(flags).toEqual({ serviceNotice: false, passwordWallet: true, debugQuery: false, walletInvitation: false });
+    expect(flags).not.toBe(config);
+  });
+
+  it.each([
+    ['a missing switch', {}, 'Feature configuration of test does not set serviceNotice to true or false'],
+    [
+      'a missing second switch',
+      { serviceNotice: true },
+      'Feature configuration of test does not set passwordWallet to true or false',
+    ],
+    [
+      'a missing fourth switch',
+      { serviceNotice: true, passwordWallet: true, debugQuery: true },
+      'Feature configuration of test does not set walletInvitation to true or false',
+    ],
+    [
+      'a switch that is not true or false',
+      { serviceNotice: 'true', passwordWallet: true, walletInvitation: true },
+      'Feature configuration of test does not set serviceNotice to true or false',
+    ],
+    [
+      'a null switch',
+      { serviceNotice: null, passwordWallet: true, walletInvitation: true },
+      'Feature configuration of test does not set serviceNotice to true or false',
+    ],
+    [
+      'an unknown switch',
+      { serviceNotice: true, passwordWallet: true, debugQuery: true, walletInvitation: true, passkey: true },
+      'Feature configuration of test has the unknown switch passkey',
+    ],
+    ['null', null, 'Feature configuration of test is not an object'],
+    ['an array', [true], 'Feature configuration of test is not an object'],
+    ['a boolean', true, 'Feature configuration of test is not an object'],
+  ])('refuses %s', (_name, config, message) => {
+    expect(() => checkedFeatureFlags('test', config)).toThrow(message);
+  });
+});
+
+describe('FeatureFlags', () => {
+  const original = process.env.REACT_APP_FEATURE_ENV;
+  const env = process.env as Record<string, string | undefined>;
+  const originalNodeEnv = env.NODE_ENV;
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.REACT_APP_FEATURE_ENV;
+    else process.env.REACT_APP_FEATURE_ENV = original;
+    env.NODE_ENV = originalNodeEnv;
+  });
+
+  function loadWith(value: string | undefined, nodeEnv = originalNodeEnv): typeof import('src/config/feature-flags') {
+    if (value === undefined) delete process.env.REACT_APP_FEATURE_ENV;
+    else process.env.REACT_APP_FEATURE_ENV = value;
+    env.NODE_ENV = nodeEnv;
+    let loaded: typeof import('src/config/feature-flags') | undefined;
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      loaded = require('src/config/feature-flags');
+    });
+    return loaded as typeof import('src/config/feature-flags');
+  }
+
+  it('uses the configuration of the environment Jest runs with (local unless the variable is set)', () => {
+    const environment = featureEnvironment(original);
+
+    expect(FEATURE_ENVIRONMENT).toBe(environment);
+    expect(FeatureFlags).toEqual(FEATURE_CONFIG[environment]);
+    expect(FeatureFlags).not.toBe(FEATURE_CONFIG[environment]);
+  });
+
+  it.each(ENVIRONMENTS)('loads the configuration of %s chosen by the build', (environment) => {
+    const loaded = loadWith(environment, 'production');
+
+    expect(loaded.FEATURE_ENVIRONMENT).toBe(environment);
+    expect(loaded.FeatureFlags).toEqual(readConfigFile(environment));
+  });
+
+  it('loads the local configuration without a build environment outside a production build', () => {
+    const loaded = loadWith(undefined);
+
+    expect(loaded.FEATURE_ENVIRONMENT).toBe('loc');
+    expect(loaded.FeatureFlags).toEqual(readConfigFile('loc'));
+  });
+
+  it('loads the production configuration in a production build without a build environment', () => {
+    const loaded = loadWith(undefined, 'production');
+
+    expect(loaded.FEATURE_ENVIRONMENT).toBe('prd');
+    expect(loaded.FeatureFlags).toEqual(readConfigFile('prd'));
+  });
+
+  it('refuses to load with an unknown build environment', () => {
+    expect(() => loadWith('production')).toThrow('Unknown feature environment "production"');
+  });
+
+  it('never changes the configuration of an environment when a flag is switched', () => {
+    const loaded = loadWith('prd');
+    loaded.FeatureFlags.serviceNotice = !loaded.FeatureFlags.serviceNotice;
+
+    expect(loaded.FEATURE_CONFIG.prd).toEqual(readConfigFile('prd'));
+  });
+});
+
+describe.each(['build.sh', 'build-widget.sh'])('scripts/%s', (script) => {
+  let project: string;
+
+  beforeEach(() => {
+    // A copy of the parts of the project the script reads, with react-app-rewired replaced by a stub that
+    // prints the environment the build would see. Nothing is built and the checkout is not touched.
+    project = mkdtempSync(join(tmpdir(), 'feature-env-'));
+    mkdirSync(join(project, 'scripts'));
+    mkdirSync(join(project, 'src', 'config', 'features'), { recursive: true });
+    mkdirSync(join(project, 'bin'));
+    copyFileSync(join(ROOT, 'scripts', script), join(project, 'scripts', script));
+    for (const environment of ENVIRONMENTS) {
+      copyFileSync(
+        join(FEATURES_DIR, `${environment}.json`),
+        join(project, 'src', 'config', 'features', `${environment}.json`),
+      );
+    }
+    writeFileSync(join(project, '.env.sample'), 'REACT_APP_API_URL=x\nREACT_APP_PUBLIC_URL=x\n');
+    writeFileSync(join(project, 'src', 'index.tsx'), '');
+    writeFileSync(join(project, 'src', 'index-widget.tsx'), '');
+    writeFileSync(
+      join(project, 'bin', 'react-app-rewired'),
+      '#!/bin/bash\necho "FEATURE_ENV_SEEN=$REACT_APP_FEATURE_ENV"\n',
+    );
+    chmodSync(join(project, 'bin', 'react-app-rewired'), 0o755);
+  });
+
+  afterEach(() => {
+    rmSync(project, { recursive: true, force: true });
+  });
+
+  function run(args: string[]): string {
+    return execFileSync('bash', [join(project, 'scripts', script), ...args], {
+      cwd: project,
+      encoding: 'utf8',
+      // Only these two variables, so no REACT_APP_FEATURE_ENV of the shell reaches the script. The cast drops the
+      // NODE_ENV and PUBLIC_URL that the app's ProcessEnv type requires; the script needs neither.
+      env: { PATH: `${join(project, 'bin')}:${process.env.PATH ?? ''}`, HOME: project } as unknown as NodeJS.ProcessEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  }
+
+  it.each([
+    [['dev'], 'dev'],
+    [['stg'], 'stg'],
+    [['loc'], 'loc'],
+    [['prod'], 'prd'],
+    [[], 'prd'],
+    [['other'], 'prd'],
+  ])('builds %p with the feature configuration %s', (args, environment) => {
+    const output = run(args);
+
+    expect(output).toContain(`Features: src/config/features/${environment}.json`);
+    expect(output).toContain(`FEATURE_ENV_SEEN=${environment}`);
+  });
+
+  it('fails the build when the feature configuration of the environment is missing', () => {
+    rmSync(join(project, 'src', 'config', 'features', 'stg.json'));
+
+    let failure: { status?: number; stdout?: string; stderr?: string } = {};
+    try {
+      run(['stg']);
+    } catch (error) {
+      failure = error as typeof failure;
+    }
+
+    expect(failure.status).toBe(1);
+    expect(failure.stderr).toContain('Missing feature configuration: src/config/features/stg.json');
+    expect(failure.stdout).not.toContain('FEATURE_ENV_SEEN');
+  });
+});

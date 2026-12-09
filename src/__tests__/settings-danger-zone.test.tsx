@@ -93,6 +93,10 @@ jest.mock('src/config/labels', () => ({
   PhoneCallTimeLabels: {},
 }));
 
+jest.mock('src/contexts/app-handling.context', () => ({
+  useAppHandlingContext: () => ({ isEmbedded: false }),
+}));
+
 jest.mock('src/contexts/layout.context', () => ({
   useLayoutContext: () => ({ rootRef: { current: null } }),
 }));

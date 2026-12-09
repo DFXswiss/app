@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const OTP = 'synthetic-merge-otp';
 const KYC_HASH = 'SYNTHETIC_MASTER_KYC_HASH';
@@ -126,7 +126,14 @@ async function expectNoButtons(page: Page): Promise<void> {
 }
 
 async function expectScreenshot(page: Page, name: string): Promise<void> {
-  await expect(page).toHaveScreenshot(name, { fullPage: true, maxDiffPixels: 1000, animations: 'disabled' });
+  // The header logo is a picture of another host, answered from its copy (e2e/visual/fixtures.ts) after the first
+  // paint. Without this wait a screenshot can be taken, and found stable, before the logo arrives (the loading state
+  // did so in a gate run, with the preview request still open).
+  await expect.poll(() => page.evaluate(() => Array.from(document.images).every((image) => image.complete))).toBe(true);
+  await page.evaluate(() =>
+    Promise.all(Array.from(document.images).map((image) => image.decode().catch(() => undefined))),
+  );
+  await expect(page).toHaveScreenshot(name, { fullPage: true, animations: 'disabled' });
 }
 
 test.describe('Account Merge - UI Flow', () => {

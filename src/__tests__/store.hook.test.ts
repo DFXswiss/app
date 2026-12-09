@@ -244,6 +244,18 @@ describe('useStore', () => {
       const { result } = renderHook(() => useStore());
 
       expect(result.current.queryParams.get()).toEqual({ mode: 'sell' });
+      expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ mode: 'sell' });
+    });
+
+    it('drops a stored bank-account and hideTargetSelection together (SEC-077, SEC-074)', () => {
+      localStorageMock.setItem(
+        'dfx.srv.queryParams',
+        JSON.stringify({ wallet: 'Stored', bankAccount: 'DE89370400440532013000', hideTargetSelection: 'true' }),
+      );
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toEqual({ wallet: 'Stored' });
+      expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ wallet: 'Stored' });
     });
 
     it('should remove queryParams', () => {
@@ -255,6 +267,42 @@ describe('useStore', () => {
       });
 
       expect(result.current.queryParams.get()).toBeUndefined();
+    });
+
+    // SEC-074: hiding the receiving address is accepted for the current page only and never stored
+    it('never stores hideTargetSelection', () => {
+      const { result } = renderHook(() => useStore());
+
+      act(() => {
+        result.current.queryParams.set({ wallet: 'Partner', hideTargetSelection: 'true' });
+      });
+
+      expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ wallet: 'Partner' });
+      expect(result.current.queryParams.get()).toEqual({ wallet: 'Partner' });
+    });
+
+    it('drops a hideTargetSelection an older version stored, when it is read', () => {
+      localStorageMock.setItem('dfx.srv.queryParams', JSON.stringify({ wallet: 'Stored', hideTargetSelection: 'true' }));
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toEqual({ wallet: 'Stored' });
+      expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ wallet: 'Stored' });
+    });
+
+    it('drops an empty hideTargetSelection an older version stored as well', () => {
+      localStorageMock.setItem('dfx.srv.queryParams', JSON.stringify({ hideTargetSelection: '' }));
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toEqual({});
+      expect(localStorageMock.getItem('dfx.srv.queryParams')).toBe('{}');
+    });
+
+    it('returns a stored null as it is', () => {
+      localStorageMock.setItem('dfx.srv.queryParams', 'null');
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toBeNull();
+      expect(localStorageMock.getItem('dfx.srv.queryParams')).toBe('null');
     });
   });
 

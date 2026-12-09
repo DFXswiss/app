@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * E2E Visual Regression: Assign unassigned bank transfer
@@ -97,9 +97,7 @@ async function installSyntheticApi(
 
     if (
       request.method() === 'GET' &&
-      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(
-        path,
-      )
+      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(path)
     ) {
       await fulfillJson(route, []);
       return;
@@ -221,10 +219,7 @@ test.describe('Assign unassigned bank transfer', () => {
 
     await page.waitForLoadState('networkidle');
 
-    await expect(page).toHaveScreenshot(
-      'assign-tx-02-single-target-preselected.png',
-      { fullPage: true },
-    );
+    await expect(page).toHaveScreenshot('assign-tx-02-single-target-preselected.png', { fullPage: true });
 
     // Second open uses the cached transactionTargets path (no re-fetch). Before the fix
     // setValue only ran inside the fetch branch, so the target stayed empty and submit
@@ -267,10 +262,7 @@ test.describe('Assign unassigned bank transfer', () => {
 
     await page.waitForLoadState('networkidle');
 
-    await expect(page).toHaveScreenshot(
-      'assign-tx-03-multiple-targets-none-preselected.png',
-      { fullPage: true },
-    );
+    await expect(page).toHaveScreenshot('assign-tx-03-multiple-targets-none-preselected.png', { fullPage: true });
 
     expect(unexpectedRequests).toEqual([]);
   });
