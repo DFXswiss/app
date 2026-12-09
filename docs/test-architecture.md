@@ -1619,14 +1619,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   link in a new browser context (`browser.newContext()`), which shares no cookies, `localStorage` or
   `sessionStorage` with the WebView: it stands for the mail app or another browser where nobody is signed in. Opening
   the link only shows the preview; the case clicks "Add wallet address", then asserts the confirmation and that
-  "My account" opens `/account` with the verified account's `code`, not the `return-url`. Back on the WebView, the case taps OK only 11 seconds after the merge confirmation: the API's
-  `authenticate` reads the user by address through a cache that resets every 10 seconds (`userCache` in the backend's
-  `auth.service.ts`), so within that window a sign-in still returns a session for the wallet's former account and
-  `GET /v2/user` answers 401 "User is merged". The wait models a person who confirms the mail in another app and
-  returns to the wallet later than that. OK must then sign in again with the launch signature (`POST /v1/auth`) and
-  end on `/sell` with the amount, the partner redirect URI in `sessionStorage`, a session for the merged account with
-  a KYC level above 0 and no visit to `/login`. A green run does not prove that a return within 10 seconds of the
-  confirmation renews the session, that a mail reaches a mailbox, that a real
+  "My account" opens `/account` with the verified account's `code`, not the `return-url`. Back on the WebView, OK
+  reloads the user with the session of the merged-away account, which the API rejects with 401. Since SEC-084 the app
+  never sends the launch signature a second time: the case asserts that no `POST /v1/auth` follows, that the session
+  ends and that the page goes to `/login`, and that the launch signature is in neither `localStorage` nor
+  `sessionStorage`. A green run does not prove that a mail reaches a mailbox, that a real
   mail app or WebView keeps its storage as a browser context does, what `/account` shows without a session (the case
   checks only the target the button opens), or that a verified account reaches level 50 through the product path.
 - **The full-stack `/sell` merge case with a session confirms the mail in the signed-in browser context.** A second
@@ -1641,18 +1638,26 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the verified account's `userDataId`. A green run does not prove that a real mail app opens the link in the browser
   where the partner WebView is signed in, that a mail reaches a mailbox, or what the WebView page itself shows after
   the confirmation in the other page.
-- **The re-login after a merge is proven by unit tests against a replaced `fetch`.**
-  `src/__tests__/session-renewal.test.ts` and the session-renewal cases of `src/__tests__/wallet-context.test.tsx`
-  answer `window.fetch` with synthetic 401 and 200 responses and replace `renew` or the SDK's `authenticate`. A green
-  run proves that a 401 for the current session of the launch address (a hex address in any letter case, any other
-  address exactly) signs in once with the launch credentials and resends the request with the new session, and that
-  every other 401 (no launch credentials, another address, a session that is no longer the current one, a session
-  another login replaced during the re-login, the sign-in itself, a failed re-login, a rejected new session) reaches
-  the caller unchanged, and that a wallet login or a set session drops the launch credentials.
-  `session-renewal.test.ts` passes its own current-session reader; the wallet-context cases let the provider read
-  `localStorage['dfx.authenticationToken']`, which they set themselves. It does not prove what the SDK does with the
-  answer, nor that the SDK keeps that key in step with the session it sends; the full-stack merge case above covers
-  the real path.
+- **The single-use sign-in challenge (SEC-084) runs full-stack only against a backend that issues none.** The
+  harness builds the backend from `develop`, which does not issue the challenge of DFXswiss/backend#6214 yet. The
+  full-stack cases of `e2e-stack/specs/auth.spec.ts` that log in with the command-line wallet and with an injected
+  wallet read the answer of `GET /v1/auth/signMessage` and the body of `POST /v1/auth` and accept both shapes: the
+  challenge signed and sent back when the API issues one, the static message without a `challenge` when it does not.
+  A green run against today's backend proves only the second shape. The cases for a custodial Lightning address
+  (static message, no `challenge`, a second sign-in with the stored signature), for a failed sign-in and for the
+  expiry of the shown challenge (the page clock moved forward) branch on the issued shape: against today's backend
+  they prove that the static message stays and is sent without a challenge, not that a new challenge replaces the
+  old one. The challenge path is proven by `src/__tests__/wallet-context.test.tsx`,
+  `src/__tests__/connect-cli.test.tsx` and `src/__tests__/sign-in-challenge.hook.test.ts` against a replaced API;
+  they do not prove that the backend accepts what the app sends.
+  The pairing with DFXswiss/backend#6214 through `e2e-companion.json`, which would run the challenge shape in the
+  shared stack, cannot work today, so this pull request does not change `e2e-companion.json`: backend#6214 is a
+  draft that conflicts with `develop` (GitHub `mergeable_state` dirty at head `c747388de91e2575a178d52fccb686559ac3766a`),
+  its own `e2e-companion.json` names app#1670 instead of app#1774, and that head carries no A38 review state, which
+  the coordinator requires on every open side before paired code runs. An app file naming backend#6214 would only
+  make the coordinator post a failing `Full-stack E2E (paired)` status. The pair becomes possible once backend#6214
+  is rebased onto `develop`, names app#1774 in its companion file and is reviewed under A38; then this pull request
+  adds `{ "repository": "DFXswiss/backend", "pull_request": 6214, "app_pull_request": 1774 }`.
 - **A widget ignoring a stale redirect URI in the session store is proven by the unit test only.**
   `src/__tests__/app-handling-context.test.tsx` ("does not take the redirect URI an earlier widget left in the
   session store") puts a value in `sessionStorage['dfx.srv.redirectUri']`, mounts the real app-handling context in
@@ -1663,6 +1668,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   which changes the submit label on `/sell`, `/swap`, `/sell/info` and the order payment information, and makes the
   submit call the host's `onClose` callback instead of showing the deposit details. Both need a logged-in user to
   fill and submit a form inside the shadow tree, which Playwright cannot reach.
+- **The widget session full-stack cases plant the stored state and read the session from outside the shadow root.**
+  The SEC-076 cases in `e2e-stack/specs/widget.spec.ts` get the JWT straight from the API (`signatureLogin`), write
+  `dfx.authenticationToken` or `dfx.srv.queryParams` (with `redirect`, `type` and a prefill mail, as builds before
+  the fix stored them) into the host page's `localStorage` as the starting state, and judge "logged in" by API
+  requests carrying that token, by that key and by `dfx.srv.activeWallet`, never inside the closed shadow tree. That
+  a host-URL `redirect` or `type`, a stored `redirect` or prefill data, or a host-URL `?feature=` changes nothing is
+  proven by the unit tests (`app-handling-context.test.tsx`, `feature-flag.test.ts`) only. A green run does not
+  prove which screen the widget shows, that a stored `redirect` does not navigate it, or that a real earlier widget
+  version wrote those values.
 - **The sell-info visuals answer the API themselves.** `e2e/sell-info.spec.ts` passes a synthetic unsigned JWT
   (`alg: none`, role User, Ethereum wallet address, expiry one hour ahead) as `session`, so it needs no live login,
   and fulfils the bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,
@@ -1854,6 +1868,40 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   fake timers. A green run proves which quote the screen passes to `closeServices` and when it asks for a new one.
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
+- **The account-changing link parameter cases write their starting state and log in through the injected
+  MetaMask.** `e2e-stack/specs/url-params-account.spec.ts` (SEC-082, SEC-075) clears `user_data.mail` with SQL
+  for the two mail cases, inserts a `Discount` fee row with a `specialCode` for the special-code case, writes the
+  parameters an older app version stored into `localStorage` `dfx.srv.queryParams` with `page.evaluate`, and
+  replaces the first account's login token with an expired, unsigned JWT-shaped token carrying its claims before
+  the second account logs in through the injected MetaMask (`e2e-stack/specs/fixtures/injected-wallet.ts`). The
+  purchase mail case opens the completion at `/buy/success` without a card payment id, the page a card purchase
+  returns to, instead of making a purchase first. Every request it checks and every outcome - no
+  `PUT /v2/user/mail`, `POST /v1/user/data` or `PUT /v1/user/specialCodes` without the customer's action, the
+  pre-filled KYC and mail forms, the mail, names and fee the customer's submit writes, the stored parameters - comes
+  from the real frontend, API and Postgres. A green run does not prove that a browser keeps an expired token exactly
+  that way, that an older app version stored exactly that shape, how the special code changes a later quote, or
+  that a bank-transfer purchase reaches the same mail form.
+- **The account-changing link parameter unit tests replace the SDK and the app contexts.**
+  `src/__tests__/app-handling-account-params.test.tsx`, `mail-parameter-retry.test.tsx`,
+  `settings-organization-country-prefill.test.tsx`, `special-code-confirmation.test.tsx`, `mail-edit.test.tsx`,
+  `kyc-prefill.hook.test.tsx` and the cases added to `kyc-screen-forms-identity.test.tsx`, `wallet-context.test.tsx`
+  and `wallet.context.test.tsx` stub `@dfx.swiss/react` (session, auth session, user, KYC and settings hooks) and
+  the app parameters; `kyc-screen-forms-identity.test.tsx` also replaces the location hook with a state a test sets
+  late. A green run proves which calls the code makes and what it stores for the given hook values. It
+  does not prove that the real SDK reports the account of an expired token, that the API accepts those calls, that
+  the real location lookup answers late, or that a visitor sees the result; the full-stack cases above are the real
+  tests of these functions.
+- **The special-code confirmation visual spec answers the API itself.**
+  `e2e/special-code-confirmation.spec.ts` plants a synthetic unsigned JWT, fulfils the bootstrap GETs and
+  `GET /v2/user` with fixtures, holds `PUT /v1/user/specialCodes` open for the adding shot and answers it with a
+  400 for the error shot. It only brings the confirmation into each state for the handbook. A green run does not
+  prove that the API adds or rejects a code, or a real session; the full-stack special-code case above is the real
+  test.
+- **The link pre-fill visual spec answers the API itself.** `e2e/link-prefill.spec.ts` opens the KYC contact and
+  personal-data steps with a synthetic KYC code and the purchase completion with a synthetic unsigned JWT, fulfils
+  the bootstrap GETs, the KYC step GETs, `GET /v2/user` and the IP location with fixtures, and photographs each form
+  pre-filled from the link. It submits nothing. A green run does not prove what a submit sends or that the API
+  accepts it; the full-stack mail and KYC cases above are the real tests.
 - **The payment-link foreign-host full-stack cases abort the requests to that host.** The SEC-080 cases in
   `e2e-stack/specs/payment-links.spec.ts` open `/pl` and `/pl/pos` with a `lightning=` link to
   `https://attacker.example`, or put that address into `sessionStorage` before `/pl` loads, and abort every request

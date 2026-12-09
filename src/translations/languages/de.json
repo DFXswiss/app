@@ -959,6 +959,7 @@
     "Transaction hash": "Transaktions-Hash",
     "Transaction failed. Click Retry to see the deposit address for manual transfer.": "Transaktion fehlgeschlagen. Klicke auf Wiederholen, um die Einzahlungsadresse für eine manuelle Überweisung zu sehen.",
     "Optional - Account Designation": "Optional - Kontobezeichnung",
+    "The link you opened suggests this bank account for your payout. Add it only if it is your own account.": "Der geöffnete Link schlägt diese Bankverbindung für deine Auszahlung vor. Füge sie nur hinzu, wenn es dein eigenes Konto ist.",
     "e.g. Deutsche Bank": "z.B. Deutsche Bank",
     "As soon as the transaction arrives in our wallet, we will transfer your money to your bank account.": "Sobald die Transaktion in unserem Wallet eingegangen ist, werden wir Dein Guthaben auf Dein Bankkonto überweisen.",
     "The output amount is computed as the input amount times the base rate minus the DFX fee, bank fee and the network fee. That is, {{output}} {{inputSymbol}} = {{input}} {{outputSymbol}} × {{baseRate}} - {{dfxFee}} {{feeSymbol}} - {{bankFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}.": "Der Ausgabebetrag wird als Eingabebetrag multipliziert mit dem Basiskurs abzüglich der DFX-Gebühr, Bankgebühr und Netzwerkgebühr berechnet. Das heißt, {{output}} {{inputSymbol}} = {{input}} {{outputSymbol}} × {{baseRate}} - {{dfxFee}} {{feeSymbol}} - {{bankFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}.",
@@ -1246,6 +1247,7 @@
     "Create Payment": "Zahlung erstellen",
     "Copy POS link": "POS-Link kopieren",
     "Assign payment link '{{id}}'": "Payment Link '{{id}}' zuweisen",
+    "Assign payment link": "Payment Link zuweisen",
     "Assign": "Zuweisen",
     "Total amount": "Gesamtbetrag",
     "You will be redirected to the site shortly": "Du wirst in Kürze zur Seite weitergeleitet",
@@ -1663,6 +1665,12 @@
     "Promo redemption": "Promo-Einlösung",
     "Invite": "Einladung",
     "Promo": "Promo"
+  },
+  "components/special-code": {
+    "Special code": "Spezialcode",
+    "The link you opened contains a special code. Add it to your account only if you trust the sender.": "Der geöffnete Link enthält einen Spezialcode. Füge ihn deinem Konto nur hinzu, wenn du dem Absender vertraust.",
+    "Dismiss": "Verwerfen",
+    "Add special code": "Spezialcode hinzufügen"
   },
   "screens/partner": {
     "Onboarding fee": "Onboarding-Gebühr",

@@ -236,6 +236,28 @@ describe('useStore', () => {
       expect(result.current.queryParams.get()).toEqual(params);
     });
 
+    it('does not return a bank-account parameter an older version stored (SEC-077)', () => {
+      localStorageMock.setItem(
+        'dfx.srv.queryParams',
+        JSON.stringify({ mode: 'sell', bankAccount: 'DE89370400440532013000' }),
+      );
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toEqual({ mode: 'sell' });
+      expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ mode: 'sell' });
+    });
+
+    it('drops a stored bank-account and hideTargetSelection together (SEC-077, SEC-074)', () => {
+      localStorageMock.setItem(
+        'dfx.srv.queryParams',
+        JSON.stringify({ wallet: 'Stored', bankAccount: 'DE89370400440532013000', hideTargetSelection: 'true' }),
+      );
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toEqual({ wallet: 'Stored' });
+      expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ wallet: 'Stored' });
+    });
+
     it('should remove queryParams', () => {
       const { result } = renderHook(() => useStore());
 
