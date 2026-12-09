@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
