@@ -174,14 +174,23 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files (no runtime override reads or
-sets them), and point 5 for its one switch:
-the service notice renders nothing when it is off, it has no route, menu entry or backend request of its own, and
-`src/__tests__/service-notice-banner.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
-and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
-different values in `stg.json` and `prd.json`. The functions that the URL flag and the page host decide (below) are
-not in the files: the URL flag misses points 4, 5 and 6, the page host points 4, 5, 6 and 7.
-The deviations below keep their behaviour; each needs a pull request of its own, and changing what a person can see
-needs the owner's order.
+sets them), and point 5 as follows:
+
+- `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
+  its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
+- `passwordWallet`: when it is off, a passkey wallet session without keys gets the old answer "This passkey did not
+  unlock the wallet" without the app asking `GET /v1/wallet/seed`, a registration does not ask wallet-api for a
+  password account, and no password step shows; `src/__tests__/connect-passkey.test.tsx` tests both positions. When
+  the app has it on and wallet-api has its own switch `passwordWallet` off (for example a local run against Staging),
+  wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
+  is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
+  login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
+
+Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
+release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
+the URL flag and the page host decide (below) are not in the files: the URL flag misses points 4, 5 and 6, the page
+host points 4, 5, 6 and 7. The deviations below keep their behaviour; each needs a pull request of its own, and
+changing what a person can see needs the owner's order.
 
 - Point 3: a build without a feature environment does not fail. Without `REACT_APP_FEATURE_ENV`, a development run and
   Jest use `loc.json` and every other build uses `prd.json`, and `scripts/build.sh` and `scripts/build-widget.sh`
@@ -473,7 +482,8 @@ the review. It allows the wallet files only a fixed list of named imports from `
 `@dfx.swiss/wallet` (subpaths included; `@dfx.swiss/wallet` also exports its own data paths such as `EsploraClient`
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
-`BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `WalletApiAuth`, `walletApiBitcoinNetwork`), and
+`BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `walletApiBitcoinNetwork`),
+the device store of a password wallet (`createDefaultKeyValueStore`), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
 `useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
@@ -870,7 +880,7 @@ commit the loading page as the baseline.
 
 - **Gate** (project `chromium`): every spec directly under `e2e/` whose own
   source takes a screenshot, except the specs in
-  `e2e/visual/live-backend-specs.json`. Six shards run side by side, each with
+  `e2e/visual/live-backend-specs.json`. Ten shards run side by side, each with
   `timeout-minutes: 7`, and the summary job `Visual regression` (1 minute)
   passes only when every shard passed. A cancelled shard (timeout or cancelled
   run) is reported as such and still fails the check. The only tolerance is

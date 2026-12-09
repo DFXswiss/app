@@ -28,10 +28,16 @@ interface PasskeyWordsSheetProps {
   note?: string;
   busy: boolean;
   returnFocus?: HTMLElement | null;
-  onReveal: () => void;
+  // A password wallet (a passkey without PRF): the words open with the password of the wallet, entered here, instead
+  // of the passkey. The password goes straight to onReveal and is not kept by the sheet after the click.
+  askPassword?: boolean;
+  onReveal: (password?: string) => void;
   onDone: () => void;
   onClose: () => void;
 }
+
+export const PASSKEY_WORDS_PASSWORD_HINT =
+  'Next, enter the password of this wallet. The words then appear on this screen.';
 
 // The recovery words are offered only here, when the user opens "Export recovery phrase" in the settings.
 // Nothing reminds of or requires this backup, on purpose (a business decision, not a defect; see "No forced
@@ -76,6 +82,7 @@ export default function PasskeyWordsSheet({
   note,
   busy,
   returnFocus,
+  askPassword = false,
   onReveal,
   onDone,
   onClose,
@@ -86,7 +93,9 @@ export default function PasskeyWordsSheet({
   const [confirmed, setConfirmed] = useState<boolean[]>(() => WARNINGS.map(() => false));
   const [revealed, setRevealed] = useState(false);
   const [check, setCheck] = useState<SelfCheck>();
+  const [password, setPassword] = useState('');
   const allConfirmed = confirmed.every(Boolean);
+  const passwordMissing = askPassword && password === '';
   // Words that arrive without a confirmed reveal on this sheet are never shown.
   const shown = revealed ? words : undefined;
   // Return from the checklist's scroll position before focusing the words below the sticky header.
@@ -106,7 +115,13 @@ export default function PasskeyWordsSheet({
   function reveal(): void {
     setRevealed(true);
     setCheck(undefined);
-    onReveal();
+    if (!askPassword) {
+      onReveal();
+      return;
+    }
+    // The field empties at once: a wrong password is typed again, a right one is not kept.
+    onReveal(password);
+    setPassword('');
   }
 
   function startCheck(list: string[]): void {
@@ -127,7 +142,8 @@ export default function PasskeyWordsSheet({
 
   return (
     <PasskeySheet title={t('Export recovery phrase')} onClose={onClose} busy={busy} returnFocus={returnFocus}>
-      {note && (
+      {/* With the password field, a failure shows under that field instead, next to the button that caused it. */}
+      {note && !(askPassword && !shown) && (
         <p role="alert" className="my-3 text-dfxRedBlue-400">
           {t(note)}
         </p>
@@ -286,8 +302,34 @@ export default function PasskeyWordsSheet({
             </ol>
           </fieldset>
           <p id="passkey-words-reveal-hint" className="mt-4 text-sm leading-[1.43] text-dfxGray-800">
-            {t('Next, you confirm with your passkey. The words then appear on this screen.')}
+            {t(
+              askPassword
+                ? PASSKEY_WORDS_PASSWORD_HINT
+                : 'Next, you confirm with your passkey. The words then appear on this screen.',
+            )}
           </p>
+          {askPassword ? (
+            <div className="mt-3 grid gap-2">
+              <label htmlFor="passkey-words-password" className="text-sm font-semibold leading-[1.43]">
+                {t('Password')}
+              </label>
+              <input
+                id="passkey-words-password"
+                type="password"
+                autoComplete="current-password"
+                spellCheck={false}
+                value={password}
+                disabled={busy}
+                onChange={(event) => setPassword(event.target.value)}
+                className="h-[52px] rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base leading-[1.5] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800"
+              />
+              {note && (
+                <p role="alert" className="text-sm leading-[1.43] text-dfxRedBlue-400">
+                  {t(note)}
+                </p>
+              )}
+            </div>
+          ) : null}
           <div className="mt-4 grid grid-cols-[1fr_1.4fr] gap-2">
             <button className={`${button} border border-dfxGray-500 bg-white`} disabled={busy} onClick={onClose}>
               {t('Cancel')}
@@ -295,7 +337,7 @@ export default function PasskeyWordsSheet({
             <button
               className={`${button} bg-dfxBlue-800 text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
               aria-describedby="passkey-words-reveal-hint"
-              disabled={!allConfirmed || busy}
+              disabled={!allConfirmed || passwordMissing || busy}
               onClick={reveal}
             >
               {t('Show recovery phrase')}
