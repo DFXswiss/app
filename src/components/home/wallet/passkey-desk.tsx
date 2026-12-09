@@ -170,6 +170,12 @@ function canUseKeys(open: OpenPasskey): open is OpenPasskey & { keys: KeyRing } 
   return open.keys !== undefined;
 }
 
+// The keys of the passkey open when a run starts, which may differ from the passkey of the render that started it.
+export function keysOfOpenPasskey(open: OpenPasskey): KeyRing {
+  if (!canUseKeys(open)) throw new Error('The passkey is no longer open');
+  return open.keys;
+}
+
 // The app offers exactly the families GET /v1/wallet/config enables; none is assumed.
 export function enabledFamilies(config: WalletConfig): ReceiveFamily[] {
   return RECEIVE_FAMILIES.filter((family) => config.families[family] === true);
@@ -504,13 +510,13 @@ export default function PasskeyDesk({
   // later. A failure shows as a toast, since the wallet home has no note; the next buy or sell, or a passkey
   // opened later, signs in again with the same invitation. The attempt counts only once its run has started: while
   // another run is busy, the effect tries again after it while the invitation is still due, unless that run was a DFX
-  // sign-in of the same passkey.
+  // sign-in of the same passkey. The run signs in the passkey open when it starts, as the bank sign-in does.
   useEffect(() => {
     if (!dfxAccount.invitationPending || !token || !keys || busy || invitationAttempt.current === token) return;
     void run(async (_client, session) => {
-      invitationAttempt.current = token;
+      invitationAttempt.current = session.token;
       try {
-        await dfxAccount.connect(keys);
+        await dfxAccount.connect(keysOfOpenPasskey(session));
       } catch (caught) {
         // A passkey closed or replaced meanwhile has nothing left to tell about its sign-in.
         if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));

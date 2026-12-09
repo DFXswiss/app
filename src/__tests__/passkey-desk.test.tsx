@@ -141,7 +141,11 @@ import {
   readChartCache,
   type WalletPeriod,
 } from '../components/home/wallet/passkey-chart';
-import PasskeyDesk, { ADDRESS_REUSE_HINT, enabledFamilies } from '../components/home/wallet/passkey-desk';
+import PasskeyDesk, {
+  ADDRESS_REUSE_HINT,
+  enabledFamilies,
+  keysOfOpenPasskey,
+} from '../components/home/wallet/passkey-desk';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -3013,6 +3017,12 @@ describe('PasskeyDesk', () => {
       await act(async () => finish());
 
       expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('signs in the keys of the passkey open when the run starts, and none of a passkey without keys', () => {
+      const keys = ring();
+      expect(keysOfOpenPasskey(open(keys))).toBe(keys);
+      expect(() => keysOfOpenPasskey(open(undefined, { keys: undefined }))).toThrow('The passkey is no longer open');
     });
 
     it('counts the sign-in of an old bank address as the invitation sign-in', async () => {

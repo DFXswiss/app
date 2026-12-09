@@ -1137,6 +1137,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `/wallet` in its own tab); it does not prove the `frame-ancestors`/`X-Frame-Options` headers of Cloudflare Pages
   (`src/__tests__/security-headers.test.ts` checks the file), a cross-site embedder on a real public suffix, or the
   widget build, which the case does not load.
+- **The framed invitation case uses the same loopback embedder and answers outside hosts for its whole context.**
+  In `e2e-stack/specs/auth.spec.ts`, `the framed wallet's own tab keeps the invitation of the link the frame came with`
+  frames `/wallet?invite=…` in the same kind of `127.0.0.1` embedder page, and `isolateContextFromExternalHosts`
+  (`e2e-stack/specs/fixtures/index.ts`) answers every outside host with an empty 200 on every page of the browser
+  context, the tab the link opens included. A top-level probe page checks that the frame's storage is kept apart
+  before the link is clicked. A green run proves that the link carries the invitation into a tab that does not see
+  the frame's storage, in the harness's Chromium against a loopback embedder; it does not prove that for a real
+  cross-site embedder or for the storage partitioning of other browsers.
 - **The embedded unit cases replace the embedding flag.**
   `src/__tests__/wallet-entry.test.tsx`, `connect-wrapper.test.tsx` and `navigation.test.tsx` set `isEmbedded` of the
   replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
