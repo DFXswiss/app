@@ -1,6 +1,6 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, openInSystemBrowser, type PlatformReport } from '@dfx.swiss/wallet';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX, type RefObject } from 'react';
 import { useParams } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -106,9 +106,9 @@ installWalletGuards();
 // The password step of a locked password account: its signed-in session without keys, the tab claim it keeps
 // from the ceremony that signed in, and whether a password answer is still out.
 interface PasswordStep {
-  locked: MutableRefObject<OpenPasskey | undefined>;
-  claim: MutableRefObject<boolean>;
-  pending: MutableRefObject<boolean>;
+  locked: RefObject<OpenPasskey | undefined>;
+  claim: RefObject<boolean>;
+  pending: RefObject<boolean>;
 }
 
 // Leaves the password step without opening the wallet (Cancel, unmount, a seed mismatch, another tab): wallet-api
@@ -194,7 +194,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const [rememberDevice, setRememberDevice] = useState(true);
   // The signed-in but locked wallet-api session of a password account, until its password opens the wallet. It
   // holds no key; it is dropped on Cancel and never becomes the open passkey without keys.
-  const lockedSessionRef = useRef<OpenPasskey>();
+  const lockedSessionRef = useRef<OpenPasskey | undefined>(undefined);
   // The password step and its seed read belong to the moment no wallet is open. Every session that opens counts this up:
   // a step or an answer started before it is stale, even when that session has closed again by then (A, B, A).
   const passwordStepRef = useRef(0);
@@ -202,7 +202,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const registerNameRef = useRef('');
   const busyRef = useRef(false);
   const unknownOfferedRef = useRef(false);
-  const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // True after the commit that removes this component. setView and setBusy are skipped only then.
   const unmountedRef = useRef(false);
   // The ceremony that is running was given up. Its result is wiped and its error is not shown.
