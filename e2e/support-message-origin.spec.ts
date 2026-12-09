@@ -1,4 +1,4 @@
-import { test, expect, Page, Route } from '@playwright/test';
+import { test, expect, Page, Route } from './visual/fixtures';
 
 /**
  * Visual regression: staff ticket thread tags a customer message as E-Mail or In-App.
@@ -144,7 +144,6 @@ test.describe('Staff ticket — message origin tag', () => {
     });
     await expect(messagesPanel).toHaveScreenshot('support-message-origin-01-tags.png', {
       animations: 'disabled',
-      maxDiffPixels: 5000,
     });
   });
 });

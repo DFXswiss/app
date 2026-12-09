@@ -3,11 +3,13 @@ import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { Router } from '@remix-run/router';
 import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
-import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
 import { UrlLoginGate } from '../components/url-login-gate';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
+import { walletParam } from '../util/app-param-names';
+import { markInviteDelivered } from '../util/invite-delivery';
 import { storageGet } from '../util/safe-storage';
 import { installSessionRenewal, launchCredentials } from '../util/session-renewal';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
@@ -407,17 +409,21 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // Detect browser language (consistent with settings.context)
     const browserLanguage = browserLang({ languages: ['de', 'en', 'fr', 'it'], fallback: 'en' })?.toUpperCase();
 
-    return api.authenticate(
+    const session = await api.authenticate(
       address,
       signature,
       key,
       appParams.specialCode,
-      appParams.wallet,
+      walletParam(appParams),
       appParams.refcode,
       authWallet,
       appParams.recommendationCode,
       browserLanguage,
     );
+    // The passkey wallet's own account has signed in with the invitation, and the API has decided on it: the open
+    // wallet no longer signs in for it alone. Any other sign-in is another account and leaves the passkey wallet's due.
+    if (wallet === WalletType.PASSKEY && appParams.invite) markInviteDelivered(appParams.invite);
+    return session;
   }
 
   const context: WalletInterface = useMemo(

@@ -88,10 +88,29 @@ function resolveGroupKeys(filenames) {
   return groupsByName;
 }
 
+/**
+ * Project / platform badges from Playwright naming conventions: the macOS baselines from before the
+ * visual gate (`-chromium-darwin`, MetaMask `-chromium-metamask-darwin`) and the CI baselines of the
+ * gate (`-chromium-linux`, .github/workflows/visual.yml).
+ */
+function parseBadges(filename) {
+  if (/-chromium-metamask-darwin\.png$/i.test(filename)) {
+    return { project: 'chromium-metamask', platform: 'darwin' };
+  }
+  if (/-chromium-darwin\.png$/i.test(filename)) {
+    return { project: 'chromium', platform: 'darwin' };
+  }
+  if (/-chromium-linux\.png$/i.test(filename)) {
+    return { project: 'chromium', platform: 'linux' };
+  }
+  return { project: null, platform: null };
+}
+
 module.exports = {
   SCREENSHOT_DIRS,
   sortStrings,
   listPngFiles,
+  parseBadges,
   screenshotNames,
   candidateKeyFromFilename,
   comparisonBaseFromFilename,

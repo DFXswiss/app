@@ -1,4 +1,4 @@
-import { PropsWithChildren } from 'react';
+import { PropsWithChildren, type JSX } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 
 const mockNavigate = jest.fn();
@@ -148,6 +148,7 @@ function reset(): void {
   mockAppParams = {};
   mockIsWidget = false;
   sessionStorage.clear();
+  localStorage.removeItem('dfx.srv.deliveredInvite');
   mockStoredWalletGet.mockReturnValue(undefined);
   mockBrowserLang.mockReturnValue('en');
   mockAuthenticate.mockResolvedValue('session-token');
@@ -273,6 +274,26 @@ describe('WalletContextProvider param sessions', () => {
     expect(mockStoredWalletSet).toHaveBeenCalledWith(WalletType.LEDGER_BTC);
     expect(mockNavigate).toHaveBeenCalledWith('/next');
     expect(result.current.isInitialized).toBe(true);
+  });
+
+  it('signs a launch in with the wallet of an invitation link instead of the wallet param', async () => {
+    mockAppParams = { address: 'address', signature: 'signature', wallet: 'partner-wallet', invite: 'Partner' };
+    mockBrowserLang.mockReturnValue('de');
+    await ready();
+
+    expect(mockAuthenticate).toHaveBeenCalledWith(
+      'address',
+      'signature',
+      undefined,
+      undefined,
+      'Partner',
+      undefined,
+      undefined,
+      undefined,
+      'DE',
+    );
+    // the launch signs in another account than the passkey wallet's: that wallet still signs in for the invitation
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
   });
 
   it('skips duplicate credentials and does not navigate without a redirect', async () => {
@@ -563,6 +584,42 @@ describe('WalletContextProvider param sessions', () => {
 });
 
 describe('WalletContextProvider public API', () => {
+  it("marks the invitation delivered once the passkey wallet's own sign-in carried it", async () => {
+    mockAppParams = { invite: 'Partner' };
+    const { result } = await ready();
+
+    await act(async () => {
+      await result.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, jest.fn().mockResolvedValue('sig'));
+    });
+
+    expect(mockAuthenticate.mock.calls[0][4]).toBe('Partner');
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBe('["Partner"]');
+  });
+
+  it('marks no invitation when the passkey sign-in fails or brings none, nor for a sign-in of another wallet', async () => {
+    const onSignMessage = jest.fn().mockResolvedValue('sig');
+    mockAppParams = { invite: 'Partner' };
+    const { result } = await ready();
+    mockAuthenticate.mockRejectedValueOnce(new Error('authentication failed'));
+    await act(async () => {
+      await expect(
+        result.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, onSignMessage),
+      ).rejects.toThrow('authentication failed');
+    });
+    await act(async () => {
+      await result.current.login(WalletType.LEDGER_BTC, 'address', Blockchain.BITCOIN, onSignMessage);
+    });
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
+
+    mockAppParams = {};
+    const { result: withoutInvite } = await ready();
+    await act(async () => {
+      await withoutInvite.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, onSignMessage);
+    });
+    expect(mockAuthenticate).toHaveBeenCalledTimes(3);
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
+  });
+
   it('logs in, sets the wallet and blockchain and reloads the user', async () => {
     mockLoggedIn = true;
     const { result } = await ready();
