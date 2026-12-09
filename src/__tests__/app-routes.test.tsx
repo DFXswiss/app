@@ -114,7 +114,7 @@ function collectPaths(routes: RouteObject[]): string[] {
 
 async function load(path: string, url: string): Promise<Response> {
   const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => Promise<Response>;
-  return loader({ request: new Request(url), params: {} });
+  return loader({ request: new Request(url), url: new URL(url), params: {}, pattern: path, context: undefined });
 }
 
 describe('App routes', () => {

@@ -200,6 +200,8 @@ describe('useWalletContext', () => {
 describe('WalletContextProvider', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // router.navigate() returns a promise in React Router 7.
+    mockNavigate.mockResolvedValue(undefined);
     mockSession.isInitialized = false;
     mockSession.isLoggedIn = false;
     mockParams.isInitialized = false;

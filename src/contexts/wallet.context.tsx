@@ -241,7 +241,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       handleParamSession().then((hasSession) => {
         if (hasSession) {
           setWallet(appParams.type as WalletType);
-          appParams.redirect && props.router.navigate(appParams.redirect);
+          // The router refuses an external target (another origin, a scheme such as javascript:) with a
+          // rejection; the customer then stays on the current page.
+          appParams.redirect && props.router.navigate(appParams.redirect).catch(() => undefined);
         }
         setIsInitialized(true);
       });

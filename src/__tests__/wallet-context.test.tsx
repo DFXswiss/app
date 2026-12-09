@@ -110,6 +110,7 @@ jest.mock('../contexts/balance.context', () => ({
 }));
 
 import { Blockchain } from '@dfx.swiss/react';
+import { createMemoryRouter } from 'react-router-dom';
 import type { DataRouter as Router } from 'react-router-dom';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
 import { launchCredentials } from '../util/session-renewal';
@@ -136,6 +137,8 @@ async function ready() {
 
 function reset(): void {
   jest.clearAllMocks();
+  // router.navigate() returns a promise in React Router 7.
+  mockNavigate.mockResolvedValue(undefined);
   mockSessionInitialized = true;
   mockLoggedIn = false;
   mockParamsInitialized = true;
@@ -404,6 +407,63 @@ describe('WalletContextProvider param sessions', () => {
 
     expect(mockLogout).toHaveBeenCalled();
     expect(mockUpdateSession).not.toHaveBeenCalled();
+  });
+});
+
+// The redirect parameter against the real router: React Router 7 refuses an external target with a
+// rejected promise, which must not end as an unhandled rejection; the customer stays where they are.
+describe('WalletContextProvider redirect parameter with the real router', () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+
+  beforeEach(() => {
+    unhandled.length = 0;
+    process.on('unhandledRejection', onUnhandled);
+  });
+
+  afterEach(() => {
+    process.off('unhandledRejection', onUnhandled);
+  });
+
+  async function startWithRedirect(redirect: string): Promise<Router> {
+    const realRouter = createMemoryRouter(
+      [
+        { path: '/', element: null },
+        { path: '/account', element: null },
+      ],
+      { initialEntries: ['/'] },
+    ) as unknown as Router;
+    mockAppParams = { session: 'jwt.token', type: 'MetaMask', redirect };
+    renderHook(() => useWalletContext(), {
+      wrapper: ({ children }: PropsWithChildren) => (
+        <WalletContextProvider router={realRouter}>{children}</WalletContextProvider>
+      ),
+    });
+    // Let the session promise, the navigation and a possible rejection event run.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return realRouter;
+  }
+
+  it.each(['https://attacker.example/x', '//attacker.example/x', 'javascript:alert(1)', 'mailto:a@example.com'])(
+    'stays on the current page for the external redirect %s without an unhandled rejection',
+    async (redirect) => {
+      const realRouter = await startWithRedirect(redirect);
+
+      expect(mockUpdateSession).toHaveBeenCalledWith('jwt.token');
+      expect(realRouter.state.location.pathname).toBe('/');
+      expect(unhandled).toEqual([]);
+    },
+  );
+
+  it('follows an internal redirect', async () => {
+    const realRouter = await startWithRedirect('/account?tab=1');
+
+    expect(realRouter.state.location.pathname).toBe('/account');
+    expect(realRouter.state.location.search).toBe('?tab=1');
+    expect(unhandled).toEqual([]);
   });
 });
 
