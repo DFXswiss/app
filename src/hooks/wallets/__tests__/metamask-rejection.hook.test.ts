@@ -87,6 +87,19 @@ describe('requestAccount', () => {
     await expect(setup().requestAccount()).rejects.toBeInstanceOf(AbortError);
   });
 
+  it('cancels on a rejection wrapped in an error field', async () => {
+    handlers.eth_requestAccounts = () =>
+      Promise.reject({ error: { code: 4001, message: 'User rejected the request.' } });
+
+    await expect(setup().requestAccount()).rejects.toBeInstanceOf(AbortError);
+  });
+
+  it('fails with an Error on a text rejection', async () => {
+    handlers.eth_requestAccounts = () => Promise.reject('User denied account authorization');
+
+    await expect(setup().requestAccount()).rejects.toThrow('User denied account authorization');
+  });
+
   it('keeps the hint for a pending request', async () => {
     handlers.eth_requestAccounts = rejectWith(-32002, 'Already processing eth_requestAccounts.');
 
@@ -128,6 +141,17 @@ describe('createTransaction', () => {
 
     await expect(transaction).rejects.toBeInstanceOf(Error);
     await expect(transaction).rejects.toMatchObject({ code: 4001, message: 'User rejected the request.' });
+  });
+});
+
+describe('createTransaction with a wrapped rejection', () => {
+  it('keeps the code of the wrapped rejection', async () => {
+    handlers.eth_sendTransaction = () =>
+      Promise.reject({ error: { code: 4001, message: 'User rejected the request.' } });
+
+    await expect(
+      setup().createTransaction(new BigNumber(1), { type: AssetType.COIN } as Asset, ADDRESS, ADDRESS),
+    ).rejects.toEqual({ code: 4001, message: 'User rejected the request.' });
   });
 });
 

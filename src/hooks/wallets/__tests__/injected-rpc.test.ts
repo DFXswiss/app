@@ -192,6 +192,27 @@ describe('failures', () => {
     await expect(requestAccounts(provider(() => Promise.reject(error)))).rejects.toBe(error);
   });
 
+  it('turns a text rejection into an Error', async () => {
+    const error = await requestAccounts(provider(() => Promise.reject('User denied transaction'))).catch((e) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('User denied transaction');
+  });
+
+  it('passes on the failure a rejection wraps in its error field', async () => {
+    const inner = { code: 4001, message: 'User rejected the request.' };
+
+    await expect(requestAccounts(provider(() => Promise.reject({ error: inner })))).rejects.toBe(inner);
+  });
+
+  it('handles a wrapped failure with data like any other', async () => {
+    const wrapped = { error: { code: -32603, message: 'Internal error', data: { reason: 'locked' } } };
+
+    await expect(requestAccounts(provider(() => Promise.reject(wrapped)))).rejects.toThrow(
+      'Internal error\n{\n  "reason": "locked"\n}',
+    );
+  });
+
   it('turns a rejection without any value into an Error', async () => {
     const error = await requestAccounts(provider(() => Promise.reject(undefined))).catch((e) => e);
 

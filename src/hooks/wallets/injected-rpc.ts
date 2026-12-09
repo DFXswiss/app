@@ -41,12 +41,14 @@ function fromRequest(e: any): unknown {
 }
 
 // How web3 passed a failure on: an Error as it is, a plain object with data as a new Error with the data on new lines.
+// A failure that wraps another one in its error field is that other one, and a text becomes an Error.
 function web3Error(e: any): unknown {
+  if (e?.error) e = e.error;
   if (e && typeof e === 'object' && !(e instanceof Error) && e.data) {
     const data = typeof e.data === 'object' ? JSON.stringify(e.data, null, 2) : e.data;
-    return new Error(`${e.message}\n${data}`);
+    e = `${e.message}\n${data}`;
   }
-  return e;
+  return typeof e === 'string' ? new Error(e) : e;
 }
 
 // --- transport --- //
