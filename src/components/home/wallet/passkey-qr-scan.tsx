@@ -1,5 +1,5 @@
 import jsQR from 'jsqr';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 
 interface DetectedBarcode {

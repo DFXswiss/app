@@ -139,8 +139,6 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
-  // The versioned feature switches (src/config/features/*.json): booleans of the build, no data and no connection.
-  'config/feature-flags': new Set(['FeatureFlags']),
 };
 
 /**

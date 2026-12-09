@@ -1,5 +1,5 @@
 import { looksLikePlaintextSecret } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
 import { PASSKEY_GENERIC_ERROR } from './passkey-host';
