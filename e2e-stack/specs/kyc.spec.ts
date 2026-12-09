@@ -254,7 +254,8 @@ test.describe('KYC area e2e', () => {
   // A visitor without a session gets the country and language lists of the app from front-api's database routes
   // (compose.yml, front-api: FRONT_API_DB_ROUTES), read with its read-only login: the browser's requests are answered
   // with `x-front-api: db`, and each body is the API's own answer for the same rows. A signed-in visitor's requests
-  // carry an Authorization header, which front-api always forwards to the API, so this case runs without a session.
+  // carry a token in their Authorization header, which front-api always forwards to the API, so this case runs
+  // without a session (the header is then empty).
   test('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
     const answerOf = (path: string) =>
       page.waitForResponse(
@@ -271,7 +272,8 @@ test.describe('KYC area e2e', () => {
       ['/v1/language', languageResponse],
     ] as const) {
       const response = await pending;
-      expect(response.request().headers()['authorization'], path).toBeUndefined();
+      // The SDK sends an empty Authorization header while no one is signed in.
+      expect(response.request().headers()['authorization'] ?? '', path).toBe('');
       expect(response.status(), path).toBe(200);
       expect(response.headers()['x-front-api'], path).toBe('db');
       const upstream = await fetch(`${apiBase()}${path}`);
