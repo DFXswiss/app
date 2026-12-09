@@ -118,6 +118,22 @@ export function supportsBlockchain(wallet: WalletType, blockchain: Blockchain): 
   return !supportedChains || supportedChains.includes(blockchain);
 }
 
+// The in-app target of the `redirect` URL parameter. React Router 6 opened the path of an http(s) URL of any
+// origin in the app (`https://host/buy?x=1` -> `/buy?x=1`); version 7 refuses another origin, so the path is
+// taken here. Any other value (another scheme such as javascript:, or no URL at all) goes to the router as it
+// is, which refuses an external one.
+function redirectTarget(redirect: string): string {
+  try {
+    const target = new URL(redirect, window.location.origin);
+    if (target.protocol === 'http:' || target.protocol === 'https:') {
+      return `${target.pathname}${target.search}${target.hash}`;
+    }
+  } catch {
+    // not a URL
+  }
+  return redirect;
+}
+
 const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
   [WalletType.META_MASK]: AuthWalletType.METAMASK,
   [WalletType.LEDGER_BTC]: AuthWalletType.LEDGER,
@@ -241,9 +257,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       handleParamSession().then((hasSession) => {
         if (hasSession) {
           setWallet(appParams.type as WalletType);
-          // The router refuses an external target (another origin, a scheme such as javascript:) with a
-          // rejection; the customer then stays on the current page.
-          appParams.redirect && props.router.navigate(appParams.redirect).catch(() => undefined);
+          // The router refuses an external target (a scheme such as javascript:) with a rejection; the
+          // customer then stays on the current page.
+          appParams.redirect && props.router.navigate(redirectTarget(appParams.redirect)).catch(() => undefined);
         }
         setIsInitialized(true);
       });
