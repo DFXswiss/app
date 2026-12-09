@@ -111,7 +111,7 @@ jest.mock('../wagmi.config', () => ({ config: {}, WALLET_CONNECT_PROJECT_ID: 'te
 
 jest.mock('@wagmi/core', () => ({
   BaseError: class BaseError extends Error {},
-  getAccount: () => ({ isDisconnected: false }),
+  getConnection: () => ({ isDisconnected: false }),
   getConnectors: () => [mockConnector],
   connect: (...args: unknown[]) => mockWagmiConnect(...args),
   disconnect: (...args: unknown[]) => mockWagmiDisconnect(...args),

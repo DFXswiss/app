@@ -2,7 +2,7 @@ import { Asset, AssetType, Blockchain } from '@dfx.swiss/react';
 import {
   BaseError,
   Connector,
-  getAccount,
+  getConnection,
   getConnectors,
   readContract,
   sendTransaction,
@@ -121,7 +121,7 @@ export function useWalletConnect(): WalletConnectInterface {
 
   async function reconnect(): Promise<void> {
     try {
-      const { isDisconnected } = getAccount(config);
+      const { isDisconnected } = getConnection(config);
       if (isDisconnected) {
         await wagmiReconnect(config, { connectors: [getWalletConnectConnector()] });
       }
@@ -147,7 +147,7 @@ export function useWalletConnect(): WalletConnectInterface {
     const chainId = Number(toChainId(blockchain));
 
     try {
-      if (getAccount(config).chainId !== chainId) {
+      if (getConnection(config).chainId !== chainId) {
         const connector = getWalletConnectConnector();
         if (!(await switchInWallet(connector, chainId))) {
           await switchChain(config, { chainId: chainId as any, connector });

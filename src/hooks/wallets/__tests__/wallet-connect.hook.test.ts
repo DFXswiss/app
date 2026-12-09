@@ -1,7 +1,7 @@
 // useWalletConnect around the wagmi actions: the wallet list, the reconnect on mount, and the connect, sign, chain
 // switch and transaction calls, including how a failure or a rejection in the wallet reaches the caller.
 
-const mockGetAccount = jest.fn();
+const mockGetConnection = jest.fn();
 const mockGetConnectors = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
@@ -23,7 +23,7 @@ jest.mock('@dfx.swiss/react', () => ({
 
 jest.mock('@wagmi/core', () => ({
   BaseError: class BaseError extends Error {},
-  getAccount: (...args: unknown[]) => mockGetAccount(...args),
+  getConnection: (...args: unknown[]) => mockGetConnection(...args),
   getConnectors: (...args: unknown[]) => mockGetConnectors(...args),
   connect: (...args: unknown[]) => mockConnect(...args),
   disconnect: (...args: unknown[]) => mockDisconnect(...args),
@@ -87,7 +87,7 @@ async function setup() {
 
 beforeEach(() => {
   mockIsMobile = false;
-  mockGetAccount.mockReturnValue({ isDisconnected: false, chainId: 1 });
+  mockGetConnection.mockReturnValue({ isDisconnected: false, chainId: 1 });
   mockGetConnectors.mockReturnValue([{ id: 'injected' }, connector]);
   mockConnect.mockResolvedValue({ accounts: [ADDRESS] });
   mockDisconnect.mockResolvedValue(undefined);
@@ -152,7 +152,7 @@ describe('wallets', () => {
 
 describe('reconnect on mount', () => {
   it('reconnects a disconnected session', async () => {
-    mockGetAccount.mockReturnValue({ isDisconnected: true });
+    mockGetConnection.mockReturnValue({ isDisconnected: true });
 
     await setup();
 
@@ -166,7 +166,7 @@ describe('reconnect on mount', () => {
   });
 
   it('logs a failed reconnect instead of leaving it unhandled', async () => {
-    mockGetAccount.mockReturnValue({ isDisconnected: true });
+    mockGetConnection.mockReturnValue({ isDisconnected: true });
     mockReconnect.mockRejectedValue(new Error('Relay unreachable'));
 
     await setup();
