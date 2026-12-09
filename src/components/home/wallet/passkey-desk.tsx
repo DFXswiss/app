@@ -188,8 +188,9 @@ declare global {
   }
 }
 
-// wallet-api asks a client that shows `syncing` to ask again; a stale answer, a failed read (429
-// PortfolioRateLimited, 503 PricesNotSynced, a lost connection) and a failed registry are asked again the same way.
+// Declared deviation (pull request body, "Where the logic lives"): wallet-api documents no re-read for the portfolio
+// routes, so the desk asks again after this interval while portfolio or history answer `syncing` or `stale`, and
+// after a failed read (401, 429 PortfolioRateLimited, 503 PricesNotSynced, a lost connection) or a failed registry.
 export const PORTFOLIO_REFRESH_MS = 30000;
 
 // Hands one portfolio answer to the screen while its effect is current, and to the cache while its session is

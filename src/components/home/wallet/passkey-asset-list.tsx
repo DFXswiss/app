@@ -22,7 +22,7 @@ export default function PasskeyAssetList({ rows, failed, currency }: PasskeyAsse
       <ul>
         {rows.map(({ asset, network, holding }) => (
           <li
-            key={asset.id}
+            key={`${asset.id}:${holding.source}`}
             data-testid="passkey-asset-row"
             data-state={holding.state}
             className="flex min-h-[60px] items-center justify-between gap-2 border-b border-dfxGray-400 px-4 py-3 last:border-b-0"

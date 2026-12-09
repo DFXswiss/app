@@ -117,6 +117,20 @@ describe('passkey portfolio', () => {
     expect(rows[1].network).toBeUndefined();
   });
 
+  it('shows every holding of an asset, one row per source, without summing them', () => {
+    const rows = assetRows(
+      {
+        ...portfolio,
+        assets: [portfolio.assets[0], { ...portfolio.assets[0], source: 'bank', balance: '2000', value: 16 }],
+      },
+      registry,
+    );
+    expect(rows.map((row) => [row.asset.id, row.holding.source, row.holding.balance])).toEqual([
+      ['Bitcoin:BTC', 'chain', '150000'],
+      ['Bitcoin:BTC', 'bank', '2000'],
+    ]);
+  });
+
   it('places each point at its time and leaves a gap where wallet-api names no value', () => {
     const paths = historyPaths([
       { time: 0, value: 10 },

@@ -178,8 +178,8 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(0);
     });
 
-    // Once wallet-api answers again, the desk reads the portfolio again by itself (wallet-api asks a client to ask
-    // again after a failed read) and draws the same values.
+    // Once wallet-api answers again, the desk reads the portfolio again by itself (it asks again 30 s after a failed
+    // read) and draws the same values.
     await expect(portfolioChart(page, '1W', /CHF 36\.26/)).toBeVisible({ timeout: 90_000 });
     await expect(assetRow(page, '0.0005 BTC').filter({ hasText: /CHF\s?36\.26/ })).toBeVisible({ timeout: 90_000 });
     await expect(page.getByTestId('passkey-portfolio-error')).toHaveCount(0);

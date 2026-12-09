@@ -111,8 +111,9 @@ export function portfolioErrorCode(error: unknown): string | undefined {
 // 403 WalletFeatureDisabled: the feature is off in wallet-api, so the screen shows it as off.
 export const FEATURE_DISABLED = 'WalletFeatureDisabled';
 
-// One row of the asset list: a portfolio asset that the registry names, in the order wallet-api sorted the
-// registry for display. An asset the registry does not list (a custom token) is not shown.
+// One row of the asset list: a holding of the portfolio (one per asset and source) whose asset the registry names,
+// in the order wallet-api sorted the registry for display and, within an asset, in the order of the portfolio. An
+// asset the registry does not list (a custom token) is not shown. Nothing is summed.
 export interface AssetRow {
   asset: WalletRegistryAsset;
   network?: WalletRegistryNetwork;
@@ -121,9 +122,10 @@ export interface AssetRow {
 
 export function assetRows(portfolio: WalletPortfolio, registry: WalletAssetRegistry): AssetRow[] {
   return registry.assets.flatMap((asset) => {
-    const holding = portfolio.assets.find((item) => item.assetId === asset.id);
-    if (!holding) return [];
-    return [{ asset, network: registry.networks.find((network) => network.id === asset.network), holding }];
+    const network = registry.networks.find((item) => item.id === asset.network);
+    return portfolio.assets
+      .filter((holding) => holding.assetId === asset.id)
+      .map((holding) => ({ asset, network, holding }));
   });
 }
 
