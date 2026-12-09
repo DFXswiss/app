@@ -938,6 +938,7 @@
     "Private key (WIF)": "Clé privée (WIF)",
     "Enter 1 to 50 valid Bitcoin addresses.": "Saisissez 1 à 50 adresses Bitcoin valides.",
     "This is a secret, not a public key or address. It was not sent. Add it as a private key.": "Ceci est un secret, pas une clé publique ni une adresse. Il n'a pas été envoyé. Ajoutez-le comme clé privée.",
+    "This is a secret, not a public key or address. It was not saved. Add it as a private key.": "Ceci est un secret, pas une clé publique ni une adresse. Il n'a pas été enregistré. Ajoutez-le comme clé privée.",
     "This is a private extended key. It was not sent. Enter the extended public key instead.": "Ceci est une clé privée étendue. Elle n'a pas été envoyée. Saisissez plutôt la clé publique étendue.",
     "This is not an account extended public key.": "Ceci n'est pas une clé publique étendue de compte.",
     "This key belongs to another network.": "Cette clé appartient à un autre réseau.",

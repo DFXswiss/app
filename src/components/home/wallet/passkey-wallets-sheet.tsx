@@ -61,7 +61,8 @@ const MESSAGES: Record<string, string> = {
   AddressInvalid: 'Enter 1 to 50 valid Bitcoin addresses.',
   'plaintext-secret-refused':
     'This is a secret, not a public key or address. It was not sent. Add it as a private key.',
-  PlaintextSecretRefused: 'This is a secret, not a public key or address. It was not sent. Add it as a private key.',
+  // wallet-api's refusal: the text has already left the device, so it was not saved, but it was sent.
+  PlaintextSecretRefused: 'This is a secret, not a public key or address. It was not saved. Add it as a private key.',
   'extended-private-key': 'This is a private extended key. It was not sent. Enter the extended public key instead.',
   'invalid-extended-key': 'This is not an account extended public key.',
   ExtendedKeyInvalid: 'This is not an account extended public key.',

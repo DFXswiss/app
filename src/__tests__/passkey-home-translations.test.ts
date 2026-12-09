@@ -257,6 +257,7 @@ const addedHomeKeys = [
   'Private key (WIF)',
   'Enter 1 to 50 valid Bitcoin addresses.',
   'This is a secret, not a public key or address. It was not sent. Add it as a private key.',
+  'This is a secret, not a public key or address. It was not saved. Add it as a private key.',
   'This is a private extended key. It was not sent. Enter the extended public key instead.',
   'This is not an account extended public key.',
   'This key belongs to another network.',

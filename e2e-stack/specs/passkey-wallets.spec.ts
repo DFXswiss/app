@@ -283,12 +283,20 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       await sheet.getByRole('button', { name: 'Back' }).click();
     }
 
-    // Nothing reached wallet-api, no request carried a secret and no name was kept on the device.
+    // Nothing reached wallet-api, no request carried a secret and no name was kept on the device. Request and secret
+    // are compared as their runs of letters and digits, so a secret is found in whatever form it would travel: split
+    // into a JSON list of addresses, with escaped line breaks or URL-encoded spaces, or in another case.
     expect(await accountWallets(walletAccountId)).toEqual([]);
+    const runs = (text: string) =>
+      (
+        text
+          .replace(/\\[nrt]|%[0-9a-f]{2}/gi, ' ')
+          .toLowerCase()
+          .match(/[a-z0-9]+/g) ?? []
+      ).join(' ');
     for (const secret of secrets) {
-      const words = secret.split(/\s+/).join(' ');
       expect(
-        sent.filter((request) => [secret, words].some((text) => request.toLowerCase().includes(text.toLowerCase()))),
+        sent.filter((request) => runs(request).includes(runs(secret))),
         `a request carried ${secret.slice(0, 6)}…`,
       ).toEqual([]);
     }

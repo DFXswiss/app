@@ -142,6 +142,13 @@ describe('walletMessage and addressLines', () => {
     expect(walletMessage({ code: 'extended-private-key' })).toBe(
       'This is a private extended key. It was not sent. Enter the extended public key instead.',
     );
+    expect(walletMessage({ code: 'plaintext-secret-refused' })).toBe(
+      'This is a secret, not a public key or address. It was not sent. Add it as a private key.',
+    );
+    // Refused by wallet-api, the text has left the device: the message does not say it was not sent.
+    expect(walletMessage({ code: 'PlaintextSecretRefused' })).toBe(
+      'This is a secret, not a public key or address. It was not saved. Add it as a private key.',
+    );
     expect(walletMessage({ code: 'PasskeyWalletNotRemovable' })).toBe('The wallet of your passkey cannot be removed.');
     expect(walletMessage({ code: 'WalletFamilyDisabled' })).toBe('Further Bitcoin wallets are not available yet.');
     expect(walletMessage({ code: 'EncryptedSecretInvalid' })).toBe('The wallet could not be added. Please try again.');
