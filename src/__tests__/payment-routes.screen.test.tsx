@@ -1109,15 +1109,10 @@ describe('PaymentRoutesScreen payment links', () => {
   it('loads the POS link of each link and falls back to the local POS page', async () => {
     const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const pos = deferred<{ url: string }>();
-    let pl3Failed = false;
     mockCreatePosLink.mockImplementation((id: string) => {
       if (id === 'pl1') return pos.promise;
-      // the first request of pl3 fails, the next one succeeds
-      if (id === 'pl3' && !pl3Failed) {
-        pl3Failed = true;
-        return Promise.reject(new Error('no POS'));
-      }
-      return Promise.resolve({ url: `https://pos.example.com/${id}` });
+      // every request of pl3 fails
+      return Promise.reject(new Error('no POS'));
     });
     setContext({ paymentLinks: [linkPending, linkInactive] });
 
@@ -1127,22 +1122,20 @@ describe('PaymentRoutesScreen payment links', () => {
     expect(pendingLink).toHaveAttribute('href', `${window.location.origin}/pos/payment-link/pl1`);
     await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Failed to fetch POS URL:', expect.any(Error)));
 
-    // the failed link is fetched again on the next render
-    await waitFor(() =>
-      expect(within(linkCard('Payment Link pl3')).getByTestId('pos-link')).toHaveAttribute(
-        'href',
-        'https://pos.example.com/pl3',
-      ),
-    );
-
     await act(async () => pos.resolve({ url: 'https://pos.example.com/pl1' }));
     expect(within(linkCard('Shop')).getByTestId('pos-link')).toHaveAttribute('href', 'https://pos.example.com/pl1');
 
-    // a link that is still loading is not fetched again while the other link fails and loads again
-    expect(mockCreatePosLink.mock.calls.filter(([id]) => id === 'pl1')).toHaveLength(1);
-    expect(mockCreatePosLink.mock.calls.filter(([id]) => id === 'pl3')).toHaveLength(2);
+    // the failed link keeps the local POS page and is not requested again on later renders
+    rerender(<PaymentRoutesScreen />);
+    await act(async () => undefined);
+    expect(within(linkCard('Payment Link pl3')).getByTestId('pos-link')).toHaveAttribute(
+      'href',
+      `${window.location.origin}/pos/payment-link/pl3`,
+    );
+    expect(mockCreatePosLink.mock.calls.filter(([id]) => id === 'pl3')).toHaveLength(1);
 
-    // a loaded POS link is not fetched again on later renders
+    // a link that is loading or loaded is not fetched again on later renders
+    expect(mockCreatePosLink.mock.calls.filter(([id]) => id === 'pl1')).toHaveLength(1);
     const calls = mockCreatePosLink.mock.calls.length;
     rerender(<PaymentRoutesScreen />);
     expect(mockCreatePosLink).toHaveBeenCalledTimes(calls);
@@ -1609,6 +1602,19 @@ describe('PaymentRoutesScreen default configuration', () => {
     click(screen.getAllByText('Edit configuration')[0]);
     goBack();
     expect(lastLayout().title).toBe('Payment routes');
+    expect(mockUpdateUserPaymentLinksConfig).not.toHaveBeenCalled();
+  });
+
+  it('keeps Enter in a field from submitting the form natively', () => {
+    renderScreen();
+
+    click(screen.getAllByText('Edit configuration')[0]);
+    const timeout = screen.getByLabelText('configPaymentTimeout');
+
+    // fireEvent returns false when a handler prevented the default action (the native submit)
+    expect(fireEvent.keyDown(timeout, { key: 'Enter' })).toBe(false);
+    expect(fireEvent.keyDown(timeout, { key: 'a' })).toBe(true);
+    expect(fireEvent.keyDown(screen.getByText('Cancel'), { key: 'Enter' })).toBe(true);
     expect(mockUpdateUserPaymentLinksConfig).not.toHaveBeenCalled();
   });
 

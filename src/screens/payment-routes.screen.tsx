@@ -44,7 +44,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
@@ -132,6 +132,7 @@ export default function PaymentRoutesScreen(): JSX.Element {
   const [updatePaymentLinkLabel, setUpdatePaymentLinkLabel] = useState<string>();
   const [loadingPos, setLoadingPos] = useState<string[]>([]);
   const [posUrls, setPosUrls] = useState<Record<string, string>>({});
+  const [failedPos, setFailedPos] = useState<string[]>([]);
 
   useAddressGuard('/login');
 
@@ -253,9 +254,9 @@ export default function PaymentRoutesScreen(): JSX.Element {
   }
 
   async function fetchPosUrl(linkId: string) {
-    // Already fetched or loading. The loading state is kept per link, so a render while other links load starts no
-    // second request for them.
-    if (posUrls[linkId] || loadingPos.includes(linkId)) return;
+    // Already fetched, loading or failed. The loading state is kept per link, so a render while other links load starts
+    // no second request for them; a failed link is not requested again until the screen is opened anew.
+    if (posUrls[linkId] || loadingPos.includes(linkId) || failedPos.includes(linkId)) return;
 
     setLoadingPos((prev) => [...prev, linkId]);
     try {
@@ -263,6 +264,7 @@ export default function PaymentRoutesScreen(): JSX.Element {
       setPosUrls((prev) => ({ ...prev, [linkId]: url }));
     } catch (error) {
       console.error('Failed to fetch POS URL:', error);
+      setFailedPos((prev) => [...prev, linkId]);
     } finally {
       setLoadingPos((prev) => prev.filter((id) => id !== linkId));
     }
@@ -1139,7 +1141,9 @@ function PaymentLinkForm({
   const skipPaymentData = Boolean(!hasPaymentData && step === PaymentLinkFormStep.PAYMENT);
 
   return (
-    <>
+    // The Form of @dfx.swiss/react-components renders a <form> without a submit handler, so Enter in a field would
+    // submit it natively and reload the page; the steps move on only through their buttons.
+    <div className="w-full" onKeyDown={preventImplicitSubmit}>
       <Form
         control={control}
         rules={rules}
@@ -1512,6 +1516,10 @@ function PaymentLinkForm({
           )}
         </StyledVerticalStack>
       </Form>
-    </>
+    </div>
   );
+}
+
+function preventImplicitSubmit(event: KeyboardEvent<HTMLDivElement>): void {
+  if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault();
 }
