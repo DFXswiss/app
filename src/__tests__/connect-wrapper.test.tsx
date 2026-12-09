@@ -107,6 +107,8 @@ const mockScrollRef = { current: document.createElement('div') };
 jest.mock('../contexts/layout.context', () => ({
   useLayoutContext: () => ({ scrollRef: mockScrollRef }),
 }));
+let mockInvite: string | undefined;
+jest.mock('../hooks/app-params.hook', () => ({ useAppParams: () => ({ invite: mockInvite }) }));
 jest.mock('../contexts/app-handling.context', () => ({
   useAppHandlingContext: () => ({
     isInitialized: true,
@@ -230,6 +232,7 @@ function renderConnect(wallet: WalletType) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockIsEmbedded = false;
+  mockInvite = undefined;
 });
 
 describe('ConnectWrapper', () => {
@@ -291,7 +294,9 @@ require(path);`,
       expect(await screen.findByText(`${name}:${wallet}:Ethereum:true`)).toBeInTheDocument();
       expect(screen.getByTestId(`connect-${name}`)).toHaveTextContent(wallet);
       if (wallet === WalletType.PASSKEY) {
-        expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ scrollRef: mockScrollRef }));
+        expect(mockPasskeyProps).toHaveBeenLastCalledWith(
+          expect.objectContaining({ scrollRef: mockScrollRef, invitation: false }),
+        );
       }
     },
   );
@@ -307,6 +312,14 @@ require(path);`,
     expect(await screen.findByText(`${name}:${wallet}:Ethereum:true`)).toBeInTheDocument();
     expect(screen.getByTestId(`connect-${name}`)).toHaveTextContent(wallet);
     expect(screen.queryByRole('link', { name: 'Open in its own tab' })).not.toBeInTheDocument();
+  });
+
+  it('tells the passkey connector that an invitation link is pending', async () => {
+    mockInvite = 'Partner';
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: true }));
   });
 
   it('renders the frame note instead of the passkey connector when the app is embedded', async () => {

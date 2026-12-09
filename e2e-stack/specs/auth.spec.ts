@@ -23,6 +23,7 @@ import {
   gotoWithSession,
   headerBackButton,
   isolateFromExternalHosts,
+  loginSignature,
   normPath,
   openScreen,
   PARTNER_RETURN_URI,
@@ -36,10 +37,10 @@ import {
   testWallet,
   trackRow,
   waitForRow,
-  withDb,
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
+import { createInvitationWallet, expectWalletInvitation, storedInvite } from './invitation-helpers';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 /** Parse a 6-digit verification code from a notification row (VerificationMail / EmailVerification). */
@@ -228,8 +229,7 @@ async function installAndLaunchAtWallet(page: Page, browser: Browser): Promise<v
     await browserSession.send('PWA.launch', { manifestId });
     await expect
       .poll(
-        async () =>
-          walletPageTargetIds(await browserSession.send('Target.getTargets')).some((id) => !already.has(id)),
+        async () => walletPageTargetIds(await browserSession.send('Target.getTargets')).some((id) => !already.has(id)),
         { timeout: 15000 },
       )
       .toBe(true);
@@ -1304,30 +1304,7 @@ test.describe('Auth area e2e', () => {
   test('/login/mail?invite=… makes the new account an invitation of the wallet referrer', async ({ page }) => {
     test.setTimeout(90000);
 
-    const referrer = await createUser({
-      tag: 'invite-referrer',
-      kycLevel: 50,
-      completePersonalData: true,
-      language: 'EN',
-    });
-    const referrerUser = required(
-      await queryOne<{ ref: string | null }>(`SELECT ref FROM "user" WHERE id = $1`, [referrer.userId]),
-      'referrer user',
-    );
-    const ref = referrerUser.ref ?? `e2e-${referrer.userId}`;
-    await withDb(async (client) => {
-      await client.query(`UPDATE "user" SET ref = $1 WHERE id = $2`, [ref, referrer.userId]);
-      await client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [referrer.userDataId]);
-    });
-    const walletName = `E2E-Invite-${referrer.userDataId}`;
-    const wallet = required(
-      await queryOne<{ id: number }>(
-        `INSERT INTO wallet (name, "usedRef", "autoTradeApproval") VALUES ($1, $2, true) RETURNING id`,
-        [walletName, ref],
-      ),
-      'invitation wallet',
-    );
-    trackRow('wallet', wallet.id);
+    const { referrer, walletName } = await createInvitationWallet('invite-referrer');
 
     const email = testEmail('auth-invite');
     await page.goto(`/login/mail?invite=${encodeURIComponent(walletName)}`);
@@ -1360,26 +1337,50 @@ test.describe('Auth area e2e', () => {
         timeout: 30000,
       })
       .toBeTruthy();
+    // the mail-login return is a launch with a session: the invitation outlives it
+    expect(await storedInvite(page)).toBe(walletName);
 
     const account = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
     trackRow('user_data', account.id);
-    const invitation = await waitForRow<{ recommenderId: number; isConfirmed: boolean; type: string; method: string }>(
-      `SELECT "recommenderId" AS "recommenderId", "isConfirmed" AS "isConfirmed", type, method
-       FROM recommendation WHERE "recommendedId" = $1`,
-      [account.id],
+    await expectWalletInvitation(account.id, referrer.userDataId);
+  });
+
+  // A partner wallet that launches the app with address and signature after the visitor opened an invitation link
+  // signs the new account up with the invitation wallet: the account is the referrer's confirmed wallet invitation.
+  test('an address launch after an invitation link signs the new account up as an invitation of the referrer', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const { referrer, walletName } = await createInvitationWallet('invite-launch-referrer');
+
+    await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
+    await page.waitForLoadState('networkidle');
+    expect(await storedInvite(page)).toBe(walletName);
+
+    const visitor = ethers.Wallet.createRandom();
+    const signature = await loginSignature({
+      address: visitor.address,
+      privateKey: visitor.privateKey,
+      mnemonic: visitor.mnemonic.phrase,
+    });
+    const signUp = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
+    });
+    await page.goto(`/?address=${encodeURIComponent(visitor.address)}&signature=${encodeURIComponent(signature)}`);
+    const response = await signUp;
+    expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
+    expect((response.request().postDataJSON() as { wallet?: unknown }).wallet).toBe(walletName);
+    expect(await storedInvite(page)).toBe(walletName);
+
+    const user = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [visitor.address],
       20000,
     );
-    expect(invitation).toEqual({
-      recommenderId: referrer.userDataId,
-      isConfirmed: true,
-      type: 'Invitation',
-      method: 'Wallet',
-    });
-    const approval = await queryOne<{ tradeApprovalDate: Date | null }>(
-      `SELECT "tradeApprovalDate" AS "tradeApprovalDate" FROM user_data WHERE id = $1`,
-      [account.id],
-    );
-    expect(approval?.tradeApprovalDate).not.toBeNull();
+    trackRow('user_data', user.userDataId);
+    await expectWalletInvitation(user.userDataId, referrer.userDataId);
   });
 
   // A mail login leaves the page and returns as a new launch with a session. The partner redirect-uri

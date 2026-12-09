@@ -153,12 +153,13 @@ function namedError(name: string): Error {
   return error;
 }
 
-function renderPasskey() {
+function renderPasskey(invitation?: boolean) {
   const scrollRef = createRef<HTMLDivElement>();
   return render(
     <ConnectPasskey
       rootRef={createRef<HTMLDivElement>()}
       scrollRef={scrollRef}
+      invitation={invitation}
       wallet={'Passkey' as never}
       isConnect={false}
       onLogin={mockOnLogin}
@@ -348,6 +349,13 @@ describe('ConnectPasskey', () => {
     expect(screen.getByTestId('desk')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'desk-home' }));
     expect(mockNavigate).toHaveBeenCalledWith('/');
+  });
+
+  it('hands a pending invitation link to the desk', () => {
+    setOpenPasskey(session());
+    renderPasskey(true);
+
+    expect(mockDeskProps.mock.calls.at(-1)?.[0].invitation).toBe(true);
   });
 
   it('passes handbook fixtures to the desk outside production only', async () => {

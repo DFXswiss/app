@@ -159,6 +159,8 @@ export interface PasskeyDeskProps {
   receiveError?: ReceiveFamily;
   send?: SendPayment;
   scrollRef?: RefObject<HTMLDivElement | null>;
+  // The page came through an invitation link: the wallet signs in to DFX as soon as it is open.
+  invitation?: boolean;
   onCancel: () => void;
   onHome?: () => void;
   onRevoked: () => void;
@@ -210,6 +212,7 @@ export default function PasskeyDesk({
   assets,
   history,
   scrollRef,
+  invitation,
   receiveError,
   send: handbookSend,
 }: PasskeyDeskProps): JSX.Element {
@@ -220,7 +223,7 @@ export default function PasskeyDesk({
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const deskSend = useSyncExternalStore(subscribeDeskSend, getDeskSend, getDeskSend);
   const walletApi = useWalletApi(open?.token);
-  const dfxAccount = usePasskeyDfxAccount();
+  const dfxAccount = usePasskeyDfxAccount(invitation);
   const [currentSymbol, setCurrentSymbol] = useState<WalletCurrency>(readWalletCurrency);
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [chartSource, setChartSource] = useState<ChartSource>();

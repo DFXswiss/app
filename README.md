@@ -184,9 +184,9 @@ DFX services supports the following parameters. Note that for the React componen
 
   - E-mail (`mail`): user email
   - Wallet (`wallet`): wallet/client identifier (name or ID), used for sign up, see [API documentation](https://github.com/DFXswiss/backend#initial-wallet-setup-optional) (optional, but recommended)
-  - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at every DFX sign-in, is
-    kept for later visits until another invitation replaces it, and makes the passkey wallet sign in to DFX as soon as
-    it is open (feature `walletInvitation`)
+  - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at every DFX sign-in, also
+    of a `wallet` that a later link brings, is kept for later visits, launches and logouts until another invitation
+    replaces it, and makes the passkey wallet sign in to DFX as soon as it is open (feature `walletInvitation`)
   - Referral code (`refcode`): sign-up referral code
   - Special code (`special-code`): special/promo code
 

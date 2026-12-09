@@ -1,7 +1,6 @@
 import { Blockchain, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { LoginAutoSigner, LoginMessageMismatchError, type KeyRing } from '@dfx.swiss/wallet';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
-import { useAppParams } from '../../../hooks/app-params.hook';
 import { walletEnvForHost } from './passkey-host';
 
 // The DFX login address of the passkey wallet: BIP-84 receive chain 0, index 0 on the ring's network
@@ -33,11 +32,11 @@ export function dfxLoginAddress(keys: KeyRing): string {
 
 // Buy, sell and KYC stay on the DFX API, so the passkey wallet needs a DFX customer session next to its
 // wallet-api session. The two tokens are separate: this one is the SDK customer session.
-export function usePasskeyDfxAccount(): PasskeyDfxAccount {
+// `invitation`: the page came through an invitation link, as the caller outside the wallet folder read it.
+export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
   const { login, activeWallet } = useWalletContext();
   const { session } = useAuthContext();
   const { isLoggedIn, logout } = useSessionContext();
-  const { invite } = useAppParams();
 
   async function connect(keys: KeyRing): Promise<void> {
     const address = dfxLoginAddress(keys);
@@ -60,5 +59,5 @@ export function usePasskeyDfxAccount(): PasskeyDfxAccount {
     await logout();
   }
 
-  return { connect, disconnect, invitationPending: Boolean(invite) && !isLoggedIn };
+  return { connect, disconnect, invitationPending: invitation && !isLoggedIn };
 }

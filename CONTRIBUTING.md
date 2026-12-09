@@ -489,8 +489,7 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
 `walletApiBitcoinNetwork`), the device store of a password wallet (`createDefaultKeyValueStore`), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
-`useWalletContext`, and `useAppParams` for an invitation link, which signs in to DFX as soon as the passkey is
-open). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
+`useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
 `WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
 `return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in
@@ -562,7 +561,8 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
 A launch is a standalone page load whose URL brings login credentials:
 `?session=`, or `?address=` together with `&signature=`. Before React starts,
 such a load clears what an earlier visit stored — the session token, the active
-wallet, the stored parameters and the redirect target — and only then stores
+wallet, the stored parameters except an invitation (`invite`, which outlives a
+launch as it outlives a logout) and the redirect target — and only then stores
 what it brings itself (`src/util/boot-standalone.ts`). A load that brings only
 `redirect-uri` is not a launch: it replaces the stored redirect target and keeps
 the session.

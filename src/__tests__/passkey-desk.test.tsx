@@ -56,12 +56,12 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
+const mockDfxAccountInvitation = jest.fn();
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
-  usePasskeyDfxAccount: () => ({
-    connect: mockConnect,
-    disconnect: mockDisconnect,
-    invitationPending: mockInvitationPending,
-  }),
+  usePasskeyDfxAccount: (invitation?: boolean) => {
+    mockDfxAccountInvitation(invitation);
+    return { connect: mockConnect, disconnect: mockDisconnect, invitationPending: mockInvitationPending };
+  },
 }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
   PASSKEY_LOCKED: 'Open your passkey wallet first.',
@@ -2959,6 +2959,11 @@ describe('PasskeyDesk', () => {
       expect(mockConnect).toHaveBeenCalledTimes(2);
       expect(mockConnect).toHaveBeenLastCalledWith(session.keys);
       expect(pathname()).toBe('/buy');
+    });
+
+    it('hands the invitation link it was given to the DFX account', async () => {
+      await renderDesk({ invitation: true });
+      expect(mockDfxAccountInvitation).toHaveBeenLastCalledWith(true);
     });
 
     it('signs in for the invitation once a run that was busy at the start has ended', async () => {

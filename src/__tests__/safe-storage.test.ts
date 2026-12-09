@@ -382,6 +382,20 @@ describe('safe-storage', () => {
     expect(() => clearLoginSessionStorage()).not.toThrow();
   });
 
+  it('clearLoginSessionStorage keeps only a stored invitation of the stored parameters', () => {
+    const { local } = installWorkingStorage();
+    local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner', wallet: 'Other', refcode: 'R1' }));
+
+    const { clearLoginSessionStorage } = loadSafeStorage();
+    clearLoginSessionStorage();
+
+    expect(JSON.parse(local.getItem('dfx.srv.queryParams') ?? 'null')).toEqual({ invite: 'Partner' });
+
+    local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 42 }));
+    clearLoginSessionStorage();
+    expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+  });
+
   it('resetDfxStorageAndReload removes dfx. keys, leaves others, and reloads', () => {
     const { local, session } = installWorkingStorage();
     local.setItem('dfx.srv.language', 'de');

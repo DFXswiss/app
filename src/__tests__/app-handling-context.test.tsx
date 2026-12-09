@@ -29,7 +29,7 @@ import {
   useAppHandlingContext,
 } from '../contexts/app-handling.context';
 import { FeatureFlags } from '../config/feature-flags';
-import { TRADE_RESET } from '../util/app-param-names';
+import { TRADE_RESET, walletParam } from '../util/app-param-names';
 
 type Context = ReturnType<typeof useAppHandlingContext>;
 
@@ -404,6 +404,19 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.params.wallet).toBeUndefined();
         expect(storedQueryParams()).toMatchObject({ invite: 'Partner', blockchain: 'Ethereum' });
         expect(storedQueryParams()).not.toHaveProperty('wallet');
+      });
+
+      it('signs in with a stored invite also when a later link names its own wallet', async () => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+        window.history.pushState({}, '', '/buy?wallet=Other');
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('Partner');
+        expect(ctx.params.wallet).toBe('Other');
+        expect(walletParam(ctx.params)).toBe('Partner');
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner', wallet: 'Other' });
       });
 
       it('replaces a stored invite with the one a later link brings', async () => {

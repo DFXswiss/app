@@ -110,8 +110,9 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // Register and log in on the page host, then keep the account in this tab so the rest of the
 // merged passkey routes can be tried. /wallet opens this screen without a flag. The tile on /login
 // stays behind ?feature=Passkey.
-export default function ConnectPasskey(props: ConnectProps): JSX.Element {
-  const { onCancel, scrollRef }: ConnectProps = props;
+// `invitation`: the page came through an invitation link (read by the caller, outside the wallet folder).
+export default function ConnectPasskey(props: ConnectProps & { invitation?: boolean }): JSX.Element {
+  const { onCancel, scrollRef, invitation } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -531,6 +532,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           receiveError={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyReceiveError}
           send={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeySend}
           scrollRef={scrollRef}
+          invitation={invitation}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
         />

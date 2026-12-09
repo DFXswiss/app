@@ -6,7 +6,6 @@ const mockWalletEnvForHost = jest.fn();
 let mockActiveWallet: string | undefined;
 let mockLoggedIn = false;
 let mockSessionAddress: string | undefined;
-let mockInvite: string | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin' },
@@ -35,8 +34,6 @@ jest.mock('@dfx.swiss/wallet', () => {
 jest.mock('../components/home/wallet/passkey-host', () => ({
   walletEnvForHost: (hostname: unknown) => mockWalletEnvForHost(hostname),
 }));
-
-jest.mock('../hooks/app-params.hook', () => ({ useAppParams: () => ({ invite: mockInvite }) }));
 
 jest.mock('../contexts/wallet.context', () => ({
   WalletType: { PASSKEY: 'Passkey', META_MASK: 'MetaMask' },
@@ -84,7 +81,6 @@ describe('usePasskeyDfxAccount', () => {
     mockActiveWallet = undefined;
     mockLoggedIn = false;
     mockSessionAddress = undefined;
-    mockInvite = undefined;
   });
 
   it('uses receive chain 0 index 0 of the ring as the DFX login address', () => {
@@ -185,10 +181,11 @@ describe('usePasskeyDfxAccount', () => {
   });
 
   it('has an invitation pending only for an invitation link without an open DFX session', () => {
-    const { result, rerender } = renderHook(() => usePasskeyDfxAccount());
+    let invitation = false;
+    const { result, rerender } = renderHook(() => usePasskeyDfxAccount(invitation));
     expect(result.current.invitationPending).toBe(false);
 
-    mockInvite = 'Partner';
+    invitation = true;
     rerender();
     expect(result.current.invitationPending).toBe(true);
 

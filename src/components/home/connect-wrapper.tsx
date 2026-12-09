@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import { useAppHandlingContext } from '../../contexts/app-handling.context';
+import { useAppParams } from '../../hooks/app-params.hook';
 import { useLayoutContext } from '../../contexts/layout.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { ConnectProps } from './connect-shared';
@@ -26,6 +27,8 @@ const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
   const { isEmbedded } = useAppHandlingContext();
   const { scrollRef } = useLayoutContext();
+  // Read here, outside the wallet folder: the passkey wallet gets only whether an invitation link is pending.
+  const { invite } = useAppParams();
 
   switch (props.wallet) {
     case WalletType.META_MASK:
@@ -88,6 +91,6 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
 
     case WalletType.PASSKEY:
       if (isEmbedded) return <PasskeyFrameNote />;
-      return <ConnectPasskey {...props} scrollRef={scrollRef} />;
+      return <ConnectPasskey {...props} scrollRef={scrollRef} invitation={Boolean(invite)} />;
   }
 }
