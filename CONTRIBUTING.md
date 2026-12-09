@@ -416,7 +416,10 @@ package is also in `npm audit --omit=dev`, the `dependencies` tree of
 `package.json`. That tree includes build tooling such as `react-scripts`; it is
 not the browser bundle. The section goes into the bot's comment and into the
 job summary; a pull request from a fork gets no comment (its token is
-read-only), only the job summary. `scripts/checks/npm-audit-report.mjs` builds
+read-only), only the job summary. A comment longer than GitHub allows is cut
+at 60,000 characters with a note at its top; the job summary keeps the full
+security section. Advisory titles, reasons and commit subjects show as plain
+text. `scripts/checks/npm-audit-report.mjs` builds
 the section and `scripts/checks/pr-review-bot-comment.mjs` the comment; the
 lint job tests both at full coverage and checks the exceptions file.
 

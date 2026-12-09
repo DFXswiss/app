@@ -9,6 +9,7 @@ import {
   MAX_ROWS,
   MAX_TITLES,
   advisoryId,
+  escapeText,
   evaluate,
   main,
   parseArgs,
@@ -136,7 +137,8 @@ test('parseExceptions refuses a file that does not fit, and then applies no exce
     assert.deepEqual(parseExceptions(text).problems, ['the file is not an object with an array "exceptions"']);
   }
 
-  const paths = 'needs "paths": the install paths it is accepted for, each starting with "node_modules/"';
+  const paths =
+    'needs "paths": the install paths it is accepted for, like "node_modules/a" or "node_modules/a/node_modules/b"';
   const file = {
     extra: true,
     exceptions: [
@@ -149,6 +151,10 @@ test('parseExceptions refuses a file that does not fit, and then applies no exce
       exception('z', GHSA_A, { paths: ['node_modules/z', 'z'] }),
       exception('w', GHSA_A, { paths: [' '] }),
       exception('v', GHSA_A, { inDependencies: 'yes' }),
+      exception('bad`name\n', GHSA_A, { paths: ['node_modules/a`b'] }),
+      exception('@scope/Old.Name_1', GHSA_A, {
+        paths: ['node_modules/@scope/Old.Name_1', 'node_modules/x/node_modules/@scope/Old.Name_1'],
+      }),
     ],
   };
   const result = parseExceptions(JSON.stringify(file));
@@ -168,6 +174,8 @@ test('parseExceptions refuses a file that does not fit, and then applies no exce
     `exceptions[6] ${paths}`,
     `exceptions[7] ${paths}`,
     'exceptions[8] needs "inDependencies": true or false',
+    'exceptions[9]: "bad`name\n" is not an npm package name',
+    `exceptions[9] ${paths}`,
   ]);
 });
 
@@ -437,7 +445,7 @@ test('render reports why accepted exceptions do not apply as recorded', () => {
   assert.match(markdown, /^## ❌ Security: 1 critical, 0 high npm audit findings/);
   assert.match(
     markdown,
-    /## ⚠️ Security: 2 accepted exceptions do not apply as recorded\n\nThese advisories count again until they are fixed or the owner accepts them as they are now:\n\n- `crit` GHSA-qj3p-xc97-xw74: the package has install paths the exception does not list: node_modules\/x\/node_modules\/crit\n- `crit` GHSA-7mc2-6phr-23xc: the advisory is now in the `dependencies` tree \(`npm audit --omit=dev`\), but the exception was accepted for dev tooling only/,
+    /## ⚠️ Security: 2 accepted exceptions do not apply as recorded\n\nThese advisories count again until they are fixed or the owner accepts them as they are now:\n\n- `crit` GHSA-qj3p-xc97-xw74: the package has install paths the exception does not list: `node_modules\/x\/node_modules\/crit`\n- `crit` GHSA-7mc2-6phr-23xc: the advisory is now in the `dependencies` tree \(`npm audit --omit=dev`\), but the exception was accepted for dev tooling only/,
   );
   assert.match(
     markdown,
@@ -454,8 +462,70 @@ test('render reports an invalid exceptions file first', () => {
   const markdown = render(evaluate(report({}), []), ['exceptions[0] needs a non-empty "reason"']);
   assert.equal(
     markdown,
-    '## ❌ Security: `.github/npm-audit-exceptions.json` is invalid, so no exception applies\n\n- exceptions[0] needs a non-empty "reason"',
+    '## ❌ Security: `.github/npm-audit-exceptions.json` is invalid, so no exception applies\n\n- exceptions\\[0\\] needs a non-empty "reason"',
   );
+});
+
+test('escapeText keeps outside text plain: one line, no markdown, no HTML, no mention', () => {
+  assert.equal(
+    escapeText('DOMPurify SAFE_FOR_TEMPLATES bypass: nested <form> makes a template expression'),
+    'DOMPurify SAFE\\_FOR\\_TEMPLATES bypass: nested &lt;form&gt; makes a template expression',
+  );
+  assert.equal(
+    escapeText('a </td></tr></table> **b** [x](http://e) @octocat `c` ~d~ e|f \\g & h\r\ni'),
+    'a &lt;/td&gt;&lt;/tr&gt;&lt;/table&gt; \\*\\*b\\*\\* \\[x\\](http://e) &#64;octocat \\`c\\` \\~d\\~ e\\|f \\\\g &amp; h i',
+  );
+});
+
+test('render escapes advisory titles, reasons and decisions, and shows install paths as code', () => {
+  const audit = report({
+    evil: entry(
+      'evil',
+      'high',
+      true,
+      [advisory('evil', GHSA_A, 'high', 'nested <form> by @octocat **x**')],
+      ['node_modules/evil', 'node_modules/y/node_modules/evil'],
+    ),
+    gone: entry('gone', 'high', false, [advisory('gone', GHSA_B, 'high')]),
+  });
+  const accepted = [
+    exception('gone', GHSA_B, { reason: 'only <b>dev</b> @team', decision: 'Owner_1' }),
+    exception('evil', GHSA_A),
+  ];
+  const markdown = render(evaluate(audit, accepted));
+  assert.match(
+    markdown,
+    /\| `evil` \| high \| GHSA-5vhg-9xg4-cv9m nested &lt;form&gt; by &#64;octocat \\\*\\\*x\\\*\\\* \|/,
+  );
+  assert.match(markdown, /does not list: `node_modules\/y\/node_modules\/evil`/);
+  assert.match(
+    markdown,
+    /- `gone` GHSA-7mc2-6phr-23xc \(accepted in the dependencies tree\): only &lt;b&gt;dev&lt;\/b&gt; &#64;team \(Owner\\_1\)/,
+  );
+  assert.doesNotMatch(markdown, /<form>|<b>|@octocat|@team/);
+});
+
+test('render lists at most MAX_ROWS accepted, stale, uncovered exceptions and problems, then the number of the rest', () => {
+  const count = MAX_ROWS + 3;
+  const vulnerabilities = {};
+  const accepted = [];
+  const uncovered = [];
+  for (let index = 0; index < count; index += 1) {
+    const name = `p${index}`;
+    vulnerabilities[name] = entry(name, 'high', false, [advisory(name, GHSA_A, 'high')]);
+    accepted.push(exception(name, GHSA_A));
+    const moved = `m${index}`;
+    vulnerabilities[moved] = entry(moved, 'high', false, [advisory(moved, GHSA_B, 'high')], ['node_modules/z']);
+    uncovered.push(exception(moved, GHSA_B));
+  }
+  const stale = Array.from({ length: count }, (_, index) => exception(`s${index}`, GHSA_C));
+  const result = evaluate(report(vulnerabilities), [...accepted, ...uncovered, ...stale]);
+  const problems = Array.from({ length: count }, (_, index) => `problem ${index}`);
+  const markdown = render(result, problems);
+  for (const label of ['- `p', '- `m', '- `s', '- problem ']) {
+    assert.equal(markdown.split('\n').filter((line) => line.startsWith(label)).length, MAX_ROWS, label);
+  }
+  assert.equal(markdown.split('\n').filter((line) => line === '- … and 3 more.').length, 4);
 });
 
 test('parseArgs reads the options and refuses what does not fit', () => {

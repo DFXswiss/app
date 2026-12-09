@@ -1,9 +1,18 @@
 // Builds the comment of the PR review bot (.github/workflows/pr-review-bot.yml) from the results of
 // its steps, and decides whether to create it, update the earlier one or skip. The workflow's
-// github-script step only reads the step results, lists the comments and calls the GitHub API.
+// github-script steps only read the step results, list commits and comments and call the GitHub API.
+
+import { escapeText } from './npm-audit-report.mjs';
 
 /** Marks the bot's own comment, so a later run updates it instead of adding another one. */
 export const BOT_MARKER = '🤖 PR Review Bot';
+
+/** GitHub refuses a comment above 65,536 characters; the bot stays below with room to spare. */
+export const MAX_BODY = 60000;
+
+const CUT_NOTE =
+  '> This comment is cut, because GitHub limits the length of a comment. The job summary of the run ' +
+  'holds the full security report.';
 
 const SIGNING_HELP = `<details>
 <summary>How to sign commits</summary>
@@ -21,22 +30,38 @@ git push --force-with-lease
 </details>`;
 
 /**
+ * The pull request number of a run: the event's, or the `pr_number` input of a manual run. Null
+ * when there is none, so the workflow can stop with a clear message instead of an API error.
+ */
+export function pullRequestNumber(value) {
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? number : null;
+}
+
+/**
  * The commits of the pull request (every page) that GitHub does not show as verified: their number
  * and one markdown line each.
  */
 export function listUnverified(commits) {
   const unverified = commits.filter((commit) => !commit.commit.verification?.verified);
   const list = unverified
-    .map(
-      (commit) =>
-        `- \`${commit.sha.substring(0, 7)}\` ${commit.commit.message.split('\n')[0]} (${commit.commit.author?.name || 'unknown'})`,
-    )
+    .map((commit) => {
+      const subject = escapeText(commit.commit.message.split('\n')[0]);
+      const author = escapeText(commit.commit.author?.name || 'unknown');
+      return `- \`${commit.sha.substring(0, 7)}\` ${subject} (${author})`;
+    })
     .join('\n');
   return { count: unverified.length, list };
 }
 
 function count(value) {
   return Number.parseInt(value, 10) || 0;
+}
+
+/** A code fence longer than any run of backticks in the text, so the text cannot close it. */
+function fence(text) {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  return '`'.repeat(Math.max(3, longest + 1));
 }
 
 /**
@@ -49,7 +74,7 @@ export function buildSections(inputs) {
   const sections = [];
   if (inputs.unverified === 'true') {
     sections.push(
-      `## ⚠️ Unverified Commits (${inputs.unverifiedCount})\n\n` +
+      `## ⚠️ Unverified Commits (${count(inputs.unverifiedCount)})\n\n` +
         `The following commits are not signed/verified:\n\n${inputs.unverifiedList.trim()}\n\n${SIGNING_HELP}`,
     );
   }
@@ -71,19 +96,29 @@ export function buildSections(inputs) {
 
   const todoCount = count(inputs.todoCount);
   if (todoCount > 0) {
-    sections.push(`## ℹ️ New TODOs/FIXMEs (${todoCount})\n\n\`\`\`diff\n${inputs.todoList.trim()}\n\`\`\``);
+    const todoList = inputs.todoList.trim();
+    const marks = fence(todoList);
+    sections.push(`## ℹ️ New TODOs/FIXMEs (${todoCount})\n\n${marks}diff\n${todoList}\n${marks}`);
   }
   return sections;
 }
 
-/** The body of the comment: the sections, or a note that the current head has no issue. */
+/**
+ * The body of the comment: the sections, or a note that the current head has no issue. A body
+ * longer than MAX_BODY is cut at a line end, with a note at its top that it is cut.
+ */
 export function composeBody(sections) {
   const clean = sections.length === 0;
-  const content = clean ? '## ✅ No issues found on the current head' : sections.join('\n\n---\n\n');
   const footer = clean
     ? 'This is an automated review.'
     : 'This is an automated review. Please address the issues above.';
-  return `# ${BOT_MARKER}\n\n${content}\n\n---\n<sub>${footer}</sub>`;
+  const frame = (content) => `# ${BOT_MARKER}\n\n${content}\n\n---\n<sub>${footer}</sub>`;
+  const content = clean ? '## ✅ No issues found on the current head' : sections.join('\n\n---\n\n');
+  const body = frame(content);
+  if (body.length <= MAX_BODY) return body;
+  const room = MAX_BODY - frame(`${CUT_NOTE}\n\n`).length;
+  const kept = content.slice(0, room);
+  return frame(`${CUT_NOTE}\n\n${kept.slice(0, kept.lastIndexOf('\n'))}`);
 }
 
 /** The bot's earlier comment among all comments of the pull request (every page), or null. */

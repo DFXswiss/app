@@ -3,11 +3,13 @@ import fs from 'node:fs';
 import test from 'node:test';
 import {
   BOT_MARKER,
+  MAX_BODY,
   buildSections,
   composeBody,
   findBotComment,
   listUnverified,
   planComment,
+  pullRequestNumber,
 } from './pr-review-bot-comment.mjs';
 
 const clean = {
@@ -35,6 +37,16 @@ test('the review bot loads this module in both script steps and posts through pl
   assert.match(workflow, /github\.paginate\(github\.rest\.issues\.listComments, \{/);
   assert.match(workflow, /const plan = planComment\(sections, existing\);/);
   assert.match(workflow, /persist-credentials: false/);
+  const guards = workflow.match(
+    /const prNumber = pullRequestNumber\([^)]*\);\n\s+if \(prNumber === null\) \{\n\s+core\.setFailed\('No pull request number: a manual run needs the input pr_number\.'\);\n\s+return;\n\s+\}/g,
+  );
+  assert.equal(guards.length, 2, 'both script steps stop with a clear message without a pull request number');
+});
+
+test('pullRequestNumber takes a positive whole number and refuses everything else', () => {
+  assert.equal(pullRequestNumber('1830'), 1830);
+  assert.equal(pullRequestNumber(7), 7);
+  for (const value of ['', undefined, 'abc', '0', '-3', '1.5', NaN]) assert.equal(pullRequestNumber(value), null);
 });
 
 test('the PR workflow runs these tests at full coverage in the lint job', () => {
@@ -59,6 +71,19 @@ test('listUnverified lists the commits GitHub does not show as verified', () => 
     list: '- `1234567` First line. (B)\n- `fedcba9` No verification. (unknown)',
   });
   assert.deepEqual(listUnverified([commits[0]]), { count: 0, list: '' });
+});
+
+test('listUnverified shows commit subjects and author names as plain text', () => {
+  const commits = [
+    {
+      sha: 'abcdef1234567',
+      commit: { message: 'Ping @octocat <b>*now*</b> [x](http://e)', author: { name: 'A_B' } },
+    },
+  ];
+  assert.equal(
+    listUnverified(commits).list,
+    '- `abcdef1` Ping &#64;octocat &lt;b&gt;\\*now\\*&lt;/b&gt; \\[x\\](http://e) (A\\_B)',
+  );
 });
 
 test('buildSections gives no section when every step is clean', () => {
@@ -91,6 +116,11 @@ test('buildSections reports each issue in a fixed order', () => {
   assert.equal(sections[4], '## ℹ️ New TODOs/FIXMEs (2)\n\n```diff\n+// TODO one\n+// FIXME two\n```');
 });
 
+test('buildSections puts the new TODOs into a fence that their own backticks cannot close', () => {
+  const [section] = buildSections({ ...clean, todoCount: '1', todoList: '+// TODO run ``` and ````x````\n' });
+  assert.equal(section, '## ℹ️ New TODOs/FIXMEs (1)\n\n`````diff\n+// TODO run ``` and ````x````\n`````');
+});
+
 test('buildSections marks ESLint warnings without errors as a warning', () => {
   assert.deepEqual(buildSections({ ...clean, eslintWarnings: '2' }), ['## ⚠️ ESLint: 0 errors, 2 warnings']);
 });
@@ -110,6 +140,22 @@ test('composeBody lists the sections, or says the current head is clean without 
     composeBody([]),
     `# ${BOT_MARKER}\n\n## ✅ No issues found on the current head\n\n---\n<sub>This is an automated review.</sub>`,
   );
+});
+
+test('composeBody cuts a body above MAX_BODY at a line end and says so at the top', () => {
+  assert.equal(MAX_BODY, 60000);
+  const line = `| \`pkg\` | high | yes | ${'x'.repeat(200)} |`;
+  const section = `## ⚠️ Security: many\n\n${Array.from({ length: 400 }, () => line).join('\n')}`;
+  const body = composeBody([section, '## ℹ️ New TODOs/FIXMEs (1)']);
+  assert.ok(body.length <= MAX_BODY, `${body.length} <= ${MAX_BODY}`);
+  assert.ok(
+    body.startsWith(`# ${BOT_MARKER}\n\n> This comment is cut, because GitHub limits the length of a comment.`),
+  );
+  assert.match(body, /The job summary of the run holds the full security report\.\n\n## ⚠️ Security: many\n/);
+  assert.ok(body.endsWith(`${line}\n\n---\n<sub>This is an automated review. Please address the issues above.</sub>`));
+  assert.doesNotMatch(body, /New TODOs/);
+  const fits = composeBody([`## A\n${'y'.repeat(MAX_BODY - 200)}`]);
+  assert.doesNotMatch(fits, /This comment is cut/);
 });
 
 test('findBotComment finds the bot comment anywhere in the list, and only a bot comment with the marker', () => {

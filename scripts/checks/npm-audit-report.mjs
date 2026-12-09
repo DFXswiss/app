@@ -33,6 +33,26 @@ const RANK = { info: 0, low: 1, moderate: 2, high: 3, critical: 4 };
 const HIGH = RANK.high;
 const CRITICAL = RANK.critical;
 const GHSA = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/;
+// An npm package name (old names may hold capitals), and an install path built from such names.
+const NAME = '(?:@[A-Za-z0-9~-][A-Za-z0-9._~-]*\\/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*';
+const PACKAGE = new RegExp(`^${NAME}$`);
+const INSTALL_PATH = new RegExp(`^node_modules/${NAME}(?:/node_modules/${NAME})*$`);
+
+/**
+ * Text from outside (advisory titles, reasons, decisions, problems) as plain text in markdown: on
+ * one line, with markdown punctuation and the table separator escaped, HTML neutralised and no
+ * @-mention.
+ */
+export function escapeText(text) {
+  return String(text)
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[\\`*_[\]~|]/g, '\\$&')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/@/g, '&#64;');
+}
+
 const TEXT_KEYS = ['advisory', 'package', 'reason', 'decision'];
 const ENTRY_KEYS = [...TEXT_KEYS, 'paths', 'inDependencies'];
 const FILE_KEYS = ['description', 'exceptions'];
@@ -82,13 +102,18 @@ export function parseExceptions(text) {
     if (isText(entry.advisory) && !GHSA.test(entry.advisory)) {
       problems.push(`${at}: "${entry.advisory}" is not a GitHub advisory id (GHSA-xxxx-xxxx-xxxx)`);
     }
+    if (isText(entry.package) && !PACKAGE.test(entry.package)) {
+      problems.push(`${at}: "${entry.package}" is not an npm package name`);
+    }
     const paths = entry.paths;
     if (
       !Array.isArray(paths) ||
       paths.length === 0 ||
-      !paths.every((p) => isText(p) && p.startsWith('node_modules/'))
+      !paths.every((p) => typeof p === 'string' && INSTALL_PATH.test(p))
     ) {
-      problems.push(`${at} needs "paths": the install paths it is accepted for, each starting with "node_modules/"`);
+      problems.push(
+        `${at} needs "paths": the install paths it is accepted for, like "node_modules/a" or "node_modules/a/node_modules/b"`,
+      );
     }
     if (typeof entry.inDependencies !== 'boolean') problems.push(`${at} needs "inDependencies": true or false`);
     const key = `${entry.package} ${entry.advisory}`;
@@ -217,19 +242,21 @@ export function evaluate(audit, exceptions, runtime = null) {
   };
 }
 
-function cell(text) {
-  return String(text)
-    .replace(/[\r\n]+/g, ' ')
-    .replace(/\|/g, '\\|');
-}
-
 function exceptionLine(entry) {
   const scope = entry.inDependencies ? 'accepted in the dependencies tree' : 'accepted for dev tooling only';
-  return `- \`${entry.package}\` ${entry.advisory} (${scope}): ${cell(entry.reason)} (${cell(entry.decision)})`;
+  return `- \`${entry.package}\` ${entry.advisory} (${scope}): ${escapeText(entry.reason)} (${escapeText(entry.decision)})`;
+}
+
+/** One list line per item, at most MAX_ROWS of them, then the number of the rest. */
+function listLines(items, line) {
+  const lines = items.slice(0, MAX_ROWS).map(line);
+  if (items.length > MAX_ROWS) lines.push(`- … and ${items.length - MAX_ROWS} more.`);
+  return lines.join('\n');
 }
 
 const WHY_NOT = {
-  paths: ({ nodes }) => `the package has install paths the exception does not list: ${nodes.join(', ')}`,
+  paths: ({ nodes }) =>
+    `the package has install paths the exception does not list: ${nodes.map((node) => `\`${node}\``).join(', ')}`,
   dependencies: () =>
     'the advisory is now in the `dependencies` tree (`npm audit --omit=dev`), but the exception was accepted for dev tooling only',
   unknown: () =>
@@ -242,7 +269,7 @@ export function render(result, problems = []) {
   if (problems.length > 0) {
     parts.push(
       `## ❌ Security: \`${EXCEPTIONS_FILE}\` is invalid, so no exception applies\n\n` +
-        problems.map((problem) => `- ${cell(problem)}`).join('\n'),
+        listLines(problems, (problem) => `- ${escapeText(problem)}`),
     );
   }
 
@@ -257,7 +284,9 @@ export function render(result, problems = []) {
       withColumn ? '| --- | --- | --- | --- |' : '| --- | --- | --- |',
     );
     for (const finding of result.findings.slice(0, MAX_ROWS)) {
-      const named = finding.advisories.slice(0, MAX_TITLES).map((advisory) => `${advisory.id} ${cell(advisory.title)}`);
+      const named = finding.advisories
+        .slice(0, MAX_TITLES)
+        .map((advisory) => `${advisory.id} ${escapeText(advisory.title)}`);
       const rest = finding.advisories.slice(MAX_TITLES).map((advisory) => advisory.id);
       const advisories = [...named, ...(rest.length > 0 ? [`and ${rest.join(', ')}`] : [])].join('<br>');
       const inDependencies = finding.inDependencies ? 'yes' : 'no';
@@ -289,23 +318,24 @@ export function render(result, problems = []) {
     parts.push(
       `## ⚠️ Security: ${result.uncovered.length} accepted exceptions do not apply as recorded\n\n` +
         'These advisories count again until they are fixed or the owner accepts them as they are now:\n\n' +
-        result.uncovered
-          .map((item) => `- \`${item.exception.package}\` ${item.exception.advisory}: ${WHY_NOT[item.reason](item)}`)
-          .join('\n'),
+        listLines(
+          result.uncovered,
+          (item) => `- \`${item.exception.package}\` ${item.exception.advisory}: ${WHY_NOT[item.reason](item)}`,
+        ),
     );
   }
 
   if (result.applied.length > 0 && parts.length > 0) {
     parts.push(
       `<details>\n<summary>Accepted exceptions (${result.applied.length})</summary>\n\n` +
-        `${result.applied.map(exceptionLine).join('\n')}\n\n</details>`,
+        `${listLines(result.applied, exceptionLine)}\n\n</details>`,
     );
   }
 
   if (result.stale.length > 0) {
     parts.push(
       `## ℹ️ Security: ${result.stale.length} audit exceptions match no finding any more\n\n` +
-        `Remove them from \`${EXCEPTIONS_FILE}\`:\n\n${result.stale.map(exceptionLine).join('\n')}`,
+        `Remove them from \`${EXCEPTIONS_FILE}\`:\n\n${listLines(result.stale, exceptionLine)}`,
     );
   }
   return parts.join('\n\n');

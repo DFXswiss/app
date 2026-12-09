@@ -61,8 +61,12 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            const { listUnverified } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/checks/pr-review-bot-comment.mjs`);
-            const prNumber = Number(process.env.PR_NUMBER || context.issue.number);
+            const { listUnverified, pullRequestNumber } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/checks/pr-review-bot-comment.mjs`);
+            const prNumber = pullRequestNumber(process.env.PR_NUMBER || context.issue.number);
+            if (prNumber === null) {
+              core.setFailed('No pull request number: a manual run needs the input pr_number.');
+              return;
+            }
             // Every page: the list endpoint returns 30 commits by default.
             const commits = await github.paginate(github.rest.pulls.listCommits, {
               owner: context.repo.owner,
@@ -157,7 +161,7 @@ jobs:
             // The sections, the body and the choice between create, update and skip are in
             // scripts/checks/pr-review-bot-comment.mjs, tested in the lint job of pr.yml.
             const fs = require('fs');
-            const { buildSections, planComment } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/checks/pr-review-bot-comment.mjs`);
+            const { buildSections, planComment, pullRequestNumber } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/checks/pr-review-bot-comment.mjs`);
             const read = (file) => {
               try {
                 return fs.readFileSync(file, 'utf8');
@@ -166,7 +170,11 @@ jobs:
               }
             };
             const env = process.env;
-            const prNumber = Number(env.PR_NUMBER || context.issue.number);
+            const prNumber = pullRequestNumber(env.PR_NUMBER || context.issue.number);
+            if (prNumber === null) {
+              core.setFailed('No pull request number: a manual run needs the input pr_number.');
+              return;
+            }
 
             const sections = buildSections({
               unverified: env.UNVERIFIED,
