@@ -16,8 +16,8 @@
 #
 # Secret: E2E_API_CHECKOUT_KEY, the read-only deploy key of the private API repository; without it the run fails in
 # "Resolve heads" and says so. The private API source and its image never leave a job unencrypted: the API image is
-# passed to the shards as an artifact encrypted with that key (artifacts of a public repository are public), and no
-# layer of it is written to the GitHub Actions cache.
+# passed to the shards as an artifact encrypted with that key (artifacts of a public repository are public), no
+# layer of it is written to the GitHub Actions cache, and the API's container log stays out of the shard artifact.
 
 name: Full-stack E2E
 
@@ -412,7 +412,10 @@ jobs:
           mkdir -p shard-out
           docker cp dfx-e2e-stack-tests:/work/blob-report shard-out/blob-report
           docker cp dfx-e2e-stack-tests:/work/test-results shard-out/test-results
-          docker compose -p dfx-e2e-stack --env-file e2e-stack/.env.generated -f e2e-stack/compose.yml logs --no-color --timestamps > shard-out/services.log 2>&1
+          # Artifacts of a public repository are public: the log of the private API stays out of it.
+          compose=(docker compose -p dfx-e2e-stack --env-file e2e-stack/.env.generated -f e2e-stack/compose.yml)
+          mapfile -t services < <("${compose[@]}" config --services | grep -vx api)
+          "${compose[@]}" logs --no-color --timestamps "${services[@]}" > shard-out/services.log 2>&1
           exit 0
 
       - name: Upload the shard results
@@ -451,9 +454,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
+          # No npm cache: a run with an app override would write it for later runs of the branch heads.
           node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: e2e-stack/package-lock.json
 
       - name: Install the harness
         working-directory: e2e-stack

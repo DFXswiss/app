@@ -1211,7 +1211,9 @@ in the pull request.
 | Visual regression | [`.github/workflows/visual.yml`](.github/workflows/visual.yml)                 | `gh workflow run visual.yml --repo DFXswiss/app --ref <your branch>`       |
 
 In the web: **Actions** → the workflow (**Full-stack E2E** or **Visual
-regression**) → **Run workflow**, choose the inputs, **Run workflow**.
+regression**) → **Run workflow**, choose the inputs, **Run workflow**. The
+author of a pull request from a fork runs the visual regression in the fork
+(`gh workflow run visual.yml --repo <fork> --ref <branch>`).
 
 **Full-stack E2E** runs the four services of the product at their current
 heads. All four repositories have the branches `develop`, `staging` and `main`.
@@ -1221,7 +1223,9 @@ repository at a pull request (its number), a branch, a tag or a commit SHA
 instead. The run holds the deploy key of the API repository and its image, so
 code from a fork never runs: a pull request of a public repository must come
 from that repository, and a commit SHA must be the tip of one of its branches,
-tags or such pull requests. Only a run without an override for a repository
+tags or such pull requests. For a pull request from a fork, a maintainer pushes
+its reviewed head to a branch of the repository and names that branch as the
+override. Only a run without an override for a repository
 writes the image cache of that repository. For example, a pull request together
 with the heads of `develop`:
 
