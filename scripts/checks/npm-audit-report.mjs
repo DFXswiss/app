@@ -5,8 +5,11 @@
 // - A package counts as high (critical) when it has an advisory of that severity, or depends on a
 //   package that has one, never above the severity npm gives it: the way `npm audit` counts.
 // - An advisory accepted as an exception in .github/npm-audit-exceptions.json (one entry per package
-//   and advisory, with the install paths it was accepted at, the reason and the decision) does not
-//   count at those paths. The same advisory at any other path counts, and the section says so.
+//   and advisory, with the package's install paths it was accepted for, whether it was accepted in
+//   the `dependencies` tree, the reason and the decision) does not count. It counts again, and the
+//   section says why, when the package gains an install path the entry does not list, or when an
+//   entry accepted for dev tooling only finds the advisory in `npm audit --omit=dev` (or cannot
+//   check it because that report is unusable).
 // - The section names every exception it applied and every exception that matches no finding.
 // - An exceptions file that does not fit the contract is reported, and none of its entries applies.
 //
@@ -31,7 +34,7 @@ const HIGH = RANK.high;
 const CRITICAL = RANK.critical;
 const GHSA = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/;
 const TEXT_KEYS = ['advisory', 'package', 'reason', 'decision'];
-const ENTRY_KEYS = [...TEXT_KEYS, 'paths'];
+const ENTRY_KEYS = [...TEXT_KEYS, 'paths', 'inDependencies'];
 const FILE_KEYS = ['description', 'exceptions'];
 
 function isPlainObject(value) {
@@ -85,8 +88,9 @@ export function parseExceptions(text) {
       paths.length === 0 ||
       !paths.every((p) => isText(p) && p.startsWith('node_modules/'))
     ) {
-      problems.push(`${at} needs "paths": the install paths it is accepted at, each starting with "node_modules/"`);
+      problems.push(`${at} needs "paths": the install paths it is accepted for, each starting with "node_modules/"`);
     }
+    if (typeof entry.inDependencies !== 'boolean') problems.push(`${at} needs "inDependencies": true or false`);
     const key = `${entry.package} ${entry.advisory}`;
     if (seen.has(key)) problems.push(`${at} repeats ${entry.package} ${entry.advisory}`);
     seen.add(key);
@@ -116,10 +120,21 @@ function advisoryIds(audit) {
 export function evaluate(audit, exceptions, runtime = null) {
   if (!isAuditReport(audit)) throw new Error('not an npm audit report');
   const vulnerabilities = audit.vulnerabilities;
+  const runtimeIds = isAuditReport(runtime) ? advisoryIds(runtime) : null;
   const accepted = new Map(exceptions.map((entry) => [`${entry.package} ${entry.advisory}`, entry]));
   const applied = new Map();
-  const uncovered = [];
+  const uncovered = new Map();
   const present = new Set();
+
+  // Why an exception does not apply to this advisory of this package, or null when it applies.
+  // npm names a package's vulnerable install paths (`nodes`), not those of each advisory.
+  const whyNot = (exception, name, id, nodes) => {
+    const outside = nodes.filter((node) => !exception.paths.includes(node));
+    if (outside.length > 0) return { reason: 'paths', nodes: outside };
+    if (exception.inDependencies) return null;
+    if (runtimeIds === null) return { reason: 'unknown' };
+    return runtimeIds.get(name)?.has(id) ? { reason: 'dependencies' } : null;
+  };
 
   // The advisories of each package that count, once per id (npm lists an advisory once per
   // vulnerable range) with its highest severity.
@@ -134,12 +149,12 @@ export function evaluate(audit, exceptions, runtime = null) {
       present.add(key);
       const exception = accepted.get(key);
       if (exception !== undefined) {
-        const outside = nodes.filter((node) => !exception.paths.includes(node));
-        if (outside.length === 0) {
+        const why = whyNot(exception, name, id, nodes);
+        if (why === null) {
           applied.set(key, exception);
           continue;
         }
-        if (!uncovered.some((item) => item.exception === exception)) uncovered.push({ exception, nodes: outside });
+        uncovered.set(key, { exception, ...why });
       }
       const rank = RANK[via.severity] ?? 0;
       if ((advisories.get(id)?.rank ?? -1) < rank)
@@ -168,7 +183,6 @@ export function evaluate(audit, exceptions, runtime = null) {
     effective.set(name, Math.min(rank, RANK[entry.severity] ?? 0));
   }
 
-  const runtimeIds = isAuditReport(runtime) ? advisoryIds(runtime) : null;
   const findings = [];
   for (const [name, advisories] of own) {
     const serious = advisories.filter((advisory) => advisory.rank >= HIGH);
@@ -198,7 +212,7 @@ export function evaluate(audit, exceptions, runtime = null) {
     findings,
     direct,
     applied: [...applied.values()],
-    uncovered,
+    uncovered: [...uncovered.values()],
     stale: exceptions.filter((entry) => !present.has(`${entry.package} ${entry.advisory}`)),
   };
 }
@@ -210,8 +224,17 @@ function cell(text) {
 }
 
 function exceptionLine(entry) {
-  return `- \`${entry.package}\` ${entry.advisory}: ${cell(entry.reason)} (${cell(entry.decision)})`;
+  const scope = entry.inDependencies ? 'accepted in the dependencies tree' : 'accepted for dev tooling only';
+  return `- \`${entry.package}\` ${entry.advisory} (${scope}): ${cell(entry.reason)} (${cell(entry.decision)})`;
 }
+
+const WHY_NOT = {
+  paths: ({ nodes }) => `the package has install paths the exception does not list: ${nodes.join(', ')}`,
+  dependencies: () =>
+    'the advisory is now in the `dependencies` tree (`npm audit --omit=dev`), but the exception was accepted for dev tooling only',
+  unknown: () =>
+    '`npm audit --omit=dev` gave no usable report, so it is unknown whether the advisory reaches the `dependencies` tree',
+};
 
 /** The markdown section of the bot comment; empty when there is nothing to report. */
 export function render(result, problems = []) {
@@ -264,10 +287,10 @@ export function render(result, problems = []) {
 
   if (result.uncovered.length > 0) {
     parts.push(
-      `## ⚠️ Security: ${result.uncovered.length} accepted exceptions do not cover where the package is now\n\n` +
-        'These advisories count again until the owner accepts the new install paths or they are fixed:\n\n' +
+      `## ⚠️ Security: ${result.uncovered.length} accepted exceptions do not apply as recorded\n\n` +
+        'These advisories count again until they are fixed or the owner accepts them as they are now:\n\n' +
         result.uncovered
-          .map(({ exception, nodes }) => `- \`${exception.package}\` ${exception.advisory} at ${nodes.join(', ')}`)
+          .map((item) => `- \`${item.exception.package}\` ${item.exception.advisory}: ${WHY_NOT[item.reason](item)}`)
           .join('\n'),
     );
   }

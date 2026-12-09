@@ -430,15 +430,21 @@ package working, or by an accepted exception. An exception is an entry in
   "advisory": "GHSA-xxxx-xxxx-xxxx",
   "package": "the package that carries the advisory",
   "paths": ["node_modules/the-package"],
+  "inDependencies": true,
   "reason": "why it is acceptable, for example where the code runs and why it is not reachable",
   "decision": "who accepted it, and when"
 }
 ```
 
-`paths` are the install paths of the package (the `nodes` that
-`npm audit --json` names for it) the exception was accepted for. The same
-advisory at any other path counts again, and the bot names that path, because
-the reason may not hold there. Only the owner accepts a high or critical
+`paths` lists the install paths `npm audit --json` names for the package (its
+`nodes`; npm names them per package, not per advisory), as they were when the
+exception was accepted. When the package gains an install path the entry does
+not list, the advisory counts again and the bot names the new path, because the
+reason may not hold there. `inDependencies` says whether the advisory was
+accepted while it is in the `dependencies` tree (`npm audit --omit=dev`). An
+entry with `false` is accepted for dev tooling only: once the advisory shows in
+that tree, or that report is unusable, it counts again and the bot says why.
+Only the owner accepts a high or critical
 finding as an exception; the pull request that adds the entry names that
 decision. The bot leaves accepted advisories out of its count, lists them next
 to the other findings, and names every entry that no longer matches a finding,

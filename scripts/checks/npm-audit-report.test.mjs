@@ -68,6 +68,7 @@ const exception = (pkg, id, extra = {}) => ({
   advisory: id,
   package: pkg,
   paths: [`node_modules/${pkg}`],
+  inDependencies: true,
   reason: 'Build tooling only | never shipped',
   decision: 'Owner, 2026-12-09',
   ...extra,
@@ -135,7 +136,7 @@ test('parseExceptions refuses a file that does not fit, and then applies no exce
     assert.deepEqual(parseExceptions(text).problems, ['the file is not an object with an array "exceptions"']);
   }
 
-  const paths = 'needs "paths": the install paths it is accepted at, each starting with "node_modules/"';
+  const paths = 'needs "paths": the install paths it is accepted for, each starting with "node_modules/"';
   const file = {
     extra: true,
     exceptions: [
@@ -147,6 +148,7 @@ test('parseExceptions refuses a file that does not fit, and then applies no exce
       exception('y', GHSA_A, { paths: 'node_modules/y' }),
       exception('z', GHSA_A, { paths: ['node_modules/z', 'z'] }),
       exception('w', GHSA_A, { paths: [' '] }),
+      exception('v', GHSA_A, { inDependencies: 'yes' }),
     ],
   };
   const result = parseExceptions(JSON.stringify(file));
@@ -161,9 +163,11 @@ test('parseExceptions refuses a file that does not fit, and then applies no exce
     'exceptions[4] needs a non-empty "reason"',
     'exceptions[4] needs a non-empty "decision"',
     `exceptions[4] ${paths}`,
+    'exceptions[4] needs "inDependencies": true or false',
     `exceptions[5] ${paths}`,
     `exceptions[6] ${paths}`,
     `exceptions[7] ${paths}`,
+    'exceptions[8] needs "inDependencies": true or false',
   ]);
 });
 
@@ -219,10 +223,40 @@ test('evaluate counts an accepted advisory again where the package is installed 
   const result = evaluate(audit, [accepted]);
   assert.equal(result.high, 3);
   assert.deepEqual(result.applied, []);
-  assert.deepEqual(result.uncovered, [{ exception: accepted, nodes: ['node_modules/app-dep/node_modules/leaf-high'] }]);
+  assert.deepEqual(result.uncovered, [
+    { exception: accepted, reason: 'paths', nodes: ['node_modules/app-dep/node_modules/leaf-high'] },
+  ]);
   assert.deepEqual(evaluate(audit, [{ ...accepted, paths: audit.vulnerabilities['leaf-high'].nodes }]).applied, [
     { ...accepted, paths: audit.vulnerabilities['leaf-high'].nodes },
   ]);
+});
+
+test('evaluate applies an exception for dev tooling only while its advisory stays out of the dependencies tree', () => {
+  const devOnly = exception('leaf-high', GHSA_A, { inDependencies: false });
+  const otherAdvisory = report({
+    'leaf-high': entry('leaf-high', 'low', false, [advisory('leaf-high', GHSA_D, 'low')]),
+  });
+  for (const runtime of [report({}), otherAdvisory]) {
+    const result = evaluate(sample(), [devOnly], runtime);
+    assert.deepEqual(result.applied, [devOnly]);
+    assert.deepEqual(result.uncovered, []);
+    assert.equal(result.high, 0);
+  }
+});
+
+test('evaluate counts an exception for dev tooling only again when its advisory reaches the dependencies tree', () => {
+  const devOnly = exception('leaf-high', GHSA_A, { inDependencies: false });
+  const runtime = report({ 'leaf-high': entry('leaf-high', 'high', false, [advisory('leaf-high', GHSA_A, 'high')]) });
+  const result = evaluate(sample(), [devOnly], runtime);
+  assert.deepEqual(result.applied, []);
+  assert.deepEqual(result.uncovered, [{ exception: devOnly, reason: 'dependencies' }]);
+  assert.equal(result.high, 3);
+  const unknown = evaluate(sample(), [devOnly], null);
+  assert.deepEqual(unknown.uncovered, [{ exception: devOnly, reason: 'unknown' }]);
+  assert.equal(unknown.high, 3);
+  const accepted = evaluate(sample(), [{ ...devOnly, inDependencies: true }], runtime);
+  assert.deepEqual(accepted.uncovered, []);
+  assert.equal(accepted.high, 0);
 });
 
 test('evaluate treats a package without nodes as installed nowhere, so its exception applies', () => {
@@ -327,10 +361,10 @@ test('render shows critical and high findings with the dependencies column, the 
   );
   assert.match(
     markdown,
-    /<summary>Accepted exceptions \(1\)<\/summary>\n\n- `crit` GHSA-7mc2-6phr-23xc: Build tooling only \\\| never shipped \(Owner, 2026-12-09\)\n\n<\/details>/,
+    /<summary>Accepted exceptions \(1\)<\/summary>\n\n- `crit` GHSA-7mc2-6phr-23xc \(accepted in the dependencies tree\): Build tooling only \\\| never shipped \(Owner, 2026-12-09\)\n\n<\/details>/,
   );
   assert.match(markdown, /## ℹ️ Security: 2 audit exceptions match no finding any more\n\nRemove them from/);
-  assert.match(markdown, /- `gone` GHSA-5vhg-9xg4-cv9m: /);
+  assert.match(markdown, /- `gone` GHSA-5vhg-9xg4-cv9m \(accepted in the dependencies tree\): /);
 });
 
 test('render shows high findings without the dependencies column, and no direct dependency line when none is direct', () => {
@@ -390,17 +424,30 @@ test('render is empty when everything high is accepted, and hides the accepted l
   assert.equal(render(evaluate(report({}), [])), '');
 });
 
-test('render reports exceptions that do not cover where the package is installed now', () => {
+test('render reports why accepted exceptions do not apply as recorded', () => {
   const audit = sample();
   audit.vulnerabilities.crit.nodes = ['node_modules/crit', 'node_modules/x/node_modules/crit'];
-  const accepted = [exception('crit', GHSA_C), exception('crit', GHSA_B), exception('leaf-high', GHSA_A)];
-  const markdown = render(evaluate(audit, accepted));
+  const accepted = [
+    exception('crit', GHSA_C),
+    exception('crit', GHSA_B, { inDependencies: false, paths: audit.vulnerabilities.crit.nodes }),
+    exception('leaf-high', GHSA_A, { inDependencies: false }),
+  ];
+  const runtime = report({ crit: entry('crit', 'high', true, [advisory('crit', GHSA_B, 'high')]) });
+  const markdown = render(evaluate(audit, accepted, runtime));
   assert.match(markdown, /^## ❌ Security: 1 critical, 0 high npm audit findings/);
   assert.match(
     markdown,
-    /## ⚠️ Security: 2 accepted exceptions do not cover where the package is now\n\nThese advisories count again until the owner accepts the new install paths or they are fixed:\n\n- `crit` GHSA-qj3p-xc97-xw74 at node_modules\/x\/node_modules\/crit\n- `crit` GHSA-7mc2-6phr-23xc at node_modules\/x\/node_modules\/crit/,
+    /## ⚠️ Security: 2 accepted exceptions do not apply as recorded\n\nThese advisories count again until they are fixed or the owner accepts them as they are now:\n\n- `crit` GHSA-qj3p-xc97-xw74: the package has install paths the exception does not list: node_modules\/x\/node_modules\/crit\n- `crit` GHSA-7mc2-6phr-23xc: the advisory is now in the `dependencies` tree \(`npm audit --omit=dev`\), but the exception was accepted for dev tooling only/,
   );
-  assert.match(markdown, /<summary>Accepted exceptions \(1\)<\/summary>/);
+  assert.match(
+    markdown,
+    /<summary>Accepted exceptions \(1\)<\/summary>\n\n- `leaf-high` GHSA-5vhg-9xg4-cv9m \(accepted for dev tooling only\): /,
+  );
+  const unknown = render(evaluate(sample(), [exception('leaf-high', GHSA_A, { inDependencies: false })], null));
+  assert.match(
+    unknown,
+    /- `leaf-high` GHSA-5vhg-9xg4-cv9m: `npm audit --omit=dev` gave no usable report, so it is unknown whether the advisory reaches the `dependencies` tree/,
+  );
 });
 
 test('render reports an invalid exceptions file first', () => {
