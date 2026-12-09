@@ -466,15 +466,16 @@ test('render reports an invalid exceptions file first', () => {
   );
 });
 
-test('escapeText keeps outside text plain: one line, no markdown, no HTML, no mention', () => {
+test('escapeText keeps outside text on one line, without markdown formatting, HTML or mention', () => {
   assert.equal(
     escapeText('DOMPurify SAFE_FOR_TEMPLATES bypass: nested <form> makes a template expression'),
     'DOMPurify SAFE\\_FOR\\_TEMPLATES bypass: nested &lt;form&gt; makes a template expression',
   );
   assert.equal(
     escapeText('a </td></tr></table> **b** [x](http://e) @octocat `c` ~d~ e|f \\g & h\r\ni'),
-    'a &lt;/td&gt;&lt;/tr&gt;&lt;/table&gt; \\*\\*b\\*\\* \\[x\\](http://e) &#64;octocat \\`c\\` \\~d\\~ e\\|f \\\\g &amp; h i',
+    'a &lt;/td&gt;&lt;/tr&gt;&lt;/table&gt; \\*\\*b\\*\\* \\[x\\](http://e) @&#8203;octocat \\`c\\` \\~d\\~ e\\|f \\\\g &amp; h i',
   );
+  assert.equal(escapeText('@github/docs and a@b'), '@&#8203;github/docs and a@&#8203;b');
 });
 
 test('render escapes advisory titles, reasons and decisions, and shows install paths as code', () => {
@@ -495,12 +496,12 @@ test('render escapes advisory titles, reasons and decisions, and shows install p
   const markdown = render(evaluate(audit, accepted));
   assert.match(
     markdown,
-    /\| `evil` \| high \| GHSA-5vhg-9xg4-cv9m nested &lt;form&gt; by &#64;octocat \\\*\\\*x\\\*\\\* \|/,
+    /\| `evil` \| high \| GHSA-5vhg-9xg4-cv9m nested &lt;form&gt; by @&#8203;octocat \\\*\\\*x\\\*\\\* \|/,
   );
   assert.match(markdown, /does not list: `node_modules\/y\/node_modules\/evil`/);
   assert.match(
     markdown,
-    /- `gone` GHSA-7mc2-6phr-23xc \(accepted in the dependencies tree\): only &lt;b&gt;dev&lt;\/b&gt; &#64;team \(Owner\\_1\)/,
+    /- `gone` GHSA-7mc2-6phr-23xc \(accepted in the dependencies tree\): only &lt;b&gt;dev&lt;\/b&gt; @&#8203;team \(Owner\\_1\)/,
   );
   assert.doesNotMatch(markdown, /<form>|<b>|@octocat|@team/);
 });

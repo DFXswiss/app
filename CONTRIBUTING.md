@@ -418,8 +418,9 @@ not the browser bundle. The section goes into the bot's comment and into the
 job summary; a pull request from a fork gets no comment (its token is
 read-only), only the job summary. A comment longer than GitHub allows is cut
 at 60,000 characters with a note at its top; the job summary keeps the full
-security section. Advisory titles, reasons and commit subjects show as plain
-text. `scripts/checks/npm-audit-report.mjs` builds
+security section. Advisory titles, reasons and commit subjects show without
+HTML, markdown formatting or @-mentions (issue numbers and bare links may still
+link). `scripts/checks/npm-audit-report.mjs` builds
 the section and `scripts/checks/pr-review-bot-comment.mjs` the comment; the
 lint job tests both at full coverage and checks the exceptions file.
 
@@ -450,8 +451,10 @@ that tree, or that report is unusable, it counts again and the bot says why.
 Only the owner accepts a high or critical
 finding as an exception; the pull request that adds the entry names that
 decision. The bot leaves accepted advisories out of its count, lists them next
-to the other findings, and names every entry that no longer matches a finding,
-so it can be removed. A file that does not fit this shape is reported in the
+to the other findings, and names the entries that no longer match a finding,
+so they can be removed. Each of these lists, the list of exceptions that do not
+apply as recorded and the list of problems show their first 60 entries and then
+the number of the rest. A file that does not fit this shape is reported in the
 comment, and then none of its entries applies.
 
 ## Local development against STG

@@ -82,7 +82,7 @@ test('listUnverified shows commit subjects and author names as plain text', () =
   ];
   assert.equal(
     listUnverified(commits).list,
-    '- `abcdef1` Ping &#64;octocat &lt;b&gt;\\*now\\*&lt;/b&gt; \\[x\\](http://e) (A\\_B)',
+    '- `abcdef1` Ping @&#8203;octocat &lt;b&gt;\\*now\\*&lt;/b&gt; \\[x\\](http://e) (A\\_B)',
   );
 });
 

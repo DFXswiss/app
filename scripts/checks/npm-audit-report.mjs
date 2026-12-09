@@ -39,9 +39,9 @@ const PACKAGE = new RegExp(`^${NAME}$`);
 const INSTALL_PATH = new RegExp(`^node_modules/${NAME}(?:/node_modules/${NAME})*$`);
 
 /**
- * Text from outside (advisory titles, reasons, decisions, problems) as plain text in markdown: on
- * one line, with markdown punctuation and the table separator escaped, HTML neutralised and no
- * @-mention.
+ * Text from outside (advisory titles, reasons, decisions, problems) for markdown: on one line, with
+ * markdown punctuation and the table separator escaped, HTML neutralised, and every @ followed by a
+ * zero-width space, so GitHub links no account (an encoded @ alone still becomes a mention).
  */
 export function escapeText(text) {
   return String(text)
@@ -50,7 +50,7 @@ export function escapeText(text) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/@/g, '&#64;');
+    .replace(/@/g, '@&#8203;');
 }
 
 const TEXT_KEYS = ['advisory', 'package', 'reason', 'decision'];
