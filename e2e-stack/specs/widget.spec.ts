@@ -518,7 +518,7 @@ test.describe('Widget mode — mail login by code', () => {
     expect(shadowRoot, 'forceOpenShadowRoots must make the widget root reachable').toBe(true);
 
     const widget = page.locator('dfx-services');
-    await widget.locator('div.cursor-pointer').first().click({ timeout: 15000 }); // menu icon
+    await widget.getByRole('button', { name: 'Open menu' }).click({ timeout: 15000 });
     await widget.getByRole('button', { name: 'Login' }).click();
     await widget.locator('img[src*="mail"]').click();
 
@@ -576,7 +576,11 @@ test.describe('Widget mode — mail login by code', () => {
     await expect(widget.getByText('The code is incorrect. Please check it and try again.')).toHaveCount(0);
 
     // Back: the mail form returns with the address kept.
-    await widget.getByRole('button', { name: 'Back' }).click();
+    // the header's back button carries the same accessible name; take the form's text button
+    await widget
+      .getByRole('button', { name: 'Back', exact: true })
+      .filter({ hasText: /^Back$/ })
+      .click();
     await expect(widget.getByPlaceholder('example@mail.com')).toHaveValue(mail);
 
     // No code was accepted, so no session exists.
