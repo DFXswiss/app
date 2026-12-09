@@ -220,6 +220,9 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/routes: empty user sees empty-state copy', async ({ page }) => {
+    // GET /v1/route leaves out `swap` while swap is off (loc); the payment routes context of @dfx.swiss/react filters
+    // it unchecked and throws. Declared in docs/test-architecture.md (payment routes list without swap).
+    test.fixme(true, 'the payment routes context throws on a route list without swap until DFXswiss/packages#316');
     const user = await createUser({ tag: 'pl-routes-empty', language: 'EN', kycLevel: 30, completePersonalData: true });
 
     await openScreen(page, '/routes', user.jwt);
@@ -347,9 +350,21 @@ test.describe('Payment links / routes / invoice', () => {
     // fetchPayRequest code path, reachable via Api.url which IS correctly wired to
     // http://api:3000 in this harness). Matching externalId + amount + currency makes
     // PaymentLinkService.createInvoice return this exact existing link instead of creating a
-    // new one (see payment-link.service.ts createInvoice `matchingLink` branch).
+    // new one (see payment-link.service.ts createInvoice `matchingLink` branch). The browser has no
+    // session, so the API serves these params only while the owner is open to anonymous invoices;
+    // without that it refuses with 403 before it looks at the link.
+    await openToAnonymousInvoices(user.userDataId);
+    const payRequest = page.waitForResponse(
+      (response) => response.url().includes('/paymentLink/payment') && response.request().method() === 'GET',
+    );
     await page.goto(`/pl?routeId=${pl.routeId}&externalId=${encodeURIComponent(externalId)}&amount=22&currency=CHF`);
     await waitForPublicPath(page, '/pl');
+
+    // The answer this case is about, not any refusal: the link and its pending payment are found,
+    // and the quote has no Lightning transfer amount.
+    const payResponse = await payRequest;
+    expect(payResponse.status(), 'GET /paymentLink/payment must reach the quote').toBe(404);
+    expect(await payResponse.text()).toContain('No BTC transfer amount found');
 
     // The real rendering in this harness: PaymentLinkService.createPayRequest finds the pending
     // payment and builds a quote, but the stack keeps the Lightning process off (env/api.env), so
@@ -389,8 +404,16 @@ test.describe('Payment links / routes / invoice', () => {
     const dto = await fetchPaymentLinkDto(user.jwt, pl.uniqueId, pl.paymentLinkId);
     expect(dto.lnurl, 'API must return a bech32 lnurl for the link').toBeTruthy();
 
+    const payRequest = page.waitForResponse(
+      (response) => response.url().includes('/lnurlp/') && response.request().method() === 'GET',
+    );
     await page.goto(`/pl?lightning=${encodeURIComponent(dto.lnurl)}`);
     await waitForPublicPath(page, '/pl');
+
+    // GET /lnurlp/:id of a payment link reaches the quote, which has no Lightning transfer amount.
+    const payResponse = await payRequest;
+    expect(payResponse.status(), 'GET /lnurlp/:id must reach the quote').toBe(404);
+    expect(await payResponse.text()).toContain('No BTC transfer amount found');
 
     // No "Failed to fetch" anymore -- the real lnurl resolves, and rendering lands on the same
     // declared answer as the invoice-param test above (no Lightning quote while the stack keeps

@@ -377,12 +377,16 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **The Lightning process is off in the stack, so payment links get no Lightning quote.** The API's `loc`
   configuration switches `paymentLinks` and `lightning` on, but `e2e-stack/env/api.env` leaves the `Lightning` process
   in `DISABLED_PROCESSES`: switching it on also starts the API's Spark client, which needs the Spark network the stack
-  cannot reach (measured: endless Spark connection errors, and `/routes` showed an error instead of its empty state).
-  Without the process a payment link offers no Lightning method, so `GET /v1/paymentLink/payment` answers
+  cannot reach (measured: endless Spark connection errors). Without the process a payment link offers no Lightning method, so `GET /v1/paymentLink/payment` answers
   `404 No BTC transfer amount found`, the lnurlp callbacks answer `503` and a Lightning sell route comes without its
   deposit. The `/pl` cases of `e2e-stack/specs/payment-links.spec.ts` accept that answer and assert `NO PAYMENT ACTIVE`;
   the `/pl/pos` case with an access key stays `test.fixme`. A green run proves nothing about a Lightning quote, an
   invoice or a payment through `/pl`.
+- **The empty payment routes list case does not run until the routes context handles a list without swap.** While
+  swap is off (`loc`), `GET /v1/route` leaves out `swap` (DFXswiss/backend: undefined when not loaded), and the payment
+  routes context of `@dfx.swiss/react` filters it unchecked and throws, so `/routes` shows neither its empty state nor
+  routes. The `/routes` empty-user case of `e2e-stack/specs/payment-links.spec.ts` is marked `test.fixme` until
+  DFXswiss/packages#316 fixes the context. A green run proves nothing about the empty payment routes list.
 - **The mixed payment routes list case does not run until the screen handles a route without deposit.** With the
   Lightning process off, `GET /v1/route` lists the payment link's Lightning sell route without `deposit`, and
   `src/screens/payment-routes.screen.tsx` reads `route.deposit` unchecked and throws. The mixed `/routes` case of
