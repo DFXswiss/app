@@ -3,6 +3,7 @@ import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useLocation } from 'react-router-dom';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyBalanceChart from './passkey-balance-chart';
@@ -981,19 +982,24 @@ export default function PasskeyDesk({
           onWords={() => {
             if (canUseKeys(open)) openSheet('words');
           }}
-          onExit={() => {
-            if (!canUseKeys(open)) return;
-            // Derived once here: a failure stays a note on the settings instead of breaking the wallet screen.
-            let details: ExitDetails;
-            try {
-              details = exitDetails(open.keys);
-            } catch (caught) {
-              setNote(passkeyMessage(caught));
-              return;
-            }
-            openSheet('exit');
-            setExit(details);
-          }}
+          // The switch walletExit decides whether the row exists at all; off, the sheet cannot open.
+          onExit={
+            FeatureFlags.walletExit
+              ? () => {
+                  if (!canUseKeys(open)) return;
+                  // Derived once here: a failure stays a note on the settings instead of breaking the wallet screen.
+                  let details: ExitDetails;
+                  try {
+                    details = exitDetails(open.keys);
+                  } catch (caught) {
+                    setNote(passkeyMessage(caught));
+                    return;
+                  }
+                  openSheet('exit');
+                  setExit(details);
+                }
+              : undefined
+          }
           onPassword={open.password ? () => openSheet('password') : undefined}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {

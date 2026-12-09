@@ -1186,6 +1186,17 @@ test.describe('Passkey wallet design', () => {
     await expect(page).toHaveScreenshot('passkey-wallet-exit-qr-segwit.png');
   });
 
+  test('shows the wallet-outside-DFX sheet as the centred dialog of a wide screen', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    await expect(dialog.getByRole('link', { name: 'Read the step-by-step guide' })).toBeVisible();
+    await expect(dialog.getByTestId('passkey-exit-address')).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-wallet-exit-desktop.png');
+  });
+
   test('shows the copied toast over the wallet-outside-DFX sheet', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);

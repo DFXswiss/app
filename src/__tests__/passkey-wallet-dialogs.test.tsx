@@ -348,6 +348,11 @@ describe('Passkey wallet dialogs', () => {
     view.rerender(<PasskeySettingsSheet {...props} onPassword={onPassword} busy />);
     expect(screen.getByRole('button', { name: 'Change password' })).toBeDisabled();
 
+    // With the switch walletExit off the desk passes no onExit: the row is not there at all.
+    view.rerender(<PasskeySettingsSheet {...props} onExit={undefined} />);
+    expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeEnabled();
+
     view.rerender(<PasskeySettingsSheet {...props} busy />);
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeDisabled();

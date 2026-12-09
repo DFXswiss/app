@@ -185,6 +185,9 @@ sets them), and point 5 as follows:
   wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
   is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
   login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
+- `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" and the sheet
+  cannot open; it has no route and no backend request of its own (the data are derived on the device), and
+  `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

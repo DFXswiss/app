@@ -40,7 +40,7 @@ import {
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
-import { regtestReceiveAddress } from './fixtures/bip84';
+import { extendedKeyBody, regtestReceiveAddress } from './fixtures/bip84';
 import {
   bitcoinRpc,
   blockCount,
@@ -349,7 +349,24 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect((await registeredAddresses(account!.wallet_account_id)).bitcoin).toBe(firstAddress);
     expect(accountKey).toMatch(/^tpub/);
     expect(segwitKey).toMatch(/^vpub/);
+    // The vpub for Electrum and BlueWallet is the same account key as the tpub, only with the SLIP-132 version.
+    expect(extendedKeyBody(segwitKey)).toBe(extendedKeyBody(accountKey));
     expect(multipath).toMatch(new RegExp(`^wpkh\\(\\[[0-9a-f]{8}/84h/1h/0h\\]${accountKey}/<0;1>/\\*\\)#[a-z0-9]{8}$`));
+
+    // The QR code shows the descriptor first; "Show QR code" switches it to the chosen value and back.
+    const qr = sheet.getByTestId('passkey-exit-qr');
+    await expect(qr).toHaveAttribute('data-value', multipath);
+    const segwitQr = sheet.getByRole('button', {
+      name: 'Show QR code: SegWit account public key (Electrum, BlueWallet)',
+      exact: true,
+    });
+    await segwitQr.click();
+    await expect(segwitQr).toHaveAttribute('aria-pressed', 'true');
+    await expect(qr).toHaveAttribute('data-value', segwitKey);
+    await expect(qr.locator('svg')).toBeVisible();
+    await sheet.getByRole('button', { name: 'Show QR code: Descriptor', exact: true }).click();
+    await expect(qr).toHaveAttribute('data-value', multipath);
+    await expect(segwitQr).toHaveAttribute('aria-pressed', 'false');
 
     // Copy puts exactly the shown descriptor on the clipboard.
     await sheet.getByRole('button', { name: 'Copy: Descriptor', exact: true }).click();
@@ -385,6 +402,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       .toBe(0.00025);
     const watchInfo = await bitcoinRpc<{ private_keys_enabled: boolean }>('getwalletinfo', [], watchName);
     expect(watchInfo.private_keys_enabled).toBe(false);
+    await bitcoinRpc('unloadwallet', [watchName]);
   });
 
   test('a blocked passkey ends the wallet session and opens the wallet no more', async ({ page }) => {

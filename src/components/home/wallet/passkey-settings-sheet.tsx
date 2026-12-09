@@ -9,7 +9,8 @@ interface PasskeySettingsSheetProps {
   note?: string;
   noteKind?: 'message' | 'refresh' | 'status' | 'diagnostics';
   onWords: () => void;
-  onExit: () => void;
+  // Only while the switch walletExit is on: opens "Open your wallet outside DFX" (M-04).
+  onExit?: () => void;
   // Only for a password wallet (a passkey without PRF): opens the password change.
   onPassword?: () => void;
   onRefresh: () => void;
@@ -146,14 +147,16 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <span className={text}>{t('Export recovery phrase')}</span>
           <Chevron />
         </button>
-        <button className={row} disabled={props.busy} onClick={props.onExit}>
-          <Icon path={icons.exit} />
-          <span className={text}>
-            {t('Open your wallet outside DFX')}
-            <small className={sub}>{t('Standard wallets and watch-only')}</small>
-          </span>
-          <Chevron />
-        </button>
+        {props.onExit && (
+          <button className={row} disabled={props.busy} onClick={props.onExit}>
+            <Icon path={icons.exit} />
+            <span className={text}>
+              {t('Open your wallet outside DFX')}
+              <small className={sub}>{t('Standard wallets and watch-only')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
         {props.onPassword && (
           <button className={row} disabled={props.busy} onClick={props.onPassword}>
             <Icon path={icons.key} />

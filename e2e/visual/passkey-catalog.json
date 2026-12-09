@@ -631,6 +631,12 @@
       "description": "Open your wallet outside DFX: guide link, warning and restore settings"
     },
     {
+      "id": "exit-desktop",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-desktop",
+      "description": "Open your wallet outside DFX as the centred dialog of a wide screen"
+    },
+    {
       "id": "exit-watch",
       "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-watch",

@@ -156,6 +156,7 @@ import {
 } from '../components/home/wallet/passkey-session';
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
+import { FeatureFlags } from '../config/feature-flags';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
@@ -2622,6 +2623,22 @@ describe('PasskeyDesk', () => {
     await click(/Open your wallet outside DFX/);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
+  });
+
+  it('offers no way out of DFX while the switch walletExit is off', async () => {
+    const original = FeatureFlags.walletExit;
+    FeatureFlags.walletExit = false;
+    try {
+      open();
+      await renderDesk();
+      await click('Settings');
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).getByRole('button', { name: /Export recovery phrase/ })).toBeInTheDocument();
+      expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletExit = original;
+    }
   });
 
   it('copies an address, reports a missing clipboard and hides the toast after four seconds', async () => {

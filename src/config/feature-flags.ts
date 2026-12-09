@@ -16,6 +16,7 @@ export const FEATURE_FLAG_NAMES = [
   'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
   'passwordWallet', // passkey wallet: a passkey without PRF opens the wallet with a personal password (wallet-api passwordWallet)
   'debugQuery', // staff page /support/debug: structured queries to POST /v1/support/debug; off means no route and no sitemap entry
+  'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row and no sheet
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

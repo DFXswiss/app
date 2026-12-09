@@ -51,6 +51,22 @@ export function segwitV0Address(prefix: string, program: Uint8Array): string {
   return `${prefix}1${data.concat(checksum).map((value) => CHARSET[value]).join('')}`;
 }
 
+/**
+ * The 74 key bytes of a serialized BIP-32 extended public key (depth, parent fingerprint, child number, chain code,
+ * public key), without its 4 version bytes and its Base58Check checksum. Two encodings of the same account key, for
+ * example a tpub and its SLIP-132 vpub, give the same bytes; a checksum that does not match throws.
+ */
+export function extendedKeyBody(key: string): string {
+  const raw = ethers.utils.base58.decode(key);
+  if (raw.length !== 82) throw new Error(`${key} is not a serialized extended key`);
+  const payload = raw.slice(0, 78);
+  const checksum = ethers.utils.arrayify(ethers.utils.sha256(ethers.utils.sha256(payload))).slice(0, 4);
+  if (ethers.utils.hexlify(checksum) !== ethers.utils.hexlify(raw.slice(78))) {
+    throw new Error(`${key} has a bad checksum`);
+  }
+  return ethers.utils.hexlify(payload.slice(4));
+}
+
 /** The regtest P2WPKH receive address at `index` of the BIP-84 account 0 of `mnemonic`. */
 export function regtestReceiveAddress(mnemonic: string, index: number): string {
   const node = ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'/0/${index}`);
