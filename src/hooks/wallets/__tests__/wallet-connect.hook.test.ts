@@ -14,6 +14,7 @@ const mockGetConnectorClient = jest.fn();
 const mockReadContract = jest.fn();
 const mockSimulateContract = jest.fn();
 const mockWriteContract = jest.fn();
+const mockWatchConnection = jest.fn();
 const mockProviderOn = jest.fn();
 const mockProviderRemoveListener = jest.fn();
 const mockProviderRequest = jest.fn();
@@ -39,6 +40,7 @@ jest.mock('@wagmi/core', () => ({
   readContract: (...args: unknown[]) => mockReadContract(...args),
   simulateContract: (...args: unknown[]) => mockSimulateContract(...args),
   writeContract: (...args: unknown[]) => mockWriteContract(...args),
+  watchConnection: (...args: unknown[]) => mockWatchConnection(...args),
 }));
 
 // the real viem, which needs the encoders jsdom does not provide
@@ -231,7 +233,10 @@ beforeEach(() => {
     session: { topic: 'session' },
   };
   mockIsMobile = false;
-  mockGetConnection.mockReturnValue({ isDisconnected: false, chainId: 1 });
+  mockGetConnection.mockReturnValue({ status: 'connected', isDisconnected: false, chainId: 1 });
+  mockWatchConnection.mockImplementation(() => {
+    throw new Error('watchConnection is only used while wagmi is reconnecting or connecting');
+  });
   mockGetConnections.mockReturnValue([{ connector, accounts: [ADDRESS], chainId: 1 }]);
   mockGetConnectors.mockReturnValue([{ id: 'injected' }, connector]);
   mockConnect.mockResolvedValue({ accounts: [ADDRESS] });
@@ -1194,5 +1199,173 @@ describe('with a WalletConnect session but without a connection', () => {
     await expect(transaction).rejects.toThrow('The WalletConnect session has ended. Please connect your wallet again.');
     await expect(transaction).rejects.not.toBeInstanceOf(UserRejectedError);
     expect(mockSimulateContract).not.toHaveBeenCalled();
+  });
+});
+
+// After a reload, @wagmi/core 3.6.10 starts with the connections saved by the previous page load, under that load's
+// connector uid, and its reconnect (status 'reconnecting', or 'connecting' without a saved current connection) adds the
+// connector's own connection only after the provider has started and the connector has reconnected
+// (actions/reconnect.ts). A signature or a send started in that window waits for the reconnect.
+describe('while wagmi reconnects a restored session', () => {
+  const amount = new BigNumber(1.5);
+  const TO = '0x000000000000000000000000000000000000dEaD';
+  const coin = { type: AssetType.COIN, blockchain: Blockchain.POLYGON } as Asset;
+  const token = { type: AssetType.TOKEN, blockchain: Blockchain.POLYGON, chainId: '0xtoken' } as Asset;
+  const stale = {
+    connector: { id: 'walletConnect', uid: 'uid-of-the-previous-page-load' },
+    accounts: [ADDRESS],
+    chainId: 1,
+  };
+  const ended = 'The WalletConnect session has ended. Please connect your wallet again.';
+
+  // wagmi's state with its watchers: `update` sets it and tells every watcher, as config.subscribe does
+  function restoredSession(status: 'reconnecting' | 'connecting') {
+    const wagmi = { status: status as string, connections: [stale] as unknown[] };
+    const watchers = new Set<(connection: { status: string }) => void>();
+    mockGetConnection.mockImplementation(() => ({
+      status: wagmi.status,
+      isDisconnected: wagmi.status === 'disconnected',
+      chainId: 1,
+    }));
+    mockGetConnections.mockImplementation(() => wagmi.connections);
+    mockWatchConnection.mockImplementation(
+      (_config: unknown, { onChange }: { onChange: (connection: { status: string }) => void }) => {
+        watchers.add(onChange);
+        return () => watchers.delete(onChange);
+      },
+    );
+    const update = (next: string, connections: unknown[]) => {
+      wagmi.status = next;
+      wagmi.connections = connections;
+      watchers.forEach((onChange) => onChange({ status: next }));
+    };
+
+    return {
+      watchers,
+      // the connector has reconnected: wagmi adds its connection next to the stale one, then reports connected
+      reconnected: () => {
+        update(wagmi.status, [stale, { connector, accounts: [ADDRESS], chainId: 1 }]);
+        update('connected', wagmi.connections);
+      },
+      // the connector could not reconnect: wagmi drops every connection
+      failed: () => update('disconnected', []),
+    };
+  }
+
+  // the steps of a send, with a viem client whose transport answers the gas estimate
+  function sendSteps() {
+    const client = createWalletClient({
+      account: ADDRESS,
+      transport: custom({
+        request: async ({ method }: { method: string }) => {
+          if (method === 'eth_estimateGas') return '0x5208';
+          throw new Error(`unexpected ${method}`);
+        },
+      }),
+    });
+    mockGetConnectorClient.mockResolvedValue(client);
+    mockSendTransaction.mockResolvedValue('0xhash');
+    mockReadContract.mockResolvedValue(6);
+    mockSimulateContract.mockResolvedValue({ request: { functionName: 'transfer' } });
+    mockWriteContract.mockResolvedValue('0xtokenhash');
+    mockSignMessage.mockResolvedValue('0xsignature');
+  }
+
+  type Hook = ReturnType<typeof useWalletConnect>;
+  // each call with its answer, the first step that needs the connection, and how it ends without one
+  const calls: [string, (hook: Hook) => Promise<string>, string, jest.Mock, 'cancel' | 'error'][] = [
+    [
+      'a signature',
+      (hook) => hook.signMessage('message', ADDRESS, Blockchain.ETHEREUM),
+      '0xsignature',
+      mockSignMessage,
+      'cancel',
+    ],
+    [
+      'a coin send',
+      (hook) => hook.createTransaction(amount, coin, ADDRESS, TO),
+      '0xhash',
+      mockGetConnectorClient,
+      'cancel',
+    ],
+    [
+      'a token send',
+      (hook) => hook.createTransaction(amount, token, ADDRESS, TO),
+      '0xtokenhash',
+      mockSimulateContract,
+      'error',
+    ],
+  ];
+
+  async function expectEndedWithoutConnection(pending: Promise<string>, outcome: 'cancel' | 'error') {
+    if (outcome === 'cancel') {
+      await expect(pending).rejects.toBeInstanceOf(UserRejectedError);
+      await expect(pending).rejects.toHaveProperty('code', 4001);
+    } else {
+      await expect(pending).rejects.toThrow(ended);
+      await expect(pending).rejects.not.toBeInstanceOf(UserRejectedError);
+    }
+  }
+
+  it.each(
+    calls.flatMap(([name, call, answer, step]) =>
+      (['reconnecting', 'connecting'] as const).map((status) => [name, status, call, answer, step] as const),
+    ),
+  )('goes on with %s once wagmi has ended %s', async (_name, status, call, answer, step) => {
+    const session = restoredSession(status);
+    sendSteps();
+    const { result } = await setup();
+    const timers = holdTimers();
+
+    const pending = call(result.current);
+    await settle(() => session.watchers.size === 1);
+    expect(step).not.toHaveBeenCalled();
+
+    session.reconnected();
+    await expect(pending).resolves.toBe(answer);
+    // the watcher and the time limit end with the wait
+    expect(session.watchers.size).toBe(0);
+    expect(timers.has(10000)).toBe(false);
+  });
+
+  it.each(calls)('ends %s as without a connection when the reconnect fails', async (_name, call, _a, step, outcome) => {
+    const session = restoredSession('reconnecting');
+    sendSteps();
+    const { result } = await setup();
+
+    const pending = call(result.current);
+    await settle(() => session.watchers.size === 1);
+    session.failed();
+
+    await expectEndedWithoutConnection(pending, outcome);
+    expect(step).not.toHaveBeenCalled();
+    expect(session.watchers.size).toBe(0);
+  });
+
+  it.each(calls)(
+    'ends %s as without a connection after 10 s of a reconnect that does not end',
+    async (_name, call, _a, step, outcome) => {
+      const session = restoredSession('reconnecting');
+      sendSteps();
+      const { result } = await setup();
+      const timers = holdTimers();
+
+      const pending = call(result.current);
+      await settle(() => timers.has(10000));
+      timers.run(10000);
+
+      await expectEndedWithoutConnection(pending, outcome);
+      expect(step).not.toHaveBeenCalled();
+      expect(session.watchers.size).toBe(0);
+    },
+  );
+
+  it('does not wait for a reconnect without a session', async () => {
+    restoredSession('reconnecting');
+    delete walletProvider.session;
+    const { result } = await setup();
+
+    await expectEndedWithoutConnection(result.current.signMessage('message', ADDRESS, Blockchain.ETHEREUM), 'cancel');
+    expect(mockWatchConnection).not.toHaveBeenCalled();
   });
 });

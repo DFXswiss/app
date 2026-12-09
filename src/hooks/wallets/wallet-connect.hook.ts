@@ -10,6 +10,7 @@ import {
   sendTransaction,
   simulateContract,
   switchChain,
+  watchConnection,
   connect as wagmiConnect,
   disconnect as wagmiDiconnect,
   reconnect as wagmiReconnect,
@@ -53,6 +54,9 @@ interface WalletConnectProvider {
 
 // how long the app waits for the wallet to follow a chain switch, as the switch before a send always did
 const CHAIN_SWITCH_WAIT_MS = 5000;
+
+// how long a signature or a send waits for a reconnect (after a reload) or a connect that is still running
+const CONNECTION_WAIT_MS = 10000;
 
 type Emit = (event: string, ...args: unknown[]) => boolean;
 interface SessionEvents {
@@ -222,13 +226,39 @@ export function useWalletConnect(): WalletConnectInterface {
   // @wagmi/core 3 fails a request before the wallet is asked, with other errors than develop had. With a session but
   // without a connection (the connector disconnected on an empty account list, or was not reconnected after a reload) the
   // connector has removed its chainChanged listener, so a switch inside a send would wait for it forever.
+  // A reconnect that still runs (after a reload) is waited for first: until it ends, wagmi holds only the connection
+  // saved by the previous page load, under that load's connector uid.
   async function isConnected(connector: Connector): Promise<boolean> {
     const provider = (await connector.getProvider()) as WalletConnectProvider;
     if (provider.session === undefined) return false;
 
+    await connectionSettled();
     return getConnections(config).some(
       (connection) => connection.connector.uid === connector.uid && connection.accounts.length > 0,
     );
+  }
+
+  // Resolves at once unless wagmi is reconnecting or connecting, else when it has ended that, at the latest after
+  // CONNECTION_WAIT_MS. @wagmi/core 3.6.10 restores the connections of the previous page load from its storage with that
+  // load's connector uid, and its reconnect adds the connector's own connection only after the provider has started and
+  // the connector has reconnected (actions/reconnect.ts).
+  function connectionSettled(): Promise<void> {
+    const isPending = (status: string) => status === 'reconnecting' || status === 'connecting';
+    if (!isPending(getConnection(config).status)) return Promise.resolve();
+
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        unwatch();
+        resolve();
+      };
+      const unwatch = watchConnection(config, {
+        onChange: ({ status }) => {
+          if (!isPending(status)) done();
+        },
+      });
+      const timer = setTimeout(done, CONNECTION_WAIT_MS);
+    });
   }
 
   // Runs a chain switch of the app so that the WalletConnect connection keeps the session's account, as with the
