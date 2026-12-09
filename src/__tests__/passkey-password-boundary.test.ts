@@ -111,6 +111,10 @@ class FakeWalletApi {
   async fetch(input: unknown, init: { method?: string; headers?: Record<string, string>; body?: unknown } = {}) {
     const url = String(input);
     const method = init.method ?? 'GET';
+    // Only text bodies can be searched: a body of bytes, a Blob or FormData fails the test instead of passing unseen.
+    if (init.body !== undefined && init.body !== null && typeof init.body !== 'string') {
+      throw new Error(`FakeWalletApi: a request body that is not text (${method} ${url})`);
+    }
     const body = typeof init.body === 'string' ? init.body : '';
     this.requests.push({ method, url, headers: { ...(init.headers ?? {}) }, body });
     const route = `${method} ${new URL(url, 'http://localhost').pathname.replace(/^.*\/v1\//, '')}`;
@@ -143,10 +147,10 @@ class FakeWalletApi {
         const createdAt = '2026-12-08T10:00:00.000Z';
         this.seed = {
           id: json.id,
-          purpose: 'wallet-seed',
+          createdAt,
+          updatedAt: createdAt,
           payload: json.payload,
           slots: json.slots.map((slot: Record<string, unknown>) => ({ ...slot, credentialId: null, createdAt })),
-          createdAt,
         };
         return reply(201, this.seed);
       }
@@ -363,5 +367,16 @@ describe('password wallet: wallet-api never receives the password, the words or 
       leaks([request(JSON.stringify({ key: `tprv8ZgxMBicQKsPd${'1'.repeat(95)}` }))], { passwords: [] }),
     ).not.toEqual([]);
     expect(leaks([request(JSON.stringify({ address: 'bcrt1qxyz' }))], secrets)).toEqual([]);
+  });
+
+  it('refuses a request body it could not search instead of recording it as empty (check of the recorder)', async () => {
+    const url = 'https://api.example/v1/wallet/seed';
+    const headers = { Authorization: `Bearer ${TOKEN}` };
+    for (const body of [new TextEncoder().encode(PASSWORD), new Blob([PASSWORD]), new FormData()]) {
+      await expect(api.fetch(url, { method: 'POST', headers, body })).rejects.toThrow('not text');
+    }
+    expect(api.requests).toEqual([]);
+    await api.fetch(url, { method: 'GET', headers });
+    expect(api.requests).toEqual([{ method: 'GET', url, headers, body: '' }]);
   });
 });

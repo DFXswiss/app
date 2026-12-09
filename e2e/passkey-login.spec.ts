@@ -363,8 +363,10 @@ test.describe('Passkey login', () => {
     // 10:00 in the browser's time zone (Europe/Zurich, UTC+1 in December): the device line shows a fixed date.
     await page.clock.setFixedTime(new Date('2026-12-08T09:00:00Z'));
     await openDesk(page, 'locked');
+    const brokenAt = '2026-12-07T09:00:00.000Z';
     const state: { seed: Record<string, unknown> | null; rateLimited: boolean; readFails: boolean } = {
-      seed: stored === 'broken' ? { id: 'seed-1', purpose: 'wallet-seed', payload: {}, slots: [] } : null,
+      seed:
+        stored === 'broken' ? { id: 'seed-1', createdAt: brokenAt, updatedAt: brokenAt, payload: {}, slots: [] } : null,
       rateLimited: false,
       readFails: false,
     };
@@ -376,10 +378,11 @@ test.describe('Passkey login', () => {
       if (request.method() === 'POST') {
         const body = JSON.parse(request.postData() ?? '{}') as { slots: Record<string, unknown>[] };
         const createdAt = '2026-12-08T09:00:00.000Z';
+        // wallet-api's stored secret: { id, createdAt, updatedAt, payload, slots }.
         state.seed = {
           ...body,
-          purpose: 'wallet-seed',
           createdAt,
+          updatedAt: createdAt,
           slots: body.slots.map((s) => ({ ...s, credentialId: null, createdAt })),
         };
         return fulfillJson(route, state.seed, 201);
@@ -388,12 +391,16 @@ test.describe('Passkey login', () => {
       if (state.rateLimited) {
         return fulfillJson(
           route,
-          { statusCode: 429, code: 'WalletSeedRateLimited', message: 'Too many requests' },
+          { statusCode: 429, code: 'WalletSeedRateLimited', message: 'WalletSeedRateLimited' },
           429,
         );
       }
       if (state.readFails) {
-        return fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500);
+        return fulfillJson(
+          route,
+          { statusCode: 500, code: 'InternalServerError', message: 'InternalServerError' },
+          500,
+        );
       }
       return fulfillJson(route, { seedProtection: 'password', walletSeed: state.seed });
     });
@@ -508,7 +515,11 @@ test.describe('Passkey login', () => {
     await page.route('**/v1/wallet/seed/password/begin', async (route) => {
       beginCalls += 1;
       if (beginCalls === 1) {
-        return fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500);
+        return fulfillJson(
+          route,
+          { statusCode: 500, code: 'InternalServerError', message: 'InternalServerError' },
+          500,
+        );
       }
       await beginHeld;
       return fulfillJson(route, DESK_CHALLENGE);
@@ -630,7 +641,7 @@ test.describe('Passkey login', () => {
       fulfillJson(route, { token: 'password-wallet-token', accountId: '00000000-0000-4000-8000-00000000c0de' }),
     );
     await page.route('**/v1/wallet/seed', (route) =>
-      fulfillJson(route, { statusCode: 429, code: 'WalletSeedRateLimited', message: 'Too many requests' }, 429),
+      fulfillJson(route, { statusCode: 429, code: 'WalletSeedRateLimited', message: 'WalletSeedRateLimited' }, 429),
     );
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Too many attempts. Please wait a while and try again.')).toBeVisible();
