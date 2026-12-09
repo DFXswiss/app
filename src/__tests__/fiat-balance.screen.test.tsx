@@ -172,10 +172,13 @@ describe('parsers', () => {
   });
 
   it('reads every decimal of an asset amount and leaves the precision to the API', () => {
-    expect(parseFiatAmount('0.00012345', undefined)).toBe(0.00012345);
-    expect(parseFiatAmount('0,000000000000000001', undefined)).toBe(1e-18);
-    expect(parseFiatAmount('0.', undefined)).toBeUndefined();
-    expect(parseFiatAmount('0.000', undefined)).toBeUndefined();
+    expect(parseFiatAmount('0.00012345', 'any')).toBe(0.00012345);
+    expect(parseFiatAmount('0,000000000000000001', 'any')).toBe(1e-18);
+    expect(parseFiatAmount("1'000.123", 'any')).toBe(1000.123);
+    expect(parseFiatAmount('0.', 'any')).toBeUndefined();
+    expect(parseFiatAmount('0.000', 'any')).toBeUndefined();
+    // The default keeps two decimals for EUR and CHF.
+    expect(parseFiatAmount('0.001')).toBeUndefined();
   });
 
   it('formats fiat amounts like the wallet and asset amounts with every decimal', () => {
