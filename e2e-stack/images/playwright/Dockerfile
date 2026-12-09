@@ -6,9 +6,12 @@ WORKDIR /work
 # Environment.LOC, assuming frontend and API share one machine. Inside this multi-container
 # harness that assumption is false, so browser calls to localhost would hit this container
 # itself. The socat forwarder below (started by entrypoint.sh) makes localhost:3000 reach the
-# gateway, which sends /v1/wallet/* to wallet-api and every other path to the API.
+# front-api, which sends /v1/wallet/* to wallet-api and every other path it does not answer itself to the API.
+# libnss3-tools (certutil): entrypoint.sh adds this run's certificate authority of tls-edge to the browser's
+# certificate store, so the hosted names of the harness (stg-app.dfx.swiss and the others, compose.yml) are
+# trusted HTTPS pages, as WebAuthn requires.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends socat \
+  && apt-get install -y --no-install-recommends socat libnss3-tools \
   && rm -rf /var/lib/apt/lists/*
 
 COPY e2e-stack/images/playwright/entrypoint.sh /entrypoint.sh
