@@ -1139,6 +1139,18 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `/wallet` in its own tab); it does not prove the `frame-ancestors`/`X-Frame-Options` headers of Cloudflare Pages
   (`src/__tests__/security-headers.test.ts` checks the file), a cross-site embedder on a real public suffix, or the
   widget build, which the case does not load.
+- **The framed settings full-stack case uses the same loopback embedder page (SEC-090).**
+  In `e2e-stack/specs/account.spec.ts`, the case `/settings in a third-party frame offers no account, address or …`
+  frames the app from a Node server on `127.0.0.1` inside the tests container, once after
+  `?session=…&redirect=/settings` and once with `/settings` loaded into the frame. `public/_headers` sends no
+  framing header for `/settings` on purpose (a framed app standing there reloads it as a document), so the app's own
+  refusal is the whole protection, also for a direct load, and a green run proves it (no Delete entry for the
+  address or the bank account, no Delete account button, the note with the link to `/settings` in its own tab,
+  `user_data`, `user` and `bank_data` unchanged); `src/__tests__/security-headers.test.ts` pins that `/settings`
+  stays embeddable. It does not prove that the new tab is logged in (that
+  depends on the browser's storage partitioning of the frame), a cross-site embedder on a real public suffix, or the
+  widget build, which the case does not load. The top-level deletions run in the two cases before it
+  (`/settings deletes a bank account and then the account …`, `/settings deletes an address …`).
 - **The framed invitation case uses the same loopback embedder and answers outside hosts for its whole context.**
   In `e2e-stack/specs/auth.spec.ts`, `the framed wallet's own tab keeps the invitation of the link the frame came with`
   frames `/wallet?invite=…` in the same kind of `127.0.0.1` embedder page, and `isolateContextFromExternalHosts`
@@ -1148,8 +1160,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the frame's storage, in the harness's Chromium against a loopback embedder; it does not prove that for a real
   cross-site embedder or for the storage partitioning of other browsers.
 - **The embedded unit cases replace the embedding flag.**
-  `src/__tests__/wallet-entry.test.tsx`, `connect-wrapper.test.tsx` and `navigation.test.tsx` set `isEmbedded` of the
-  replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
+  `src/__tests__/wallet-entry.test.tsx`, `connect-wrapper.test.tsx`, `navigation.test.tsx` and
+  `settings-framed-destructive-actions.test.tsx` set `isEmbedded` of the replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
   iframe detection (`useIframe`) or the widget mode that set it.
 - **The payment simulation full-stack case runs on the forwarded local host.**
   In `e2e-stack/specs/buy.spec.ts`, `/buy on a test host: Simulate payment …` opens the buy through

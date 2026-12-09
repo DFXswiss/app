@@ -1409,7 +1409,9 @@
     "No, don't call me": "Non, ne m'appelez pas",
     "Verification may require a phone call. Should we call you?": "La vérification peut nécessiter un appel téléphonique. Devons-nous vous appeler?",
     "Phone verification": "Vérification téléphonique",
-    "Danger Zone": "Zone de danger"
+    "Danger Zone": "Zone de danger",
+    "Deleting your account, an address or a bank account does not work inside another page. Open the settings in their own tab to do it.": "La suppression de votre compte, d’une adresse ou d’un compte bancaire ne fonctionne pas à l’intérieur d’une autre page. Pour cela, ouvrez les paramètres dans un onglet séparé.",
+    "Open settings in their own tab": "Ouvrir les paramètres dans un onglet séparé"
   },
   "screens/safe": {
     "My DFX Safe": "Mon DFX Safe",
