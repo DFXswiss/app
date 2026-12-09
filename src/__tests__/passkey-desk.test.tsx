@@ -2966,10 +2966,12 @@ describe('PasskeyDesk', () => {
       expect(mockDfxAccountInvitation).toHaveBeenLastCalledWith(true);
     });
 
-    it('signs in for the invitation once a run that was busy at the start has ended', async () => {
+    it('signs another passkey in for the invitation after a busy run whose sign-in failed', async () => {
       mockInvitationPending = true;
-      let finish: () => void = () => undefined;
-      mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+      let fail: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () => new Promise<void>((_, reject) => (fail = () => reject(new Error('down')))),
+      );
       open();
       await renderDesk();
       await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
@@ -2981,10 +2983,36 @@ describe('PasskeyDesk', () => {
       });
       expect(mockConnect).toHaveBeenCalledTimes(1);
 
-      await act(async () => finish());
+      // the first sign-in failed: the invitation is still due, so the other passkey signs in for it
+      await act(async () => fail());
 
       await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(2));
       expect(mockConnect).toHaveBeenLastCalledWith(next?.keys);
+    });
+
+    it('signs no other passkey in once a sign-in carried the invitation', async () => {
+      mockInvitationPending = true;
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              // the hook reports the invitation carried once its sign-in succeeded
+              mockInvitationPending = false;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+      act(() => {
+        open(ring(), { token: 'next-token' });
+      });
+
+      await act(async () => finish());
+
+      expect(mockConnect).toHaveBeenCalledTimes(1);
     });
 
     it('counts the sign-in of an old bank address as the invitation sign-in', async () => {

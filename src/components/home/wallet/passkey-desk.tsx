@@ -499,11 +499,12 @@ export default function PasskeyDesk({
     startDfx(alias, 'replace');
   }, [page, token, busy]);
 
-  // An invitation link signs in to DFX as soon as the passkey is open, once per invitation and open passkey: it then
-  // belongs to the DFX account on the server, also when the customer buys only days later. A failure shows as
-  // a toast, since the wallet home has no note; the next buy or sell signs in again with the same invitation.
-  // The attempt counts only once its run has started: while another run is busy, the effect tries again after it,
-  // unless that run was a DFX sign-in of the same passkey.
+  // An invitation link signs in to DFX as soon as the passkey is open, until a sign-in of the passkey wallet has
+  // carried the invitation: it then belongs to the DFX account on the server, also when the customer buys only days
+  // later. A failure shows as a toast, since the wallet home has no note; the next buy or sell, or a passkey
+  // opened later, signs in again with the same invitation. The attempt counts only once its run has started: while
+  // another run is busy, the effect tries again after it while the invitation is still due, unless that run was a DFX
+  // sign-in of the same passkey.
   useEffect(() => {
     if (!dfxAccount.invitationPending || !token || !keys || busy || invitationAttempt.current === token) return;
     void run(async (_client, session) => {
