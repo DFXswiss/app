@@ -486,9 +486,10 @@ the review. It allows the wallet files only a fixed list of named imports from `
 `@dfx.swiss/wallet` (subpaths included; `@dfx.swiss/wallet` also exports its own data paths such as `EsploraClient`
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
-`BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `walletApiBitcoinNetwork`),
-the device store of a password wallet (`createDefaultKeyValueStore`), `passkey-guard.ts` the guards of the open wallet
-(`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no service), and
+`BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
+`walletApiBitcoinNetwork`), the device store of a password wallet (`createDefaultKeyValueStore`), `passkey-guard.ts`
+the guards of the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this
+browser, no service), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
 `useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
@@ -1285,7 +1286,10 @@ front-api does in the deployed environments. The browser uses a Chromium virtual
 extension, so registration and login are real WebAuthn ceremonies. A change to a passkey wallet function
 therefore gets its real test in this harness like any other website function
 (`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
-`wallet-api.ts` and `regtest.ts`).
+`wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
+the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
+network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`,
+`e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api is built from the commit pinned in `e2e-stack/wallet-api.ref`. A pull request that needs a
 wallet-api change pins the head commit of its wallet-api pull request there, so a full run of its branch

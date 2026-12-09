@@ -80,6 +80,10 @@ skipped and 1 failed, in 9.6 minutes on a single worker. The failure was the rou
 the merge target had gained a route the registry did not claim yet. Re-measure after any change to the
 suite; the number of tests is not pinned anywhere.
 
+Re-measured on the head `e644ed7f` of #1797 (which adds the four hosted relying-party cases), full run on a build
+host on a single worker: 462 tests, of which 353 passed, 12 failed, 3 were skipped and 94 did not run, in 21.4
+minutes. The same 12 cases fail on `develop` `abdd64a1` with the same API; they are not caused by #1797.
+
 The harness runs the following for real: Postgres, the API, this frontend, a browser, and the passkey
 wallet's backend DFXswiss/wallet-api with its own Postgres and its sync service against a local Bitcoin
 regtest chain (see the reality-declaration entry "wallet-api in the harness"). It fakes every
@@ -337,41 +341,39 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   because no API creates banks. A green run proves that the export writes that stored bank title as a text cell
   and keeps the sum numeric, not that a real bank account carries such a name.
 - **The RealUnit payouts CSV export has no full-stack case.** `src/components/realunit/payouts-panel.tsx` builds
-  the payouts file with `toSemicolonCsv`, but the e2e API runs `ENVIRONMENT=loc` (`e2e-stack/env/api.env`), where
-  `realUnit` is off and `GET /v1/realunit/referral/admin/payouts` is not mounted, so no payout row reaches the
-  panel and its export cannot be clicked against the real API. No green run proves that this export writes a
-  formula-leading cell as text. `e2e-stack/specs/realunit.spec.ts`
-  (`/realunit/treasury: payouts panel shows the error hint while admin/payouts is not mounted`) accepts the
-  unavailable answer: the `404` of that GET, the panel's error hint, a disabled `Export CSV` button and no table. A
-  green run proves only that unavailable state, not that the export writes a formula-leading cell as text.
-  `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
+  the payouts file with `toSemicolonCsv`. The e2e API runs `ENVIRONMENT=loc` (`e2e-stack/env/api.env`), where
+  `realUnit` is off and the RealUnit staff dashboard switch is on, so `GET /v1/realunit/referral/admin/payouts`
+  answers DFX internal staff, but the e2e database holds no prize payout, so no payout row reaches the panel and its
+  export cannot be clicked against the real API. `e2e-stack/specs/realunit.spec.ts`
+  (`/realunit/treasury: payouts panel loads the payouts from admin/payouts`) proves the `200` of that GET and the
+  loaded panel without an error hint. A green run does not prove that the export writes a formula-leading cell as
+  text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
-- **The RealUnit quote actions and the RealUnit compliance list have no full-stack case.** The e2e API runs
-  `ENVIRONMENT=loc`, where the product switch `realUnit` is off (as on dev, stg and prd), so DFXswiss/backend mounts
-  none of its RealUnit staff controllers (`realunit.module.ts`): `GET /v1/realunit/admin/quotes`,
-  `PUT /v1/realunit/admin/quotes/:id/deactivate` and every `/v1/realunit/compliance/*` route answer `404` for every
-  role. `e2e-stack/specs/realunit.spec.ts` accepts that unavailable answer: a plain User and the RealUnit role both get
-  `404` from `GET /v1/realunit/compliance/customers`; for a quote seeded by SQL, RealUnit and Support see
-  `Failed to load quote details.`, no `Deactivate Quote` and no `Confirm Payment Received`, and the row stays
-  `WaitingForPayment` with no `deactivatedAt`; `/realunit/compliance` keeps its search UI, shows the error hint of the
-  `404` of `GET /v1/realunit/compliance/name-check` and keeps `Screen all` disabled. A green run proves only those
-  unavailable states, not that deactivating or confirming a quote works, not that the server's `RoleGuard` rejects a
-  plain User, and not that the compliance search, list or screening works.
-- **The RealUnit holders list and holder count have no full-stack case.** For the same reason
-  `GET /v1/realunit/admin/holders` (RealUnitController) and `GET /v1/realunit/admin/stats/holders`
-  (RealUnitStatsController) are not mounted and answer `404`. `e2e-stack/specs/realunit.spec.ts` accepts that
-  unavailable answer: `/realunit/holders shows the failure sentence while admin/holders is not mounted` expects the
-  `404`, `Failed to load holders.`, the empty table and disabled paging; the Insights part of
-  `RealUnit opens treasury and insights from the section nav` expects the `404` and `Failed to load holder count.`.
-  A green run proves only those unavailable states, not that the holders list or the holder count loads data. The
-  quotes list expects the `404` of `GET /v1/realunit/admin/quotes` and its load error with no row, and proves no
-  list. The Promo codes part of `RealUnit opens treasury and insights from the section nav` expects the `404` of
-  `GET /v1/realunit/referral/promo` and `GET /v1/realunit/referral/admin/relations` (the staff referral controller
-  `RealUnitReferralAdminController` is mounted only with `realUnit` on; the customer referral controller, mounted in
-  `loc` through `realUnitReferral` since DFXswiss/backend#6643, serves neither route) and the two error hints instead of a promo list or the redemption table's empty hint; it proves
-  neither list nor the redemption search. The other RealUnit staff screens of that spec (transactions, support,
-  referrals, and the quote detail and compliance dossier with an implausible id) accept an empty state or an error
-  hint and prove no more than that the screen does not crash.
+- **The RealUnit quote actions and the RealUnit compliance screening have no full-stack case.** The e2e API runs
+  `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switch `realUnitStaffDashboard` is on
+  (as on dev, stg and prd), so DFXswiss/backend mounts its RealUnit staff controllers (`realunit.module.ts`) for DFX
+  internal staff only and only for reading: every staff change answers `403` `REALUNIT_STAFF_READ_ONLY`.
+  `e2e-stack/specs/realunit.spec.ts` proves that the staff reads the screens call answer Compliance with `200` and the
+  RealUnit role and a plain User with `403`; for a quote seeded by SQL, Compliance sees `Deactivate Quote` and
+  `Confirm Payment Received`, Support only `Deactivate Quote`, and the deactivation answers `403`, the overlay shows
+  the API's sentence and the row stays `WaitingForPayment` with no `deactivatedAt`; `/realunit/compliance` loads the
+  `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
+  deactivating or confirming a quote works (the API refuses both here), and not that the compliance search, list or
+  screening works.
+- **The RealUnit holders list and holder count have no full-stack case with data.**
+  `GET /v1/realunit/admin/holders` (RealUnitAdminController) and `GET /v1/realunit/admin/stats/holders`
+  (RealUnitStatsController) are mounted but read the RealUnit graph, which the e2e API has no URL for, so they answer
+  `503`. `e2e-stack/specs/realunit.spec.ts` accepts that answer:
+  `/realunit/holders shows the failure sentence while the RealUnit graph is not configured` expects the `503`,
+  `Failed to load holders.`, the empty table and disabled paging; the Insights part of
+  `Compliance opens treasury, promo codes, referrals and insights from the section nav` expects the `503` and
+  `Failed to load holder count.`. A green run proves only those states, not that the holders list or the holder count
+  loads data. The quotes list proves the `200` of `GET /v1/realunit/admin/quotes` and a loaded list (empty or with a
+  seeded quote). The Promo codes part of that case proves the `200` of `GET /v1/realunit/referral/promo` and
+  `GET /v1/realunit/referral/admin/relations` and the redemption table's empty hint for a search without a match, but
+  no promo code or relation row, because the e2e database holds none. The other RealUnit staff screens of that spec
+  (transactions, support, referrals, and the quote detail and compliance dossier with an implausible id) accept an
+  empty state or an error hint and prove no more than that the screen does not crash.
 - **The custody dashboard `/safe` has no full-stack case with data.** The e2e API runs `ENVIRONMENT=loc`, where the
   product switch `custody` is off (as on dev, stg and prd), so DFXswiss/backend mounts no custody controller
   (`custody.module.ts`) and `GET /v1/custody/account` answers `404`. `e2e-stack/specs/account.spec.ts`
@@ -1123,7 +1125,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts` and `e2e/passkey-wallet.spec.ts`: fixed authenticator and wallet routes.**
   The desk and ceremony shots use a fixed in-page authenticator and one wallet fixture; recovery words and receive addresses derive from the fixed PRF bytes in `e2e/passkey-desk-authenticator.ts`. That authenticator's `credentials.get` ignores `allowCredentials`. A green run does not prove a real WebAuthn signature, authenticator PRF output or wallet address, and it does not prove that the browser offers only the stored credential when locking. `src/__tests__/wallet-client.test.ts` proves only that the wallet client passes the stored credential id to the ceremony; no test proves that the real ceremony sets `allowCredentials` or what a real browser offers.
 - **`e2e/passkey-login.spec.ts` and `e2e/passkey-wallet.spec.ts`: wallet-api fixtures.**
-  Every `/v1/wallet/**` call is fulfilled by the spec, matched by path suffix: `config` enables Bitcoin only, register and authenticate finish return a fixed wallet session token, `bitcoin/BitcoinRegtest/account` echoes the posted addresses with the first one used and 150 000 sats in one confirmed incoming transaction, `fees` returns the regtest fallback rates 3/2/1 sat/vB, a POST ending in `bitcoin/BitcoinRegtest/balance-history` returns two points (`[{ time, btc: '0', fiat: 0 }, { time, btc: '150000', fiat }]`) with `complete: true`, `testValue: true` and the `currency` and `period` of the posted body, where `fiat` is a fixed value per currency (CHF 120, EUR 105, USD 135), `credentials` returns one row, and `addresses` and `diagnostics` answer empty. The fiat values are placeholder values that look real. The desk shows the last point's `fiat` as the total and marks it as a test value; the EUR test asserts 105 and the visible test-value note. Because the fixture wallet holds sats, the desk never asks for the BTC price history, and the spec does not answer that route. The spec answers the request shape of `@dfx.swiss/core` 1.0.0-beta.5, unchanged since 0.10.0 (a POST with `{ addresses, currency, period }`). A green run does not prove the real wallet-api routes (including balance and price history), their paths under `/v1/wallet`, their verbs or response shapes, a real Esplora balance or history, the price-history fallback of an empty wallet in a browser, how the chart looks, or that the SDK release sends exactly these requests.
+  Every `/v1/wallet/**` call is fulfilled by the spec, matched by path suffix: `config` enables Bitcoin only, register and authenticate finish return a fixed wallet session token, `bitcoin/BitcoinRegtest/account` echoes the posted addresses with the first one used and 150 000 sats in one confirmed incoming transaction, `fees` returns the regtest fallback rates 3/2/1 sat/vB, a POST ending in `bitcoin/BitcoinRegtest/balance-history` returns two points (`[{ time, btc: '0', fiat: 0 }, { time, btc: '150000', fiat }]`) with `complete: true`, `testValue: true` and the `currency` and `period` of the posted body, where `fiat` is a fixed value per currency (CHF 120, EUR 105, USD 135), `credentials` returns one row, and `addresses` and `diagnostics` answer empty. The fiat values are placeholder values that look real. The desk shows the last point's `fiat` as the total and marks it as a test value; the EUR test asserts 105 and the visible test-value note. Because the fixture wallet holds sats, the desk never asks for the BTC price history, and the spec does not answer that route. The spec answers the request shape of `@dfx.swiss/core` 1.0.0-beta.5 (a POST with `{ addresses, currency, period }`). A green run does not prove the real wallet-api routes (including balance and price history), their paths under `/v1/wallet`, their verbs or response shapes, a real Esplora balance or history, the price-history fallback of an empty wallet in a browser, how the chart looks, or that the SDK release sends exactly these requests.
 - **`e2e/passkey-login.spec.ts` and `e2e/passkey-wallet.spec.ts`: revocation fixtures.**
   The successful-revocation scenes answer `revoke/finish` with `{}`; the revocation-error shot answers it with 400 `PasskeyInvalid`. A green run does not prove what the real wallet-api returns for either case.
 - **`e2e/passkey-login.spec.ts`: idle lock, sign-out and second tab (M-07).**
@@ -1141,7 +1143,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-wallet-states.spec.ts`: wallet-api fixtures (`e2e/helpers/passkey-wallet.ts`).**
   The states spec uses its own copy of the wallet-api fixtures: the same Bitcoin-only config, session, account with 150 000 sats in one confirmed incoming transaction, fees and balance history as above, plus variants per test: an empty account (no balance, zero history points; the desk then asks for the BTC price history, which the fixture answers with three placeholder prices), an account whose every asked address is used, a history with an unconfirmed and a sent row or a capped history, a config with EVM or without Bitcoin, and a failing `fees`. A green run does not prove the real wallet-api routes or answers.
 - **`e2e/passkey-wallet-states.spec.ts`: prepared payment and submit fixtures.**
-  The send-flow shots answer `prepare` with a PSBT the spec builds with `bitcoinjs-lib`: one input of 150 000 sats at the first offered address (outpoint of the fixture transaction), 50 000 sats to a fixed regtest address and the rest less a fee of 282 sats (2 sat/vB × 141 vB) to the requested change address. The SDK verifies and signs it on the page. `submit` answers with the txid of that PSBT or the same marked `alreadySubmitted`. A green run proves that the review, sent and already-submitted screens render for a payment the SDK accepts; it does not prove a real wallet-api prepare, coin selection, fee, broadcast or the network seeing the transaction. The other send screens come from `e2e/passkey-wallet.spec.ts`, which replaces the payment with test props.
+  The send-flow shots answer `prepare` with a PSBT the spec builds with `bitcoinjs-lib`: one input of 150 000 sats at the first offered address, spending output 0 of a made-up previous transaction that pays those 150 000 sats to that address and travels in the PSBT as `nonWitnessUtxo` (the SDK signs an input only when that transaction hashes to the input's txid and proves its amount), 50 000 sats to a fixed regtest address and the rest less a fee of 282 sats (2 sat/vB × 141 vB) to the requested change address. The SDK verifies and signs it on the page. `submit` answers with the txid of that PSBT or the same marked `alreadySubmitted`. A green run proves that the review, sent and already-submitted screens render for a payment the SDK accepts; it does not prove a real wallet-api prepare, coin selection, fee, broadcast or the network seeing the transaction. The other send screens come from `e2e/passkey-wallet.spec.ts`, which replaces the payment with test props.
 - **`e2e/passkey-wallet-states.spec.ts`: held and failed answers.**
   The loading, busy and error shots hold or fail single routes (the Bitcoin account, `credentials`, `revoke/finish`, `prepare`), and `window.__deskGetMode` makes the fixed authenticator keep its next prompt open or dismiss it. The seed-mismatch shot answers `addresses` with a regtest address of another seed. The other-host shot opens the app on `127.0.0.1`, the frame shot frames `/wallet` in a test page, and the transaction shots open `/wallet/tx/<txid>` through a history push inside the app. A green run does not prove real wallet-api errors or timing, a real passkey prompt, a real framing site or a real deep link after a reload.
 - **Visual gate: closed API port and no other host.**
@@ -1237,6 +1239,21 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
   from the wallet) is not exercised by these cases yet. The wallet-api outage case switches the gateway's
   wallet-api route to a refused connection; it does not prove a slow or half-answering wallet-api.
+- **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
+  `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
+  and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on
+  `http://localhost:3002` and `:3003` (relying party `localhost`). On localhost it also moves a cache that the real SDK wrote, placed under the app-host key, to the build's own key on the next start. wallet-api runs with `ENVIRONMENT=stg` and `dev`,
+  its own database and sync service, and `PASSKEY_LOCAL_ORIGIN`; the app is built as `scripts/build.sh stg` and `dev`
+  build it. What is replaced: the four hosted names (`stg-app.dfx.swiss`, `dev-app.dfx.swiss`, `stg.api.dfx.swiss`,
+  `dev.api.dfx.swiss`) resolve only in the browser of the tests container, to `e2e-stack/images/tls-edge`, whose
+  certificate comes from a certificate authority made for the run and trusted by that browser only; front-api is
+  `e2e-stack/images/gateway`, and non-wallet paths go to the harness's DFX API in `loc`. A green run does not prove
+  the deployed hosts (Cloudflare Pages, the real front-api, wallet-api and its configuration on STG and DEV), a
+  publicly trusted certificate, or the production relying party `app.dfx.swiss`. The localhost cases serve the
+  production build of `scripts/build.sh stg` and `dev` on ports 3002 and 3003, not the development server of
+  `npm run start:stg` or `start:dev` (port 3001, `loc.json` feature switches), and wallet-api's `PASSKEY_LOCAL_ORIGIN`
+  names those ports; that the development server on port 3001 works against the deployed STG or DEV wallet-api is
+  not proven by them.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with
@@ -1339,8 +1356,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e-stack/specs/cross-cutting.spec.ts`: injected transaction errors.**
   The API-error tests fulfil transaction fetches with HTTP 500, 400 and 403 and with the injected message, and one test answers later API calls with 401. The 401 case accepts a Login control or a path of `/` or `/login` as logged out. A green run does not prove the API returns those statuses or that a real session ends that way.
 - **The wallet-client unit test replaces the wallet package and the core HTTP client.**
-  `src/__tests__/wallet-client.test.ts` replaces `WalletApiAuth`, `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`
-  and `walletApiBitcoinNetwork` from `@dfx.swiss/wallet` and `DfxHttpClient` and `WalletApi` from `@dfx.swiss/core`. It
+  `src/__tests__/wallet-client.test.ts` replaces `WalletApiAuth`, `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`,
+  `walletApiBitcoinNetwork`, `rpIdFor` and `RP_IDS` from `@dfx.swiss/wallet` and `DfxHttpClient` and `WalletApi` from `@dfx.swiss/core`. It
   also replaces `walletEnvForHost` from `passkey-host` and feeds it `stg`, and sets `Api.url` with a trailing slash. A
   green run proves that the wallet-api client is built on `<api>/<version>` without a customer token, that
   `WalletApiAuth` gets the environment, its relying party and the credential cache, that the network comes from
@@ -1351,13 +1368,21 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   then succeeds. `register` gets a wallet name and the case checks that the replaced `WalletApiAuth.register` receives it as
   `{ walletName }`, and that a rejection of the replaced `register` reaches the caller unchanged; it does not prove
   what WebAuthn user name and display name the real SDK sets, nor what the real SDK throws for an invalid name.
+  The replaced `rpIdFor` returns a fixed RP ID per case (`stg-app.dfx.swiss`, or `localhost` for a STG build and for
+  the `loc` app on localhost); the cases check that the cache is built with that RP ID and with its own key prefix for
+  a STG build on localhost. They do not prove which RP ID the real `rpIdFor` picks for a host, nor that the real
+  ceremonies use the same one; the full-stack cases in `e2e-stack/specs/passkey-wallet-hosted.spec.ts` check the RP
+  ID the device stored and the key under which the real SDK keeps the cache.
 - **The passkey cache cleanup unit test uses hand-written cache entries and storage stubs.**
   `src/__tests__/passkey-cache-legacy.test.ts` runs against jsdom's `localStorage`, injects a fixed clock, and uses
   hand-written `Storage` objects that throw on read, write or delete. The old-app entry keeps the keys and nesting seen
   on the retired staging host stg.app.dfx.swiss with placeholder values, stored under the cache key of the new staging
   host stg-app.dfx.swiss; the "current" entry is a guess at what `@dfx.swiss/wallet` writes (credentialId, rpId,
   state), not a value taken from the SDK. A green run does not prove that the published SDK writes
-  entries the cleanup keeps, nor how a real browser behaves when storage is full or blocked.
+  entries the cleanup keeps, nor how a real browser behaves when storage is full or blocked. The `moveCredentialEntries`
+  cases (a STG build on localhost moving its cache from the app-host key to `<prefix>.stg.localhost`) use hand-written
+  entries in the shape the SDK's `CachedPasskeyCredential` declares (credentialId, rpId, state, createdAt); a green run
+  does not prove a cache the SDK wrote on a real page, nor that the SDK reads the merged list.
 - **The wallet entry unit test replaces the session, the page tree, and the connect form.**
   `src/__tests__/wallet-entry.test.tsx` replaces the service names from `App`, `@dfx.swiss/react`,
   `react-i18next`, `@dfx.swiss/react-components`, the connect wrapper, the custody-asset list, and the layout,

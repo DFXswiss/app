@@ -166,6 +166,32 @@ the LNURL and ENS lookups answer 403 `LookupDisabled` because wallet-api does no
 one. The sync service's fee estimates come from regtest, which has none, so wallet-api answers its fallback
 rates there.
 
+### The hosted relying parties
+
+`@dfx.swiss/wallet` uses the page host as relying party on `stg-app.dfx.swiss` and `dev-app.dfx.swiss`, and
+`localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api in
+STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
+`sandbox` network (`specs/passkey-wallet-hosted.spec.ts`):
+
+| Service                              | What it is                                                                                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wallet-api-stg`, `wallet-api-dev`   | wallet-api with `ENVIRONMENT=stg` / `dev`, relying party `stg-app.dfx.swiss` / `dev-app.dfx.swiss` and `localhost` on `http://localhost:3002` / `:3003` |
+| `wallet-sync-stg`, `wallet-sync-dev` | their sync services, on the same regtest chain and price mock as `wallet-sync`                                                                          |
+| `wallet-db-stg`, `wallet-db-dev`     | their databases (`images/wallet-db`)                                                                                                                    |
+| `gateway-stg`, `gateway-dev`         | front-api's role for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (`images/gateway`)                                                                       |
+| `frontend-stg`, `frontend-dev`       | the app built as `scripts/build.sh stg` / `dev` builds it: hosted API URL, public URL and feature switches                                              |
+| `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
+
+The tests container trusts that authority (`images/playwright/entrypoint.sh`), and the hosted spec maps only
+the four names onto `tls-edge` (`--host-resolver-rules`, `specs/fixtures/hosted-wallet.ts`): WebAuthn runs
+only on a page whose certificate the browser trusts. `ensureLocalBuildPage('stg' | 'dev')` serves a build on
+`http://localhost:3002` or `:3003`. That is the production build, not the development server of
+`npm run start:stg` or `start:dev` (port 3001, `loc.json`); the relying party depends only on the page host, and
+3001 is the `loc` app's port in this stack. The `page` fixture answers
+every host outside the stack with an empty 200 (`isolateFromExternalHosts`); `allowHostedNames(page)` lets
+the four hosted names through, since they resolve to `tls-edge`. `up.sh` builds both app images
+from the checkout every time; there is no prebuilt image of them.
+
 ### Writing passkey wallet tests
 
 - `fixtures/passkey-wallet.ts`: `installPrfAuthenticator(page)` adds the virtual authenticator (a
