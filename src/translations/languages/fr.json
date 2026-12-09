@@ -1888,6 +1888,7 @@
     "Assigned, not yet charged": "Attribués, pas encore prélevés",
     "Charged": "Prélevés",
     "{{state}}: {{amount}} on transaction {{id}} ({{date}})": "{{state}} : {{amount}} sur la transaction {{id}} ({{date}})",
+    "{{amount}} on transaction {{id}} ({{date}})": "{{amount}} sur la transaction {{id}} ({{date}})",
     "The onboarding fee was charged {{count}} times.": "Les frais d'onboarding ont été prélevés {{count}} fois.",
     "Buys: {{count}}, commission: {{commission}}, bonus: {{bonus}}": "Achats : {{count}}, commission : {{commission}}, bonus : {{bonus}}",
     "Total": "Total",

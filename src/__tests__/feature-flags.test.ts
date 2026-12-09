@@ -117,6 +117,7 @@ describe('exactFeatureFlags', () => {
       walletPortfolio: true,
       walletExit: false,
       walletEmergencyWords: true,
+      partnerCustomerOverview: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -136,6 +137,7 @@ describe('checkedFeatureFlags', () => {
       walletPortfolio: false,
       walletExit: true,
       walletEmergencyWords: false,
+      partnerCustomerOverview: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -150,6 +152,7 @@ describe('checkedFeatureFlags', () => {
       walletPortfolio: false,
       walletExit: true,
       walletEmergencyWords: false,
+      partnerCustomerOverview: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -247,6 +250,7 @@ describe('checkedFeatureFlags', () => {
         walletPortfolio: true,
         walletExit: true,
         walletEmergencyWords: true,
+        partnerCustomerOverview: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',

@@ -303,6 +303,68 @@ describe('PartnerCustomerOverview', () => {
     expect(within(item).queryByText(/was charged/)).toBeNull();
   });
 
+  it('shows every charge of a customer charged twice with different fees, newest first', async () => {
+    // Fee A (CHF 400) was charged on transaction 210, then fee B (CHF 800) on transaction 230. The API lists the
+    // charges as they happened; the list shows the newest first.
+    const chargedTwice: PartnerCustomer = {
+      ...charged,
+      address: '0xchargedtwice',
+      onboardingFee: {
+        state: PartnerOnboardingFeeState.CHARGED,
+        amount: 800,
+        chargeCount: 2,
+        charges: [
+          { transactionId: 210, date: DATE, amount: 400 },
+          { transactionId: 230, date: '2026-12-05T10:00:00.000Z', amount: 800 },
+        ],
+      },
+    };
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [chargedTwice] });
+
+    renderOverview();
+
+    const item = await waitFor(() => customerItem('0xchargedtwice'));
+    expect(within(item).getByText('Onboarding fee: Charged')).toBeInTheDocument();
+    expect(
+      within(item)
+        .getAllByRole('listitem')
+        .map((charge) => charge.textContent),
+    ).toEqual(['CHF 800 on transaction 230 (05.12.2026)', 'CHF 400 on transaction 210 (01.12.2026)']);
+    expect(within(item).getByText('The onboarding fee was charged 2 times.')).toBeInTheDocument();
+    // No one-line form that would name only one of the two charges.
+    expect(within(item).queryByText(/Charged:/)).toBeNull();
+  });
+
+  it('lists every earlier charge next to a fee assigned after two charged fees, newest first', async () => {
+    // Two charges on the same date: the one the API lists last is the newer one.
+    const reassignedTwice: PartnerCustomer = {
+      ...assigned,
+      address: '0xreassignedtwice',
+      onboardingFee: {
+        state: PartnerOnboardingFeeState.ASSIGNED,
+        amount: 900,
+        chargeCount: 2,
+        charges: [
+          { transactionId: 210, date: DATE, amount: 400 },
+          { transactionId: 230, date: DATE, amount: 800 },
+        ],
+      },
+    };
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [reassignedTwice] });
+
+    renderOverview();
+
+    const item = await waitFor(() => customerItem('0xreassignedtwice'));
+    expect(within(item).getByText('Onboarding fee: Assigned, not yet charged: CHF 900')).toBeInTheDocument();
+    expect(within(item).getByText('Onboarding fee: Charged')).toBeInTheDocument();
+    expect(
+      within(item)
+        .getAllByRole('listitem')
+        .map((charge) => charge.textContent),
+    ).toEqual(['CHF 800 on transaction 230 (01.12.2026)', 'CHF 400 on transaction 210 (01.12.2026)']);
+    expect(within(item).getByText('The onboarding fee was charged 2 times.')).toBeInTheDocument();
+  });
+
   it('hands the address to the screen for setting and removing the fee, and offers neither while saving', async () => {
     mockGetCustomers.mockResolvedValue({ total: 1, customers: [assigned] });
 
@@ -502,9 +564,7 @@ describe('PartnerCustomerOverview', () => {
   it('reloads when the screen raises the key and drops the answers of the earlier load', async () => {
     const first = deferred<{ total: number; customers: PartnerCustomer[] }>();
     const firstCommission = deferred<PartnerCommissionSummary>();
-    mockGetCustomers
-      .mockReturnValueOnce(first.promise)
-      .mockResolvedValueOnce({ total: 1, customers: [assigned] });
+    mockGetCustomers.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ total: 1, customers: [assigned] });
     mockGetCommission
       .mockReturnValueOnce(firstCommission.promise)
       .mockResolvedValueOnce({ ...summary, completeChf: 1 });

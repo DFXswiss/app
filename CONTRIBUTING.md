@@ -215,6 +215,11 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
   `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
   test both positions.
+- `partnerCustomerOverview`: when it is off, `/partner/onboarding-fee` does not mount the customer overview, so its
+  "Set fee" and "Remove fee" do not exist and no request goes to `GET partner/customers`, `partner/commission` or
+  `partner/customer`; `usePartnerCustomers` refuses all three without a request as well. The assign and remove forms
+  of the screen work the same in both positions. `src/__tests__/partner-onboarding-fee.screen.test.tsx` and
+  `src/__tests__/partner-customer.hook.test.ts` test both positions.
 - `pwaAppShell`: when it is off, a page registers no service worker and leaves the viewport as it is, and it and the
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and

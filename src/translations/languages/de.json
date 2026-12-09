@@ -1888,6 +1888,7 @@
     "Assigned, not yet charged": "Zugewiesen, noch nicht abgezogen",
     "Charged": "Abgezogen",
     "{{state}}: {{amount}} on transaction {{id}} ({{date}})": "{{state}}: {{amount}} bei Transaktion {{id}} ({{date}})",
+    "{{amount}} on transaction {{id}} ({{date}})": "{{amount}} bei Transaktion {{id}} ({{date}})",
     "The onboarding fee was charged {{count}} times.": "Die Onboarding-Gebühr wurde {{count}}-mal abgezogen.",
     "Buys: {{count}}, commission: {{commission}}, bonus: {{bonus}}": "Käufe: {{count}}, Provision: {{commission}}, Bonus: {{bonus}}",
     "Total": "Gesamt",

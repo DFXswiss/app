@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import {
@@ -7,6 +7,7 @@ import {
   PartnerCommissionSummary,
   PartnerCustomer,
   PartnerCustomerDetail,
+  PartnerOnboardingFeeCharge,
   PartnerOnboardingFeeState,
   PartnerTransactionState,
   usePartnerCustomers,
@@ -178,34 +179,73 @@ export function PartnerCustomerOverview({
     return amount != null ? `EUR ${formatCurrency(amount, 2, 2)}` : '-';
   }
 
-  function feeText(customer: PartnerCustomer): string {
-    const { state, amount, charges } = customer.onboardingFee;
-    const label = translate('screens/partner', FEE_STATE_LABELS[state]);
-    const charge = charges[charges.length - 1];
-    if (state === PartnerOnboardingFeeState.CHARGED && charge)
-      return translate('screens/partner', '{{state}}: {{amount}} on transaction {{id}} ({{date}})', {
-        state: label,
-        amount: formatChf(charge.amount),
-        id: String(charge.transactionId),
-        date: formatSwissDate(charge.date),
-      });
-    return amount != null ? `${label}: ${formatChf(amount)}` : label;
-  }
-
-  // A fee assigned after an earlier one was charged: the assigned fee is not yet charged, the earlier one was,
-  // so its charge is shown next to the assigned fee instead of being left out.
-  function earlierChargeText(customer: PartnerCustomer): string | undefined {
-    const { state, chargeCount, charges } = customer.onboardingFee;
-    if (state !== PartnerOnboardingFeeState.ASSIGNED || chargeCount < 1) return undefined;
-    const label = translate('screens/partner', FEE_STATE_LABELS[PartnerOnboardingFeeState.CHARGED]);
-    const charge = charges[charges.length - 1];
-    if (!charge) return label;
-    return translate('screens/partner', '{{state}}: {{amount}} on transaction {{id}} ({{date}})', {
-      state: label,
+  function chargeParams(charge: PartnerOnboardingFeeCharge): Record<string, string> {
+    return {
       amount: formatChf(charge.amount),
       id: String(charge.transactionId),
       date: formatSwissDate(charge.date),
-    });
+    };
+  }
+
+  // Newest first by date; charges of the same date keep the newest the API lists (it lists them as they happened).
+  function newestFirst(charges: PartnerOnboardingFeeCharge[]): PartnerOnboardingFeeCharge[] {
+    return [...charges].reverse().sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  }
+
+  // Every charge the API reports, so no amount the customer paid is left out. One charge keeps the one-line form
+  // ("Charged: CHF 400 on transaction 210 (date)"); several name the state once and list each charge below it.
+  // A charge known by its count only (no entry) shows the state alone.
+  function renderCharges(charges: PartnerOnboardingFeeCharge[]): JSX.Element {
+    const prefix = translate('screens/partner', 'Onboarding fee');
+    const label = translate('screens/partner', FEE_STATE_LABELS[PartnerOnboardingFeeState.CHARGED]);
+
+    if (charges.length < 2)
+      return (
+        <p className="text-sm text-dfxBlue-800">
+          {prefix}:{' '}
+          {charges.length
+            ? translate('screens/partner', '{{state}}: {{amount}} on transaction {{id}} ({{date}})', {
+                state: label,
+                ...chargeParams(charges[0]),
+              })
+            : label}
+        </p>
+      );
+
+    return (
+      <div className="w-full flex flex-col gap-1 text-sm text-dfxBlue-800">
+        <p>
+          {prefix}: {label}
+        </p>
+        <ul className="flex flex-col gap-1 pl-4 list-disc">
+          {newestFirst(charges).map((charge, index) => (
+            <li key={`${charge.transactionId}-${index}`}>
+              {translate('screens/partner', '{{amount}} on transaction {{id}} ({{date}})', chargeParams(charge))}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  function renderFee(customer: PartnerCustomer): JSX.Element {
+    const { state, amount, charges } = customer.onboardingFee;
+    if (state === PartnerOnboardingFeeState.CHARGED && charges.length) return renderCharges(charges);
+
+    const label = translate('screens/partner', FEE_STATE_LABELS[state]);
+    return (
+      <p className="text-sm text-dfxBlue-800">
+        {translate('screens/partner', 'Onboarding fee')}: {amount != null ? `${label}: ${formatChf(amount)}` : label}
+      </p>
+    );
+  }
+
+  // A fee assigned after earlier ones were charged: the assigned fee is not yet charged, the earlier ones were,
+  // so every earlier charge is shown next to the assigned fee instead of being left out.
+  function renderEarlierCharges(customer: PartnerCustomer): JSX.Element | null {
+    const { state, chargeCount, charges } = customer.onboardingFee;
+    if (state !== PartnerOnboardingFeeState.ASSIGNED || chargeCount < 1) return null;
+    return renderCharges(charges);
   }
 
   function renderCommissions(commissions: PartnerCommission[]): JSX.Element {
@@ -304,16 +344,12 @@ export function PartnerCustomerOverview({
               >
                 <p className="text-dfxBlue-800 font-semibold break-all">{customer.address}</p>
                 <p className="text-sm text-dfxGray-700">
-                  {translate('screens/partner', 'Registered on {{date}}', { date: formatSwissDate(customer.registered) })}
+                  {translate('screens/partner', 'Registered on {{date}}', {
+                    date: formatSwissDate(customer.registered),
+                  })}
                 </p>
-                <p className="text-sm text-dfxBlue-800">
-                  {translate('screens/partner', 'Onboarding fee')}: {feeText(customer)}
-                </p>
-                {earlierChargeText(customer) && (
-                  <p className="text-sm text-dfxBlue-800">
-                    {translate('screens/partner', 'Onboarding fee')}: {earlierChargeText(customer)}
-                  </p>
-                )}
+                {renderFee(customer)}
+                {renderEarlierCharges(customer)}
                 {customer.onboardingFee.chargeCount > 1 && (
                   <p className="text-sm text-dfxRed-100">
                     {translate('screens/partner', 'The onboarding fee was charged {{count}} times.', {
@@ -361,7 +397,9 @@ export function PartnerCustomerOverview({
                 {openAddress === customer.address && detailErrors[customer.address] && (
                   <ErrorHint message={detailErrors[customer.address]} />
                 )}
-                {openAddress === customer.address && details[customer.address] && renderDetail(details[customer.address])}
+                {openAddress === customer.address &&
+                  details[customer.address] &&
+                  renderDetail(details[customer.address])}
               </li>
             ))}
           </ul>

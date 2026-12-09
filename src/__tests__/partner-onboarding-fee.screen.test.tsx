@@ -132,32 +132,45 @@ jest.mock('src/hooks/onboarding-fee.hook', () => ({
   }),
 }));
 
-// The overview has its own test (partner-customer-overview.test.tsx); here it only exposes what the screen
-// hands it, so the wiring between the list and the forms is tested.
-let mockOverviewProps: any;
+// The requests of the real overview and its real hook (partnerCustomerOverview switch tests) reach this mock.
+const mockCall = jest.fn();
 
-jest.mock('src/components/partner/partner-customer-overview', () => ({
-  PartnerCustomerOverview: (props: any) => {
-    mockOverviewProps = props;
-    const { reloadKey, isSaving, onAssign, onRemove } = props;
-    return (
-      <div data-testid="overview" data-reload-key={reloadKey} data-saving={String(isSaving)}>
-        <button type="button" onClick={() => onAssign('0xlisted')}>
-          overview set fee
-        </button>
-        <button type="button" onClick={() => onRemove('0xlisted')}>
-          overview remove fee
-        </button>
-      </div>
-    );
-  },
+jest.mock('src/hooks/guarded-api.hook', () => ({
+  useGuardedApi: () => ({ call: mockCall }),
 }));
+
+// The overview has its own test (partner-customer-overview.test.tsx); here it only exposes what the screen
+// hands it, so the wiring between the list and the forms is tested. The switch tests mount the real one.
+let mockOverviewProps: any;
+let mockRealOverview = false;
+
+jest.mock('src/components/partner/partner-customer-overview', () => {
+  const actual = jest.requireActual('src/components/partner/partner-customer-overview');
+  return {
+    PartnerCustomerOverview: (props: any) => {
+      mockOverviewProps = props;
+      if (mockRealOverview) return <actual.PartnerCustomerOverview {...props} />;
+      const { reloadKey, isSaving, onAssign, onRemove } = props;
+      return (
+        <div data-testid="overview" data-reload-key={reloadKey} data-saving={String(isSaving)}>
+          <button type="button" onClick={() => onAssign('0xlisted')}>
+            overview set fee
+          </button>
+          <button type="button" onClick={() => onRemove('0xlisted')}>
+            overview remove fee
+          </button>
+        </div>
+      );
+    },
+  };
+});
 
 jest.mock('src/util/utils', () => ({
   formatChf: (value: number) => value.toLocaleString('de-CH', { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import PartnerOnboardingFeeScreen from 'src/screens/partner-onboarding-fee.screen';
 
 function createDeferred<T>() {
@@ -217,14 +230,68 @@ function removeButton(): HTMLElement {
 }
 
 describe('PartnerOnboardingFeeScreen', () => {
+  const originalOverviewSwitch = FeatureFlags.partnerCustomerOverview;
+
   beforeEach(() => {
     mockGetOnboardingFeeAmounts.mockReset().mockResolvedValue([400, 800]);
     mockSetPartnerOnboardingFee.mockReset();
     mockRemovePartnerOnboardingFee.mockReset();
+    mockCall.mockReset();
+    mockRealOverview = false;
+    FeatureFlags.partnerCustomerOverview = true;
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
+    FeatureFlags.partnerCustomerOverview = originalOverviewSwitch;
+  });
+
+  describe('switch partnerCustomerOverview', () => {
+    const urls = (): string[] => mockCall.mock.calls.map(([request]) => request.url);
+
+    beforeEach(() => {
+      // The real overview and hook; their answers stay pending, so only the requests sent are checked.
+      mockRealOverview = true;
+      mockCall.mockReturnValue(new Promise(() => undefined));
+    });
+
+    it('shows the customer overview and loads the customers and the commission while the switch is on', async () => {
+      FeatureFlags.partnerCustomerOverview = true;
+      await renderLoaded();
+
+      expect(screen.getByTestId('partner-customer-overview')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Your customers' })).toBeInTheDocument();
+      await waitFor(() => expect(urls()).toEqual(['partner/customers?skip=0&take=20', 'partner/commission']));
+    });
+
+    it('shows no overview and sends no request to its three endpoints while the switch is off', async () => {
+      FeatureFlags.partnerCustomerOverview = false;
+      mockSetPartnerOnboardingFee.mockResolvedValue(undefined);
+      mockRemovePartnerOnboardingFee.mockResolvedValue(undefined);
+      await renderLoaded();
+
+      expect(screen.queryByTestId('partner-customer-overview')).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Your customers' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Set fee' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Remove fee' })).not.toBeInTheDocument();
+
+      // The two forms work as without the overview, and a successful action loads no list either.
+      type(assignAddress(), '0xabc');
+      pickAmount(0);
+      fireEvent.click(assignButton());
+      expect(await screen.findByText('Onboarding fee of CHF 400 assigned to 0xabc.')).toBeInTheDocument();
+
+      type(removeAddress(), '0xabc');
+      fireEvent.click(removeButton());
+      expect(await screen.findByText('Remove the onboarding fee of 0xabc?')).toBeInTheDocument();
+      fireEvent.click(removeButton());
+      expect(await screen.findByText('Onboarding fee of 0xabc removed.')).toBeInTheDocument();
+
+      expect(mockSetPartnerOnboardingFee).toHaveBeenCalledWith({ address: '0xabc', amount: 400 });
+      expect(mockRemovePartnerOnboardingFee).toHaveBeenCalledWith('0xabc');
+      expect(mockCall).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('partner-customer-overview')).not.toBeInTheDocument();
+    });
   });
 
   it('shows the explanation, loads the suggestions once, and keeps Assign disabled until the form is complete', async () => {

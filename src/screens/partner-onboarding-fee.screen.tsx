@@ -7,10 +7,11 @@ import {
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { PartnerCustomerOverview } from 'src/components/partner/partner-customer-overview';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { usePartnerGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -368,12 +369,16 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
         {removeNotice && <p className="text-dfxGreen-100">{removeNotice}</p>}
       </section>
 
-      <PartnerCustomerOverview
-        reloadKey={overviewKey}
-        isSaving={isSaving}
-        onAssign={assignFromOverview}
-        onRemove={removeFromOverview}
-      />
+      {/* Behind the switch partnerCustomerOverview: while it is off the list is not mounted, so it sends no request
+          and its "Set fee" and "Remove fee" do not exist; the two forms above work the same either way. */}
+      {FeatureFlags.partnerCustomerOverview && (
+        <PartnerCustomerOverview
+          reloadKey={overviewKey}
+          isSaving={isSaving}
+          onAssign={assignFromOverview}
+          onRemove={removeFromOverview}
+        />
+      )}
     </StyledVerticalStack>
   );
 }
