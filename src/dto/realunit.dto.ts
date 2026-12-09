@@ -190,6 +190,8 @@ export interface RealunitContextInterface {
   quotesError: boolean;
   transactionsError: boolean;
   priceHistoryError: boolean;
+  holdersError: boolean;
+  tokenInfoError: boolean;
   buyVolume: RealUnitBuyVolumePoint[];
   buyVolumeLoading: boolean;
   buyVolumeError: boolean;

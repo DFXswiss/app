@@ -152,7 +152,8 @@ test('every app route is claimed by exactly one registry entry @coverage-gate', 
   //
   // Only on a full run: a filtered run (a single spec file while working on it) legitimately visits
   // a fraction of the routes, and failing there would train people to ignore this gate. run.sh and
-  // both CI workflows set the flag; a partial run says so rather than checking nothing quietly.
+  // the last job of full-stack-e2e.yml (over all shards) set the flag; a partial run says so rather than
+  // checking nothing quietly.
   if (process.env.E2E_FULL_RUN === '1') {
     const visited = readVisitedRoutes();
     if (visited.length === 0) {
