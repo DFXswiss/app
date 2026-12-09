@@ -19,7 +19,7 @@ built yet; nothing here may describe a capability as existing when it does not.
 | Translations        | `scripts/checks/translation-catalogs.mjs`                    | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders                                      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                     | `pr.yml` lint job on every pull request: `node --test` with 100 % lines/branches/functions, then the check                                                                                           |
 | Full-stack E2E      | `e2e-stack/`                                                 | the seam between frontend, API and database: screens, contracts, persistence                                                                    | any money movement — every process-gated job except Scorechain is off during the run; the Buy and Sell request gates are open; any swap function, because the API's `loc` feature flag `swap: false` leaves the swap routes unmounted | drafts run (mode=none unless paired; stack runs by hand); paired: local mode=paired-attested, stack once in the coordinator; else a run started by hand (any base_ref) or the nightly run on develop |
 | Route ownership     | `e2e-stack/specs/route-coverage.spec.ts`                     | every route in `src/App.tsx` has exactly one registry claim, naming an existing suite                                                           | that the claiming suite opened the route (checked on full runs only)                                                                                                                                                                  | `pr.yml` lint job on every pull request: `npx playwright test --project=coverage-gate --no-deps`                                                                                                     |
-| Visual regression   | `e2e/`                                                       | appearance against committed screenshot baselines                                                                                               | function                                                                                                                                                                                                                              | every pull request: `visual.yml`, six shards in the pinned Playwright image on `ubuntu-24.04-arm`; specs in `e2e/visual/live-backend-specs.json` only by hand                                        |
+| Visual regression   | `e2e/`                                                       | appearance against committed screenshot baselines                                                                                               | function                                                                                                                                                                                                                              | every pull request: `visual.yml`, ten shards in the pinned Playwright image on `ubuntu-24.04-arm`; specs in `e2e/visual/live-backend-specs.json` only by hand                                        |
 
 A develop app/backend pull request that declares a pair runs the same stack once in the trusted
 coordinator instead of starting it in either repository's local job. PR CI never brings the stack up;
@@ -1399,13 +1399,44 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test
   replaces `window.PublicKeyCredential` with a class that reports passkeys as available. The suite
   runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. The
-  MetaMask and hardware-wallet images and the other wallet tiles come from their copies in `e2e/fixtures/external/` and are pinned in the
-  baseline. A green run proves that the first three buttons have the accessible names `DFX Bitcoin Wallet`,
-  `MetaMask or Rabby` and `Hardware wallet` in that order, that no button contains `Alby`, that no `dfx-wallet` tile is
-  rendered, and that clicking `DFX Bitcoin Wallet` opens `/wallet` with the `feature` parameter kept and the idle
-  passkey card. It does not prove the PRD rule (no tile without `?feature=Passkey` on a production host; the unit test
-  `src/__tests__/wallet-ungated.test.tsx` covers it with a replaced page host), a real API, a real session, a real
-  browser passkey report, a passkey ceremony, or that the image host keeps serving the same bytes.
+  image-backed wallet choices use the app's own files under `public/images/wallets/`; the passkey-backed
+  `DFX Bitcoin Wallet` keeps develop's `DfxIcon` wallet fallback: its feature-tree tile is not a wallet tile (it has no
+  `wallet` field), so the choice does not render the tile image,
+  the hardware-wallet choice shows the same fallback, and the command-line choice shows `>_`. The phone case opens
+  `/login/wallet` at 390×844. The
+  Monero and TRON cases start on `/?lang=en` and click the feature-tree paths Buy → Monero and Buy → TRON → TRX,
+  so the final choice lists inherit the wallet design. Remote tile pictures on those unphotographed intermediate
+  pages are served by the shared visual fixture from each picture's own committed copy under
+  `e2e/fixtures/external/dfx.swiss/images/app/`. A green run proves that the first three buttons have the accessible
+  names `DFX Bitcoin Wallet`, `MetaMask or Rabby` and `Hardware wallet` in that order, that no button contains `Alby`,
+  that no `dfx-wallet` tile is rendered, that `DFX Bitcoin Wallet` has no image and shows the wallet fallback icon,
+  that exactly six images use `/images/wallets/` and decode with non-zero
+  dimensions, that `MetaMask or Rabby` contains exactly `metamask.svg` and `rabby.svg`, that no image uses
+  `dfx.swiss/images/app/`, and that at phone width the combined MetaMask/Rabby logo and each of its images measure
+  32 and 20 px respectively. It also proves that the hardware sub-page shows
+  BitBox, Ledger and Trezor, the Monero sub-page shows Cake Wallet, Monero Wallet and the command-line wallet, and the
+  TRON sub-page shows Trust Wallet, TronLink and the command-line wallet, with each local logo path present and
+  decoding, and that clicking `DFX Bitcoin Wallet` opens `/wallet` with the `feature` parameter kept and the idle
+  passkey card. It does not prove the PRD rule (no tile
+  without `?feature=Passkey` on a production host; the unit test `src/__tests__/wallet-ungated.test.tsx` covers it
+  with a replaced page host), a real API, a real browser passkey report, a passkey ceremony, or that a logo file shows
+  the brand named by its path (the screenshots cover the rendered appearance).
+- **The embedded-title visual spec answers the API itself and stores a synthetic account token.**
+  `e2e/embedded-title.spec.ts` first opens the app origin in the top page and then loads the home and account routes
+  in a same-origin iframe. It fulfils geolocation and every `/v1/**` and `/v2/**` request with local fixtures; the
+  account case plants a synthetic unsigned JWT in `dfx.authenticationToken` before navigation and uses synthetic user
+  data with the account screen's trading limit and volume fields. Account list endpoints return arrays, while the
+  referral and profile endpoints return objects. After each screenshot, the spec also checks that the dev server's
+  error overlay is absent inside the iframe. A green run proves that the embedded home page and the loaded signed-in
+  account page render exactly `DFX` in the header, never `DFX services`, with the home toolbox and account activity
+  content visible and without that iframe error overlay. It does not prove a real API, production authentication, an
+  embedding partner's host page or permissions, or any account data.
+- **The signed-out navigation-menu visual spec answers the bootstrap itself.**
+  `e2e/navigation-menu.spec.ts` fulfils geolocation-db with `CH`, the bootstrap GETs with fixtures and every `/v2/**`
+  call with 401, then opens the burger menu on the loaded home page. A green run proves that the signed-out menu is
+  visible at 1280×1040, contains the `Login` action but no `Logout` action, and that its first SVG uses the wallet
+  accent fill `rgb(30, 110, 247)`. It does not prove a real API, a real session, the destinations behind the menu
+  entries, or the signed-in menu.
 - **The full-stack wallet selection case runs on the stack hostname.**
   In `e2e-stack/specs/auth.spec.ts`, `/login/wallet` opens on the stack frontend host (default
   `frontend.e2e.test`), which is not a test network host, so the DFX Wallet tile follows the PRD rule
