@@ -7,9 +7,10 @@
  *
  * It uses the fixtures of the wallet-api harness (fixtures/passkey-wallet.ts, fixtures/regtest.ts,
  * fixtures/wallet-api.ts) and its services (wallet-api, wallet-sync, wallet-db, front-api, wallet-link, price mock,
- * bitcoind, electrs). It needs a wallet-api in the stack (`e2e-stack/wallet-api.ref`) that has DFXswiss/wallet-api#87 (the
- * portfolio routes and the job) with the switches `portfolioHistory` and `assetList` on in its `loc` environment;
- * the first case checks that before any screen.
+ * bitcoind, electrs). It needs a wallet-api in the stack (the head of the chosen branch, or the `wallet_api` input
+ * of the Full-stack E2E workflow, CONTRIBUTING.md "Tests on demand") that has DFXswiss/wallet-api#87 (the portfolio
+ * routes and the job) with the switches `portfolioHistory` and `assetList` on in its `loc` environment; the first
+ * case checks that before any screen.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
