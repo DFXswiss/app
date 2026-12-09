@@ -385,7 +385,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `lightning=` URL, `/pl/assign`, `/pl/pos` unauthenticated, `/invoice` valid recipient) and the `/stickers` valid
   route case of `e2e-stack/specs/sepa-misc.spec.ts` are marked `test.fixme` with the reason `PAYMENT_LINKS_PENDING`.
   A green run proves nothing about payment links, the payment routes list, `/pl`, `/pl/assign`, `/pl/pos`, `/invoice`
-  or `/stickers` with a real route. DFXswiss/backend#6730 turns both on in `loc`, and DFXswiss/app#1809
+  or `/stickers` with a real route, except the payment of a real link on `/pl` with the injected wallet of an in-app
+  browser, which runs against an API whose `loc` configuration has both switches on (entry "The in-app wallet payment
+  case on `/pl`" below). DFXswiss/backend#6730 turns both on in `loc`, and DFXswiss/app#1809
   removes the marks together with the fixes those runs need.
 - **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
   `api` service. The
@@ -1597,9 +1599,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
-  risk-status, buy-gate, sell-gate and debug-endpoint processes
-  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`, set for the api service in
-  `e2e-stack/compose.yml`, which overrides the older value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
+  risk-status, buy-gate, sell-gate, payment-link payment, Lightning, payment address pool and debug-endpoint processes
+  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!SupportDebug`,
+  set for the api service in `e2e-stack/compose.yml`, which overrides the older value in `e2e-stack/env/api.env`),
+  and `e2e-stack/env/api.env`
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
   mock form `NoCoverage` in `SCORECHAIN_LOC_MOCK`; every other address gets `NoRisk`. `Buy` and `Sell` are the request gates the API checks on the buy and sell routes, not
@@ -1781,6 +1784,25 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   exactly those shapes and codes, or answers an unknown chain with 4902 before the add-chain request, that a
   transaction reaches a chain, a signature or transaction cancel in the Solana and Tron wallets, the swap
   screen, or WalletConnect, whose relay the harness network cannot reach.
+- **The in-app wallet payment case on `/pl`.** The case "/pl: payment with the injected wallet of an in-app browser"
+  of `e2e-stack/specs/payment-links.spec.ts` opens `/pl` for a real payment link with MetaMask's in-app user agent and
+  the injected wallet of `e2e-stack/specs/fixtures/injected-wallet.ts`, which answers `eth_getBalance` (2000 ETH) and the
+  token `eth_call`s `decimals` and `balanceOf` (no token) in place of a chain node, accepts `eth_sendTransaction` with
+  a fixed hash and answers `eth_getTransactionReceipt` with a mined, successful receipt. Starting rows written with SQL:
+  the payment link and its pending payment of 2.5 million CHF (`createPaymentLink`), a base `route` with a label for
+  its sell route (the pay request names it) and `allowAnonymousInvoices` in the merchant's
+  `user_data.paymentLinksConfig` (a staff setting no customer endpoint writes; without it the API refuses the
+  anonymous visitor). The stack switches on `PaymentLinkPayment`, `Lightning` (the API answers a pay request only with
+  its Lightning transfer amount; its Spark client cannot reach the Spark network) and the job `PaymentAddressPool`,
+  which fills the EVM payment address pool the quote callback takes the deposit address from. A green run proves,
+  through the real frontend, API and Postgres, that the page reads the balances of the offered Ethereum assets through
+  the wallet, offers ETH, sends the API's payment URI to the wallet as one `eth_sendTransaction` to the quote's
+  deposit address with the exact value of more than 1e21 wei and the API's `minFee` as gas price, and reports the
+  hash to the API's `/tx` callback, which answers without a transaction id and keeps the quote `Actual`, and that the
+  screen then shows the payment again without an error. It does not prove that a real wallet holds or sends funds, that
+  a transaction reaches a chain (the API's chain stand-in does not know the hash, so the quote is not confirmed), that
+  the API confirms or forwards a payment (those jobs stay off), a Lightning payment, or a token payment: a token payment
+  is not part of the case.
 - **The wallet cancel visual spec answers the wallet and the API itself.** `e2e/wallet-cancel.spec.ts`
   installs an in-page injected wallet and fulfils the bootstrap GETs; `POST /v1/log/clientError` is answered
   with 201 and recorded. For the login page the wallet rejects the account request (code 4001 with data, and
@@ -1962,19 +1984,22 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 All five points below concern the full-stack harness.
 
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug` (`e2e-stack/compose.yml`, which
-  overrides `e2e-stack/env/api.env`); what that
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!SupportDebug`
+  (`e2e-stack/compose.yml`, which overrides `e2e-stack/env/api.env`); what that
   switches off in the API is described in the companion document there — every process-gated cron
   job — so the processing chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
   interaction, HTTP, validation, authorisation, persistence, display. (A cron without a `process` field
   is not covered by that switch and keeps running — see the companion document in `DFXswiss/backend`.)
-  Five processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
+  Eight processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
   `SCORECHAIN_LOC_MOCK_DELAY_MS`), so no provider is called; `UserDataRiskStatus` only opens the
-  risk-status endpoint, `Buy` and `Sell` only open the request gates of the buy and sell routes, and
-  `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`;
-  none of the five runs a job, so the processing chain stays off. A process added to the API later is off
-  under the star unless it is exempted here.
+  risk-status endpoint, `Buy` and `Sell` only open the request gates of the buy and sell routes,
+  `PaymentLinkPayment` only opens the request gate of the payment-link pay request and its lnurlp callback and tx
+  routes, `Lightning` lets the API answer a pay request (it requires the Lightning transfer amount) and starts its
+  Spark client, which cannot reach the Spark network in the stack and logs that, and `SupportDebug` only opens the
+  structured debug endpoint `POST /v1/support/debug`; `PaymentAddressPool` is the one job among them: it fills the
+  pool of EVM payment-link addresses every minute. No job of the processing chain runs, so no payment is confirmed,
+  forwarded or paid out. A process added to the API later is off under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
   and payment-info cases end at the unavailable answer, HTTP 404 while the routes are unmounted or HTTP 503

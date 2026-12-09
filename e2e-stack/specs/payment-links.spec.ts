@@ -11,6 +11,7 @@
  */
 
 import type { Page } from '@playwright/test';
+import { ethers } from 'ethers';
 import {
   apiGet,
   cleanupCreatedData,
@@ -24,10 +25,14 @@ import {
   PARTNER_RETURN_URI,
   queryOne,
   queryRows,
+  required,
   test,
   TEST_IBAN,
+  testWallet,
+  trackRow,
   waitForRow,
 } from './fixtures';
+import { injectWallet, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
 
 // ---------------------------------------------------------------------------
 // Types & helpers
@@ -181,6 +186,106 @@ async function fetchPaymentLinkDto(jwt: string, uniqueId: string, paymentLinkId:
     );
   }
   return byNumeric;
+}
+
+// ---------------------------------------------------------------------------
+// In-app wallet payment
+// ---------------------------------------------------------------------------
+
+// The user agent of MetaMask's in-app browser on Android: useMetaMask().getWalletType() reads `MetaMask` in it, and
+// only then does PaymentLinkProvider offer the payment with the injected wallet.
+const METAMASK_IN_APP_USER_AGENT =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 MetaMaskMobile/7.40.0';
+
+const ERC20 = new ethers.utils.Interface([
+  'function decimals() view returns (uint8)',
+  'function balanceOf(address owner) view returns (uint256)',
+  'function transfer(address to, uint256 amount) returns (bool)',
+]);
+
+interface PaymentAsset {
+  name: string;
+  type: string;
+  chainId: string;
+  decimals: number;
+}
+
+interface PayRequestBody {
+  quote?: { id: string };
+  callback?: string;
+  transferAmounts?: { method: string; minFee: number; assets: { asset: string; amount?: number }[] }[];
+}
+
+/** The Ethereum assets the API offers for payment-link payments, by name. */
+async function ethereumPaymentAssets(): Promise<Map<string, PaymentAsset>> {
+  const rows = await queryRows<PaymentAsset>(
+    `SELECT name, type, "chainId" AS "chainId", decimals FROM asset
+     WHERE blockchain = 'Ethereum' AND "paymentEnabled" = true`,
+  );
+  return new Map(rows.map((row) => [row.name, row]));
+}
+
+/**
+ * A payment link of a new merchant with a pending payment of `amount` CHF, set up as the API needs it to answer an
+ * anonymous visitor: the merchant is open to anonymous invoices (a staff setting in `user_data.paymentLinksConfig`
+ * that no customer endpoint writes) and the sell route has its base route with a label, which the pay request
+ * names (`route`). Returns the URL of `/pl` for it, which the API answers through GET /v1/paymentLink/payment.
+ */
+async function payablePaymentLink(tag: string, amount: number): Promise<{ path: string }> {
+  const merchant = await createUser({ tag, language: 'EN', kycLevel: 30, completePersonalData: true });
+  const externalId = `e2e-${tag}-${Date.now()}`;
+  const pl = await createPaymentLink(merchant.jwt, { tag, amount, label: `e2e-${tag}`, externalId });
+  const routeId = required(pl.routeId, 'payment link sell route');
+  required(pl.paymentId, 'pending payment of the payment link');
+
+  const baseRoute = required(
+    await queryOne<{ id: number }>(`INSERT INTO route (label) VALUES ($1) RETURNING id`, [`e2e-${tag}-${Date.now()}`]),
+    'base route of the payment link',
+  );
+  trackRow('route', baseRoute.id);
+  await queryRows(`UPDATE deposit_route SET "routeId" = $1 WHERE id = $2`, [baseRoute.id, routeId]);
+  const config = await queryOne<{ paymentLinksConfig: string | null }>(
+    `SELECT "paymentLinksConfig" FROM user_data WHERE id = $1`,
+    [merchant.userDataId],
+  );
+  const merged = { ...(config?.paymentLinksConfig ? JSON.parse(config.paymentLinksConfig) : {}) };
+  merged.allowAnonymousInvoices = true;
+  await queryRows(`UPDATE user_data SET "paymentLinksConfig" = $1 WHERE id = $2`, [
+    JSON.stringify(merged),
+    merchant.userDataId,
+  ]);
+
+  return {
+    path: `/pl?routeId=${routeId}&externalId=${encodeURIComponent(externalId)}&amount=${amount}&currency=CHF`,
+  };
+}
+
+/** An ABI-encoded uint256 as `eth_call` returns it. */
+function uint256(value: ethers.BigNumberish): WalletAnswer {
+  return { result: ethers.utils.defaultAbiCoder.encode(['uint256'], [value]) };
+}
+
+/** The decimal string of a number of smallest units in the payment URI, which may be in exponent notation. */
+function smallestUnits(text: string): string {
+  const [mantissa, exponent = '0'] = text.toLowerCase().split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  const shift = Number(exponent) - fraction.length;
+  if (shift < 0) throw new Error(`payment URI amount ${text} is no whole number of smallest units`);
+  return BigInt(`${whole}${fraction}${'0'.repeat(shift)}`).toString();
+}
+
+/** The parts of an EIP-681 payment URI the API gives for an EVM payment. */
+function paymentUri(uri: string): { target: string; recipient?: string; amount: string } {
+  const match = /^ethereum:(0x[0-9a-fA-F]{40})(?:@\d+)?(\/transfer)?\?(.*)$/.exec(uri);
+  if (!match) throw new Error(`unexpected payment URI ${uri}`);
+  const params = new URLSearchParams(match[3]);
+  return match[2]
+    ? {
+        target: match[1],
+        recipient: required(params.get('address'), 'recipient in the payment URI'),
+        amount: smallestUnits(required(params.get('uint256'), 'amount in the payment URI')),
+      }
+    : { target: match[1], amount: smallestUnits(required(params.get('value'), 'value in the payment URI')) };
 }
 
 // ---------------------------------------------------------------------------
@@ -472,6 +577,175 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('No locations published yet.', { exact: true })).toHaveCount(0);
     expect(seen.some((url) => url.includes('/map/filters'))).toBe(false);
     expect(seen.some((url) => url.includes('/map/places?shopName=SPAR&country=CH'))).toBe(true);
+  });
+
+  // PaymentLinkProvider's payment with the injected wallet of an in-app browser: findAssetWithBalance reads the
+  // balances through useMetaMask().readBalance, payWithMetaMask asks the API's callback for the payment URI, hands the
+  // transfer to the wallet through useMetaMask().createTransaction (wei amount, the API's minFee as gas price) and
+  // reports the transaction hash to the API's /tx callback. The wallet extension is an external provider and is
+  // replaced by the injected wallet of fixtures/injected-wallet.ts, which also answers the balances and the receipt
+  // in place of a chain node; the frontend, the API and the database stay real.
+  test.describe('/pl: payment with the injected wallet of an in-app browser', () => {
+    test.use({ userAgent: METAMASK_IN_APP_USER_AGENT });
+
+    test('an ETH amount of 1e21 wei or more goes to the wallet and its hash to the API', async ({ page }) => {
+      const assets = await ethereumPaymentAssets();
+      const eth = required(assets.get('ETH'), 'ETH payment asset on Ethereum');
+      // 2.5 million CHF are more than 1000 ETH at the stack's prices, so more than 1e21 wei: bignumber.js writes such
+      // an amount in exponent notation (1.07e+21)
+      const { path } = await payablePaymentLink('pl-inapp-eth', 2500000);
+      const payer = testWallet(960);
+      // the API's PaymentAddressPool job fills the pool of EVM payment addresses every minute after its start
+      await waitForRow(`SELECT id FROM payment_evm_address WHERE "quoteId" IS NULL LIMIT 1`, [], 90000);
+
+      const hash = `0x${'ab'.repeat(32)}`;
+      const calls: { method: string; params: unknown[] }[] = [];
+      const answers = walletAnswers(payer, {
+        connected: () => true,
+        requestAccounts: () => ({ result: [payer.address] }),
+        // the payer holds 2000 ETH and none of the tokens
+        getBalance: () => ({ result: ethers.utils.parseEther('2000').toHexString() }),
+        call: ({ to, data }) => {
+          const token = [...assets.values()].find((a) => a.type === 'Token' && a.chainId.toLowerCase() === to);
+          if (!token) return { error: { code: -32000, message: `no token at ${to}` } };
+          if (data === ERC20.encodeFunctionData('decimals')) return uint256(token.decimals);
+          if (data === ERC20.encodeFunctionData('balanceOf', [payer.address])) return uint256(0);
+          return { error: { code: -32000, message: `unexpected call ${data}` } };
+        },
+        sendTransaction: () => ({ result: hash }),
+      });
+      await injectWallet(page, (method, params) => {
+        calls.push({ method, params });
+        // there is no chain behind the wallet, so it answers the receipt as mined
+        if (method === 'eth_getTransactionReceipt') {
+          return {
+            result: {
+              transactionHash: String(params[0]),
+              transactionIndex: '0x0',
+              blockHash: `0x${'cd'.repeat(32)}`,
+              blockNumber: '0x1',
+              from: payer.address.toLowerCase(),
+              to: null,
+              cumulativeGasUsed: '0x5208',
+              gasUsed: '0x5208',
+              effectiveGasPrice: '0x3b9aca00',
+              contractAddress: null,
+              logs: [],
+              logsBloom: `0x${'00'.repeat(256)}`,
+              status: '0x1',
+              type: '0x0',
+            },
+          };
+        }
+        return answers(method, params);
+      });
+
+      const payRequestResponse = page.waitForResponse(
+        (response) => response.url().includes('/paymentLink/payment') && response.request().method() === 'GET',
+      );
+      await page.goto(path);
+      const payRequest = (await (await payRequestResponse).json()) as PayRequestBody;
+      required(payRequest.quote?.id, 'quote of the pay request');
+      const ethereum = required(
+        payRequest.transferAmounts?.find((t) => t.method === 'Ethereum'),
+        'Ethereum transfer amount of the pay request',
+      );
+      const offered = required(
+        ethereum.assets.find((a) => a.asset === 'ETH'),
+        'ETH in the Ethereum transfer amount',
+      );
+
+      await expect(
+        page.getByText(`Complete this payment using ${offered.amount} ETH on Ethereum.`, { exact: true }),
+      ).toBeVisible({ timeout: 30000 });
+
+      // findAssetWithBalance read the balance of every offered token before ETH (dEURO first), then the ETH balance;
+      // the provider loads the payment info again when the pay request is renewed, so rounds may repeat and overlap
+      const tokensBeforeEth = ethereum.assets
+        .slice()
+        .sort((a, b) => (a.asset === 'dEURO' ? -1 : b.asset === 'dEURO' ? 1 : 0))
+        .map((a) => required(assets.get(a.asset), `${a.asset} payment asset`))
+        .filter((a) => a.type === 'Token');
+      const round = [
+        ...tokensBeforeEth.flatMap((token) => [
+          ['eth_call', { data: ERC20.encodeFunctionData('decimals'), to: token.chainId.toLowerCase() }, 'latest'],
+          [
+            'eth_call',
+            { data: ERC20.encodeFunctionData('balanceOf', [payer.address]), to: token.chainId.toLowerCase() },
+            'latest',
+          ],
+        ]),
+        ['eth_getBalance', payer.address.toLowerCase(), 'latest'],
+      ];
+      // the fields the request leaves empty (`from`, `gas`, `gasPrice`) arrive as undefined, which toEqual ignores
+      const balanceReads = calls
+        .filter((c) => c.method === 'eth_call' || c.method === 'eth_getBalance')
+        .map((c) => [c.method, ...c.params]);
+      for (const read of round) expect(balanceReads).toContainEqual(read);
+      for (const read of balanceReads) expect(round).toContainEqual(read);
+
+      const callbackResponse = page.waitForResponse((response) => response.url().includes('/lnurlp/cb/'));
+      const txResponse = page.waitForResponse((response) => response.url().includes('/lnurlp/tx/'));
+      await page.getByRole('button', { name: 'Pay', exact: true }).click();
+
+      const callback = await callbackResponse;
+      expect(callback.status()).toBe(200);
+      // the quote of the pay request on screen when Pay was pressed (the provider renews the pay request)
+      const callbackUrl = new URL(callback.url());
+      const quoteId = required(callbackUrl.searchParams.get('quote'), 'quote of the callback');
+      expect(quoteId.startsWith('plq_')).toBe(true);
+      expect(callbackUrl.searchParams.get('method')).toBe('Ethereum');
+      expect(callbackUrl.searchParams.get('asset')).toBe('ETH');
+      const uri = paymentUri(required(((await callback.json()) as { uri?: string }).uri, 'payment URI'));
+      expect(BigInt(uri.amount) >= 10n ** 21n, `amount ${uri.amount} must be at least 1e21 wei`).toBe(true);
+      // the quote's own deposit address, which the API's address pool handed out
+      const deposit = required(
+        await queryOne<{ address: string }>(
+          `SELECT a.address FROM payment_evm_address a JOIN payment_quote q ON q.id = a."quoteId"
+           WHERE q."uniqueId" = $1`,
+          [quoteId],
+        ),
+        'deposit address of the quote',
+      );
+      expect(uri.target.toLowerCase()).toBe(deposit.address.toLowerCase());
+
+      const sent = calls.filter((c) => c.method === 'eth_sendTransaction');
+      expect(sent.map((c) => c.params)).toEqual([
+        [
+          {
+            from: payer.address.toLowerCase(),
+            to: deposit.address.toLowerCase(),
+            value: `0x${BigInt(uri.amount).toString(16)}`,
+            maxPriorityFeePerGas: null,
+            maxFeePerGas: null,
+            gasPrice: `0x${ethereum.minFee.toString(16)}`,
+          },
+        ],
+      ]);
+      expect(eth.type).toBe('Coin');
+
+      // the hash goes to the API's /tx callback of the quote; the API's chain stand-in does not know the
+      // transaction, so the API keeps the quote open and answers without a transaction id
+      const tx = await txResponse;
+      const txUrl = new URL(tx.url());
+      expect(txUrl.searchParams.get('quote')).toBe(quoteId);
+      expect(txUrl.searchParams.get('method')).toBe('Ethereum');
+      expect(txUrl.searchParams.get('tx')).toBe(hash);
+      expect(tx.status()).toBe(200);
+      expect(await tx.json()).toEqual({ txId: null });
+      const quote = await queryOne<{ status: string; txId: string | null }>(
+        `SELECT status, "txId" AS "txId" FROM payment_quote WHERE "uniqueId" = $1`,
+        [quoteId],
+      );
+      expect(quote).toEqual({ status: 'Actual', txId: null });
+
+      // the screen stays on the payment without an error, and Pay is ready again
+      await expect(page.locator('p.text-dfxRed-100')).toHaveCount(0);
+      await expect(
+        page.getByText(`Complete this payment using ${offered.amount} ETH on Ethereum.`, { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Pay', exact: true })).toBeEnabled();
+    });
   });
 
   // =========================================================================
