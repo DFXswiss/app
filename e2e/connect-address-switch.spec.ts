@@ -15,6 +15,17 @@ import { expect, Page, Route, test } from './visual/fixtures';
  * `/v2/**` calls are intercepted via page.route(...).
  */
 
+async function expectScreenshot(page: Page, name: string): Promise<void> {
+  // The header logo is a picture of another host, answered from its copy (e2e/visual/fixtures.ts) after the first
+  // paint. Without this wait a screenshot can be taken, and found stable, before the logo arrives (an update run
+  // committed the rejected state without it).
+  await expect.poll(() => page.evaluate(() => Array.from(document.images).every((image) => image.complete))).toBe(true);
+  await page.evaluate(() =>
+    Promise.all(Array.from(document.images).map((image) => image.decode().catch(() => undefined))),
+  );
+  await expect(page).toHaveScreenshot(name, { fullPage: true });
+}
+
 const ADDRESS = {
   wallet: 'MetaMask',
   address: '0x1111111111111111111111111111111111111111',
@@ -164,7 +175,7 @@ test.describe('Connect address switch', () => {
     );
     expect(api.unexpectedRequests).toEqual([]);
 
-    await expect(page).toHaveScreenshot('connect-address-switch-01-rejected.png', { fullPage: true });
+    await expectScreenshot(page, 'connect-address-switch-01-rejected.png');
 
     // The cleared selection stays usable: choosing the address again starts exactly one new attempt.
     await page.getByText('Select...').click();
@@ -199,7 +210,7 @@ test.describe('Connect address switch', () => {
     expect(knownRejectionReports(api.reports)).toHaveLength(0);
     expect(api.unexpectedRequests).toEqual([]);
 
-    await expect(page).toHaveScreenshot('connect-address-switch-02-generic-error.png', { fullPage: true });
+    await expectScreenshot(page, 'connect-address-switch-02-generic-error.png');
   });
 
   test('custody sign-up failure without a message shows the generic hint', async ({ page }) => {
@@ -219,6 +230,6 @@ test.describe('Connect address switch', () => {
     expect(api.custodyCalls).toBe(1);
     expect(api.unexpectedRequests).toEqual([]);
 
-    await expect(page).toHaveScreenshot('connect-address-switch-03-custody-error.png', { fullPage: true });
+    await expectScreenshot(page, 'connect-address-switch-03-custody-error.png');
   });
 });
