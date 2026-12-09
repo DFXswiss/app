@@ -453,11 +453,10 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
     return realRouter;
   }
 
-  // As React Router 6 did on the web: the path, query and fragment of an absolute http(s) URL of any origin open
-  // in the app; a relative value resolves against the current page.
+  // As React Router 6 did on the web for well-formed values: the path, query and fragment of an absolute http(s)
+  // URL of any origin open in the app; a relative value resolves against the current page.
   it.each([
     ['https://attacker.example/buy?x=1#h', '/buy', '?x=1', '#h'],
-    ['  HTTPS://attacker.example/account', '/account', '', ''],
     ['//attacker.example/sell', '/sell', '', ''],
     [`${window.location.origin}/account?tab=1`, '/account', '?tab=1', ''],
     ['/sell', '/sell', '', ''],
@@ -471,6 +470,16 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
     expect(realRouter.state.location.pathname).toBe(pathname);
     expect(realRouter.state.location.search).toBe(search);
     expect(realRouter.state.location.hash).toBe(hash);
+    expect(unhandled).toEqual([]);
+  });
+
+  // Unlike React Router 6, which showed the not-found screen for it, surrounding whitespace is trimmed and the
+  // scheme is matched in any case.
+  it('trims an absolute http(s) URL and matches its scheme in any case', async () => {
+    const realRouter = await startWithRedirect('  HTTPS://attacker.example/account ');
+
+    expect(realRouter.state.location.pathname).toBe('/account');
+    expect(realRouter.state.location.search).toBe('');
     expect(unhandled).toEqual([]);
   });
 
