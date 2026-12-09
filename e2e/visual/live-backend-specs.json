@@ -143,13 +143,5 @@
   {
     "file": "unknown-recipient.spec.ts",
     "reason": "Runs against the local API, which answers the unknown recipient with 404."
-  },
-  {
-    "file": "widget-mail-code-login.spec.ts",
-    "reason": "Requests, rejects and resends real mail codes against the local API and needs the local widget build (npm run widget:loc)."
-  },
-  {
-    "file": "widget-navigation-menu.spec.ts",
-    "reason": "Loads the local widget build (npm run widget:loc), which bootstraps against the local API."
   }
 ]

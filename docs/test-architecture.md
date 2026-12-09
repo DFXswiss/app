@@ -1982,39 +1982,23 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, which checks nothing about the worker. A green run
   does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
   the unit tests of `src/pwa/` cover those paths without a browser.
-- **The widget tests force the closed shadow root open.** `forceOpenShadowRoots`
+- **The widget mail-code test forces the closed shadow root open.** `forceOpenShadowRoots`
   (`e2e-stack/specs/fixtures/shadow-root.ts`) patches `Element.prototype.attachShadow` in the test
-  browser so every root is attached open; `e2e-stack/specs/widget.spec.ts` (mail login by code),
-  `e2e/widget-mail-code-login.spec.ts` and `e2e/widget-navigation-menu.spec.ts` use it to reach
-  inside `<dfx-services>`. The shipped widget
-  keeps `shadow: 'closed'`. A green run does not prove anything that depends on the root being
-  closed, such as the host page being unable to read or restyle the widget's content.
+  browser so every root is attached open; `e2e-stack/specs/widget.spec.ts` (mail login by code)
+  uses it to reach inside `<dfx-services>`. The shipped widget keeps `shadow: 'closed'`. A green run
+  does not prove anything that depends on the root being closed, such as the host page being unable
+  to read or restyle the widget's content.
 - **The stack's widget build takes the frontend's origin as its public URL.**
   `e2e-stack/images/frontend-widget/Dockerfile` sets `REACT_APP_PUBLIC_URL=http://frontend.e2e.test`
   and loads its chunks from `http://frontend-widget/widget/`, because the API rejects a login
   redirect on the TLD-less `http://frontend-widget`. `e2e-stack/specs/widget.spec.ts` asserts that
   the mail-code request carries `http://frontend.e2e.test/buy`. A green run does not prove that the
   API accepts the public URL of a deployed widget build; that depends on the deployed `SERVICES_URL`.
-- **The widget mail-code tests submit `000000` as the wrong code.** `e2e-stack/specs/widget.spec.ts`
-  and `e2e/widget-mail-code-login.spec.ts` cannot know the mailed code, so they send the fixed value
-  `000000` and expect the API's 401. The API draws each code uniformly from `000000` to `999999`, so
+- **The widget mail-code test submits `000000` as the wrong code.** `e2e-stack/specs/widget.spec.ts`
+  cannot know the mailed code, so it sends the fixed value `000000` and expects the API's 401. The API draws each code uniformly from `000000` to `999999`, so
   a green run does not prove that `000000` is always rejected: it equals the mailed code with a
   probability of one in a million per request, and such a run would log in instead of failing the
   attempt.
-- **The widget visual specs serve their own host page; the mail-code spec moves the browser clock.**
-  `e2e/widget-mail-code-login.spec.ts` and `e2e/widget-navigation-menu.spec.ts` use
-  `e2e/helpers/widget-host.ts`, which serves a minimal host page, the local widget build
-  (`npm run widget:loc`) and the widget stylesheet as `main-widget.css` (the name the deploy
-  workflows rewrite) from its own HTTP server on 127.0.0.1, and fulfils the widget's lazy chunks
-  from the same build via `page.route`. The navigation-menu host page surrounds the widget with
-  plain host blocks; it contains no real third-party content. Every API answer is real: the code
-  request, the 401 for each wrong code and the resend. The expired variant advances the page clock
-  by the code's ten-minute validity. Both specs need the local widget build and a running local API,
-  so they are listed in `e2e/visual/live-backend-specs.json` and run by hand (project `local`); the
-  CI gate does not compare their baselines. A green run does not prove that the published widget
-  script, chunks and stylesheet load on a third-party page, how the menu behaves next to a real host
-  page's own positioned or stacked elements, or that the API itself treats the code as expired at
-  the same moment.
 
 - **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
   `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts`,
