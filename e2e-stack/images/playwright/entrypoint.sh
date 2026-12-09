@@ -1,13 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Every canonical tests container gets its own synthetic Swiss IBAN pair. The clearing number
+# 00000 cannot identify a bank; the remaining digits are generated independently for each value.
+# Keep the values on stdout only long enough for read to capture them, and never log them.
+read -r TEST_IBAN TEST_COUNTERPARTY_IBAN < <(
+  node <<'NODE'
+const { randomInt } = require('node:crypto');
+
+function createTestIban() {
+  const body = `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`;
+  const checksum = 98n - (BigInt(`${body}121700`) % 97n);
+  return `CH${checksum.toString().padStart(2, '0')}${body}`;
+}
+
+const iban = createTestIban();
+let counterpartyIban;
+do {
+  counterpartyIban = createTestIban();
+} while (counterpartyIban === iban);
+
+process.stdout.write(`${iban} ${counterpartyIban}\n`);
+NODE
+)
+export TEST_IBAN TEST_COUNTERPARTY_IBAN
+
 # The API's Config.url() hardcodes http://localhost:<port> for Environment.LOC, assuming
-# frontend and API share one machine. In this multi-container harness that is false, so browser
-# calls to localhost would miss the API. This script forwards local port 3000 to the real api
-# service so those URLs work. Delete once the API base URL is configurable instead.
+# frontend and API share one machine, and the frontend bundle calls http://localhost:3000 as well.
+# In this multi-container harness that is false, so browser calls to localhost would miss the API.
+# This script forwards local port 3000 so those URLs work.
+#
+# The upstream is front-api (E2E_LOOPBACK_UPSTREAM, compose.tests.yml): it answers its own routes, sends
+# /v1/wallet/* to wallet-api and every other path to the API, as in the deployed environments. Without that
+# variable the forwarder falls back to E2E_API_URL, the API alone.
 
 LISTEN_PORT="${E2E_LOOPBACK_PORT:-3000}"
-API_URL="${E2E_API_URL:-http://api:3000}"
+API_URL="${E2E_LOOPBACK_UPSTREAM:-${E2E_API_URL:-http://api:3000}}"
 
 # Strip scheme; keep host:port (or host) only — drop any path suffix.
 # Defaults: http → port 80, https → port 443 when no :port is present.
@@ -47,6 +75,23 @@ done
 if (( _attempt >= _max_attempts )); then
   echo "forwarder failed to start listening on 127.0.0.1:${LISTEN_PORT}" >&2
   exit 1
+fi
+
+# The hosted names of the harness (stg-app.dfx.swiss, dev-app.dfx.swiss, stg.api.dfx.swiss, dev.api.dfx.swiss) are
+# answered by tls-edge with a certificate of a certificate authority made for this run (compose.yml). Chromium on
+# Linux trusts the authorities in the NSS database of the user, so the authority goes there; WebAuthn runs only on
+# a page whose certificate the browser trusts. Which names reach tls-edge is decided per spec
+# (specs/fixtures/hosted-wallet.ts, --host-resolver-rules); every other name keeps its normal resolution.
+TLS_CA="${E2E_TLS_CA:-/tls/ca.pem}"
+if [[ -s "${TLS_CA}" ]]; then
+  mkdir -p "${HOME}/.pki/nssdb"
+  if [[ ! -f "${HOME}/.pki/nssdb/cert9.db" ]]; then
+    certutil -d "sql:${HOME}/.pki/nssdb" -N --empty-password
+  fi
+  certutil -d "sql:${HOME}/.pki/nssdb" -D -n e2e-stack-test-ca >/dev/null 2>&1 || true
+  certutil -d "sql:${HOME}/.pki/nssdb" -A -t "C,," -n e2e-stack-test-ca -i "${TLS_CA}"
+else
+  echo "No certificate authority of tls-edge at ${TLS_CA}: the hosted-name specs cannot open their pages." >&2
 fi
 
 exec npx playwright test "$@"

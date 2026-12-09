@@ -4,7 +4,7 @@
 # Multi-stage: Node discovers baselines + docs and generates index.html;
 # nginx serves the result behind Basic Auth (credentials from env at start).
 
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /work
 
 ARG GIT_SHA=unknown
@@ -24,7 +24,7 @@ COPY README.md CONTRIBUTING.md ./
 
 RUN NODE_PATH=./_handbook-deps/node_modules node scripts/handbook/build.js /out
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30.7-alpine
 
 # htpasswd binary for runtime credential file generation.
 RUN apk add --no-cache apache2-utils

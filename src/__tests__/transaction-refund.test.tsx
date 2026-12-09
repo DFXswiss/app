@@ -285,9 +285,23 @@ jest.mock('@dfx.swiss/react-components', () => {
     });
   }
 
-  function StyledButton({ label, onClick, disabled, isLoading, type, hidden }: any) {
+  type MockStyledButtonProps = {
+    label: string;
+    onClick?: () => void;
+    disabled?: boolean;
+    isLoading?: boolean;
+    type?: 'button' | 'submit';
+    hidden?: boolean;
+    className?: string;
+  };
+
+  function StyledButton({ label, onClick, disabled, isLoading, type, hidden, className }: MockStyledButtonProps) {
     if (hidden) return null;
-    return React.createElement('button', { type: type ?? 'button', onClick, disabled: disabled || isLoading }, label);
+    return React.createElement(
+      'button',
+      { type: type ?? 'button', onClick, disabled: disabled || isLoading, className },
+      label,
+    );
   }
 
   return {
@@ -412,6 +426,11 @@ jest.mock('../util/utils', () => ({
 
 jest.mock('copy-to-clipboard', () => jest.fn());
 
+const mockReportClientError = jest.fn();
+jest.mock('src/util/client-error', () => ({
+  reportClientError: (...args: unknown[]) => mockReportClientError(...args),
+}));
+
 import { Utils } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -471,7 +490,7 @@ function renderRefund(path = GUEST_REFUND_PATH, state?: Record<string, unknown>)
       initialEntries: state ? [{ pathname: path, state }] : [path],
     },
   );
-  return render(<RouterProvider router={router} />);
+  return { ...render(<RouterProvider router={router} />), router };
 }
 
 async function waitForRefundFormLoaded() {
@@ -958,6 +977,77 @@ describe('TransactionRefund onSubmit', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith('/tx');
   });
 
+  it('keeps the form, shows the bank hint and reports once when the bank is blocked', async () => {
+    mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
+    mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined }));
+    mockSetGuestRefund.mockRejectedValue({ message: 'iban BIC not allowed' });
+
+    renderRefund();
+    await waitForRefundFormLoaded();
+    await fillBankRefundForm();
+    await waitForSubmitEnabled('Confirm refund');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('This bank is not supported by DFX. Please use an account at a different bank.'),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('creditorStreet')).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/tx');
+
+    fireEvent.change(screen.getByTestId('creditorCity'), { target: { value: 'Bern' } });
+
+    expect(mockReportClientError).toHaveBeenCalledTimes(1);
+    expect(mockReportClientError.mock.calls[0][0]).toMatchObject({
+      message: 'iban BIC not allowed',
+      name: 'KnownRejection',
+    });
+  });
+
+  it('reports a repeated blocked bank once and again after another error was shown', async () => {
+    mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
+    mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined }));
+    mockSetGuestRefund
+      .mockRejectedValueOnce({ message: 'BIC not allowed' })
+      .mockRejectedValueOnce({ message: 'BIC not allowed' })
+      .mockRejectedValueOnce({ message: 'MultiAccountIban is not allowed here' })
+      .mockRejectedValueOnce({ message: 'BIC not allowed' });
+    const bankHint = 'This bank is not supported by DFX. Please use an account at a different bank.';
+    const multiAccountHint = 'This IBAN cannot be used for refunds. Please select a personal bank account.';
+
+    renderRefund();
+    await waitForRefundFormLoaded();
+    await fillBankRefundForm();
+    await waitForSubmitEnabled('Confirm refund');
+
+    async function submit(expectedText: string) {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
+      });
+      await waitFor(() => expect(screen.getByText(expectedText)).toBeInTheDocument());
+    }
+
+    await submit(bankHint);
+    await submit(bankHint);
+    expect(mockReportClientError).toHaveBeenCalledTimes(1);
+
+    await submit(multiAccountHint);
+    expect(screen.queryByText(bankHint)).not.toBeInTheDocument();
+    expect(mockReportClientError).toHaveBeenCalledTimes(1);
+
+    await submit(bankHint);
+    expect(mockReportClientError).toHaveBeenCalledTimes(2);
+    expect(mockReportClientError.mock.calls[1][0]).toMatchObject({
+      message: 'BIC not allowed',
+      name: 'KnownRejection',
+    });
+  });
+
   it('propagates non-MultiAccountIban submit errors via setError', async () => {
     mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
     mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined }));
@@ -1169,14 +1259,14 @@ describe('TransactionRefund rendered view', () => {
     mockGetTransactionByUid.mockResolvedValue(makeTx({ state: 'Failed', inputPaymentMethod: 'Card' }));
     renderRefund();
     await waitForRefundFormLoaded();
-    expect(screen.getByRole('button', { name: 'Confirm refund' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm refund' })).toHaveClass('dfx-wallet-danger');
   });
 
   it('labels the submit button Request refund when state is not Failed', async () => {
     mockGetTransactionByUid.mockResolvedValue(makeTx({ state: 'Unassigned', inputPaymentMethod: 'Card' }));
     renderRefund();
     await waitForRefundFormLoaded();
-    expect(screen.getByRole('button', { name: 'Request refund' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Request refund' })).toHaveClass('dfx-wallet-danger');
   });
 
   it('hides the IBAN dropdown when bankAccounts is empty/falsy for bank buy', async () => {
@@ -1381,5 +1471,32 @@ describe('TransactionRefund guest uid path', () => {
       expect(mockSetGuestRefund).toHaveBeenCalled();
     });
     expect(mockSetTransactionRefundTarget).not.toHaveBeenCalled();
+  });
+
+  it('refuses to submit without an action secret after the logged-in session ends', async () => {
+    mockIsLoggedIn = true;
+    mockGetTransactionByUid.mockResolvedValue(
+      makeTx({ id: 42, uid: 'T123', type: 'Buy', inputPaymentMethod: 'Card', state: 'Failed' }),
+    );
+    let resolveRefund: ((value: ReturnType<typeof makeRefund>) => void) | undefined;
+    mockGetTransactionRefund.mockImplementation(
+      () =>
+        new Promise<ReturnType<typeof makeRefund>>((resolve) => {
+          resolveRefund = resolve;
+        }),
+    );
+
+    renderRefund('/tx/T123/refund');
+    await waitFor(() => expect(mockGetTransactionRefund).toHaveBeenCalledWith(42));
+
+    mockIsLoggedIn = false;
+    await act(async () => resolveRefund?.(makeRefund()));
+    await waitForRefundFormLoaded();
+    await waitForSubmitEnabled('Confirm refund');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
+
+    expect(mockSetTransactionRefundTarget).not.toHaveBeenCalled();
+    expect(mockSetGuestRefund).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/tx/T123');
   });
 });

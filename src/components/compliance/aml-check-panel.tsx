@@ -3,11 +3,19 @@ import { useState } from 'react';
 import type { ComplianceUserData, TransactionInfo } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import type { ScorechainClearTarget } from 'src/hooks/scorechain-clear.hook';
+import { MONTHLY_LIMIT_CLEAR_LABEL, MonthlyLimitClearRow } from './monthly-limit-clear-row';
+import { REF_USER_KYC_CLEAR_LABEL, RefUserKycClearRow } from './ref-user-kyc-clear-row';
+import { SCORECHAIN_CLEAR_LABEL, ScorechainClearRow } from './scorechain-clear-row';
 import { StaffIdentityBlock } from './staff-identity';
 import { canManuallySetAmlPass } from 'src/util/aml-pass.util';
 import { canResetBuyCryptoAmlForReview, hasBuyCryptoReviewResetEligibleState } from 'src/util/buy-crypto-reset.util';
+import { hasBuyFiatReviewResetEligibleState } from 'src/util/buy-fiat-reset.util';
 import { statusBadge } from 'src/util/compliance-helpers';
-import { hasScorechainHighRisk, scorechainHighlightValue } from 'src/util/scorechain.util';
+import { hasMonthlyLimitReached } from 'src/util/monthly-limit.util';
+import { hasNameCheckUnavailable } from 'src/util/name-check.util';
+import { hasRefUserKycHold } from 'src/util/ref-user-kyc.util';
+import { hasScorechainHighRisk, scorechainHighlightValue, scorechainHold } from 'src/util/scorechain.util';
 import { formatSwissDate } from 'src/util/utils';
 
 function callQueueForReason(reason: string | undefined): CallQueue | undefined {
@@ -27,9 +35,33 @@ interface AmlCheckPendingPanelProps {
   onUpdate: (tx: TransactionInfo, update: AmlCheckUpdate, clerk: string) => Promise<void>;
   onReset: (tx: TransactionInfo, clerk: string) => Promise<void>;
   onReviewReset: (tx: TransactionInfo) => Promise<void>;
+  // Reloads the account after the referrer hold was waived for it (the parked transaction is reset by
+  // the API and leaves this panel). The clearance stays even if the referrer's KYC status changes later.
+  onRefUserKycCleared?: () => Promise<void>;
+  // Reloads the account after compliance acknowledged a transaction's Scorechain hold (the API resets that
+  // transaction, so it leaves this panel unless another error parks it again).
+  onScorechainCleared?: () => Promise<void>;
 }
 
+// Shown under the Reset hint when the transaction carries a hold that Reset cannot resolve: the automatic
+// AML run finds the same reason again and parks the transaction right back here.
+export const RESET_REF_USER_KYC_HOLD_HINT = `Reset hilft hier nicht: Der Empfehler blockiert die Zahlung bei jeder Prüfung wieder. Verwende «${REF_USER_KYC_CLEAR_LABEL}».`;
+export const RESET_SCORECHAIN_HOLD_HINT = `Reset hilft hier nicht: Die Scorechain-Warnung kommt bei jeder Prüfung wieder. Verwende «${SCORECHAIN_CLEAR_LABEL}».`;
+export const RESET_MONTHLY_LIMIT_HOLD_HINT = `Reset hilft hier nicht: Das Monatslimit kommt bei jeder Prüfung wieder. Verwende «${MONTHLY_LIMIT_CLEAR_LABEL}».`;
+
+// Shown for a transaction parked because the name-check refresh could not be completed. Here Reset is the
+// way out: the automatic AML run repeats the refresh.
+export const NAME_CHECK_UNAVAILABLE_HINT =
+  'Der Namenscheck konnte nicht ausgeführt werden. Das ist kein Treffer. Reset wiederholt ihn.';
+
 const AML_CHECK_OPTIONS = [CheckStatus.PASS, CheckStatus.FAIL, CheckStatus.PENDING, 'Reset'] as const;
+
+// Narrowed by the panel's filters below: a pending manual check always carries type, amlCheck and amlReason,
+// a resettable BuyCrypto always carries buyCryptoId, amlCheck and buyCryptoStatus,
+// and a resettable BuyFiat always carries buyFiatId and amlCheck.
+type PendingTransaction = TransactionInfo & { type: string; amlCheck: string; amlReason: string };
+type ResettableTransaction = TransactionInfo & { buyCryptoId: number; amlCheck: string; buyCryptoStatus: string };
+type ResettableBuyFiatTransaction = TransactionInfo & { buyFiatId: number; amlCheck: string };
 
 const AML_REASON_OPTIONS: AmlReason[] = [
   AmlReason.NA,
@@ -43,40 +75,57 @@ function TransactionEntry({
   isSaving,
   userDataId,
   canResetBuyCrypto,
+  onRefUserKycCleared,
+  onScorechainCleared,
 }: {
-  tx: TransactionInfo;
+  tx: PendingTransaction;
   onUpdate: (data: AmlCheckUpdate, clerk: string) => Promise<void>;
   onReset: (clerk: string) => Promise<void>;
   isSaving: boolean;
   userDataId?: number;
   canResetBuyCrypto: boolean;
+  onRefUserKycCleared?: () => Promise<void>;
+  onScorechainCleared?: () => Promise<void>;
 }): JSX.Element {
   const { navigate } = useNavigation();
   const { session } = useAuthContext();
   const allowPass = canManuallySetAmlPass(session?.role);
   const amlCheckOptions = AML_CHECK_OPTIONS.filter((opt) => opt !== CheckStatus.PASS || allowPass);
   const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
-  const [amlCheck, setAmlCheck] = useState(tx.amlCheck ?? '');
-  const [amlReason, setAmlReason] = useState<AmlReason>((tx.amlReason as AmlReason) ?? AmlReason.NA);
+  const [amlCheck, setAmlCheck] = useState<string>(tx.amlCheck);
+  const [amlReason, setAmlReason] = useState<AmlReason>(tx.amlReason as AmlReason);
   const [setPriceDate, setSetPriceDate] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  // Reset clears amlCheck, amlReason and priceDefinitionAllowedDate on the API side and hands the
+  // transaction back to the automatic AML run, so the decision inputs below carry no meaning for it.
+  // Fail never sets priceDefinitionAllowedDate (backend uses that field for Pass / payout price definition).
+  const isReset = amlCheck === 'Reset';
+  const isFail = amlCheck === CheckStatus.FAIL;
+  const hasRefUserHold = userDataId != null && hasRefUserKycHold(tx.comment);
+  const scorechainHoldKind = scorechainHold(tx.comment);
+  const scorechainTarget: ScorechainClearTarget | undefined =
+    tx.buyCryptoId != null
+      ? { kind: 'buyCrypto', id: tx.buyCryptoId }
+      : tx.buyFiatId != null
+        ? { kind: 'buyFiat', id: tx.buyFiatId }
+        : undefined;
 
-  async function handleSave(): Promise<void> {
-    if (!amlCheck || !clerk) return;
+  async function handleSave(signedBy: string): Promise<void> {
     // Fail-closed client guard; API rejects Pass for non-Admin regardless.
     if (amlCheck === CheckStatus.PASS && !allowPass) return;
     setIsProcessing(true);
     try {
       if (amlCheck === 'Reset') {
-        await onReset(clerk);
+        await onReset(signedBy);
       } else {
         await onUpdate(
           {
             amlCheck,
             amlReason,
-            priceDefinitionAllowedDate: setPriceDate ? new Date().toISOString() : undefined,
+            priceDefinitionAllowedDate:
+              setPriceDate && amlCheck !== CheckStatus.FAIL ? new Date().toISOString() : undefined,
           },
-          clerk,
+          signedBy,
         );
       }
     } finally {
@@ -89,7 +138,7 @@ function TransactionEntry({
       {/* Status */}
       <div className="flex items-center gap-3">
         <span className="text-sm text-dfxGray-700 font-medium">Status:</span>
-        {statusBadge(tx.amlCheck ?? '-')}
+        {statusBadge(tx.amlCheck)}
         <span className="text-xs text-dfxGray-700">Eingangsdatum: {formatSwissDate(tx.created)}</span>
       </div>
 
@@ -107,7 +156,7 @@ function TransactionEntry({
           </div>
           <div className="flex items-center justify-between px-3 py-2 border-b border-dfxGray-300">
             <span className="text-sm text-dfxBlue-800">Type</span>
-            <span className="text-sm text-dfxBlue-800">{tx.type ?? '-'}</span>
+            <span className="text-sm text-dfxBlue-800">{tx.type}</span>
           </div>
           <div className="flex items-center justify-between px-3 py-2 border-b border-dfxGray-300">
             <span className="text-sm text-dfxBlue-800">Source</span>
@@ -155,7 +204,7 @@ function TransactionEntry({
           </div>
           <div className="flex items-center justify-between px-3 py-2 border-b border-dfxGray-300">
             <span className="text-sm text-dfxBlue-800">AML Reason</span>
-            <span className="text-sm text-dfxBlue-800">{tx.amlReason ?? '-'}</span>
+            <span className="text-sm text-dfxBlue-800">{tx.amlReason}</span>
           </div>
         </div>
       </div>
@@ -191,29 +240,68 @@ function TransactionEntry({
               Reset ist erst verfügbar, wenn der BuyCrypto noch unvollständig ist und kein Payout/Refund/Batch läuft.
             </p>
           )}
-          <div className="flex items-center justify-between px-3 py-2 border-b border-dfxGray-300">
-            <span className="text-sm text-dfxBlue-800">AmlReason</span>
-            <select
-              className="ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800 max-w-[250px]"
-              value={amlReason}
-              onChange={(e) => setAmlReason(e.target.value as AmlReason)}
-            >
-              {AML_REASON_OPTIONS.map((reason) => (
-                <option key={reason} value={reason}>
-                  {reason}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-center justify-between px-3 py-2 border-b border-dfxGray-300 last:border-0">
-            <span className="text-sm text-dfxBlue-800">priceDefinitionAllowedDate setzen</span>
-            <input
-              type="checkbox"
-              checked={setPriceDate}
-              onChange={(e) => setSetPriceDate(e.target.checked)}
-              className="rounded"
+          {hasNameCheckUnavailable(tx.comment) && (
+            <p className="px-3 py-2 text-xs text-dfxGray-700 border-b border-dfxGray-300">
+              {NAME_CHECK_UNAVAILABLE_HINT}
+            </p>
+          )}
+          {hasRefUserHold && userDataId != null && (
+            <RefUserKycClearRow userDataId={userDataId} disabled={isSaving} onCleared={onRefUserKycCleared} />
+          )}
+          {scorechainHoldKind && scorechainTarget && (
+            <ScorechainClearRow
+              target={scorechainTarget}
+              hold={scorechainHoldKind}
+              disabled={isSaving}
+              onCleared={onScorechainCleared}
             />
-          </div>
+          )}
+          {hasMonthlyLimitReached(tx.comment) && scorechainTarget && (
+            <MonthlyLimitClearRow target={scorechainTarget} disabled={isSaving} onCleared={onScorechainCleared} />
+          )}
+          {isReset ? (
+            <div className="px-3 py-2 flex flex-col gap-1">
+              <p className="text-xs text-dfxGray-700">
+                Reset entfernt AmlCheck, AmlReason und priceDefinitionAllowedDate. Die automatische AML-Prüfung
+                entscheidet neu.
+              </p>
+              {hasRefUserHold && <p className="text-xs text-dfxRed-100">{RESET_REF_USER_KYC_HOLD_HINT}</p>}
+              {scorechainHoldKind === 'HighRisk' && scorechainTarget && (
+                <p className="text-xs text-dfxRed-100">{RESET_SCORECHAIN_HOLD_HINT}</p>
+              )}
+              {hasMonthlyLimitReached(tx.comment) && scorechainTarget && (
+                <p className="text-xs text-dfxRed-100">{RESET_MONTHLY_LIMIT_HOLD_HINT}</p>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between px-3 py-2 border-b border-dfxGray-300">
+                <span className="text-sm text-dfxBlue-800">AmlReason</span>
+                <select
+                  className="ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800 max-w-[250px]"
+                  value={amlReason}
+                  onChange={(e) => setAmlReason(e.target.value as AmlReason)}
+                >
+                  {AML_REASON_OPTIONS.map((reason) => (
+                    <option key={reason} value={reason}>
+                      {reason}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {!isFail && (
+                <div className="flex items-center justify-between px-3 py-2 border-b border-dfxGray-300 last:border-0">
+                  <span className="text-sm text-dfxBlue-800">priceDefinitionAllowedDate setzen</span>
+                  <input
+                    type="checkbox"
+                    checked={setPriceDate}
+                    onChange={(e) => setSetPriceDate(e.target.checked)}
+                    className="rounded"
+                  />
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
 
@@ -224,7 +312,8 @@ function TransactionEntry({
       <div>
         <button
           className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
-          onClick={handleSave}
+          // Disabled while the clerk is missing, so the cast never sees undefined.
+          onClick={() => handleSave(clerk as string)}
           disabled={isSaving || isProcessing || isLoadingClerk || !amlCheck || !clerk}
         >
           {isProcessing ? 'Speichern...' : 'Speichern'}
@@ -237,19 +326,17 @@ function TransactionEntry({
 function ResettableTransactionEntry({
   tx,
   isSaving,
-  canReset,
   onReset,
 }: {
-  tx: TransactionInfo;
+  tx: ResettableTransaction;
   isSaving: boolean;
-  canReset: boolean;
   onReset: () => Promise<void>;
 }): JSX.Element {
   const [isProcessing, setIsProcessing] = useState(false);
   const sourceLabel = `BuyCrypto ${tx.buyCryptoId}`;
 
+  // The reset button is disabled while saving or processing, so a click never overlaps a running reset.
   async function handleReset(): Promise<void> {
-    if (!canReset || isSaving || isProcessing) return;
     if (
       !window.confirm(
         `AML-Check für ${sourceLabel} wirklich zurücksetzen?\n\nDer Status ${tx.amlCheck} wird entfernt und die Transaktion erneut durch den AML-Check verarbeitet.`,
@@ -272,26 +359,76 @@ function ResettableTransactionEntry({
           <h3 className="text-dfxBlue-800 font-semibold">{sourceLabel}</h3>
           <p className="text-xs text-dfxGray-700">
             Transaction {tx.id} · AML {tx.amlCheck}
-            {tx.amlReason ? ` · ${tx.amlReason}` : ''}
-            {tx.buyCryptoStatus ? ` · Status ${tx.buyCryptoStatus}` : ''}
+            {tx.amlReason ? ` · ${tx.amlReason}` : ''} · Status {tx.buyCryptoStatus}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             className="px-3 py-1.5 text-sm text-white bg-dfxRed-100 hover:bg-dfxRed-150 rounded transition-colors disabled:opacity-50"
-            disabled={!canReset || isSaving || isProcessing}
+            disabled={isSaving || isProcessing}
             onClick={handleReset}
           >
             {isProcessing ? 'Wird zurückgesetzt...' : 'AML-Check zurücksetzen'}
           </button>
         </div>
       </div>
-      {!canReset && (
-        <p className="text-sm text-dfxRed-100">
-          Reset nicht möglich: BuyCrypto ist abgeschlossen, gestoppt, in Batch/Chargeback oder Refund/Payout läuft.
-        </p>
-      )}
+    </div>
+  );
+}
+
+function ResettableBuyFiatEntry({
+  tx,
+  isSaving,
+  onReset,
+}: {
+  tx: ResettableBuyFiatTransaction;
+  isSaving: boolean;
+  onReset: (clerk: string) => Promise<void>;
+}): JSX.Element {
+  const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
+  const [isProcessing, setIsProcessing] = useState(false);
+  const sourceLabel = `BuyFiat ${tx.buyFiatId}`;
+
+  async function handleReset(): Promise<void> {
+    if (
+      !window.confirm(
+        `AML-Check für ${sourceLabel} wirklich zurücksetzen?\n\nDer Status ${tx.amlCheck} wird entfernt und die Transaktion erneut durch den AML-Check verarbeitet.`,
+      )
+    )
+      return;
+
+    setIsProcessing(true);
+    try {
+      // Disabled while the clerk is missing, so the cast never sees undefined.
+      await onReset(clerk as string);
+    } finally {
+      setIsProcessing(false);
+    }
+  }
+
+  return (
+    <div className="bg-white rounded-lg shadow-sm p-4 text-left flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-dfxBlue-800 font-semibold">{sourceLabel}</h3>
+          <p className="text-xs text-dfxGray-700">
+            Transaction {tx.id} · AML {tx.amlCheck}
+            {tx.amlReason ? ` · ${tx.amlReason}` : ''}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="px-3 py-1.5 text-sm text-white bg-dfxRed-100 hover:bg-dfxRed-150 rounded transition-colors disabled:opacity-50"
+            disabled={isSaving || isProcessing || isLoadingClerk || !clerk}
+            onClick={handleReset}
+          >
+            {isProcessing ? 'Wird zurückgesetzt...' : 'AML-Check zurücksetzen'}
+          </button>
+        </div>
+      </div>
+      <StaffIdentityBlock label="Editor:" />
     </div>
   );
 }
@@ -302,22 +439,31 @@ export function AmlCheckPendingPanel({
   onUpdate,
   onReset,
   onReviewReset,
+  onRefUserKycCleared,
+  onScorechainCleared,
 }: AmlCheckPendingPanelProps): JSX.Element {
   const { navigate } = useNavigation();
 
   const pendingTxs = data.transactions.filter(
-    (tx) => tx.type != null && tx.amlCheck === CheckStatus.PENDING && tx.amlReason === AmlReason.MANUAL_CHECK,
+    (tx): tx is PendingTransaction =>
+      tx.type != null && tx.amlCheck === CheckStatus.PENDING && tx.amlReason === AmlReason.MANUAL_CHECK,
   );
   const callQueueTxs = data.transactions.filter(
-    (tx) => tx.type != null && tx.amlCheck === CheckStatus.PENDING && callQueueForReason(tx.amlReason),
+    (tx): tx is TransactionInfo & { type: string } =>
+      tx.type != null && tx.amlCheck === CheckStatus.PENDING && callQueueForReason(tx.amlReason) != null,
   );
   const handledTransactionIds = new Set([...pendingTxs, ...callQueueTxs].map((tx) => tx.id));
+  // hasBuyCryptoReviewResetEligibleState guarantees buyCryptoId and buyCryptoStatus.
   const resettableTxs = data.transactions.filter(
-    (tx) =>
+    (tx): tx is ResettableTransaction =>
       tx.type != null &&
       tx.amlCheck != null &&
       hasBuyCryptoReviewResetEligibleState(tx) &&
       !handledTransactionIds.has(tx.id),
+  );
+  const resettableBuyFiatTxs = data.transactions.filter(
+    (tx): tx is ResettableBuyFiatTransaction =>
+      tx.type != null && hasBuyFiatReviewResetEligibleState(tx) && !handledTransactionIds.has(tx.id),
   );
   const ud = data.userData;
 
@@ -398,7 +544,7 @@ export function AmlCheckPendingPanel({
               <li key={tx.id} className="py-2 flex items-start justify-between gap-3">
                 <div className="text-sm text-dfxBlue-800 flex flex-col items-start flex-1 min-w-0 text-left">
                   <span>
-                    <span className="font-mono">{tx.id}</span> · {tx.type ?? '-'}
+                    <span className="font-mono">{tx.id}</span> · {tx.type}
                   </span>
                   <span className="text-xs text-dfxGray-700 break-all">{tx.amlReason}</span>
                 </div>
@@ -425,7 +571,7 @@ export function AmlCheckPendingPanel({
       </div>
     ) : null;
 
-  if (pendingTxs.length === 0 && resettableTxs.length === 0) {
+  if (pendingTxs.length === 0 && resettableTxs.length === 0 && resettableBuyFiatTxs.length === 0) {
     return (
       <div className="flex flex-col gap-4">
         {userInfo}
@@ -441,17 +587,14 @@ export function AmlCheckPendingPanel({
     <div className="flex flex-col gap-6">
       {userInfo}
       {callQueueInfo}
-      {resettableTxs.length > 0 && (
+      {(resettableTxs.length > 0 || resettableBuyFiatTxs.length > 0) && (
         <div className="flex flex-col gap-3">
           <h3 className="text-dfxGray-700 font-semibold text-sm">Bestehenden AML-Check zurücksetzen</h3>
           {resettableTxs.map((tx) => (
-            <ResettableTransactionEntry
-              key={tx.id}
-              tx={tx}
-              isSaving={isSaving}
-              canReset={canResetBuyCryptoAmlForReview(tx)}
-              onReset={() => onReviewReset(tx)}
-            />
+            <ResettableTransactionEntry key={tx.id} tx={tx} isSaving={isSaving} onReset={() => onReviewReset(tx)} />
+          ))}
+          {resettableBuyFiatTxs.map((tx) => (
+            <ResettableBuyFiatEntry key={tx.id} tx={tx} isSaving={isSaving} onReset={(clerk) => onReset(tx, clerk)} />
           ))}
         </div>
       )}
@@ -464,6 +607,8 @@ export function AmlCheckPendingPanel({
             isSaving={isSaving}
             userDataId={ud.id}
             canResetBuyCrypto={canResetBuyCryptoAmlForReview(tx)}
+            onRefUserKycCleared={onRefUserKycCleared}
+            onScorechainCleared={onScorechainCleared}
           />
         </div>
       ))}

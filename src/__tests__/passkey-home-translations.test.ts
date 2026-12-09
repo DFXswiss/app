@@ -1,0 +1,359 @@
+import de from '../translations/languages/de.json';
+import fr from '../translations/languages/fr.json';
+import italian from '../translations/languages/it.json';
+
+it('keeps the home translation keys aligned across German, French and Italian', () => {
+  const keys = (translation: { 'screens/home': Record<string, string> }) =>
+    Object.keys(translation['screens/home']).sort();
+  expect(keys(fr)).toEqual(keys(de));
+  expect(keys(italian)).toEqual(keys(de));
+});
+
+const addedHomeKeys = [
+  'EVM',
+  'Bitcoin',
+  'Spark',
+  'Paste',
+  'Enter',
+  'Point the camera at a Bitcoin QR code',
+  'Camera access is off',
+  'Allow the camera to scan a QR code, or paste or enter the address below.',
+  'Allow camera',
+  'No Bitcoin address to paste',
+  'Copy a Bitcoin address first, or enter it by hand.',
+  'Enter address',
+  'Bitcoin address',
+  'Starts with bc1, 1 or 3.',
+  'Starts with tb1, m, n or 2.',
+  'Starts with bcrt1.',
+  'Contacts',
+  'To bank',
+  'Opening…',
+  'Copy',
+  'Share',
+  'Amount',
+  'Paste is not available in this browser.',
+  'Clipboard is not available.',
+  'QR scanning is not available in this browser.',
+  'This browser has no passkey support',
+  'Log in with your passkey',
+  'Preparing your login…',
+  'Creating your wallet',
+  'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
+  'Do you already have an account?',
+  'Log in with existing account',
+  'Open a new account',
+  'Continue',
+  'This passkey is not an account',
+  'This device offered a passkey that DFX does not recognize. Open a new account. If the device offers that same passkey again, delete the saved DFX passkey in your password settings, then try again.',
+  'Open this page in your browser',
+  'Passkeys do not work inside Telegram or other in-app browsers. Open this page in Safari or Chrome to log in.',
+  "On iPhone, you'll find the compass or Safari icon at the top right.",
+  'Open in browser',
+  'Copy link',
+  'Copied',
+  'The wallet does not open inside another page. Open it in its own tab to log in with your passkey.',
+  'Open in its own tab',
+  'Open your passkey wallet first.',
+  'This passkey does not match the addresses of this account. The wallet was not opened.',
+  'The wallet is not available on this host.',
+  'The network fee rate of this payment is above the current fast rate.',
+  'The network fee of this payment is too high for its amount.',
+  'The prepared payment pays to an address type this wallet cannot size.',
+  'This passkey cannot hold a wallet on this device.',
+  'This operating system cannot sign in with a passkey.',
+  'This operating system ({{version}}) cannot sign in with a passkey.',
+  'Log in',
+  'The passkey wallet was revoked.',
+  'A passkey is a digital key that replaces passwords.',
+  'You log in to your wallet only with this passkey. DFX never sees your keys.',
+  '1 to {{max}} characters.',
+  'Try again',
+  'Wallet',
+  'Settings',
+  'Total balance',
+  'Show wallet',
+  'Hide wallet',
+  'Your wallet',
+  'Addresses',
+  'Lightning (Spark)',
+  'Ethereum & EVM',
+  'Buy',
+  'Sell',
+  'Send',
+  'Receive',
+  'Bank purchase',
+  'Receive Bitcoin to my address',
+  'Send Bitcoin to an address',
+  'History',
+  'Show more',
+  'That is all your transactions.',
+  'Loading more transactions',
+  'No transactions yet.',
+  'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.',
+  'Use another passkey',
+  'Passkey on this device',
+  'Unlocked',
+  'Security',
+  'Export recovery phrase',
+  'Help',
+  'Reload data',
+  'Check passkey status',
+  'Record a diagnostic',
+  'You will sign in again',
+  'Danger zone',
+  'Block passkey',
+  'This passkey will no longer open the wallet. This cannot be undone.',
+  'You confirm one last time with this passkey.',
+  'I understand that this cannot be undone.',
+  'Cancel',
+  'Block',
+  'Your 12 recovery words are the master key to this wallet. Read each point and confirm it. Only then can you show the words.',
+  'Before you continue',
+  'I understand: whoever has these words controls my funds.',
+  'With the 12 words, anyone can take everything in this wallet, even without your passkey.',
+  'I will never give the words to anyone, not even to DFX.',
+  'DFX never asks for your words – not by phone, e-mail, chat or support – and cannot restore them for you. Anyone who asks for them wants to steal from you.',
+  'I will never enter the words on a website or in a message.',
+  'Do not type them into a website, app, chat or e-mail, and do not keep them as a screenshot, photo or in a cloud. Fake pages and stolen backups are the most common way funds are lost.',
+  'I will write the words down on paper and keep them in a safe place.',
+  'Write them down offline and in the right order. Keep the paper where only you can reach it and where it is protected from loss and damage.',
+  'Nobody is watching and my screen is not being shared or recorded.',
+  'Check that no person and no camera can see your screen, and that screen sharing, remote access and screen recording are switched off.',
+  'I understand: if I lose both my passkey and these words, my funds are lost.',
+  'The passkey and the 12 words are the only two ways into this wallet. DFX cannot restore either of them.',
+  'Next, you confirm with your passkey. The words then appear on this screen.',
+  'Show recovery phrase',
+  'Your 12 recovery words',
+  'Before you close this window',
+  'Write the words down on paper in this order and check each one. Do not copy them, take a screenshot or store them on a device. Keep the paper safe and never show it to anyone. DFX will never ask for these words.',
+  'Done',
+  'Address copied',
+  'DFX home',
+  'Currency',
+  'Close',
+  'Actions',
+  'Diagnostic recorded.',
+  'Active',
+  'Unknown',
+  'Copy address',
+  'Not available yet',
+  'Payout pending',
+  'Could not load transactions.',
+  'Matches',
+  'Bitcoin Regtest',
+  'Bitcoin Testnet4',
+  'Received Bitcoin',
+  'Sent Bitcoin',
+  'Sent to yourself',
+  'Unconfirmed',
+  'Amount (sats)',
+  'sats',
+  'To',
+  'Change',
+  'Available {{amount}} sats',
+  'Send everything',
+  'The network fee is taken from the amount.',
+  'Enter an amount above 0 sats.',
+  'That is more than you have.',
+  'Enter a smaller amount, or use Send everything.',
+  'Insufficient funds',
+  'Network fee',
+  'Fast',
+  'Normal',
+  'Slow',
+  '{{rate}} sat/vB',
+  'Fee estimates are not available.',
+  'Check the payment',
+  'Confirm and send',
+  'The payment could not be prepared',
+  'Nothing was sent. Try again.',
+  'Sending…',
+  'Another payment from this wallet is still being sent.',
+  'Sent',
+  'Back',
+  'This payment was already submitted.',
+  'Transaction ID',
+  'Payment sent',
+  'Waiting for confirmation',
+  'DFX could not be reached',
+  'Your wallet is fine. Try again in a moment.',
+  'Sending is not available for this wallet yet.',
+  'Data reloaded.',
+  'Passkeys on this account: {{count}}.',
+  'Only your most recent transactions are shown.',
+  'All Bitcoin addresses of this wallet are used. This address is shown again; payments to a reused address are easier to link to you.',
+  'The DFX login request does not match this wallet. Nothing was signed.',
+  'The DFX session does not belong to this wallet. Nothing was signed.',
+  'The prepared payment does not match your request. Nothing was signed.',
+  'Transaction',
+  'Loading transaction…',
+  'Could not load the transaction.',
+  'Transaction not found',
+  'This transaction is not in the history of this wallet.',
+  'This transaction is not in the loaded history. Only your most recent transactions are loaded.',
+  'Back to wallet',
+  'Status',
+  'Network',
+  'Block height',
+  'Confirmed',
+  'Confirmed (1 confirmation)',
+  'Confirmed ({{count}} confirmations)',
+  'Not yet in a block',
+  'Copy transaction ID',
+  'Transaction ID copied',
+  'View in block explorer',
+  'Display',
+  'Language',
+  'Test value at the Bitcoin price',
+  'Balance',
+  'Bitcoin price',
+  'Period',
+  'All',
+  'Chart not available',
+  'Loading chart',
+  '{{label}} over {{period}}: from {{start}} to {{end}}.',
+  // Password wallet of a passkey without PRF.
+  'Set your wallet password',
+  'Your passkey cannot hold the wallet key on this device. A personal password protects your wallet instead. DFX never sees this password.',
+  'Nobody can reset a lost password, not even DFX. Write it down and keep it in a safe place.',
+  'Unlock your wallet',
+  'Enter the password of this wallet.',
+  'Password',
+  'Confirm password',
+  'Current password',
+  'New password',
+  'At least {{min}} characters.',
+  'The password needs at least {{min}} characters.',
+  'The passwords do not match.',
+  'Please enter the password.',
+  'This password is not correct.',
+  'Too many attempts. Please wait a while and try again.',
+  'Set password',
+  'Unlock',
+  'Securing your wallet. This can take a few seconds…',
+  'Change password',
+  'Your browser then asks for your passkey to confirm the change.',
+  'The password was changed.',
+  // Stay unlocked on this device, the switch to unlock, and the words of a password wallet.
+  'Keep the wallet unlocked on this device for {{days}} days. Signing in with your passkey is still required.',
+  'Unlocked on this device until {{date}}.',
+  'Ask for the password on this device',
+  'This device now asks for the password at the next sign-in.',
+  'The password of this wallet is already set. Enter it to open the wallet.',
+  'Next, enter the password of this wallet. The words then appear on this screen.',
+];
+
+// Network names and the fee unit read the same in every language.
+const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats'];
+
+const unchangedTranslations: Record<string, string[]> = {
+  de: [
+    'EVM',
+    'Bitcoin',
+    'Spark',
+    'Wallet',
+    'Lightning (Spark)',
+    'Ethereum & EVM',
+    'Normal',
+    'Status',
+    ...sameEverywhere,
+  ],
+  fr: [
+    'EVM',
+    'Bitcoin',
+    'Spark',
+    'Wallet',
+    'Actions',
+    'Transaction',
+    'Contacts',
+    'Lightning (Spark)',
+    'Ethereum & EVM',
+    'Normal',
+    ...sameEverywhere,
+  ],
+  it: ['EVM', 'Bitcoin', 'Spark', 'Wallet', 'Password', 'Lightning (Spark)', 'Ethereum & EVM', ...sameEverywhere],
+};
+
+const paymentSimulationKeys = [
+  'Test environment only',
+  'Simulate payment',
+  'Payment simulated. The purchase is now processed like a real bank transfer.',
+  'Simulate payout',
+  'Payout simulated.',
+  'The simulation failed. Please try again.',
+];
+
+it('translates the STG/DEV simulation texts in German, French and Italian', () => {
+  for (const messages of [de['screens/payment'], fr['screens/payment'], italian['screens/payment']]) {
+    for (const key of paymentSimulationKeys) {
+      const value = (messages as Record<string, string>)[key];
+      expect(typeof value).toBe('string');
+      expect(value.trim()).not.toBe('');
+      expect(value).not.toBe(key);
+    }
+  }
+});
+
+function checkAddedTranslations(language: string, messages: Record<string, string>): void {
+  for (const key of addedHomeKeys) {
+    expect(typeof messages[key]).toBe('string');
+    expect(messages[key].trim()).not.toBe('');
+    expect(messages[key]).toBe(messages[key].trim());
+    if (!unchangedTranslations[language].includes(key)) expect(messages[key]).not.toBe(key);
+  }
+}
+
+it('translates each addedHomeKeys entry in German, French and Italian', () => {
+  for (const [language, messages] of [
+    ['de', de['screens/home']],
+    ['fr', fr['screens/home']],
+    ['it', italian['screens/home']],
+  ] as const) {
+    checkAddedTranslations(language, messages);
+  }
+});
+
+it('names the two wallet actions as the owner asked and drops the desk Swap label', () => {
+  const expected = {
+    de: { Receive: 'Empfangen', Send: 'Senden' },
+    fr: { Receive: 'Recevoir', Send: 'Envoyer' },
+    it: { Receive: 'Ricevi', Send: 'Invia' },
+  };
+  for (const [language, messages] of [
+    ['de', de['screens/home']],
+    ['fr', fr['screens/home']],
+    ['it', italian['screens/home']],
+  ] as const) {
+    const home = messages as Record<string, string>;
+    expect({ Receive: home.Receive, Send: home.Send }).toEqual(expected[language]);
+    expect(home.Swap).toBeUndefined();
+  }
+});
+
+it('no longer mentions a Safe key the Bitcoin-only passkey wallet does not have', () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    for (const [key, value] of Object.entries(messages)) {
+      expect(key).not.toMatch(/Safe key/);
+      expect(value).not.toMatch(/Safe-Schlüssel|clé du Safe|chiave del Safe/);
+    }
+  }
+});
+
+it('keeps the existing generic error translated', () => {
+  const key = 'Something went wrong. Please try again.';
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    expect(messages[key].trim()).not.toBe('');
+    expect(messages[key]).not.toBe(key);
+  }
+});
+
+it('rejects missing and empty translations of added home keys', () => {
+  const missing: Record<string, string> = { ...de['screens/home'] };
+  delete missing['EVM'];
+  expect(() => checkAddedTranslations('de', missing)).toThrow();
+  const empty = { ...de['screens/home'], EVM: '' };
+  expect(() => checkAddedTranslations('de', empty)).toThrow();
+  const whitespace = { ...de['screens/home'], EVM: ' ' };
+  expect(() => checkAddedTranslations('de', whitespace)).toThrow();
+});

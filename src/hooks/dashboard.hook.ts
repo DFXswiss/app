@@ -1,9 +1,12 @@
 import { useMemo } from 'react';
 import {
+  DfxBankAccount,
   FinancialChangesEntry,
   FinancialChangesResponse,
   FinancialLogChartResponse,
   FinancialLogResponse,
+  KundengelderExtract,
+  KundengelderTxList,
   LatestBalanceResponse,
   RefRewardRecipient,
 } from 'src/dto/dashboard.dto';
@@ -73,6 +76,31 @@ export function useDashboard() {
     });
   }
 
+  async function getKundengelderExtract(year: number): Promise<KundengelderExtract> {
+    return call<KundengelderExtract>({
+      url: `dashboard/financial/kundengelder?year=${year}`,
+      method: 'GET',
+    });
+  }
+
+  async function getDfxBanks(): Promise<DfxBankAccount[]> {
+    return call<DfxBankAccount[]>({
+      url: 'bank',
+      method: 'GET',
+    });
+  }
+
+  async function getKundengelderLines(year: number, iban: string, line: string): Promise<KundengelderTxList> {
+    const params = new URLSearchParams();
+    params.set('year', String(year));
+    params.set('iban', iban);
+    params.set('line', line);
+    return call<KundengelderTxList>({
+      url: `dashboard/financial/kundengelder/lines?${params.toString()}`,
+      method: 'GET',
+    });
+  }
+
   return useMemo(
     () => ({
       getFinancialLog,
@@ -81,6 +109,9 @@ export function useDashboard() {
       getLatestBalance,
       getLatestChanges,
       getRefRecipients,
+      getKundengelderExtract,
+      getDfxBanks,
+      getKundengelderLines,
     }),
     [call],
   );

@@ -1,40 +1,27 @@
 name: "CodeQL Advanced"
 
+# On request only (owner decision of 2026-12-09): no pull_request, push or
+# schedule trigger. Start it by hand on the branch to analyse:
+# `gh workflow run codeql.yml --repo DFXswiss/app --ref <branch>` (CONTRIBUTING.md,
+# "Tests on demand"). It is no required check of a pull request.
 on:
-  push:
-    branches: [ "develop", "main" ]
-  pull_request:
-    branches: [ "develop", "main" ]
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
-    inputs:
-      pr_number:
-        description: PR number when kicked by ci-on-ready (empty = manual full run)
-        required: false
-        type: string
-      base_ref:
-        description: PR base branch when kicked by ci-on-ready
-        required: false
-        type: string
 
-# Draft-skip runs must not share the working group: concurrency fires before
-# the job `if:` and would cancel a live Ready dispatch.
+# Least privilege by default; the analyze job raises only what CodeQL needs.
+permissions:
+  contents: read
+
+# One run per branch; a newer manual run of the same branch replaces the older one.
 concurrency:
-  group: codeql-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}-${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'ci:full')) && 'run' || 'skip' }}
+  group: codeql-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    # Draft skip only: a skipped required check counts as passing, which is
-    # acceptable only because GitHub cannot merge a draft. Ready is handled
-    # exclusively by ci-on-ready.yaml. Never listen to ready_for_review here.
-    if: >
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'ci') ||
-      contains(github.event.pull_request.labels.*.name, 'ci:full')
     runs-on: ubuntu-latest
+    # Guard, not a target: both languages analyse without a build (build-mode: none).
+    timeout-minutes: 9
     permissions:
       security-events: write
       packages: read

@@ -10,21 +10,33 @@ factories, auth, db, and the other helpers) or from a specific module such as
 | Service  | URL / connection                                                        |
 | -------- | ----------------------------------------------------------------------- |
 | API      | `http://api:3000` (`E2E_API_URL`), routes under `/v1` (KYC under `/v2`) |
-| Frontend | `http://frontend`                                                       |
+| Frontend | `http://frontend.e2e.test`                                              |
 | Postgres | `sql-dfx-api-loc:5432`, db `dfx`, user `sa`                             |
 
-A local forwarder on `127.0.0.1:3000` (started by the tests image entrypoint) also relays to the real API. That is why `http://localhost:3000` works from inside the container even though no API process runs there — code paths that hit `localhost` directly (e.g. server-built KYC-step URLs under `Environment.LOC`) need it.
+A local forwarder on `127.0.0.1:3000` (started by the tests image entrypoint) also relays to front-api (`E2E_LOOPBACK_UPSTREAM`), which sends `/v1/wallet/*` to wallet-api and every other path it does not answer itself to the real API. That is why `http://localhost:3000` works from inside the container even though no API process runs there — code paths that hit `localhost` directly (e.g. server-built KYC-step URLs under `Environment.LOC`) need it.
+
+The same entrypoint generates and exports a fresh `TEST_IBAN` and a distinct
+`TEST_COUNTERPARTY_IBAN` for every tests container. Both are valid synthetic Swiss IBANs with the
+non-bank clearing number `00000`; the fixture module rejects missing, malformed or equal values
+before a test can write them, and the entrypoint does not log them. A case that approves its bank data takes its own
+fresh IBAN (`syntheticSwissIban()` in `specs/transactions.spec.ts`), because an approved IBAN belongs to one account only.
+
+The `/wallet` unlock-form cases and the payment simulation cases open `http://localhost:3001` and relay that port to the frontend (a local page host is the only one in this stack that shows the simulations). The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`. The hosted-relying-party cases (`passkey-wallet-hosted.spec.ts`) open `https://stg-app.dfx.swiss` and `https://dev-app.dfx.swiss`, which the browser of the tests container resolves to `tls-edge`, and relay `http://localhost:3002` and `:3003` to the STG and DEV builds.
 
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
-`ENVIRONMENT=loc` mocks outbound HTTP, disables mail, and sets `DISABLED_PROCESSES=*` (no crons).
+`ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
+The api service in `compose.yml` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`
+(it overrides the older value in `env/api.env`). `Scorechain`,
+`UserDataRiskStatus`, `Buy`, `Sell` and `SupportDebug` are request-path gates, not jobs, so still no cron runs. Swap stays off through the
+API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
 
-Elevated API endpoints (Admin / Compliance / Support / RealUnit) also require staff KYC
+Elevated API endpoints (Admin / Compliance / Support / RealUnit / Debug) also require staff KYC
 clearance: a non-empty `user_data.verifiedName` plus the account's `user_data.id` in the
 in-memory `staffKycClearance` set. `loginAs` sets `verifiedName` on every call.
-`global.setup.ts` seeds the `staffKycClearance` setting for all six harness roles once per
-test run and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
+`global.setup.ts` seeds the `staffKycClearance` setting for the seven roles User, Admin, Compliance,
+Support, Marketing, RealUnit and Debug once per test run (the Partner routes do not require it) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
 roles reach gated endpoints/screens instead of being redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**
@@ -51,7 +63,7 @@ without this workaround `PUT /v1/buy/paymentInfos` hangs or fails.
 
 **Wallet indices**
 
-- Sibling `auth.ts` reserves indices `0–6` for `loginAs` / default `testWallet`.
+- Sibling `auth.ts` reserves indices `0–7` for `loginAs` / default `testWallet`.
 - Factories use indices `100 + counter` so they never collide with role wallets.
 - The factory counter no longer starts at `0` in every process: once per process it is raised
   to a value derived from the DB (highest already-used `FACTORY_WALLET_INDEX_BASE`-relative
@@ -103,7 +115,7 @@ the "level 50 but no limit granted" case instead.
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Path**            | API `POST /v1/bankAccount`                                                                                                                                                                                                                                          |
 | **Returns**         | `{ bankAccountId, iban }` (ids are `bank_data` rows)                                                                                                                                                                                                                |
-| **Options**         | `iban` (default `CH9300762011623852957`), `label`                                                                                                                                                                                                                   |
+| **Options**         | `iban` (default `TEST_IBAN`, generated at container start), `label`                                                                                                                                                                                                 |
 | **Preconditions**   | Authenticated JWT; IBAN must pass `IsDfxIban`                                                                                                                                                                                                                       |
 | **IBAN validation** | `IsDfxIban` is **async**: format (`ibantools`) + blacklist from DB + BIC lookup via `BankAccountService` (may call external IBAN service). CH/LI domestic IBANs do not fail solely on missing BIC. Under `loc`, mocked HTTP can still break bank-detail enrichment. |
 
@@ -112,7 +124,7 @@ the "level 50 but no limit granted" case instead.
 |                                     |                                                                                                                                                                                                             |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Path**                            | Default **API `POST /v1/buy`** `{ asset }`. Optional `withPaymentInfo: true` → **`PUT /v1/buy/paymentInfos`** (frontend path).                                                                              |
-| **Returns**                         | `{ buyId, routeId?, assetId? }`                                                                                                                                                                             |
+| **Returns**                         | `{ buyId, routeId?, assetId?, requestId?, remittanceInfo? }` (`requestId` / `remittanceInfo` only when `withPaymentInfo` is true)                                                                           |
 | **Options**                         | `assetId`, `withPaymentInfo`, `currencyId`, `amount`, `iban`                                                                                                                                                |
 | **Preconditions**                   | JWT; seeded buyable asset                                                                                                                                                                                   |
 | **Why not paymentInfos by default** | Payment-info creation runs pricing through services that call outbound HTTP. With `HttpService` mocked in `loc`, that path often fails. `POST /buy` still creates a real buy route for list/detail screens. |
@@ -138,12 +150,12 @@ the "level 50 but no limit granted" case instead.
 
 ### `createTransaction(options?)`
 
-|             |                                                                                                                                                                                                                   |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Path**    | **SQL only** for process rows (creates user/routes via other factories as needed)                                                                                                                                 |
-| **Returns** | `{ transactionId, uid, buyCryptoId?, buyFiatId?, bankTxId?, cryptoInputId?, buyId?, sellId?, userId?, userDataId? }`                                                                                              |
-| **Options** | `state`: `completed_buy` (default) \| `pending_buy` \| `completed_sell` \| `pending_sell` \| `bank_tx_only`; `userId` / `userDataId` / `jwt`; `buyId` / `sellId`; amounts / AML fields                            |
-| **Why SQL** | In production, `buy_crypto` / `buy_fiat` are created by crons reacting to bank txs / crypto deposits. Here `DISABLED_PROCESSES=*` disables those jobs. There is no customer API to force a completed process row. |
+|             |                                                                                                                                                                                                                                                                                                                                  |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Path**    | **SQL** for process rows (creates user/routes via other factories as needed). `waiting_for_payment_buy` is **API**: `PUT /buy/paymentInfos` + confirm.                                                                                                                                                                           |
+| **Returns** | `{ transactionId?, uid, buyCryptoId?, buyFiatId?, bankTxId?, cryptoInputId?, buyId?, sellId?, userId?, userDataId?, remittanceInfo? }` (`transactionId` absent for `waiting_for_payment_buy`; `remittanceInfo` only for that state)                                                                                              |
+| **Options** | `state`: `completed_buy` (default) \| `pending_buy` \| `waiting_for_payment_buy` \| `completed_sell` \| `pending_sell` \| `bank_tx_only`; `userId` / `userDataId` / `jwt`; `buyId` / `sellId`; amounts / AML fields                                                                                                              |
+| **Why SQL** | In production, `buy_crypto` / `buy_fiat` are created by crons reacting to bank txs / crypto deposits. Here `DISABLED_PROCESSES` lists those jobs, so they do not run. There is no customer API to force a completed process row. `waiting_for_payment_buy` is reachable through the public confirm path, so it does not use SQL. |
 
 **Tables involved (completed buy)**
 
@@ -167,12 +179,12 @@ the "level 50 but no limit granted" case instead.
 
 ### `createSupportIssue(jwt, options?)`
 
-|                   |                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------- |
-| **Path**          | API `POST /v1/support/issue`                                                          |
-| **Returns**       | `{ supportIssueId, uid, messageId? }`                                                 |
-| **Options**       | `type` (default `GenericIssue`), `reason` (default `Other`), `name`, `message`, `tag` |
-| **Preconditions** | User must have **mail** (factory sets it if missing)                                  |
+|                   |                                                                                                                                                                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Path**          | API `POST /v1/support/issue`                                                                                                                                                                                                                 |
+| **Returns**       | `{ supportIssueId, uid, messageId? }`                                                                                                                                                                                                        |
+| **Options**       | `type` (default `GenericIssue`), `reason` (default `Other`), `name`, `message`, `tag`, `file` (base64 data URL attached to the customer message the call creates), `fileName` (required with `file`; suffix of the stored support file name) |
+| **Preconditions** | User must have **mail** (factory sets it if missing)                                                                                                                                                                                         |
 
 ### `createPaymentLink(jwt, options?)`
 
@@ -208,11 +220,11 @@ the "level 50 but no limit granted" case instead.
 
 ### `createCallQueueEntry(options?)`
 
-|               |                                                                                                                                                                                                                                      |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Path**      | SQL on `user_data."phoneCallStatus"` (+ optional pending `buy_crypto` via `createTransaction`)                                                                                                                                       |
-| **Returns**   | `{ userDataId, phoneCallStatus?, transactionId?, buyCryptoId? }`                                                                                                                                                                     |
-| **Important** | **There is no `call_queue` table.** Support dashboard queues are derived (`support.service.ts`): phone statuses `Unavailable` / `Suspicious`, or pending txs with AML reasons such as `ManualCheckPhone`, `ManualCheckIpPhone`, etc. |
+|               |                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Path**      | SQL on `user_data."phoneCallStatus"` and `"phoneCallStatusDate"` (+ optional pending `buy_crypto` via `createTransaction`); against an API without the date column (before DFXswiss/backend#5614) the status alone                                                                                                                                                                                                                       |
+| **Returns**   | `{ userDataId, phoneCallStatus?, transactionId?, buyCryptoId? }`                                                                                                                                                                                                                                                                                                                                                                         |
+| **Important** | **There is no `call_queue` table.** Support dashboard queues are derived (`support.service.ts`) and list transactions: the reason queues the pending txs with AML reasons such as `ManualCheckPhone`, `ManualCheckIpPhone`, etc.; the Callback queue (key `UnavailableSuspicious`) the phone txs created on or before the `phoneCallStatusDate` of an `Unavailable` account, and the failed phone txs of a `UserRevokeDecision` account. |
 
 ### `cleanupCreatedData()`
 
@@ -230,37 +242,38 @@ The self-reference check is deliberately conservative for a key spanning several
   was never written.
 - `requireUnusedDeposit(blockchain)` — throws if no free deposit.
 - `ensurePersonalDataComplete(userDataId)` — SQL fill for `isDataComplete`.
-- `e2eMail(tag?)`, `TEST_IBAN`, `resetFactoryCounter()`.
+- `e2eMail(tag?)`, `TEST_IBAN`, `TEST_COUNTERPARTY_IBAN`, `resetFactoryCounter()`.
 
 ---
 
 ## States that are **not** achievable (or hard)
 
-| Goal                                                             | Why not                                                                                                                                                                                                                                                                                                              |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real bank/crypto **arrival** → auto process                      | Crons disabled (`DISABLED_PROCESSES=*`)                                                                                                                                                                                                                                                                              |
-| Live **price-based** payment infos                               | Outbound HTTP mocked; CoinGecko/etc. unreliable                                                                                                                                                                                                                                                                      |
-| Full **Sumsub / IdNow** KYC completion                           | External ident providers mocked; use `createKycStep` + SQL `kycLevel`                                                                                                                                                                                                                                                |
-| Mail **verification codes** after first mail                     | Mail sending disabled; first `PUT /v2/user/mail` applies immediately when mail was null                                                                                                                                                                                                                              |
-| Real **Lightning** payment-link API path                         | No Lightning deposits from EVM seed; factory uses SQL synthetic Lightning deposit                                                                                                                                                                                                                                    |
-| Direct **call_queue** row                                        | Derived view only — set phone status / AML reason                                                                                                                                                                                                                                                                    |
-| Mail-login + **TOTP** second factor                              | Staff/mail login with TOTP is not automated here. Elevated (KYC-gated) access via `loginAs` for Admin/Compliance/Support/RealUnit **is** reliable after global.setup seeds staff KYC clearance — only the mail+TOTP path remains unautomated.                                                                        |
-| Payout / batch **Complete** with on-chain `txId` from real chain | No blockchain nodes; factory sets placeholder `txId` / amounts for UI only                                                                                                                                                                                                                                           |
-| **Checkout / card** txs                                          | External Checkout provider mocked; not covered by these factories                                                                                                                                                                                                                                                    |
-| Customer-created RealUnit **buy quote** via `/buy`               | Full buy→quote path needs live pricing / payment-info services that fail under `loc` mocks. Specs that need a `WaitingForPayment` quote **SQL-insert** a `transaction_request` row instead. That proves admin list/detail/deactivate against the real API, **not** that a customer created the quote through `/buy`. |
+| Goal                                                             | Why not                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Real bank/crypto **arrival** → auto process                      | Crons disabled (`DISABLED_PROCESSES=*`)                                                                                                                                                                                                                                 |
+| Live **price-based** payment infos                               | Outbound HTTP is mocked. `global.setup.ts` backfills `price_rule` timestamps so `PUT /buy/paymentInfos` can complete from seed prices; without that backfill the path hangs or fails. Customer `WaitingForPayment` bank buys use this path (`waiting_for_payment_buy`). |
+| Full **Sumsub / IdNow** KYC completion                           | External ident providers mocked; use `createKycStep` + SQL `kycLevel`                                                                                                                                                                                                   |
+| Mail **verification codes** after first mail                     | Mail sending disabled; first `PUT /v2/user/mail` applies immediately when mail was null                                                                                                                                                                                 |
+| Real **Lightning** payment-link API path                         | No Lightning deposits from EVM seed; factory uses SQL synthetic Lightning deposit                                                                                                                                                                                       |
+| Direct **call_queue** row                                        | Derived view only — set phone status / AML reason                                                                                                                                                                                                                       |
+| Mail-login + **TOTP** second factor                              | Staff/mail login with TOTP is not automated here. Elevated (KYC-gated) access via `loginAs` for Admin/Compliance/Support/RealUnit **is** reliable after global.setup seeds staff KYC clearance — only the mail+TOTP path remains unautomated.                           |
+| Payout / batch **Complete** with on-chain `txId` from real chain | No blockchain nodes; factory sets placeholder `txId` / amounts for UI only                                                                                                                                                                                              |
+| **Checkout / card** txs                                          | External Checkout provider mocked; not covered by these factories                                                                                                                                                                                                       |
+| Customer-created RealUnit **buy quote** via `/buy`               | RealUnit admin quote screens still SQL-insert a `transaction_request` for a REALU token quote. That is not the customer bank-buy path: a `WaitingForPayment` CHF/EUR buy is created through `PUT /buy/paymentInfos` plus confirm (`waiting_for_payment_buy`).           |
 
 ### Transaction states attempted
 
-| State                                    | Supported? | Notes                                         |
-| ---------------------------------------- | ---------- | --------------------------------------------- |
-| `completed_buy`                          | Yes (SQL)  | `buy_crypto` Complete + bank_tx + transaction |
-| `pending_buy`                            | Yes (SQL)  | Created / Pending AML                         |
-| `completed_sell`                         | Yes (SQL)  | Needs sell route + crypto_input + buy_fiat    |
-| `pending_sell`                           | Yes (SQL)  | Same graph, incomplete flags                  |
-| `bank_tx_only`                           | Yes (SQL)  | Unmatched bank booking for compliance screens |
-| Batched / PayingOut / liquidity pipeline | No         | Would need batch entities + LM pipeline crons |
-| Chargeback completed                     | No         | Needs fiat_output + multi-step support flow   |
-| CheckoutTx-sourced buy                   | No         | External card provider                        |
+| State                                    | Supported? | Notes                                                                   |
+| ---------------------------------------- | ---------- | ----------------------------------------------------------------------- |
+| `completed_buy`                          | Yes (SQL)  | `buy_crypto` Complete + bank_tx + transaction                           |
+| `pending_buy`                            | Yes (SQL)  | Created / Pending AML                                                   |
+| `waiting_for_payment_buy`                | Yes (API)  | `PUT /buy/paymentInfos` + confirm; TransactionRequest WaitingForPayment |
+| `completed_sell`                         | Yes (SQL)  | Needs sell route + crypto_input + buy_fiat                              |
+| `pending_sell`                           | Yes (SQL)  | Same graph, incomplete flags                                            |
+| `bank_tx_only`                           | Yes (SQL)  | Unmatched bank booking for compliance screens                           |
+| Batched / PayingOut / liquidity pipeline | No         | Would need batch entities + LM pipeline crons                           |
+| Chargeback completed                     | No         | Needs fiat_output + multi-step support flow                             |
+| CheckoutTx-sourced buy                   | No         | External card provider                                                  |
 
 ---
 

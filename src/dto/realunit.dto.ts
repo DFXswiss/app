@@ -82,6 +82,18 @@ export interface HoldersResponse {
   totalCount: number;
 }
 
+export type HolderRegistration = 'all' | 'registered' | 'unregistered';
+
+export interface AdminHolder extends Holder {
+  mail: string | null;
+}
+
+export interface AdminHoldersResponse {
+  holders: AdminHolder[];
+  pageInfo: PageInfo;
+  totalCount: number;
+}
+
 export interface PriceHistoryEntry {
   timestamp: string;
   chf: number;
@@ -110,6 +122,10 @@ export interface RealUnitQuote {
 
 export function quoteIsDeactivated(quote: Pick<RealUnitQuote, 'deactivatedAt'>): boolean {
   return quote.deactivatedAt != null && quote.deactivatedAt !== '';
+}
+
+export interface RealUnitBuyLimit {
+  maxTokensPerTx: number | null;
 }
 
 export interface RealUnitTransaction {
@@ -174,6 +190,8 @@ export interface RealunitContextInterface {
   quotesError: boolean;
   transactionsError: boolean;
   priceHistoryError: boolean;
+  holdersError: boolean;
+  tokenInfoError: boolean;
   buyVolume: RealUnitBuyVolumePoint[];
   buyVolumeLoading: boolean;
   buyVolumeError: boolean;

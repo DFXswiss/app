@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const USER_DATA_ID = 2001;
 const STAFF_ACCOUNT = 9001;
@@ -89,6 +89,7 @@ function jwt(): string {
     account: STAFF_ACCOUNT,
     user: STAFF_ACCOUNT,
     role: 'Compliance',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
 }
@@ -219,9 +220,7 @@ test.describe('Call-queue outcome form signature', () => {
 
     const form = signatureBlock.locator('xpath=ancestor::div[contains(@class,"rounded-lg")][1]');
     await form.scrollIntoViewIfNeeded();
-    await expect(form).toHaveScreenshot('compliance-call-queue-outcome-signature.png', {
-      maxDiffPixels: 5000,
-    });
+    await expect(form).toHaveScreenshot('compliance-call-queue-outcome-signature.png', {});
 
     expect(seenGets).toContain('/v1/support/issue/clerk');
     expect(seenGets).not.toContain(`/v1/support/${STAFF_ACCOUNT}`);

@@ -11,7 +11,10 @@ import {
   Utils,
 } from '@dfx.swiss/react';
 import {
+  DfxIcon,
   Form,
+  IconSize,
+  IconVariant,
   SpinnerSize,
   StyledButton,
   StyledButtonWidth,
@@ -30,6 +33,7 @@ import { EditBankAccount } from 'src/components/overlay/edit-bank-overlay';
 import { EditOverlay } from 'src/components/overlay/edit-overlay';
 import { AddBankAccount } from 'src/components/payment/add-bank-account';
 import { addressLabel, PhoneCallTimeLabels } from 'src/config/labels';
+import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWalletContext } from 'src/contexts/wallet.context';
@@ -38,6 +42,8 @@ import { useAnchor } from 'src/hooks/anchor.hook';
 import { useUserGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { appOrigin } from 'src/util/app-origin';
+import { displayWalletAddress } from 'src/util/lnurl';
 import { blankedAddress, sortAddressesByBlockchain } from 'src/util/utils';
 
 interface FormData {
@@ -47,7 +53,7 @@ interface FormData {
   acceptCall: boolean;
 }
 
-enum OverlayType {
+export enum OverlayType {
   NONE,
   DELETE_ADDRESS,
   DELETE_ACCOUNT,
@@ -67,6 +73,62 @@ const OverlayHeader: { [key in OverlayType]: string } = {
   [OverlayType.DELETE_BANK_ACCOUNT]: 'Delete bank account',
 };
 
+// Irreversible account actions. A third-party page can frame the app (README, iframe integration) or embed it as
+// the widget and show this screen, by in-app navigation or a direct load (public/_headers sends no framing header
+// for /settings, see there); it could then lay a decoy over these buttons (clickjacking). Embedded, they are not
+// offered: a link opens the settings in their own tab.
+const FRAME_REFUSED_OVERLAYS = [
+  OverlayType.DELETE_ADDRESS,
+  OverlayType.DELETE_ACCOUNT,
+  OverlayType.DELETE_BANK_ACCOUNT,
+];
+
+export const SETTINGS_FRAMED_BODY =
+  'Deleting your account, an address or a bank account does not work inside another page. Open the settings in their own tab to do it.';
+export const SETTINGS_FRAMED_LINK = 'Open settings in their own tab';
+
+// The link is absolute because the widget runs on the integrator's host.
+function SettingsFrameNote(): JSX.Element {
+  const { translate } = useSettingsContext();
+
+  return (
+    <StyledVerticalStack full gap={2} center>
+      <p className="text-dfxGray-700 text-sm text-center">{translate('screens/settings', SETTINGS_FRAMED_BODY)}</p>
+      <a
+        href={`${appOrigin()}/settings`}
+        target="_blank"
+        rel="noopener"
+        className="text-center font-bold text-dfxBlue-800 underline"
+      >
+        {translate('screens/settings', SETTINGS_FRAMED_LINK)}
+      </a>
+    </StyledVerticalStack>
+  );
+}
+
+function useSavedFlash(): [boolean, () => void] {
+  const [visible, setVisible] = useState(false);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>();
+
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current !== undefined) {
+        clearTimeout(timeoutRef.current);
+      }
+    };
+  }, []);
+
+  function flash(): void {
+    setVisible(true);
+    if (timeoutRef.current !== undefined) {
+      clearTimeout(timeoutRef.current);
+    }
+    timeoutRef.current = setTimeout(() => setVisible(false), 2000);
+  }
+
+  return [visible, flash];
+}
+
 export default function SettingsScreen(): JSX.Element {
   const { translate, language, currency, availableLanguages, changeLanguage, changeCurrency } = useSettingsContext();
   const { currencies } = useFiatContext();
@@ -75,12 +137,14 @@ export default function SettingsScreen(): JSX.Element {
   const { navigate } = useNavigation();
   const { rootRef } = useLayoutContext();
   const { bankAccounts, updateAccount, isLoading: isLoadingBankAccounts } = useBankAccountContext();
+  const { isEmbedded } = useAppHandlingContext();
 
   const verificationCallRef = useRef<HTMLHeadingElement>(null);
   useAnchor('call', verificationCallRef, !isUserLoading);
 
   const [overlayData, setOverlayData] = useState<UserAddress | BankAccount>();
   const [overlayType, setOverlayType] = useState<OverlayType>(OverlayType.NONE);
+  const [open, setOpen] = useState(false);
 
   useUserGuard('/login');
 
@@ -91,6 +155,8 @@ export default function SettingsScreen(): JSX.Element {
   } = useForm<FormData>();
   const selectedLanguage = useWatch({ control, name: 'language' });
   const selectedCurrency = useWatch({ control, name: 'currency' });
+  const [languageSaved, flashLanguage] = useSavedFlash();
+  const [currencySaved, flashCurrency] = useSavedFlash();
   const selectedPreferredPhoneTimes = useWatch({ control, name: 'preferredPhoneTimes' });
   const acceptCall = useWatch({ control, name: 'acceptCall' });
 
@@ -118,12 +184,14 @@ export default function SettingsScreen(): JSX.Element {
   useEffect(() => {
     if (selectedLanguage && selectedLanguage?.id !== language?.id) {
       changeLanguage(selectedLanguage);
+      flashLanguage();
     }
   }, [selectedLanguage]);
 
   useEffect(() => {
     if (selectedCurrency && selectedCurrency?.id !== currency?.id) {
       changeCurrency(selectedCurrency);
+      flashCurrency();
     }
   }, [selectedCurrency]);
 
@@ -164,30 +232,50 @@ export default function SettingsScreen(): JSX.Element {
       ) : (
         <StyledVerticalStack full gap={8}>
           <StyledVerticalStack full gap={4}>
-            <Form control={control} errors={errors}>
-              <StyledDropdown<Language>
-                rootRef={rootRef}
-                name="language"
-                label={translate('screens/settings', 'Language')}
-                smallLabel={true}
-                placeholder={translate('general/actions', 'Select') + '...'}
-                items={availableLanguages}
-                labelFunc={(item) => item.name}
-                descriptionFunc={(item) => item.foreignName}
-              />
-            </Form>
+            <div className="relative w-full">
+              <div
+                data-testid="settings-saved-language"
+                className={`absolute text-sm text-dfxRed-100 text-right w-full pr-4 pointer-events-none transition-opacity duration-100 ${
+                  languageSaved ? 'opacity-100' : 'opacity-0'
+                }`}
+              >
+                {translate('screens/payment', 'Saved')}!
+              </div>
+              <Form control={control} errors={errors}>
+                <StyledDropdown<Language>
+                  rootRef={rootRef}
+                  name="language"
+                  label={translate('screens/settings', 'Language')}
+                  smallLabel={true}
+                  placeholder={translate('general/actions', 'Select') + '...'}
+                  items={availableLanguages}
+                  labelFunc={(item) => item.name}
+                  descriptionFunc={(item) => item.foreignName}
+                />
+              </Form>
+            </div>
 
-            <Form control={control} errors={errors}>
-              <StyledDropdown
-                rootRef={rootRef}
-                name="currency"
-                label={translate('screens/settings', 'Currency')}
-                smallLabel={true}
-                placeholder={translate('general/actions', 'Select') + '...'}
-                items={currencies ?? []}
-                labelFunc={(item) => item.name}
-              />
-            </Form>
+            <div className="relative w-full">
+              <div
+                data-testid="settings-saved-currency"
+                className={`absolute text-sm text-dfxRed-100 text-right w-full pr-4 pointer-events-none transition-opacity duration-100 ${
+                  currencySaved ? 'opacity-100' : 'opacity-0'
+                }`}
+              >
+                {translate('screens/payment', 'Saved')}!
+              </div>
+              <Form control={control} errors={errors}>
+                <StyledDropdown
+                  rootRef={rootRef}
+                  name="currency"
+                  label={translate('screens/settings', 'Currency')}
+                  smallLabel={true}
+                  placeholder={translate('general/actions', 'Select') + '...'}
+                  items={currencies ?? []}
+                  labelFunc={(item) => item.name}
+                />
+              </Form>
+            </div>
           </StyledVerticalStack>
 
           {isLoadingBankAccounts ? (
@@ -220,15 +308,19 @@ export default function SettingsScreen(): JSX.Element {
                             setOverlayType(OverlayType.EDIT_BANK_ACCOUNT);
                           },
                         },
-                        {
-                          label: translate('general/actions', 'Delete'),
-                          // onClick: () => updateAccount(account.id, { active: false }),
-                          onClick: () => {
-                            setOverlayData(account);
-                            setOverlayType(OverlayType.DELETE_BANK_ACCOUNT);
-                          },
-                          closeOnClick: true,
-                        },
+                        ...(isEmbedded
+                          ? []
+                          : [
+                              {
+                                label: translate('general/actions', 'Delete'),
+                                // onClick: () => updateAccount(account.id, { active: false }),
+                                onClick: () => {
+                                  setOverlayData(account);
+                                  setOverlayType(OverlayType.DELETE_BANK_ACCOUNT);
+                                },
+                                closeOnClick: true,
+                              },
+                            ]),
                       ].concat(
                         !account.default
                           ? {
@@ -258,7 +350,7 @@ export default function SettingsScreen(): JSX.Element {
                 return {
                   key: address.address,
                   label: address.label ?? address.wallet,
-                  subLabel: blankedAddress(address.address, { width }),
+                  subLabel: displayWalletAddress(address.address, { width }),
                   isDisabled,
                   tag:
                     address.address === user?.activeAddress?.address
@@ -289,7 +381,7 @@ export default function SettingsScreen(): JSX.Element {
                         setOverlayData(address);
                         setOverlayType(OverlayType.DELETE_ADDRESS);
                       },
-                      hidden: isDisabled,
+                      hidden: isDisabled || isEmbedded,
                     },
                   ],
                 };
@@ -347,14 +439,32 @@ export default function SettingsScreen(): JSX.Element {
           )}
 
           <StyledVerticalStack full gap={2}>
-            <h1 className="text-dfxGray-800 font-semibold text-base flex justify-center items-center">
+            <button
+              type="button"
+              className="text-dfxGray-800 font-semibold text-base flex justify-center items-center gap-1 w-full"
+              aria-expanded={open}
+              onClick={() => setOpen((current) => !current)}
+            >
               {translate('screens/settings', 'Danger Zone')}
-            </h1>
-            <StyledButton
-              width={StyledButtonWidth.FULL}
-              label={translate('general/actions', 'Delete account')}
-              onClick={() => setOverlayType(OverlayType.DELETE_ACCOUNT)}
-            />
+              <DfxIcon icon={open ? IconVariant.EXPAND_LESS : IconVariant.EXPAND_MORE} size={IconSize.LG} />
+            </button>
+            {open && isEmbedded && <SettingsFrameNote />}
+            {open && !isEmbedded && (
+              <StyledVerticalStack full gap={4}>
+                <p className="text-dfxGray-700 text-sm text-center">
+                  {translate(
+                    'screens/settings',
+                    'Deleting your account ends our business relationship. Under Swiss law we are required to retain all data for 10 years and then permanently delete it.',
+                  )}
+                </p>
+                <StyledButton
+                  className="dfx-wallet-danger"
+                  width={StyledButtonWidth.FULL}
+                  label={translate('general/actions', 'Delete account')}
+                  onClick={() => setOverlayType(OverlayType.DELETE_ACCOUNT)}
+                />
+              </StyledVerticalStack>
+            )}
           </StyledVerticalStack>
         </StyledVerticalStack>
       )}
@@ -368,17 +478,20 @@ interface SettingsOverlayProps {
   onClose: () => void;
 }
 
-function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): JSX.Element {
+export function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): JSX.Element {
   const { user } = useUserContext();
   const { width } = useWindowContext();
   const { translate } = useSettingsContext();
   const { setWallet } = useWalletContext();
   const { deleteAddress, deleteAccount, renameAddress } = useUserContext();
   const { updateAccount } = useBankAccountContext();
+  const { isEmbedded } = useAppHandlingContext();
+
+  if (isEmbedded && FRAME_REFUSED_OVERLAYS.includes(type)) return <SettingsFrameNote />;
 
   switch (type) {
     case OverlayType.DELETE_ADDRESS:
-      const formattedAddress = blankedAddress(data ? addressLabel(data as UserAddress) : '', { width });
+      const formattedAddress = displayWalletAddress(data ? addressLabel(data as UserAddress) : '', { width });
 
       return (
         <ConfirmationOverlay
@@ -392,6 +505,7 @@ function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): JSX.Ele
           }
           cancelLabel={translate('general/actions', 'Cancel')}
           confirmLabel={translate('general/actions', 'Delete')}
+          destructive
           onCancel={onClose}
           onConfirm={async () => {
             if (data) {
@@ -408,10 +522,11 @@ function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): JSX.Ele
         <ConfirmationOverlay
           message={translate(
             'screens/settings',
-            'Your data will remain on our servers temporarily before permanent deletion. If you have any questions, please contact our support team.',
+            'Deleting your account ends our business relationship. Under Swiss law we are required to retain all data for 10 years and then permanently delete it.',
           )}
           cancelLabel={translate('general/actions', 'Cancel')}
           confirmLabel={translate('general/actions', 'Delete')}
+          destructive
           onCancel={onClose}
           onConfirm={async () => {
             await deleteAccount();
@@ -463,6 +578,7 @@ function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): JSX.Ele
           }
           cancelLabel={translate('general/actions', 'Cancel')}
           confirmLabel={translate('general/actions', 'Delete')}
+          destructive
           onCancel={onClose}
           onConfirm={async () => {
             await updateAccount(bankAccount.id, { active: false });

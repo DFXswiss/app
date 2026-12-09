@@ -1,15 +1,34 @@
 /**
  * Financial dashboard screens (useAdminGuard: Admin only).
  *
- * Cron-fed financial_log data is empty under DISABLED_PROCESSES=* — empty charts/summary
+ * Cron-fed financial_log data is empty because those processes are listed in DISABLED_PROCESSES — empty charts/summary
  * cards are the expected normal state, not a bug. history / history/expenses lack .catch on
  * Promise.all; overview / live / liquidity catch load errors and degrade cleanly.
  */
 
 import type { Locator, Page } from '@playwright/test';
-import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, queryOne, test } from './fixtures';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import {
+  apiGet,
+  expect,
+  gotoWithSession,
+  loginAs,
+  normPath,
+  openScreen,
+  queryOne,
+  queryRows,
+  required,
+  settleFinancialHubDestination,
+  test,
+  waitForFinancialDestinationRequests,
+} from './fixtures';
 
-/** Routes owned by this lane's dashboard half (8 paths). */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Routes owned by this lane's dashboard half (10 paths). */
 const DASHBOARD_ROUTES = [
   '/dashboard',
   '/dashboard/financial',
@@ -19,6 +38,8 @@ const DASHBOARD_ROUTES = [
   '/dashboard/financial/history/expenses',
   '/dashboard/financial/liquidity',
   '/dashboard/financial/log-validity',
+  '/dashboard/financial/kundengelder',
+  '/dashboard/financial/kundengelder/lines',
 ] as const;
 
 const FINANCIAL_HUB_TILES: { title: string; path: string }[] = [
@@ -28,6 +49,7 @@ const FINANCIAL_HUB_TILES: { title: string; path: string }[] = [
   { title: 'Liquidity', path: '/dashboard/financial/liquidity' },
   { title: 'Expenses', path: '/dashboard/financial/history/expenses' },
   { title: 'Log Validity', path: '/dashboard/financial/log-validity' },
+  { title: 'Kundengelder', path: '/dashboard/financial/kundengelder' },
 ];
 
 function attachErrorListeners(page: Page): { pageErrors: string[]; consoleErrors: string[] } {
@@ -157,8 +179,13 @@ test.describe('Financial dashboard', () => {
       await expect(page.getByText(tile.title, { exact: true })).toBeVisible();
     }
 
+    // URL-only waits let the next openScreen abort in-flight destination GETs
+    // (financial/latest|log|changes, plus shell language/user/asset/bankAccount) with
+    // net::ERR_ABORTED and fail the strict console check. Settle each destination's real
+    // requests + post-load UI before leaving it.
     for (const tile of FINANCIAL_HUB_TILES) {
       await openScreen(page, '/dashboard/financial', jwt);
+      const destinationRequests = waitForFinancialDestinationRequests(page, tile.path);
       await page.getByText(tile.title, { exact: true }).click();
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
@@ -166,6 +193,7 @@ test.describe('Financial dashboard', () => {
           timeout: 15000,
         })
         .toBe(tile.path);
+      await settleFinancialHubDestination(page, tile.path, destinationRequests);
     }
 
     assertNoErrors(pageErrors, consoleErrors);
@@ -258,7 +286,7 @@ test.describe('Financial dashboard', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  test('/dashboard/financial/log-validity: forms render; non-existent log ID yields handled ErrorHint', async ({
+  test('/dashboard/financial/log-validity: ID error, empty range sweep and info point are handled', async ({
     page,
   }) => {
     const { jwt } = await loginAs('Admin');
@@ -270,7 +298,7 @@ test.describe('Financial dashboard', () => {
     await expect(page.getByRole('heading', { name: 'By financial range / threshold' })).toBeVisible();
     await expect(page.getByPlaceholder('1234')).toBeVisible();
 
-    // No financial_log rows in this stack — do not seed via SQL; error path is the reliable write check.
+    // No financial_log rows in this stack — do not seed via SQL. A missing ID exercises the handled error path.
     await page.getByPlaceholder('1234').fill('999999999');
     await page.getByRole('button', { name: 'Set valid = true' }).first().click();
     await expect(page.getByText(/Set validity of log/)).toBeVisible();
@@ -279,6 +307,86 @@ test.describe('Financial dashboard', () => {
     await expect(
       page.getByText('Something went wrong. Please try again. If the issue persists please reach out to our support.'),
     ).toBeVisible();
+
+    // The empty dataset exercises the real range API and deterministically affects zero entries.
+    const rangeSection = page.getByRole('heading', { name: 'By financial range / threshold' }).locator('..');
+    await rangeSection.locator('input[type="datetime-local"]').first().fill('2026-01-01T00:00');
+    await rangeSection.getByPlaceholder('Reason').fill('E2E empty range sweep');
+    await rangeSection.getByRole('button', { name: 'Set valid = false' }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await expect(page.getByText('Updated 0 entries to valid = false.')).toBeVisible();
+
+    await rangeSection.locator('input[type="datetime-local"]').first().fill('2026-01-01T00:00');
+    await rangeSection.getByPlaceholder('Reason').fill('E2E empty info point');
+    await rangeSection.getByRole('button', { name: 'Add info point (set valid)' }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await expect(page.getByText('No matching entries; no info point was recorded.')).toBeVisible();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  test('/dashboard/financial/kundengelder: heading, year select, extract GET ok', async ({ page }) => {
+    const { jwt } = await loginAs('Admin');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    const extractRequests = waitForFinancialDestinationRequests(page, '/dashboard/financial/kundengelder');
+    await openScreen(page, '/dashboard/financial/kundengelder', jwt);
+    const responses = await extractRequests;
+    expect(responses.every((r) => r.ok())).toBeTruthy();
+    await expect(page.getByRole('heading', { name: 'Kundengelder' })).toBeVisible();
+    await expect(page.getByLabel('Jahr')).toBeVisible();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // Every bank row with an IBAN and a currency becomes a sheet of the extract, titled with the bank's name.
+  // The CSV export must write a formula-like title as text: a leading = becomes '=, embedded quotes are
+  // doubled, and the amounts stay plain numbers.
+  test('/dashboard/financial/kundengelder: CSV export writes a formula-like account name as text', async ({ page }) => {
+    const { jwt } = await loginAs('Admin');
+
+    const tag = randomUUID().slice(0, 8);
+    const bankName = `=HYPERLINK("http://example.com","e2e-kg-${tag}")`;
+    const iban = `CH00E2EKG${tag.toUpperCase()}`;
+    // Inert: the bank neither receives nor sends, so no route or payout picks it.
+    const [bank] = await queryRows<{ id: number }>(
+      `INSERT INTO bank (name, iban, bic, currency, receive, send, "amlEnabled")
+       VALUES ($1, $2, 'E2EKGXXX', 'CHF', false, false, false) RETURNING id`,
+      [bankName, iban],
+    );
+    try {
+      await openScreen(page, '/dashboard/financial/kundengelder', jwt);
+      await expect(page.getByRole('heading', { name: 'Kundengelder' })).toBeVisible();
+      const exportButton = page.getByRole('button', { name: 'Export CSV' });
+      await expect(exportButton).toBeEnabled({ timeout: 20000 });
+
+      const download = page.waitForEvent('download', { timeout: 30000 });
+      await exportButton.click();
+      const csv = readFileSync(required(await (await download).path(), 'CSV download must be saved'), 'utf8');
+
+      const title = `${bankName} CHF`;
+      const escaped = `"'${title.replace(/"/g, '""')}"`;
+      const lines = csv.split('\n');
+      const sheetRows = lines.filter((line) => line.includes(`e2e-kg-${tag}`));
+      expect(sheetRows.length, 'the export lists the seeded sheet').toBeGreaterThan(0);
+      for (const row of sheetRows) expect(row.startsWith(`${escaped};`), row).toBe(true);
+      expect(lines, 'the sheet sum row keeps its amount numeric').toContainEqual(
+        expect.stringMatching(new RegExp(`^${escapeRegExp(escaped)};;Soll;;Summe;-?\\d+\\.\\d{2};CHF;$`)),
+      );
+    } finally {
+      await queryRows(`DELETE FROM bank WHERE id = $1`, [bank.id]);
+    }
+  });
+
+  test('/dashboard/financial/kundengelder/lines opens the bookings page', async ({ page }) => {
+    const { jwt } = await loginAs('Admin');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/dashboard/financial/kundengelder/lines', jwt);
+    await expect(page.getByRole('heading', { name: 'Buchungen' })).toBeVisible();
+    await expect(page.getByText('Die Buchung fehlt.')).toBeVisible();
 
     assertNoErrors(pageErrors, consoleErrors);
   });

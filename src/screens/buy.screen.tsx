@@ -15,6 +15,7 @@ import {
   useAuthContext,
   useBuy,
   useFiat,
+  useFiatContext,
   useSessionContext,
   useUserContext,
   Utils,
@@ -23,7 +24,6 @@ import {
 import { Urls } from 'src/config/urls';
 import {
   AssetIconVariant,
-  Form,
   IconColor,
   SpinnerSize,
   StyledButton,
@@ -43,18 +43,23 @@ import { FieldPath, FieldPathValue, useForm, useWatch } from 'react-hook-form';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-buy';
 import { useWindowContext } from 'src/contexts/window.context';
 import { getKycErrorFromMessage } from 'src/util/api-error';
-import { blankedAddress } from 'src/util/utils';
+import { displayWalletAddress } from 'src/util/lnurl';
+import { isProvisionalApproval } from 'src/util/provisional-approval';
 import { ErrorHint } from '../components/error-hint';
-import { ExchangeRate } from '../components/exchange-rate';
+import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-rate';
+import { ReceivingAddress } from '../components/order/receiving-address';
 import { AddressSwitch } from '../components/payment/address-switch';
 import { BuyCompletion } from '../components/payment/buy-completion';
 import { PrivateAssetHint } from '../components/private-asset-hint';
 import { QuoteErrorHint } from '../components/quote-error-hint';
+import { QuoteRequestError, SESSION_EXPIRED_ERROR } from '../components/quote-request-error';
 import { SanctionHint } from '../components/sanction-hint';
 import { addressLabel } from '../config/labels';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
 import { useSettingsContext } from '../contexts/settings.context';
+import { TradeForm } from '../components/trade-form';
+import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
@@ -65,8 +70,8 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { usePersonalIbanRows } from '../hooks/personal-iban-rows.hook';
 import { usePersonalIbanSelection } from '../hooks/personal-iban.hook';
 import {
-  FRICK_CURRENCIES,
   deriveEffectivePersonalIbanProvider,
+  displayedFrickCurrencies,
   getPersonalIbanErrorMessage,
   getPersonalIbanKycMessage,
   getYapealAlternative,
@@ -76,6 +81,7 @@ import {
   isUnrecognizedPersonalIbanSelector,
   isVerifiedFrickPersonalIbanResponse,
   isVerifiedYapealPersonalIbanResponse,
+  personalIbanMismatchSentence,
 } from '../util/personal-iban';
 
 enum Side {
@@ -133,6 +139,7 @@ export default function BuyScreen(): JSX.Element {
   const { logout } = useSessionContext();
   const { session } = useAuthContext();
   const { currencies, receiveFor, confirmFor } = useBuy();
+  const { currencies: fiatCurrencies } = useFiatContext();
   const { toSymbol } = useFiat();
   const { assets, getAssets } = useAssetContext();
   const { getAsset, isSameAsset } = useAsset();
@@ -168,6 +175,7 @@ export default function BuyScreen(): JSX.Element {
   const { toString } = useBlockchain();
   const { width } = useWindowContext();
   const { rootRef } = useLayoutContext();
+  const walletDesign = useWalletDesign();
   const { isInitialized } = useAppHandlingContext();
   const activeUser =
     user !== undefined && user.accountId === customerIdentity ? user : undefined;
@@ -311,6 +319,9 @@ export default function BuyScreen(): JSX.Element {
   const personalIbanSelector = activeSuppressPersonalIban
     ? undefined
     : requestedPersonalIban;
+  const activeFiatNames =
+    fiatCurrencies == null ? undefined : fiatCurrencies.map((currency) => currency.name);
+  const displayedFrickCurrencyList = displayedFrickCurrencies(activeFiatNames).join(', ');
 
   // form
   const { control, handleSubmit, setValue, resetField } = useForm<FormData>();
@@ -551,6 +562,7 @@ export default function BuyScreen(): JSX.Element {
   const selectedPersonalIbanProvider = isPersonalIbanApplicable(
     selectedCurrency?.name,
     selectedPaymentMethod,
+    activeFiatNames,
   )
     ? effectiveProvider
     : undefined;
@@ -635,6 +647,7 @@ export default function BuyScreen(): JSX.Element {
     isPersonalIbanApplicable(
       debouncedValidatedData.currency.name,
       debouncedValidatedData.paymentMethod,
+      activeFiatNames,
     );
   const requestPersonalIbanProvider = isPersonalIbanEligible
     ? requestEffectiveProvider
@@ -795,6 +808,12 @@ export default function BuyScreen(): JSX.Element {
           return;
         setPaymentInfoState(undefined);
 
+        // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
+        if (error.statusCode === 401) {
+          setErrorMessage(SESSION_EXPIRED_ERROR);
+          return;
+        }
+
         // The client snapshot allowed the automatic Frick default (KYC >= 50), but the
         // authoritative server-side check rejected it with KycRequired. Do not show the blocking
         // KYC screen for a choice the customer never made themselves: retry without a selector
@@ -821,10 +840,12 @@ export default function BuyScreen(): JSX.Element {
           return;
         }
         const personalIbanErrorText = personalIbanErrorApplies
-          ? getPersonalIbanErrorMessage(error.message)
+          ? getPersonalIbanErrorMessage(error.message, activeFiatNames)
           : undefined;
         if (personalIbanErrorText) {
-          setErrorMessage(translate('screens/payment', personalIbanErrorText));
+          setErrorMessage(
+            translate('screens/payment', personalIbanErrorText, { currencies: displayedFrickCurrencyList }),
+          );
           if (error.message?.includes('PersonalIbanProviderNotAvailable') === true) {
             setPersonalIbanProviderUnavailable({
               value: true,
@@ -866,6 +887,8 @@ export default function BuyScreen(): JSX.Element {
     setCustomAmountError(undefined);
     setKycError(undefined);
     setKycMessageOverride(undefined);
+
+    if (isProvisionalApproval(buy)) return;
 
     switch (buy.error) {
       case TransactionError.AMOUNT_TOO_LOW:
@@ -947,6 +970,7 @@ export default function BuyScreen(): JSX.Element {
   }
 
   function onSubmit(_data?: FormData) {
+    if (isProvisionalApproval(paymentInfo)) return;
     if (spendClearedByUserRef.current || targetClearedByUserRef.current) return;
     if (
       !paymentInfo ||
@@ -1010,6 +1034,20 @@ export default function BuyScreen(): JSX.Element {
         ) {
           return;
         }
+        // Backend returns 409 when already confirmed (e.g. client missed the first response). The same status
+        // is used for deactivated quotes (`Transaction request is deactivated`) and must not look like success.
+        if (
+          error.statusCode === 409 &&
+          error.message === 'Transaction request is already confirmed'
+        ) {
+          setCompletedPaymentInfo({
+            info: confirmingPaymentInfo,
+            identity: confirmingCustomerIdentity,
+          });
+          setShowsCompletion(true);
+          scrollToTop();
+          return;
+        }
         setPersonalIbanProviderUnavailable(undefined);
         setErrorMessage(
           error.message !== undefined ? error.message : 'Unknown error',
@@ -1051,6 +1089,7 @@ export default function BuyScreen(): JSX.Element {
     asset: Validations.Required,
     currency: Validations.Required,
   });
+  const handleFormSubmit = handleSubmit(onSubmit);
 
   const showsActiveCompletion = showsCompletion && activeCompletedPaymentInfo !== undefined;
   const title = showsActiveCompletion
@@ -1098,13 +1137,36 @@ export default function BuyScreen(): JSX.Element {
     !activeContinueWithoutPersonalIban &&
     ((personalIbanSelector !== undefined &&
       paymentInfoPaymentMethod !== undefined &&
-      !isPersonalIbanApplicable(paymentInfo.currency.name, paymentInfoPaymentMethod)) ||
+      !isPersonalIbanApplicable(paymentInfo.currency.name, paymentInfoPaymentMethod, activeFiatNames)) ||
       personalIbanProviderVerificationFailed);
 
   const isUnrecognizedBlocked =
     validatedData != null &&
     isUnrecognizedPersonalIbanSelector(personalIbanSelector) &&
     errorMessage != null;
+
+  const hasVisibleQuoteDisclosure =
+    paymentInfo != null &&
+    !kycError &&
+    !errorMessage &&
+    !customAmountError &&
+    !(selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private'));
+
+  const quoteDisclosure = hasVisibleQuoteDisclosure && paymentInfo ? (
+    <ExchangeRate
+      exchangeRate={paymentInfo.exchangeRate}
+      rate={paymentInfo.rate}
+      fees={paymentInfo.fees}
+      feeCurrency={paymentInfo.currency}
+      from={paymentInfo.currency}
+      to={paymentInfo.asset}
+      steps={paymentInfo.priceSteps}
+      amountIn={paymentInfo.amount}
+      amountOut={paymentInfo.estimatedAmount}
+      type={TransactionType.BUY}
+      walletDesign={walletDesign}
+    />
+  ) : null;
 
   return (
     <>
@@ -1119,97 +1181,96 @@ export default function BuyScreen(): JSX.Element {
           navigateOnClose
         />
       ) : (
-        <form
-          className="w-full"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSubmit();
-          }}
-        >
-        <Form
-          control={control}
-          rules={rules}
-          errors={{}}
-          onSubmit={handleSubmit(onSubmit)}
-          translate={translateError}
-          hasFormElement={false}
-        >
-          <StyledVerticalStack gap={8} full center>
+        <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
+          <StyledVerticalStack gap={8} full center className="dfx-wallet-trade-stack">
             {availableCurrencies && availableAssets && (
               <>
-                <StyledVerticalStack gap={2} full>
-                  <h2 className="text-dfxGray-700">{translate('screens/buy', 'You spend')}</h2>
-                  <StyledHorizontalStack gap={1}>
-                    <div className="flex-[3_1_9rem]">
-                      <StyledInput
-                        type="number"
-                        placeholder="0.00"
-                        prefix={selectedCurrency && toSymbol(selectedCurrency)}
-                        name="amount"
-                        forceError={customAmountError != null}
-                        forceErrorMessage={customAmountError}
-                        loading={isLoading === Side.SPEND}
-                        disabled={isLoading === Side.SPEND}
-                        full
-                      />
-                    </div>
-                    <div className="flex-[1_0_9rem]">
-                      <StyledDropdown<Fiat>
-                        rootRef={rootRef}
-                        name="currency"
-                        placeholder={translate('general/actions', 'Select') + '...'}
-                        items={availableCurrencies}
-                        labelFunc={(item) => item.name}
-                        descriptionFunc={(item) => toDescription(item)}
-                        full
-                      />
-                    </div>
-                  </StyledHorizontalStack>
-                </StyledVerticalStack>
+                <div className="dfx-wallet-amount-card">
+                  <StyledVerticalStack gap={2} full className="dfx-wallet-amount-row">
+                    <h2 className="text-dfxGray-700">{translate('screens/buy', 'You spend')}</h2>
+                    <StyledHorizontalStack gap={1}>
+                      <div className="flex-[3_1_9rem]">
+                        <StyledInput
+                          type="number"
+                          placeholder="0.00"
+                          prefix={selectedCurrency && toSymbol(selectedCurrency)}
+                          name="amount"
+                          forceError={customAmountError != null}
+                          forceErrorMessage={customAmountError}
+                          loading={isLoading === Side.SPEND}
+                          disabled={isLoading === Side.SPEND}
+                          full
+                        />
+                      </div>
+                      <div className="flex-[1_0_9rem]">
+                        <StyledDropdown<Fiat>
+                          rootRef={rootRef}
+                          name="currency"
+                          placeholder={translate('general/actions', 'Select') + '...'}
+                          items={availableCurrencies}
+                          labelFunc={(item) => item.name}
+                          descriptionFunc={(item) => toDescription(item)}
+                          full
+                        />
+                      </div>
+                    </StyledHorizontalStack>
+                  </StyledVerticalStack>
 
-                <StyledVerticalStack gap={2} full>
-                  <h2 className="text-dfxGray-700">
-                    {translate('screens/buy', paymentInfo?.rate === 1 ? 'You get' : 'You get about')}
-                  </h2>
-                  <StyledHorizontalStack gap={1}>
-                    <div className="flex-[3_1_9rem]">
-                      <StyledInput
-                        type="number"
-                        name="targetAmount"
-                        loading={isLoading === Side.GET}
-                        disabled={isLoading === Side.GET}
-                        full
-                      />
-                    </div>
-                    <div className="flex-[1_0_9rem]">
-                      <StyledSearchDropdown<Asset>
-                        rootRef={rootRef}
-                        name="asset"
-                        placeholder={translate('general/actions', 'Select') + '...'}
-                        items={availableAssets}
-                        labelFunc={(item) => item.name}
-                        assetIconFunc={(item) => item.name as AssetIconVariant}
-                        descriptionFunc={(item) => item.description}
-                        filterFunc={(item: Asset, search?: string | undefined) =>
-                          !search || item.name.toLowerCase().includes(search.toLowerCase())
-                        }
-                        full
-                      />
-                    </div>
-                  </StyledHorizontalStack>
+                  <StyledVerticalStack gap={2} full className="dfx-wallet-amount-row">
+                    <h2 className="text-dfxGray-700">
+                      {translate('screens/buy', paymentInfo?.rate === 1 ? 'You get' : 'You get about')}
+                    </h2>
+                    <StyledHorizontalStack gap={1}>
+                      <div className="flex-[3_1_9rem]">
+                        <StyledInput
+                          type="number"
+                          name="targetAmount"
+                          loading={isLoading === Side.GET}
+                          disabled={isLoading === Side.GET}
+                          full
+                        />
+                      </div>
+                      <div className="flex-[1_0_9rem]">
+                        <StyledSearchDropdown<Asset>
+                          rootRef={rootRef}
+                          name="asset"
+                          placeholder={translate('general/actions', 'Select') + '...'}
+                          items={availableAssets}
+                          labelFunc={(item) => item.name}
+                          assetIconFunc={(item) => item.name as AssetIconVariant}
+                          descriptionFunc={(item) => item.description}
+                          filterFunc={(item: Asset, search?: string | undefined) =>
+                            !search || item.name.toLowerCase().includes(search.toLowerCase())
+                          }
+                          full
+                        />
+                      </div>
+                    </StyledHorizontalStack>
 
-                  {!hideTargetSelection && (
-                    <StyledDropdown<Address>
-                      rootRef={rootRef}
-                      name="address"
-                      items={addressItems}
-                      labelFunc={(item) => blankedAddress(item.address, { width })}
-                      descriptionFunc={(item) => item.label}
-                      full
-                      forceEnable
-                    />
-                  )}
-                </StyledVerticalStack>
+                    {!hideTargetSelection ? (
+                      <StyledDropdown<Address>
+                        rootRef={rootRef}
+                        name="address"
+                        items={addressItems}
+                        labelFunc={(item) => displayWalletAddress(item.address, { width })}
+                        descriptionFunc={(item) => item.label}
+                        full
+                        forceEnable
+                      />
+                    ) : selectedAddress?.chain ? (
+                      <ReceivingAddress address={selectedAddress.address} blockchain={selectedAddress.label} />
+                    ) : null}
+                  </StyledVerticalStack>
+
+                  {walletDesign &&
+                    (quoteDisclosure ? (
+                      <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">
+                        {quoteDisclosure}
+                      </div>
+                    ) : (
+                      <UnavailableFeeDisclosure />
+                    ))}
+                </div>
 
                 {isLoading && !paymentInfo ? (
                   <StyledVerticalStack center>
@@ -1218,7 +1279,19 @@ export default function BuyScreen(): JSX.Element {
                 ) : (
                   <>
                     {kycError && (
-                      <QuoteErrorHint type={TransactionType.BUY} error={kycError} message={kycMessageOverride} />
+                      <QuoteErrorHint
+                        type={TransactionType.BUY}
+                        error={kycError}
+                        message={kycMessageOverride}
+                        showAlreadyVerifiedLink={
+                          !walletDesign ||
+                          (hasAuthenticatedCustomer &&
+                            !isActiveUserLoading &&
+                            activeUser !== undefined &&
+                            activeUser.kyc.level === 0)
+                        }
+                        alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
+                      />
                     )}
 
                     {isUnrecognizedBlocked && (
@@ -1236,9 +1309,7 @@ export default function BuyScreen(): JSX.Element {
                     )}
 
                     {errorMessage && !isUnrecognizedBlocked && (
-                      <StyledVerticalStack center className="text-center">
-                        <ErrorHint message={errorMessage} />
-
+                      <QuoteRequestError message={errorMessage} onRetry={() => setRetryToken((token) => token + 1)}>
                         {activePersonalIbanProviderUnavailable && (
                           <StyledButton
                             width={StyledButtonWidth.FULL}
@@ -1247,15 +1318,7 @@ export default function BuyScreen(): JSX.Element {
                             color={StyledButtonColor.STURDY_WHITE}
                           />
                         )}
-
-                        <StyledButton
-                          width={StyledButtonWidth.MIN}
-                          label={translate('general/actions', 'Retry')}
-                          onClick={() => setRetryToken((token) => token + 1)}
-                          className="mt-4"
-                          color={StyledButtonColor.STURDY_WHITE}
-                        />
-                      </StyledVerticalStack>
+                      </QuoteRequestError>
                     )}
 
                     {paymentInfo &&
@@ -1265,39 +1328,31 @@ export default function BuyScreen(): JSX.Element {
                       (selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private') ? (
                         <PrivateAssetHint asset={selectedAsset} />
                       ) : needsPersonalIbanAcknowledgement ? (
-                        <StyledVerticalStack center className="text-center" gap={4}>
-                          <StyledInfoText iconColor={IconColor.BLUE}>
-                            {personalIbanProviderVerificationFailed
-                              ? translate(
-                                  'screens/payment',
-                                  'The personal IBAN response could not be verified for this offer. You can continue with the standard payment details, or cancel.',
-                                )
-                              : translate(
-                                  'screens/payment',
-                                  'Your requested personal IBAN is only available for EUR and CHF bank transfers, so it was not used for this offer.',
-                                )}
-                          </StyledInfoText>
-                          <StyledButton
-                            width={StyledButtonWidth.FULL}
-                            label={translate('screens/payment', 'Continue without personal IBAN')}
-                            onClick={handleContinueWithoutPersonalIban}
-                            color={StyledButtonColor.STURDY_WHITE}
-                          />
-                        </StyledVerticalStack>
+                        <>
+                          <StyledVerticalStack center className="text-center" gap={4}>
+                            <StyledInfoText iconColor={IconColor.BLUE}>
+                              {personalIbanProviderVerificationFailed
+                                ? translate(
+                                    'screens/payment',
+                                    'The personal IBAN response could not be verified for this offer. You can continue with the standard payment details, or cancel.',
+                                  )
+                                : translate(
+                                    'screens/payment',
+                                    personalIbanMismatchSentence(activeFiatNames),
+                                    { currencies: displayedFrickCurrencyList },
+                                  )}
+                            </StyledInfoText>
+                            <StyledButton
+                              width={StyledButtonWidth.FULL}
+                              label={translate('screens/payment', 'Continue without personal IBAN')}
+                              onClick={handleContinueWithoutPersonalIban}
+                              color={StyledButtonColor.STURDY_WHITE}
+                            />
+                          </StyledVerticalStack>
+                        </>
                       ) : (
                         <>
-                          <ExchangeRate
-                            exchangeRate={paymentInfo.exchangeRate}
-                            rate={paymentInfo.rate}
-                            fees={paymentInfo.fees}
-                            feeCurrency={paymentInfo.currency}
-                            from={paymentInfo.currency}
-                            to={paymentInfo.asset}
-                            steps={paymentInfo.priceSteps}
-                            amountIn={paymentInfo.amount}
-                            amountOut={paymentInfo.estimatedAmount}
-                            type={TransactionType.BUY}
-                          />
+                          {!walletDesign && quoteDisclosure}
 
                           <div>
                             <PaymentInformationContent
@@ -1313,6 +1368,14 @@ export default function BuyScreen(): JSX.Element {
                               }
                             />
                           </div>
+                          {isProvisionalApproval(paymentInfo) && (
+                            <StyledInfoText iconColor={IconColor.BLUE}>
+                              {translate(
+                                'screens/payment',
+                                'Your account is only provisionally approved. This allows you to make a deposit, but your crypto assets will only be delivered once your onboarding is complete.',
+                              )}
+                            </StyledInfoText>
+                          )}
                           <SanctionHint />
                           {activeFrickKycFallbackHint && (
                             <StyledInfoText iconColor={IconColor.BLUE}>
@@ -1327,17 +1390,20 @@ export default function BuyScreen(): JSX.Element {
                             !isPersonalIbanApplicable(
                               paymentInfo.currency.name,
                               paymentInfoPaymentMethod,
+                              activeFiatNames,
                             ) && (
                               <StyledInfoText iconColor={IconColor.BLUE}>
                                 {translate(
                                   'screens/payment',
-                                  'Your requested personal IBAN is only available for EUR and CHF bank transfers, so it was not used for this offer.',
+                                  personalIbanMismatchSentence(activeFiatNames),
+                                  { currencies: displayedFrickCurrencyList },
                                 )}
                               </StyledInfoText>
                             )}
-                          {!paymentInfo.isPersonalIban &&
+                          {!isProvisionalApproval(paymentInfo) &&
+                            !paymentInfo.isPersonalIban &&
                             (selectedCurrency?.name === undefined ||
-                              !FRICK_CURRENCIES.includes(selectedCurrency.name)) &&
+                              !displayedFrickCurrencies(activeFiatNames).includes(selectedCurrency.name)) &&
                             effectivePersonalIban === undefined && (
                               <StyledVerticalStack gap={4}>
                                 <h2 className="text-dfxBlue-800 text-center">
@@ -1367,15 +1433,18 @@ export default function BuyScreen(): JSX.Element {
                               small
                               dark
                             />
-                            <StyledButton
-                              width={StyledButtonWidth.FULL}
-                              label={translate('screens/buy', 'Click here once you have issued the transfer')}
-                              onClick={() => onSubmit()}
-                              disabled={!isQuoteFinal}
-                              isLoading={isConfirming}
-                              caps={false}
-                              className="mt-4"
-                            />
+                            {!isProvisionalApproval(paymentInfo) && (
+                              <StyledButton
+                                width={StyledButtonWidth.FULL}
+                                label={translate('screens/buy', 'Click here once you have issued the transfer')}
+                                onClick={() => onSubmit()}
+                                disabled={!isQuoteFinal}
+                                isLoading={isConfirming}
+                                caps={false}
+                                className="mt-4 dfx-wallet-primary-action"
+                                color={walletDesign ? StyledButtonColor.BLUE : undefined}
+                              />
+                            )}
                           </div>
                         </>
                       ))}
@@ -1384,8 +1453,7 @@ export default function BuyScreen(): JSX.Element {
               </>
             )}
           </StyledVerticalStack>
-        </Form>
-        </form>
+        </TradeForm>
       )}
     </>
   );

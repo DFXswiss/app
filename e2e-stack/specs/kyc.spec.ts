@@ -13,14 +13,18 @@ import {
   createUser,
   expect,
   gotoWithSession,
+  KYC_FILE_ERROR_TEXT,
   loginAs,
   openScreen,
   queryOne,
   signatureLogin,
   test,
+  waitForKycFileMetadataResponse,
+  waitForKycFileScreenSettled,
   waitForRow,
   withDb,
 } from './fixtures';
+import { proveStaffSession } from './fixtures/hardware-key-proof';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -53,6 +57,7 @@ async function uploadRealAdditionalDocument(
   userDataId: number,
   kycHash: string,
   tag: string,
+  fileBase64 = TEST_PNG_BASE64,
 ): Promise<{ stepId: number }> {
   const step = await createKycStep(userDataId, { name: 'AdditionalDocuments', sequenceNumber: 900 });
 
@@ -60,7 +65,7 @@ async function uploadRealAdditionalDocument(
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'x-kyc-code': kycHash },
     body: JSON.stringify({
-      file: `data:image/png;base64,${TEST_PNG_BASE64}`,
+      file: `data:image/png;base64,${fileBase64}`,
       fileName: `${tag}.png`,
     }),
   });
@@ -253,6 +258,386 @@ test.describe('KYC area e2e', () => {
   });
 
   // ---------------------------------------------------------------------------
+  // /kyc links with a code or a step
+  // ---------------------------------------------------------------------------
+
+  const CODE_PROMPT =
+    'This link belongs to a different account than the one you are signed in with. If you open the link, the data you enter is saved to that account.';
+  const STEP_PROMPT = 'Do you want to start the step "Personal data"?';
+
+  /** Collects the KYC code every API request of the page is sent with. */
+  function recordKycCodes(page: Page): string[] {
+    const codes: string[] = [];
+    page.on('request', (request) => {
+      const code = request.headers()['x-kyc-code'];
+      if (code) codes.push(code);
+    });
+    return codes;
+  }
+
+  async function lastKycStepId(userDataId: number, name: string): Promise<number> {
+    const row = await queryOne<{ id: number }>(
+      `SELECT COALESCE(MAX(id), 0) AS id FROM kyc_step WHERE "userDataId" = $1 AND name = $2`,
+      [userDataId, name],
+    );
+    return Number(row?.id ?? 0);
+  }
+
+  test('/kyc?code of another account asks first and continues with the own account', async ({ page }) => {
+    const own = await createUser({ tag: 'kyc-link-own', kycLevel: 0, language: 'EN' });
+    const other = await createUser({ tag: 'kyc-link-other', kycLevel: -10, language: 'EN' });
+    const ownHash = await kycHashOf(own.userDataId);
+    const otherHash = await kycHashOf(other.userDataId);
+    const codes = recordKycCodes(page);
+
+    await gotoWithSession(page, `/kyc?code=${otherHash}`, own.jwt);
+
+    await expect(page.getByText(CODE_PROMPT)).toBeVisible({ timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByText('Terminated', { exact: true })).toHaveCount(0);
+    // no KYC request at all before the choice
+    expect(codes).toEqual([]);
+
+    await page.getByRole('button', { name: 'Continue with my account' }).click();
+
+    await expect(page.getByText('Level 0', { exact: true })).toBeVisible({ timeout: 15000 });
+    expect(new URL(page.url()).searchParams.get('code')).toBeNull();
+    expect(codes).toContain(ownHash);
+    expect(codes).not.toContain(otherHash);
+  });
+
+  test('/kyc?code of another account opens the link after a click and keeps the session', async ({ page }) => {
+    const own = await createUser({ tag: 'kyc-link-open', kycLevel: 0, language: 'EN' });
+    const other = await createUser({ tag: 'kyc-link-opened', kycLevel: -10, language: 'EN' });
+    const otherHash = await kycHashOf(other.userDataId);
+
+    await gotoWithSession(page, `/kyc?code=${otherHash}`, own.jwt);
+    await page.getByRole('button', { name: 'Open link' }).click({ timeout: 15000 });
+
+    await expect(page.getByText('Terminated', { exact: true })).toBeVisible({ timeout: 15000 });
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).toBe(own.jwt);
+
+    // the choice is not kept: a reload asks again
+    await page.reload();
+    await expect(page.getByText(CODE_PROMPT)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Terminated', { exact: true })).toHaveCount(0);
+  });
+
+  test('/kyc?code with the own code loads the own account without asking', async ({ page }) => {
+    const own = await createUser({ tag: 'kyc-link-same', kycLevel: 0, language: 'EN' });
+    const ownHash = await kycHashOf(own.userDataId);
+
+    await gotoWithSession(page, `/kyc?code=${ownHash}`, own.jwt);
+
+    await expect(page.getByText('Level 0', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(CODE_PROMPT)).toHaveCount(0);
+  });
+
+  test('/kyc?code&step of another account asks for the account, then for the step', async ({ page }) => {
+    const own = await createUser({ tag: 'kyc-link-step-own', kycLevel: 0, language: 'EN' });
+    const other = await createUser({ tag: 'kyc-link-step-other', kycLevel: 0, language: 'EN' });
+    const otherHash = await kycHashOf(other.userDataId);
+    const before = await lastKycStepId(other.userDataId, 'PersonalData');
+
+    await gotoWithSession(page, `/kyc?code=${otherHash}&step=PersonalData`, own.jwt);
+    await page.getByRole('button', { name: 'Open link' }).click({ timeout: 15000 });
+
+    await expect(page.getByText(STEP_PROMPT)).toBeVisible({ timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+    expect(await lastKycStepId(other.userDataId, 'PersonalData')).toBe(before);
+
+    await page.getByRole('button', { name: 'Start' }).click();
+
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await waitForRow(
+      `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'PersonalData' AND id > $2`,
+      [other.userDataId, before],
+      20000,
+    );
+  });
+
+  test('/kyc?code of a merged account hands over to the account it was merged into', async ({ page }) => {
+    const own = await createUser({ tag: 'kyc-link-merge-own', kycLevel: 0, language: 'EN' });
+    const master = await createUser({ tag: 'kyc-link-merge-master', kycLevel: -10, language: 'EN' });
+    const merged = await createUser({ tag: 'kyc-link-merge-slave', kycLevel: 0, language: 'EN' });
+    await withDb(async (client) => {
+      await client.query(`UPDATE user_data SET status = 'Merged', firstname = $2 WHERE id = $1`, [
+        merged.userDataId,
+        `Merged into ${master.userDataId}`,
+      ]);
+    });
+    const mergedHash = await kycHashOf(merged.userDataId);
+    const masterHash = await kycHashOf(master.userDataId);
+
+    await gotoWithSession(page, `/kyc?code=${mergedHash}`, own.jwt);
+    await page.getByRole('button', { name: 'Open link' }).click({ timeout: 15000 });
+
+    await expect(page.getByText('Terminated', { exact: true })).toBeVisible({ timeout: 15000 });
+    expect(new URL(page.url()).searchParams.get('code')).toBe(masterHash);
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).toBeNull();
+  });
+
+  test('/kyc?code of a merged account does not carry the return target into the account it was merged into', async ({
+    page,
+  }) => {
+    const own = await createUser({ tag: 'kyc-link-merge-return-own', kycLevel: 0, language: 'EN' });
+    const master = await createUser({ tag: 'kyc-link-merge-return-master', kycLevel: -10, language: 'EN' });
+    const merged = await createUser({ tag: 'kyc-link-merge-return-slave', kycLevel: 0, language: 'EN' });
+    await withDb(async (client) => {
+      await client.query(`UPDATE user_data SET status = 'Merged', firstname = $2 WHERE id = $1`, [
+        merged.userDataId,
+        `Merged into ${master.userDataId}`,
+      ]);
+    });
+    const mergedHash = await kycHashOf(merged.userDataId);
+    const masterHash = await kycHashOf(master.userDataId);
+    const target = `/kyc?code=${mergedHash}&kyc-redirect=${encodeURIComponent('https://shares.realunit.ch/done')}`;
+
+    // a session launch clears sessionStorage, so the stored return target is set after it and read on the next load
+    await gotoWithSession(page, '/kyc', own.jwt);
+    await page.evaluate((value) => window.sessionStorage.setItem('dfx.kyc.redirect', value), target);
+    await page.goto(target);
+    await page.getByRole('button', { name: 'Open link' }).click({ timeout: 15000 });
+
+    await expect(page.getByText('Terminated', { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+    const url = new URL(page.url());
+    expect(url.pathname).toBe('/kyc');
+    expect(url.searchParams.get('code')).toBe(masterHash);
+    expect(url.searchParams.get('kyc-redirect')).toBeNull();
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).toBeNull();
+    expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.kyc.redirect'))).toBeNull();
+  });
+
+  test('/profile?code of a merged account does not go back to the return target of the merged account', async ({
+    page,
+  }) => {
+    const own = await createUser({ tag: 'kyc-link-merge-back-own', kycLevel: 0, language: 'EN' });
+    const master = await createUser({
+      tag: 'kyc-link-merge-back-master',
+      kycLevel: 30,
+      language: 'EN',
+      completePersonalData: true,
+    });
+    const merged = await createUser({ tag: 'kyc-link-merge-back-slave', kycLevel: 0, language: 'EN' });
+    await withDb(async (client) => {
+      await client.query(`UPDATE user_data SET status = 'Merged', firstname = $2 WHERE id = $1`, [
+        merged.userDataId,
+        `Merged into ${master.userDataId}`,
+      ]);
+    });
+    const mergedHash = await kycHashOf(merged.userDataId);
+    const target = `/kyc?code=${mergedHash}&kyc-redirect=${encodeURIComponent('https://shares.realunit.ch/done')}`;
+
+    // the app context reads the stored return target into memory on load; the master account already meets the
+    // profile level, so its profile screen goes back right after the handoff
+    await gotoWithSession(page, '/kyc', own.jwt);
+    await page.evaluate((value) => window.sessionStorage.setItem('dfx.kyc.redirect', value), target);
+    await page.goto(`/profile?code=${mergedHash}`);
+    await page.getByRole('button', { name: 'Open link' }).click({ timeout: 15000 });
+
+    await page.waitForURL((url) => !url.pathname.endsWith('/profile'), { timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+    expect(new URL(page.url()).pathname).not.toBe('/kyc');
+    expect(page.url()).not.toContain(mergedHash);
+    expect(page.url()).not.toContain('kyc-redirect');
+  });
+
+  test('/kyc after a session switch shows only the new account', async ({ page }) => {
+    const first = await createUser({ tag: 'kyc-switch-first', kycLevel: 0, language: 'EN' });
+    const second = await createUser({ tag: 'kyc-switch-second', kycLevel: -10, language: 'EN' });
+    const firstHash = await kycHashOf(first.userDataId);
+    const secondHash = await kycHashOf(second.userDataId);
+
+    await gotoWithSession(page, '/kyc', first.jwt);
+    await expect(page.getByText('Level 0', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    // the link of the second account asks first; gotoWithSession confirms the switch
+    const codes = recordKycCodes(page);
+    await gotoWithSession(page, '/kyc', second.jwt);
+
+    await expect(page.getByText('Terminated', { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByText('Level 0', { exact: true })).toHaveCount(0);
+    expect(codes).toContain(secondHash);
+    expect(codes).not.toContain(firstHash);
+  });
+
+  test('/kyc?address of another wallet after a session switch shows the wallet hint and loads nothing', async ({
+    page,
+  }) => {
+    const first = await createUser({ tag: 'kyc-wallet-first', kycLevel: 0, language: 'EN' });
+    const second = await createUser({ tag: 'kyc-wallet-second', kycLevel: -10, language: 'EN' });
+
+    await gotoWithSession(page, '/kyc', first.jwt);
+    await expect(page.getByText('Level 0', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    // the link applies the second account's session and names the first account's wallet
+    const codes = recordKycCodes(page);
+    await gotoWithSession(page, `/kyc?address=${first.address}`, second.jwt);
+
+    await expect(
+      page.getByText(`This page was opened for wallet ${first.address}. Sign out and connect that wallet.`),
+    ).toBeVisible({ timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByText('Terminated', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Level 0', { exact: true })).toHaveCount(0);
+    expect(codes).toEqual([]);
+  });
+
+  test('/kyc?address of the signed-in wallet after a session switch loads that account', async ({ page }) => {
+    const first = await createUser({ tag: 'kyc-wallet-same-first', kycLevel: 0, language: 'EN' });
+    const second = await createUser({ tag: 'kyc-wallet-same-second', kycLevel: -10, language: 'EN' });
+    const firstHash = await kycHashOf(first.userDataId);
+    const secondHash = await kycHashOf(second.userDataId);
+
+    await gotoWithSession(page, '/kyc', first.jwt);
+    await expect(page.getByText('Level 0', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    const codes = recordKycCodes(page);
+    await gotoWithSession(page, `/kyc?address=${second.address}`, second.jwt);
+
+    await expect(page.getByText('Terminated', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/This page was opened for wallet/)).toHaveCount(0);
+    expect(codes).toContain(secondHash);
+    expect(codes).not.toContain(firstHash);
+  });
+
+  test('/kyc?code without a session opens the link directly', async ({ page }) => {
+    const other = await createUser({ tag: 'kyc-link-mail', kycLevel: -10, language: 'EN' });
+    const otherHash = await kycHashOf(other.userDataId);
+
+    await page.goto(`/kyc?code=${otherHash}`);
+
+    await expect(page.getByText('Terminated', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(CODE_PROMPT)).toHaveCount(0);
+  });
+
+  test('/kyc?step asks a signed-in user before starting the step', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-step-link', kycLevel: 0, language: 'EN' });
+    const before = await lastKycStepId(user.userDataId, 'PersonalData');
+
+    await gotoWithSession(page, '/kyc?step=PersonalData', user.jwt);
+
+    await expect(page.getByText(STEP_PROMPT)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('input[name="firstname"]')).toHaveCount(0);
+    expect(await lastKycStepId(user.userDataId, 'PersonalData')).toBe(before);
+
+    await page.getByRole('button', { name: 'Start' }).click();
+
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await waitForRow(
+      `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'PersonalData' AND id > $2`,
+      [user.userDataId, before],
+      20000,
+    );
+  });
+
+  test('/kyc?step Cancel drops the step and shows the overview', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-step-cancel', kycLevel: 0, language: 'EN' });
+    const before = await lastKycStepId(user.userDataId, 'PersonalData');
+
+    await gotoWithSession(page, '/kyc?step=PersonalData', user.jwt);
+    await page.getByRole('button', { name: 'Cancel' }).click({ timeout: 15000 });
+
+    await expect(page.getByText('Level 0', { exact: true })).toBeVisible({ timeout: 15000 });
+    expect(new URL(page.url()).searchParams.get('step')).toBeNull();
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('input[name="firstname"]')).toHaveCount(0);
+    expect(await lastKycStepId(user.userDataId, 'PersonalData')).toBe(before);
+  });
+
+  test('/kyc?step with auto-start still waits for the step confirmation', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-step-auto', kycLevel: 0, language: 'EN' });
+    const steps = async () =>
+      Number(
+        (
+          await queryOne<{ n: number }>(`SELECT COUNT(*)::int AS n FROM kyc_step WHERE "userDataId" = $1`, [
+            user.userDataId,
+          ])
+        )?.n ?? 0,
+      );
+    const before = await steps();
+    // every KYC request of the page as "METHOD path"
+    const kycRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.headers()['x-kyc-code']) kycRequests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    });
+
+    await gotoWithSession(page, '/kyc?step=PersonalData&auto-start=true', user.jwt);
+
+    await expect(page.getByText(STEP_PROMPT)).toBeVisible({ timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+    expect(await steps()).toBe(before);
+    expect(kycRequests).toEqual([]);
+
+    await page.getByRole('button', { name: 'Start' }).click();
+
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await page.waitForLoadState('networkidle');
+    // only the chosen step starts; the automatic continuation (PUT /v2/kyc) does not run after Start
+    expect(
+      kycRequests.filter((request) => request.startsWith('GET ') && request.endsWith('/kyc/PersonalData')),
+    ).toHaveLength(1);
+    expect(kycRequests.filter((request) => request.startsWith('PUT ') && request.endsWith('/kyc'))).toEqual([]);
+  });
+
+  test('/kyc?code&step without a session starts the step directly', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-step-mail', kycLevel: 0, language: 'EN' });
+    const hash = await kycHashOf(user.userDataId);
+
+    await page.goto(`/kyc?code=${hash}&step=PersonalData`);
+
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await expect(page.getByText(STEP_PROMPT)).toHaveCount(0);
+  });
+
+  test('/account phone change starts its KYC step without the step confirmation', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-step-app', kycLevel: 0, language: 'EN', completePersonalData: true });
+    const before = await lastKycStepId(user.userDataId, 'PhoneChange');
+
+    await openScreen(page, '/account', user.jwt);
+    await page.getByText('+41791234567', { exact: true }).getByRole('button').click({ timeout: 15000 });
+    await expect(page.getByText('Do you really want to change your phone number?')).toBeVisible();
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    await page.waitForURL((url) => url.pathname === '/kyc', { timeout: 15000 });
+    await waitForRow(
+      `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'PhoneChange' AND id > $2`,
+      [user.userDataId, before],
+      20000,
+    );
+    await expect(page.getByText(/Do you want to start the step/)).toHaveCount(0);
+  });
+
+  test('/account?code of another account: a phone change starts only on the own account', async ({ page }) => {
+    const own = await createUser({ tag: 'kyc-app-code-own', kycLevel: 0, language: 'EN', completePersonalData: true });
+    const other = await createUser({ tag: 'kyc-app-code-other', kycLevel: 0, language: 'EN' });
+    const otherHash = await kycHashOf(other.userDataId);
+    const ownBefore = await lastKycStepId(own.userDataId, 'PhoneChange');
+    const otherBefore = await lastKycStepId(other.userDataId, 'PhoneChange');
+    const codes = recordKycCodes(page);
+
+    await gotoWithSession(page, `/account?code=${otherHash}`, own.jwt);
+    await page.getByText('+41791234567', { exact: true }).getByRole('button').click({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    // the code of the other account does not reach the KYC screen: the own step starts, the other account gets none
+    await page.waitForURL((url) => url.pathname === '/kyc', { timeout: 15000 });
+    await waitForRow(
+      `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'PhoneChange' AND id > $2`,
+      [own.userDataId, ownBefore],
+      20000,
+    );
+    await page.waitForLoadState('networkidle');
+    expect(new URL(page.url()).searchParams.get('code')).toBeNull();
+    expect(codes).not.toContain(otherHash);
+    expect(await lastKycStepId(other.userDataId, 'PhoneChange')).toBe(otherBefore);
+  });
+
+  // ---------------------------------------------------------------------------
   // /kyc/redirect - do NOT use openScreen (immediate navigate to /kyc)
   // ---------------------------------------------------------------------------
 
@@ -320,14 +705,10 @@ test.describe('KYC area e2e', () => {
     const form = await detectAndSubmitKycForm(page, user.userDataId);
     // Gap or blocked submit means the write path was not exercised — fail loudly rather than
     // pass on "page loaded but nothing happened".
-    expect(
-      form,
-      'neither ContactData nor PersonalData form appeared within timeout (KYC engine gap)',
-    ).not.toBe('gap');
-    expect(
-      form,
-      'KYC step submit did not persist (ContactData/PersonalData write must succeed)',
-    ).toMatch(/^(contact|personal)$/);
+    expect(form, 'neither ContactData nor PersonalData form appeared within timeout (KYC engine gap)').not.toBe('gap');
+    expect(form, 'KYC step submit did not persist (ContactData/PersonalData write must succeed)').toMatch(
+      /^(contact|personal)$/,
+    );
   });
 
   test('/profile navigates away when kycLevel already meets Sell', async ({ page }) => {
@@ -393,7 +774,7 @@ test.describe('KYC area e2e', () => {
       timeout: 20000,
     });
     await expect(page.getByRole('button', { name: 'Complete KYC' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ })).toBeVisible();
   });
 
   test('/link navigates away when kycLevel is already > 0', async ({ page }) => {
@@ -427,7 +808,7 @@ test.describe('KYC area e2e', () => {
       ),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start KYC' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ })).toBeVisible();
   });
 
   // Real trigger: a KYC-gated staff endpoint answering 403 STAFF_KYC_REQUIRED, caught by
@@ -447,7 +828,8 @@ test.describe('KYC area e2e', () => {
     // createUser's returned jwt was minted before the role update above (see factories.ts createUser:
     // role is set via SQL after the initial signatureLogin); it still carries the old "User" role claim.
     // Re-login so the JWT reflects the elevated role, matching what loginAs() does for the same reason.
-    const staffJwt = await signatureLogin(staff.wallet);
+    // While the API requires the hardware-key proof, that login gives a pending token, proven as the starting session.
+    const staffJwt = await proveStaffSession(await signatureLogin(staff.wallet));
 
     await openScreen(page, '/kyc/log', staffJwt);
     await expect(page.getByText('UserData ID', { exact: true })).toBeVisible({ timeout: 15000 });
@@ -584,12 +966,11 @@ test.describe('KYC area e2e', () => {
   });
 
   test('/file/:id is readable by its owner and by nobody else', async ({ page }) => {
-    // Intended access rule: a stranger must not see another user's customer-uploaded KYC document.
-    // Access scope for this document class is open with the team; once fixed, remove test.fail().
-    test.fail(
-      true,
-      'A stranger can currently open another user KYC document; access scope is open with the team.',
-    );
+    // Access rule: a stranger must not see another user's customer-uploaded KYC document.
+    //
+    // openScreen can return before getFile's metadata GET starts (route spinner gone, brief
+    // networkidle). Asserting View file count 0 in that window mistakes an unloaded page for
+    // denial. Await the real GET + terminal UI first.
 
     const owner = await createUser({ tag: 'file-owner', kycLevel: 0, language: 'EN' });
     const ownerHash = await kycHashOf(owner.userDataId);
@@ -605,9 +986,117 @@ test.describe('KYC area e2e', () => {
     expect(fileRow.protected).toBe(false);
 
     const stranger = await createUser({ tag: 'file-stranger', kycLevel: 0, language: 'EN' });
+    const metadata = waitForKycFileMetadataResponse(page, fileRow.uid);
     await openScreen(page, `/file/${fileRow.uid}`, stranger.jwt);
+    await metadata;
+    await waitForKycFileScreenSettled(page);
 
-    // Correct product behaviour: stranger must not get the document viewer.
+    // After the metadata GET completes, the stranger gets no document viewer: ErrorHint, not
+    // View file. This file runs in serial mode, so a failure here skips every later test.
     await expect(page.getByRole('button', { name: 'View file' })).toHaveCount(0);
+    await expect(page.getByText(KYC_FILE_ERROR_TEXT)).toBeVisible();
+  });
+
+  // SEC-073: a customer file is opened as a blob: URL of the app origin. The upload API only takes
+  // PNG/JPEG/JPG/PDF as the declared type, so SVG bytes reach a kyc_file under a raster type; the
+  // bytes, not that type, must decide how /file/:id opens the file.
+  const SVG_WITH_SCRIPT_BASE64 = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg"><script>window.__sec073 = document.domain</script></svg>',
+  ).toString('base64');
+
+  async function uploadOwnFile(tag: string, fileBase64: string): Promise<{ uid: string; name: string; jwt: string }> {
+    const owner = await createUser({ tag, kycLevel: 0, language: 'EN' });
+    await uploadRealAdditionalDocument(owner.userDataId, await kycHashOf(owner.userDataId), tag, fileBase64);
+    const fileRow = await waitForRow<{ uid: string; name: string }>(
+      `SELECT uid, name FROM kyc_file WHERE "userDataId" = $1 ORDER BY id DESC LIMIT 1`,
+      [owner.userDataId],
+      15000,
+    );
+    return { ...fileRow, jwt: owner.jwt };
+  }
+
+  async function uploadAndOpenOwnFile(
+    page: Page,
+    tag: string,
+    fileBase64: string,
+  ): Promise<{ name: string; declaredType: string }> {
+    const fileRow = await uploadOwnFile(tag, fileBase64);
+
+    const metadata = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === `/v2/kyc/file/${fileRow.uid}` && res.request().method() === 'GET',
+    );
+    await openScreen(page, `/file/${fileRow.uid}`, fileRow.jwt);
+    const { contentType } = (await (await metadata).json()) as { contentType: string };
+    await expect(page.getByRole('button', { name: 'View file' })).toBeVisible({ timeout: 15000 });
+    return { name: fileRow.name, declaredType: contentType };
+  }
+
+  test('/file/:id opens a real uploaded PNG as an image in a new tab (SEC-073)', async ({ page, context }) => {
+    await uploadAndOpenOwnFile(page, 'file-png', TEST_PNG_BASE64);
+
+    const popupPromise = context.waitForEvent('page');
+    await page.getByRole('button', { name: 'View file' }).click();
+    const popup = await popupPromise;
+    await popup.waitForLoadState();
+
+    expect(popup.url()).toMatch(/^blob:/);
+    expect(await popup.evaluate(() => document.contentType)).toBe('image/png');
+  });
+
+  test('/file/:id downloads uploaded SVG bytes instead of opening them as the app (SEC-073)', async ({
+    page,
+    context,
+  }) => {
+    const file = await uploadAndOpenOwnFile(page, 'file-svg', SVG_WITH_SCRIPT_BASE64);
+    expect(file.declaredType, 'the API stores the SVG under the declared upload type').toBe('image/png');
+
+    const popups: Page[] = [];
+    context.on('page', (popup) => popups.push(popup));
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'View file' }).click();
+    const download = await downloadPromise;
+
+    expect(download.suggestedFilename()).toBe(file.name);
+    // A tab would open synchronously from the click; give it time to show up before asserting none did.
+    await page.waitForTimeout(1000);
+    expect(popups).toHaveLength(0);
+    expect(await page.evaluate(() => (window as unknown as { __sec073?: string }).__sec073)).toBeUndefined();
+  });
+
+  // With ?show the screen opens the file by itself right after the file request, without a click,
+  // in a full-screen viewer of the same page.
+  test('/file/:id?show shows a real uploaded PNG full-screen as an image (SEC-073)', async ({ page, context }) => {
+    const file = await uploadOwnFile('file-show-png', TEST_PNG_BASE64);
+
+    const popups: Page[] = [];
+    context.on('page', (popup) => popups.push(popup));
+    await gotoWithSession(page, `/file/${file.uid}?show`, file.jwt);
+
+    const image = page.locator('img[src^="blob:"]');
+    await expect(image).toBeVisible({ timeout: 15000 });
+    const blobType = await image.evaluate(async (img: HTMLImageElement) => (await (await fetch(img.src)).blob()).type);
+    expect(blobType).toBe('image/png');
+    expect(popups).toHaveLength(0);
+  });
+
+  test('/file/:id?show downloads uploaded SVG bytes instead of showing them as the app (SEC-073)', async ({
+    page,
+    context,
+  }) => {
+    const file = await uploadOwnFile('file-show-svg', SVG_WITH_SCRIPT_BASE64);
+
+    const popups: Page[] = [];
+    context.on('page', (popup) => popups.push(popup));
+    const downloadPromise = page.waitForEvent('download', { timeout: 15000 });
+    await gotoWithSession(page, `/file/${file.uid}?show`, file.jwt);
+    const download = await downloadPromise;
+
+    expect(download.suggestedFilename()).toBe(file.name);
+    // The download comes from the same call that would have opened a viewer or a tab, so either
+    // would already be there.
+    await expect(page.getByRole('button', { name: 'View file' })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('img[src^="blob:"], embed[src^="blob:"]')).toHaveCount(0);
+    expect(popups).toHaveLength(0);
+    expect(await page.evaluate(() => (window as unknown as { __sec073?: string }).__sec073)).toBeUndefined();
   });
 });
