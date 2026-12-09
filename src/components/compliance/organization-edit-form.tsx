@@ -1,5 +1,5 @@
 import type { ApiError, Country } from '@dfx.swiss/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import type { OrganizationDetail } from 'src/hooks/compliance.hook';
