@@ -34,6 +34,7 @@ const mockWalletEnvForHost = jest.fn((_hostname: unknown) => 'stg');
 const mockRpIdFor = jest.fn((_env: unknown, _hostname: unknown) => 'stg-app.dfx.swiss');
 
 jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: { stg: 'stg-app.dfx.swiss', prd: 'app.dfx.swiss', loc: 'localhost' },
   rpIdFor: (env: unknown, hostname: unknown) => mockRpIdFor(env, hostname),
   CredentialCache: function CredentialCache(storage: unknown, key: unknown, rpId: unknown) {
     mockCacheCreated(storage, key, rpId);
@@ -135,9 +136,14 @@ describe('createWalletClient', () => {
     expect(client.bitcoinNetwork).toBe('regtest');
   });
 
-  it('keeps the cache of a STG build on localhost under the RP ID of its ceremonies, localhost', () => {
+  it('keeps the cache of a STG build on localhost under localhost, apart from the loc app on the same address', () => {
     mockRpIdFor.mockReturnValue('localhost');
-    const key = 'dfx.wallet.credentials.v1.localhost';
+    const key = 'dfx.wallet.credentials.v1.stg.localhost';
+    const locKey = 'dfx.wallet.credentials.v1.localhost';
+    const locEntries = JSON.stringify([
+      { credentialId: 'bG9j', rpId: 'localhost', state: 'active', seedCheckAddress: '0x2', createdAt: 1 },
+    ]);
+    window.localStorage.setItem(locKey, locEntries);
     const oldApp = JSON.stringify([
       {
         credentialId: 'b2xk',
@@ -151,9 +157,20 @@ describe('createWalletClient', () => {
 
     createWalletClient();
 
-    expect(mockCacheCreated).toHaveBeenCalledWith(undefined, 'dfx.wallet.credentials.v1', 'localhost');
+    expect(mockCacheCreated).toHaveBeenCalledWith(undefined, 'dfx.wallet.credentials.v1.stg', 'localhost');
     expect(window.localStorage.getItem(key)).toBeNull();
     expect(storageEntries().filter(([stored]) => stored.startsWith(`${key}.legacy-`))).toHaveLength(1);
+    expect(window.localStorage.getItem(locKey)).toBe(locEntries);
+  });
+
+  it('keeps the cache of the loc app on localhost under the plain key', () => {
+    mockWalletEnvForHost.mockReturnValue('loc');
+    mockRpIdFor.mockReturnValue('localhost');
+
+    createWalletClient();
+
+    expect(mockRpIdFor).toHaveBeenCalledWith('loc', window.location.hostname);
+    expect(mockCacheCreated).toHaveBeenCalledWith(undefined, 'dfx.wallet.credentials.v1', 'localhost');
   });
 
   it('moves the old backend-passkey app entry out of the cache key before the CredentialCache is built', () => {
