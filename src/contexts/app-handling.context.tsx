@@ -1,5 +1,5 @@
 import { Blockchain, Buy, Sell, Swap, useSessionContext } from '@dfx.swiss/react';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import {
   PropsWithChildren,
   createContext,

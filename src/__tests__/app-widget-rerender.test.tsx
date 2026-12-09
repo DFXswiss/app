@@ -10,7 +10,7 @@
 
 import { act, render, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouteObject } from 'react-router-dom';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import App, { Service, WidgetParams } from '../App';
 
 jest.mock('@dfx.swiss/react', () => ({

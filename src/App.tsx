@@ -1,6 +1,6 @@
 import { DfxContextProvider, PaymentRoutesContextProvider, SupportChatContextProvider } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { ComponentType, Suspense, lazy, useRef } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
@@ -798,7 +798,10 @@ function App({ routerFactory, params }: AppProps) {
               <SettingsContextProvider>
                 <WalletContextProvider router={router}>
                   <DeletedAddressGate router={router}>
-                    <RouterProvider router={router} />
+                    {/* React Router 7 wraps every navigation in startTransition by default, which keeps the
+                        previous screen visible while a lazy screen loads instead of showing its spinner;
+                        false keeps the behaviour of version 6. */}
+                    <RouterProvider router={router} useTransitions={false} />
                   </DeletedAddressGate>
                 </WalletContextProvider>
               </SettingsContextProvider>

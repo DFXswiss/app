@@ -22,7 +22,7 @@ jest.mock('../contexts/balance.context', () => ({
 }));
 
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { AppHandlingContextProvider } from '../contexts/app-handling.context';
 import { usePersonalIbanSelection } from '../hooks/personal-iban.hook';

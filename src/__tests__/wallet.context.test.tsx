@@ -138,7 +138,7 @@ jest.mock('../components/home/wallet/passkey-lock', () => ({
 
 import { Blockchain } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import {
   supportsBlockchain,

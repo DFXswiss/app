@@ -110,7 +110,7 @@ jest.mock('../contexts/balance.context', () => ({
 }));
 
 import { Blockchain } from '@dfx.swiss/react';
-import type { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
 import { launchCredentials } from '../util/session-renewal';
 

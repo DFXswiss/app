@@ -6,7 +6,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { PropsWithChildren, useRef, useState, useSyncExternalStore } from 'react';
 import { Service } from 'src/App';
 import { CloseType, useAppHandlingContext } from 'src/contexts/app-handling.context';
