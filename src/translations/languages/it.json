@@ -929,6 +929,7 @@
     "You get": "Si riceve",
     "You get about": "Riceverete circa",
     "Target address": "Indirizzo di destinazione",
+    "Receiving address": "Indirizzo di ricezione",
     "Switch address": "Cambiamento dell'indirizzo",
     "Login with a different address": "Accesso con un altro indirizzo",
     "Are you sure you want to send to a different address?": "Sei sicuro di voler trasmettere a un altro indirizzo?",
@@ -1414,7 +1415,9 @@
     "Optional emails (newsletters, marketing, announcements, community invitations)": "E-mail facoltative (newsletter, marketing, annunci, inviti della community)",
     "Emails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.": "Le e-mail sulle tue transazioni e sui pagamenti, su KYC e compliance, su login e sicurezza e le comunicazioni previste dalla legge vengono sempre inviate.",
     "Your email setting could not be loaded.": "Non è stato possibile caricare la tua impostazione e-mail.",
-    "Your email setting could not be saved.": "Non è stato possibile salvare la tua impostazione e-mail."
+    "Your email setting could not be saved.": "Non è stato possibile salvare la tua impostazione e-mail.",
+    "Deleting your account, an address or a bank account does not work inside another page. Open the settings in their own tab to do it.": "L’eliminazione dell’account, di un indirizzo o di un conto bancario non funziona all’interno di un’altra pagina. Per farlo, aprire le impostazioni in una scheda separata.",
+    "Open settings in their own tab": "Aprire le impostazioni in una scheda separata"
   },
   "screens/safe": {
     "My DFX Safe": "Il mio DFX Safe",
@@ -1689,6 +1692,16 @@
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Tutte le funzionalità principali di DFX sono di nuovo disponibili. Non inviare token crypto agli indirizzi di deposito ricevuti da DFX prima del 18 novembre 2026.",
     "More": "Scopri di più"
+  },
+  "components/url-login": {
+    "Switch account?": "Cambiare conto?",
+    "This link signs you in to another DFX account. Your current account stays signed in unless you switch.": "Questo link ti collega a un altro conto DFX. Il tuo conto attuale resta collegato finché non cambi.",
+    "Signed in now": "Collegato ora",
+    "Account in the link": "Conto nel link",
+    "Account {{account}}": "Conto {{account}}",
+    "Unknown account": "Conto sconosciuto",
+    "Keep current account": "Mantieni il conto attuale",
+    "Switch account": "Cambia conto"
   },
   "screens/hardware-key": {
     "Staff sign-in": "Accesso del personale",

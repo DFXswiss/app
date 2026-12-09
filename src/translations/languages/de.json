@@ -929,6 +929,7 @@
     "You get": "Du erhältst",
     "You get about": "Du erhältst ungefähr",
     "Target address": "Ziel-Adresse",
+    "Receiving address": "Empfangsadresse",
     "Switch address": "Adresse wechseln",
     "Login with a different address": "Mit einer anderen Adresse anmelden",
     "Are you sure you want to send to a different address?": "Bist Du sicher, dass Du auf eine andere Adresse senden willst?",
@@ -1414,7 +1415,9 @@
     "Optional emails (newsletters, marketing, announcements, community invitations)": "Optionale E-Mails (Newsletter, Marketing, Ankündigungen, Community-Einladungen)",
     "Emails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.": "E-Mails zu Deinen Transaktionen und Auszahlungen, zu KYC und Compliance, zu Login und Sicherheit sowie gesetzlich vorgeschriebene Mitteilungen werden immer gesendet.",
     "Your email setting could not be loaded.": "Deine E-Mail-Einstellung konnte nicht geladen werden.",
-    "Your email setting could not be saved.": "Deine E-Mail-Einstellung konnte nicht gespeichert werden."
+    "Your email setting could not be saved.": "Deine E-Mail-Einstellung konnte nicht gespeichert werden.",
+    "Deleting your account, an address or a bank account does not work inside another page. Open the settings in their own tab to do it.": "Das Löschen Deines Kontos, einer Adresse oder eines Bankkontos funktioniert nicht innerhalb einer anderen Seite. Öffne die Einstellungen dafür in einem eigenen Tab.",
+    "Open settings in their own tab": "Einstellungen in eigenem Tab öffnen"
   },
   "screens/safe": {
     "My DFX Safe": "Mein DFX Safe",
@@ -1689,6 +1692,16 @@
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Alle DFX-Core-Funktionen sind wieder verfügbar. Senden Sie keine Crypto Tokens an Einzahlungsadressen, die Sie vor dem 18. November 2026 von DFX erhalten haben.",
     "More": "Mehr"
+  },
+  "components/url-login": {
+    "Switch account?": "Konto wechseln?",
+    "This link signs you in to another DFX account. Your current account stays signed in unless you switch.": "Dieser Link meldet Sie bei einem anderen DFX-Konto an. Ihr aktuelles Konto bleibt angemeldet, solange Sie nicht wechseln.",
+    "Signed in now": "Jetzt angemeldet",
+    "Account in the link": "Konto im Link",
+    "Account {{account}}": "Konto {{account}}",
+    "Unknown account": "Unbekanntes Konto",
+    "Keep current account": "Aktuelles Konto behalten",
+    "Switch account": "Konto wechseln"
   },
   "screens/hardware-key": {
     "Staff sign-in": "Mitarbeiter-Anmeldung",
