@@ -106,12 +106,14 @@ function walletRow(page: Page, name: string) {
 async function reopenUntilRowShows(page: Page, name: string, text: string, timeoutMs = 120_000): Promise<void> {
   const started = Date.now();
   for (;;) {
-    if (await walletRow(page, name).filter({ hasText: text }).isVisible()) return;
-    if (Date.now() - started > timeoutMs) {
-      await expect(walletRow(page, name)).toContainText(text, { timeout: 1 });
+    // Each open list asks for the balance once; its answer may come after the list shows, so the row is watched for
+    // a while. wallet-api counts every balance request of the account against one budget: no faster than a visitor.
+    try {
+      await expect(walletRow(page, name)).toContainText(text, { timeout: 6_000 });
+      return;
+    } catch (error) {
+      if (Date.now() - started > timeoutMs) throw error;
     }
-    // wallet-api counts every balance request of the account against one budget: no faster than a visitor.
-    await page.waitForTimeout(6_000);
     // The sheet has two buttons named Close (its header and its foot); the header one is first. Closing it leaves the
     // wallet home, so the list is opened again through Settings.
     const sheet = page.getByRole('dialog', { name: 'Wallets' });
