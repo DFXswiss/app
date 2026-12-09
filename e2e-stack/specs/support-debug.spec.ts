@@ -5,7 +5,7 @@
  * The harness opens the endpoint (`!SupportDebug` in DISABLED_PROCESSES of the api service in compose.yml). The case for the switched-off endpoint writes
  * the API's `disabledProcess` setting as its starting state and restores it afterwards (reality declaration in
  * docs/test-architecture.md). SuperAdmin has no harness wallet; the role list of the guard is covered by the unit test
- * src/__tests__/support-debug.screen.test.tsx.
+ * src/__tests__/support-staff-guard.test.tsx.
  */
 
 import type { Page } from '@playwright/test';
@@ -142,22 +142,26 @@ test.describe('Support debug query', () => {
     expect(sent).toBe(0);
   });
 
-  test('a query the API refuses shows the API message', async ({ page }) => {
+  test('a query the API refuses for two checks shows both checks of the API message', async ({ page }) => {
     const { jwt } = await loginAs('Support');
 
     await openScreen(page, PATH, jwt);
+    // two failed checks: a table name the API's pattern refuses, and a limit below 1
     await page
       .getByLabel('Query (JSON)')
-      .fill(JSON.stringify({ table: 'asset', select: [{ kind: 'column', column: 'id' }], limit: 0 }));
+      .fill(JSON.stringify({ table: 'Asset', select: [{ kind: 'column', column: 'id' }], limit: 0 }));
     const answer = page.waitForResponse((r) => isDebugRequest(r.url(), r.request().method()));
     await run(page);
 
     const response = await answer;
     expect(response.status()).toBe(400);
-    const body = (await response.json()) as { message: string | string[] };
-    const message = Array.isArray(body.message) ? body.message.join('\n') : body.message;
-    expect(message).toContain('limit');
-    await expect(page.getByRole('alert')).toHaveText(message);
+    const body = (await response.json()) as { message: string[] };
+    expect(Array.isArray(body.message)).toBe(true);
+    expect(body.message.length).toBeGreaterThanOrEqual(2);
+    expect(body.message.some((m) => m.includes('table'))).toBe(true);
+    expect(body.message.some((m) => m.includes('limit'))).toBe(true);
+    // @dfx.swiss/react hands the list on as one text (Error joins it with commas), and the page shows that text
+    await expect(page.getByRole('alert')).toHaveText(body.message.join(','));
     await expect(page.getByRole('table', { name: 'Result' })).toHaveCount(0);
   });
 

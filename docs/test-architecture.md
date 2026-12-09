@@ -266,7 +266,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 `DFXswiss/backend` under `docs/test-architecture.md`.
 
 - **The debug-query visuals answer the debug endpoint themselves.** `e2e/support-debug.spec.ts` fulfils
-  `POST /v1/support/debug` with a fixed three-row result, a 400 with one validation message and a 403
+  `POST /v1/support/debug` with a fixed three-row result, a 400 with two validation messages and a 403
   `Endpoint disabled`, so a green run proves that the page renders those answers, not that the API produces them;
   `e2e-stack/specs/support-debug.spec.ts` runs the page against the real API.
 - **The full-stack debug-query case switches the endpoint off through a planted setting.**

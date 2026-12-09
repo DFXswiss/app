@@ -185,6 +185,10 @@ sets them), and point 5 as follows:
   wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
   is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
   login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
+- `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
+  `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
+  does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
+  positions.
 - `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
   `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
 
@@ -1064,8 +1068,13 @@ from another language, is still checked in review.
 ## Colours come from the Tailwind theme
 
 `tailwind.config.js` sets `theme.colors`, not `theme.extend.colors`, so it
-replaces Tailwind's default colour palette. Only the colours defined there exist
-as named classes. A default colour class such as `text-red-600`, `bg-red-50` or
+replaces Tailwind's default colour palette; `src/styles/tailwind-v3-compat.css`
+clears Tailwind 4's default palette (`--color-*: initial`) for the same reason.
+Only the colours defined there exist as named classes. Tailwind 4 generates
+`transparent` and `inherit` without a theme colour; the classes with them that
+existing components carry are listed there as not generated, because they never
+had an effect. A default
+colour class such as `text-red-600`, `bg-red-50` or
 `border-blue-500` generates no CSS, so the element shows the wrong colour instead
 of the intended one: text keeps its inherited colour, the background stays
 transparent and a border is drawn in `currentColor`.
@@ -1080,6 +1089,92 @@ transparent and a border is drawn in `currentColor`.
   The missing colour only shows in a screenshot, so check the colours in the
   baselines you regenerate for a UI change (see
   [Visual regression tests (Playwright)](#visual-regression-tests-playwright)).
+
+### Tailwind CSS 4 with the Tailwind 3 rendering
+
+The app builds with Tailwind CSS 4 (`@tailwindcss/postcss`, swapped in by
+`scripts/tailwind-postcss.js` from `config-overrides.js`, because react-scripts
+ignores `postcss.config.js`) and keeps the rendering it was designed with in
+Tailwind 3. `src/index.css` imports Tailwind 4's theme and utilities, the
+Tailwind 3 Preflight (`src/styles/tailwind-v3-preflight.css`) and
+`src/styles/tailwind-v3-compat.css`, which restores the v3 shadow scale, the
+v3 breakpoints in px (v4's are in rem and follow the browser's default font
+size), plain `hover:` (v4 applies it only on devices that can hover), the v3
+`space-*`,
+`divide-*`, `outline`, `outline-2`, `outline-none`, `transition`,
+`transition-colors`, fraction (`w-1/3`, `basis-*/12`), `drop-shadow-none` and
+`bg-gradient-to-r` rules and the `*-opacity-*` combinations that
+`@dfx.swiss/react-components` ships. Tailwind scans only the `content` globs of `tailwind.config.js`
+(`source(none)` in `src/index.css`), as Tailwind 3 did. When you change it:
+
+- The display classes (`block`, `inline-block`, `inline`, `flex`,
+  `inline-flex`, `table`, `grid`, `contents`, `hidden`) come from
+  `src/styles/tailwind-v3-display.css` in the Tailwind 3 order, before the
+  generated utilities: v4 sorts them alphabetically, so `inline-block flex`
+  (the buttons of `@dfx.swiss/react-components`) would lose `flex` and a
+  `hidden` button would show. Another display class needs its entry there.
+- A new `space-*`, `divide-*`, outline width or thirds/twelfths fraction class
+  (or a new variant of one, or a variant of `transition`/`transition-colors`)
+  needs its v3 rule and an entry in an `@source not inline(...)` line of that
+  file; otherwise it renders with the v4 meaning (margin and border on the other
+  side, an outline width that also draws the outline, a sub-pixel width, a
+  transition that also fades the outline colour).
+- Four v4 meanings that differ from Tailwind 3 and affect no element today:
+  bare `ring` is 1px wide (v3: 3px), the `transform` class no longer sets an
+  identity transform (so it creates no stacking context), a plain CSS or
+  inline `transform` adds to a `translate-*`, `rotate-*` or `scale-*` class
+  instead of replacing it (v4 uses the `translate`, `rotate` and `scale`
+  properties), and a `group-*` variant has the specificity of two classes
+  (v3: three), so it ties with a `hover:` class or a two-class rule on the
+  same element and the order decides. Check the rendering when you use one of
+  them.
+- Plain CSS of the app (`src/index.css`, `src/wallet-design.css`,
+  `src/components/home/wallet-transfer.css`) stays in `@layer utilities`:
+  unlayered CSS beats every Tailwind 4 utility, whatever its specificity. The
+  first `@layer` a browser sees fixes the order of the layers, and the widget
+  bundle puts `src/wallet-design.css` before `src/index.css`, so
+  `src/wallet-design.css` starts with the layer order
+  (`@layer properties, theme, base, components, utilities;`); without it the
+  Preflight in `base` beats the utilities. No other stylesheet repeats that
+  line: the CSS minimizer keeps only the last of identical `@layer`
+  statements, so a copy in a later file removes the one at the top and breaks
+  the order again (the widget pixel comparison caught this once). `passkey-fonts.css` holds only font faces and a variable.
+  Stylesheets of npm packages (MapLibre, React Flow, and
+  `react-lazy-load-image-component/src/effects/opacity.css` in
+  `src/screens/payment-link.screen.tsx`) stay unlayered; their class selectors
+  do not compete with the utilities on the same elements today.
+- `scripts/tailwind-properties.js` emits the defaults of Tailwind's `--tw-*`
+  variables without the `@supports` guard, because the widget's shadow root
+  ignores `@property`; do not remove it.
+- `scripts/tailwind-srgb.js` writes the colours with an opacity modifier
+  (`text-dfxBlue-800/40`, `bg-white/10`) as the sRGB values Tailwind 3
+  generated; Tailwind 4 writes them in oklab (in development, which the visual
+  gate renders, as `color-mix(in oklab, …, transparent)`), which the browser
+  paints one colour step off on some pixels. Do not remove it.
+
+## React 19 type bridges
+
+The app runs on React 19. Three temporary declaration files keep code that was
+written for the React 18 types compiling. None of them changes anything at run
+time.
+
+- `typings/react19-global-jsx.d.ts` restores the global `JSX` namespace
+  (`): JSX.Element`) as an alias of React's own. New files import the type
+  instead: `import type { JSX } from 'react'`.
+- `typings/react19-use-ref.d.ts` restores `useRef<T>()` without an argument.
+  New code passes the initial value: `useRef<T | undefined>(undefined)`.
+- `typings/react19-callback-ref.d.ts` lets a callback ref return the element it
+  stores (`ref={(el) => (refs.current[id] = el)}`). React 19 treats such a
+  return value as React 18 did and calls the ref with `null` on unmount;
+  `src/__tests__/react19-callback-ref.test.tsx` checks that. New code writes
+  the callback with a block body: `ref={(el) => { refs.current[id] = el; }}`.
+
+A pull request that touches a file which still relies on one of the three
+declaration files migrates that file and covers it fully (see
+[Coverage](#coverage)). Remove a declaration file once no file under `src/`
+needs it: delete it and run `npm run build:dev`; the type check names every
+file that still does. Remove the callback ref test together with its
+declaration file.
 
 ## API access goes through the SDK
 
@@ -1204,8 +1299,9 @@ E2E workflow can name another ref with `wallet_api_ref`, for example `refs/pull/
 
 A paused answer is not a run of the function. When the harness switches a
 product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`
-and proves only the paused state; switch the product on in
-`e2e-stack/env/api.env` and let its cases fail when the answer is paused, and
+and proves only the paused state; switch the product on in `DISABLED_PROCESSES`
+of the api service in `e2e-stack/compose.yml` (it overrides the value in
+`e2e-stack/env/api.env`) and let its cases fail when the answer is paused, and
 keep one separate case that pauses it on purpose (#1677, #1698). Assert the
 paused state on the status and the `code`, not on the wording of the message:
 the API sends one shared message for every product (#1687). A product the
