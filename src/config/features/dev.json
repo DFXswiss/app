@@ -1,4 +1,6 @@
 {
   "serviceNotice": true,
-  "passwordWallet": true
+  "passwordWallet": true,
+  "debugQuery": true,
+  "walletInvitation": true
 }

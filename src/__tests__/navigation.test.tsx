@@ -460,7 +460,8 @@ describe('Navigation', () => {
       ['Admin', ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap']],
       ['Compliance', ['Compliance', 'Support Dashboard', 'RealUnit']],
       ['Support', ['Support Dashboard']],
-      ['RealUnit', ['RealUnit']],
+      // RealUnit's own staff do not see the RealUnit dashboard yet (REALUNIT_DASHBOARD_ROLES)
+      ['RealUnit', []],
       ['Partner', ['Onboarding fee']],
       ['User', []],
     ])('shows the staff links for role %s', (role, expected) => {
