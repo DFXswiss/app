@@ -1229,6 +1229,17 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
   from the wallet) is not exercised by these cases yet. The wallet-api outage case switches the gateway's
   wallet-api route to a refused connection; it does not prove a slow or half-answering wallet-api.
+- **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
+  `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
+  and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on
+  `http://localhost:3002` and `:3003` (relying party `localhost`). wallet-api runs with `ENVIRONMENT=stg` and `dev`,
+  its own database and sync service, and `PASSKEY_LOCAL_ORIGIN`; the app is built as `scripts/build.sh stg` and `dev`
+  build it. What is replaced: the four hosted names (`stg-app.dfx.swiss`, `dev-app.dfx.swiss`, `stg.api.dfx.swiss`,
+  `dev.api.dfx.swiss`) resolve only in the browser of the tests container, to `e2e-stack/images/tls-edge`, whose
+  certificate comes from a certificate authority made for the run and trusted by that browser only; front-api is
+  `e2e-stack/images/gateway`, and non-wallet paths go to the harness's DFX API in `loc`. A green run does not prove
+  the deployed hosts (Cloudflare Pages, the real front-api, wallet-api and its configuration on STG and DEV), a
+  publicly trusted certificate, or the production relying party `app.dfx.swiss`.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

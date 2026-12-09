@@ -1,0 +1,106 @@
+/**
+ * The passkey wallet on the hosted relying parties of @dfx.swiss/wallet, end to end inside the harness:
+ * - the app built for STG on https://stg-app.dfx.swiss and for DEV on https://dev-app.dfx.swiss, whose relying party
+ *   is that host;
+ * - the same builds on http://localhost (README, "Developing against STG"), whose relying party is `localhost`.
+ * Each runs against wallet-api in that environment (ENVIRONMENT=stg or dev, its own database and sync service)
+ * behind a gateway on the hosted API name (stg.api.dfx.swiss, dev.api.dfx.swiss), as front-api does. The hosted
+ * names resolve to tls-edge in the sandbox network, over HTTPS with a certificate authority made for this run
+ * (compose.yml, fixtures/hosted-wallet.ts); nothing reaches a real DFX host.
+ *
+ * Owns no route: the /wallet routes are claimed by auth.spec.ts. What happens after the unlock is
+ * passkey-wallet.spec.ts, on the loc relying party.
+ *
+ * Covered per case: a new wallet is registered with a PRF passkey, the device stores it for the expected relying
+ * party, wallet-api in that environment names that relying party and accepts the ceremonies, and after a reload the
+ * same passkey logs in again and shows the same receive address.
+ *
+ * Not covered here (docs/test-architecture.md, reality declaration "Hosted relying parties in the harness"): the
+ * deployed hosts themselves (Cloudflare Pages, front-api and wallet-api of STG and DEV), and the production relying
+ * party app.dfx.swiss.
+ */
+
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import {
+  allowHostedNames,
+  ceremonyAnswers,
+  ensureLocalBuildPage,
+  HOSTED,
+  HOSTED_RESOLVER_ARGS,
+  openWalletAt,
+  recordCeremonies,
+  type HostedEnv,
+} from './fixtures/hosted-wallet';
+import {
+  backToDesk,
+  installPrfAuthenticator,
+  loginWallet,
+  openReceiveAddress,
+  registerWallet,
+} from './fixtures/passkey-wallet';
+
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+/**
+ * Registers a new wallet on `origin`, checks the relying party on the device and in wallet-api's answers, then
+ * reloads and logs in with the same passkey.
+ */
+async function registerAndLogInAgain(page: Page, env: HostedEnv, origin: string, rpId: string): Promise<void> {
+  const { apiHost } = HOSTED[env];
+  await allowHostedNames(page);
+  const answers = recordCeremonies(page);
+  const device = await installPrfAuthenticator(page);
+
+  await openWalletAt(page, origin);
+  await registerWallet(page, `E2E ${env} ${rpId}`);
+
+  // The device holds one passkey, made for the relying party of this page.
+  const stored = await device.passkeys();
+  expect(stored).toHaveLength(1);
+  expect(stored[0].rpId).toBe(rpId);
+
+  // wallet-api in this environment, reached on the hosted API name, named the same relying party and accepted
+  // the registration.
+  const [begin] = await ceremonyAnswers(answers, 'register/begin');
+  expect(begin.url.origin).toBe(`https://${apiHost}`);
+  expect(begin.status).toBe(200);
+  expect((begin.body as { rpId?: unknown }).rpId).toBe(rpId);
+  const [finish] = await ceremonyAnswers(answers, 'register/finish');
+  expect(finish.url.origin).toBe(`https://${apiHost}`);
+  expect(finish.status).toBe(200);
+
+  const address = await openReceiveAddress(page);
+  await backToDesk(page, 'Receive');
+
+  // A reload ends the session; the same passkey opens the same wallet.
+  await page.reload();
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+  await loginWallet(page);
+  const [login] = await ceremonyAnswers(answers, 'authenticate/finish');
+  expect(login.url.origin).toBe(`https://${apiHost}`);
+  expect(login.status).toBe(200);
+  expect(await openReceiveAddress(page)).toBe(address);
+  expect(await device.passkeys()).toHaveLength(1);
+}
+
+test.describe('Passkey wallet on the hosted relying parties', () => {
+  for (const env of ['stg', 'dev'] as const) {
+    const { appHost, apiHost, localPort } = HOSTED[env];
+
+    test(`${env.toUpperCase()}: on https://${appHost} the passkey is made for ${appHost} and logs in again`, async ({
+      page,
+    }) => {
+      test.setTimeout(180_000);
+      await registerAndLogInAgain(page, env, `https://${appHost}`, appHost);
+    });
+
+    test(`${env.toUpperCase()}: the build on http://localhost:${localPort} uses the relying party localhost against ${apiHost}`, async ({
+      page,
+    }) => {
+      test.setTimeout(180_000);
+      const origin = await ensureLocalBuildPage(env);
+      await registerAndLogInAgain(page, env, origin, 'localhost');
+    });
+  }
+});

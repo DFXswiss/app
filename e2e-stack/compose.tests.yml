@@ -27,6 +27,15 @@ services:
       # once its chain index is within 2 blocks of the node, so the passkey wallet specs start against a synced wallet-api.
       wallet-sync:
         condition: service_healthy
+      # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts): tls-edge is healthy once its certificate
+      # exists, and it fronts the STG and DEV builds and gateways; the sync services of wallet-api in STG and DEV
+      # are healthy only after their wallet-api.
+      tls-edge:
+        condition: service_healthy
+      wallet-sync-stg:
+        condition: service_healthy
+      wallet-sync-dev:
+        condition: service_healthy
     environment:
       E2E_FRONTEND_URL: ${E2E_FRONTEND_URL:-http://frontend.e2e.test}
       E2E_API_URL: ${E2E_API_URL:-http://api:3000}
@@ -74,6 +83,8 @@ services:
     volumes:
       - e2e-test-results:/work/test-results
       - e2e-playwright-report:/work/playwright-report
+      # The certificate authority of this run (tls-edge, compose.yml); entrypoint.sh adds it to the browser's store.
+      - e2e-tls:/tls:ro
 
   frontend-widget:
     # Prebuilt-image escape hatch — same pattern and reasoning as E2E_FRONTEND_IMAGE on the
