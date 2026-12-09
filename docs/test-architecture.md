@@ -253,7 +253,8 @@ an existing entry already states its limit:
 - every SQL write that sets a starting row or value for a new or changed test, directly or through a
   fixture, such as a verified name (#1731) or a failed sale (#1724); cleanup after the test is not one;
 - a `page.route(…)` in an `e2e/` spec that answers or rewrites an API request with a fixture (#1699);
-- a change to `e2e-stack/env/api.env`, in particular to `DISABLED_PROCESSES` (#1686).
+- a change to `e2e-stack/env/api.env`, in particular to `DISABLED_PROCESSES` (#1686), or to the `DISABLED_PROCESSES`
+  of the api service in `e2e-stack/compose.yml`, which overrides the one in `env/api.env`.
 
 When the change makes an existing entry or statement here wrong, for example by enabling another
 process, correct it in the same pull request (#1684).
@@ -264,6 +265,14 @@ This section lists the fakes introduced by this repository's own suites and stat
 run does not prove for each one; the taxonomy and cross-repository entries live in
 `DFXswiss/backend` under `docs/test-architecture.md`.
 
+- **The debug-query visuals answer the debug endpoint themselves.** `e2e/support-debug.spec.ts` fulfils
+  `POST /v1/support/debug` with a fixed three-row result, a 400 with one validation message and a 403
+  `Endpoint disabled`, so a green run proves that the page renders those answers, not that the API produces them;
+  `e2e-stack/specs/support-debug.spec.ts` runs the page against the real API.
+- **The full-stack debug-query case switches the endpoint off through a planted setting.**
+  `e2e-stack/specs/support-debug.spec.ts` writes `["SupportDebug"]` into the `disabledProcess` setting row as the
+  starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
+  answer for a switched-off endpoint, not how an operator switches it off in a deployed environment.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes
@@ -336,6 +345,52 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   loaded panel without an error hint. A green run does not prove that the export writes a formula-leading cell as
   text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
+- **The RealUnit quote actions and the RealUnit compliance screening have no full-stack case.** The e2e API runs
+  `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switch `realUnitStaffDashboard` is on
+  (as on dev, stg and prd), so DFXswiss/backend mounts its RealUnit staff controllers (`realunit.module.ts`) for DFX
+  internal staff only and only for reading: every staff change answers `403` `REALUNIT_STAFF_READ_ONLY`.
+  `e2e-stack/specs/realunit.spec.ts` proves that the staff reads the screens call answer Compliance with `200` and the
+  RealUnit role and a plain User with `403`; for a quote seeded by SQL, Compliance sees `Deactivate Quote` and
+  `Confirm Payment Received`, Support only `Deactivate Quote`, and the deactivation answers `403`, the overlay shows
+  the API's sentence and the row stays `WaitingForPayment` with no `deactivatedAt`; `/realunit/compliance` loads the
+  `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
+  deactivating or confirming a quote works (the API refuses both here), and not that the compliance search, list or
+  screening works.
+- **The RealUnit holders list and holder count have no full-stack case with data.**
+  `GET /v1/realunit/admin/holders` (RealUnitAdminController) and `GET /v1/realunit/admin/stats/holders`
+  (RealUnitStatsController) are mounted but read the RealUnit graph, which the e2e API has no URL for, so they answer
+  `503`. `e2e-stack/specs/realunit.spec.ts` accepts that answer:
+  `/realunit/holders shows the failure sentence while the RealUnit graph is not configured` expects the `503`,
+  `Failed to load holders.`, the empty table and disabled paging; the Insights part of
+  `Compliance opens treasury, promo codes, referrals and insights from the section nav` expects the `503` and
+  `Failed to load holder count.`. A green run proves only those states, not that the holders list or the holder count
+  loads data. The quotes list proves the `200` of `GET /v1/realunit/admin/quotes` and a loaded list (empty or with a
+  seeded quote). The Promo codes part of that case proves the `200` of `GET /v1/realunit/referral/promo` and
+  `GET /v1/realunit/referral/admin/relations` and the redemption table's empty hint for a search without a match, but
+  no promo code or relation row, because the e2e database holds none. The other RealUnit staff screens of that spec
+  (transactions, support, referrals, and the quote detail and compliance dossier with an implausible id) accept an
+  empty state or an error hint and prove no more than that the screen does not crash.
+- **The custody dashboard `/safe` has no full-stack case with data.** The e2e API runs `ENVIRONMENT=loc`, where the
+  product switch `custody` is off (as on dev, stg and prd), so DFXswiss/backend mounts no custody controller
+  (`custody.module.ts`) and `GET /v1/custody/account` answers `404`. `e2e-stack/specs/account.spec.ts`
+  (`/safe shows the error hint while the custody routes are not mounted`) accepts that unavailable answer: the `404`,
+  the title `My DFX Safe` and the error hint instead of the portfolio. A green run proves only that unavailable state,
+  not that the portfolio, its balances, history or orders load.
+- **Eight payment-link cases do not run until the e2e API switches payment links on.** The e2e API runs
+  `ENVIRONMENT=loc`, where DFXswiss/backend develop keeps the product switches `paymentLinks` and `lightning` off
+  (production has both on), so the payment-link routes are unmounted and `GET /v1/paymentLink` answers `404`. Seven
+  cases of `e2e-stack/specs/payment-links.spec.ts` (`/routes` empty and mixed, `/pl` merchant display and real
+  `lightning=` URL, `/pl/assign`, `/pl/pos` unauthenticated, `/invoice` valid recipient) and the `/stickers` valid
+  route case of `e2e-stack/specs/sepa-misc.spec.ts` are marked `test.fixme` with the reason `PAYMENT_LINKS_PENDING`.
+  A green run proves nothing about payment links, the payment routes list, `/pl`, `/pl/assign`, `/pl/pos`, `/invoice`
+  or `/stickers` with a real route. DFXswiss/backend#6730 turns both on in `loc`, and DFXswiss/app#1809
+  removes the marks together with the fixes those runs need.
+- **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
+  `api` service. The
+  stack's network has no route out, so each lookup of an external host name fails only after about 5 s and holds a
+  pool thread that long; with Node's default of 4 threads such lookups delayed the lookup of the database host when
+  the pool reopened a connection, and `GET /v1/fiat` answered after up to 22 s late in a full run. A green run does
+  not prove how the API behaves with the default pool of 4 threads when outbound name lookups hang.
 - **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
   `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
   that the three lists render those rows, not that the API returns them or that the export is escaped (that is
@@ -618,6 +673,13 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
+- **Full-stack assign specs SQL-write `bank_data.approved`.** Since DFXswiss/backend#6293 a sender IBAN proves
+  ownership of an unassigned bank credit only through approved bank data. `e2e-stack/specs/transactions.spec.ts`
+  (`assign route opens list with unassigned row and assigns to single buy target` and
+  `public uid assign route opens the guest assign form and assigns to the single buy target`) adds a bank account with
+  its own fresh IBAN (`syntheticSwissIban()`, because an approved IBAN belongs to one account only) and sets `approved`
+  and `status = 'Completed'` with SQL. A green run does **not** prove that compliance approval of bank data, or the name-match fallback of
+  `BankTxService.getUserDataForBankTx`, makes the owner of the sender IBAN see and assign the credit.
 - **Full-stack buy specs SQL-write `user_data.depositLimit`.**
   `e2e-stack/specs/buy.spec.ts` (`openQuoteCapableBuy` and older quote cases) updates the limit
   directly so `LIMIT_EXCEEDED` does not hide payment info. A green run does **not** prove that a
@@ -1532,9 +1594,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   enums, the order hook, the debounce hook and the payment-info component. A green run proves the
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
-- **The full-stack harness answers Scorechain through the API's loc mock.** `e2e-stack/env/api.env`
-  enables the Scorechain, risk-status, buy-gate and sell-gate processes
-  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell`) and maps the address of
+- **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
+  risk-status, buy-gate, sell-gate and debug-endpoint processes
+  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`, set for the api service in
+  `e2e-stack/compose.yml`, which overrides the older value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
+  maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
   mock form `NoCoverage` in `SCORECHAIN_LOC_MOCK`; every other address gets `NoRisk`. `Buy` and `Sell` are the request gates the API checks on the buy and sell routes, not
   jobs, so the processing chain still never executes. The mock answers after `SCORECHAIN_LOC_MOCK_DELAY_MS` (5 s),
@@ -1888,16 +1952,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 All five points below concern the full-stack harness.
 
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell` (`e2e-stack/env/api.env`); what that
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug` (`e2e-stack/compose.yml`, which
+  overrides `e2e-stack/env/api.env`); what that
   switches off in the API is described in the companion document there — every process-gated cron
   job — so the processing chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
   interaction, HTTP, validation, authorisation, persistence, display. (A cron without a `process` field
   is not covered by that switch and keeps running — see the companion document in `DFXswiss/backend`.)
-  Four processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
+  Five processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
   `SCORECHAIN_LOC_MOCK_DELAY_MS`), so no provider is called; `UserDataRiskStatus` only opens the
-  risk-status endpoint, and `Buy` and `Sell` only open the request gates of the buy and sell routes;
-  none of the four runs a job, so the processing chain stays off. A process added to the API later is off
+  risk-status endpoint, `Buy` and `Sell` only open the request gates of the buy and sell routes, and
+  `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`;
+  none of the five runs a job, so the processing chain stays off. A process added to the API later is off
   under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
