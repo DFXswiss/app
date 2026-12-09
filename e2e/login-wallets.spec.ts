@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from './visual/fixtures';
+import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixtures';
 
 // The wallet selection on /login/wallet (page id 'wallets'). Bootstrap calls are mocked so the signed-out
 // selection renders without a live API; the wallet tile images other than the DFX Wallet come from their
@@ -83,6 +83,7 @@ test.describe('Login wallet selection', () => {
       expect(icon.height, `${icon.src} must decode with a non-zero height`).toBeGreaterThan(0);
     }
 
+    await imagesLoaded(page);
     await expect(page).toHaveScreenshot('login-wallets-dfx-wallet.png', { fullPage: true, animations: 'disabled' });
   });
 
