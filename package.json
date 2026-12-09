@@ -13,9 +13,9 @@
   },
   "dependencies": {
     "@dfx.swiss/core": "1.0.0-beta.5",
-    "@dfx.swiss/react": "1.12.0-beta.1",
+    "@dfx.swiss/react": "1.12.0-beta.5",
     "@dfx.swiss/react-components": "^1.3.2",
-    "@dfx.swiss/wallet": "1.0.0-beta.9",
+    "@dfx.swiss/wallet": "1.0.0-beta.10",
     "@fontsource-variable/inter": "^5.3.0",
     "@ledgerhq/hw-app-btc": "^6.24.1",
     "@ledgerhq/hw-app-eth": "^6.33.7",
@@ -125,7 +125,10 @@
     "proxy-addr": "~2.0.8",
     "shell-quote": "^1.11.0",
     "tar": "^7.5.21",
-    "websocket-driver": "^0.8.3"
+    "websocket-driver": "^0.8.3",
+    "@dfx.swiss/wallet": {
+      "bitbox-api": "$bitbox-api"
+    }
   },
   "eslintConfig": {
     "extends": [
