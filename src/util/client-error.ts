@@ -32,6 +32,31 @@ const REPORT_DEDUP_WINDOW = 60000;
 // from here is filed as an unknown client.
 const CLIENT_NAME = 'dfx-services';
 
+// Path segments of the route table (src/App.tsx) that are kept out of client error reports. The API
+// writes the reported route into its log in clear, so such a segment never leaves the browser in a
+// report; it is replaced by the placeholder of its route.
+//
+// Bearer secrets, which act on the resource without signing in:
+// - `tx/:id/:secret`, `tx/:id/:secret/refund`, `tx/:id/:secret/assign`: the guest action secret of a
+//   transaction. It does not expire and lets anyone read the refund data and set the refund target.
+//   `tx/:id/refund` and `tx/:id/assign` carry no secret, so those two words stay.
+// - `support/chat/:id`: the uid of a support issue, which opens the ticket without a session. The
+//   lookup by uid needs no session by design and the uid itself authorises the read (see the
+//   ticket-scoping case in e2e-stack/specs/support.spec.ts).
+//
+// Identifiers, kept out of the log as defence in depth:
+// - `file/:id`: the uid of a KYC file. Reading the file needs a session with the rights to it; the
+//   uid is still no business of a log. `file/download` is a route of its own, so that word stays.
+//
+// A prefix names each segment by the position it follows, `*` standing for any one segment, also an
+// empty one. The segment is replaced whatever comes after it, so a path that matches no route (the
+// router's 404, which the error screen reports as well) is covered too.
+const SECRET_SEGMENTS: { prefix: string[]; keep?: string[]; placeholder: string }[] = [
+  { prefix: ['tx', '*'], keep: ['assign', 'refund'], placeholder: ':secret' },
+  { prefix: ['support', 'chat'], placeholder: ':id' },
+  { prefix: ['file'], keep: ['download'], placeholder: ':id' },
+];
+
 export interface ErrorFacts {
   message: string;
   type?: string;
@@ -257,6 +282,46 @@ function isRepeatReport(signature: string): boolean {
   return false;
 }
 
+// The path with every secret segment of SECRET_SEGMENTS replaced by its placeholder; everything
+// else stays as it was, so the report still names the screen and the transaction.
+//
+// Matched the way the router matches, so no spelling of a path that opens the screen escapes:
+// without regard to case and on the decoded segment. An empty segment is ambiguous — `/tx//<secret>`
+// has an empty uid, `//tx//<uid>//<secret>` only doubled slashes — so the segments are read both
+// ways, once counting every segment after the leading slash and once skipping the empty ones, and a
+// segment is replaced when either reading puts a secret there. Reading twice can only ever replace
+// more, never less.
+export function redactRoute(path: string): string {
+  const segments = path.split('/');
+  const everySegment = segments.flatMap((_segment, index) => (index > 0 ? [index] : []));
+  const filledSegments = segments.flatMap((segment, index) => (segment ? [index] : []));
+
+  for (const positions of [everySegment, filledSegments]) {
+    const names = positions.map((index) => decodeSegment(segments[index]).toLowerCase());
+
+    for (const { prefix, keep, placeholder } of SECRET_SEGMENTS) {
+      const at = prefix.length;
+      if (names.length <= at) continue;
+      if (!prefix.every((name, index) => name === '*' || name === names[index])) continue;
+      // An empty segment holds nothing to hide: `/tx/<uid>/` is the status screen with a trailing slash.
+      if (!names[at] || keep?.includes(names[at])) continue;
+
+      segments[positions[at]] = placeholder;
+    }
+  }
+
+  return segments.join('/');
+}
+
+// A malformed escape is compared as written: the router cannot decode it either.
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 // Reports an error the user actually saw. Fire-and-forget: a failing report must never surface as
 // a second error. `keepalive` lets the request outlive the reload that may follow it.
 //
@@ -264,10 +329,12 @@ function isRepeatReport(signature: string): boolean {
 // the window listeners below and from failures during startup, where there is no session to read —
 // which is exactly the case this reporting exists to catch. The caller that has one hands it over;
 // the callers that do not report without it.
-export function reportClientError(error: unknown, route: string, accountId?: number): void {
+export function reportClientError(error: unknown, path: string, accountId?: number): void {
   if (!Api.url) return;
 
   try {
+    // Redacted here rather than at the call site, so no caller can send a secret by forgetting it.
+    const route = redactRoute(path);
     const { message, type, stack } = toErrorFacts(error);
 
     // Only sent when it has the shape of an account id: a positive safe integer.

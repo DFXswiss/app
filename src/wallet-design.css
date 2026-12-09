@@ -1,3 +1,9 @@
+/* In the utilities layer: plain CSS there keeps the cascade it had next to the Tailwind 3 utilities (specificity,
+   then order), instead of beating every layered utility. The widget bundle puts this file before src/index.css, so
+   the first statement fixes the order of the layers here as well. */
+@layer properties, theme, base, components, utilities;
+
+@layer utilities {
 /*
  * Approved DFX wallet-glass skin. The Layout root adds this scope only for the
  * standalone first-party app, leaving widgets, iframes, partner launches,
@@ -229,17 +235,64 @@
   object-fit: cover;
 }
 
-.dfx-wallet-shell .dfx-wallet-auth-choice-icon svg {
-  width: 24px;
-  height: 24px;
-  color: var(--wallet-accent-hover);
+.dfx-wallet-shell .dfx-wallet-auth-choice-icon > img.dfx-wallet-auth-choice-logo {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
 }
 
-.dfx-wallet-shell .dfx-wallet-auth-choice-fallback {
-  color: var(--wallet-accent-hover);
+.dfx-wallet-shell .dfx-wallet-auth-choice-fallback-icon svg {
+  width: 24px;
+  height: 24px;
+  color: var(--wallet-accent);
+  fill: var(--wallet-accent);
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-fallback-icon svg [fill='#F5516C' i] {
+  fill: var(--wallet-accent);
+}
+
+.dfx-wallet-shell :where(.dfx-wallet-auth-choice-fallback, .dfx-wallet-auth-choice-terminal) {
+  color: var(--wallet-accent);
   font-size: 22px;
   line-height: 1;
   font-weight: 700;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-terminal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 22px;
+  border: 2px solid currentColor;
+  border-radius: 5px;
+  font-family: monospace;
+  font-size: 13px;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-combined-logo {
+  position: relative;
+  width: 36px;
+  height: 36px;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-combined-logo img {
+  position: absolute;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-combined-logo .is-primary {
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 22px;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-combined-logo .is-secondary {
+  right: 0;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
 }
 
 .dfx-wallet-shell .dfx-wallet-auth-choice-label {
@@ -289,7 +342,7 @@
 .dfx-wallet-shell :where(.dfx-wallet-content, .dfx-wallet-navigation) .dfx-wallet-primary-action {
   border-color: var(--wallet-accent);
   background-color: var(--wallet-accent);
-  color: #fff;
+  color: #fff !important;
   box-shadow: 0 8px 20px rgba(30, 110, 247, 0.2);
 }
 
@@ -298,6 +351,22 @@
   .dfx-wallet-primary-action:not(:disabled):hover {
   border-color: var(--wallet-accent-hover);
   background-color: var(--wallet-accent-hover);
+}
+
+.dfx-wallet-shell
+  :where(.dfx-wallet-content, .dfx-wallet-navigation)
+  .dfx-wallet-primary-action.dfx-wallet-danger {
+  border-color: #f5516c;
+  background-color: #f5516c;
+  color: #fff !important;
+  box-shadow: none;
+}
+
+.dfx-wallet-shell
+  :where(.dfx-wallet-content, .dfx-wallet-navigation)
+  .dfx-wallet-primary-action.dfx-wallet-danger:not(:disabled):hover {
+  border-color: #e73955;
+  background-color: #e73955;
 }
 
 .dfx-wallet-shell .dfx-wallet-content table.bg-white.rounded-lg {
@@ -320,7 +389,7 @@
   border-color: var(--wallet-line);
 }
 
-/* Practical blue actions only; red danger and status treatments intentionally stay untouched. */
+/* Practical blue actions share the wallet accent treatment. */
 .dfx-wallet-shell
   .dfx-wallet-content
   :where(.bg-primary-blue, .bg-dfxBlue-400.text-white, .bg-dfxBlue-800.text-white) {
@@ -338,6 +407,22 @@
   background-color: var(--wallet-accent-hover);
 }
 
+/* Default red buttons become blue in the wallet shell unless marked as a dfx-wallet-danger action. */
+.dfx-wallet-shell button.bg-primary-red:not(.dfx-wallet-danger) {
+  border-color: var(--wallet-accent);
+  background-color: var(--wallet-accent);
+  color: var(--wallet-canvas);
+  border-radius: 12px;
+  box-shadow: 0 8px 20px rgba(30, 110, 247, 0.2);
+}
+
+.dfx-wallet-shell button.bg-primary-red:not(.dfx-wallet-danger):not(:disabled):hover,
+.dfx-wallet-shell button.bg-primary-red:not(.dfx-wallet-danger):not(:disabled):focus,
+.dfx-wallet-shell button.bg-primary-red:not(.dfx-wallet-danger):not(:disabled):active {
+  border-color: var(--wallet-accent-hover);
+  background-color: var(--wallet-accent-hover);
+}
+
 .dfx-wallet-shell .dfx-wallet-auth-content .dfx-wallet-primary-action {
   align-self: stretch;
   width: 100%;
@@ -349,7 +434,7 @@
   cursor: not-allowed;
   border-color: #cbd4e1;
   background-color: #e8edf4;
-  color: #748095;
+  color: #748095 !important;
   box-shadow: none;
   opacity: 1;
 }
@@ -369,6 +454,19 @@
   box-shadow: var(--wallet-shadow);
   color: var(--wallet-ink);
   backdrop-filter: blur(18px);
+}
+
+.dfx-wallet-shell .dfx-wallet-menu svg {
+  color: var(--wallet-accent) !important;
+  fill: var(--wallet-accent) !important;
+}
+
+.dfx-wallet-shell .dfx-wallet-menu svg [fill='#F5516C' i] {
+  fill: var(--wallet-accent);
+}
+
+.dfx-wallet-shell .dfx-wallet-menu svg [stroke='#F5516C' i] {
+  stroke: var(--wallet-accent);
 }
 
 .dfx-wallet-shell .dfx-wallet-tile {
@@ -554,17 +652,13 @@
 
 .dfx-wallet-shell .dfx-wallet-rate-details > summary {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   min-width: 0;
   padding: 14px 16px;
   cursor: pointer;
   list-style: none;
-}
-
-.dfx-wallet-shell .dfx-wallet-rate-details > summary.dfx-wallet-rate-summary-unavailable {
-  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .dfx-wallet-shell .dfx-wallet-rate-details > summary::-webkit-details-marker {
@@ -729,6 +823,26 @@
     border-radius: 10px;
   }
 
+  .dfx-wallet-shell .dfx-wallet-auth-choice-icon > img.dfx-wallet-auth-choice-logo {
+    width: 26px;
+    height: 26px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-auth-choice-combined-logo {
+    width: 32px;
+    height: 32px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-auth-choice-combined-logo .is-primary {
+    width: 20px;
+    height: 20px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-auth-choice-combined-logo .is-secondary {
+    width: 20px;
+    height: 20px;
+  }
+
   .dfx-wallet-shell .dfx-wallet-amount-card {
     padding: 6px 12px;
   }
@@ -738,13 +852,9 @@
   }
 
   .dfx-wallet-shell .dfx-wallet-rate-details > summary {
-    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
     padding-inline: 12px;
-  }
-
-  .dfx-wallet-shell .dfx-wallet-rate-details > summary.dfx-wallet-rate-summary-unavailable {
-    grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .dfx-wallet-shell .dfx-wallet-rate-content {
@@ -765,12 +875,6 @@
 }
 
 @media (max-width: 360px) {
-  .dfx-wallet-shell
-    .dfx-wallet-rate-details
-    > summary:not(.dfx-wallet-rate-summary-unavailable) {
-    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr) auto;
-  }
-
   .dfx-wallet-shell .dfx-wallet-rate-metric > span {
     font-size: 10px;
     letter-spacing: 0;
@@ -787,4 +891,5 @@
     animation-duration: 0.01ms;
     animation-iteration-count: 1;
   }
+}
 }

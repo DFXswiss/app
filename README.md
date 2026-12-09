@@ -49,18 +49,42 @@ cp .env.sample .env
 | `TEST_SEED`            | -                     | Test wallet mnemonic (E2E tests) |
 | `TEST_EMAIL`           | -                     | Test email (E2E tests)           |
 
+### Developing against STG
+
+Running the app on your machine (`http://localhost:3001`) against the hosted staging API is allowed and needs no
+local backend:
+
+```bash
+npm install
+npm run start:stg        # or REACT_APP_API_URL=https://stg.api.dfx.swiss in .env, then npm start
+```
+
+The passkey wallet (`/wallet`) works there as well. On localhost the app takes its wallet environment from the API it
+runs against (`stg`: STG login message, STG networks) and uses the WebAuthn relying party `localhost`; the STG
+wallet-api accepts `http://localhost:3001` as a second relying party for exactly this (its setting
+`PASSKEY_LOCAL_ORIGIN`). What that means for you:
+
+- Keep the default port `3001`. Another port is refused by the STG wallet-api (CORS and passkey check).
+- Passkeys you create on localhost are local test passkeys: separate from those of
+  [stg-app.dfx.swiss](https://stg-app.dfx.swiss), with their own wallets. A passkey of stg-app.dfx.swiss is not offered
+  on localhost, and the other way round.
+- DEV works the same way with `npm run start:dev`, once the DEV wallet-api has the same setting.
+- Production is not allowed from localhost: against `https://api.dfx.swiss` the wallet shows "The wallet is not
+  available on this host." Passkeys of [app.dfx.swiss](https://app.dfx.swiss) only work on app.dfx.swiss.
+
 ### NPM Scripts
 
-| Command                  | Description                        |
-| ------------------------ | ---------------------------------- |
-| `npm start`              | Start with local API (from `.env`) |
-| `npm run start:dev`      | Start with dev API                 |
-| `npm run build`          | Build for production               |
-| `npm run build:dev`      | Build for dev environment          |
-| `npm run build:stg`      | Build for staging environment      |
-| `npm run widget:stg`     | Build widget for staging           |
-| `npm run test:e2e`       | Run E2E tests against dev API      |
-| `npm run test:e2e:local` | Run E2E tests against local API    |
+| Command                  | Description                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------ |
+| `npm start`              | Start with local API (from `.env`)                                             |
+| `npm run start:dev`      | Start with dev API                                                             |
+| `npm run start:stg`      | Start with staging API (see [Developing against STG](#developing-against-stg)) |
+| `npm run build`          | Build for production                                                           |
+| `npm run build:dev`      | Build for dev environment                                                      |
+| `npm run build:stg`      | Build for staging environment                                                  |
+| `npm run widget:stg`     | Build widget for staging                                                       |
+| `npm run test:e2e`       | Run the by-hand Playwright specs (project `local`) against the dev API         |
+| `npm run test:e2e:local` | Run the by-hand Playwright specs (project `local`) against the `.env` API      |
 
 ## Usage
 
@@ -133,9 +157,9 @@ If no credentials are provided during opening, the user will be presented with a
 - DFX Wallet: the passkey wallet of this app (`/wallet`); in the wallet selection it is always offered on
   dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/); opening `/wallet`
   (or one of its subpages) directly needs no flag. The passkey ceremony runs only on a host that the installed
-  `@dfx.swiss/wallet` names as its relying party: the pinned `0.2.0-beta.1` still names the retired
-  `dev.app.dfx.swiss`/`stg.app.dfx.swiss`, so on `dev-app.dfx.swiss` and `stg-app.dfx.swiss` the wallet shows
-  "The wallet is not available on this host." until a release with the new hosts is pinned
+  `@dfx.swiss/wallet` names as its relying party: the pinned `1.0.0-beta.10` names `app.dfx.swiss`,
+  `dev-app.dfx.swiss`, `stg-app.dfx.swiss` and `localhost`; on every other host the wallet shows
+  "The wallet is not available on this host."
 - Mobile apps
   - [DFX BTC Taro Wallet](https://dfx.swiss/app/btc) (only in integrations that select it via `mode`)
   - All apps compatible with [WalletConnect](https://walletconnect.com/explorer?type=wallet)
@@ -162,6 +186,12 @@ DFX services supports the following parameters. Note that for the React componen
 
   - E-mail (`mail`): user email
   - Wallet (`wallet`): wallet/client identifier (name or ID), used for sign up, see [API documentation](https://github.com/DFXswiss/backend#initial-wallet-setup-optional) (optional, but recommended)
+  - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at every DFX sign-in, also
+    of a `wallet` that a later link brings, is kept for later visits, launches and logouts until another invitation
+    replaces it (an empty `invite` changes nothing), and makes the passkey wallet sign in to DFX as soon as it is open,
+    also over an open DFX session of another account, until the passkey wallet's own DFX sign-in has carried that
+    invitation to the server; a mail sign-in, a launch or another wallet's sign-in leaves it due (feature
+    `walletInvitation`)
   - Referral code (`refcode`): sign-up referral code
   - Special code (`special-code`): special/promo code
 
@@ -220,7 +250,7 @@ In case of a sell or swap, the service returns the information (`isComplete`) as
 
 #### Redirect
 
-If a redirect URI was provided (`redirect-uri` parameter), the user will be redirected to this URI on cancel or completion. Depending on the type of closing, a suffix will be appended to the URI and parameters will be provided. The redirect URI is kept for the current browser session only (`sessionStorage`): a page opened in a new session without `redirect-uri` does not redirect. A login by mail link carries the redirect URI in the link, so the page the link opens keeps it for its own session.
+If a redirect URI was provided (`redirect-uri` parameter), the user will be redirected to this URI on cancel or completion. Depending on the type of closing, a suffix will be appended to the URI and parameters will be provided. The redirect URI is kept for the current browser session only (`sessionStorage`): a page opened in a new session without `redirect-uri` does not redirect. A login by mail link carries the redirect URI in the link, so the page the link opens keeps it for its own session. The `redirect-uri` parameter is followed only for known return targets; any other value is ignored as if no `redirect-uri` was given.
 
 - Cancel: redirected to `{redirect-url}`
 - Buy: redirected to `{redirect-url}/buy`

@@ -285,7 +285,7 @@ describe('LinkScreen handleMergedError', () => {
 });
 
 describe('LinkScreen redirectUri', () => {
-  const PARTNER_URI = 'https://partner.example/return';
+  const PARTNER_URI = 'https://app.coinsnap.io/return';
 
   async function sentContactData(): Promise<unknown> {
     render(<LinkScreen />);
@@ -356,6 +356,7 @@ describe('LinkScreen redirectUri', () => {
       redirectPath: '/sell',
       params: {
         wallet: 'PartnerWallet',
+        invite: 'Partner & Co',
         headless: 'true',
         blockchains: 'Ethereum,Arbitrum',
         externalTransactionId: 'ext-1',
@@ -373,6 +374,7 @@ describe('LinkScreen redirectUri', () => {
     expect(target.origin + target.pathname).toBe('http://localhost/sell');
     expect(Object.fromEntries(target.searchParams)).toEqual({
       wallet: 'PartnerWallet',
+      invite: 'Partner & Co',
       headless: 'true',
       blockchains: 'Ethereum,Arbitrum',
       'external-transaction-id': 'ext-1',

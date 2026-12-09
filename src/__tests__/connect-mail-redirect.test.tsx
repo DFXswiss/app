@@ -79,6 +79,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import ConnectMail from '../components/home/wallet/connect-mail';
 import type { WalletType } from '../contexts/wallet.context';
+import { isInviteDelivered } from '../util/invite-delivery';
 
 describe('ConnectMail login redirect', () => {
   const originalEnv = process.env.REACT_APP_PUBLIC_URL;
@@ -89,6 +90,7 @@ describe('ConnectMail login redirect', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     window.sessionStorage.clear();
+    window.localStorage.clear();
     delete process.env.REACT_APP_PUBLIC_URL;
     mockSignInWithMail.mockResolvedValue(undefined);
     mockRequestMailLoginCode.mockResolvedValue({ secret: 'secret' });
@@ -183,7 +185,7 @@ describe('ConnectMail login redirect', () => {
   });
 
   it('does not carry the redirect URI in the code login target when embedded', async () => {
-    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://partner.example/done');
+    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://app.coinsnap.io/done');
     mockIsWidget.mockReturnValue(true);
     mockRedirectPath.mockReturnValue('/sell');
 
@@ -268,7 +270,7 @@ describe('ConnectMail login redirect', () => {
   });
 
   it('uses /account as the callback path without a login target when a redirect-uri is stored', async () => {
-    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://partner.example/return/');
+    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://app.coinsnap.io/return/');
     mockRedirectPath.mockReturnValue(undefined);
     mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/' });
 
@@ -277,11 +279,11 @@ describe('ConnectMail login redirect', () => {
 
     const redirectUri = new URL(mockSignInWithMail.mock.calls[0][1] as string);
     expect(redirectUri.pathname).toBe('/account');
-    expect(redirectUri.searchParams.get('redirect-uri')).toBe('https://partner.example/return/');
+    expect(redirectUri.searchParams.get('redirect-uri')).toBe('https://app.coinsnap.io/return/');
   });
 
   it('keeps the login target as the callback path when a redirect-uri is stored', async () => {
-    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://partner.example/return/');
+    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://app.coinsnap.io/return/');
     mockRedirectPath.mockReturnValue('/buy');
     mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/' });
 
@@ -290,7 +292,7 @@ describe('ConnectMail login redirect', () => {
 
     const redirectUri = new URL(mockSignInWithMail.mock.calls[0][1] as string);
     expect(redirectUri.pathname).toBe('/buy');
-    expect(redirectUri.searchParams.get('redirect-uri')).toBe('https://partner.example/return/');
+    expect(redirectUri.searchParams.get('redirect-uri')).toBe('https://app.coinsnap.io/return/');
   });
 
   it('uses /buy as redirectUri on /login when redirectPath is undefined', async () => {
@@ -312,6 +314,51 @@ describe('ConnectMail login redirect', () => {
 
     expect(mockSignInWithMail.mock.calls[0][2]).toBe('REC1');
     expect(mockSignInWithMail.mock.calls[0][3]).toBe('DFX');
+  });
+
+  it('sends the wallet of an invitation link instead of the wallet param', async () => {
+    mockRedirectPath.mockReturnValue('/buy');
+    mockUseAppParams.mockReturnValue({ wallet: 'DFX', invite: 'Partner', recommendationCode: undefined });
+
+    renderConnectMail();
+    await submitNext();
+
+    expect(mockSignInWithMail.mock.calls[0][3]).toBe('Partner');
+  });
+
+  // A mail sign-in signs in the mail account, not the passkey wallet's address: the passkey wallet still signs in for
+  // the invitation on its own.
+  it('leaves the invite due for the passkey wallet after a sign-in mail', async () => {
+    mockRedirectPath.mockReturnValue('/buy');
+    mockUseAppParams.mockReturnValue({ invite: 'Partner', recommendationCode: undefined });
+
+    renderConnectMail();
+    await submitNext();
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('We have sent an email with further instructions to the address provided.'),
+      ).toBeInTheDocument(),
+    );
+    expect(isInviteDelivered('Partner')).toBe(false);
+  });
+
+  it('leaves the invite due for the passkey wallet after a sign-in code request', async () => {
+    mockIsWidget.mockReturnValue(true);
+    mockRedirectPath.mockReturnValue('/buy');
+    mockUseAppParams.mockReturnValue({ invite: 'Partner', recommendationCode: undefined });
+
+    renderConnectMail();
+    await submitNext(mockRequestMailLoginCode);
+
+    // the code screen replaces the form once the request has answered
+    await waitFor(() =>
+      expect(
+        screen.getByText('We have sent you an email with a 6-digit code. Please enter it here to log in.'),
+      ).toBeInTheDocument(),
+    );
+    expect(mockRequestMailLoginCode.mock.calls[0][3]).toBe('Partner');
+    expect(isInviteDelivered('Partner')).toBe(false);
   });
 
   it('shows the confirmation and Back navigates home clearing user', async () => {

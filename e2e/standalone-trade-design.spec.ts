@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './visual/fixtures';
 import {
   CHF,
   ETH,
@@ -192,7 +192,9 @@ async function openQuotedTrade(
     await expect(page.getByText(/Der eingegebene Betrag liegt über dem verfügbaren Guthaben/)).toHaveCount(0);
   }
   await expect.poll(() => state.quoteRequests.length).toBeGreaterThan(0);
-  expect(state.quoteRequests.every(({ method, path }) => method === 'PUT' && path === `/v1/${mode}/paymentInfos`)).toBe(true);
+  expect(state.quoteRequests.every(({ method, path }) => method === 'PUT' && path === `/v1/${mode}/paymentInfos`)).toBe(
+    true,
+  );
   expect(state.unexpectedRequests).toEqual([]);
   return state;
 }
@@ -220,12 +222,7 @@ async function expectActionInsideViewport(page: Page, action: Locator): Promise<
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
 }
 
-async function captureTradeFrame(
-  page: Page,
-  name: string,
-  target: Locator,
-  mask: Locator[] = [],
-): Promise<void> {
+async function captureTradeFrame(page: Page, name: string, target: Locator, mask: Locator[] = []): Promise<void> {
   const content = page.locator('.dfx-wallet-content');
   const heading = page.locator('.dfx-wallet-page-heading');
   const [contentBox, headingBox, targetBox] = await Promise.all([
@@ -253,11 +250,17 @@ async function captureTradeFrame(
 
 async function expectQuotedDisclosure(page: Page, mode: TradeMode): Promise<Locator> {
   const details = page.locator('details.dfx-wallet-rate-details');
+  const summary = details.locator('summary');
   const content = details.locator('.dfx-wallet-rate-content');
+  const feeBreakdown = content.locator('.dfx-wallet-rate-fees');
+  const rateValue = summary.locator('.dfx-wallet-rate-metric strong');
   await expect(details).toHaveCount(1);
-  await expect(details.getByText('Gesamtgebühr', { exact: true }).first()).toBeVisible();
-  await expect(details.getByText(MODE_CONFIG[mode].totalFee, { exact: true }).first()).toBeVisible();
-  await expect(details.getByText('Wechselkurs', { exact: true })).toBeVisible();
+  await expect(summary.getByText('Wechselkurs', { exact: true })).toBeVisible();
+  await expect(rateValue).not.toHaveText('—');
+  await expect(rateValue).toContainText(mode === 'buy' ? 'CHF/ETH' : mode === 'sell' ? 'CHF/ETH' : 'ETH/USDC');
+  await expect(summary.getByText('Gesamtgebühr', { exact: true })).toHaveCount(0);
+  await expect(details.getByText('Gesamtgebühr', { exact: true })).toHaveCount(1);
+  await expect(feeBreakdown.getByText('Gesamtgebühr', { exact: true })).toHaveCount(1);
   await expect(details).not.toHaveAttribute('open', '');
   await expect(content).not.toBeVisible();
   return details;
@@ -284,6 +287,9 @@ async function expectExpandedFeeLines(details: Locator, mode: TradeMode): Promis
   }
   await expect(feeBreakdown.getByText('Bankgebühr (fix)', { exact: true })).toHaveCount(0);
   await expect(feeBreakdown.getByText('Bankgebühr (prozentual)', { exact: true })).toHaveCount(0);
+  const totalFee = feeBreakdown.getByText('Gesamtgebühr', { exact: true });
+  await expect(totalFee).toHaveCount(1);
+  await expect(totalFee.locator('xpath=following-sibling::*[1]')).toHaveText(MODE_CONFIG[mode].totalFee);
   expect(await feeBreakdown.locator('.dfx-wallet-rate-fee-label').allTextContents()).toEqual([
     'DFX-Gebühr',
     'Plattformgebühr',
@@ -312,7 +318,7 @@ async function expectExpandedFeeLines(details: Locator, mode: TradeMode): Promis
 }
 
 test.describe('standalone trade design handbook baselines', () => {
-  test.use({ locale: 'de-DE', timezoneId: 'Europe/Zurich', reducedMotion: 'reduce' });
+  test.use({ locale: 'de-DE', timezoneId: 'Europe/Zurich', contextOptions: { reducedMotion: 'reduce' } });
 
   for (const mode of ['buy', 'sell', 'swap'] as const) {
     for (const viewport of ['narrow', 'mobile', 'desktop'] as const) {

@@ -1,5 +1,6 @@
 /**
- * Sell is on in the harness (`!Sell` in `env/api.env`). `expectUnavailableQuoteOnScreen` serves the swap screen and
+ * Sell is on in the harness (`!Sell` in `DISABLED_PROCESSES` of the api service in `e2e-stack/compose.yml`, which
+ * overrides `env/api.env`). `expectUnavailableQuoteOnScreen` serves the swap screen and
  * the sell case that pauses sell at runtime. A sell case fails on any refusal it does not assert itself, including a
  * 503 `TRANSACTIONS_PAUSED`; the wallet-AML refusals, the `/sell/info` KYC and amount errors and the runtime pause
  * each assert their own answer.

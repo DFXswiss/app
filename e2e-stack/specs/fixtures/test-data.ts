@@ -21,6 +21,7 @@ export const ROLE_WALLET_INDEX = {
   Marketing: 5,
   RealUnit: 6,
   Partner: 7,
+  Debug: 8,
 } as const;
 
 /**
@@ -58,6 +59,7 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   75: 'Compliance',
   76: 'Admin',
   77: 'Compliance',
+  78: 'RealUnit',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

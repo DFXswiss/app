@@ -55,10 +55,8 @@ interface PaymentLinkDto {
 
 // ---------------------------------------------------------------------------
 // Minimal bech32 encoder (BIP-173), matching src/util/lnurl.ts's `Lnurl.encode` exactly
-// (HRP "LNURL", uppercased output). Used only to build an lnurl for a URL this harness's
-// browser can actually reach (http://api:3000/...) -- see the "self-built lnurl" tests below
-// for why the API's own lnurl (built from Config.url(), http://localhost:<port> under
-// ENVIRONMENT=loc) is not usable from inside the `tests` container.
+// (HRP "LNURL", uppercased output). Used to build an lnurl for a link whose row a test inserts
+// itself (/pl/assign) and for links to a foreign host (SEC-080).
 // ---------------------------------------------------------------------------
 
 const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
@@ -119,6 +117,22 @@ function lnurlEncode(url: string): string {
   let ret = 'lnurl1';
   for (const d of combined) ret += BECH32_CHARSET[d];
   return ret.toUpperCase();
+}
+
+/** A host outside DFX that a link sender controls (SEC-080). Nothing in the harness serves it. */
+const FOREIGN_ORIGIN = 'https://attacker.example';
+
+/**
+ * Records every request the page makes to FOREIGN_ORIGIN and aborts it, so the list is the proof
+ * that the page never asked that host; nothing is answered in place of the API.
+ */
+async function recordForeignRequests(page: Page): Promise<string[]> {
+  const seen: string[] = [];
+  await page.route(`${FOREIGN_ORIGIN}/**`, (route) => {
+    seen.push(route.request().url());
+    return route.abort();
+  });
+  return seen;
 }
 
 /** Wait until the app has left a loading spinner (best-effort) and pathname is stable. */
@@ -189,6 +203,13 @@ async function fetchPaymentLinkDto(jwt: string, uniqueId: string, paymentLinkId:
 
 test.describe.configure({ mode: 'serial' });
 
+// The e2e API runs DFXswiss/backend with ENVIRONMENT=loc, whose product switches `paymentLinks` and `lightning` are
+// off on develop: the payment-link routes are unmounted and GET /paymentLink answers 404. Production has both on, so
+// these cases get real runs once DFXswiss/backend#6730 switches them on in loc; DFXswiss/app#1809 removes this mark
+// with the fixes those runs need. Declared in docs/test-architecture.md (reality declaration, payment links).
+const PAYMENT_LINKS_PENDING =
+  'payment links and Lightning are off in the e2e API (loc) until DFXswiss/backend#6730; DFXswiss/app#1809 runs this case';
+
 test.describe('Payment links / routes / invoice', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -210,6 +231,7 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/routes: empty user sees empty-state copy', async ({ page }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     const user = await createUser({ tag: 'pl-routes-empty', language: 'EN', kycLevel: 30, completePersonalData: true });
 
     await openScreen(page, '/routes', user.jwt);
@@ -222,6 +244,7 @@ test.describe('Payment links / routes / invoice', () => {
   test('/routes: buy, sell, payment link and pending payment appear; Create Payment Link stays hidden', async ({
     page,
   }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     const user = await createUser({ tag: 'pl-routes-mixed', language: 'EN', kycLevel: 30, completePersonalData: true });
     const buy = await createBuy(user.jwt);
     const { sellId } = await createSell(user.jwt, { blockchain: 'Ethereum' });
@@ -298,6 +321,7 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/pl: valid lightning param renders merchant display from a real payment link', async ({ page }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     const user = await createUser({ tag: 'pl-pay-view', language: 'EN', kycLevel: 30, completePersonalData: true });
     const externalId = 'e2e-pl-view-x';
     const pl = await createPaymentLink(user.jwt, {
@@ -357,6 +381,7 @@ test.describe('Payment links / routes / invoice', () => {
   test('/pl: the real lightning= URL from GET /paymentLink now resolves through the tests-container forwarder', async ({
     page,
   }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     // Previously fixme'd: LightningHelper.createLnurlp/createEncodedLnurlp build the lnurl from
     // Config.url(), which under ENVIRONMENT=loc is hardcoded to `http://localhost:<port>`
     // (api/src/config/config.ts `url()`) -- correct for a single-machine local dev setup, and
@@ -388,6 +413,37 @@ test.describe('Payment links / routes / invoice', () => {
       expect(Number(pay?.amount)).toBe(19);
       expect(pay?.status).toBe('Pending');
     }
+  });
+
+  // SEC-080: whoever sends a ?lightning= link chooses the address it decodes to. The page loads a
+  // pay request only from the origin of the API it is built against, never from another one.
+  test('/pl: a lightning= link to a foreign host is refused without a request to that host', async ({ page }) => {
+    const foreignRequests = await recordForeignRequests(page);
+
+    await page.goto(`/pl?lightning=${encodeURIComponent(lnurlEncode(`${FOREIGN_ORIGIN}/pay`))}`);
+    await waitForPublicPath(page, '/pl');
+
+    await expect(page.getByText('Invalid payment link', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Example Merchant AG', { exact: false })).toHaveCount(0);
+    expect(foreignRequests).toEqual([]);
+    expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.paymentLinkApiUrl'))).toBeNull();
+  });
+
+  test('/pl: a foreign address restored from the session is refused without a request to that host', async ({
+    page,
+  }) => {
+    const foreignRequests = await recordForeignRequests(page);
+    await page.addInitScript(
+      (value) => window.sessionStorage.setItem('dfx.paymentLinkApiUrl', value),
+      `${FOREIGN_ORIGIN}/pay`,
+    );
+
+    await page.goto('/pl');
+    await waitForPublicPath(page, '/pl');
+
+    await expect(page.getByText('Invalid payment link', { exact: true })).toBeVisible({ timeout: 20000 });
+    expect(foreignRequests).toEqual([]);
+    expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.paymentLinkApiUrl'))).toBeNull();
   });
 
   // The place API and the merchant info are stubbed. A green run does not prove that the place API
@@ -483,6 +539,7 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/pl/assign: unassigned Lightning link form creates payment_link by externalId', async ({ page }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     // The "not assigned" -> /pl/assign redirect requires a payment_link whose status is
     // PaymentLinkStatus.UNASSIGNED (api/src/subdomains/core/payment-link/services/
     // payment-link.service.ts handleNoPendingPayment) with no pending payment. No application
@@ -509,12 +566,10 @@ test.describe('Payment links / routes / invoice', () => {
     //   `paymentLinksName` is set to the same value the form will submit so the lookup finds
     //   this test's own route.
     //
-    // Reaching the screen needs a `lightning=` URL reachable from this harness's browser (the
-    // API's own lnurl embeds Config.url() = http://localhost:<port> under ENVIRONMENT=loc,
-    // unreachable from the separate `tests` container -- see the /pl fixme test above). Since
-    // this row is inserted directly, its uniqueId is fully controlled, so it is given the `pl_`
-    // prefix the GET /v1/lnurlp/:id forwarder requires (LnUrlForwardService.PAYMENT_LINK_PREFIX)
-    // and bech32-encoded against http://api:3000, which the tests container can reach.
+    // Reaching the screen needs a `lightning=` URL on the API origin the bundle is built against.
+    // Since this row is inserted directly, its uniqueId is fully controlled, so it is given the
+    // `pl_` prefix the GET /v1/lnurlp/:id forwarder requires (LnUrlForwardService.PAYMENT_LINK_PREFIX)
+    // and bech32-encoded against http://localhost:3000 (see below).
     const user = await createUser({ tag: 'pl-assign', language: 'EN', kycLevel: 30, completePersonalData: true });
 
     const tag = `pl-assign-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -560,7 +615,9 @@ test.describe('Payment links / routes / invoice', () => {
     );
     if (!link) throw new Error('failed to insert Unassigned payment_link');
 
-    const lightningParam = lnurlEncode(`http://api:3000/v1/lnurlp/${uniqueId}`);
+    // The page loads a pay request only from the API it is built against (SEC-080), here
+    // http://localhost:3000, which the tests-container forwarder relays to the api service.
+    const lightningParam = lnurlEncode(`http://localhost:3000/v1/lnurlp/${uniqueId}`);
 
     try {
       // Real "not assigned" path: GET /v1/lnurlp/:id -> createPayRequest -> no pending payment
@@ -644,6 +701,7 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/pl/pos: unauthenticated (lightning only) shows Authenticate', async ({ page }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     // Reachable now via the tests-container forwarder (commit "Forward localhost:3000 to the
     // api service in the tests container") -- uses the real, unmodified lnurl GET /paymentLink
     // hands out for a factory-created Lightning link, same as the /pl real-lnurl test above, no
@@ -657,6 +715,17 @@ test.describe('Payment links / routes / invoice', () => {
     await waitForPublicPath(page, '/pl/pos');
     await expect(page.getByText('Failed to fetch', { exact: false })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Authenticate', exact: true })).toBeVisible({ timeout: 20000 });
+  });
+
+  test('/pl/pos: a lightning= link to a foreign host is refused without a request to that host', async ({ page }) => {
+    const foreignRequests = await recordForeignRequests(page);
+
+    await page.goto(`/pl/pos?lightning=${encodeURIComponent(lnurlEncode(`${FOREIGN_ORIGIN}/pay`))}&key=any`);
+    await waitForPublicPath(page, '/pl/pos');
+
+    await expect(page.getByText('Invalid payment link', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Authenticate', exact: true })).toHaveCount(0);
+    expect(foreignRequests).toEqual([]);
   });
 
   test.fixme('/pl/pos: with a real access key shows Create Payment and proves a UI-driven payment', async () => {
@@ -776,6 +845,7 @@ test.describe('Payment links / routes / invoice', () => {
   // =========================================================================
 
   test('/invoice: valid recipient is accepted; invalid recipient shows not-recognized message', async ({ page }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     const user = await createUser({ tag: 'pl-invoice', language: 'EN', kycLevel: 30, completePersonalData: true });
     // getPaymentRecipient -> DepositRouteService.getPaymentRoute requires the route's deposit
     // blockchain to be exactly Lightning (same restriction as the ad-hoc invoice endpoint used
@@ -815,5 +885,29 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('not-a-real-recipient-e2e-xyz', { exact: false })).toBeVisible();
     // Fields re-disabled after failed validation.
     await expect(page.getByPlaceholder('Invoice ID')).toBeDisabled({ timeout: 10000 });
+  });
+
+  // A shared /invoice?recipient=… link puts the name into the hint. Tags in it must stay text: no
+  // link, no bold text of the attacker's choosing.
+  test('/invoice: an unknown recipient with markup from the link is shown as text', async ({ page }) => {
+    const recipient = '<link>Pay here</link> <strong>now</strong>';
+    await page.goto(`/invoice?recipient=${encodeURIComponent(recipient)}`);
+
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
+    const name = page.getByText(recipient, { exact: true });
+    await expect(name).toBeVisible();
+    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
+    await expect(page.getByRole('link', { name: 'Pay here' })).toHaveCount(0);
+  });
+
+  // i18next placeholders and nesting in the recipient must not be resolved by the hint's translation.
+  test('/invoice: an unknown recipient with i18next placeholders from the link is shown verbatim', async ({ page }) => {
+    const recipient = '{{supportLink}} $t(general/errors.invoice)';
+    await page.goto(`/invoice?recipient=${encodeURIComponent(recipient)}`);
+
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
+    const name = page.getByText(recipient, { exact: true });
+    await expect(name).toBeVisible();
+    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
   });
 });
