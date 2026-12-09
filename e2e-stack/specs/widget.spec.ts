@@ -27,7 +27,7 @@ import type { Page } from '@playwright/test';
 import { ethers } from 'ethers';
 import { expect, loginSignature, required, test, trackRow, waitForRow } from './fixtures';
 import { cleanupCreatedData } from './fixtures/factories';
-import { createInvitationWallet, expectWalletInvitation } from './invitation-helpers';
+import { createInvitationWallet, expectWalletInvitation } from './fixtures/invitation';
 
 test.describe.configure({ mode: 'serial' });
 

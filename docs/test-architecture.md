@@ -1856,7 +1856,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 
 ## Known gaps
 
-All six points below concern the full-stack harness.
+All five points below concern the full-stack harness.
 
 - **No layer here verifies a payment end to end.** The harness sets
   `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug` (`e2e-stack/compose.yml`, which

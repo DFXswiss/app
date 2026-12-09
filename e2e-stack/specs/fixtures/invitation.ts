@@ -1,9 +1,10 @@
 // Shared by the invitation-link cases of auth.spec.ts, widget.spec.ts and passkey-wallet.spec.ts: an invitation wallet
 // of a referrer, the invitation the app keeps in its stored parameters, and the wallet invitation the API records for
 // an account.
-import type { Page } from '@playwright/test';
-import { expect, queryOne, required, trackRow, waitForRow, withDb } from './fixtures';
-import { createUser } from './fixtures/factories';
+import { expect, type Page } from '@playwright/test';
+import { queryOne, waitForRow, withDb } from './db';
+import { createUser, trackRow } from './factories';
+import { required } from './index';
 
 // A referrer that may recommend (KYC 50, trading approved) and an invitation wallet that names the referrer's ref code.
 export async function createInvitationWallet(

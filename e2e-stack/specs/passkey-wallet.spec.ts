@@ -15,7 +15,7 @@
  * wallet-api never registered, and a new wallet opened through an invitation link signing in to DFX at once.
  *
  * What the tests plant: nothing in wallet-api; the invitation case adds a referrer and its invitation wallet to the
- * DFX database (invitation-helpers.ts). The starting state of a payment test is a payment from the
+ * DFX database (fixtures/invitation.ts). The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
  * chain.
@@ -58,7 +58,7 @@ import {
   waitForSyncJobError,
   waitForSyncJobSuccess,
 } from './fixtures/wallet-api';
-import { createInvitationWallet, expectWalletInvitation } from './invitation-helpers';
+import { createInvitationWallet, expectWalletInvitation } from './fixtures/invitation';
 
 test.describe('Passkey wallet with wallet-api', () => {
   // A test that timed out inside whileWalletApiUnreachable or whilePriceSource may not have reached its finally;

@@ -1,5 +1,8 @@
 const mockReportClientError = jest.fn();
 
+const mockFeatureFlags = { walletInvitation: true };
+jest.mock('../config/feature-flags', () => ({ FeatureFlags: mockFeatureFlags }));
+
 jest.mock('../util/client-error', () => ({
   reportClientError: (...args: unknown[]) => mockReportClientError(...args),
 }));
@@ -393,6 +396,20 @@ describe('safe-storage', () => {
 
     local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 42 }));
     clearLoginSessionStorage();
+    expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+  });
+
+  it('clearLoginSessionStorage keeps no invitation while walletInvitation is off', () => {
+    const { local } = installWorkingStorage();
+    local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner' }));
+    mockFeatureFlags.walletInvitation = false;
+
+    try {
+      loadSafeStorage().clearLoginSessionStorage();
+    } finally {
+      mockFeatureFlags.walletInvitation = true;
+    }
+
     expect(local.getItem('dfx.srv.queryParams')).toBeNull();
   });
 

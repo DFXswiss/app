@@ -1,3 +1,4 @@
+import { FeatureFlags } from '../config/feature-flags';
 import { reportClientError } from './client-error';
 import { setStorageBlockedFlag } from './storage-block-flag';
 
@@ -168,13 +169,14 @@ export function isStorageHardBlocked(): boolean {
   return storageHardBlocked;
 }
 
-/** Remove login keys; never throw. An invitation (`invite`) outlives a launch, like a logout. */
+/** Remove login keys; never throw. While `walletInvitation` is on, an invitation (`invite`) outlives a launch, like a logout. */
 export function clearLoginSessionStorage(): void {
   const invite = storageGetJson<{ invite?: unknown }>('localStorage', 'dfx.srv.queryParams')?.invite;
   storageRemove('localStorage', 'dfx.authenticationToken');
   storageRemove('localStorage', 'dfx.srv.activeWallet');
   storageRemove('localStorage', 'dfx.srv.queryParams');
-  if (typeof invite === 'string') storageSetJson('localStorage', 'dfx.srv.queryParams', { invite });
+  if (FeatureFlags.walletInvitation && typeof invite === 'string')
+    storageSetJson('localStorage', 'dfx.srv.queryParams', { invite });
   // A redirect target stored by an earlier visit must not be inherited by a new session launch.
   storageRemove('localStorage', 'dfx.srv.redirectUri');
   storageClear('sessionStorage');
