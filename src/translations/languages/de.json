@@ -1466,6 +1466,7 @@
   "screens/realunit": {
     "Account Summary": "Kontozusammenfassung",
     "No data available": "Keine Daten verfügbar",
+    "Not available": "Nicht verfügbar",
     "Account Details": "Kontodetails",
     "Key": "Schlüssel",
     "Value": "Wert",
