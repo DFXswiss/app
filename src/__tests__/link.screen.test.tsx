@@ -356,6 +356,7 @@ describe('LinkScreen redirectUri', () => {
       redirectPath: '/sell',
       params: {
         wallet: 'PartnerWallet',
+        invite: 'Partner & Co',
         headless: 'true',
         blockchains: 'Ethereum,Arbitrum',
         externalTransactionId: 'ext-1',
@@ -373,6 +374,8 @@ describe('LinkScreen redirectUri', () => {
     expect(target.origin + target.pathname).toBe('http://localhost/sell');
     expect(Object.fromEntries(target.searchParams)).toEqual({
       wallet: 'PartnerWallet',
+      // the merge mail may open in another browser: the return page carries the invitation there
+      invite: 'Partner & Co',
       headless: 'true',
       blockchains: 'Ethereum,Arbitrum',
       'external-transaction-id': 'ext-1',

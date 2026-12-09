@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { lazy, type JSX } from 'react';
 import { useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useAppParams } from '../../hooks/app-params.hook';
 import { useLayoutContext } from '../../contexts/layout.context';

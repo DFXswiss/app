@@ -1941,6 +1941,9 @@ test.describe('Sell + Swap e2e', () => {
     });
     // the launch signed the slave in with the invitation wallet
     await expectWalletInvitation(slave.userDataId, referrer.userDataId);
+    // the merge mail's return page carries the invitation into the browser that opens it
+    const returnPage = new URL(required(mergeLink.searchParams.get('return-url'), 'return-url of the merge mail'));
+    expect(returnPage.searchParams.get('invite')).toBe(walletName);
 
     const mailBrowser = await browser.newContext();
     try {

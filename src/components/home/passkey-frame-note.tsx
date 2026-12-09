@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { appOrigin } from '../../util/app-origin';
