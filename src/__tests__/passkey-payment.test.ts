@@ -11,6 +11,7 @@ import {
   PASSKEY_PAYMENT_IN_FLIGHT,
   passkeyResubmit,
   passkeySend,
+  resubmitSellPayment,
   sendAmount,
   sendPasskeyPayment,
 } from '../components/home/wallet/passkey-payment';
@@ -340,6 +341,55 @@ describe('passkey payment', () => {
       await expect(passkeyResubmit(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
       setOpenPasskey({ ...session, keys: undefined });
       await expect(passkeyResubmit(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
+      expect(mockBitcoinSend).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resubmitSellPayment', () => {
+    const keptPrepared = { prepare: { prepareId: 'prep-2' } };
+    const keptSigned = { txid: 'c'.repeat(64), hex: '02cd' };
+    const failure = (code: string) =>
+      Object.assign(new Error('submit failed'), { code, prepared: keptPrepared, signed: keptSigned });
+
+    it('submits the kept signed transaction while it holds the sell slot, then releases it', async () => {
+      setOpenPasskey(session);
+      mockSubmit.mockImplementation(async () => {
+        expect(getDeskSend()).toMatchObject({ kind: 'sell', session });
+        return { txid: keptSigned.txid };
+      });
+
+      await expect(resubmitSellPayment(failure('submit-unknown'))).resolves.toBe(keptSigned.txid);
+      expect(mockSubmit).toHaveBeenCalledWith(keptPrepared, keptSigned, { outcomeUnknown: true });
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(getDeskSend()).toBeUndefined();
+    });
+
+    it('releases the slot when the resubmission fails again', async () => {
+      setOpenPasskey(session);
+      const refused = Object.assign(new Error('refused again'), { code: 'submit-refused' });
+      mockSubmit.mockRejectedValue(refused);
+
+      await expect(resubmitSellPayment(failure('submit-refused'))).rejects.toBe(refused);
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(getDeskSend()).toBeUndefined();
+    });
+
+    it('submits nothing while another payment holds the slot', async () => {
+      setOpenPasskey(session);
+      const operation = new Promise(() => undefined);
+      expect(reserveDeskSend(session, operation, 'submitting')).toBe(true);
+
+      await expect(resubmitSellPayment(failure('submit-unknown'))).rejects.toThrow(PASSKEY_PAYMENT_IN_FLIGHT);
+      expect(mockBitcoinSend).not.toHaveBeenCalled();
+      expect(getDeskSend()).toMatchObject({ kind: 'desk', operation });
+
+      settleDeskSend(session, operation, undefined);
+    });
+
+    it('refuses without an unlocked passkey wallet', async () => {
+      await expect(resubmitSellPayment(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
+      setOpenPasskey({ ...session, keys: undefined });
+      await expect(resubmitSellPayment(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
       expect(mockBitcoinSend).not.toHaveBeenCalled();
     });
   });

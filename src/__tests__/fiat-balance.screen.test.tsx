@@ -48,12 +48,22 @@ jest.mock('../components/error-hint', () => ({
 
 jest.mock('../hooks/guard.hook', () => ({ useAddressGuard: () => undefined }));
 
+// The app's locales are en-US, de-DE, fr-FR and it-IT (settings.context.tsx). Texts of the passkey desk's namespace
+// (screens/home) are marked, so a test sees where a text is translated.
+let mockLocale = 'en-US';
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
-    locale: 'de-CH',
-    translate: (_ns: string, key: string, values?: Record<string, string | number>) =>
-      key.replace(/{{(\w+)}}/g, (match, name: string) => (values?.[name] === undefined ? match : String(values[name]))),
+    locale: mockLocale,
+    translate: (ns: string, key: string, values?: Record<string, string | number>) =>
+      `${ns === 'screens/home' ? '[home] ' : ''}${key.replace(/{{(\w+)}}/g, (match, name: string) =>
+        values?.[name] === undefined ? match : String(values[name]),
+      )}`,
   }),
+}));
+
+const mockResubmitSellPayment = jest.fn();
+jest.mock('../components/home/wallet/passkey-payment', () => ({
+  resubmitSellPayment: (failure: unknown) => mockResubmitSellPayment(failure),
 }));
 
 jest.mock('../hooks/layout-config.hook', () => ({
@@ -77,10 +87,12 @@ import FiatBalanceScreen, {
   fiatErrorCode,
   formatAssetAmount,
   formatFiat,
+  numberSeparators,
   parseFiatAction,
   parseFiatAmount,
   parseFiatCurrency,
   plainTransfer,
+  walletPaymentText,
 } from '../screens/fiat-balance.screen';
 
 const ASSETS = [
@@ -88,8 +100,15 @@ const ASSETS = [
   { id: 2, name: 'ZCHF', blockchain: 'Ethereum', chainId: '0xzchf', decimals: 18 },
 ];
 
-// Swiss German formats with a typographic apostrophe; the tests compare the formatter's own output.
-const fiat = (value: number, currency: 'EUR' | 'CHF') => formatFiat(value, currency, 'de-CH');
+const APP_LOCALES = ['en-US', 'de-DE', 'fr-FR', 'it-IT'];
+
+// The tests compare the formatter's own output in the locale of the page.
+const fiat = (value: number, currency: 'EUR' | 'CHF') => formatFiat(value, currency, mockLocale);
+
+// A failure of BitcoinSend after signing: it keeps the prepared payment and the signed transaction.
+function submitError(code: 'submit-unknown' | 'submit-refused'): Error {
+  return Object.assign(new Error('submit failed'), { code, prepared: { prepare: {} }, signed: { txid: 't' } });
+}
 
 const ORDER = {
   id: 7,
@@ -135,6 +154,7 @@ async function press(name: string): Promise<void> {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLocale = 'en-US';
   mockSession = { blockchains: ['Bitcoin'] };
   mockBankAccounts = {
     isLoading: false,
@@ -157,28 +177,108 @@ describe('parsers', () => {
     expect(parseFiatCurrency('USD')).toBeUndefined();
   });
 
-  it.each([
-    ['25', 25],
-    ['25.5', 25.5],
-    ['25,50', 25.5],
-    [' 1’000.25 ', 1000.25],
-    ["12'345'678", 12345678],
-  ])('reads the amount %p', (input, amount) => {
-    expect(parseFiatAmount(input)).toBe(amount);
+  it('takes the separators of the locale', () => {
+    expect(numberSeparators('en-US')).toEqual({ group: ',', decimal: '.' });
+    expect(numberSeparators('de-DE')).toEqual({ group: '.', decimal: ',' });
+    expect(numberSeparators('it-IT')).toEqual({ group: '.', decimal: ',' });
+    // fr groups with a narrow no-break space, which stands for any space.
+    expect(numberSeparators('fr-FR')).toEqual({ group: ' ', decimal: ',' });
   });
 
-  it.each(['', '0', '0.00', '-5', '1e3', '1.234', "1'0000", "1'000’000", '1,000.50', 'abc'])('refuses %p', (input) => {
-    expect(parseFiatAmount(input)).toBeUndefined();
+  it.each(APP_LOCALES)('reads back every amount the page shows in %s', (locale) => {
+    for (const value of [0.01, 1, 25.5, 999.99, 1234.5, 12345678.9]) {
+      const shown = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+      expect(parseFiatAmount(shown, locale)).toBe(value);
+      // The digits of the page without the currency, also typed without the grouping.
+      expect(parseFiatAmount(shown.replace(/[^\d.,]/g, '').replace(/[.,](?=\d{3})/g, ''), locale)).toBe(value);
+    }
+    for (const value of [0.00012345, 1.5, 1234.5678, 1e-8]) {
+      const shown = new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(value);
+      expect(parseFiatAmount(shown, locale, 'any')).toBe(value);
+    }
+  });
+
+  it.each([
+    ['en-US', '25', 25],
+    ['en-US', '25.5', 25.5],
+    ['en-US', ' 1,000.25 ', 1000.25],
+    ['en-US', '1,234', 1234],
+    ['en-US', '12,345,678', 12345678],
+    // A keypad of another language: an ungrouped number with a comma.
+    ['en-US', '25,50', 25.5],
+    ['de-DE', '1.234,50', 1234.5],
+    ['de-DE', '1.234', 1234],
+    ['de-DE', '25,5', 25.5],
+    ['de-DE', '25.5', 25.5],
+    ['it-IT', '12.345,67', 12345.67],
+    ['fr-FR', '1 234,50', 1234.5],
+    ['fr-FR', '1 234,50', 1234.5],
+    ['fr-FR', '1 234', 1234],
+  ])('reads the amount %p %p', (locale, input, amount) => {
+    expect(parseFiatAmount(input, locale)).toBe(amount);
+  });
+
+  it.each([
+    ['en-US', ''],
+    ['en-US', '0'],
+    ['en-US', '0.00'],
+    ['en-US', '-5'],
+    ['en-US', '1e3'],
+    ['en-US', 'abc'],
+    ['en-US', '1,0000'],
+    ['en-US', '1,000,00'],
+    ['en-US', '1.000,50'],
+    ['en-US', "1'000"],
+    ['en-US', '0.001'],
+    ['de-DE', '1,000.50'],
+    ['de-DE', '1.0000'],
+    ['de-DE', '1 234'],
+    ['fr-FR', '1.234,50'],
+  ])('refuses %p %p', (locale, input) => {
+    expect(parseFiatAmount(input, locale)).toBeUndefined();
   });
 
   it('reads every decimal of an asset amount and leaves the precision to the API', () => {
-    expect(parseFiatAmount('0.00012345', 'any')).toBe(0.00012345);
-    expect(parseFiatAmount('0,000000000000000001', 'any')).toBe(1e-18);
-    expect(parseFiatAmount("1'000.123", 'any')).toBe(1000.123);
-    expect(parseFiatAmount('0.', 'any')).toBeUndefined();
-    expect(parseFiatAmount('0.000', 'any')).toBeUndefined();
-    // The default keeps two decimals for EUR and CHF.
-    expect(parseFiatAmount('0.001')).toBeUndefined();
+    expect(parseFiatAmount('0.00012345', 'en-US', 'any')).toBe(0.00012345);
+    expect(parseFiatAmount('0,000000000000000001', 'de-DE', 'any')).toBe(1e-18);
+    expect(parseFiatAmount('1,000.123', 'en-US', 'any')).toBe(1000.123);
+    expect(parseFiatAmount('1.000,123', 'de-DE', 'any')).toBe(1000.123);
+    expect(parseFiatAmount('1234,567', 'en-US', 'any')).toBe(1234.567);
+    expect(parseFiatAmount('0.5', 'de-DE', 'any')).toBe(0.5);
+    expect(parseFiatAmount('0.', 'en-US', 'any')).toBeUndefined();
+    expect(parseFiatAmount('0.000', 'en-US', 'any')).toBeUndefined();
+  });
+
+  it('refuses an asset amount whose one point or comma could group or separate decimals', () => {
+    // "1,234" is 1234 in en and 1.234 for a German keypad; such an amount is not guessed.
+    expect(parseFiatAmount('1,234', 'en-US', 'any')).toBeUndefined();
+    expect(parseFiatAmount('1.234', 'de-DE', 'any')).toBeUndefined();
+    expect(parseFiatAmount('0.123', 'it-IT', 'any')).toBeUndefined();
+    // With a decimal part or a second group it is clear.
+    expect(parseFiatAmount('1,234.5', 'en-US', 'any')).toBe(1234.5);
+    expect(parseFiatAmount('1,234,567', 'en-US', 'any')).toBe(1234567);
+    // A space group of fr is never a decimal separator.
+    expect(parseFiatAmount('1 234', 'fr-FR', 'any')).toBe(1234);
+  });
+
+  it('translates the texts of a failed wallet payment', () => {
+    const translate = (ns: string, key: string) => `${ns}:${key}`;
+    expect(walletPaymentText(submitError('submit-unknown'), translate)).toBe(
+      'screens/home:The payment may have been sent.',
+    );
+    expect(walletPaymentText(submitError('submit-refused'), translate)).toBe('screens/home:The payment was refused.');
+    expect(walletPaymentText(new Error('Open your passkey wallet first.'), translate)).toBe(
+      'screens/home:Open your passkey wallet first.',
+    );
+    expect(walletPaymentText(Object.assign(new Error('x'), { code: 'InsufficientFunds' }), translate)).toBe(
+      'screens/fiat-balance:Your wallet does not hold enough for this payment and its network fee.',
+    );
+    expect(walletPaymentText(new Error(' '), translate)).toBe(
+      'screens/fiat-balance:Something went wrong. Please try again.',
+    );
+    expect(walletPaymentText({ code: 4001 }, translate)).toBe(
+      'screens/fiat-balance:Something went wrong. Please try again.',
+    );
   });
 
   it('formats fiat amounts like the wallet and asset amounts with every decimal', () => {
@@ -327,6 +427,22 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByTestId('error-hint')).toHaveTextContent('Something went wrong. Please try again.');
     });
 
+    it.each([
+      ['de-DE', '1.234,50'],
+      ['fr-FR', '1 234,50'],
+      ['it-IT', '1.234,50'],
+      ['en-US', '1,234.50'],
+    ])('reads the amount as a %s page shows it', async (locale, input) => {
+      mockLocale = locale;
+      mockBuy.mockResolvedValue(ORDER);
+      renderAt('?action=buy&currency=CHF');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount in CHF', input);
+
+      await press('Buy');
+      expect(mockBuy).toHaveBeenCalledWith({ currency: 'CHF', amount: 1234.5, assetId: 1 });
+    });
+
     it('offers no asset without a session', () => {
       mockSession = undefined;
       renderAt('?action=buy&currency=EUR');
@@ -375,8 +491,85 @@ describe('FiatBalanceScreen', () => {
       await press('Continue');
 
       await press('Pay from wallet');
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('Open your passkey wallet first.');
+      // Translated with the passkey desk's texts.
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Open your passkey wallet first.');
       expect(screen.getByTestId('fiat-sell-details')).toBeInTheDocument();
+
+      // Nothing was signed: the next try is a new payment.
+      mockSendTransaction.mockResolvedValueOnce('txid');
+      await press('Pay from wallet');
+      expect(mockSendTransaction).toHaveBeenCalledTimes(2);
+      expect(mockResubmitSellPayment).not.toHaveBeenCalled();
+      expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+    });
+
+    async function failAfterSigning(failure: unknown): Promise<void> {
+      mockSell.mockResolvedValue(SELL);
+      mockSendTransaction.mockRejectedValue(failure);
+      renderAt('?action=sell&currency=CHF');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '0.001');
+      await press('Continue');
+      await press('Pay from wallet');
+    }
+
+    it('submits only the kept signed payment again after an unknown outcome, never a new one', async () => {
+      const failure = submitError('submit-unknown');
+      await failAfterSigning(failure);
+
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] The payment may have been sent.');
+      expect(screen.getByText('[home] Try again submits this same payment again.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+
+      // The wallet was closed in between: the kept payment stays the only one that is ever submitted.
+      mockResubmitSellPayment.mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
+      await press('[home] Try again');
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Open your passkey wallet first.');
+
+      mockResubmitSellPayment.mockResolvedValueOnce('txid-kept');
+      await press('[home] Try again');
+      expect(mockResubmitSellPayment).toHaveBeenCalledTimes(2);
+      expect(mockResubmitSellPayment).toHaveBeenLastCalledWith(failure);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+    });
+
+    it('keeps the newest kept payment when the resubmission is refused again', async () => {
+      await failAfterSigning(submitError('submit-refused'));
+
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] The payment was refused.');
+      expect(screen.queryByText('[home] Try again submits this same payment again.')).not.toBeInTheDocument();
+
+      const again = submitError('submit-unknown');
+      mockResubmitSellPayment.mockRejectedValueOnce(again);
+      await press('[home] Try again');
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] The payment may have been sent.');
+
+      mockResubmitSellPayment.mockResolvedValueOnce('txid-kept');
+      await press('[home] Try again');
+      expect(mockResubmitSellPayment).toHaveBeenLastCalledWith(again);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('says so when the wallet cannot fund the payment', async () => {
+      await failAfterSigning(Object.assign(new Error('x'), { code: 'InsufficientFunds' }));
+
+      expect(screen.getByTestId('error-hint')).toHaveTextContent(
+        'Your wallet does not hold enough for this payment and its network fee.',
+      );
+      expect(screen.getByRole('button', { name: 'Pay from wallet' })).toBeInTheDocument();
+    });
+
+    it('reads the amount in the notation of a German page', async () => {
+      mockLocale = 'de-DE';
+      mockSell.mockResolvedValue(SELL);
+      renderAt('?action=sell&currency=EUR');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '1.234');
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+      type('Amount of the asset', '0,001');
+      await press('Continue');
+      expect(mockSell).toHaveBeenCalledWith({ assetId: 1, currency: 'EUR', amount: 0.001 });
     });
 
     it('asks for a manual transfer when no wallet can pay', async () => {

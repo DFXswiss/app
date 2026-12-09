@@ -10,7 +10,14 @@ import {
 import { useEffect, useId, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
+import { resubmitSellPayment } from '../components/home/wallet/passkey-payment';
 import { formatMoney } from '../components/home/wallet/passkey-price';
+import {
+  PAYMENT_MAY_HAVE_BEEN_SENT,
+  PAYMENT_REFUSED,
+  PAYMENT_RESUBMIT_HINT,
+  submitFailureCode,
+} from '../components/home/wallet/passkey-submit';
 import { useSettingsContext } from '../contexts/settings.context';
 import {
   FIAT_BALANCE_CURRENCIES,
@@ -73,16 +80,45 @@ export function fiatErrorCode(caught: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
-// An amount as the customer types it: digits, optionally with Swiss grouping (1'000 or 1’000, one kind of apostrophe
-// throughout, groups of three), and decimals after a point or a comma: up to two for EUR and CHF, any number for the
-// asset of a sale (`decimals` 'any'; the API knows the precision of the asset and refuses with its code). Anything else
-// is not an amount; the API checks the range, the limit and the balance.
-export function parseFiatAmount(input: string, decimals: number | 'any' = 2): number | undefined {
-  const trimmed = input.trim();
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// The group and the decimal separator of the locale, as the page shows its amounts (formatMoney). A space-like group
+// separator (fr: a narrow no-break space) stands for every kind of space the customer may type.
+export function numberSeparators(locale: string): { group: string; decimal: string } {
+  const parts: Record<string, string> = Object.fromEntries(
+    new Intl.NumberFormat(locale).formatToParts(1234567.5).map((part) => [part.type, part.value]),
+  );
+  return { group: /^\s$/.test(parts.group) ? ' ' : parts.group, decimal: parts.decimal };
+}
+
+// An amount as the customer types it in the notation of the locale: digits, optionally grouped in threes with the
+// locale's group separator, and decimals after the locale's decimal separator: up to two for EUR and CHF, any number for
+// the asset of a sale (`decimals` 'any'; the API knows the precision of the asset and refuses with its code). An
+// ungrouped number may also take the other of point and comma as its decimal separator (a keypad of another language).
+// With any number of decimals, one point or comma that the locale groups with ("1,234" in en, "1.234" in de) could be
+// either, so such an amount is refused rather than read a thousand times off. Anything else is not an amount; the API
+// checks the range, the limit and the balance.
+export function parseFiatAmount(input: string, locale: string, decimals: number | 'any' = 2): number | undefined {
+  const { group, decimal } = numberSeparators(locale);
+  const text = (group === ' ' ? input.replace(/\s/g, ' ') : input).trim();
   const fraction = decimals === 'any' ? '\\d+' : `\\d{1,${decimals}}`;
-  const pattern = new RegExp(`^(?:\\d+|\\d{1,3}(['’])\\d{3}(?:\\1\\d{3})*)(?:[.,]${fraction})?$`);
-  if (!pattern.test(trimmed)) return undefined;
-  const amount = Number(trimmed.replace(/['’]/g, '').replace(',', '.'));
+  const g = escapeRegExp(group);
+  const d = escapeRegExp(decimal);
+  const other = decimal === ',' ? '.' : ',';
+
+  let normalized: string | undefined;
+  const grouped = new RegExp(`^(\\d{1,3}(?:${g}\\d{3})+)(?:${d}(${fraction}))?$`).exec(text);
+  if (grouped) {
+    const ambiguous =
+      decimals === 'any' && /^[.,]$/.test(group) && grouped[2] === undefined && /^\d{1,3}.\d{3}$/.test(text);
+    if (ambiguous) return undefined;
+    normalized = `${grouped[1].split(group).join('')}${grouped[2] !== undefined ? `.${grouped[2]}` : ''}`;
+  } else {
+    const plain = new RegExp(`^(\\d+)(?:[${d}${escapeRegExp(other)}](${fraction}))?$`).exec(text);
+    if (plain) normalized = `${plain[1]}${plain[2] !== undefined ? `.${plain[2]}` : ''}`;
+  }
+  if (normalized === undefined) return undefined;
+  const amount = Number(normalized);
   return amount > 0 ? amount : undefined;
 }
 
@@ -108,6 +144,24 @@ export function plainTransfer(info: FiatBalanceSell, assets: Asset[]): Sell | un
     depositAddress: info.depositAddress,
   };
   return transfer as Sell;
+}
+
+// wallet-api's documented code (WalletApiErrorCode of @dfx.swiss/core) for a payment the wallet cannot fund.
+const WALLET_INSUFFICIENT_FUNDS = 'InsufficientFunds';
+
+// The text of a failed wallet payment of a sale, read like the passkey desk reads it (paymentErrorText of
+// passkey-transfer.tsx): the two submit codes of BitcoinSend and every message of the wallet's payment path are the
+// desk's texts and are translated with it (screens/home); a payment the wallet cannot fund gets a sentence of this page,
+// and an error without a message this page's fallback.
+export function walletPaymentText(error: unknown, translate: (namespace: string, key: string) => string): string {
+  const code = submitFailureCode(error);
+  if (code === 'submit-unknown') return translate('screens/home', PAYMENT_MAY_HAVE_BEEN_SENT);
+  if (code === 'submit-refused') return translate('screens/home', PAYMENT_REFUSED);
+  if (fiatErrorCode(error) === WALLET_INSUFFICIENT_FUNDS) {
+    return translate(SCREEN, 'Your wallet does not hold enough for this payment and its network fee.');
+  }
+  if (error instanceof Error && error.message.trim() !== '') return translate('screens/home', error.message);
+  return translate(SCREEN, UNKNOWN_ERROR);
 }
 
 interface Failure {
@@ -388,13 +442,13 @@ function OrderDone({ order }: { order: FiatBalanceOrder }): JSX.Element {
 }
 
 function BuyPanel({ currency }: PanelProps): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, locale } = useSettingsContext();
   const { buy } = useFiatBalance();
   const assets = useSessionAssets({ buyable: true });
   const [amount, setAmount] = useState('');
   const [assetId, setAssetId] = useState('');
   const order = useOrder<FiatBalanceOrder>();
-  const parsed = parseFiatAmount(amount);
+  const parsed = parseFiatAmount(amount, locale);
 
   if (order.result) return <OrderDone order={order.result} />;
 
@@ -429,11 +483,29 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   const [amount, setAmount] = useState('');
   const [assetId, setAssetId] = useState('');
   const order = useOrder<FiatBalanceSell>();
-  const payment = useOrder<string>();
-  const parsed = parseFiatAmount(amount, 'any');
+  const [paying, setPaying] = useState(false);
+  const [paid, setPaid] = useState<string>();
+  const [paymentError, setPaymentError] = useState<unknown>();
+  // A payment that failed after signing (BitcoinSubmitError) keeps its signed transaction, which may have been broadcast.
+  // From then on Try again submits only that transaction again (resubmitSellPayment); a new payment never follows it.
+  const [keptPayment, setKeptPayment] = useState<unknown>();
+  const parsed = parseFiatAmount(amount, locale, 'any');
   const info = order.result;
 
-  if (info && payment.result) {
+  async function pay(transfer: Sell): Promise<void> {
+    setPaying(true);
+    try {
+      setPaid(keptPayment !== undefined ? await resubmitSellPayment(keptPayment) : await sendTransaction(transfer));
+      setPaymentError(undefined);
+    } catch (caught) {
+      if (submitFailureCode(caught)) setKeptPayment(caught);
+      setPaymentError(caught);
+    } finally {
+      setPaying(false);
+    }
+  }
+
+  if (info && paid) {
     return (
       <StyledVerticalStack gap={4} full>
         <p className="font-semibold text-dfxBlue-800" role="status">
@@ -476,13 +548,22 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
           />
           <Row label={translate(SCREEN, 'Deposit address')} value={info.depositAddress} />
         </div>
-        {payment.failure && <FailureView failure={payment.failure} />}
+        {paymentError !== undefined && (
+          <StyledVerticalStack gap={2} full>
+            <ErrorHint message={walletPaymentText(paymentError, translate)} />
+            {submitFailureCode(paymentError) === 'submit-unknown' && (
+              <p className="text-sm text-dfxGray-800">{translate('screens/home', PAYMENT_RESUBMIT_HINT)}</p>
+            )}
+          </StyledVerticalStack>
+        )}
         {transfer && canSendTransaction() ? (
           <StyledButton
             width={StyledButtonWidth.FULL}
-            label={translate(SCREEN, 'Pay from wallet')}
-            isLoading={payment.busy}
-            onClick={() => void payment.submit(() => sendTransaction(transfer))}
+            label={
+              keptPayment !== undefined ? translate('screens/home', 'Try again') : translate(SCREEN, 'Pay from wallet')
+            }
+            isLoading={paying}
+            onClick={() => void pay(transfer)}
           />
         ) : (
           <p className="text-dfxGray-800">{translate(SCREEN, 'Send exactly this amount to the deposit address.')}</p>
@@ -511,13 +592,13 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
 }
 
 function PayoutPanel({ currency }: PanelProps): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, locale } = useSettingsContext();
   const { payout } = useFiatBalance();
   const { bankAccounts, isLoading } = useBankAccountContext();
   const [amount, setAmount] = useState('');
   const [accountId, setAccountId] = useState('');
   const order = useOrder<FiatBalanceOrder>();
-  const parsed = parseFiatAmount(amount);
+  const parsed = parseFiatAmount(amount, locale);
   const accounts = (bankAccounts ?? []).filter((account) => account.active);
 
   if (order.result) return <OrderDone order={order.result} />;

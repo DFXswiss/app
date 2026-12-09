@@ -1812,6 +1812,7 @@
     "Deposit address": "Adresse de dépôt",
     "Pay from wallet": "Payer depuis le wallet",
     "Send exactly this amount to the deposit address.": "Envoyez exactement ce montant à l’adresse de dépôt.",
+    "Your wallet does not hold enough for this payment and its network fee.": "Votre wallet ne contient pas assez pour ce paiement et ses frais de réseau.",
     "The proceeds stay in your {{currency}} balance until you pay them out.": "Le produit reste dans votre solde en {{currency}} jusqu’à ce que vous le retiriez.",
     "Continue": "Continuer",
     "Pay out all or part of your available {{currency}} balance to your own bank account.": "Retirez tout ou partie de votre solde disponible en {{currency}} vers votre propre compte bancaire.",
