@@ -12,7 +12,10 @@ const mockOnSwitch = jest.fn();
 const mockWagmiConnect = jest.fn();
 const mockWagmiDisconnect = jest.fn();
 const mockWagmiSignMessage = jest.fn();
-const mockConnector = { id: 'walletConnect', getProvider: () => Promise.resolve({ events: { on: () => undefined } }) };
+const mockConnector = {
+  id: 'walletConnect',
+  getProvider: () => Promise.resolve({ events: { on: () => undefined, removeListener: () => undefined } }),
+};
 
 interface MockAdapter {
   readyState: string;

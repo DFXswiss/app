@@ -9,10 +9,12 @@ const mockReconnect = jest.fn();
 const mockSignMessage = jest.fn();
 const mockSwitchChain = jest.fn();
 const mockSendTransaction = jest.fn();
+const mockGetConnectorClient = jest.fn();
 const mockReadContract = jest.fn();
 const mockSimulateContract = jest.fn();
 const mockWriteContract = jest.fn();
 const mockProviderOn = jest.fn();
+const mockProviderRemoveListener = jest.fn();
 const mockProviderRequest = jest.fn();
 let mockIsMobile = false;
 
@@ -25,6 +27,7 @@ jest.mock('@wagmi/core', () => ({
   BaseError: class BaseError extends Error {},
   getConnection: (...args: unknown[]) => mockGetConnection(...args),
   getConnectors: (...args: unknown[]) => mockGetConnectors(...args),
+  getConnectorClient: (...args: unknown[]) => mockGetConnectorClient(...args),
   connect: (...args: unknown[]) => mockConnect(...args),
   disconnect: (...args: unknown[]) => mockDisconnect(...args),
   reconnect: (...args: unknown[]) => mockReconnect(...args),
@@ -58,14 +61,19 @@ jest.mock('react-device-detect', () => ({
 import { Asset, AssetType, Blockchain } from '@dfx.swiss/react';
 import { renderHook, waitFor } from '@testing-library/react';
 import BigNumber from 'bignumber.js';
-import { parseEther, parseUnits, UserRejectedRequestError } from 'viem';
+import { createWalletClient, custom, numberToHex, parseEther, parseUnits, UserRejectedRequestError } from 'viem';
+import { sendTransaction as viemSendTransaction } from 'viem/actions';
 import { UserRejectedError } from '../../../util/user-rejection';
 import { useWalletConnect } from '../wallet-connect.hook';
 
 const ADDRESS = '0x1234567890123456789012345678901234567890';
 const connector = {
   id: 'walletConnect',
-  getProvider: () => Promise.resolve({ events: { on: mockProviderOn }, request: mockProviderRequest }),
+  getProvider: () =>
+    Promise.resolve({
+      events: { on: mockProviderOn, removeListener: mockProviderRemoveListener },
+      request: mockProviderRequest,
+    }),
 };
 
 const listing = (id: string, desktop: string, mobile: string) => ({
@@ -187,6 +195,43 @@ describe('connect', () => {
     expect(mockDisconnect).toHaveBeenCalledWith({ id: 'config' }, { connector });
     expect(mockProviderOn).toHaveBeenCalledWith('display_uri', onConnectUri);
     expect(mockConnect).toHaveBeenCalledWith({ id: 'config' }, { chainId: '137', connector });
+    // the listener goes once the connect has ended, after it was added
+    expect(mockProviderRemoveListener).toHaveBeenCalledWith('display_uri', onConnectUri);
+    expect(mockProviderRemoveListener.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mockConnect.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('removes the URI listener when the connect fails', async () => {
+    const onConnectUri = jest.fn();
+    mockConnect.mockRejectedValue(Object.assign(new Error('long'), { shortMessage: 'Connection failed.' }));
+    const { result } = await setup();
+
+    await expect(result.current.connect(Blockchain.ETHEREUM, onConnectUri)).rejects.toThrow('Connection failed.');
+    expect(mockProviderOn).toHaveBeenCalledWith('display_uri', onConnectUri);
+    expect(mockProviderRemoveListener).toHaveBeenCalledWith('display_uri', onConnectUri);
+  });
+
+  it('shows the URI of a second connect only to its own listener', async () => {
+    const listeners = new Set<(uri: string) => void>();
+    mockProviderOn.mockImplementation((_event: string, listener: (uri: string) => void) => listeners.add(listener));
+    mockProviderRemoveListener.mockImplementation((_event: string, listener: (uri: string) => void) =>
+      listeners.delete(listener),
+    );
+    mockConnect.mockImplementation(async () => {
+      listeners.forEach((listener) => listener('wc:uri'));
+      return { accounts: [ADDRESS] };
+    });
+    const first = jest.fn();
+    const second = jest.fn();
+    const { result } = await setup();
+
+    await result.current.connect(Blockchain.ETHEREUM, first);
+    await result.current.connect(Blockchain.ETHEREUM, second);
+
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(listeners.size).toBe(0);
   });
 
   it('fails when there is no WalletConnect connector', async () => {
@@ -386,16 +431,74 @@ describe('requestChangeToBlockchain', () => {
 describe('createTransaction', () => {
   const amount = new BigNumber(1.5);
 
-  it('sends a coin transaction', async () => {
-    mockSendTransaction.mockResolvedValue('0xhash');
-    const { result } = await setup();
-    const asset = { type: AssetType.COIN, blockchain: Blockchain.POLYGON } as Asset;
+  const TO = '0x000000000000000000000000000000000000dEaD';
+  const GAS = '0x5208';
+  const coin = { type: AssetType.COIN, blockchain: Blockchain.POLYGON } as Asset;
 
-    await expect(result.current.createTransaction(amount, asset, ADDRESS, '0xto')).resolves.toBe('0xhash');
+  // The connector's client is a real viem client whose transport records what reaches the WalletConnect provider, and
+  // the wagmi send runs viem's sendTransaction on it with the chain asserted, as @wagmi/core 3 does.
+  function walletRequests(answer: (method: string) => unknown) {
+    const requests: { method: string; params?: unknown }[] = [];
+    const client = createWalletClient({
+      account: ADDRESS,
+      transport: custom({
+        request: async ({ method, params }: { method: string; params?: unknown }) => {
+          requests.push({ method, params });
+          return answer(method);
+        },
+      }),
+    });
+    mockGetConnectorClient.mockResolvedValue(client);
+    mockSendTransaction.mockImplementation((_config, { connector: _connector, chainId, ...rest }) =>
+      viemSendTransaction(client, { ...rest, chain: { id: chainId } } as any),
+    );
+    return requests;
+  }
+
+  const answers = (method: string) => {
+    if (method === 'eth_estimateGas') return GAS;
+    if (method === 'eth_chainId') return '0x89';
+    if (method === 'eth_sendTransaction') return '0xhash';
+    throw new Error(`unexpected ${method}`);
+  };
+
+  it('sends a coin transaction with the gas the estimate returned, as @wagmi/core 2 did', async () => {
+    const requests = walletRequests(answers);
+    const { result } = await setup();
+
+    await expect(result.current.createTransaction(amount, coin, ADDRESS, TO)).resolves.toBe('0xhash');
+
+    const value = numberToHex(parseEther('1.5'));
+    expect(mockGetConnectorClient).toHaveBeenCalledWith(
+      { id: 'config' },
+      { account: ADDRESS, chainId: 137, connector },
+    );
+    expect(requests.map((r) => r.method)).toEqual(['eth_estimateGas', 'eth_chainId', 'eth_sendTransaction']);
+    expect((requests[0].params as unknown[])[0]).toEqual(
+      expect.objectContaining({ from: ADDRESS, to: TO, value, data: '0x' }),
+    );
+    expect((requests[2].params as unknown[])[0]).toEqual(
+      expect.objectContaining({ from: ADDRESS, to: TO, value, data: '0x', gas: GAS }),
+    );
     expect(mockSendTransaction).toHaveBeenCalledWith(
       { id: 'config' },
-      { connector, account: ADDRESS, chainId: 137, to: '0xto', value: parseEther('1.5'), data: '0x' },
+      { connector, account: ADDRESS, chainId: 137, to: TO, value: parseEther('1.5'), data: '0x', gas: BigInt(GAS) },
     );
+  });
+
+  it('fails a coin send that cannot succeed before the wallet is asked', async () => {
+    const requests = walletRequests((method) => {
+      if (method === 'eth_estimateGas')
+        throw Object.assign(new Error('insufficient funds for gas * price + value'), { code: -32000 });
+      return answers(method);
+    });
+    const { result } = await setup();
+
+    await expect(result.current.createTransaction(amount, coin, ADDRESS, TO)).rejects.toThrow(
+      'The total cost (gas * gas fee + value) of executing this transaction exceeds the balance of the account.',
+    );
+    expect(requests.map((r) => r.method)).not.toContain('eth_sendTransaction');
+    expect(mockSendTransaction).not.toHaveBeenCalled();
   });
 
   it('sends a token transfer in the decimals of the token', async () => {
@@ -422,14 +525,17 @@ describe('createTransaction', () => {
       }),
     );
     expect(mockWriteContract).toHaveBeenCalledWith({ id: 'config' }, request);
+    // a prepared token transfer had no gas estimate of its own in @wagmi/core 2 either, so none is added here
+    expect(mockGetConnectorClient).not.toHaveBeenCalled();
   });
 
   it('cancels with code 4001 when the user rejects the transaction, which keeps the user on the form', async () => {
+    walletRequests(answers);
     mockSendTransaction.mockRejectedValue(new UserRejectedRequestError(new Error('User rejected.')));
     const { result } = await setup();
     const asset = { type: AssetType.COIN, blockchain: Blockchain.ETHEREUM } as Asset;
 
-    const transaction = result.current.createTransaction(amount, asset, ADDRESS, '0xto');
+    const transaction = result.current.createTransaction(amount, asset, ADDRESS, TO);
     await expect(transaction).rejects.toBeInstanceOf(UserRejectedError);
     await expect(transaction).rejects.toHaveProperty('code', 4001);
   });

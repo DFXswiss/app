@@ -3,6 +3,7 @@ import {
   BaseError,
   Connector,
   getConnection,
+  getConnectorClient,
   getConnectors,
   readContract,
   sendTransaction,
@@ -17,7 +18,9 @@ import {
 import BigNumber from 'bignumber.js';
 import { useEffect, useMemo, useState } from 'react';
 import { isMobile } from 'react-device-detect';
+import type { Address } from 'viem';
 import { numberToHex, parseEther, parseUnits, UserRejectedRequestError } from 'viem';
+import { estimateGas } from 'viem/actions';
 import ERC20_ABI from '../../static/erc20.abi.json';
 import { hasUserRejectedCode, USER_REJECTED_CODE, UserRejectedError } from '../../util/user-rejection';
 import { config, WALLET_CONNECT_PROJECT_ID } from '../../wagmi.config';
@@ -32,6 +35,13 @@ export interface WalletConnectInterface {
   requestChangeToBlockchain: (blockchain?: Blockchain) => Promise<void>;
   createTransaction: (amount: BigNumber, asset: Asset, from: string, to: string) => Promise<string>;
   wallets: DeepWallet[];
+}
+
+interface WalletConnectProvider {
+  events: {
+    on: (event: 'display_uri', listener: (uri: string) => void) => void;
+    removeListener: (event: 'display_uri', listener: (uri: string) => void) => void;
+  };
 }
 
 export interface WalletListings {
@@ -94,10 +104,11 @@ export function useWalletConnect(): WalletConnectInterface {
   }
 
   async function connect(blockchain: Blockchain, onConnectUri: (uri: string) => void): Promise<string> {
+    let provider: WalletConnectProvider | undefined;
     try {
       await disconnect();
       const connector = getWalletConnectConnector();
-      const provider = (await connector.getProvider()) as any;
+      provider = (await connector.getProvider()) as WalletConnectProvider;
       provider.events.on('display_uri', onConnectUri);
 
       const { accounts } = await wagmiConnect(config, {
@@ -107,7 +118,10 @@ export function useWalletConnect(): WalletConnectInterface {
 
       return accounts[0];
     } catch (error) {
-      handleError(error);
+      return handleError(error);
+    } finally {
+      // the provider lives as long as the page, so a listener of an earlier attempt would show its URI again
+      provider?.events.removeListener('display_uri', onConnectUri);
     }
   }
 
@@ -191,13 +205,34 @@ export function useWalletConnect(): WalletConnectInterface {
   async function createTransaction(amount: BigNumber, asset: Asset, from: string, to: string): Promise<string> {
     try {
       if (asset.type === AssetType.COIN) {
-        return await sendTransaction(config, {
-          connector: getWalletConnectConnector(),
-          account: from as any,
-          chainId: Number(toChainId(asset.blockchain)) as any,
-          to: to as any,
+        const connector = getWalletConnectConnector();
+        const chainId = Number(toChainId(asset.blockchain));
+        const transaction = {
+          to: to as Address,
           value: parseEther(amount.toString()),
-          data: '0x', // needed for Trust Wallet
+          data: '0x' as const, // needed for Trust Wallet
+        };
+
+        // @wagmi/core 2.x estimated the gas of a send with data on the connector's client before it asked the wallet,
+        // and 3.x no longer does: estimate it the same way, so the wallet gets the gas and a send that cannot succeed
+        // fails here before the wallet opens
+        const client = await getConnectorClient(config, {
+          account: from as Address,
+          chainId: chainId as any,
+          connector,
+        });
+        const gas = await estimateGas(client, {
+          ...transaction,
+          account: from as Address,
+          chain: { id: chainId },
+        } as any);
+
+        return await sendTransaction(config, {
+          connector,
+          account: from as any,
+          chainId: chainId as any,
+          ...transaction,
+          gas,
         });
       } else {
         const decimals = (await readContract(config, {
