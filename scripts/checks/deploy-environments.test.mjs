@@ -15,17 +15,30 @@ const deploys = {
   'handbook-deploy.yaml': { branch: 'develop', environment: 'handbook' },
 };
 
-// The text of one job: from its key at two spaces up to the next job key or the end of the file.
+// A job id as GitHub accepts it (letters, digits, `_` and `-`, starting with a letter or `_`), optionally followed
+// by a comment.
+const JOB_KEY = /^ {2}([A-Za-z_][A-Za-z0-9_-]*):\s*(#.*)?$/;
+
+// Every way a workflow reads secrets: `secrets.X`, `secrets['X']`, `toJSON(secrets)`, `secrets: inherit`.
+// Comment lines are left out, so a comment that mentions secrets does not make a job a secret reader.
+export function readsSecret(text) {
+  return text.split('\n').some((line) => !/^\s*#/.test(line) && /\bsecrets\b/.test(line));
+}
+
+// The text of each job: from its key at two spaces up to the next job key. Any other line at two spaces or less
+// inside `jobs:` is a layout this parser does not know, so it throws instead of adding the line to a job.
 export function jobs(workflow) {
   const [head, body] = workflow.split('\njobs:\n');
   if (body === undefined) return { head, jobs: {} };
   const result = {};
   let name;
   for (const line of body.split('\n')) {
-    const key = /^ {2}([a-z][a-z0-9-]*):$/.exec(line);
+    const key = JOB_KEY.exec(line);
     if (key) {
       name = key[1];
       result[name] = `${line}\n`;
+    } else if (/^ {0,2}[^\s#]/.test(line)) {
+      throw new Error(`unknown workflow layout: ${line}`);
     } else if (name) {
       result[name] += `${line}\n`;
     }
@@ -41,11 +54,43 @@ test('jobs splits a workflow into its head and its jobs', () => {
   assert.deepEqual(jobs('on: push\n').jobs, {});
 });
 
+test('jobs finds job ids with capitals, underscores and a comment after the key', () => {
+  const workflow = [
+    'on: push',
+    'jobs:',
+    '  deploy:',
+    "    if: github.ref == 'refs/heads/main'",
+    '    environment: production',
+    '  # a comment between jobs',
+    '  deploy_Widget: # the widget',
+    '    steps:',
+    '      - run: echo ${{ secrets.CLOUDFLARE_API_TOKEN }}',
+    '',
+  ].join('\n');
+  const parsed = jobs(workflow);
+  assert.deepEqual(Object.keys(parsed.jobs), ['deploy', 'deploy_Widget']);
+  assert.equal(readsSecret(parsed.jobs.deploy), false);
+  assert.equal(readsSecret(parsed.jobs.deploy_Widget), true);
+});
+
+test('jobs refuses a layout it does not know', () => {
+  assert.throws(() => jobs('on: push\njobs:\n  deploy.widget:\n    steps: []\n'), /unknown workflow layout/);
+  assert.throws(() => jobs('on: push\njobs:\n  build:\n    steps: []\nenv:\n  A: b\n'), /unknown workflow layout/);
+});
+
+test('readsSecret finds every form of reading secrets and ignores comments', () => {
+  assert.equal(readsSecret('    run: echo ${{ secrets.TOKEN }}'), true);
+  assert.equal(readsSecret("    run: echo ${{ secrets['TOKEN'] }}"), true);
+  assert.equal(readsSecret('    env:\n      ALL: ${{ toJSON(secrets) }}'), true);
+  assert.equal(readsSecret('    secrets: inherit'), true);
+  assert.equal(readsSecret('    # the deploy secrets live in the environment\n    runs-on: ubuntu-latest'), false);
+});
+
 for (const [file, { branch, environment }] of Object.entries(deploys)) {
   test(`${file}: every job that reads a secret runs only on ${branch} in the environment ${environment}`, () => {
     const { head, jobs: all } = jobs(read(`.github/workflows/${file}`));
-    assert.doesNotMatch(head, /secrets\./, `${file} reads no secret outside a job`);
-    const secretJobs = Object.entries(all).filter(([, text]) => /secrets\./.test(text));
+    assert.equal(readsSecret(head), false, `${file} reads no secret outside a job`);
+    const secretJobs = Object.entries(all).filter(([, text]) => readsSecret(text));
     assert.ok(secretJobs.length > 0, `${file} has a job that reads a secret`);
     for (const [name, text] of secretJobs) {
       assert.ok(
