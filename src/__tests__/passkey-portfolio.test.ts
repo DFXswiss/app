@@ -125,9 +125,27 @@ describe('passkey portfolio', () => {
       { time: 30, value: 10 },
       { time: 60, value: 15 },
     ]);
-    // x: 0, 100, 150 and 300 of the 300 wide box; y: 60 for the lowest value, 4 for the highest.
-    expect(paths?.line).toBe('M0,60M100,4L150,60L300,32');
-    expect(paths?.area).toBe('M0,64L0,60L0,64ZM100,64L100,4L150,60L300,32L300,64Z');
+    // x: 0, 100, 150 and 300 of the 300 wide box; y: 60 for the lowest value, 4 for the highest. The first value
+    // stands alone before the gap: a short level line, inside the box.
+    expect(paths?.line).toBe('M0,60L3,60M100,4L150,60L300,32');
+    expect(paths?.area).toBe('M0,64L0,60L3,60L3,64ZM100,64L100,4L150,60L300,32L300,64Z');
+  });
+
+  it('draws a known value between two gaps as a short level line, never as an invisible point', () => {
+    expect(
+      historyPaths([
+        { time: 0, value: null },
+        { time: 10, value: 7 },
+        { time: 20, value: null },
+      ])?.line,
+    ).toBe('M147,32L153,32');
+    // The first known value of a newly synced account, after points still without a value.
+    expect(
+      historyPaths([
+        { time: 0, value: null },
+        { time: 10, value: 7 },
+      ]),
+    ).toEqual({ line: 'M297,32L300,32', area: 'M297,64L297,32L300,32L300,64Z' });
   });
 
   it('draws a single point or a flat series as a level line in the middle, and nothing without a value', () => {

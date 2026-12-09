@@ -46,14 +46,17 @@ export function historyValues(history: WalletPortfolioHistory): number[] {
 }
 
 const CHART_PADDING = 4;
+// Half the width of the level line that draws a known value between two gaps.
+const POINT_TICK = 3;
 
 function round(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
 // SVG paths of the line and the area below it, with each point at its `time`: wallet-api puts the points on a
-// fixed grid and the last one at the time of its last computation. A point without a value leaves a gap. A
-// single point or a flat series is a level line in the middle. Undefined without a known value.
+// fixed grid and the last one at the time of its last computation. A point without a value leaves a gap; a known
+// value between two gaps is a short level line. A single point or a flat series is a level line in the middle.
+// Undefined without a known value.
 export function historyPaths(points: WalletPortfolioPoint[]): { line: string; area: string } | undefined {
   const values = points.flatMap((point) => (point.value === null ? [] : [point.value]));
   if (values.length === 0) return undefined;
@@ -69,9 +72,24 @@ export function historyPaths(points: WalletPortfolioPoint[]): { line: string; ar
     if (point.value === null) segments.push([]);
     else segments[segments.length - 1].push([round(x(point.time)), round(y(point.value))]);
   }
-  const drawn = segments.filter((segment) => segment.length > 0);
-  // One point in all: a level line over the whole width.
-  if (points.length === 1) drawn[0].push([CHART_WIDTH, drawn[0][0][1]]);
+  const drawn = segments
+    .filter((segment) => segment.length > 0)
+    .map((segment): Array<[number, number]> => {
+      if (segment.length > 1) return segment;
+      const [[px, py]] = segment;
+      // One point in all: a level line over the whole width.
+      if (points.length === 1) {
+        return [
+          [px, py],
+          [CHART_WIDTH, py],
+        ];
+      }
+      // A known value with a gap on both sides: a short level line, so it stays visible.
+      return [
+        [Math.max(0, px - POINT_TICK), py],
+        [Math.min(CHART_WIDTH, px + POINT_TICK), py],
+      ];
+    });
   const join = (segment: Array<[number, number]>) => segment.map(([px, py]) => `${px},${py}`).join('L');
   return {
     line: drawn.map((segment) => `M${join(segment)}`).join(''),

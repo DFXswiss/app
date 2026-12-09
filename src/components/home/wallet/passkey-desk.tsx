@@ -664,16 +664,16 @@ export default function PasskeyDesk({
   }, [token, portfolioOn, currentSymbol, period, portfolioReload, portfolioRefresh]);
 
   // While wallet-api answers `syncing` or `stale`, or a read failed, portfolio and chart are read again after a
-  // while; a failed registry as well.
-  const portfolioSyncState = portfolio?.data?.state;
+  // while; a failed registry as well. Portfolio and history each carry their own state: either one asks again.
+  const notCurrent = (state?: string) => state === 'syncing' || state === 'stale';
   const registryFailed = registry?.failed === true;
   const portfolioRetry =
     portfolioOn &&
     (registryFailed ||
       portfolio?.failed === true ||
       portfolioHistory?.failed === true ||
-      portfolioSyncState === 'syncing' ||
-      portfolioSyncState === 'stale');
+      notCurrent(portfolio?.data?.state) ||
+      notCurrent(portfolioHistory?.data?.state));
   useEffect(() => {
     if (!portfolioRetry) return;
     const timer = setTimeout(() => {

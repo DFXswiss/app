@@ -3231,6 +3231,30 @@ describe('PasskeyDesk with the portfolio', () => {
     jest.useRealTimers();
   });
 
+  it.each(['syncing', 'stale'])('asks again while only the chart answers %s', async (state) => {
+    jest.useFakeTimers();
+    mockGetPortfolioHistory.mockImplementationOnce((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period, state)),
+    );
+    open();
+    await renderDesk();
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
+    });
+    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(2);
+    expect(chart()).toHaveAttribute('data-state', 'synced');
+
+    // Both answers are current now: nothing is asked again.
+    await act(async () => {
+      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS * 2);
+    });
+    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(2);
+    jest.useRealTimers();
+  });
+
   it('asks again for a failed registry', async () => {
     jest.useFakeTimers();
     mockGetAssets.mockRejectedValueOnce(new Error('offline'));
