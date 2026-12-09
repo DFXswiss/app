@@ -68,6 +68,7 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
+import { startEmbedder } from './fixtures/embedder';
 import { injectWallet, recordAuthAndErrorReports, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
 import {
   expectQuoteFeeDisclosure,
@@ -2527,6 +2528,59 @@ test.describe('Sell + Swap e2e', () => {
     await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible();
     await expect(page.getByText(/You get( about)?/)).toBeVisible();
     await expect(page.locator('input[inputmode="decimal"]').first()).toBeVisible();
+  });
+
+  // SEC-074: hide-target-selection is a setting of an embedding partner only. The swap form renders in the stack
+  // without a quote, so these cases need no swap pricing.
+  test('/swap: a link with hide-target-selection opened as a page of its own keeps the address selection', async ({
+    page,
+  }) => {
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'swap-hide-target-link',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+
+    await page.goto(`/swap?session=${encodeURIComponent(user.jwt)}&hide-target-selection=true&lang=en`);
+    await page.waitForLoadState('networkidle');
+    expect(normPath(new URL(page.url()).pathname)).toBe('/swap');
+
+    const getSection = page.locator('h2', { hasText: /You get/ }).locator('..');
+    const addressSelection = getSection.locator('button#dropDownButton');
+    await expect(addressSelection).toBeVisible({ timeout: 20000 });
+    await expect(addressSelection).toContainText(new RegExp(user.address.slice(0, 8), 'i'));
+    await expect(page.getByTestId('receiving-address')).toHaveCount(0);
+
+    const stored = await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'));
+    expect(stored ?? '').not.toContain('hideTargetSelection');
+  });
+
+  test('/swap framed by a partner with hide-target-selection shows the receiving address read-only', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'swap-hide-target-frame',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+
+    const embedder = await startEmbedder(page);
+    const app = await embedder.frame(
+      `${frontend}/swap?session=${encodeURIComponent(user.jwt)}&hide-target-selection=true&lang=en`,
+    );
+
+    const receivingAddress = app.getByTestId('receiving-address');
+    await expect(receivingAddress).toBeVisible({ timeout: 30000 });
+    await expect(receivingAddress).toContainText('Receiving address');
+    await expect(receivingAddress).toContainText(new RegExp(user.address, 'i'));
+    const appGetSection = app.locator('h2', { hasText: /You get/ }).locator('..');
+    await expect(appGetSection.locator('button#dropDownButton')).toHaveCount(0);
   });
 
   // ---------------------------------------------------------------------------

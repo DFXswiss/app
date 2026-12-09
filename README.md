@@ -120,6 +120,8 @@ DFX services can be integrated by opening [app.dfx.swiss](https://app.dfx.swiss/
 
 The DFX Wallet (`/wallet` and its subpages) does not run in an Iframe. Loaded directly, these pages are served with `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: DENY`, so the browser refuses to frame them. Inside a framed app (reached by in-app navigation from another page), the app hides the wallet entries and shows on the wallet pages only a link that opens the DFX Wallet in its own tab; it never starts the passkey login or shows the wallet there. Open the DFX Wallet in its own tab or window.
 
+The settings (`/settings`) stay embeddable: they are served without a frame restriction, both after in-app navigation and when loaded directly, so reloading a framed app that stands on the settings keeps working. In an Iframe or the widget, however, the settings do not offer deleting the account, an address or a bank account; renaming, editing, language, currency and the other settings stay available. Instead of the Delete account button, the Danger Zone shows a note with a link that opens the settings in their own tab, where these actions are available.
+
 On cancel or completion, a message will be sent on the window object of the browser. See [below](#close-message) for details on the message format. Only accept messages whose `event.origin` is `https://app.dfx.swiss` and whose `event.source` is the Iframe's `contentWindow` (see the [code example](#iframe-example)). If a redirect URI is specified, the user will be redirected to this URI (see [redirect](#redirect)).
 
 #### Web Component
@@ -143,6 +145,8 @@ Similar to the Web Component, the React component requires a closing callback (`
 Credentials can be provided directly when opening DFX services. This is recommended for integrators with access to the wallet of the user. The services can be opened with a JWT access token for DFX API. Details on the authentication can be found in the [API documentation](https://github.com/DFXswiss/backend#registration). Use the following parameter.
 
 - `session`: access token for the DFX API
+
+In the standalone app, a direct login (`session`, or `address` with `signature`) signs in at once when the browser has no DFX session or the session belongs to the same account. When the browser is signed in to another account, the app first asks the user to keep the current account or to switch; keeping it drops the link's parameters, and switching loads the link again without `hide-target-selection`. A malformed or expired `session` never replaces an existing session, and a link of the same account that the API rejects gives the existing session back.
 
 When using direct login, the type of service (`buy`, `sell` or `swap`) should be preselected. For standalone or Iframe integration, the service type needs to be added as URL path (e.g. `app.dfx.swiss/buy`). For web/react component integration the `service` attribute can be used.
 
@@ -228,6 +232,7 @@ _Hint: Asset selection parameters may be overwritten when using [wallet login](#
 - Redirect URI (`redirect-uri`): URI to redirect the user to after cancel or completion (only for [standalone](#standalone) or [Iframe](#iframe) integration, see [closing](#closing))
 - Headless (`headless=true`): hides the menu bar
 - Borderless (`borderless=true`): removes the page padding
+- Hide target selection (`hide-target-selection=true`; React prop: `hideTargetSelection`): hides the wallet address selection on buy, sell and swap. Only for an embedded app ([Iframe](#iframe), [web component](#web-component) or [React component](#react-component)); a page opened on its own ignores it. It holds for the current page only and is never stored. Buy and swap still show the receiving address read-only.
 
 #### Hints
 

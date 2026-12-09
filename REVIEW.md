@@ -23,7 +23,9 @@ Reject the pull request when any of these is true:
   the real test. The full-stack harness has to have run on the pull request's
   current head: the pull request links a green run of the on-demand workflow
   `Full-stack E2E` (`full-stack-e2e.yml`) whose job summary names that head
-  for this repository.
+  for this repository. The workflow never runs code of a fork: for a pull
+  request from a fork, a maintainer pushes its reviewed head to a branch of
+  this repository and starts the run with `app=<that branch>`.
 - The test offered as coverage of the function replaces the screen, the
   visitor's action, the session, the router, the navigation, this service's
   API, or this service's database.

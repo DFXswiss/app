@@ -452,7 +452,7 @@ test.describe('KYC area e2e', () => {
     await gotoWithSession(page, '/kyc', first.jwt);
     await expect(page.getByText('Level 0', { exact: true })).toBeVisible({ timeout: 15000 });
 
-    // the first account's token stays stored while the link applies the second account's session
+    // the link of the second account asks first; gotoWithSession confirms the switch
     const codes = recordKycCodes(page);
     await gotoWithSession(page, '/kyc', second.jwt);
 

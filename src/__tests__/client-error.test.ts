@@ -6,6 +6,7 @@ import {
   forgetReportedErrors,
   isChunkLoadError,
   isEmbedded,
+  redactRoute,
   reloadOnceForChunkError,
   reportClientError,
   toErrorFacts,
@@ -16,6 +17,9 @@ jest.mock('src/config/api', () => ({ Api: { url: 'https://api.example.com', vers
 jest.mock('src/version', () => ({ REACT_APP_BUILD_ID: '42-99' }));
 
 const INGEST_URL = 'https://api.example.com/v1/log/clientError';
+
+// The shape of the guest action secret in /tx/:id/:secret links.
+const SECRET = 'ab'.repeat(32);
 
 // react-router identifies these structurally, so the shape is what matters.
 function routeErrorResponse(status: number, statusText: string): unknown {
@@ -297,6 +301,70 @@ describe('reportClientError', () => {
     reportClientError(Object.assign(new Error('boom'), { stack: undefined }), '/buy');
 
     expect(sentBody()).not.toHaveProperty('stack');
+  });
+
+  // The API writes the route into its log in clear. The guest action secret in the path does not
+  // expire and opens the refund data and the refund target, so it must not leave the browser.
+  it.each([
+    [`/tx/T1234/${SECRET}/refund`, '/tx/T1234/:secret/refund'],
+    [`/tx/T1234/${SECRET}/assign`, '/tx/T1234/:secret/assign'],
+    [`/tx/T1234/${SECRET}`, '/tx/T1234/:secret'],
+  ])('reports %s without the action secret', (path, route) => {
+    reportClientError(new Error('boom'), path, 123456);
+
+    const raw = (global.fetch as jest.Mock).mock.calls[0][1].body as string;
+    expect(raw).not.toContain(SECRET);
+    expect(sentBody().route).toBe(route);
+  });
+});
+
+describe('redactRoute', () => {
+  it.each([
+    [`/tx/T1234/${SECRET}`, '/tx/T1234/:secret'],
+    [`/tx/T1234/${SECRET}/refund`, '/tx/T1234/:secret/refund'],
+    [`/tx/T1234/${SECRET}/assign`, '/tx/T1234/:secret/assign'],
+    // The router matches without regard to case and on the decoded path; so does the redaction.
+    [`/TX/T1234/${SECRET}/REFUND`, '/TX/T1234/:secret/REFUND'],
+    [`/%74x/T1234/${SECRET}`, '/%74x/T1234/:secret'],
+    // A path no route matches still reaches the report, through the router's 404.
+    [`/tx/T1234/${SECRET}/unknown/deeper`, '/tx/T1234/:secret/unknown/deeper'],
+    // Doubled slashes do not move the secret out of its place.
+    [`//tx//T1234//${SECRET}/`, '//tx//T1234//:secret/'],
+    // Nor does an empty uid: the segment after it is still the secret.
+    [`/tx//${SECRET}`, '/tx//:secret'],
+    [`/tx//${SECRET}/refund`, '/tx//:secret/refund'],
+    // An escape that cannot be decoded is still a segment in the secret's place.
+    ['/tx/T1234/%E0%A4%A', '/tx/T1234/:secret'],
+    ['/support/chat/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/support/chat/:id'],
+    ['/Support/Chat/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/Support/Chat/:id'],
+    ['/file/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/file/:id'],
+    ['/File/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/File/:id'],
+    ['/file/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f/unknown', '/file/:id/unknown'],
+  ])('replaces the secret segment of %s', (path, redacted) => {
+    expect(redactRoute(path)).toBe(redacted);
+  });
+
+  it.each([
+    '/tx/T1234/refund',
+    '/tx/T1234/assign',
+    '/tx/T1234/REFUND',
+    '/tx/T1234/%72efund',
+    '/tx/T1234',
+    '/tx/T1234/',
+    '/tx',
+    '/file/download',
+    '/FILE/Download',
+    '/file',
+    '/file/',
+    '/support/chat',
+    '/support/chat/',
+    '/support/tickets',
+    `/wallet/tx/${SECRET}`,
+    '/buy',
+    '/',
+    '',
+  ])('leaves %s as it is, since it carries no secret', (path) => {
+    expect(redactRoute(path)).toBe(path);
   });
 });
 
@@ -726,6 +794,18 @@ describe('installChunkErrorHandling', () => {
     fire('unhandledrejection', { reason: new Error('Loading chunk 42 failed') });
 
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  // The listeners read the browser URL, which on a guest link carries the action secret.
+  it('reports a chunk failure on a guest link without the action secret', () => {
+    window.location.pathname = `/tx/T1234/${SECRET}/refund`;
+    install();
+
+    fire('error', { error: Object.assign(new Error('Loading chunk 42 failed'), { name: 'ChunkLoadError' }) });
+
+    const raw = (global.fetch as jest.Mock).mock.calls[0][1].body as string;
+    expect(raw).not.toContain(SECRET);
+    expect(JSON.parse(raw).route).toBe('/tx/T1234/:secret/refund');
   });
 
   it('ignores an error that is not a chunk failure', () => {

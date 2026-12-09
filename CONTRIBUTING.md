@@ -567,9 +567,21 @@ A launch is a standalone page load whose URL brings login credentials:
 such a load clears what an earlier visit stored — the session token, the active
 wallet, the stored parameters except a non-empty invitation (`invite`, which outlives a
 launch as it outlives a logout while `walletInvitation` is on) and the redirect target — and only then stores
-what it brings itself (`src/util/boot-standalone.ts`). A load that brings only
-`redirect-uri` is not a launch: it replaces the stored redirect target and keeps
-the session.
+what it brings itself (`src/util/boot-standalone.ts`, `src/util/url-login.ts`).
+A load that brings only `redirect-uri` is not a launch: it replaces the stored
+redirect target and keeps the session.
+
+- A link never replaces a session of another account without the user's
+  confirmation. With such a session, the load clears nothing, removes the
+  link's parameters from the URL and asks to keep the current account or to
+  switch; switching clears the stored login and loads the link again (SEC-083).
+- A malformed or expired `session` never clears an existing session. A link of
+  the same account keeps the session it replaced until the API has accepted
+  the link: a failed sign-in or a `session` the API answers with 401 restores
+  it, and that link is never tried again in the page.
+- A visitor without a session is still signed in by a link without a
+  question; binding a link to the party that started the login needs the
+  backend (SEC-083).
 
 - A redirect target never outlives the launch it came with. A target that
   survives into a later launch hands that launch's order to the wrong wallet
@@ -722,7 +734,9 @@ at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
 [`.github/workflows/a38-pr-event.yml`](.github/workflows/a38-pr-event.yml)
 (`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
 the guard on `workflow_run`; the pinned guard resolves the pull request by its
-head branch and head commit. The signal follows the open draft DFXswiss/agent#623,
+head branch and head commit. A finished CI run (PR CI, Visual regression) starts
+no guard run (the owner's lean-CI rule of 2026-12-09): the guard's sweep at
+minutes 17 and 47 of each hour picks it up. The signal follows the open draft DFXswiss/agent#623,
 which the pinned guard documentation does not describe yet. `workflow_approval.workflows` stays a required field
 there but no longer filters: after a fresh enforce pass the guard approves
 every initial held fork `pull_request` run. `dfx pr guard` is
@@ -734,7 +748,8 @@ on the same fork and branch still needs, with the `actions: write` permission it
 has. Protection rules and bounds are in the pinned guard documentation.
 
 This is a **public** repository. GitHub-hosted runners execute the heavy suite
-(Jest, `build:dev`, `widget:dev`, handbook smoke, full-stack E2E, CodeQL).
+(Jest, `build:dev`, `widget:dev`, handbook smoke, and on demand full-stack E2E
+and CodeQL).
 A38 does not replace those GitHub checks. The author report only covers the
 light local jobs in `.github/a38.json` (`npm run lint` and
 `npm run format:md:check`). Do not run Jest, production builds, widget
@@ -1272,9 +1287,7 @@ in the pull request.
 | ----------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | Full-stack E2E    | [`.github/workflows/full-stack-e2e.yml`](.github/workflows/full-stack-e2e.yml) | `gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop` |
 | Visual regression | [`.github/workflows/visual.yml`](.github/workflows/visual.yml)                 | `gh workflow run visual.yml --repo DFXswiss/app --ref <your branch>`       |
-
-In the web: **Actions** → the workflow (**Full-stack E2E** or **Visual
-regression**) → **Run workflow**, choose the inputs, **Run workflow**.
+| CodeQL            | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)                 | `gh workflow run codeql.yml --repo DFXswiss/app --ref <your branch>`       |
 
 **Full-stack E2E** runs the four services of the product at their current
 heads. All four repositories have the branches `develop`, `staging` and `main`.
@@ -1284,7 +1297,9 @@ repository at a pull request (its number), a branch, a tag or a commit SHA
 instead. The run holds the deploy key of the API repository and its image, so
 code from a fork never runs: a pull request of a public repository must come
 from that repository, and a commit SHA must be the tip of one of its branches,
-tags or such pull requests. Only a run without an override for a repository
+tags or such pull requests. For a pull request from a fork, a maintainer pushes
+its reviewed head to a branch of the repository and names that branch as the
+override. Only a run without an override for a repository
 writes the image cache of that repository. For example, a pull request together
 with the heads of `develop`:
 
@@ -1309,7 +1324,9 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   branch at the end of the run. The merged Playwright HTML report, with
   traces, screenshots and videos of failed tests, is the artifact
   `full-stack-e2e-report`; each shard artifact (`e2e-shard-<n>`) holds its raw
-  results and the logs of all services.
+  results and the logs of all services except the private API and its
+  database (`api`, `db`). Those two logs and the build output of the API
+  image are never published, neither in an artifact nor in a job log.
 
 Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.

@@ -44,11 +44,11 @@
 # Security headers for every statically served response, which includes the app shell on every
 # route. A response built by functions/[[path]].js (the 404 for a missing asset) does not get
 # them: Pages does not apply this file to Function responses. The edge merges this rule with the
-# more specific ones below; apart from the /wallet rules, none of them sets these header names, so
-# nothing is duplicated (/widget/* detaches one, see there). Each security header is set in this one
-# /* rule alone, because a header that several matching rules set reaches the client with the values
-# joined by commas. The /wallet rules are the one exception: they detach Content-Security-Policy
-# before setting their own, so a wallet page still gets exactly one (see there).
+# more specific ones below; apart from the /wallet rules, none of them sets these header
+# names, so nothing is duplicated (/widget/* detaches one, see there). Each security header is set in this
+# one /* rule alone, because a header that several matching rules set reaches the client with the values
+# joined by commas. The /wallet rules are the one exception: they detach
+# Content-Security-Policy before setting their own, so such a page still gets exactly one (see there).
 #
 # Strict-Transport-Security: the app is served over HTTPS only. No includeSubDomains and no
 # preload, so the policy stays limited to the host that sends it.
@@ -59,7 +59,8 @@
 # payment providers come from many origins, some chosen at runtime. There is also no
 # frame-ancestors and no X-Frame-Options here: README.md documents embedding the app in an iframe on
 # any third-party site as a supported integration, and either header would break it. The passkey
-# wallet under /wallet is not part of that integration and refuses framing (see the /wallet rules).
+# wallet under /wallet is not part of that integration and refuses framing (see the /wallet rules). The
+# destructive settings actions are refused by the app in a frame, not by a header (see below the /wallet rules).
 # object-src keeps blob: because PDFs are previewed in an <embed> of a blob: URL (openPdfFromString in
 # src/util/utils.ts, the compliance file preview); plugin content from any other origin is refused.
 #
@@ -98,8 +99,8 @@
 # X-Frame-Options). /wallet/* does not match /wallet itself, so both patterns are listed.
 #
 # These headers only apply when the browser loads a wallet URL as a document. The app is a single-page
-# app and every other route stays embeddable, so a framed page can still reach /wallet without a new
-# load (a tile, the menu, or ?redirect= after a URL session). The app itself therefore refuses the
+# app and every other route stays embeddable, so a framed page can still reach /wallet
+# without a new load (a tile, the menu, or ?redirect= after a URL session). The app itself therefore refuses the
 # wallet in any frame (useIframe().isUsedByIframe): HomeScreen does not open the passkey form there,
 # ConnectWrapper renders PasskeyFrameNote instead of ConnectPasskey, so neither the ceremony nor the
 # desk is rendered, and the passkey tiles and the menu entry Wallet are hidden.
@@ -120,6 +121,17 @@
   ! Content-Security-Policy
   Content-Security-Policy: object-src 'self' blob:; base-uri 'self'; upgrade-insecure-requests; frame-ancestors 'self'
   X-Frame-Options: DENY
+
+# The settings offer irreversible account actions (delete the account, an address, a bank account) and are a
+# clickjacking target too (SEC-090), yet /settings deliberately gets no framing rule here. Unlike the wallet, the
+# framed settings stay a working screen (language, currency, addresses, bank accounts), and a framed app reaches
+# /settings by in-app navigation, which leaves /settings as the URL of the frame: every reload there (the browser,
+# the chunk repair in src/util/client-error.ts, the Reload button of src/components/boot-error-boundary.tsx,
+# resetDfxStorageAndReload in src/util/safe-storage.ts) loads /settings as a document, and a framing rule would
+# turn the frame into a browser error page. The app closes it instead: SettingsScreen and SettingsOverlay
+# (useAppHandlingContext().isEmbedded, iframe or widget) offer none of these actions in a frame, after in-app
+# navigation and on a direct load alike, only a link that opens the settings in their own tab.
+# src/__tests__/security-headers.test.ts pins that /settings stays embeddable.
 
 /static/*
   Cache-Control: public, max-age=31536000
@@ -180,6 +192,10 @@
 # reason.
 /robots.txt
   Cache-Control: no-cache, must-revalidate
+
+# The RFC 9116 security.txt has no rule of its own here. It is listed in public/_routes.json include so
+# functions/[[path]].js content-checks it: a missing file is answered 404 instead of the app shell, which a
+# security.txt parser would otherwise read as the file.
 
 # Deploy marker written per CI run and polled by the PRD verify step. Must never be cached:
 # each poll has to reflect the deploy that is currently live, not a previous run's id.
