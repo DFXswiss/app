@@ -403,6 +403,18 @@
       "description": "Address copied toast"
     },
     {
+      "id": "desk-invitation-signing",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-invitation-signing",
+      "description": "Home with its actions disabled while an invitation link signs in to DFX"
+    },
+    {
+      "id": "desk-invitation-failed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-invitation-failed",
+      "description": "Toast when the sign-in of an invitation link fails"
+    },
+    {
       "id": "actions",
       "source": "src/components/home/wallet/passkey-wallet-actions.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-unlocked",

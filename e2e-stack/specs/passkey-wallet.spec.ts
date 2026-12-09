@@ -12,10 +12,13 @@
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation), more than the balance, the passkey status and a diagnostic from Settings, the recovery phrase
  * checked against the shown address, the self-custody text of the welcome step and the voluntary self-check of
- * the recovery words (M-22), blocking the passkey, wallet-api unreachable at login, and a passkey wallet-api never
- * registered.
+ * the recovery words (M-22), blocking the passkey, wallet-api unreachable at login, a passkey
+ * wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and an
+ * invitation the server already has signing in no more on its own while a new invitation link does again, also over
+ * an open DFX session of another account.
  *
- * What the tests plant: nothing in wallet-api. The starting state of a payment test is a payment from the
+ * What the tests plant: nothing in wallet-api; the invitation cases add referrers and their invitation wallets to the
+ * DFX database (fixtures/invitation.ts). The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
  * chain.
@@ -27,7 +30,18 @@
  * - Fee estimates: regtest has none, wallet-api answers its fallback rates.
  */
 
-import { expect, test } from './fixtures';
+import {
+  completeMailLogin,
+  expect,
+  gotoWithSession,
+  isolateFromExternalHosts,
+  requestMailLogin,
+  test,
+  testEmail,
+  trackRow,
+  waitForRow,
+} from './fixtures';
+import { cleanupCreatedData } from './fixtures/factories';
 import {
   backToDesk,
   expectDesk,
@@ -57,6 +71,8 @@ import {
   waitForSyncJobError,
   waitForSyncJobSuccess,
 } from './fixtures/wallet-api';
+import { createInvitationWallet, expectWalletInvitation } from './fixtures/invitation';
+import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 test.describe('Passkey wallet with wallet-api', () => {
   // A test that timed out inside whileWalletApiUnreachable or whilePriceSource may not have reached its finally;
@@ -245,7 +261,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 
-    // The login's first request to wallet-api (authenticate/begin) meets a refused connection at the gateway.
+    // The login's first request to wallet-api (authenticate/begin) meets front-api's 503 for an unreachable wallet-api.
     await whileWalletApiUnreachable(async () => {
       await page.getByRole('button', { name: 'Log in' }).click();
       await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.', { timeout: 30_000 });
@@ -472,5 +488,195 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('This passkey is not an account')).toBeVisible({ timeout: 30_000 });
+  });
+});
+
+// An invitation link (?invite=<wallet name>) on the passkey wallet: as soon as the new wallet is open, it signs in to
+// DFX with the invitation wallet, and the API records the new account as the referrer's confirmed wallet invitation.
+test.describe('Passkey wallet through an invitation link', () => {
+  test.afterAll(async () => {
+    await cleanupCreatedData();
+  });
+
+  test('a new passkey wallet signs in to DFX at once as an invitation of the referrer', async ({ page }) => {
+    test.setTimeout(180_000);
+    await setWalletApiReachable(true);
+    const { referrer, walletName } = await createInvitationWallet('passkey-invite-referrer');
+    await installPrfAuthenticator(page);
+
+    const signIn = page.waitForResponse(
+      (response) => {
+        const request = response.request();
+        return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
+      },
+      { timeout: 60_000 },
+    );
+    await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
+    await registerWallet(page, 'E2E invitation wallet');
+
+    // no buy or sell: the open wallet signs in on its own
+    const response = await signIn;
+    expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
+    const body = response.request().postDataJSON() as { address: string; wallet?: unknown };
+    expect(body.wallet).toBe(walletName);
+
+    const user = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [body.address],
+      20000,
+    );
+    trackRow('user_data', user.userDataId);
+    await expectWalletInvitation(user.userDataId, referrer.userDataId);
+  });
+
+  test('a delivered invitation signs in no more on its own, a new invitation link does again', async ({ page }) => {
+    test.setTimeout(240_000);
+    await setWalletApiReachable(true);
+    const { walletName } = await createInvitationWallet('passkey-invite-delivered-referrer');
+    const { walletName: nextWalletName } = await createInvitationWallet('passkey-invite-next-referrer');
+    await installPrfAuthenticator(page);
+    const signIns: { address: string; wallet?: unknown }[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+        signIns.push(request.postDataJSON() as { address: string; wallet?: unknown });
+    });
+
+    await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
+    await registerWallet(page, 'E2E delivered invitation wallet');
+    await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
+    expect(signIns[0].wallet).toBe(walletName);
+    const user = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [signIns[0].address],
+      20000,
+    );
+    trackRow('user_data', user.userDataId);
+
+    // Without a DFX session, the same link opens the wallet again: the invitation reached the server, so the open
+    // wallet no longer signs in on its own (a sign-in for Buy or Sell still would).
+    await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
+    await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
+    await loginWallet(page);
+    // The desk signs in for a pending invitation at its first idle moment, before a visitor can use Settings: once a
+    // reload of the data has finished, the desk has been idle, and a sign-in it would start has been sent.
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    expect(signIns).toHaveLength(1);
+
+    // a link with another invitation is not delivered yet: the open wallet signs in for it
+    await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
+    await openWallet(page, `/wallet?invite=${encodeURIComponent(nextWalletName)}`);
+    await loginWallet(page);
+    await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(2);
+    expect(signIns[1].wallet).toBe(nextWalletName);
+  });
+
+  test("an open DFX session of another account does not hold back the passkey wallet's invitation", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await setWalletApiReachable(true);
+    const { referrer, walletName } = await createInvitationWallet('passkey-invite-over-session-referrer');
+    await installPrfAuthenticator(page);
+
+    // a mail sign-in has opened a DFX session of the mail account in this browser
+    const email = testEmail('passkey-invite-over-session');
+    await requestMailLogin(email);
+    const mailSession = await completeMailLogin(email);
+    const mailAccount = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', mailAccount.id);
+    await ensurePasskeyPage();
+
+    const signIn = page.waitForResponse(
+      (response) => {
+        const request = response.request();
+        return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
+      },
+      { timeout: 60_000 },
+    );
+    await gotoWithSession(
+      page,
+      `${PASSKEY_PAGE_ORIGIN}/wallet?invite=${encodeURIComponent(walletName)}&lang=en`,
+      mailSession,
+    );
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await registerWallet(page, 'E2E invitation over a session');
+
+    // the passkey wallet signs in for the invitation on its own, over the mail account's session
+    const response = await signIn;
+    expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
+    const body = response.request().postDataJSON() as { address: string; wallet?: unknown };
+    expect(body.wallet).toBe(walletName);
+    const user = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [body.address],
+      20000,
+    );
+    trackRow('user_data', user.userDataId);
+    await expectWalletInvitation(user.userDataId, referrer.userDataId);
+  });
+
+  test('the link an in-app browser hands to the system browser keeps the invitation', async ({ browser, page }) => {
+    test.setTimeout(180_000);
+    await setWalletApiReachable(true);
+    const { referrer, walletName } = await createInvitationWallet('passkey-invite-in-app-referrer');
+    await ensurePasskeyPage();
+
+    // the invitation link opens in a messenger's in-app browser, which has no passkeys and its own storage
+    const inApp = await browser.newContext();
+    try {
+      const inAppPage = await inApp.newPage();
+      await isolateFromExternalHosts(inAppPage);
+      await inAppPage.addInitScript(() => {
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: `${navigator.userAgent} Telegram` });
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: {
+            writeText: async (text: string) => {
+              (window as unknown as { __copiedLink?: string }).__copiedLink = text;
+            },
+          },
+        });
+      });
+      await inAppPage.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?invite=${encodeURIComponent(walletName)}&lang=en`);
+      await expect(inAppPage.getByText('Open this page in your browser')).toBeVisible({ timeout: 30_000 });
+      // the address bar no longer shows the invitation: it lives in the in-app browser's storage
+      expect(new URL(inAppPage.url()).searchParams.get('invite')).toBeNull();
+      await inAppPage.getByRole('button', { name: 'Copy link' }).click();
+      await expect(inAppPage.getByRole('button', { name: 'Copied' })).toBeVisible();
+      const copied = await inAppPage.evaluate(() => (window as unknown as { __copiedLink?: string }).__copiedLink);
+      expect(new URL(copied ?? '').searchParams.get('invite')).toBe(walletName);
+
+      // the visitor pastes the link into the system browser: another storage, with the passkey
+      await installPrfAuthenticator(page);
+      const signIn = page.waitForResponse(
+        (response) => {
+          const request = response.request();
+          return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
+        },
+        { timeout: 60_000 },
+      );
+      const target = new URL(copied ?? '');
+      target.searchParams.set('lang', 'en');
+      await page.goto(target.toString());
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await registerWallet(page, 'E2E invitation from an in-app browser');
+
+      const response = await signIn;
+      expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
+      const body = response.request().postDataJSON() as { address: string; wallet?: unknown };
+      expect(body.wallet).toBe(walletName);
+      const user = await waitForRow<{ userDataId: number }>(
+        `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+        [body.address],
+        20000,
+      );
+      trackRow('user_data', user.userDataId);
+      await expectWalletInvitation(user.userDataId, referrer.userDataId);
+    } finally {
+      await inApp.close();
+    }
   });
 });
