@@ -155,8 +155,9 @@ If no credentials are provided during opening, the user will be presented with a
 - DFX Wallet: the passkey wallet of this app (`/wallet`); in the wallet selection it is always offered on
   dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/); opening `/wallet`
   (or one of its subpages) directly needs no flag. The passkey ceremony runs only on a host that the installed
-  `@dfx.swiss/wallet` names as its relying party: `app.dfx.swiss`, `dev-app.dfx.swiss`, `stg-app.dfx.swiss`, and
-  `localhost` for a DEV or STG build (see [Developing against STG](#developing-against-stg))
+  `@dfx.swiss/wallet` names as its relying party: the pinned `1.0.0-beta.10` names `app.dfx.swiss`,
+  `dev-app.dfx.swiss`, `stg-app.dfx.swiss` and `localhost`; on every other host the wallet shows
+  "The wallet is not available on this host."
 - Mobile apps
   - [DFX BTC Taro Wallet](https://dfx.swiss/app/btc) (only in integrations that select it via `mode`)
   - All apps compatible with [WalletConnect](https://walletconnect.com/explorer?type=wallet)

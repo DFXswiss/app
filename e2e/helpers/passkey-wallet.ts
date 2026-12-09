@@ -209,18 +209,20 @@ const SEND_FEE = 282; // 2 sat/vB × 141 vB: one P2WPKH input, two P2WPKH output
 const SEND_VSIZE = 141;
 const REGTEST = bitcoin.networks.regtest;
 
-// The previous transaction of the input: it pays the account's balance to `from`. The SDK signs an input only when
-// its previous transaction (nonWitnessUtxo) hashes to the input's txid and proves its amount.
-function previousTransaction(from: string): bitcoin.Transaction {
-  const tx = new bitcoin.Transaction();
-  tx.version = 2;
-  tx.addInput(new Uint8Array(32).fill(0xee), 0);
-  tx.addOutput(bitcoin.address.toOutputScript(from, REGTEST), BigInt(DESK_BALANCE_SATS));
-  return tx;
+// The transaction that paid the account's balance to `from`. Since @dfx.swiss/wallet 1.x the SDK proves every
+// input amount with the input's previous transaction (nonWitnessUtxo hashed to the input's txid) and refuses a
+// PSBT without it (`missing-previous-transaction`), so the input below spends output 0 of this transaction. Its
+// own input is a fixed outpoint, so the txids, and with them the shots, stay the same from run to run.
+function fundingTransaction(from: string): bitcoin.Transaction {
+  const funding = new bitcoin.Transaction();
+  funding.version = 2;
+  funding.addInput(new Uint8Array(32).fill(0xf0), 0);
+  funding.addOutput(bitcoin.address.toOutputScript(from, REGTEST), BigInt(DESK_BALANCE_SATS));
+  return funding;
 }
 
 // A wallet-api prepare answer the SDK verifies: one input of the first offered address holding the
-// account's balance (with its previous transaction), the destination and the change to the requested change address.
+// account's balance, the destination and the change to the requested change address.
 export function preparedPayment(raw: string | null): Record<string, unknown> {
   const request = parseBody(raw);
   const addresses = Array.isArray(request.addresses) ? (request.addresses as string[]) : [];
@@ -228,14 +230,14 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
   const changeAddress = String(request.changeAddress);
   const destination = String(request.destination);
   const change = DESK_BALANCE_SATS - SEND_AMOUNT - SEND_FEE;
-  const previous = previousTransaction(from);
-  const inputTxid = previous.getId();
+  const funding = fundingTransaction(from);
+  const inputTxid = funding.getId();
   const psbt = new bitcoin.Psbt({ network: REGTEST });
   psbt.addInput({
     hash: inputTxid,
     index: 0,
     witnessUtxo: { script: bitcoin.address.toOutputScript(from, REGTEST), value: BigInt(DESK_BALANCE_SATS) },
-    nonWitnessUtxo: previous.toBuffer(),
+    nonWitnessUtxo: funding.toBuffer(),
   });
   psbt.addOutput({ address: destination, value: BigInt(SEND_AMOUNT) });
   psbt.addOutput({ address: changeAddress, value: BigInt(change) });
