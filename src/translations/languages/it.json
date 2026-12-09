@@ -699,6 +699,7 @@
     "At least {{min}} characters.": "Almeno {{min}} caratteri.",
     "The password needs at least {{min}} characters.": "La password deve avere almeno {{min}} caratteri.",
     "The passwords do not match.": "Le password non corrispondono.",
+    "Please enter the password.": "Inserire la password.",
     "This password is not correct.": "Questa password non è corretta.",
     "Too many attempts. Please wait a while and try again.": "Troppi tentativi. Attendere un momento e riprovare.",
     "Set password": "Impostare la password",
