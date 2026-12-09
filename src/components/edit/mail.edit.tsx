@@ -13,6 +13,7 @@ import {
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useSettingsContext } from '../../contexts/settings.context';
+import { useMailPrefill } from '../../hooks/kyc-prefill.hook';
 import { useMergedAccount } from '../../hooks/merged-account.hook';
 import { ErrorHint } from '../error-hint';
 
@@ -46,11 +47,13 @@ export function MailEdit({
   infoTextIconColor = IconColor.RED,
   infoTextPlacement = MailEditInfoTextPlacement.ABOVE_INPUT,
 }: MailEditProps): JSX.Element {
+  // the mail of a link only pre-fills the field; the customer saves it (SEC-082)
+  const mail = useMailPrefill();
   const {
     control,
     handleSubmit,
     formState: { isValid, errors },
-  } = useForm<FormData>({ mode: 'onTouched' });
+  } = useForm<FormData>({ mode: 'onTouched', defaultValues: { email: mail } });
   const { updateMail, isUserUpdating } = useUserContext();
   const { translate, translateError } = useSettingsContext();
   const { handleMergedError } = useMergedAccount();

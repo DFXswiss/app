@@ -117,6 +117,9 @@ jobs:
   deploy:
     name: Deploy to DEV
     needs: [verify, build-app, build-widget]
+    # Deploy only develop (also on workflow_dispatch); the deploy secrets live in the environment.
+    if: github.ref == 'refs/heads/develop'
+    environment: development
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
