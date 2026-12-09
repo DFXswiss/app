@@ -141,11 +141,7 @@ import {
   readChartCache,
   type WalletPeriod,
 } from '../components/home/wallet/passkey-chart';
-import PasskeyDesk, {
-  ADDRESS_REUSE_HINT,
-  enabledFamilies,
-  keysOfOpenPasskey,
-} from '../components/home/wallet/passkey-desk';
+import PasskeyDesk, { ADDRESS_REUSE_HINT, enabledFamilies } from '../components/home/wallet/passkey-desk';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -3019,10 +3015,35 @@ describe('PasskeyDesk', () => {
       expect(mockConnect).toHaveBeenCalledTimes(1);
     });
 
-    it('signs in the keys of the passkey open when the run starts, and none of a passkey without keys', () => {
-      const keys = ring();
-      expect(keysOfOpenPasskey(open(keys))).toBe(keys);
-      expect(() => keysOfOpenPasskey(open(undefined, { keys: undefined }))).toThrow('The passkey is no longer open');
+    // The wallet load runs in an effect before the invitation's: a passkey opened there replaces the one of the render.
+    function replaceOpenPasskeyBeforeTheInvitationRun(next: () => OpenPasskey): void {
+      mockGetConfig.mockImplementationOnce(() => {
+        next();
+        return new Promise(() => undefined);
+      });
+    }
+
+    it('signs in the passkey open when the invitation run starts, once, not the one of the render', async () => {
+      mockInvitationPending = true;
+      const first = open();
+      let replaced: OpenPasskey | undefined;
+      replaceOpenPasskeyBeforeTheInvitationRun(() => (replaced = open(ring(), { token: 'replaced-token' })));
+
+      await renderDesk();
+
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(mockConnect).toHaveBeenCalledWith(replaced?.keys);
+      expect(mockConnect).not.toHaveBeenCalledWith(first.keys);
+    });
+
+    it('signs in no passkey that the invitation run finds open without keys', async () => {
+      mockInvitationPending = true;
+      open();
+      replaceOpenPasskeyBeforeTheInvitationRun(() => open(undefined, { keys: undefined, token: 'keyless-token' }));
+
+      await renderDesk();
+
+      expect(mockConnect).not.toHaveBeenCalled();
     });
 
     it('counts the sign-in of an old bank address as the invitation sign-in', async () => {

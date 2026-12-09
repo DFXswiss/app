@@ -170,12 +170,6 @@ function canUseKeys(open: OpenPasskey): open is OpenPasskey & { keys: KeyRing } 
   return open.keys !== undefined;
 }
 
-// The keys of the passkey open when a run starts, which may differ from the passkey of the render that started it.
-export function keysOfOpenPasskey(open: OpenPasskey): KeyRing {
-  if (!canUseKeys(open)) throw new Error('The passkey is no longer open');
-  return open.keys;
-}
-
 // The app offers exactly the families GET /v1/wallet/config enables; none is assumed.
 export function enabledFamilies(config: WalletConfig): ReceiveFamily[] {
   return RECEIVE_FAMILIES.filter((family) => config.families[family] === true);
@@ -515,8 +509,9 @@ export default function PasskeyDesk({
     if (!dfxAccount.invitationPending || !token || !keys || busy || invitationAttempt.current === token) return;
     void run(async (_client, session) => {
       invitationAttempt.current = session.token;
+      if (!canUseKeys(session)) return;
       try {
-        await dfxAccount.connect(keysOfOpenPasskey(session));
+        await dfxAccount.connect(session.keys);
       } catch (caught) {
         // A passkey closed or replaced meanwhile has nothing left to tell about its sign-in.
         if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
