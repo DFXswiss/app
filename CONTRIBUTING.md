@@ -109,12 +109,14 @@ binds in this repository; a change of the rule comes into this section through a
 An agent merges a pull request into `develop`, and the release pull request `develop` -> `staging`, itself once every
 condition of this repository is met on the final head of that pull request. `develop` reaches `staging` only through
 that release pull request, which only the release automation opens; the agent never opens it itself, and a direct push
-or a local merge into `staging` is not allowed. While no automation opens it, `develop` does not reach `staging`, and
-the agent reports that instead. The conditions are:
+or a local merge into `staging` is not allowed. The conditions are:
 
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green;
-- the first and the second review comment (see [A38](#a38)) name exactly that head and report no defect; an agent's
-  merge needs both, also for an author in `one_review_authors`, for whom the guard sets Ready after one;
+- for a pull request into `develop`: the first and the second review comment (see [A38](#a38)) name exactly that head
+  and report no defect; an agent's merge needs both, also for an author in `one_review_authors`, for whom the guard
+  sets Ready after one. The release pull request into `staging` carries only commits that passed this in their own pull
+  requests into `develop`; A38 does not apply to it (`.github/pr-guard.json` excludes `staging`), and the agent merges
+  it with a merge commit only after the changes it carries passed their tests on Develop;
 - the A38 report is posted where this file requires one;
 - where the A38 guard applies to the target branch, the pull request has left draft through the guard, never by a
   hand that sets it ready;
@@ -232,27 +234,22 @@ changing what a person can see needs the owner's order.
 | Staging     | `staging` | `.github/workflows/stg.yml` | `src/config/features/stg.json` |
 | Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
 
-A change goes from its feature branch into `develop`, then through the release pull request `develop` -> `staging`,
-then through the release pull request `staging` -> `main`. A push to each branch builds and deploys only its own
-environment, automatically, with no manual step and no manual approval between the merge and the rollout: `develop`
-deploys Develop, `staging` deploys Staging with the feature configuration of Production, and `main` deploys Production.
-Only the release automation of this repository opens the two release pull requests; no person and no agent opens one
-by hand. An agent merges into `develop` and merges the release pull request into `staging` (see
-[Who merges](#who-merges)); a person merges into `main`.
+Every pull request targets `develop`. The release path is `develop` -> `staging` -> `main`: a push to `develop`
+deploys DEV, a push to `staging` deploys STG and a push to `main` deploys PRD. `.github/workflows/auto-release-pr.yaml`
+runs after every push to `develop` or `staging` (and by hand) and opens the release pull requests `develop` ->
+`staging` and `staging` -> `main` whenever the head has commits the base lacks and no such pull request is open;
+nobody opens a release pull request by hand. The check `Release source branch` fails a pull request into `staging`
+whose head is not this repository's `develop` and one into `main` whose head is not this repository's `staging`.
+Release pull requests are merged with a merge commit. An AI agent may merge into `develop` and, under the conditions of
+this file, the release pull request `develop` -> `staging`; only a person merges `staging` -> `main`.
 
-Where today's workflows and settings differ from this rule, they stay until a pull request or a setting of their own
-changes them; this section changes no workflow and no branch protection:
-
-- `.github/workflows/auto-release-pr.yaml` opens only the release pull request `Release: develop -> main` after a push
-  to `develop`, and the check `Main only from develop` (`.github/workflows/main-from-develop.yml`) refuses a pull
-  request into `main` whose head is not `develop`. No automation opens `develop` -> `staging` or `staging` -> `main`
-  yet, so `develop` does not reach `staging` under this rule, and a release cannot come from `staging`.
-- `staging` has no branch protection.
-
-Follow-up work, each a pull request or a setting of its own: the release automation for both release pull requests
-and a check that a pull request into `staging` comes from `develop` and one into `main` from `staging` (replacing
-`main-from-develop.yml`); branch protection for `staging` without force pushes; and the technical enforcement of who
-may merge into which branch.
+In this repository each push deploys automatically, with no manual step and no manual approval between the merge and
+the rollout; `staging` deploys Staging with the feature configuration of Production. The check `Release source branch`
+(`.github/workflows/release-source-branch.yml`) also fails a pull request into `main` whose `staging` head carries a
+non-merge commit that is neither on `main` nor on `develop` (a commit made on `staging`, or a squash or rebase merge of
+the release into `staging`). A38 does not apply to the release pull requests (`.github/pr-guard.json` excludes
+`staging` and `main`). Branch protection of `staging` and `main` (no force push, the required check
+`Release source branch`) is a repository setting.
 
 ## Pull requests
 
@@ -270,10 +267,10 @@ next reviewer then finds the same points again and the work is done twice.
 
 Open feature pull requests against `develop`. `main` receives only the release
 pull request `staging` -> `main` that the release automation opens (see
-[Branches and environments](#branches-and-environments)). Today CI still rejects
-a pull request into `main` unless its head is this repository's `develop` (check
-name `Main only from develop`), a deviation listed there. Only a person merges
-into `main`; an agent never does (see [Who merges](#who-merges)).
+[Branches and environments](#branches-and-environments)). CI rejects a pull
+request into `main` unless its head is this repository's `staging` (check name
+`Release source branch`). Only a person merges into `main`; an agent never does
+(see [Who merges](#who-merges)).
 
 ### Staging
 
@@ -285,9 +282,9 @@ the release pull request `develop` -> `staging` that the release automation
 opened, when the conditions of [Who merges](#who-merges) are met on its head, and
 then tests on Staging. Nobody opens that pull request by hand. Do not merge other
 branches into `staging`, and do not rebase or force-push it: Staging shows the
-state of `develop` that is being tested for Production. `staging` has no branch
-protection yet, so nothing but this rule stops a force push (see
-[Branches and environments](#branches-and-environments)).
+state of `develop` that is being tested for Production. The check
+`Release source branch` fails a pull request into `staging` whose head is not
+this repository's `develop`.
 
 A pull request into `staging` runs PR CI like one into `develop`: Jest runs
 `--findRelatedTests` on the changed files under `src/` and `functions/` unless
