@@ -23,22 +23,22 @@ compose() {
 }
 
 # `compose logs` for the failure output of these scripts. With E2E_PUBLIC_LOGS=1 (set by the full-stack-e2e.yml
-# workflow, whose job logs are public) the private API's service `api` is left out; when nothing else is named,
-# nothing is printed.
+# workflow, whose job logs are public) the services of the private API and its database (`api`, `db`) are left
+# out; when no service is left, nothing is printed.
 service_logs() {
-  local args=() arg
+  local args=() arg dropped=0 named=0
   for arg in "$@"; do
-    if [[ "${E2E_PUBLIC_LOGS:-}" == "1" && "$arg" == "api" ]]; then
+    if [[ "${E2E_PUBLIC_LOGS:-}" == "1" && ( "$arg" == "api" || "$arg" == "db" ) ]]; then
+      dropped=1
       continue
     fi
+    [[ "$arg" == -* ]] || named=1
     args+=("$arg")
   done
-  local named=0
-  for arg in "${args[@]}"; do
-    [[ "$arg" == -* ]] || named=1
-  done
-  if (( named == 0 )); then
-    log_warn "The log of the private API is not printed here (E2E_PUBLIC_LOGS=1)."
+  if (( dropped == 1 )); then
+    log_warn "The logs of the private API and its database are not printed here (E2E_PUBLIC_LOGS=1)."
+  fi
+  if (( named == 0 && dropped == 1 )); then
     return 0
   fi
   compose logs "${args[@]}"

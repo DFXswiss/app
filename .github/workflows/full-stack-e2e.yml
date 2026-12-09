@@ -17,8 +17,8 @@
 # Secret: E2E_API_CHECKOUT_KEY, the read-only deploy key of the private API repository; without it the run fails in
 # "Resolve heads" and says so. The private API source and its image never leave a job unencrypted: the API image is
 # passed to the shards as an artifact encrypted with that key (artifacts of a public repository are public), no
-# layer of it is written to the GitHub Actions cache, and the API's container log stays out of the shard artifact
-# and the job logs.
+# layer of it is written to the GitHub Actions cache, its build output is not printed, and the container logs of the
+# API and its database (services api, db) stay out of the shard artifact and the job logs.
 
 name: Full-stack E2E
 
@@ -212,7 +212,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C api rev-parse HEAD)" = "$API_SHA"
-          DOCKER_BUILDKIT=1 docker build -t dfx-api:e2e --build-arg GIT_COMMIT="$API_SHA" api
+          # The job log is public: the build output of the private source is not printed.
+          if ! DOCKER_BUILDKIT=1 docker build -t dfx-api:e2e --build-arg GIT_COMMIT="$API_SHA" api > "$RUNNER_TEMP/api-build.log" 2>&1; then
+            echo "::error::The API image of ${API_SHA} did not build. Its build output is private; build that commit of the API repository locally to see it."
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/api-build.log"
 
       # Artifacts of a public repository can be downloaded by anyone: the image is encrypted with the deploy key,
       # which only the jobs of this run hold.
@@ -416,9 +421,9 @@ jobs:
           mkdir -p shard-out
           docker cp dfx-e2e-stack-tests:/work/blob-report shard-out/blob-report
           docker cp dfx-e2e-stack-tests:/work/test-results shard-out/test-results
-          # Artifacts of a public repository are public: the log of the private API stays out of it.
+          # Artifacts of a public repository are public: the logs of the private API and its database stay out.
           compose=(docker compose -p dfx-e2e-stack --env-file e2e-stack/.env.generated -f e2e-stack/compose.yml)
-          mapfile -t services < <("${compose[@]}" config --services | grep -vx api)
+          mapfile -t services < <("${compose[@]}" config --services | grep -vxE 'api|db')
           # Without a service list there is no log: `logs` without names would include the API.
           if [ "${#services[@]}" -gt 0 ]; then
             "${compose[@]}" logs --no-color --timestamps "${services[@]}" > shard-out/services.log 2>&1
@@ -544,7 +549,7 @@ jobs:
             row front-api front_api https://github.com/DFXswiss/front-api.git "$FRONT_API"
             echo
             echo "API image: ${API_IMAGE}, image builds: ${IMAGES}, shards: ${SHARDS_RESULT}."
-            echo 'The HTML report with traces of failed tests is the artifact `full-stack-e2e-report`; each shard artifact holds its service logs.'
+            echo 'The HTML report with traces of failed tests is the artifact `full-stack-e2e-report`; each shard artifact holds its service logs, except those of the private API and its database.'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Every part passed
