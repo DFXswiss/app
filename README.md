@@ -200,7 +200,7 @@ DFX services supports the following parameters. Note that for the React componen
 - Transaction information
 
   - Payment method (`payment-method`): the payment method (buy only, `bank`, `instant` or `card`)
-  - Bank account (`bank-account`): the bank account to send the money to (sell only)
+  - Bank account (`bank-account`): the bank account to send the money to (sell only). The parameter is a suggestion: an IBAN of the customer's own bank accounts is preselected only while no account is selected and never replaces the customer's choice; a new IBAN is shown to the customer and added to the account only after the customer confirms it with "Add bank account". The parameter applies to the visit that brings it and is not stored for later visits.
   - Input amount (`amount-in`): the amount to sell or swap (in input asset)
   - Output amount (`amount-out`): the amount to receive (in output asset) (_TBD_)
   - Assets: (`assets`): crypto asset filter

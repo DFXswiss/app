@@ -237,6 +237,17 @@ export function removeNonStorageParams(params: AppParams): AppParams {
   return copy;
 }
 
+// The unsigned payout IBAN of the `bank-account` link parameter is valid for the visit that brought it, never for a
+// later one, so it is never stored (SEC-077). Only the storage paths drop it: a widget's `bank-account` attribute is
+// host configuration and stays after a forced logout (clearCustomerSessionState).
+function removeBankAccount(params: AppParams): AppParams {
+  const copy = { ...params };
+
+  delete copy.bankAccount;
+
+  return copy;
+}
+
 // The redirect URI is kept for one browser session only (store.hook.ts), never in the stored parameters;
 // on a reload in the same session, loadQueryParams takes it from the session store.
 function removeRedirectUri(params: AppParams): AppParams {
@@ -327,7 +338,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   function setParameters(params: Partial<AppParams>) {
     setParams((p) => {
       const updatedParams = { ...p, ...params };
-      storeQueryParams.set(removeRedirectUri(removeNonStorageParams(updatedParams)));
+      storeQueryParams.set(removeRedirectUri(removeBankAccount(removeNonStorageParams(updatedParams))));
       return updatedParams;
     });
   }
@@ -342,7 +353,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
   function loadQueryParams(): AppParams {
     let queryParams = withoutSwitchedOffParams(extractUrlParams(props.params));
-    const urlStoreParams = removeNonStorageParams(queryParams);
+    const urlStoreParams = removeBankAccount(removeNonStorageParams(queryParams));
 
     const stored = storeQueryParams.get();
     const storedParams = stored && withoutSwitchedOffParams(stored);
@@ -359,7 +370,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
         ...suppliedParams,
         ...TRADE_RESET.appParams,
       };
-      storeQueryParams.set(removeRedirectUri(removeNonStorageParams(queryParams)));
+      storeQueryParams.set(removeRedirectUri(removeBankAccount(removeNonStorageParams(queryParams))));
     } else if (paramsIsNotEmpty(urlStoreParams)) {
       // An invitation outlives later links: one that brings other parameters but no invite keeps the stored one.
       if (urlStoreParams.invite === undefined && storedParams?.invite !== undefined) {
