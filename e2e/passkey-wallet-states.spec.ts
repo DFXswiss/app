@@ -646,8 +646,10 @@ test.describe('Passkey business history', () => {
       }),
     ).toBeVisible();
     await expect(page.getByText(/^Your DFX account is linked the next time you sign in to DFX/)).toBeVisible();
-    // The grant belongs to the DFX login: no button and no consent screen on the history.
-    await expect(page.getByRole('button', { name: /DFX account/ })).toHaveCount(0);
+    // The grant belongs to the DFX login: no button and no consent screen on the history. (The second export button
+    // names the DFX account too, so the check looks for a link or grant button.)
+    await expect(page.getByRole('button', { name: /\b(link|connect|grant|allow)\b/i })).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByText('Received', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-history-chain-only.png');
   });

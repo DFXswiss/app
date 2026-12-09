@@ -4,7 +4,6 @@ import {
   businessRefusal,
   businessRow,
   DFX_LINK_NOTICES,
-  dfxLinkGrantable,
   dfxLinkNotice,
   fiatLegsText,
   fileName,
@@ -45,19 +44,6 @@ describe('dfxLinkNotice', () => {
 
   it.each(['none', 'revoking', 'revoked', 'refused'] as const)('names the notice of the link state %s', (state) => {
     expect(dfxLinkNotice(state)).toBe(DFX_LINK_NOTICES[state]);
-  });
-});
-
-describe('dfxLinkGrantable', () => {
-  it.each([
-    ['none', true],
-    ['revoked', true],
-    ['refused', true],
-    ['active', false],
-    ['revoking', false],
-    [undefined, false],
-  ] as const)('offers the grant for the link state %s: %s', (state, grantable) => {
-    expect(dfxLinkGrantable(state)).toBe(grantable);
   });
 });
 
