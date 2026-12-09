@@ -259,12 +259,16 @@ export function useMetaMask(): MetaMaskInterface {
     to: string,
     config?: { isWeiAmount?: boolean; gasPrice?: number },
   ): Promise<string> {
+    // A wei amount is written without exponent (toString gives 1e+21 from 1e21 on); one with decimals still fails
+    // before any wallet request, as it did with web3.
+    const weiAmount = amount.toFixed();
+
     // the empty fee fields, as web3 sent them, leave the fees to the wallet
     if (asset.type === AssetType.COIN) {
       return sendTransaction(ethereum(), {
         from,
         to,
-        value: config?.isWeiAmount ? amount.toString() : toWei(amount.toString()),
+        value: config?.isWeiAmount ? weiAmount : toWei(amount.toString()),
         maxPriorityFeePerGas: null,
         maxFeePerGas: null,
         gasPrice: config?.gasPrice,
@@ -272,7 +276,7 @@ export function useMetaMask(): MetaMaskInterface {
     } else {
       const token = tokenAddress(asset.chainId);
 
-      let adjustedAmount = amount.toString();
+      let adjustedAmount = weiAmount;
       if (!config?.isWeiAmount) {
         const decimals = await callToken(ethereum(), token, 'decimals');
         adjustedAmount = amount.multipliedBy(Math.pow(10, decimals as any)).toFixed();

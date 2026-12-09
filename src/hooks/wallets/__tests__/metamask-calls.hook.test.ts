@@ -452,6 +452,51 @@ describe('createTransaction', () => {
     });
   });
 
+  it('sends a coin amount in wei of 1e21 and above without exponent notation', async () => {
+    await expect(
+      setup().createTransaction(new BigNumber('1e21'), coin, ADDRESS, TO, { isWeiAmount: true }),
+    ).resolves.toBe(HASH);
+
+    expect(requests()[0]).toEqual({
+      method: 'eth_sendTransaction',
+      params: [
+        {
+          from: LOWER,
+          to: TO.toLowerCase(),
+          value: '0x3635c9adc5dea00000',
+          maxPriorityFeePerGas: null,
+          maxFeePerGas: null,
+          gasPrice: undefined,
+        },
+      ],
+    });
+  });
+
+  it('transfers a token amount in its smallest unit of 1e21 and above without exponent notation', async () => {
+    await expect(
+      setup().createTransaction(new BigNumber('1234567890123456789012345'), token, ADDRESS, TO, { isWeiAmount: true }),
+    ).resolves.toBe(HASH);
+
+    expect(requests().map(({ method }) => method)).toEqual(['eth_sendTransaction', 'eth_getTransactionReceipt']);
+    expect(requests()[0].params[0].data).toBe(
+      `0xa9059cbb${word(BigInt(TO))}00000000000000000000000000000000000000000001056e0f36a6443de2df79`,
+    );
+  });
+
+  it('refuses a coin amount in wei with decimals before asking the wallet', async () => {
+    await expect(
+      setup().createTransaction(new BigNumber('1000.5'), coin, ADDRESS, TO, { isWeiAmount: true }),
+    ).rejects.toThrow('Error: [number-to-bn] while converting number "1000.5" to BN.js instance');
+    expect(ethereum.request).not.toHaveBeenCalled();
+  });
+
+  it('refuses a token amount in its smallest unit with decimals before asking the wallet', async () => {
+    await expect(
+      setup().createTransaction(new BigNumber('1000.5'), token, ADDRESS, TO, { isWeiAmount: true }),
+    ).rejects.toThrow('invalid BigNumber string (argument="value", value="1000.5"');
+    expect(ethereum.request).not.toHaveBeenCalled();
+  });
+
   it.each([0, null, NaN])('leaves out a token gas price of %p, as web3 did', async (gasPrice) => {
     await setup().createTransaction(new BigNumber(1500000), token, ADDRESS, TO, {
       isWeiAmount: true,
