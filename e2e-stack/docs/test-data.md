@@ -28,18 +28,18 @@ Master data (fiats, assets, countries, languages, banks, fees, one wallet) is se
 The api service in `compose.yml` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PaymentLinkPayment,!SupportDebug`
 (it overrides the older value in `env/api.env`). `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
 `PaymentLinkPayment` and `SupportDebug` are request-path gates, not jobs, so still no cron runs.
-The API's `loc` configuration switches payment links and Lightning on (DFXswiss/backend#6730), as in production, but
+The API's `loc` configuration switches payment links and Lightning on (DFXswiss/backend#6735), as in production, but
 the stack keeps the `Lightning` process off: it would start the API's Spark client, which needs the Spark network.
 Without it payment links offer no Lightning method, so `/pl` gets no quote. Swap stays off through the
 API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
 
-Elevated API endpoints (Admin / Compliance / Support / RealUnit) also require staff KYC
+Elevated API endpoints (Admin / Compliance / Support / RealUnit / Debug) also require staff KYC
 clearance: a non-empty `user_data.verifiedName` plus the account's `user_data.id` in the
 in-memory `staffKycClearance` set. `loginAs` sets `verifiedName` on every call.
-`global.setup.ts` seeds the `staffKycClearance` setting for the six roles User, Admin, Compliance,
-Support, Marketing and RealUnit once per test run (the Partner routes do not require it) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
+`global.setup.ts` seeds the `staffKycClearance` setting for the seven roles User, Admin, Compliance,
+Support, Marketing, RealUnit and Debug once per test run (the Partner routes do not require it) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
 roles reach gated endpoints/screens instead of being redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**

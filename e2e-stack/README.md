@@ -232,7 +232,8 @@ fixtures may still insert plaintext. The key comes from `E2E_PII_ENCRYPTION_KEYS
 
 ### Sell on, swap off
 
-`env/api.env` enables the sell request gate (`!Sell` in `DISABLED_PROCESSES`), so a sell case fails
+The harness enables the sell request gate (`!Sell` in `DISABLED_PROCESSES` of the api service in
+`compose.yml`, which overrides the value in `env/api.env`), so a sell case fails
 on any refusal it does not assert itself, including HTTP 503 `TRANSACTIONS_PAUSED`. The wallet-AML
 refusals, the `/sell/info` KYC and amount errors and the runtime pause each assert their own answer.
 
@@ -250,7 +251,7 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
 ### Payment links on
 
 The API's `loc` configuration switches `paymentLinks`, `lightning` and the Lightning sell chain on, as production
-does (DFXswiss/backend#6730), and `compose.yml` opens the payment-link payment gate (`!PaymentLinkPayment` in the
+does (DFXswiss/backend#6735), and `compose.yml` opens the payment-link payment gate (`!PaymentLinkPayment` in the
 `DISABLED_PROCESSES` of the api service), so a payment-link case fails on HTTP 404 (routes unmounted) or 503 `TRANSACTIONS_PAUSED`
 instead of passing on it. The `Lightning` process stays off, because it would start the API's Spark client, which
 needs the Spark network: payment links offer no Lightning method, so `/pl` gets no quote and a Lightning sell route
