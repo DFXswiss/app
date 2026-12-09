@@ -1989,11 +1989,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   inside `<dfx-services>`. The shipped widget
   keeps `shadow: 'closed'`. A green run does not prove anything that depends on the root being
   closed, such as the host page being unable to read or restyle the widget's content.
-- **The full-stack widget mail-code test drops the host page's `service` attribute.**
-  `e2e-stack/specs/widget.spec.ts` removes `service` before the widget mounts, because the stack's
-  widget origin `http://frontend-widget` has no TLD and the API rejects the redirect URI built from
-  it. A green run does not prove that a mail-code request carrying a redirect URI for a pending
-  service is accepted; that depends on the deployed public URL.
+- **The stack's widget build takes the frontend's origin as its public URL.**
+  `e2e-stack/images/frontend-widget/Dockerfile` sets `REACT_APP_PUBLIC_URL=http://frontend.e2e.test`
+  and loads its chunks from `http://frontend-widget/widget/`, because the API rejects a login
+  redirect on the TLD-less `http://frontend-widget`. `e2e-stack/specs/widget.spec.ts` asserts that
+  the mail-code request carries `http://frontend.e2e.test/buy`. A green run does not prove that the
+  API accepts the public URL of a deployed widget build; that depends on the deployed `SERVICES_URL`.
 - **The widget mail-code tests submit `000000` as the wrong code.** `e2e-stack/specs/widget.spec.ts`
   and `e2e/widget-mail-code-login.spec.ts` cannot know the mailed code, so they send the fixed value
   `000000` and expect the API's 401. The API draws each code uniformly from `000000` to `999999`, so

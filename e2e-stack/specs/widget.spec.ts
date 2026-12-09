@@ -494,34 +494,19 @@ test.describe('Widget mode — invitation attribute', () => {
   });
 });
 
-/**
- * Removes the host page's `service` attribute before the widget mounts. With `service` set, the
- * mail login sends a redirect URI built from the widget's public URL — in this stack
- * `http://frontend-widget/<service>`, which the API rejects with 400 "redirectUri must be a URL
- * address" because the host name has no TLD. That is a property of the stack's host name, not of
- * the product (deployed builds use the app's public domain), so the login is driven without a
- * pending service instead. `readyState` turns `interactive` after parsing and before deferred
- * scripts run, so the real host document is kept and only the attribute is gone when the bundle
- * defines `<dfx-services>`.
- */
-async function dropServiceAttribute(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    document.addEventListener('readystatechange', () => {
-      if (document.readyState === 'interactive') document.querySelector('dfx-services')?.removeAttribute('service');
-    });
-  });
-}
-
 test.describe('Widget mode — mail login by code', () => {
   const CODE_TEXT = 'We have sent you an email with a 6-digit code. Please enter it here to log in.';
   // Any six digits other than the mailed code; collides with a chance of one in a million.
   const WRONG_CODE = '000000';
+  // The login redirect is built from the widget build's public URL (REACT_APP_PUBLIC_URL in
+  // images/frontend-widget/Dockerfile), the frontend's origin that the API accepts (SERVICES_URL in
+  // env/api.env). A login from /login without a redirect path returns to /buy (src/util/login-redirect.ts).
+  const REDIRECT_URI = `${new URL(process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test').origin}/buy`;
 
   test('menu → Login → E-Mail requests a code; wrong code, resend and back run against the real API', async ({
     page,
   }) => {
     await forceOpenShadowRoots(page);
-    await dropServiceAttribute(page);
     await allowWidgetHost(page);
 
     const pageErrors: string[] = [];
@@ -544,8 +529,13 @@ test.describe('Widget mode — mail login by code', () => {
       (res) => res.url().endsWith('/v1/auth/mail') && res.request().method() === 'POST',
     );
     await widget.getByRole('button', { name: 'Next' }).click();
-    const requestBody = (await codeRequest).request().postDataJSON() as { mail: string; withCode?: boolean };
+    const requestBody = (await codeRequest).request().postDataJSON() as {
+      mail: string;
+      withCode?: boolean;
+      redirectUri?: string;
+    };
     expect(requestBody, 'the embedded app asks for a code instead of a link').toMatchObject({ mail, withCode: true });
+    expect(requestBody.redirectUri, 'the login redirect is on the frontend origin the API accepts').toBe(REDIRECT_URI);
     expect((await codeRequest).ok(), 'the API accepts the code request').toBe(true);
     const { secret } = (await (await codeRequest).json()) as { secret: string };
     expect(secret, 'the API answers the code request with a secret').toBeTruthy();
