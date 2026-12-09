@@ -17,6 +17,7 @@ export const FEATURE_FLAG_NAMES = [
   'passwordWallet', // passkey wallet: a passkey without PRF opens the wallet with a personal password (wallet-api passwordWallet)
   'walletBusinessHistory', // passkey wallet: merged business history of wallet-api, its detail page, receipts and CoinTracking
   'debugQuery', // staff page /support/debug: structured queries to POST /v1/support/debug; off means no route and no sitemap entry
+  'walletInvitation', // invitation link ?invite=<wallet name>: the DFX sign-in sends that wallet, the passkey wallet signs in at once
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

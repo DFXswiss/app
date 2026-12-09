@@ -2,5 +2,6 @@
   "serviceNotice": true,
   "passwordWallet": false,
   "walletBusinessHistory": false,
-  "debugQuery": false
+  "debugQuery": false,
+  "walletInvitation": false
 }
