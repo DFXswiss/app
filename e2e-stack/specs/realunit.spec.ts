@@ -4,11 +4,15 @@
  * Quotes screens use useRealunitQuotesGuard (Admin | Compliance | Support).
  * All other RealUnit routes use useRealunitGuard (Admin | Compliance only); the RealUnit role is sent away from both.
  *
+ * The API runs with realUnit off and its RealUnit staff dashboard switch on: the staff reads answer DFX internal staff,
+ * the RealUnit role gets 403, every staff change answers 403 REALUNIT_STAFF_READ_ONLY, and the public holders and
+ * tokenInfo routes are not mounted (404).
+ *
  * getAdminQuotes is a DB query against transaction_request (not the subgraph). A SQL-inserted
- * WaitingForPayment Buy row can exercise list/detail/deactivate against the real API; that does
+ * WaitingForPayment Buy row can exercise list/detail and the refused deactivation against the real API; that does
  * not prove a customer created the quote through /buy.
  *
- * Subgraph-backed surfaces (holders / tokenInfo / account history) remain unreachable here;
+ * Subgraph-backed surfaces (admin holders / holder stats / account history) remain unreachable here;
  * Aktionariat price is mocked. Admin transactions may be empty or error without a seed.
  */
 
@@ -151,6 +155,36 @@ test.describe('RealUnit area', () => {
     expect(status, 'GET /v1/realunit/compliance/customers must reject a plain User role').toBe(403);
   });
 
+  // The API serves the RealUnit staff routes to DFX internal staff only while its realUnit switch is off: the RealUnit
+  // role gets 403 on every staff read, Compliance gets the data. The routes are the ones the dashboard screens call.
+  const STAFF_READS = [
+    'realunit/admin/quotes',
+    'realunit/admin/transactions',
+    'realunit/admin/buy-limit',
+    'realunit/referral/admin/payouts',
+    'realunit/referral/admin/relations',
+    'realunit/referral/promo',
+    'realunit/referral/admin/insiders',
+    'realunit/referral/admin/prize-wallet/alerts',
+    'realunit/support/counts',
+    'realunit/compliance/customers',
+  ];
+
+  test('RealUnit role is denied the RealUnit staff API, Compliance reads it', async () => {
+    const { jwt: realUnitJwt } = await loginAs('RealUnit');
+    const { jwt: complianceJwt } = await loginAs('Compliance');
+
+    for (const path of STAFF_READS) {
+      let realUnitStatus: number | undefined;
+      await apiGet(path, { jwt: realUnitJwt, expectOk: false, onStatus: (s) => (realUnitStatus = s) });
+      expect(realUnitStatus, `GET /v1/${path} must reject the RealUnit role`).toBe(403);
+
+      let complianceStatus: number | undefined;
+      await apiGet(path, { jwt: complianceJwt, expectOk: false, onStatus: (s) => (complianceStatus = s) });
+      expect(complianceStatus, `GET /v1/${path} must answer Compliance`).toBe(200);
+    }
+  });
+
   // RealUnit's own staff do not reach the dashboard yet (REALUNIT_DASHBOARD_ROLES): every route sends the role away,
   // and the menu has no RealUnit entry for it.
   test('RealUnit role is denied all RealUnit routes and sees no RealUnit menu entry', async ({ page }) => {
@@ -222,13 +256,9 @@ test.describe('RealUnit area', () => {
     await openScreen(page, '/realunit/treasury', jwt);
     await expect(page.getByRole('heading', { name: 'Max tokens per buy' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Prize payouts' })).toBeVisible();
-    // realUnit is off in the API, so admin/payouts answers 404 and the panel shows its error hint (see the case below).
+    // admin/payouts is a staff read the API serves to Compliance, so the panel loads (see the case below).
     const payouts = page.getByTestId('payouts-panel');
-    await expect(
-      payouts.getByText(
-        'Something went wrong. Please try again. If the issue persists please reach out to our support.',
-      ),
-    ).toBeVisible();
+    await expect(payouts.getByText('No prize payouts found').or(payouts.getByRole('table'))).toBeVisible();
     await expect(page.getByRole('link', { name: 'Treasury' })).toHaveAttribute('aria-current', 'page');
 
     await page.getByRole('link', { name: 'Promo codes' }).click();
@@ -269,33 +299,30 @@ test.describe('RealUnit area', () => {
     );
   });
 
-  // The API runs with realUnit off, so GET /v1/realunit/referral/admin/payouts is not mounted and answers 404.
-  // The payouts panel shows its error hint and keeps its CSV export disabled. This is the unavailable answer the
-  // RealUnit payouts entry of docs/test-architecture.md declares; it does not prove the export itself.
-  test('/realunit/treasury: payouts panel shows the error hint while admin/payouts is not mounted', async ({
-    page,
-  }) => {
+  // The API serves GET /v1/realunit/referral/admin/payouts to Compliance while its realUnit switch is off (the staff
+  // dashboard switch). The payouts panel loads the list from it; with no payout in the E2E database it shows the empty
+  // hint and keeps its CSV export disabled. It does not prove the export itself.
+  test('/realunit/treasury: payouts panel loads the payouts from admin/payouts', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
-    let payouts404 = 0;
+    let payouts200 = 0;
     page.on('response', (response) => {
-      if (response.status() === 404 && response.url().includes('/v1/realunit/referral/admin/payouts')) {
-        payouts404 += 1;
+      if (response.status() === 200 && response.url().includes('/v1/realunit/referral/admin/payouts')) {
+        payouts200 += 1;
       }
     });
 
     await openScreen(page, '/realunit/treasury', jwt);
     const payouts = page.getByTestId('payouts-panel');
     await expect(payouts.getByRole('heading', { name: 'Prize payouts' })).toBeVisible();
+    await expect(payouts.getByText('No prize payouts found').or(payouts.getByRole('table'))).toBeVisible();
     await expect(
       payouts.getByText(
         'Something went wrong. Please try again. If the issue persists please reach out to our support.',
       ),
-    ).toBeVisible();
-    await expect(payouts.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
-    await expect(payouts.getByRole('table')).toHaveCount(0);
-    expect(payouts404, 'GET admin/payouts answered 404').toBeGreaterThan(0);
+    ).toHaveCount(0);
+    expect(payouts200, 'GET admin/payouts answered 200').toBeGreaterThan(0);
 
     assertNoErrors(pageErrors, consoleErrors);
   });
@@ -412,7 +439,34 @@ test.describe('RealUnit area', () => {
     return id;
   }
 
-  test('Compliance can deactivate a seeded WaitingForPayment Buy quote', async ({ page }) => {
+  // The API refuses every RealUnit staff change while its realUnit switch is off (403 REALUNIT_STAFF_READ_ONLY). The
+  // confirmation overlay shows the API's sentence, the quote stays on screen and the seeded row keeps no deactivation.
+  async function expectDeactivationRefused(page: Page, quoteId: number): Promise<void> {
+    let deactivate403 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 403 && response.url().includes(`/v1/realunit/admin/quotes/${quoteId}/deactivate`)) {
+        deactivate403 += 1;
+      }
+    });
+
+    await page.getByRole('button', { name: 'Deactivate Quote' }).click();
+    await expect(page.getByText('Are you sure you want to deactivate this quote?')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+
+    await expect(page.getByText('RealUnit staff changes are switched off', { exact: false })).toBeVisible();
+    expect(deactivate403, 'PUT admin/quotes/:id/deactivate answered 403').toBe(1);
+    expect(normPath(new URL(page.url()).pathname)).toBe(`/realunit/quotes/${quoteId}`);
+
+    const row = await queryOne<{ deactivatedAt: string | Date | null }>(
+      `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
+      [quoteId],
+    );
+    expect(row?.deactivatedAt ?? null, 'the refused deactivation changes nothing').toBeNull();
+  }
+
+  test('Compliance sees Deactivate on a seeded WaitingForPayment Buy quote and the API refuses it', async ({
+    page,
+  }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
@@ -420,29 +474,15 @@ test.describe('RealUnit area', () => {
     await openScreen(page, `/realunit/quotes/${quoteId}`, jwt);
 
     await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
-    await page.getByRole('button', { name: 'Deactivate Quote' }).click();
-    await expect(page.getByText('Are you sure you want to deactivate this quote?')).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-
-    await expect
-      .poll(
-        async () => {
-          const row = await queryOne<{ deactivatedAt: string | Date | null }>(
-            `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
-            [quoteId],
-          );
-          return row?.deactivatedAt ?? null;
-        },
-        { timeout: 15000 },
-      )
-      .not.toBeNull();
-
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/realunit/quotes');
+    await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toBeVisible();
+    await expectDeactivationRefused(page, quoteId);
 
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  test('Support can open quotes detail, see Deactivate (not Confirm Payment), and deactivate', async ({ page }) => {
+  test('Support can open quotes detail, sees Deactivate (not Confirm Payment), and the API refuses it', async ({
+    page,
+  }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
     const { jwt, wallet } = await loginAs('Support');
     const userRow = await queryOne<{ userDataId: number }>('SELECT "userDataId" FROM "user" WHERE address = $1', [
@@ -458,25 +498,7 @@ test.describe('RealUnit area', () => {
 
     await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toHaveCount(0);
-
-    await page.getByRole('button', { name: 'Deactivate Quote' }).click();
-    await expect(page.getByText('Are you sure you want to deactivate this quote?')).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-
-    await expect
-      .poll(
-        async () => {
-          const row = await queryOne<{ deactivatedAt: string | Date | null }>(
-            `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
-            [quoteId],
-          );
-          return row?.deactivatedAt ?? null;
-        },
-        { timeout: 15000 },
-      )
-      .not.toBeNull();
-
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/realunit/quotes');
+    await expectDeactivationRefused(page, quoteId);
 
     assertNoErrors(pageErrors, consoleErrors);
   });

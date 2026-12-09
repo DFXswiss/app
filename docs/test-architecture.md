@@ -328,14 +328,13 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   because no API creates banks. A green run proves that the export writes that stored bank title as a text cell
   and keeps the sum numeric, not that a real bank account carries such a name.
 - **The RealUnit payouts CSV export has no full-stack case.** `src/components/realunit/payouts-panel.tsx` builds
-  the payouts file with `toSemicolonCsv`, but the e2e API runs `ENVIRONMENT=loc` (`e2e-stack/env/api.env`), where
-  `realUnit` is off and `GET /v1/realunit/referral/admin/payouts` is not mounted, so no payout row reaches the
-  panel and its export cannot be clicked against the real API. No green run proves that this export writes a
-  formula-leading cell as text. `e2e-stack/specs/realunit.spec.ts:247`
-  (`/realunit/treasury: payouts panel shows the error hint while admin/payouts is not mounted`) accepts the
-  unavailable answer: the `404` of that GET, the panel's error hint, a disabled `Export CSV` button and no table. A
-  green run proves only that unavailable state, not that the export writes a formula-leading cell as text.
-  `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
+  the payouts file with `toSemicolonCsv`. The e2e API runs `ENVIRONMENT=loc` (`e2e-stack/env/api.env`), where
+  `realUnit` is off and the RealUnit staff dashboard switch is on, so `GET /v1/realunit/referral/admin/payouts`
+  answers DFX internal staff, but the e2e database holds no prize payout, so no payout row reaches the panel and its
+  export cannot be clicked against the real API. `e2e-stack/specs/realunit.spec.ts`
+  (`/realunit/treasury: payouts panel loads the payouts from admin/payouts`) proves the `200` of that GET and the
+  loaded panel without an error hint. A green run does not prove that the export writes a formula-leading cell as
+  text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
 - **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
   `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
