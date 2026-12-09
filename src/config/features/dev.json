@@ -1,5 +1,6 @@
 {
   "serviceNotice": true,
   "passwordWallet": true,
-  "walletManagement": true
+  "walletManagement": true,
+  "debugQuery": true
 }

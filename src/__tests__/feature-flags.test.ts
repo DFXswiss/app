@@ -106,7 +106,7 @@ describe('featureEnvironment', () => {
 // the file on, and checkedFeatureFlags below refuses such a file.
 describe('exactFeatureFlags', () => {
   it('returns the configuration it checks', () => {
-    const config = { serviceNotice: true, passwordWallet: false, walletManagement: false };
+    const config = { serviceNotice: true, passwordWallet: false, walletManagement: false, debugQuery: false };
 
     expect(exactFeatureFlags(config)).toBe(config);
   });
@@ -114,10 +114,10 @@ describe('exactFeatureFlags', () => {
 
 describe('checkedFeatureFlags', () => {
   it('returns a copy of a complete configuration', () => {
-    const config = { serviceNotice: false, passwordWallet: true, walletManagement: true };
+    const config = { serviceNotice: false, passwordWallet: true, walletManagement: true, debugQuery: false };
     const flags = checkedFeatureFlags('test', config);
 
-    expect(flags).toEqual({ serviceNotice: false, passwordWallet: true, walletManagement: true });
+    expect(flags).toEqual({ serviceNotice: false, passwordWallet: true, walletManagement: true, debugQuery: false });
     expect(flags).not.toBe(config);
   });
 
@@ -145,7 +145,7 @@ describe('checkedFeatureFlags', () => {
     ],
     [
       'an unknown switch',
-      { serviceNotice: true, passwordWallet: true, walletManagement: true, passkey: true },
+      { serviceNotice: true, passwordWallet: true, walletManagement: true, debugQuery: true, passkey: true },
       'Feature configuration of test has the unknown switch passkey',
     ],
     ['null', null, 'Feature configuration of test is not an object'],
