@@ -313,5 +313,24 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
 
       expect(storedQueryParams()).toBeUndefined();
     });
+
+    // parameters that loadQueryParams does not store do not count as the address's own either
+    it.each([
+      ['only the bank-account parameter', '/sell?bank-account=DE89370400440532013000', true],
+      ['only an empty invite', '/?invite=', true],
+      ['only an invite while the invitation link is switched off', '/?invite=Partner', false],
+    ])('drops them for a page load whose address brought %s', async (_, url, invitation) => {
+      FeatureFlags.walletInvitation = invitation;
+      window.history.pushState({}, '', url);
+      mockAuth = { isInitialized: true, session: { account: 1 } };
+      const result = await renderProvider();
+      expect(ctx.params).toMatchObject({ wallet: 'Earlier', refcode: '000-111' });
+
+      await setAuth(result, { isInitialized: true, session: { account: 2 } });
+
+      expect(storedQueryParams()).toBeUndefined();
+      expect(ctx.params.wallet).toBeUndefined();
+      expect(ctx.params.refcode).toBeUndefined();
+    });
   });
 });

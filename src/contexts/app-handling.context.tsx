@@ -289,8 +289,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // the address bar of the standalone app; a widget's address bar is the host page's and is not read
   const search = (window as Window).location.search;
   const query = new URLSearchParams(search);
+  // the same test as loadQueryParams: only parameters it would store count as the address's own
   const [urlHasStorableParams] = useState(() =>
-    paramsIsNotEmpty(removeNonStorageParams(extractUrlParams(props.params))),
+    paramsIsNotEmpty(
+      removeBankAccount(removeNonStorageParams(withoutSwitchedOffParams(extractUrlParams(props.params)))),
+    ),
   );
 
   useChange((newVal, oldVal) => {
