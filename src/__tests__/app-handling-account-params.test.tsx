@@ -240,6 +240,17 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
       expect(storedQueryParams()).toBeUndefined();
     });
 
+    it('stores nothing when the account changes and no parameters are stored', async () => {
+      localStorage.removeItem(QUERY_PARAMS_KEY);
+      mockAuth = { isInitialized: true, session: { account: 1 } };
+      const result = await renderProvider();
+
+      await setAuth(result, { isInitialized: true, session: { account: 2 } });
+
+      expect(storedQueryParams()).toBeUndefined();
+      expect(ctx.params.invite).toBeUndefined();
+    });
+
     it('keeps them while the same account stays signed in', async () => {
       mockAuth = { isInitialized: true, session: { account: 1 } };
       const result = await renderProvider();
