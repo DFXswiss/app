@@ -50,7 +50,7 @@ describe('feature configuration files', () => {
     expect(readConfigFile('stg')).toEqual(readConfigFile('prd'));
   });
 
-  // The files hold the same values today, so only identity shows that each environment reads its own file.
+  // Several files hold the same values, so only identity shows that each environment reads its own file.
   it.each(ENVIRONMENTS)('maps %s to its own file', (environment) => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     expect(FEATURE_CONFIG[environment]).toBe(require(`src/config/features/${environment}.json`));
@@ -112,6 +112,7 @@ describe('exactFeatureFlags', () => {
       walletManagement: false,
       debugQuery: false,
       walletInvitation: true,
+      pwaAppShell: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -126,6 +127,7 @@ describe('checkedFeatureFlags', () => {
       walletManagement: true,
       debugQuery: false,
       walletInvitation: false,
+      pwaAppShell: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -135,6 +137,7 @@ describe('checkedFeatureFlags', () => {
       walletManagement: true,
       debugQuery: false,
       walletInvitation: false,
+      pwaAppShell: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -152,19 +155,43 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletManagement to true or false',
     ],
     [
+      'a missing fourth switch',
+      { serviceNotice: true, passwordWallet: true, walletManagement: true },
+      'Feature configuration of test does not set debugQuery to true or false',
+    ],
+    [
       'a missing fifth switch',
       { serviceNotice: true, passwordWallet: true, walletManagement: true, debugQuery: true },
       'Feature configuration of test does not set walletInvitation to true or false',
     ],
     [
+      'a missing sixth switch',
+      { serviceNotice: true, passwordWallet: true, walletManagement: true, debugQuery: true, walletInvitation: true },
+      'Feature configuration of test does not set pwaAppShell to true or false',
+    ],
+    [
       'a switch that is not true or false',
-      { serviceNotice: 'true', passwordWallet: true, walletManagement: true, walletInvitation: true },
+      {
+        serviceNotice: 'true',
+        passwordWallet: true,
+        walletManagement: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+      },
       'Feature configuration of test does not set serviceNotice to true or false',
     ],
     [
       'a null switch',
-      { serviceNotice: null, passwordWallet: true, walletManagement: true, walletInvitation: true },
-      'Feature configuration of test does not set serviceNotice to true or false',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletManagement: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: null,
+      },
+      'Feature configuration of test does not set pwaAppShell to true or false',
     ],
     [
       'an unknown switch',
@@ -174,6 +201,7 @@ describe('checkedFeatureFlags', () => {
         walletManagement: true,
         debugQuery: true,
         walletInvitation: true,
+        pwaAppShell: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',

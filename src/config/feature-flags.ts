@@ -18,6 +18,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletManagement', // passkey wallet: wallet list and import of addresses, xpubs and private keys (wallet-api walletManagement)
   'debugQuery', // staff page /support/debug: structured queries to POST /v1/support/debug; off means no route and no sitemap entry
   'walletInvitation', // invitation link ?invite=<wallet name>: the DFX sign-in sends that wallet, the passkey wallet signs in at once
+  'pwaAppShell', // installable app: service worker for the static app shell, no input zoom on iOS (src/pwa/)
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
