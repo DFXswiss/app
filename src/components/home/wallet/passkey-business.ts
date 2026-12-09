@@ -242,9 +242,27 @@ async function link(
   try {
     return dfxLinkState(await saveDfxLink({ credential: issued.credential }));
   } catch (error) {
-    await issued.revoke().catch(() => undefined);
+    // Revoked only when wallet-api surely did not store it: a refusal of wallet-api, or a failure without its answer
+    // (a lost response may hide a stored link) after which the link still reads `none`. A grant that may be stored is
+    // left alone: revoking it would turn the link into `refused`, which no later login undoes.
+    if (walletApiRefusal(error) || (await stillUnlinked(getDfxLink))) await issued.revoke().catch(() => undefined);
     if ((error as { code?: unknown } | null)?.code !== 'DfxLinkActive') throw error;
     return 'active';
+  }
+}
+
+// An answer of wallet-api that refuses the request (409 DfxLinkActive, 400 DfxCredentialInvalid, 503
+// DfxLinkNotConfigured, ...): a status and wallet-api's code, unlike a network failure or a proxy's answer.
+function walletApiRefusal(error: unknown): boolean {
+  const answer = typeof error === 'object' && error !== null ? (error as { statusCode?: unknown; code?: unknown }) : {};
+  return typeof answer.statusCode === 'number' && answer.statusCode >= 400 && typeof answer.code === 'string';
+}
+
+async function stillUnlinked(getDfxLink: NonNullable<BusinessHistoryClient['getDfxLink']>): Promise<boolean> {
+  try {
+    return dfxLinkState(await getDfxLink()) === 'none';
+  } catch {
+    return false;
   }
 }
 

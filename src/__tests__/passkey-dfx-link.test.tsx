@@ -186,14 +186,48 @@ describe('linkDfxAccountAtLogin', () => {
   it.each([
     ['DfxCredentialInvalid', { statusCode: 400, code: 'DfxCredentialInvalid' }],
     ['DfxLinkNotConfigured', { statusCode: 503, code: 'DfxLinkNotConfigured' }],
-    ['a network failure', new Error('down')],
-    ['an empty failure', null],
   ])('passes a refusal of wallet-api on and revokes the unused grant (%s)', async (_name, error) => {
     const api = client({ saveDfxLink: jest.fn().mockRejectedValue(error) });
 
     await expect(linkDfxAccountAtLogin(api, grant)).rejects.toBe(error);
 
     expect(revoke).toHaveBeenCalledTimes(1);
+    // A refusal of wallet-api is sure: the link is not read again.
+    expect(api.getDfxLink).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a network failure', new Error('down')],
+    ['an empty failure', null],
+    ['a proxy answer without a code', { statusCode: 502, message: 'Bad Gateway' }],
+    ['a code without a status', { code: 'DfxCredentialInvalid' }],
+  ])('revokes the grant after %s only while the link still reads none', async (_name, error) => {
+    const api = client({ saveDfxLink: jest.fn().mockRejectedValue(error) });
+
+    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toBe(error);
+
+    expect(api.getDfxLink).toHaveBeenCalledTimes(2);
+    expect(revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a grant wallet-api stored although its answer was lost', async () => {
+    const lost = new Error('connection reset');
+    const getDfxLink = jest.fn().mockResolvedValueOnce({ state: 'none' }).mockResolvedValueOnce({ state: 'active' });
+    const api = client({ getDfxLink, saveDfxLink: jest.fn().mockRejectedValue(lost) });
+
+    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toBe(lost);
+
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it('keeps the grant when the link cannot be read again after a failure without an answer', async () => {
+    const lost = new Error('connection reset');
+    const getDfxLink = jest.fn().mockResolvedValueOnce({ state: 'none' }).mockRejectedValueOnce(new Error('down'));
+    const api = client({ getDfxLink, saveDfxLink: jest.fn().mockRejectedValue(lost) });
+
+    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toBe(lost);
+
+    expect(revoke).not.toHaveBeenCalled();
   });
 
   it('passes the refusal of wallet-api on when the revocation fails too', async () => {
