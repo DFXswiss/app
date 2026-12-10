@@ -539,6 +539,10 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   starts on anything but a created comment and a dispatch by hand, its workflow grants more than `permissions: {}` or
   its job other permissions than exactly `actions: write`, `contents: read`, `issues: read` and `pull-requests: read`,
   or another job starts a workflow;
+- a stable control workflow differs from its pinned content: the gate, every canceller, `dfx pr guard`, `a38 pr event`
+  and `Release source branch` are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
+  trailing blanks or trailing empty lines), so any change, one byte in a comment included, needs a visible update of
+  the pin in the test; the light workflow `pr.yml` keeps its structural checks;
 - any job condition, or the condition of a light job's first step, contains `${{` without being exactly one `${{ … }}`
   with nothing before or after it and no other template inside, checked on the raw value before any trimming (GitHub
   turns `"${{ … }} "`, `" ${{ … }}"` or a block scalar with a trailing newline into a string that is always true);

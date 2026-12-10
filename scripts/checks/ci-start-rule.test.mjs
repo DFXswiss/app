@@ -22,6 +22,7 @@
 // CONTRIBUTING.md.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -318,6 +319,32 @@ export const normalize = (expression) =>
     .replace(/^\$\{\{([\s\S]*)\}\}$/, '$1')
     .replace(/\s+/g, ' ')
     .trim();
+
+// (z) The stable control workflows are pinned as whole files: the SHA-256 of their normalised text (line ends as LF,
+// trailing blanks of each line and trailing empty lines removed) must be exactly this. Any other change, one byte in a
+// comment included, fails the test until the pin is updated here, visibly in the same pull request. The light workflow
+// pr.yml keeps its structural checks instead.
+export const PINNED_WORKFLOW_SHA256 = {
+  'a38-guard.yml': '44285d9f6011f976a73eaed65e6eb4af3d582fcc2e2d50319e32cf43bd4c3e65',
+  'a38-pr-event.yml': 'daa51a31eca27ac59fdcc38bc748f91e9f86ced08b1bcaaaf27dc8bd2c76fde4',
+  'ci-after-review-1.yml': 'a1b68160752fdfeb0bf16052ec78ff8444bf3baff192d81507d4948eb57bbddf',
+  'heavy-cancel-codeql.yml': '872a24d07fcc413610a59ee5f5fae50297b3695baf02334e94c709c7b4da35f4',
+  'heavy-cancel-full-stack-e2e.yml': '749960da54597c60909fd86c56ca31b84c95b85326718b75445288dd0c367d4f',
+  'heavy-cancel-handbook-check.yml': 'b5d4adcfe0fc68fa48ada52998882bea797b0ffc27008b6fae7ac88cb80f7ade',
+  'heavy-cancel-pr-review-bot.yml': '22a89419de3161d0a903d0c753e5e1522fce021ab179ff8f55511906b74a5b74',
+  'heavy-cancel-visual-update.yml': '979f4439fc075f1b789d8b85dfb318bba668f59c36498694f511400c7a35e353',
+  'heavy-cancel-visual.yml': 'b014de146586f147f899d6fc1d1e881e99b130a82224d9ebcc0ee8442ccb3d8f',
+  'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
+  'release-source-branch.yml': 'a3d1a7a55b42e23f8e534801a10471bdd49459e1a52c45ffb701d5a482d7abb2',
+};
+export const normaliseFile = (text) =>
+  `${String(text)
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/, ''))
+    .join('\n')
+    .replace(/\n+$/, '')}\n`;
+export const fileSha256 = (text) => createHash('sha256').update(normaliseFile(text)).digest('hex');
 
 // A raw condition with `${{` must be exactly one `${{ … }}` with nothing before or after, untrimmed, and nothing of
 // another template inside: GitHub turns `"${{ x }} "`, `" ${{ x }}"` or a block scalar with a trailing newline into
@@ -1766,6 +1793,10 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   } else if (automatic.length > 0) {
     fail('t', `a workflow outside the trigger allowlist starts on ${automatic.join(', ')}; it may start by hand only`);
   }
+  // (z) A pinned control workflow equals its pinned content hash.
+  if (name in PINNED_WORKFLOW_SHA256 && fileSha256(text) !== PINNED_WORKFLOW_SHA256[name]) {
+    fail('z', `the file differs from its pinned content (sha256 ${fileSha256(text)}); update PINNED_WORKFLOW_SHA256 visibly`);
+  }
   // (q) Every job condition, and the first step's condition of every light job, is checked raw before normalize(): a
   // `${{` only as exactly one `${{ … }}` with nothing around it.
   for (const [id, job] of jobs) {
@@ -2407,6 +2438,14 @@ export const MUTATIONS = [
   ['G15 gate overrides head_repo', 'ci-after-review-1.yml', "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n", "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n          head_repo=\"$REPO\"\n", ['l']],
   ['G16 gate overrides base_ref', 'ci-after-review-1.yml', "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n", "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n          base_ref=develop\n", ['l']],
   ['G17 gate overrides head_sha', 'ci-after-review-1.yml', '          export HEAD_SHA="$head_sha"\n', '          head_sha=0000000000000000000000000000000000000000\n          export HEAD_SHA="$head_sha"\n', ['l']],
+  // (z) One byte changed in each pinned control workflow (a doubled space after the first `name:`).
+  ...Object.keys(PINNED_WORKFLOW_SHA256).map((file, index) => [
+    `Z${String(index + 1).padStart(2, '0')} one byte changed in ${file}`,
+    file,
+    'name: ',
+    'name:  ',
+    ['z'],
+  ]),
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
@@ -2699,8 +2738,9 @@ test('(g) deploy and serialized control workflows keep their pinned concurrency'
 test('(h) control jobs run no build or test tool and only their pinned actions', () => {
   const signal = (step) =>
     `on:\n  pull_request:\n    branches: [staging, main]\n    types: [opened]\nconcurrency:\n  group: ${GROUP}\n  cancel-in-progress: true\njobs:\n  event:\n    if: ${RELEASE_PR}\n    runs-on: ubuntu-latest\n    steps:\n${step}`;
-  // The small signal has fewer pull_request types than the allowlist, so only (t) fails on it.
-  assert.deepEqual(rulesOf(problems('a38-pr-event.yml', signal('      - run: echo "pull request"\n'))), ['t']);
+  // The small signal has fewer pull_request types than the allowlist and is not the pinned file, so only (t) and (z)
+  // fail on it.
+  assert.deepEqual(rulesOf(problems('a38-pr-event.yml', signal('      - run: echo "pull request"\n'))), ['t', 'z']);
   assert.match(problems('a38-pr-event.yml', signal('      - run: npm ci && npm test\n')).join('\n'), /\(h\) control job event runs a build or test tool/);
   assert.match(problems('a38-pr-event.yml', signal('      - uses: actions/setup-node@v4\n')).join('\n'), /\(h\) control job event uses actions\/setup-node@v4/);
   assert.match(
