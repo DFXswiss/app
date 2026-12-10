@@ -293,7 +293,9 @@ Review 1 comment:
 1. On a pull request no run takes a runner before a Review 1 comment for its **current** head exists on it: no light
    check, no control or signal workflow (`a38 pr event`, `dfx pr guard`, `Release source branch`, notices), no CodeQL,
    no review bot, nothing of the platform's CI controller. The label `ci` does not lift this. A new commit voids it
-   until a Review 1 comment names the new head.
+   until a Review 1 comment names the new head. The only exception belongs to the review process itself: `dfx pr guard`
+   and the gate run on A38 comments (review declarations, local CI reports, Review 1) of the authors named under
+   [What still runs before Review 1](#what-runs-where), without a checkout and without code of the pull request.
 2. Draft or not, no CI until the Review 1 comment for the head; then only the light checks start automatically. A draft
    additionally needs the label `ci` at that moment.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), or by an agent on a
@@ -501,7 +503,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   exactly the step that fails a dispatch whose branch moved (exactly the keys `name`, `if`, `env` and `run`: no
   `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass; its whole `run` text is
   pinned exactly, so an early `exit 0` on `GITHUB_ACTIONS` or `RUNNER_OS` or a conditional `exit 1` fails), or a light
-  job runs on anything but exactly `ubuntu-latest`, or when the light
+  job runs on anything but exactly `ubuntu-latest`, or a light part job has `needs`, or the summary job needs anything
+  but exactly `test`, `build-app` and `build-widget`, or when the light
   workflow or a light job has `defaults` (a `shell: 'true {0}'` there would neutralise that step), or the workflow `env`
   is not exactly `NODE_VERSION: '24.x'`, or a light job has an `env` of its own (an inherited `BASH_ENV`, `ENV`,
   `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*` or `PATH` would change what bash runs), or has a later step
@@ -528,7 +531,13 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   other permissions than exactly `actions: write`, `contents: read`, `issues: read` and `pull-requests: read`, its run
   script holds a `${{` expression (every value comes in through `env`), it does not check the poster's permission
   (only write, maintain or admin, or the platform App `dfx-agent[bot]` with user type `Bot`, go on; checked by running that block with a stub `gh` for
-  each role, an API error, the App, its former login, another bot and a user named like the App), or another job starts a workflow;
+  each role, an API error, the App, its former login, another bot and a user named like the App), its script starts or
+  writes in any other way than its one `gh workflow run` (a `/dispatches` or rerun call, `curl`, `wget`, `gh api` with
+  `-X` or `--method`, `gh api graphql`), or it assigns `light_workflows` more than once, or another job starts a
+  workflow;
+- any job condition, or the condition of a light job's first step, contains `${{` without being exactly one `${{ … }}`
+  with nothing before or after it and no other template inside, checked on the raw value before any trimming (GitHub
+  turns `"${{ … }} "`, `" ${{ … }}"` or a block scalar with a trailing newline into a string that is always true);
 - this file lacks the binding draft order (`ci` first, then Review 1, and the remedy), the sentences on branches from
   before this rule and their remedy, on fork pull requests, on the runs on A38 comments before Review 1, on the compact
   Review 1 JSON, or on the heavy groups and their cancellers;

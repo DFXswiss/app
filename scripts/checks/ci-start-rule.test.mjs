@@ -122,7 +122,6 @@ export const RELEASE_PR =
   "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))";
 export const PUSH_CLAUSE =
   "github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')";
-// A dispatch runs only for the tip of its branch: a newer commit between the gate's check and the dispatch skips it.
 // A dispatch always runs its light jobs: their first step fails, before any checkout, when the branch moved after the
 // gate's check (fail closed; a skipped required check would count as passed).
 export const DISPATCH_CLAUSE = "github.event_name == 'workflow_dispatch'";
@@ -320,6 +319,15 @@ export const normalize = (expression) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+// A raw condition with `${{` must be exactly one `${{ … }}` with nothing before or after, untrimmed, and nothing of
+// another template inside: GitHub turns `"${{ x }} "`, `" ${{ x }}"` or a block scalar with a trailing newline into
+// format(...), a non-empty string that is always true. Checked on the raw value, before normalize() trims it.
+export function rawTemplateOk(condition) {
+  if (typeof condition !== 'string' || !condition.includes('${{')) return true;
+  const whole = /^\$\{\{([\s\S]*)\}\}$/.exec(condition);
+  return whole !== null && !whole[1].includes('${{') && !whole[1].includes('}}');
+}
+
 // The triggers of a workflow as an object: `on: push`, `on: [push, pull_request]` and the mapping form.
 export function triggers(workflow) {
   const on = workflow?.on;
@@ -337,6 +345,8 @@ export function triggers(workflow) {
 export const SUMMARY_JOBS = {
   'pr.yml': ['build'],
 };
+// The needs of each summary job, exactly; the part jobs need nothing.
+export const LIGHT_SUMMARY_NEEDS = { 'pr.yml': { build: ['test', 'build-app', 'build-widget'] } };
 
 // A job condition passes the light gate when it is exactly the gate (an ordinary light job), or exactly
 // `!cancelled() && (gate)` (a summary job of SUMMARY_JOBS).
@@ -944,11 +954,13 @@ export const GATE_PIECES = [
   `export HEAD_SHA="$head_sha"`,
   `reviews=$(gh api --paginate "repos/\${REPO}/issues/\${PR}/comments?per_page=100" --jq "$review_filter")`,
 ];
+export const GATE_OTHER_START = /\/dispatches\b|gh\s+run\s+(?:rerun|cancel|watch)|\bcurl\b|\bwget\b|(?:^|\s)-X\s|--method\b|gh\s+api\s+graphql|gh\s+workflow\s+(?:enable|disable)/i;
 export const GATE_DISPATCH = `gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" "\${args[@]}"`;
-// Before each dispatch the gate reads the light workflow file at the head commit (as data) and passes only the inputs
-// that file declares: pr, head, base of today's pr.yml, or pr_number, base_ref of the pr.yml from before this rule. A
-// file without inputs is dispatched without inputs (notice); a missing file, one without workflow_dispatch, or one that
-// requires an input the gate cannot fill is skipped (notice); an API or dispatch failure fails the gate run.
+// Before each dispatch the gate reads the light workflow file at the head commit (as data) and starts it only when it
+// declares the input head, passing the inputs pr, head and base it declares. The pr.yml from before this rule
+// (pr_number, base_ref), a file without inputs, without workflow_dispatch or a missing file is not started (notice with
+// the remedy); a file that requires an input the gate cannot fill is skipped (notice); an API or dispatch failure fails
+// the gate run.
 export const GATE_DISPATCH_PIECES = [
   'for workflow in $light_workflows; do',
   `if ! file=$(gh api -H 'Accept: application/vnd.github.raw' "repos/\${REPO}/contents/.github/workflows/\${workflow}?ref=\${head_sha}" 2>&1); then`,
@@ -1285,6 +1297,12 @@ function gateProblems(job, fail) {
   }
   const dispatches = run.match(/gh\s+workflow\s+run/g) ?? [];
   if (dispatches.length !== 1) fail('l', `the gate dispatches in exactly one place: ${GATE_DISPATCH}`);
+  // No other way to start a workflow: a dispatches or rerun API call, curl or wget, a gh api write (-X or --method), or
+  // gh api graphql; and exactly one assignment of the light workflow list.
+  for (const line of run.split('\n')) {
+    if (GATE_OTHER_START.test(line)) fail('l', `the gate starts or writes in another way than its one dispatch: ${line.trim()}`);
+  }
+  if ((run.match(/\blight_workflows=/g) ?? []).length !== 1) fail('l', 'the gate assigns light_workflows exactly once');
   for (const piece of GATE_DISPATCH_PIECES) {
     if (!run.includes(piece)) fail('l', `the gate's dispatch loop lacks: ${piece}`);
   }
@@ -1637,6 +1655,28 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     }
   } else if (automatic.length > 0) {
     fail('t', `a workflow outside the trigger allowlist starts on ${automatic.join(', ')}; it may start by hand only`);
+  }
+  // (q) Every job condition, and the first step's condition of every light job, is checked raw before normalize(): a
+  // `${{` only as exactly one `${{ … }}` with nothing around it.
+  for (const [id, job] of jobs) {
+    if (!rawTemplateOk(job.if)) fail('q', `job ${id} has a condition with text around or inside its \${{ }} (raw, untrimmed)`);
+    if (light.includes(id) && !rawTemplateOk((job.steps ?? [])[0]?.if)) {
+      fail('q', `light job ${id} first step has a condition with text around or inside its \${{ }} (raw, untrimmed)`);
+    }
+  }
+  // (c) The part jobs of a light workflow need nothing; the summary job needs exactly its parts.
+  if (light.length > 0) {
+    const summaries = SUMMARY_JOBS[name] ?? [];
+    for (const [id, job] of jobs) {
+      if (summaries.includes(id)) {
+        const expected = LIGHT_SUMMARY_NEEDS[name]?.[id] ?? [];
+        if (!Array.isArray(job.needs) || sortedJson(job.needs) !== sortedJson(expected)) {
+          fail('c', `summary job ${id} must need exactly ${expected.join(', ')}`);
+        }
+      } else if ('needs' in job) {
+        fail('c', `light part job ${id} has needs; a part job depends on no other job`);
+      }
+    }
   }
   for (const id of gate) gateProblems(workflow?.jobs?.[id], fail);
   // The gate's header states the compact-JSON qualification exactly, and not the bare sentence.
@@ -2226,6 +2266,25 @@ export const MUTATIONS = [
   ['Y04 summary first step exits 0', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, `${STALE_YAML.replace('          exit 1\n', '          exit 0\n')}      - name: Every part passed`, ['c']],
   ['Y05 lint job on another runner', 'pr.yml', '    runs-on: ubuntu-latest\n    # Guard, not a target', '    runs-on: self-hosted\n    # Guard, not a target', ['c']],
   ['Y06 summary job on another runner', 'pr.yml', '    runs-on: ubuntu-latest\n    timeout-minutes: 1\n', '    runs-on: [self-hosted, linux]\n    timeout-minutes: 1\n', ['c']],
+  // (q) Padded or block-scalar job conditions, raw before normalize().
+  ['Q01 lint condition "${{ ... }} "', 'pr.yml', `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    # Guard`, `    if: "\${{ ${LIGHT_GATE} }} "\n    runs-on: ubuntu-latest\n    # Guard`, ['q']],
+  ['Q02 summary condition " ${{ ... }}"', 'pr.yml', `    if: \${{ !cancelled() && (${LIGHT_GATE}) }}\n`, `    if: " \${{ !cancelled() && (${LIGHT_GATE}) }}"\n`, ['q']],
+  ['Q03 canceller condition as a block scalar', 'light-cancel-pr-ci.yml', `    if: ${CANCEL_IF}\n`, `    if: |\n      \${{ ${CANCEL_IF} }}\n`, ['q']],
+  ['Q04 gate condition as a block scalar', 'ci-after-review-1.yml', `    if: ${GATE_IF}\n`, `    if: |\n      \${{ ${GATE_IF} }}\n`, ['q']],
+  ['Q05 guard condition "${{ ... }} "', 'a38-guard.yml', `    if: ${GUARD_IF}\n`, `    if: "\${{ ${GUARD_IF} }} "\n`, ['q']],
+  ['Q06 Release source branch condition " ${{ ... }}"', 'release-source-branch.yml', `    if: ${RELEASE_PR}\n`, `    if: " \${{ ${RELEASE_PR} }}"\n`, ['q']],
+  ['Q07 a38 pr event condition as a block scalar', 'a38-pr-event.yml', `    if: ${RELEASE_PR}\n`, `    if: |\n      \${{ ${RELEASE_PR} }}\n`, ['q']],
+  ['Q08 first step condition "${{ ... }} "', 'pr.yml', "        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha\n        env:", "        if: \"${{ github.event_name == 'workflow_dispatch' && inputs.head != github.sha }} \"\n        env:", ['q']],
+  // Needs: part jobs need nothing, the summary job exactly its parts.
+  ['K01 lint job needs Unit tests', 'pr.yml', '  lint:\n    name: Lint and Markdown format\n', '  lint:\n    name: Lint and Markdown format\n    needs: [test]\n', ['c']],
+  ['K02 summary job without Build widget in needs', 'pr.yml', '    needs: [test, build-app, build-widget]', '    needs: [test, build-app]', ['c']],
+  ['K03 summary job needs lint too', 'pr.yml', '    needs: [test, build-app, build-widget]', '    needs: [lint, test, build-app, build-widget]', ['c']],
+  // The gate starts workflows only through its one pinned dispatch.
+  ['G02 gate with curl to the dispatches API', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          curl -s -X POST https://api.github.com/repos/o/r/actions/workflows/pr.yml/dispatches\n", ['l']],
+  ['G03 gate with gh api -X POST', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh api -X POST repos/o/r/actions/workflows/codeql.yml/dispatches -f ref=develop\n", ['l']],
+  ['G04 gate with gh api --method POST', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh api --method POST repos/o/r/actions/runs/1/rerun\n", ['l']],
+  ['G05 gate with gh run rerun', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh run rerun 1\n", ['l']],
+  ['G06 gate assigns light_workflows twice', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          light_workflows='pr.yml codeql.yml'\n", ['l']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
@@ -2457,7 +2516,7 @@ test('(c) a later light step with a plain if: success() passes; one that can run
 
 test('(c) the light gate, and for the summary exactly !cancelled() && (gate), on every light job', () => {
   const withSummary = (condition) =>
-    `${lightGood}  build:\n    needs: [lint]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    steps:\n${STALE_YAML}      - run: echo\n`;
+    `${lightGood}  build:\n    needs: [test, build-app, build-widget]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    steps:\n${STALE_YAML}      - run: echo\n`;
   assert.deepEqual(light(withSummary(`\${{ !cancelled() && (${LIGHT_GATE}) }}`)), []);
   assert.match(light(withSummary(`\${{ always() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) summary job build must have exactly/);
   assert.match(light(withSummary(LIGHT_GATE)).join('\n'), /\(c\) summary job build must have exactly/);
