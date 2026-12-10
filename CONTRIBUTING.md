@@ -376,7 +376,7 @@ older deploy never goes live after a newer one); they are not keyed by pull requ
 job outside its light, control or deploy allowlist can start on an automatic trigger; a light job uses a service
 container, a job container, Docker (also a `docker://<image>` step), a service started on the runner (`systemctl
 start`, `service <name> start`, `pg_ctl`) or a browser (`playwright install`, a browser installed through a package
-script such as `npm run synpress:setup`, Puppeteer, a `browser-actions/` action,
+script such as `npm run test:e2e:local`, Puppeteer, a `browser-actions/` action,
 or any `playwright test` command other than the route ownership gate `--project=coverage-gate --no-deps` alone,
 checked command by command at `&&`, `||`, `;`, `|` and line breaks); a pull-request job lacks the draft/label gate
 (exactly the gate, or for the summary job `Build and test` exactly `!cancelled() && (gate)`; `always()` is refused); the

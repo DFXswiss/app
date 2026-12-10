@@ -166,7 +166,7 @@ export function isOwnershipGate(command) {
   return projects.length === 1 && projects[0] === 'coverage-gate' && /(?:^|\s)--no-deps(?:\s|$)/.test(command);
 }
 
-// The scripts of the root package.json: a browser installed through a package script (`npm run synpress:setup`) is
+// The scripts of the root package.json: a browser started through a package script (`npm run test:e2e:local`) is
 // still a browser.
 const PACKAGE_SCRIPTS = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8')).scripts ?? {};
 
@@ -534,10 +534,8 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
     'npx playwright test',
     'node scripts/puppeteer-shot.js',
     // A browser installed or started through a package script of package.json.
-    'npm run synpress:setup',
-    'npm run synpress:install-chrome',
     'npm run test:e2e:local',
-    'npm ci && npm run test:e2e:metamask',
+    'npm ci && npm run test:e2e:local',
   ]) {
     assert.match(light(good.replace('npm test', run)).join('\n'), /\(b\) light job lint runs a browser/, run);
   }

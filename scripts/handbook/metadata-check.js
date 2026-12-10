@@ -29,7 +29,7 @@ const { pathToFileURL } = require('url');
 const { resolveGroupKeys, screenshotNames, sortStrings } = require('./groups');
 
 const METADATA_FILE = 'scripts/handbook/metadata.json';
-const SPEC_DIRS = ['e2e', 'e2e/synpress'];
+const SPEC_DIRS = ['e2e'];
 const SCREENSHOT_CALL = /\.(?:toHaveScreenshot|toMatchSnapshot)\(/;
 const RESERVED_KEYS = new Set(['docs']);
 
