@@ -391,15 +391,19 @@ jobs:
       - name: Build widget
         run: npm run widget:dev
 
-  # The required check. A skipped job counts as passed on GitHub, so this job runs always, also
-  # after a failed or cancelled part, and passes only when every part ended with `success`. Its
-  # job ID stays `build` and its name `Build and test`: .github/pr-guard.json requires the check
-  # by that name. Its condition is `always()` together with the gate of the CI start rule, so an
-  # unlabelled draft starts no runner here either.
+  # The required check. A skipped job counts as passed on GitHub, so this job also runs after a
+  # failed part (or a part that ran out of time) and passes only when every part ended with
+  # `success`. Its condition is `!cancelled()` together with the gate of the CI start rule:
+  # `!cancelled()` is true unless the workflow run itself was cancelled, so a failed part still
+  # makes this job run and fail, while a run that a newer commit cancels (concurrency above) ends
+  # here as cancelled instead of a red check (`always()` ran it on a cancelled run too, run
+  # 48552670124). The gate keeps an unlabelled draft from starting a runner here. Its job ID stays
+  # `build` and its name `Build and test`: .github/pr-guard.json requires the check by that name.
   build:
     name: Build and test
     needs: [test, build-app, build-widget]
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci'))
+    # In `${{ }}`: a YAML value may not start with `!` (a tag).
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
