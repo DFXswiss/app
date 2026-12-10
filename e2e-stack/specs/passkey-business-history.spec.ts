@@ -23,6 +23,13 @@
  *   GET /v1/historyGrant/transactions, DELETE /v1/historyGrant/:id) and the credential key pair of wallet-api and its sync service in compose.yml
  *   (WALLET_DFX_CREDENTIAL_PUBLIC_KEY, SYNC_DFX_CREDENTIAL_KEY);
  * - the receipt and the exports also: the business receipts of DFXswiss/wallet-api#97 (switch businessReceipts).
+ *
+ * Not covered here, and no case is written for it yet: the entries of the fiat balance of the linked DFX account
+ * (DFXswiss/wallet-api#120: a bank payout, ids f-<hash>, the balance movements of an entry, what came back of a failed
+ * or returned one). Such a case needs, beyond the linked case, wallet-api's switch fiatBalances on in its loc
+ * environment and a DFX account with fiat balance movements in the harness's API (a deposit credited and a payout),
+ * which the harness cannot produce today. Until then only the unit tests of passkey-business.test.ts and
+ * passkey-business-detail.test.tsx check these screens, against fixtures.
  */
 
 import { readFile } from 'fs/promises';
