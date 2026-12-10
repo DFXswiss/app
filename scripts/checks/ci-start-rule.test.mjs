@@ -268,11 +268,14 @@ export const LIGHT_GATE = `(${PUSH_CLAUSE}) || (${RELEASE_PR}) || (${DISPATCH_CL
 // OWNER, MEMBER, COLLABORATOR and CONTRIBUTOR: an organization member with private membership appears as CONTRIBUTOR.
 // The gate checks the poster's permission on the repository before it dispatches.
 const ASSOCIATION = (path) =>
-  `(${path}.author_association == 'OWNER' || ${path}.author_association == 'MEMBER' || ${path}.author_association == 'COLLABORATOR' || ${path}.author_association == 'CONTRIBUTOR' || (${path}.user.type == 'Bot' && ${path}.user.login == 'dfx-agent[bot]'))`;
+  `((${path}.user.type != 'Bot' && (${path}.author_association == 'OWNER' || ${path}.author_association == 'MEMBER' || ${path}.author_association == 'COLLABORATOR' || ${path}.author_association == 'CONTRIBUTOR')) || (${path}.user.type == 'Bot' && ${path}.user.login == 'dfx-agent[bot]'))`;
 // The platform's GitHub App posts Review 1 for the pull requests it authors; no other bot counts. Its former login
 // dfx-agent-ci[bot] no longer exists and is refused: an unclaimed App name could later be registered by anyone.
 export const PLATFORM_BOTS = ['dfx-agent[bot]'];
 export const FORMER_BOTS = ['dfx-agent-ci[bot]'];
+// Other bots that comment in this repository; GitHub gives them CONTRIBUTOR once one of their commits is on the default
+// branch (dfx-agent[bot] and github-actions[bot] comment with CONTRIBUTOR here), or MEMBER.
+export const OTHER_BOTS = ['github-actions[bot]', 'renovate[bot]', 'dependabot[bot]'];
 
 // The condition of the gate job: a person's dispatch, or a Review 1 comment on a pull request by an OWNER, MEMBER,
 // COLLABORATOR or CONTRIBUTOR (the job then checks the poster's write permission) or by the platform App
@@ -350,9 +353,9 @@ export const normalize = (expression) =>
 // comment included, fails the test until the pin is updated here, visibly in the same pull request. The light workflow
 // pr.yml keeps its structural checks instead.
 export const PINNED_WORKFLOW_SHA256 = {
-  'a38-guard.yml': 'facc15cf84f7c2cd5b59b454eb32f13c63860804d9c5872e918d209af29a337d',
+  'a38-guard.yml': 'ceb05a2d6cbbb42a7cb837da0c895071152815aa2c9b46c799e1712d3d582c93',
   'a38-pr-event.yml': 'c7e8b584b11a8143df160e5829a5daa36ec75a05a08a5f2b94bccbcd11fda2e9',
-  'ci-after-review-1.yml': '3798ca63bd4ea0a7d3a7f65aa057ab36c0f2be95b82d14b126cde1e18d2f7bb5',
+  'ci-after-review-1.yml': '3bb4969f94dae15c0e96f7db11bbe737651266f56af8d1ad4a462bf961b99938',
   'heavy-cancel-codeql.yml': '872a24d07fcc413610a59ee5f5fae50297b3695baf02334e94c709c7b4da35f4',
   'heavy-cancel-full-stack-e2e.yml': '749960da54597c60909fd86c56ca31b84c95b85326718b75445288dd0c367d4f',
   'heavy-cancel-handbook-check.yml': 'b5d4adcfe0fc68fa48ada52998882bea797b0ffc27008b6fae7ac88cb80f7ade',
@@ -834,10 +837,23 @@ export const ORDINARY_COMMENTS = [
     association: 'MEMBER',
     type: 'Bot',
   },
+  // A person's comment that quotes a guard comment (its marker with the A38 markers): the guard skips it too.
+  {
+    body: '> <!-- PR-GUARD:A38:v1 -->\n> A38 pass <!-- A38-REVIEW:v1 --> <!-- DFX-LOCAL-CI:v1 -->',
+    association: 'OWNER',
+  },
   // Another bot's comment that looks like Review 1, and a user who calls itself like a platform App: neither counts.
   { body: review1(), association: 'NONE', type: 'Bot', login: 'renovate[bot]' },
   { body: review1(), association: 'NONE', type: 'Bot', login: 'dfx-agent-ci[bot]' },
   { body: review1(), association: 'NONE', type: 'User', login: 'dfx-agent[bot]' },
+  // Other bots with an association (CONTRIBUTOR once a commit of theirs is on the default branch, or MEMBER): a
+  // Review 1 lookalike or a local CI report marker of theirs starts neither the gate nor the guard.
+  ...OTHER_BOTS.flatMap((login) =>
+    ['CONTRIBUTOR', 'MEMBER'].flatMap((association) => [
+      { body: review1(), association, type: 'Bot', login },
+      { body: '<!-- DFX-LOCAL-CI:v1 -->\nLocal CI report', association, type: 'Bot', login },
+    ]),
+  ),
 ];
 
 // The events of an ordinary pull request that a workflow can receive, with a description, for its triggers. A
@@ -1011,7 +1027,7 @@ export const GATE_EXITS = [
   `if [ -z "$trusted" ]; then`,
 ];
 export const GATE_FILTER = [
-  'select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .author_association == "CONTRIBUTOR" or (.user.type == "Bot" and .user.login == "dfx-agent[bot]"))',
+  'select((.user.type != "Bot" and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .author_association == "CONTRIBUTOR")) or (.user.type == "Bot" and .user.login == "dfx-agent[bot]"))',
   'select(.body | contains("<!-- A38-REVIEW:v1 -->"))',
   'select(.body | test("(^|\\n)(First review with|Erster Review mit) \\\\S"))',
   'select([.body | match("\\"head\\"\\\\s*:\\\\s*\\"([^\\"]*)\\""; "g") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))',
@@ -1072,7 +1088,7 @@ export const GATE_RUN = [
   'fi',
   'export HEAD_SHA="$head_sha"',
   "review_filter='.[]",
-  '  | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .author_association == "CONTRIBUTOR" or (.user.type == "Bot" and .user.login == "dfx-agent[bot]"))',
+  '  | select((.user.type != "Bot" and (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .author_association == "CONTRIBUTOR")) or (.user.type == "Bot" and .user.login == "dfx-agent[bot]"))',
   '  | select(.body | contains("<!-- A38-REVIEW:v1 -->"))',
   '  | select(.body | test("(^|\\n)(First review with|Erster Review mit) \\\\S"))',
   '  | select([.body | match("\\"head\\"\\\\s*:\\\\s*\\"([^\\"]*)\\""; "g") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))',
@@ -1592,7 +1608,21 @@ export const RULE_DOC_SENTENCES = [
   'Check runs belong to the commit, not to the pull request: a run of the same commit from elsewhere (a push of `develop`, another pull request) can show on it.',
   'For this rule only a run dispatched by the gate or started by a person for that head counts.',
 ];
+// The rule itself (items 1 to 5 and the release exception) and who counts as a poster, stated in CONTRIBUTING.md.
+export const RULE_ITEM_SENTENCES = [
+  "On a pull request no run takes a runner before a Review 1 comment for its **current** head exists on it: no light check, no control or signal workflow (`a38 pr event`, `dfx pr guard`, `Release source branch`, notices), no CodeQL, no review bot, nothing of the platform's CI controller.",
+  'The label `ci` does not lift this.',
+  'A new commit voids it until a Review 1 comment names the new head.',
+  'Draft or not, no CI until the Review 1 comment for the head; then only the light checks start automatically.',
+  'A draft additionally needs the label `ci` at that moment.',
+  "Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), or by an agent on a person's explicit order.",
+  'A newer commit cancels everything of the older one at once.',
+  'The deploy workflows keep their serialization.',
+  'By the rule of this repository they get no review comments, so they keep the light checks automatically (and `Release source branch` and `a38 pr event`), and nothing else.',
+  'The association branch therefore counts only for a poster that is no bot, and no bot but `dfx-agent[bot]` starts the gate or the guard.',
+];
 export const DOC_SENTENCES = [
+  ...RULE_ITEM_SENTENCES,
   ...DRAFT_ORDER_SENTENCES,
   ...OLD_BRANCH_SENTENCES,
   ...FORK_AND_REMEDY_SENTENCES,
@@ -2359,30 +2389,32 @@ test('the gate job runs for a Review 1 comment of OWNER, MEMBER, COLLABORATOR, C
   assert.equal(jobRuns(GATE_IF, dispatchContext(SHA)), true);
   // The platform's GitHub Apps (association NONE) start the gate and the guard; another bot and a user named like an
   // App do not.
+  // The App's association is NONE until one of its commits is on the default branch, then CONTRIBUTOR: both count.
   for (const login of PLATFORM_BOTS) {
-    assert.equal(
-      jobRuns(GATE_IF, commentContext({ body: review1(), association: 'NONE', type: 'Bot', login })),
-      true,
-      login,
-    );
-    assert.equal(
-      jobRuns(GUARD_IF, commentContext({ body: review1(), association: 'NONE', type: 'Bot', login })),
-      true,
-      login,
-    );
+    for (const association of ['NONE', 'CONTRIBUTOR']) {
+      assert.equal(
+        jobRuns(GATE_IF, commentContext({ body: review1(), association, type: 'Bot', login })),
+        true,
+        `${login} ${association}`,
+      );
+      assert.equal(
+        jobRuns(GUARD_IF, commentContext({ body: review1(), association, type: 'Bot', login })),
+        true,
+        `${login} ${association}`,
+      );
+    }
   }
-  for (const [type, login] of [
-    ['Bot', 'renovate[bot]'],
-    ['Bot', 'github-actions[bot]'],
-    ['User', 'dfx-agent[bot]'],
-    ...FORMER_BOTS.map((bot) => ['Bot', bot]),
+  // Another bot counts with no association: NONE, CONTRIBUTOR (a commit of it is on the default branch) or MEMBER.
+  for (const [type, login, association] of [
+    ...OTHER_BOTS.flatMap((bot) => ['NONE', 'CONTRIBUTOR', 'MEMBER'].map((a) => ['Bot', bot, a])),
+    ['User', 'dfx-agent[bot]', 'NONE'],
+    ...FORMER_BOTS.flatMap((bot) => ['NONE', 'CONTRIBUTOR'].map((a) => ['Bot', bot, a])),
   ]) {
-    assert.equal(jobRuns(GATE_IF, commentContext({ body: review1(), association: 'NONE', type, login })), false, login);
-    assert.equal(
-      jobRuns(GUARD_IF, commentContext({ body: review1(), association: 'NONE', type, login })),
-      false,
-      login,
-    );
+    const what = `${type} ${login} ${association}`;
+    for (const body of [review1(), '<!-- DFX-LOCAL-CI:v1 -->\nreport']) {
+      assert.equal(jobRuns(GATE_IF, commentContext({ body, association, type, login })), false, what);
+      assert.equal(jobRuns(GUARD_IF, commentContext({ body, association, type, login })), false, what);
+    }
   }
   for (const comment of ORDINARY_COMMENTS) assert.equal(jobRuns(GATE_IF, commentContext(comment)), false, comment.body);
 });
@@ -2841,7 +2873,7 @@ export const MUTATIONS = [
   [
     'M14 guard on comments of anyone',
     'a38-guard.yml',
-    " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))",
+    " && ((github.event.comment.user.type != 'Bot' && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR')) || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))",
     ')',
     ['j', 'k'],
   ],
@@ -2890,7 +2922,7 @@ export const MUTATIONS = [
   [
     'M21 gate for comments of anyone',
     'ci-after-review-1.yml',
-    " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))",
+    " && ((github.event.comment.user.type != 'Bot' && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR')) || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))",
     ')',
     ['j', 'k'],
   ],
@@ -4100,22 +4132,45 @@ export const MUTATIONS = [
   [
     'P01 gate condition without CONTRIBUTOR',
     'ci-after-review-1.yml',
-    " || github.event.comment.author_association == 'CONTRIBUTOR' || ",
-    ' || ',
+    " || github.event.comment.author_association == 'CONTRIBUTOR')",
+    ')',
     ['j'],
   ],
   [
     'P02 guard condition without CONTRIBUTOR',
     'a38-guard.yml',
-    " || github.event.comment.author_association == 'CONTRIBUTOR' || ",
-    ' || ',
+    " || github.event.comment.author_association == 'CONTRIBUTOR')",
+    ')',
     ['j'],
   ],
   [
     'P03 comment filter without CONTRIBUTOR',
     'ci-after-review-1.yml',
-    ' or .author_association == "CONTRIBUTOR" or (',
-    ' or (',
+    ' or .author_association == "CONTRIBUTOR")',
+    ')',
+    ['l'],
+  ],
+  // A bot carries an association too (CONTRIBUTOR once one of its commits is on the default branch, or MEMBER): the
+  // association counts only for a poster that is no bot.
+  [
+    'T01 gate condition without the user type check',
+    'ci-after-review-1.yml',
+    "(github.event.comment.user.type != 'Bot' && (github.event.comment.author_association == 'OWNER'",
+    "((github.event.comment.author_association == 'OWNER'",
+    ['j', 'k'],
+  ],
+  [
+    'T02 guard condition without the user type check',
+    'a38-guard.yml',
+    "(github.event.comment.user.type != 'Bot' && (github.event.comment.author_association == 'OWNER'",
+    "((github.event.comment.author_association == 'OWNER'",
+    ['j', 'k'],
+  ],
+  [
+    'T03 comment filter without the user type check',
+    'ci-after-review-1.yml',
+    '(.user.type != "Bot" and (.author_association == "OWNER"',
+    '((.author_association == "OWNER"',
     ['l'],
   ],
   // The platform's GitHub Apps, and no other bot.
