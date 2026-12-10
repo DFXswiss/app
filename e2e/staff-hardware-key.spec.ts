@@ -494,4 +494,12 @@ test.describe('Admin page of the staff YubiKeys', () => {
     await expect(page.getByRole('alert')).toContainText('Dein eigener YubiKey ist noch nicht freigegeben.');
     await shot(page, 'hardware-keys-admin-10-proof-required.png');
   });
+
+  test('11 the API refuses the approval of the own YubiKey', async ({ page }) => {
+    await openAdmin(page, staffKeys, { approve: 403, approveCode: 'HardwareKeySelfApproval' });
+    await page.getByRole('button', { name: 'Freigeben', exact: true }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Freigeben', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Du kannst deinen eigenen YubiKey nicht freigeben.');
+    await shot(page, 'hardware-keys-admin-11-self-approval.png');
+  });
 });

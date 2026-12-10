@@ -334,6 +334,10 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
 3. Each `Shard <n>` loads the images, brings the stack up with `scripts/up.sh`, checks through front-api's
    `/version` that the API at the resolved commit answers, and runs its part of the `chromium` project
    (`--shard=<n>/<total>`).
+   Beside the shards, `Hardware-key level <level>` brings the stack up once with the API's hardware-key level
+   lowered to stage 1 (`Registered`) and once to `Off` (`E2E_HARDWARE_KEY_LEVEL`) and runs the cases of
+   `specs/hardware-key.spec.ts` tagged `[stage 1]` or `[level off]`; each of them fails unless the API reports that
+   level.
 4. `Full-stack E2E` merges the shard reports into one HTML report (artifact `full-stack-e2e-report`), runs the
    route gate over the navigations of all shards (`E2E_FULL_RUN=1`), writes the commit table into the job
    summary and passes only when every part passed.
