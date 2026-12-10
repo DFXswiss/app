@@ -1687,7 +1687,8 @@ test.describe('Auth area e2e', () => {
 
     const account = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
     trackRow('user_data', account.id);
-    await expectWalletInvitation(account.id, referrer.userDataId);
+    // a mail login creates an account without a wallet, so without a user
+    await expectWalletInvitation(account.id, referrer.userDataId, false);
   });
 
   // A partner wallet that launches the app with address and signature after the visitor opened an invitation link

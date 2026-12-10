@@ -40,8 +40,8 @@ export async function storedInvite(page: Page): Promise<unknown> {
 }
 
 // The account is the referrer's confirmed wallet invitation, which approved its trading and gave every user of the
-// account the referrer's ref code.
-export async function expectWalletInvitation(accountId: number, referrerId: number): Promise<void> {
+// account the referrer's ref code. An account that only signed in by mail has no user yet (`hasUser` false).
+export async function expectWalletInvitation(accountId: number, referrerId: number, hasUser = true): Promise<void> {
   const invitation = await waitForRow<{ recommenderId: number; isConfirmed: boolean; type: string; method: string }>(
     `SELECT "recommenderId" AS "recommenderId", "isConfirmed" AS "isConfirmed", type, method
      FROM recommendation WHERE "recommendedId" = $1`,
@@ -64,6 +64,6 @@ export async function expectWalletInvitation(accountId: number, referrerId: numb
     `SELECT "usedRef" AS "usedRef" FROM "user" WHERE "userDataId" = $1`,
     [accountId],
   );
-  expect(usedRefs.length).toBeGreaterThan(0);
+  expect(usedRefs.length > 0).toBe(hasUser);
   expect(usedRefs.map((row) => row.usedRef)).toEqual(usedRefs.map(() => referrerRef));
 }
