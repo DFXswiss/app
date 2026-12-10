@@ -1,6 +1,5 @@
 import {
   ApiError,
-  AssetType,
   Blockchain,
   PaymentLinkMerchantInfo,
   PaymentLinkPaymentStatus,
@@ -532,7 +531,9 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
 
       const paymentData = Evm.decodeUri(paymentUri);
 
-      const address = asset.type === AssetType.COIN ? paymentData?.address : paymentData?.tokenContractAddress;
+      // The payee: the target of a coin URI, the `address` parameter of an ERC-20 `transfer` URI. A token is sent
+      // by createTransaction as transfer(payee, amount) to the contract of the asset, never to the contract itself.
+      const address = paymentData?.address;
       const amount = paymentData?.amount;
       if (!address || !amount) throw new Error('Failed to get payment information');
 

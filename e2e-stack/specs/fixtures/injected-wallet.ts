@@ -40,7 +40,8 @@ export async function injectWallet(
 
 /**
  * The answers of a wallet on Ethereum that holds `wallet`; `requestAccounts`, `sign`, `switchChain`, `addChain`
- * and `sendTransaction` decide the user's choice.
+ * and `sendTransaction` decide the user's choice. `getBalance` answers `eth_getBalance` and `call` answers `eth_call`
+ * in place of a chain node; without them the wallet refuses both as unsupported.
  */
 export function walletAnswers(
   wallet: { address: string; privateKey: string },
@@ -51,6 +52,8 @@ export function walletAnswers(
     switchChain?: () => WalletAnswer;
     addChain?: () => WalletAnswer;
     sendTransaction?: () => WalletAnswer;
+    getBalance?: (address: string) => WalletAnswer;
+    call?: (call: { to: string; data: string }) => WalletAnswer;
   },
 ): (method: string, params: unknown[]) => Promise<WalletAnswer> {
   return async (method, params) => {
@@ -67,7 +70,7 @@ export function walletAnswers(
         return choice.switchChain?.() ?? { result: null };
       case 'wallet_addEthereumChain':
         return choice.addChain?.() ?? { result: null };
-      // web3 asks the wallet for the fee data before it hands over a transaction; there is no chain behind it
+      // fee data for a wallet library that asks for it before it hands over a transaction; there is no chain behind it
       case 'eth_gasPrice':
       case 'eth_maxPriorityFeePerGas':
         return { result: '0x3b9aca00' };
@@ -80,6 +83,18 @@ export function walletAnswers(
       case 'eth_sendTransaction':
         return (
           choice.sendTransaction?.() ?? { error: { code: 4200, message: 'Unsupported method eth_sendTransaction' } }
+        );
+      case 'eth_getBalance':
+        return (
+          choice.getBalance?.(String(params[0])) ?? {
+            error: { code: 4200, message: 'Unsupported method eth_getBalance' },
+          }
+        );
+      case 'eth_call':
+        return (
+          choice.call?.(params[0] as { to: string; data: string }) ?? {
+            error: { code: 4200, message: 'Unsupported method eth_call' },
+          }
         );
       case 'personal_sign': {
         const refusal = choice.sign?.();

@@ -25,10 +25,15 @@ The `/wallet` unlock-form cases and the payment simulation cases open `http://lo
 
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
-The api service in `compose.yml` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`
-(it overrides the older value in `env/api.env`). `Scorechain`,
-`UserDataRiskStatus`, `Buy`, `Sell` and `SupportDebug` are request-path gates, not jobs, so still no cron runs. Swap stays off through the
-API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
+The api service in `compose.yml` sets
+`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!SupportDebug`
+(it overrides the older value in `env/api.env`). `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
+`PaymentLinkPayment` and `SupportDebug` are request-path gates, not jobs. `Lightning` lets the API answer a
+payment-link pay request (it requires the Lightning transfer amount) and starts its Spark client, which cannot reach
+the Spark network here and logs that. `PaymentAddressPool` is the only job switched on: every minute it fills the pool
+of EVM payment-link addresses from `PAYMENT_EVM_SEED`, which the quote callback of an EVM payment hands out. No other
+cron runs, so no payment is confirmed or forwarded. Swap stays off through the API's `loc` feature flag
+`swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
 

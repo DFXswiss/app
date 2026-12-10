@@ -908,14 +908,27 @@ describe('PaymentLinkProvider', () => {
         expect(context.current().metaMaskError).toBeUndefined();
       });
 
-      it('sends a token to its contract address', async () => {
+      it('sends a token to the payee of the payment URI, not to the token contract', async () => {
         const context = await readyToPay(usdtAsset, { uri: 'ethereum:token' });
         mockEvmDecodeUri.mockReturnValue({ address: '0xshop', tokenContractAddress: '0xusdt', amount: '5' });
         mockMetaMask.createTransaction.mockResolvedValue('0xtx');
 
         await act(async () => context.current().payWithMetaMask());
 
-        expect(mockMetaMask.createTransaction.mock.calls[0][3]).toBe('0xusdt');
+        const [amount, asset, from, to, options] = mockMetaMask.createTransaction.mock.calls[0];
+        expect(amount.toString()).toBe('5');
+        expect([asset, from, to, options]).toEqual([usdtAsset, '0xabc', '0xshop', { isWeiAmount: true, gasPrice: 7 }]);
+        expect(context.current().metaMaskError).toBeUndefined();
+      });
+
+      it('reports a token payment URI without a payee', async () => {
+        const context = await readyToPay(usdtAsset, { uri: 'ethereum:token' });
+        mockEvmDecodeUri.mockReturnValue({ tokenContractAddress: '0xusdt', amount: '5' });
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(context.current().metaMaskError).toBe('Failed to get payment information');
+        expect(mockMetaMask.createTransaction).not.toHaveBeenCalled();
       });
 
       it.each([
