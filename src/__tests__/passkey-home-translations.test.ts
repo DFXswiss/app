@@ -35,6 +35,8 @@ const addedHomeKeys = [
   'Paste is not available in this browser.',
   'Clipboard is not available.',
   'QR scanning is not available in this browser.',
+  'QR scanning needs a secure connection (HTTPS). Paste or enter the address below.',
+  'No camera was found. Paste or enter the address below.',
   'This browser has no passkey support',
   'Log in with your passkey',
   'Preparing your login…',

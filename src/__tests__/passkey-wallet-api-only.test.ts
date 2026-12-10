@@ -150,7 +150,9 @@ const GOVERNED_PACKAGE = /^(@dfx\.swiss\/(?:core|react|wallet))(\/|$)/;
  * not a known network module: the app depends on SDKs with their own connections (alchemy-sdk, @tatumio/tatum,
  * @solana/web3.js, tronweb, ...). A package added here needs the same review as a change of the rule.
  */
-const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '@dfx.swiss/react-components']);
+// `jsqr` (QR scan where the browser has no BarcodeDetector that reads QR codes, passkey-qr-decoder.ts): a pure decoding
+// function over the pixels of one camera frame, without dependencies and without any connection.
+const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '@dfx.swiss/react-components', 'jsqr']);
 
 /**
  * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the

@@ -171,8 +171,18 @@ or paste or enter the address below.** und der Schaltfläche **Allow camera**. D
 
 ![Telefon bei abgelehnter Kamera mit Allow camera und den vier Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-denied-chromium-darwin.png)
 
-Kann der Browser keinen QR-Code lesen, steht **QR scanning is not available in this browser.** Es gibt dann
-keine Schaltfläche **Allow camera**.
+Jeder Browser mit Kamera scannt: mit seinem eigenen `BarcodeDetector`, wo dieser QR-Codes liest (Chromium auf
+Android, ChromeOS und macOS), sonst mit dem QR-Decoder der App (jsQR; Safari, Firefox, Chrome unter Windows und
+Linux, Webviews). Beide lesen die Bilder der Kamera nur auf dem Gerät.
+
+Kann die Seite gar keine Kamera öffnen, sagt die Fläche warum, ohne Schaltfläche **Allow camera**; die vier Kacheln
+bleiben darunter:
+
+- Die Seite läuft ohne sichere Verbindung (HTTP): **QR scanning needs a secure connection (HTTPS). Paste or enter
+  the address below.**
+- Das Gerät hat keine Kamera: **No camera was found. Paste or enter the address below.**
+- Der Browser oder die Webview gibt Seiten keinen Zugriff auf die Kamera: **QR scanning is not available in this
+  browser.**
 
 ![Desktop ohne QR-Scannen im Browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-scan-unsupported-chromium-darwin.png)
 

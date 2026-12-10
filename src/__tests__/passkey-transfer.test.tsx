@@ -44,7 +44,8 @@ import {
   bindReceiveMain,
   bindSendStageFrame,
   paymentErrorText,
-  cameraScanParts,
+  cameraErrorState,
+  cameraSupport,
   clearReceiveMainFrame,
   clearSendStageFrame,
   readySendDone,
@@ -1184,14 +1185,21 @@ describe('send amount fitting', () => {
   });
 
   it('ignores a missing scan target and an unfinished send', () => {
-    expect(cameraScanParts(null, undefined)).toBeUndefined();
-    expect(cameraScanParts(document.createElement('video'), undefined)).toBeUndefined();
-    class Detector {}
-    expect(cameraScanParts(null, Detector as never)).toBeUndefined();
-    const video = document.createElement('video');
-    const parts = cameraScanParts(video, Detector as never);
-    expect(parts?.video).toBe(video);
-    expect(parts?.Detector).toBe(Detector);
+    const getUserMedia = jest.fn();
+    expect(cameraSupport({ getUserMedia } as unknown as MediaDevices, true)).toBeUndefined();
+    expect(cameraSupport({ getUserMedia } as unknown as MediaDevices, false)).toBeUndefined();
+    expect(cameraSupport(undefined, false)).toBe('insecure');
+    expect(cameraSupport({} as MediaDevices, false)).toBe('insecure');
+    expect(cameraSupport(undefined, true)).toBe('unavailable');
+    expect(cameraSupport(undefined, undefined)).toBe('unavailable');
+    expect(cameraSupport({} as MediaDevices, true)).toBe('unavailable');
+    expect(cameraErrorState(Object.assign(new Error('x'), { name: 'NotFoundError' }))).toBe('no-camera');
+    expect(cameraErrorState({ name: 'OverconstrainedError' })).toBe('no-camera');
+    expect(cameraErrorState({ name: 'NotAllowedError' })).toBe('denied');
+    expect(cameraErrorState({ name: 'NotReadableError' })).toBe('denied');
+    expect(cameraErrorState(new Error('denied'))).toBe('denied');
+    expect(cameraErrorState(null)).toBe('denied');
+    expect(cameraErrorState(undefined)).toBe('denied');
     expect(scanFrameStale(false, false)).toBe(true);
     expect(scanFrameStale(false, true)).toBe(true);
     expect(scanFrameStale(true, true)).toBe(true);

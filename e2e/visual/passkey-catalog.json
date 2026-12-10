@@ -962,6 +962,18 @@
       "description": "QR scanning not available in this browser (desktop)"
     },
     {
+      "id": "desk-send-scan-insecure",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-scan-insecure",
+      "description": "QR scanning needs a secure connection (desktop)"
+    },
+    {
+      "id": "desk-send-no-camera",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-no-camera",
+      "description": "No camera was found (desktop)"
+    },
+    {
       "id": "desk-send-submit-refused",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-submit-refused",
@@ -1182,6 +1194,18 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-scan-unsupported",
       "description": "QR scanning not available in this browser (phone)"
+    },
+    {
+      "id": "phone-send-scan-insecure",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-scan-insecure",
+      "description": "QR scanning needs a secure connection (phone)"
+    },
+    {
+      "id": "phone-send-no-camera",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-no-camera",
+      "description": "No camera was found (phone)"
     },
     {
       "id": "phone-send-submit-refused",

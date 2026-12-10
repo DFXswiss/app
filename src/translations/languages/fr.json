@@ -591,6 +591,8 @@
     "Paste is not available in this browser.": "Le collage n’est pas disponible dans ce navigateur.",
     "Clipboard is not available.": "Le presse-papiers n’est pas disponible.",
     "QR scanning is not available in this browser.": "Le scan QR n’est pas disponible dans ce navigateur.",
+    "QR scanning needs a secure connection (HTTPS). Paste or enter the address below.": "Le scan QR nécessite une connexion sécurisée (HTTPS). Collez ou saisissez l’adresse ci-dessous.",
+    "No camera was found. Paste or enter the address below.": "Aucune caméra n’a été trouvée. Collez ou saisissez l’adresse ci-dessous.",
     "Bitcoin Regtest": "Bitcoin Regtest",
     "Bitcoin Testnet4": "Bitcoin Testnet4",
     "Received Bitcoin": "Bitcoin reçus",
