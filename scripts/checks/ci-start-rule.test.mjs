@@ -185,9 +185,11 @@ export const LIGHT_GATE = `(${PUSH_CLAUSE}) || (${RELEASE_PR}) || (${DISPATCH_CL
 // OWNER, MEMBER, COLLABORATOR and CONTRIBUTOR: an organization member with private membership appears as CONTRIBUTOR.
 // The gate checks the poster's permission on the repository before it dispatches.
 const ASSOCIATION = (path) =>
-  `(${path}.author_association == 'OWNER' || ${path}.author_association == 'MEMBER' || ${path}.author_association == 'COLLABORATOR' || ${path}.author_association == 'CONTRIBUTOR' || (${path}.user.type == 'Bot' && (${path}.user.login == 'dfx-agent[bot]' || ${path}.user.login == 'dfx-agent-ci[bot]')))`;
-// The platform's GitHub Apps post Review 1 for the pull requests they author; no other bot counts.
-export const PLATFORM_BOTS = ['dfx-agent[bot]', 'dfx-agent-ci[bot]'];
+  `(${path}.author_association == 'OWNER' || ${path}.author_association == 'MEMBER' || ${path}.author_association == 'COLLABORATOR' || ${path}.author_association == 'CONTRIBUTOR' || (${path}.user.type == 'Bot' && ${path}.user.login == 'dfx-agent[bot]'))`;
+// The platform's GitHub App posts Review 1 for the pull requests it authors; no other bot counts. Its former login
+// dfx-agent-ci[bot] no longer exists and is refused: an unclaimed App name could later be registered by anyone.
+export const PLATFORM_BOTS = ['dfx-agent[bot]'];
+export const FORMER_BOTS = ['dfx-agent-ci[bot]'];
 
 // The condition of the gate job: a person's dispatch, or a Review 1 comment on a pull request by OWNER, MEMBER or
 // COLLABORATOR. Every Review 1 comment the A38 guard counts: the marker and the title prefix `First review with ` or
@@ -678,6 +680,7 @@ export const ORDINARY_COMMENTS = [
   { body: '<!-- PR-GUARD:A38:v1 -->\nA38 pass <!-- A38-REVIEW:v1 --> <!-- DFX-LOCAL-CI:v1 -->', association: 'MEMBER', type: 'Bot' },
   // Another bot's comment that looks like Review 1, and a user who calls itself like a platform App: neither counts.
   { body: review1(), association: 'NONE', type: 'Bot', login: 'renovate[bot]' },
+  { body: review1(), association: 'NONE', type: 'Bot', login: 'dfx-agent-ci[bot]' },
   { body: review1(), association: 'NONE', type: 'User', login: 'dfx-agent[bot]' },
 ];
 
@@ -828,7 +831,7 @@ export const GATE_EXITS = [
   `if [ -z "$trusted" ]; then`,
 ];
 export const GATE_FILTER = [
-  'select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .author_association == "CONTRIBUTOR" or (.user.type == "Bot" and (.user.login == "dfx-agent[bot]" or .user.login == "dfx-agent-ci[bot]")))',
+  'select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .author_association == "CONTRIBUTOR" or (.user.type == "Bot" and .user.login == "dfx-agent[bot]"))',
   'select(.body | contains("<!-- A38-REVIEW:v1 -->"))',
   'select(.body | test("(^|\\n)(First review with|Erster Review mit) \\\\S"))',
   'select([.body | match("\\"head\\"\\\\s*:\\\\s*\\"([^\\"]*)\\""; "g") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))',
@@ -840,7 +843,7 @@ export const GATE_PIECES = [
   `| "\\(.id) \\(.user.login) \\(.user.type)"'`,
   'while read -r comment_id login kind; do',
   `if [ "$kind" = 'Bot' ]; then`,
-  `'dfx-agent[bot]' | 'dfx-agent-ci[bot]')`,
+  `'dfx-agent[bot]')`,
   `permission=$(gh api "repos/\${REPO}/collaborators/\${login}/permission" --jq '.permission' 2> /dev/null) || permission=''`,
   'admin | maintain | write)',
   'trusted="$comment_id"',
@@ -1102,7 +1105,7 @@ export const PERMISSION_CASES = [
   { name: 'read only', reviews: '11 reader User', reached: null },
   { name: 'no collaborator (API error)', reviews: '11 stranger User', reached: null },
   { name: 'the platform App dfx-agent', reviews: '14 dfx-agent[bot] Bot', reached: '14' },
-  { name: 'the platform App dfx-agent-ci', reviews: '15 dfx-agent-ci[bot] Bot', reached: '15' },
+  { name: 'the former App login dfx-agent-ci', reviews: '15 dfx-agent-ci[bot] Bot', reached: null },
   { name: 'another bot', reviews: '16 renovate[bot] Bot', reached: null },
   { name: 'another bot named like a writer', reviews: '16 writer Bot', reached: null },
   { name: 'a user named like the App', reviews: '17 dfx-agent[bot] User', reached: null },
@@ -1699,7 +1702,7 @@ test('the gate job runs for a Review 1 comment of OWNER, MEMBER or COLLABORATOR 
     assert.equal(jobRuns(GATE_IF, commentContext({ body: review1(), association: 'NONE', type: 'Bot', login })), true, login);
     assert.equal(jobRuns(GUARD_IF, commentContext({ body: review1(), association: 'NONE', type: 'Bot', login })), true, login);
   }
-  for (const [type, login] of [['Bot', 'renovate[bot]'], ['Bot', 'github-actions[bot]'], ['User', 'dfx-agent[bot]']]) {
+  for (const [type, login] of [['Bot', 'renovate[bot]'], ['Bot', 'github-actions[bot]'], ['User', 'dfx-agent[bot]'], ...FORMER_BOTS.map((bot) => ['Bot', bot])]) {
     assert.equal(jobRuns(GATE_IF, commentContext({ body: review1(), association: 'NONE', type, login })), false, login);
     assert.equal(jobRuns(GUARD_IF, commentContext({ body: review1(), association: 'NONE', type, login })), false, login);
   }
@@ -1918,14 +1921,14 @@ export const MUTATIONS = [
   ['M11 PR CI cancel-in-progress false', 'pr.yml', '  cancel-in-progress: true', '  cancel-in-progress: false', ['d']],
   ['M12 a38 pr event for every pull request', 'a38-pr-event.yml', '    branches: [staging, main]\n', '', ['j']],
   ['M13 a38 pr event job without condition', 'a38-pr-event.yml', `    if: ${RELEASE_PR}\n`, '', ['j', 'k']],
-  ['M14 guard on comments of anyone', 'a38-guard.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && (github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]'))))", ')', ['j', 'k']],
+  ['M14 guard on comments of anyone', 'a38-guard.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))", ')', ['j', 'k']],
   ['M15 guard on comments of issues', 'a38-guard.yml', "(github.event_name == 'issue_comment' && github.event.issue.pull_request && ", "(github.event_name == 'issue_comment' && ", ['j', 'k']],
   ['M16 guard on its own comments', 'a38-guard.yml', " && !contains(github.event.comment.body, '<!-- PR-GUARD:')", '', ['j', 'k']],
   ['M17 guard on every workflow_run', 'a38-guard.yml', "(github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ", "(github.event_name == 'workflow_run' || ", ['j', 'k']],
   ['M18 guard with the old condition', 'a38-guard.yml', `    if: ${GUARD_IF}`, "    if: ${{ !(github.event_name == 'issue_comment' && github.event.comment.user.type == 'Bot' && contains(github.event.comment.body, '<!-- PR-GUARD:')) }}", ['j', 'k']],
   ['M19 Release source branch for every pull request into staging or main', 'release-source-branch.yml', `    if: ${RELEASE_PR}\n`, '', ['j', 'k']],
   ['M20 Release source branch on develop', 'release-source-branch.yml', '    branches:\n      - staging\n      - main', '    branches:\n      - develop\n      - staging\n      - main', ['j']],
-  ['M21 gate for comments of anyone', 'ci-after-review-1.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && (github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]'))))", ')', ['j', 'k']],
+  ['M21 gate for comments of anyone', 'ci-after-review-1.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))", ')', ['j', 'k']],
   ['M22 gate without the first-review title', 'ci-after-review-1.yml', " && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit '))", '', ['j']],
   ['M22b gate only for platform review sessions', 'ci-after-review-1.yml', "(contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit '))", "(contains(github.event.comment.body, 'First review with Review session') || contains(github.event.comment.body, 'Erster Review mit Review session'))", ['j']],
   ['M22c gate without the DE title', 'ci-after-review-1.yml', " || contains(github.event.comment.body, 'Erster Review mit ')", '', ['j']],
@@ -1985,6 +1988,11 @@ export const MUTATIONS = [
   ['R01 a later step on success() || true', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: success() || true\n', ['c']],
   ['R02 a later step on !success()', 'pr.yml', '      - name: Build widget\n        run: npm run widget:dev', '      - name: Build widget\n        if: ${{ !success() }}\n        run: npm run widget:dev', ['c']],
   ['R03 a later step on Always()', 'pr.yml', '      - name: Every part passed\n', '      - name: Every part passed\n        if: Always()\n', ['c']],
+  // The former App login dfx-agent-ci[bot] re-added anywhere.
+  ['A09 gate condition with the former App login', 'ci-after-review-1.yml', "github.event.comment.user.login == 'dfx-agent[bot]'", "(github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]')", ['j', 'k']],
+  ['A10 guard condition with the former App login', 'a38-guard.yml', "github.event.comment.user.login == 'dfx-agent[bot]'", "(github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]')", ['j', 'k']],
+  ['A11 comment filter with the former App login', 'ci-after-review-1.yml', '.user.login == "dfx-agent[bot]"', '(.user.login == "dfx-agent[bot]" or .user.login == "dfx-agent-ci[bot]")', ['l']],
+  ['A12 permission block with the former App login', 'ci-after-review-1.yml', "                'dfx-agent[bot]')", "                'dfx-agent[bot]' | 'dfx-agent-ci[bot]')", ['l']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
@@ -2038,12 +2046,12 @@ export const MUTATIONS = [
   ['P02 guard condition without CONTRIBUTOR', 'a38-guard.yml', " || github.event.comment.author_association == 'CONTRIBUTOR' || ", ' || ', ['j']],
   ['P03 comment filter without CONTRIBUTOR', 'ci-after-review-1.yml', ' or .author_association == "CONTRIBUTOR" or (', ' or (', ['l']],
   // The platform's GitHub Apps, and no other bot.
-  ['A01 gate accepts any bot', 'ci-after-review-1.yml', "(github.event.comment.user.type == 'Bot' && (github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]'))", "(github.event.comment.user.type == 'Bot')", ['j', 'k']],
-  ['A02 gate accepts the App login without the user type', 'ci-after-review-1.yml', "(github.event.comment.user.type == 'Bot' && (github.event.comment.user.login == 'dfx-agent[bot]'", "((github.event.comment.user.login == 'dfx-agent[bot]'", ['j', 'k']],
-  ['A03 guard accepts any bot', 'a38-guard.yml', "(github.event.comment.user.type == 'Bot' && (github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]'))", "(github.event.comment.user.type == 'Bot')", ['j', 'k']],
-  ['A04 gate without the platform Apps', 'ci-after-review-1.yml', " || (github.event.comment.user.type == 'Bot' && (github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]'))", '', ['j']],
-  ['A05 comment filter accepts any bot', 'ci-after-review-1.yml', ' or (.user.type == "Bot" and (.user.login == "dfx-agent[bot]" or .user.login == "dfx-agent-ci[bot]"))', ' or (.user.type == "Bot")', ['l']],
-  ['A06 permission block trusts any bot', 'ci-after-review-1.yml', "                'dfx-agent[bot]' | 'dfx-agent-ci[bot]')", "                *)", ['l']],
+  ['A01 gate accepts any bot', 'ci-after-review-1.yml', "(github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')", "(github.event.comment.user.type == 'Bot')", ['j', 'k']],
+  ['A02 gate accepts the App login without the user type', 'ci-after-review-1.yml', "(github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')", "(github.event.comment.user.login == 'dfx-agent[bot]')", ['j', 'k']],
+  ['A03 guard accepts any bot', 'a38-guard.yml', "(github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')", "(github.event.comment.user.type == 'Bot')", ['j', 'k']],
+  ['A04 gate without the platform Apps', 'ci-after-review-1.yml', " || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')", '', ['j']],
+  ['A05 comment filter accepts any bot', 'ci-after-review-1.yml', ' or (.user.type == "Bot" and .user.login == "dfx-agent[bot]")', ' or (.user.type == "Bot")', ['l']],
+  ['A06 permission block trusts any bot', 'ci-after-review-1.yml', "                'dfx-agent[bot]')", "                *)", ['l']],
   ['A07 permission block trusts the App login without the user type', 'ci-after-review-1.yml', `if [ "$kind" = 'Bot' ]; then`, `if [ "$login" = 'dfx-agent[bot]' ] || [ "$kind" = 'Bot' ]; then`, ['l']],
   ['A08 another bot goes on to the permission check', 'ci-after-review-1.yml', "                  ;;\n              esac\n              continue\n", "                  ;;\n              esac\n", ['l']],
   ['P04 no permission check', 'ci-after-review-1.yml', 'if [ -z "$trusted" ]; then', 'if false; then', ['l']],

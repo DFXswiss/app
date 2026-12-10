@@ -306,9 +306,9 @@ The **only exception** are the release pull requests `develop` -> `staging` and 
 comments, so they keep the light checks automatically (and `Release source branch` and `a38 pr event`), and nothing
 else.
 
-A **Review 1 comment for the head** is an issue comment on the pull request whose author has write, maintain or admin permission on this repository, or is one of the platform's GitHub Apps
-`dfx-agent[bot]` and `dfx-agent-ci[bot]` (user type `Bot`; they post Review 1 for the pull requests they author, and the
-A38 guard counts only the author's review comments; no other bot counts), that holds `<!-- A38-REVIEW:v1 -->`, a visible
+A **Review 1 comment for the head** is an issue comment on the pull request whose author has write, maintain or admin permission on this repository, or is the platform's GitHub App `dfx-agent[bot]` (user type `Bot`; it posts Review 1 for the pull requests it authors,
+and the A38 guard counts only the author's review comments; no other bot counts, and no former or unclaimed App login is
+listed, because such a name could later be registered by anyone), that holds `<!-- A38-REVIEW:v1 -->`, a visible
 title that starts with `First review with ` (or `Erster Review mit `) followed by any reviewer, and in its JSON
 `"head":"<sha>"` equal to the current head of the pull request and `"defects":0` (every `head` and `defects` value of
 the comment). Where its JSON names lanes, they are those of the first run (`conformity-a`, `logic-a`; the A38 guard
@@ -321,13 +321,12 @@ form such as `"defects": 0` does not start the gate; a person then runs the gate
 
 `.github/workflows/ci-after-review-1.yml` (`ci after review 1`) starts the light checks. It runs on every new comment,
 but its single job runs only when the comment is on a pull request, holds the marker, the text `First review with `
-or `Erster Review mit ` and the text `"defects":0`, and its author is an `OWNER`, `MEMBER`, `COLLABORATOR` or `CONTRIBUTOR` (GitHub's `author_association`) or one of
-the two platform App accounts `dfx-agent[bot]` and `dfx-agent-ci[bot]` with user type `Bot` (an App account has the
-association `NONE` and is no collaborator); every other comment gives a run whose job is skipped, without a runner.
+or `Erster Review mit ` and the text `"defects":0`, and its author is an `OWNER`, `MEMBER`, `COLLABORATOR` or `CONTRIBUTOR` (GitHub's `author_association`) or the platform App account `dfx-agent[bot]` with user type `Bot` (an App account has the association `NONE` and is
+no collaborator); every other comment gives a run whose job is skipped, without a runner.
 An organization member with private membership appears as `CONTRIBUTOR`, so the association alone decides nothing: the
 job asks `GET /repos/{repo}/collaborators/{login}/permission` for the poster of each qualifying comment and goes on only
 for write, maintain or admin (the base permission `.permission`, so a custom repository role with write access counts),
-or for those two App accounts without that check; every other bot is refused, and
+or for that App account without that check; every other bot is refused, and
 otherwise the job stops with a notice. The job checks out nothing and runs no code of the pull
 request. With the API it reads the pull request and its comments and checks that the pull request is open, its head
 branch is in this repository, its base is `develop`, a draft carries `ci` (any case), and a Review 1 comment as above
@@ -385,18 +384,18 @@ other.
 
 #### What runs where
 
-| Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                                                                                                       |
-| ----------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the gate after Review 1; `pull_request` only for the release pull requests                                                                                                                                                                |
-| `ci-after-review-1.yml` (`ci after review 1`)                                                                     | gate      | `issue_comment`; the job only for a Review 1 comment as above (no checkout, seconds)                                                                                                                                                                    |
-| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                                                                                       |
-| `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                                                                                                                             |
-| `a38-pr-event.yml` (`a38 pr event`)                                                                               | control   | only the release pull requests                                                                                                                                                                                                                          |
-| `a38-guard.yml` (`dfx pr guard`)                                                                                  | control   | comments with `<!-- A38-REVIEW:v1 -->` or `<!-- DFX-LOCAL-CI:v1 -->` by `OWNER`/`MEMBER`/`COLLABORATOR`/`CONTRIBUTOR` or the platform Apps `dfx-agent[bot]`/`dfx-agent-ci[bot]`; completed light runs (dispatched, or of a release pull request); sweep |
-| `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                          |
-| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                     |
-| `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                |
-| `dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`                                                           | deploy    | never; `push` of their branch                                                                                                                                                                                                                           |
+| Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the gate after Review 1; `pull_request` only for the release pull requests                                                                                                                                           |
+| `ci-after-review-1.yml` (`ci after review 1`)                                                                     | gate      | `issue_comment`; the job only for a Review 1 comment as above (no checkout, seconds)                                                                                                                                               |
+| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                                                                  |
+| `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                                                                                                        |
+| `a38-pr-event.yml` (`a38 pr event`)                                                                               | control   | only the release pull requests                                                                                                                                                                                                     |
+| `a38-guard.yml` (`dfx pr guard`)                                                                                  | control   | comments with `<!-- A38-REVIEW:v1 -->` or `<!-- DFX-LOCAL-CI:v1 -->` by `OWNER`/`MEMBER`/`COLLABORATOR`/`CONTRIBUTOR` or the platform App `dfx-agent[bot]`; completed light runs (dispatched, or of a release pull request); sweep |
+| `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                     |
+| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                |
+| `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                           |
+| `dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`                                                           | deploy    | never; `push` of their branch                                                                                                                                                                                                      |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
 nothing left to say.
@@ -444,8 +443,7 @@ review process itself and run only on A38 comments of the authors listed below (
 request:
 
 - `dfx pr guard` runs for a comment by an `OWNER`, `MEMBER`, `COLLABORATOR` or `CONTRIBUTOR` (a member with private
-  membership appears as `CONTRIBUTOR`; the guard judges the author itself), or by one of the platform Apps
-  `dfx-agent[bot]` and `dfx-agent-ci[bot]` (user type `Bot`; no other bot), that holds `<!-- A38-REVIEW:v1 -->` (a
+  membership appears as `CONTRIBUTOR`; the guard judges the author itself), or by the platform App `dfx-agent[bot]` (user type `Bot`; no other bot), that holds `<!-- A38-REVIEW:v1 -->` (a
   review declaration) or `<!-- DFX-LOCAL-CI:v1 -->` (a local CI report), never for its own comments (a pass takes under
   2 minutes, limit 4);
 - `ci after review 1` runs for a Review 1 comment of such an author (marker, first-review title, `"defects":0`) and
@@ -504,9 +502,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   missing file, an API failure and a dispatch failure), its workflow grants more than `permissions: {}` or its job
   other permissions than exactly `actions: write`, `contents: read`, `issues: read` and `pull-requests: read`, its run
   script holds a `${{` expression (every value comes in through `env`), it does not check the poster's permission
-  (only write, maintain or admin, or the platform Apps `dfx-agent[bot]` and `dfx-agent-ci[bot]` with user type
-  `Bot`, go on; checked by running that block with a stub `gh` for each role, an API error, both Apps, another bot and a
-  user named like an App), or another job starts a workflow;
+  (only write, maintain or admin, or the platform App `dfx-agent[bot]` with user type `Bot`, go on; checked by running that block with a stub `gh` for
+  each role, an API error, the App, its former login, another bot and a user named like the App), or another job starts a workflow;
 - this file lacks the binding draft order (`ci` first, then Review 1, and the remedy), the sentences on branches from
   before this rule and their remedy, on fork pull requests, on the runs on A38 comments before Review 1, on the compact
   Review 1 JSON, or on the heavy groups and their cancellers;
