@@ -7,10 +7,14 @@
  * itself: no button, no touch. A key of that helper is planted in hardware_key as the starting state where a case needs
  * one; a registration case gives the stand-in an attestation of this run's test chain. Each case uses its own wallet.
  *
- * The WebAuthn fallback (helper not reachable) needs a staff UI origin the API accepts (https, or http on localhost);
- * this stack serves the app as http://frontend.e2e.test, so the API answers its WebAuthn routes with
- * HardwareKeyWebAuthnUnavailable, and the case below checks that the gate ends on an explanation, not a dead end. The
- * WebAuthn ceremony itself is covered by the API's flow spec (virtual authenticator) and the app's unit tests.
+ * The WebAuthn fallback (helper not reachable) needs a secure context in the browser: on this stack's app host
+ * (http://frontend.e2e.test, plain http on a host other than localhost) the browser offers no WebAuthn, and the gate
+ * would stop at its browser check before asking the API. The WebAuthn cases therefore open the page through the
+ * loopback forwarder (PASSKEY_PAGE_ORIGIN, http://localhost:3001), a secure context. The API takes its WebAuthn origin
+ * from SERVICES_URL (http://frontend.e2e.test), which is neither https nor localhost, so it has none and answers its
+ * WebAuthn routes with HardwareKeyWebAuthnUnavailable (503); these cases check that the gate then ends on an
+ * explanation, not a dead end. No WebAuthn ceremony runs here: it is covered by the API's flow spec (virtual
+ * authenticator) and the app's unit tests.
  *
  * The staff sign-in and the admin page ask for the proof in every position of the API's hardwareKeyLogin switch (the
  * API's key administration refuses a session without it). The gate of the other staff areas asks only while the API
@@ -32,6 +36,10 @@ import {
 } from './fixtures/hardware-key';
 import { testChainAttestation } from './fixtures/hardware-key-attestation';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
+import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+
+// the WebAuthn cases need a secure context: the staff sign-in through the loopback forwarder (see the header)
+const SECURE_SIGN_IN = `${PASSKEY_PAGE_ORIGIN}/hardware-key?lang=en`;
 
 // the screen of the gate (one per state); the staff screen behind it is hardware-key-gate-content
 const GATE_SCREEN = 'section[data-testid^="hardware-key-gate-"]';
@@ -260,15 +268,17 @@ test.describe('Staff hardware-key login', () => {
 
     test('a key set up for the helper only is no dead end: the browser offers to add the YubiKey', async ({ page }) => {
       const staff = await staffWithHelper(page, 96, 'Active', 'down');
+      await ensurePasskeyPage();
 
-      await gotoWithSession(page, '/hardware-key', staff.jwt);
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
       await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
       await expect(page.getByText('Your YubiKey is not added for this browser yet.', { exact: false })).toBeVisible();
       const options = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/registration/options'));
       await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
-      // the first factor may add a key to an account that has one (no HardwareKeyProofRequired); this stack's app
-      // origin is no WebAuthn origin of the API, so the API answers WebAuthnUnavailable
+      // the first factor may add a key to an account that has one (no HardwareKeyProofRequired); the API of this
+      // stack has no WebAuthn origin (SERVICES_URL is plain http on a host other than localhost), so it answers
+      // WebAuthnUnavailable
       expect((await options).status()).toBe(503);
       await expect(page.getByRole('heading', { name: 'This browser cannot use your YubiKey' })).toBeVisible();
 
@@ -283,13 +293,14 @@ test.describe('Staff hardware-key login', () => {
     }) => {
       const { jwt, account } = await loginStaff(70);
       await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
+      await ensurePasskeyPage();
 
-      await gotoWithSession(page, '/hardware-key', jwt);
+      await gotoWithSession(page, SECURE_SIGN_IN, jwt);
       await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
       const options = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/registration/options'));
       await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
-      // this stack's app origin is no WebAuthn origin of the API (http on a host other than localhost)
+      // the API of this stack has no WebAuthn origin (SERVICES_URL is plain http on a host other than localhost)
       expect((await options).status()).toBe(503);
       await expect(page.getByRole('heading', { name: 'This browser cannot use your YubiKey' })).toBeVisible();
       expect(await keyCount(account)).toBe(0);
@@ -304,15 +315,16 @@ test.describe('Staff hardware-key login', () => {
         credentialId: createFakeCredentialId(),
       });
       await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
+      await ensurePasskeyPage();
 
-      await gotoWithSession(page, '/hardware-key', jwt);
+      await gotoWithSession(page, SECURE_SIGN_IN, jwt);
       await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
       await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toBeVisible();
       const options = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/registration/options'));
       await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
-      // the first factor may add a key to an account that has one; this stack's app origin is no WebAuthn origin of
-      // the API (http on a host other than localhost), so the API answers WebAuthnUnavailable
+      // the first factor may add a key to an account that has one; the API of this stack has no WebAuthn origin
+      // (SERVICES_URL is plain http on a host other than localhost), so it answers WebAuthnUnavailable
       expect((await options).status()).toBe(503);
       await expect(page.getByRole('heading', { name: 'This browser cannot use your YubiKey' })).toBeVisible();
       expect(await keyCount(account)).toBe(1);
@@ -385,8 +397,9 @@ test.describe('Staff hardware-key login', () => {
       const exp = tokenClaims(staff.jwt).exp;
       if (exp == null) throw new Error('the staff token has no expiry');
       await page.clock.install();
+      await ensurePasskeyPage();
 
-      await gotoWithSession(page, '/hardware-key', staff.jwt);
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
       await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
       // the browser's clock moves past the end of the sign-in token; the API's clock stays where it is
       await page.clock.fastForward(exp * 1000 - Date.now() + 60_000);
