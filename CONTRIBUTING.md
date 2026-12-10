@@ -490,7 +490,9 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `pr`, `head` and `base`, or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
   exactly the step that fails a dispatch whose branch moved (exactly the keys `name`, `if`, `env` and `run`: no
   `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass), or has a later step
-  whose `if:` uses `always()`, `failure()` or `cancelled()` (nothing may run on a moved head after the first step) (the summary job `Build and test`: exactly
+  whose `if:` can be true after a failed first step (evaluated with `success()` false, `failure()` and `always()` true,
+  `cancelled()` false, function names in any case, and GitHub's implicit `success() &&` only where no status function
+  appears; so `!success()`, `success() || true` and `Always()` fail, a plain `success()` passes) (the summary job `Build and test`: exactly
   `!cancelled() && (light gate)`);
 - the gate does not dispatch exactly the light workflows, with `--ref` of the head branch and the inputs `pr`, `head`
   and `base`, or lacks its checks (open, same repository, base `develop`, draft label `ci`, marker, title prefix

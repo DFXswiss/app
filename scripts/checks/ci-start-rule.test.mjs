@@ -157,11 +157,28 @@ export const isStaleStep = (step) =>
   // working-directory would let a moved branch pass.
   sortedJson(Object.keys(step)) === sortedJson(STALE_STEP_KEYS);
 export const STALE_STEP_KEYS = ['name', 'if', 'env', 'run'];
-// A later step of a light job may not run after a failed step: always(), failure(), cancelled() and !cancelled() are
-// refused in its `if:`. A cleanup step that needs it and checks out nothing of the moved head would be listed here as
-// `<file>:<job>:<step name>`; there is none.
-export const STATUS_FUNCTION = /\b(?:always|failure|cancelled)\s*\(/;
+// A later step of a light job may not run after a failed step. Its `if:` is evaluated as after a failed first step:
+// success() false, failure() true, always() true, cancelled() false, function names in any case. Without a status
+// function GitHub adds `success() &&`; with one (`!success()`, `success() || true`, `Always()`) it does not. Every step
+// whose condition can be true there is refused; a plain `if: success()` stays allowed. A cleanup step that needs it and
+// checks out nothing of the moved head would be listed here as `<file>:<job>:<step name>`; there is none.
+export const STATUS_FUNCTION = /\b(?:success|failure|always|cancelled)\s*\(/i;
 export const ALLOWED_STATUS_STEPS = [];
+// The contexts a later step is judged in: a dispatch on a moved branch and on the tip, a push, a release pull request.
+const failedContexts = () =>
+  [
+    dispatchContext(OTHER_SHA),
+    dispatchContext(SHA),
+    pushContext('develop'),
+    prContext('pull_request', { action: 'opened', base: 'staging', head: 'develop', draft: false, labels: [], fork: false }),
+  ].map((context) => ({ ...context, __failed: true, __cancelled: false }));
+// Whether a later step's `if:` can be true after a failed step; throws when the evaluator cannot read it.
+export function runsAfterFailure(condition) {
+  if (condition === undefined || condition === null) return false;
+  const text = normalize(String(condition));
+  const expression = STATUS_FUNCTION.test(text) ? text : `success() && (${text})`;
+  return failedContexts().some((context) => truthy(compile(expression)(context)));
+}
 // The gate every job of a light workflow carries (compared after whitespace normalisation).
 export const LIGHT_GATE = `(${PUSH_CLAUSE}) || (${RELEASE_PR}) || (${DISPATCH_CLAUSE})`;
 
@@ -1249,8 +1266,16 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
         fail('c', `light job ${id} has continue-on-error; a failed light job must fail its run`);
       }
       (job.steps ?? []).slice(1).forEach((step, index) => {
-        if (STATUS_FUNCTION.test(normalize(step.if)) && !ALLOWED_STATUS_STEPS.includes(`${name}:${id}:${step.name}`)) {
-          fail('c', `light job ${id} step ${index + 2} "${step.name ?? ''}" runs on a status function; after the fail-closed first step nothing may run on a moved head`);
+        if (ALLOWED_STATUS_STEPS.includes(`${name}:${id}:${step.name}`)) return;
+        let runs;
+        try {
+          runs = runsAfterFailure(step.if);
+        } catch (error) {
+          fail('c', `light job ${id} step ${index + 2} "${step.name ?? ''}": ${error.message}`);
+          return;
+        }
+        if (runs) {
+          fail('c', `light job ${id} step ${index + 2} "${step.name ?? ''}" can run after a failed step; after the fail-closed first step nothing may run on a moved head`);
         }
       });
       if (!isStaleStep((job.steps ?? [])[0])) {
@@ -1769,6 +1794,16 @@ test('every canceller enters exactly the group of its target for a pushed branch
   assert.deepEqual(triggers(lightCanceller).push['branches-ignore'], PUSH_BRANCHES);
 });
 
+test('a later light step is judged as after a failed step: only conditions that stay false there pass', () => {
+  for (const condition of [undefined, 'success()', '${{ success() }}', "github.event_name == 'push'", 'true', "success() && github.ref == 'refs/heads/develop'", 'SUCCESS()', '!always()', 'cancelled()']) {
+    assert.equal(runsAfterFailure(condition), false, String(condition));
+  }
+  for (const condition of ['always()', 'Always()', 'ALWAYS()', 'failure()', 'Failure()', '!cancelled()', '${{ !success() }}', 'success() || true', "failure() || github.event_name == 'push'", '!Success()']) {
+    assert.equal(runsAfterFailure(condition), true, condition);
+  }
+  assert.throws(() => runsAfterFailure('hashFiles(x)'), /unknown function/);
+});
+
 test('the gate step filter and dispatch are the pinned ones in the real workflow', () => {
   const run = parse(readWorkflow('ci-after-review-1.yml')).jobs.dispatch.steps[0].run;
   for (const piece of [...GATE_EXITS, ...GATE_FILTER, ...GATE_PIECES, GATE_DISPATCH]) assert.ok(run.includes(piece), piece);
@@ -1946,6 +1981,10 @@ export const MUTATIONS = [
   ['S04a a later step on always()', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: always()\n', ['c']],
   ['S04b a later step on failure()', 'pr.yml', '      - name: Build widget\n        run: npm run widget:dev', '      - name: Build widget\n        if: failure()\n        run: npm run widget:dev', ['c']],
   ['S04c a later step on !cancelled()', 'pr.yml', '      - name: Every part passed\n', "      - name: Every part passed\n        if: ${{ !cancelled() }}\n", ['c']],
+  // Later steps judged as after a failed step: success() and any case of the status function names.
+  ['R01 a later step on success() || true', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: success() || true\n', ['c']],
+  ['R02 a later step on !success()', 'pr.yml', '      - name: Build widget\n        run: npm run widget:dev', '      - name: Build widget\n        if: ${{ !success() }}\n        run: npm run widget:dev', ['c']],
+  ['R03 a later step on Always()', 'pr.yml', '      - name: Every part passed\n', '      - name: Every part passed\n        if: Always()\n', ['c']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
@@ -2162,6 +2201,14 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
   ]) {
     assert.equal(runsBrowser(run), false, run);
   }
+});
+
+test('(c) a later light step with a plain if: success() passes; one that can run after a failure fails', () => {
+  assert.deepEqual(light(lightGood.replace('      - run: npm test', '      - if: success()\n        run: npm test')), []);
+  assert.match(
+    light(lightGood.replace('      - run: npm test', '      - if: Failure()\n        run: npm test')).join('\n'),
+    /\(c\) light job lint step 2 "" can run after a failed step/,
+  );
 });
 
 test('(c) the light gate, and for the summary exactly !cancelled() && (gate), on every light job', () => {
