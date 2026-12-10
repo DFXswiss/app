@@ -11,6 +11,8 @@ export interface WalletTradeMode {
   blockchain: Blockchain;
   // Close of the completion: back into the wallet.
   onDone: () => void;
+  // The form runs a payment from the wallet (from the click on): the wallet page holds its Back meanwhile.
+  onBusy?: (busy: boolean) => void;
 }
 
 export type WalletTradeKind = 'buy' | 'sell';
@@ -18,8 +20,16 @@ export type WalletTradeKind = 'buy' | 'sell';
 const BuyScreen = lazy(() => import('../../screens/buy.screen'));
 const SellScreen = lazy(() => import('../../screens/sell.screen'));
 
-export function WalletTrade({ kind, onDone }: { kind: WalletTradeKind; onDone: () => void }): JSX.Element {
-  const wallet: WalletTradeMode = { blockchain: Blockchain.BITCOIN, onDone };
+export function WalletTrade({
+  kind,
+  onDone,
+  onBusy,
+}: {
+  kind: WalletTradeKind;
+  onDone: () => void;
+  onBusy: (busy: boolean) => void;
+}): JSX.Element {
+  const wallet: WalletTradeMode = { blockchain: Blockchain.BITCOIN, onDone, onBusy };
   return (
     <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
       {kind === 'buy' ? <BuyScreen wallet={wallet} /> : <SellScreen wallet={wallet} />}

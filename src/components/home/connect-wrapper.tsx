@@ -28,8 +28,11 @@ const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
 
 // The DFX buy and sell forms of the passkey wallet's own pages, handed to the wallet from here, outside the wallet
 // folder: they run on the DFX API (the buy and sell exception of the wallet client rule).
-export function walletTrade(kind: WalletTradeKind, onDone: () => void): JSX.Element {
-  return <WalletTrade kind={kind} onDone={onDone} />;
+export function walletTrade(
+  kind: WalletTradeKind,
+  { onDone, onBusy }: { onDone: () => void; onBusy: (busy: boolean) => void },
+): JSX.Element {
+  return <WalletTrade kind={kind} onDone={onDone} onBusy={onBusy} />;
 }
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {

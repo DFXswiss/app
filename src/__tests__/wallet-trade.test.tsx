@@ -27,18 +27,20 @@ import { WalletTrade } from '../components/home/wallet-trade';
 describe('WalletTrade', () => {
   it('shows the app buy form in wallet mode on the Bitcoin chain, with a spinner while it loads', async () => {
     const onDone = jest.fn();
-    render(<WalletTrade kind="buy" onDone={onDone} />);
+    const onBusy = jest.fn();
+    render(<WalletTrade kind="buy" onDone={onDone} onBusy={onBusy} />);
     expect(screen.getByTestId('trade-loading')).toBeInTheDocument();
     expect(await screen.findByTestId('buy-screen')).toBeInTheDocument();
-    expect(mockBuyProps).toHaveBeenLastCalledWith({ wallet: { blockchain: 'Bitcoin', onDone } });
+    expect(mockBuyProps).toHaveBeenLastCalledWith({ wallet: { blockchain: 'Bitcoin', onDone, onBusy } });
     expect(mockSellProps).not.toHaveBeenCalled();
   });
 
   it('shows the app sell form in wallet mode on the Bitcoin chain', async () => {
     const onDone = jest.fn();
-    render(<WalletTrade kind="sell" onDone={onDone} />);
+    const onBusy = jest.fn();
+    render(<WalletTrade kind="sell" onDone={onDone} onBusy={onBusy} />);
     expect(await screen.findByTestId('sell-screen')).toBeInTheDocument();
-    expect(mockSellProps).toHaveBeenLastCalledWith({ wallet: { blockchain: 'Bitcoin', onDone } });
+    expect(mockSellProps).toHaveBeenLastCalledWith({ wallet: { blockchain: 'Bitcoin', onDone, onBusy } });
     expect(mockBuyProps).not.toHaveBeenCalled();
   });
 });

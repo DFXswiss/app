@@ -353,9 +353,10 @@ require(path);`,
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
     expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ trade: walletTrade }));
     const onDone = jest.fn();
-    const form = walletTrade('sell', onDone);
+    const onBusy = jest.fn();
+    const form = walletTrade('sell', { onDone, onBusy });
     expect(form.type).toBe(WalletTrade);
-    expect(form.props).toEqual({ kind: 'sell', onDone });
+    expect(form.props).toEqual({ kind: 'sell', onDone, onBusy });
   });
 
   it('hands the invite to the passkey connector for a link to another browser', async () => {

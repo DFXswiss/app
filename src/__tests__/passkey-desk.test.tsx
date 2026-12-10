@@ -307,12 +307,21 @@ function totalButton(): HTMLElement {
 
 // The DFX buy or sell form the wallet frames on /wallet/buy and /wallet/sell (connect-wrapper.tsx in the app).
 const mockTradeCalls = jest.fn();
-function mockTrade(kind: 'buy' | 'sell', onDone: () => void): JSX.Element {
-  mockTradeCalls(kind, onDone);
+function mockTrade(
+  kind: 'buy' | 'sell',
+  actions: { onDone: () => void; onBusy: (busy: boolean) => void },
+): JSX.Element {
+  mockTradeCalls(kind, actions);
   return (
     <div data-testid={`trade-${kind}`}>
-      <button type="button" onClick={onDone}>
+      <button type="button" onClick={actions.onDone}>
         Close order
+      </button>
+      <button type="button" onClick={() => actions.onBusy(true)}>
+        Start payment
+      </button>
+      <button type="button" onClick={() => actions.onBusy(false)}>
+        End payment
       </button>
     </div>
   );
@@ -1156,7 +1165,10 @@ describe('PasskeyDesk', () => {
     expect(within(buy).getByTestId('trade-buy')).toBeInTheDocument();
     // The form is asked for with the wallet's own DFX session only, never with an address.
     expect(mockIsOwnSession).toHaveBeenLastCalledWith(session.keys);
-    expect(mockTradeCalls).toHaveBeenLastCalledWith('buy', expect.any(Function));
+    expect(mockTradeCalls).toHaveBeenLastCalledWith('buy', {
+      onDone: expect.any(Function),
+      onBusy: expect.any(Function),
+    });
     expect(screen.queryByTestId('receive-panel')).not.toBeInTheDocument();
     // Opened from Receive: Back walks history back to the QR page.
     await click('Back', buy);
@@ -1234,6 +1246,41 @@ describe('PasskeyDesk', () => {
     await click('Try again', page('Sell'));
     expect(mockConnect).toHaveBeenCalledTimes(3);
     expect(screen.getByTestId('trade-sell')).toBeInTheDocument();
+  });
+
+  it('signs in again on the same page when the DFX session stops being the wallet own', async () => {
+    open();
+    const view = await renderDesk({}, '/wallet/sell');
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('trade-sell')).toBeInTheDocument();
+    // An expired session or another account's sign-in, while the page stays open.
+    mockOwnSession = false;
+    mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+    view.rerender(
+      <MemoryRouter initialEntries={['/wallet/sell']}>
+        <RouterProbe />
+        <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} />
+      </MemoryRouter>,
+    );
+    await act(async () => undefined);
+    expect(mockConnect).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('trade-sell')).not.toBeInTheDocument();
+    expect(within(page('Sell')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+    await click('Try again', page('Sell'));
+    expect(mockConnect).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('trade-sell')).toBeInTheDocument();
+  });
+
+  it('holds Back while the form runs a payment from the click on', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk({}, '/wallet/sell');
+    const back = within(page('Sell')).getByRole('button', { name: 'Back' });
+    expect(back).toBeEnabled();
+    await click('Start payment', page('Sell'));
+    expect(within(page('Sell')).getByRole('button', { name: 'Back' })).toBeDisabled();
+    await click('End payment', page('Sell'));
+    expect(within(page('Sell')).getByRole('button', { name: 'Back' })).toBeEnabled();
   });
 
   it('frames nothing on a trade page that got no form', async () => {
@@ -1380,8 +1427,8 @@ describe('PasskeyDesk', () => {
     await browse('/wallet/buy');
     expect(mockConnect).not.toHaveBeenCalled();
     expect(pathname()).toBe('/wallet/buy');
-    // A ring without keys has nothing to sign in with: no form, no status to wait for.
-    expect(page('Buy')).toBeInTheDocument();
+    // A ring without keys has nothing to sign in with: no form, no status to wait for, but a note what is missing.
+    expect(within(page('Buy')).getByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
     expect(screen.queryByTestId('dfx-spinner')).not.toBeInTheDocument();
     expect(screen.queryByTestId('trade-buy')).not.toBeInTheDocument();
     expect(mockIsOwnSession).not.toHaveBeenCalledWith(undefined);

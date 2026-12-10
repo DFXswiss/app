@@ -99,7 +99,12 @@ const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
 // folder (`trade`), because it runs on the DFX API; the wallet signs in to DFX with its own login address first, so
 // the form never shows or asks for a blockchain address.
 export type TradePage = 'buy' | 'sell';
-export type WalletTradeSlot = (page: TradePage, onDone: () => void) => JSX.Element;
+// onDone: the order is complete, back to the wallet. onBusy: the form runs a payment; the page holds its Back.
+export interface WalletTradeActions {
+  onDone: () => void;
+  onBusy: (busy: boolean) => void;
+}
+export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => JSX.Element;
 
 // Where a sign-in for a trade page started: the bank tile pushes the page after it; the page itself (a reload, a deep
 // link, browser history) stays where it is.
@@ -271,6 +276,8 @@ export default function PasskeyDesk({
   const currentPage = useRef(page);
   // The sign-in a trade page started on its own for this page and passkey; a tile click is not recorded.
   const pageAttempt = useRef<string | undefined>(undefined);
+  // The buy or sell form of a trade page runs a payment (reported by the form through onBusy).
+  const [tradeBusy, setTradeBusy] = useState(false);
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
   const invitationAttempt = useRef<string | undefined>(undefined);
   const walletApiRef = useRef(walletApi);
@@ -512,13 +519,17 @@ export default function PasskeyDesk({
   // page, and again when the DFX session stops being the wallet's own. A tile click is not repeated for the new
   // passkey; its own run drops the stale answer. busy is a dependency so a page sign-in that ends while the passkey
   // has changed gets another turn, deskSend so a page waits out a confirmed wallet payment. busyRef, not busy, is what
-  // startDfx reads: the replacement renders before busy=true does.
+  // startDfx reads: the replacement renders before busy=true does. An own session ends the attempt, so a session that
+  // later stops being the wallet's own on the same page (expired, another account signed in) gets a new sign-in.
   useEffect(() => {
     if (!isTradePage(page)) {
       pageAttempt.current = undefined;
       return;
     }
-    if (ownDfx) return;
+    if (ownDfx) {
+      pageAttempt.current = undefined;
+      return;
+    }
     if (pageAttempt.current === `${page}:${getOpenPasskey()?.token}`) return;
     startDfx(page, 'page');
   }, [page, token, busy, deskSend, ownDfx]);
@@ -828,9 +839,17 @@ export default function PasskeyDesk({
   // /wallet/buy and /wallet/sell: the DFX form once the DFX session is the wallet's own, until then the sign-in. No
   // blockchain address is shown here; the form gets none to show either (see WalletTradeSlot).
   function tradePage(current: TradePage): JSX.Element {
-    if (ownDfx) return trade ? trade(current, () => navigate(WALLET_PATHS.home)) : <></>;
-    // A passkey without keys cannot sign in to DFX: nothing to wait for.
-    if (!canUseKeys(open)) return <></>;
+    if (ownDfx) {
+      return trade ? trade(current, { onDone: () => navigate(WALLET_PATHS.home), onBusy: setTradeBusy }) : <></>;
+    }
+    // A passkey without keys cannot sign in to DFX: the page says so instead of waiting.
+    if (!open || !canUseKeys(open)) {
+      return (
+        <p role="alert" className="px-4 pt-4 text-dfxRed-150" data-testid="passkey-trade-locked">
+          {t(PASSKEY_LOCKED)}
+        </p>
+      );
+    }
     const failed = !dfxPending && noteKind === 'dfx' && note !== undefined;
     if (!failed) {
       return (
@@ -925,9 +944,10 @@ export default function PasskeyDesk({
   if (page !== 'home') {
     const current = page;
     // A payment in flight keeps its page: the desk send on the send pages, any wallet payment (also the sell's own) on a
-    // trade page, whose form would lose its result.
+    // trade page, whose form would lose its result, and on a trade page also the form's own run from the click on
+    // (fees, preparation), before the payment holds the wallet.
     const sendBusy = isTradePage(current)
-      ? submissionPending
+      ? submissionPending || tradeBusy
       : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
     return (
       <main
