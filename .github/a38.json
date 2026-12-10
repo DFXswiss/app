@@ -242,7 +242,7 @@
     {
       "workflow": ".github/workflows/a38-pr-event.yml",
       "job": "event",
-      "reason": "Permission-less pull_request signal of the release pull requests that starts the A38 guard on workflow_run (replaces pull_request_target). One echo step, no checkout. Not a code or test suite."
+      "reason": "Permission-less pull_request signal of the release pull requests: a case-sensitive check of head and base and one echo step, no checkout; its successful run starts the A38 guard on workflow_run. Not a code or test suite."
     }
   ]
 }

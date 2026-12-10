@@ -770,6 +770,9 @@ export function commentContext({ body, association, onPullRequest = true, type =
   };
 }
 
+// GitHub fills workflow_run.pull_requests with the open pull requests whose head branch matches the run's, whatever
+// the event: a dispatched run of an open same-repository pull request carries that pull request (pass `base`), one
+// without an open pull request carries none.
 export function workflowRunContext({ name, event, headBranch, base, fork, conclusion = 'success' }) {
   return {
     github: {
@@ -2515,6 +2518,27 @@ test('the guard runs for its marker comments, dispatched and release light runs,
     ),
     true,
   );
+  // A dispatched run of an open pull request carries it in workflow_run.pull_requests: the same decisions hold.
+  for (const [conclusion, runs] of [
+    ['success', true],
+    ['failure', true],
+    ['cancelled', false],
+  ]) {
+    assert.equal(
+      jobRuns(
+        GUARD_IF,
+        workflowRunContext({
+          name: 'PR CI',
+          event: 'workflow_dispatch',
+          headBranch: 'feature',
+          base: 'develop',
+          conclusion,
+        }),
+      ),
+      runs,
+      `dispatched run with its pull request, ${conclusion}`,
+    );
+  }
   for (const name of ['a38 pr event', 'PR CI']) {
     assert.equal(
       jobRuns(GUARD_IF, workflowRunContext({ name, event: 'pull_request', headBranch: 'develop', base: 'staging' })),
