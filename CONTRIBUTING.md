@@ -339,8 +339,16 @@ gh workflow run pr.yml --repo DFXswiss/app --ref <head branch> -f pr=<number> -f
 A light job on a dispatch fails closed when the branch moved: when a newer commit reached the branch between the
 gate's check and its dispatch (`inputs.head` is no longer `github.sha`), the first step of every light job, the summary
 job included, fails before any checkout ("the branch moved after the gate's check; post Review 1 for the new head").
-It does not end skipped, because a skipped required check counts as passed. This costs a runner for seconds, and only
-in that race; the new commit needs its own Review 1 comment. The gate acts only from the default branch: GitHub runs `issue_comment` workflows from there.
+It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race is a runner
+for seconds, and the failed dispatched run then also starts one `dfx pr guard` job for the unreviewed head (its
+`workflow_run` conclusion is `failure`, not `cancelled`); the new commit needs its own Review 1 comment.
+
+**Where the workflows run from.** The gate (`issue_comment`) and `dfx pr guard` (`issue_comment`, `schedule`,
+`workflow_run`) run from the default branch, so a change to them acts only after its merge; a run of the gate by hand
+uses the ref it names (`--ref develop`). The light runs the gate dispatches run from the head branch's files, and the
+cancellers (`push`, and `pull_request` `closed`) run from the files of the event's commit (the pushed commit, or the
+closed pull request's last merge commit), not from the default branch; a branch from before this rule therefore has
+no cancellers of its own.
 
 **How to start CI on a pull request:**
 
@@ -437,7 +445,10 @@ release pull request's light run), and never a run of a branch of this repositor
 seconds and are not cancelled by its close; a newer event of the same pull request cancels them. The
 canceller's only job is skipped by `if: github.event_name != 'push' && github.event_name != 'pull_request'` (false on
 both of its triggers) and takes no runner, and its name `cancel older run` is no required check name (a skipped
-required check counts as passing). The deploy workflows keep their own serialized groups.
+required check counts as passing). The deploy workflows keep their own serialized groups. A commit message with
+`[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or a `skip-checks: true` trailer starts no `push`
+workflow, so the cancellers do not fire and the older run of that branch keeps running; such markers must not be used
+in this repository.
 
 **What still runs before Review 1:** no check, build, test or signal run of a pull request. Two runs belong to the
 review process itself and run only on A38 comments of the authors listed below (the gate then checks the poster's write permission, the guard judges the author itself), each without a checkout and without code of the pull

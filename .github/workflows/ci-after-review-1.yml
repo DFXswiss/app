@@ -27,7 +27,9 @@
 #   `defects` value of the comment), and whose lanes, where its JSON names them, are those of the
 #   first run (`conformity-a`, `logic-a`; the guard reads `conformity-b`/`logic-b` as the second run).
 # Then it dispatches every light workflow on the head branch. A light job fails a dispatch in its first
-# step when `inputs.head` is no longer the tip of the branch.
+# step when `inputs.head` is no longer the tip of the branch. The accepted cost of that race is a runner
+# for seconds, and the failed run then also starts one dfx pr guard job for the unreviewed head (its
+# workflow_run conclusion is failure, not cancelled).
 # Before each dispatch it reads that workflow file at the head commit through the API (as data, with
 # yq; nothing of it runs here) and dispatches it only when the file declares the input head, passing
 # the inputs pr, head and base it declares. Any other file (the pr.yml from before this rule with
@@ -40,7 +42,8 @@
 # By hand (a person, for example on a draft that got `ci` after its Review 1):
 #   gh workflow run ci-after-review-1.yml --repo DFXswiss/app --ref develop -f pr=<number>
 #
-# The workflow acts only from the default branch (GitHub runs issue_comment workflows from there).
+# On a comment the workflow runs from the default branch (GitHub runs issue_comment workflows from there), so
+# a change to it acts only after its merge; a run by hand uses the ref it names (--ref develop).
 
 name: ci after review 1
 

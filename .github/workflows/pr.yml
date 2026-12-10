@@ -8,8 +8,9 @@
 #   a draft also needs the label `ci` for that. A person can dispatch it the same way by hand.
 # - Every job fails a dispatch in its first step, before any checkout, when `inputs.head` is no longer
 #   `github.sha` (fail closed; a skipped required check would count as passed), that is when a newer
-#   commit reached the branch between the gate's check and the dispatch. That costs a runner for
-#   seconds, and only in that race; the new head needs its own Review 1 comment.
+#   commit reached the branch between the gate's check and the dispatch. The accepted cost of that
+#   race is a runner for seconds and one dfx pr guard job that the failed run starts for the
+#   unreviewed head; the new head needs its own Review 1 comment.
 # - The release pull requests develop -> staging and staging -> main (opened by
 #   auto-release-pr.yaml, head in this repository) are the only pull requests with a pull_request
 #   run: the trigger is filtered to the bases staging and main, and the job gate checks base, head

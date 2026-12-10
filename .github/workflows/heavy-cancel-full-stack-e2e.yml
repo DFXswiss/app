@@ -7,6 +7,9 @@
 # staging or main, a release pull request, a head develop, staging or main, a fork) is keyed by its number: closing it
 # cancels its own runs (a release pull request's light run has that key) and never a run of a branch here. Its only job is skipped by its `if:` (false on both
 # triggers) and takes no runner; its name is no required check name (a skipped required check counts as passed).
+# It runs from the files of the event's commit (the pushed commit, or the closed pull request's last merge commit),
+# not from the default branch. A commit message with [skip ci], [ci skip], [no ci], [skip actions], [actions skip]
+# or a skip-checks: true trailer starts no push workflow, so this canceller does not fire; such markers are not used.
 
 name: cancel Full-stack E2E
 
