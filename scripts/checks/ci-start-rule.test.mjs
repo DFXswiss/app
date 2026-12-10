@@ -166,6 +166,10 @@ export const LIGHT_JOB_ENV = {};
 // container `pre-entrypoint`) before the fail-closed first step and write BASH_ENV or PATH through $GITHUB_ENV or
 // $GITHUB_PATH, or start a container (`runs.using: docker`); local actions and `docker://` images included.
 export const LIGHT_ACTIONS = { 'pr.yml': ['actions/checkout@v4', 'actions/setup-node@v4'] };
+// The runner of every light job, exactly: another runner (a self-hosted one with its own environment) could change how
+// the fail-closed first step runs. That step's whole `run` text is pinned by STALE_STEP (exact equality after trimming),
+// so an early `exit 0` on GITHUB_ACTIONS or RUNNER_OS, or a conditional `exit 1`, fails the test.
+export const LIGHT_RUNS_ON = 'ubuntu-latest';
 // A later step of a light job may not run after a failed step. The rule is syntactic, so it holds for every event and
 // value: after `${{ }}` is unwrapped and with function names in any case, an `if:` without a status function is allowed
 // (GitHub adds `success() &&`); one with a status function is allowed only when it is exactly `success()` or a
@@ -1356,6 +1360,7 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     }
     for (const [id, job] of jobs) {
       if ('defaults' in job) fail('c', `light job ${id} has defaults; they could change how the fail-closed first step runs`);
+      if (job['runs-on'] !== LIGHT_RUNS_ON) fail('c', `light job ${id} must run on exactly ${LIGHT_RUNS_ON}`);
       if (sortedJson(job.env ?? {}) !== sortedJson(LIGHT_JOB_ENV)) {
         fail('c', `light job ${id} env must be exactly ${sortedJson(LIGHT_JOB_ENV)}`);
       }
@@ -2211,6 +2216,13 @@ export const MUTATIONS = [
   ['W02 a local action in the Unit tests job', 'pr.yml', '      - name: Run tests\n', '      - name: Prepare\n        uses: ./.github/actions/prepare\n\n      - name: Run tests\n', ['b']],
   ['W03 a docker action in the Build widget job', 'pr.yml', '      - name: Build widget\n        run: npm run widget:dev', '      - name: Image\n        uses: docker://alpine:3\n      - name: Build widget\n        run: npm run widget:dev', ['b']],
   ['W04 checkout at another ref', 'pr.yml', 'uses: actions/checkout@v4', 'uses: actions/checkout@main', ['b']],
+  // The whole run text of the fail-closed first step and the runner.
+  ['Y01 first step exits early on GITHUB_ACTIONS', 'pr.yml', '        run: |\n          echo "::error::The branch moved', '        run: |\n          [ -n "${GITHUB_ACTIONS:-}" ] && exit 0\n          echo "::error::The branch moved', ['c']],
+  ['Y02 first step exits early on RUNNER_OS', 'pr.yml', '        run: |\n          echo "::error::The branch moved', '        run: |\n          [ "${RUNNER_OS:-}" = Linux ] && exit 0\n          echo "::error::The branch moved', ['c']],
+  ['Y03 first step exits 1 only conditionally', 'pr.yml', 'post Review 1 for the new head."\n          exit 1\n', 'post Review 1 for the new head."\n          [ -z "${CI:-}" ] && exit 1\n', ['c']],
+  ['Y04 summary first step exits 0', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, `${STALE_YAML.replace('          exit 1\n', '          exit 0\n')}      - name: Every part passed`, ['c']],
+  ['Y05 lint job on another runner', 'pr.yml', '    runs-on: ubuntu-latest\n    # Guard, not a target', '    runs-on: self-hosted\n    # Guard, not a target', ['c']],
+  ['Y06 summary job on another runner', 'pr.yml', '    runs-on: ubuntu-latest\n    timeout-minutes: 1\n', '    runs-on: [self-hosted, linux]\n    timeout-minutes: 1\n', ['c']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],

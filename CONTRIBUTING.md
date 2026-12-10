@@ -487,7 +487,9 @@ Review 1 comment for that head (and `ci` on a draft) or a light run a person sta
 synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and `workflow_dispatch` with the inputs
   `pr`, `head` and `base`, or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
   exactly the step that fails a dispatch whose branch moved (exactly the keys `name`, `if`, `env` and `run`: no
-  `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass), or when the light
+  `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass; its whole `run` text is
+  pinned exactly, so an early `exit 0` on `GITHUB_ACTIONS` or `RUNNER_OS` or a conditional `exit 1` fails), or a light
+  job runs on anything but exactly `ubuntu-latest`, or when the light
   workflow or a light job has `defaults` (a `shell: 'true {0}'` there would neutralise that step), or the workflow `env`
   is not exactly `NODE_VERSION: '24.x'`, or a light job has an `env` of its own (an inherited `BASH_ENV`, `ENV`,
   `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*` or `PATH` would change what bash runs), or has a later step
