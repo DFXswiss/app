@@ -380,6 +380,20 @@ describe('/wallet passkey entry', () => {
     expect(getMode('/wallet')).toBe(SpecialMode.WALLET);
   });
 
+  // The router matches /Wallet as /wallet; the wallet does too, so no letter case shows the main app's grid.
+  it('treats a wallet route in any letter case as the wallet entry, keeping the case of a txid', () => {
+    expect(getMode('/Wallet')).toBe(SpecialMode.WALLET);
+    expect(getMode('/WALLET/receive')).toBe(SpecialMode.WALLET);
+    expect(getMode('/Wallet/Tx/AbC')).toBe(SpecialMode.WALLET);
+    expect(getMode('/Wallet/xyz')).toBeUndefined();
+    for (const path of ['/Wallet', '/WALLET/receive']) {
+      const view = renderAt(path);
+      expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+      expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
+      view.unmount();
+    }
+  });
+
   it('treats exactly the known wallet routes as the wallet entry', () => {
     for (const path of Object.values(WALLET_PATHS)) {
       expect(getMode(path)).toBe(SpecialMode.WALLET);

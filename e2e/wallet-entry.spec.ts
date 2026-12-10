@@ -173,9 +173,9 @@ async function shoot(
   }
   if (prepare) await prepare(page);
   // The header logo is the bundled `DFX` image on the standalone design and the remote `logo` image elsewhere.
-  await page.locator('img[alt="DFX"], img[alt="logo"]').evaluateAll((images: HTMLImageElement[]) =>
-    Promise.all(images.map((image) => image.decode())),
-  );
+  await page
+    .locator('img[alt="DFX"], img[alt="logo"]')
+    .evaluateAll((images: HTMLImageElement[]) => Promise.all(images.map((image) => image.decode())));
   await expect(page).toHaveScreenshot(name, { fullPage: true, animations: 'disabled' });
 }
 
@@ -244,9 +244,11 @@ test.describe('/wallet passkey entry', () => {
     await plantAccountToken(page);
     await installRoutes(page);
     await page.goto('/wallet?lang=en');
-    // A DFX session that existed when /wallet opened shows the unlock form, with the header.
+    // A DFX session that existed when /wallet opened shows the unlock form, without the main app's header: the
+    // wallet is a product of its own, no logo link to / and no menu.
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
-    await expect(page.getByRole('img', { name: 'DFX' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
+    await expect(page.locator('a[href="/"]')).toHaveCount(0);
     await page.waitForFunction(() => typeof (window as unknown as PasskeyWindow).__dfxSetOpenPasskey === 'function');
     await page.evaluate(() => {
       // A wallet-api session without a key ring: the desk renders, loads no account and derives nothing.

@@ -5,7 +5,7 @@ import { isWalletArea, WALLET_PATHS, WALLET_ROOT } from '../components/home/wall
 
 // The passkey wallet under /wallet is a product of its own (owner decision of 2026-12-10): no wallet screen links
 // or navigates into the main app. This check reads every wallet UI file and fails on any link target (`href`) or
-// navigation (`navigate`, `router.navigate`, `location`, `window.open`) that may lead outside /wallet. The app frame
+// navigation (`navigate`, `router.navigate`, `location`, `window.open`, a router `to`) that may lead outside /wallet. The app frame
 // around the wallet (header, home grid, error page) is covered by layout.test.tsx, wallet-entry.test.tsx and
 // error-screen-message.test.tsx.
 
@@ -59,8 +59,27 @@ export function findExits(name: string, text: string): string[] {
       exits.push(`${name}:${line + 1} ${key.slice(name.length + 1)}`);
     }
   };
+  // `navigate` may only be called. Handed on as a value or renamed (`const go = navigate`, `{ navigate: go }`,
+  // `useNavigate()`), its later calls would escape the check, so such a use counts as a way out of its own.
+  const navigateEscapes = (node: ts.Node): boolean => {
+    if (ts.isCallExpression(node) && node.expression.getText(source) === 'useNavigate') return true;
+    if (ts.isBindingElement(node)) {
+      const property = node.propertyName?.getText(source);
+      return property === 'navigate' && node.name.getText(source) !== 'navigate';
+    }
+    if (!ts.isIdentifier(node) || node.text !== 'navigate') return false;
+    const parent = node.parent;
+    if (ts.isBindingElement(parent)) return false;
+    if (ts.isCallExpression(parent) && parent.expression === node) return false;
+    if (ts.isPropertyAccessExpression(parent) && parent.name === node) {
+      return !(ts.isCallExpression(parent.parent) && parent.parent.expression === parent);
+    }
+    return true;
+  };
   const visit = (node: ts.Node): void => {
-    if (ts.isJsxAttribute(node) && node.name.getText(source) === 'href' && node.initializer) {
+    if (navigateEscapes(node)) {
+      report(node.parent && ts.isIdentifier(node) ? node.parent : node, false);
+    } else if (ts.isJsxAttribute(node) && ['href', 'to'].includes(node.name.getText(source)) && node.initializer) {
       const value = ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer;
       report(node, value != null && targetAllowed(value as ts.Expression, source));
     } else if (ts.isCallExpression(node) && NAVIGATE.test(node.expression.getText(source))) {
@@ -114,6 +133,12 @@ describe('the passkey wallet has no way into the main app', () => {
     ['a location change', "window.location.href = '/'"],
     ['a location assign', "location.assign('/login')"],
     ['a new window of the main app', "window.open('/buy')"],
+    ['a router link', '<Link to="/">DFX</Link>'],
+    ['a router redirect', '<Navigate to="/account" />'],
+    ['navigate handed on as a value', 'const go = navigate'],
+    ['navigate renamed when destructured', 'const { navigate: go } = useNavigation()'],
+    ["react-router's own navigate", 'const go = useNavigate()'],
+    ['a router navigate handed on', 'const go = router.navigate'],
   ])('reports %s', (_name, code) => {
     expect(findExits('mutant.tsx', `export const x = () => { ${code}; };`)).toHaveLength(1);
   });
@@ -125,6 +150,8 @@ describe('the passkey wallet has no way into the main app', () => {
     ['a transaction page', 'navigate(walletTxPath(txid))'],
     ['a literal wallet page with a query', "navigate('/wallet/send?x=1')"],
     ['a history step', 'navigate(-1)'],
+    ['the navigation hook', 'const { navigate } = useNavigation()'],
+    ['a router link inside the wallet', '<Link to={WALLET_PATHS.send}>Send</Link>'],
     ['another site', "<a href='https://mempool.space/tx/1'>tx</a>"],
   ])('accepts %s', (_name, code) => {
     expect(findExits('mutant.tsx', `export const x = () => { ${code}; };`)).toEqual([]);
