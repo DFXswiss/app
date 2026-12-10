@@ -313,8 +313,9 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('No device was selected. Connect your device and try again.');
   });
 
-  // wallet-api decides whether an account key is registered already: the page sends it and shows the refusal.
-  it('sends an account wallet-api already holds and shows its refusal, on a test network', async () => {
+  // wallet-api decides whether an account key is registered already: the page sends it and shows the refusal of a key it
+  // holds in another form (the passkey wallet, an imported seed, an xpub wallet with another descriptor).
+  it('sends an account wallet-api holds in another form and shows its refusal, on a test network', async () => {
     getWallets.mockResolvedValue({ items: [wallet({ blockchains: ['BitcoinTestnet4'] })] });
     createXpubWallet.mockRejectedValue({ statusCode: 409, code: 'DescriptorRegisteredInAccount' });
     setOpenPasskey(session('testnet4'));
@@ -339,17 +340,32 @@ describe('PasskeyHardwarePage', () => {
     expect(getWallets).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the existing wallet when wallet-api answers it for an account it holds already', async () => {
+  // A device registered before (another visit, a reload): wallet-api answers its existing xpub wallet (200,
+  // wallet-api#117), the page keeps the device for that wallet and checks the address on it.
+  it('connects a device registered before to the existing wallet wallet-api answers and checks the address', async () => {
+    const device = opened;
     getWallets.mockResolvedValue({ items: [wallet()] });
+    createXpubWallet.mockResolvedValue(wallet());
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
     await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
+    // Before a connect the account shows its address and asks for its device.
+    fireEvent.click(screen.getByRole('button', { name: 'Receive' }));
+    expect(screen.getByText('Connect the device of this account to check the address on it.')).toBeInTheDocument();
 
     await act(async () => fireEvent.click(screen.getAllByRole('button', { name: 'Connect with USB' })[0]));
 
     expect(createXpubWallet).toHaveBeenCalledTimes(1);
     expect(mockCloseDevice).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Check the address on the device' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // Still one account: the answered wallet is the one listed, not a second one.
+    expect(screen.getAllByRole('button', { name: 'Receive' })).toHaveLength(1);
+    expect(screen.getByTestId('hardware-receive-address')).toHaveTextContent(ADDRESS);
+
+    device.showAddress.mockResolvedValueOnce(ADDRESS);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' })));
+    expect(device.showAddress).toHaveBeenCalledWith(0, 0);
+    expect(screen.getByText('The device shows the same address.')).toBeInTheDocument();
   });
 
   it('shows the BitBox02 pairing code while the device waits for its confirmation', async () => {

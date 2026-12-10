@@ -128,8 +128,9 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   }, [sessionKey, backend]);
 
   // Reads the public account key from the device and sends it to wallet-api, which decides whether it registers it; the
-  // page shows the wallet it answers, or its refusal (an account it holds already, docs/hardware-wallets.md). The device
-  // stays connected in this tab for the address check of the answered wallet.
+  // page shows the wallet it answers - a new one, or the xpub wallet it holds for this key already - or its refusal (the
+  // key held in another form, docs/hardware-wallets.md). The device stays connected in this tab for the address check of
+  // the answered wallet.
   async function connectDevice(
     entry: DeviceSupport & { supported: true },
     session: OpenPasskey,

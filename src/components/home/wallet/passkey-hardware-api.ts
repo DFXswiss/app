@@ -50,8 +50,9 @@ export function hardwareBackend(walletApi: object): HardwareWalletBackend | unde
 
 /**
  * The entries of `GET wallet/wallets` this screen shows: the xpub wallets of the open blockchain. This only selects what
- * to display from wallet-api's answer, by two fields it returns; it computes nothing. `GET wallet/wallets` takes no
- * filter yet (docs/hardware-wallets.md, "Required API work"); once it does, the screen asks for these entries instead.
+ * to display from wallet-api's answer, by two fields it returns; it computes nothing. wallet-api takes the filter
+ * (`kind`, `blockchain`, wallet-api#117), but `getWallets` of the released client sends no query yet
+ * (docs/hardware-wallets.md, "Required API work"); once it does, the screen asks for these entries instead.
  */
 export function deviceAccounts(
   entries: HardwareWalletEntry[],
@@ -60,8 +61,10 @@ export function deviceAccounts(
   return entries.filter((entry) => entry.kind === 'xpub' && entry.blockchains.includes(blockchain));
 }
 
-// wallet-api's refusal of `POST wallet/wallets/xpub` for an account key this wallet account holds already (README of
-// wallet-api, "Wallets"): the passkey wallet, an imported seed or an xpub wallet on that blockchain.
+// wallet-api's refusal of `POST wallet/wallets/xpub` for an account key this wallet account holds in another form
+// (README of wallet-api, "Wallets"): the passkey wallet, an imported seed or an xpub wallet with another descriptor on
+// that blockchain. The same key as an xpub wallet with the same descriptor is no refusal: wallet-api answers that
+// wallet (200, wallet-api#117), and the page connects the device to it like to a new one.
 const ALREADY_REGISTERED = 'DescriptorRegisteredInAccount';
 
 export const HARDWARE_ACCOUNT_REGISTERED = 'This account is already in your wallet.';

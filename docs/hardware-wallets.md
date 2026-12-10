@@ -82,6 +82,11 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
   `1.12.0-beta.5`, which the app pins with its `@dfx.swiss/core`. wallet-api answers them once wallet-api#93 is
   merged; until then the page says that the accounts could not be loaded.
 - wallet-api#93: xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs wallet-api#95.
+- wallet-api#117 (merged): `POST wallet/wallets/xpub` answers the existing `xpub` wallet (200, with its `id`) for an
+  account key the account holds as one with the same descriptor, so a device registered before connects again and its
+  address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the passkey wallet,
+  an imported seed, an `xpub` wallet with another descriptor); the page shows it as "This account is already in your
+  wallet." and closes the device. The app looks nothing up itself.
 - wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
 - The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
   open wallet there today; its cases for adding a device account and paying from it are pending (`test.fixme`) until
@@ -91,11 +96,8 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
 ## Required API work
 
 - wallet-api names the receive address of an xpub wallet (its first unused index) instead of the app showing index 0.
-- `POST wallet/wallets/xpub` answers the existing `xpub` wallet (with its `id`) for an account key the account already
-  holds as one, instead of only 409 `DescriptorRegisteredInAccount`. Until then the app sends the key, shows that
-  refusal as "This account is already in your wallet." and closes the device, so the address check of such an account
-  needs this answer; the app looks nothing up itself.
-- `GET wallet/wallets` takes a filter by `kind` and `blockchain` (here `xpub` and the open network). Until then the
-  screen selects these entries from the whole list for display (`deviceAccounts`).
+- `getWallets` of `useWalletApi` sends the filter by `kind` and `blockchain` (here `xpub` and the open network), which
+  wallet-api takes since wallet-api#117. Until a client release does, the screen selects these entries from the whole
+  list for display (`deviceAccounts`).
 - wallet-api marks a device account as spendable by its device (not `WatchOnly`) and prepares its payments with the
   BIP-32 derivations and, for Trezor, the previous transactions.
