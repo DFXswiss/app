@@ -170,6 +170,13 @@ async function connectorSwitch(chainId: number) {
   }
 }
 
+// the emit the hook puts on the UniversalProvider's emitter before it reconnects on mount, which drops only the empty
+// account list of a chain change; the guard of an app's switch wraps it and gives it back afterwards
+async function chainChangeFilter(signerEvents: EventEmitter) {
+  await waitFor(() => expect(signerEvents.emit).not.toBe(EventEmitter.prototype.emit));
+  return signerEvents.emit;
+}
+
 // lets the pending promises run until the condition holds
 async function settle(condition: () => boolean) {
   for (let i = 0; i < 1000 && !condition(); i++) await Promise.resolve();
@@ -436,14 +443,15 @@ describe('the session account across a chain switch of the app', () => {
     const { state, signerEvents } = walletConnectSession([...ONLY_MAINNET]);
     mockSignMessage.mockResolvedValue('0xsignature');
     const { result } = await setup();
+    const filter = await chainChangeFilter(signerEvents);
     runTimersAtOnce();
 
     await expect(result.current.requestChangeToBlockchain(Blockchain.POLYGON)).resolves.toBeUndefined();
 
     expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
     await expect(result.current.signMessage('message', ADDRESS, Blockchain.POLYGON)).resolves.toBe('0xsignature');
-    // only the switch of the app is covered: an empty list afterwards (the wallet ends the session) still disconnects
-    expect(signerEvents.emit).toBe(EventEmitter.prototype.emit);
+    // the guard of the switch is gone: an empty list afterwards (the wallet ends the session) still disconnects
+    expect(signerEvents.emit).toBe(filter);
     signerEvents.emit('accountsChanged', []);
     expect(state.connected).toBe(false);
   });
@@ -503,6 +511,7 @@ describe('the session account across a chain switch of the app', () => {
       (args: unknown) => new Promise((resolve) => pending.push(() => resolve(reply(args)))),
     );
     const { result } = await setup();
+    const filter = await chainChangeFilter(signerEvents);
     runTimersAtOnce();
     const settle = async (condition: () => boolean) => {
       for (let i = 0; i < 50 && !condition(); i++) await Promise.resolve();
@@ -518,14 +527,14 @@ describe('the session account across a chain switch of the app', () => {
     pending[order[0]]();
     await switches[order[0]];
     expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
-    expect(signerEvents.emit).not.toBe(EventEmitter.prototype.emit);
+    expect(signerEvents.emit).not.toBe(filter);
 
     pending[order[1]]();
     await switches[order[1]];
     expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
 
-    // after both, the emitter is the provider's own again, so an empty list disconnects
-    expect(signerEvents.emit).toBe(EventEmitter.prototype.emit);
+    // after both, the emitter has the filter of a chain change only again, so an empty list on its own disconnects
+    expect(signerEvents.emit).toBe(filter);
     signerEvents.emit('accountsChanged', []);
     expect(state.connected).toBe(false);
   });
@@ -545,6 +554,7 @@ describe('the session account across a chain switch of the app', () => {
       });
       mockSwitchChain.mockImplementation(() => connectorSwitch(137));
       const { result } = await setup();
+      const filter = await chainChangeFilter(signerEvents);
       const timers = holdTimers();
 
       const change = result.current.requestChangeToBlockchain(Blockchain.POLYGON);
@@ -562,7 +572,7 @@ describe('the session account across a chain switch of the app', () => {
         method: 'wallet_addEthereumChain',
         params: [{ chainId: '0x89' }],
       });
-      expect(signerEvents.emit).toBe(EventEmitter.prototype.emit);
+      expect(signerEvents.emit).toBe(filter);
     },
   );
 
@@ -570,12 +580,118 @@ describe('the session account across a chain switch of the app', () => {
     const { signerEvents } = walletConnectSession([...ONLY_MAINNET]);
     mockProviderRequest.mockRejectedValue(Object.assign(new Error('Request denied.'), { code: 4001 }));
     const { result } = await setup();
+    const filter = await chainChangeFilter(signerEvents);
 
     await expect(result.current.requestChangeToBlockchain(Blockchain.POLYGON)).rejects.toBeInstanceOf(
       UserRejectedError,
     );
 
+    expect(signerEvents.emit).toBe(filter);
+  });
+});
+
+// Owner decision: a chain change the user starts in the wallet, to a chain the session lists no account for (one the
+// app does not cover, such as Gnosis 100), keeps the connection and its account as with @wagmi/connectors 5; the app
+// switches the wallet back to the asset's chain before its next send, without a new connect.
+describe('a chain change the user starts in the wallet', () => {
+  const ONLY_MAINNET = [`eip155:1:${ADDRESS}`];
+  const GNOSIS = 100;
+
+  it('keeps the connection and its account on a chain the session lists none for', async () => {
+    const { state, signerEvents, walletSwitches } = walletConnectSession([...ONLY_MAINNET]);
+    const { result } = await setup();
+    const filter = await chainChangeFilter(signerEvents);
+    mockSignMessage.mockResolvedValue('0xsignature');
+
+    walletSwitches(GNOSIS);
+
+    expect(state).toEqual({ chainId: GNOSIS, accounts: [ADDRESS], connected: true });
+    expect(signerEvents.emit).toBe(filter);
+    await expect(result.current.signMessage('message', ADDRESS, Blockchain.ETHEREUM)).resolves.toBe('0xsignature');
+  });
+
+  it('switches back to a chain of the app without a new connect', async () => {
+    const { state, signerEvents, walletSwitches } = walletConnectSession([...ONLY_MAINNET]);
+    const { result } = await setup();
+    await chainChangeFilter(signerEvents);
+    walletSwitches(GNOSIS);
+    mockGetConnection.mockReturnValue({ status: 'connected', isDisconnected: false, chainId: GNOSIS });
+    runTimersAtOnce();
+
+    await expect(result.current.requestChangeToBlockchain(Blockchain.ETHEREUM)).resolves.toBeUndefined();
+
+    expect(mockProviderRequest).toHaveBeenCalledWith({
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: '0x1' }],
+    });
+    expect(state).toEqual({ chainId: 1, accounts: [ADDRESS], connected: true });
+    expect(mockConnect).not.toHaveBeenCalled();
+    expect(mockReconnect).not.toHaveBeenCalled();
+  });
+
+  it('takes the accounts again when the user changes back to a chain of the session in the wallet', async () => {
+    const { state, signerEvents, walletSwitches } = walletConnectSession([...ONLY_MAINNET]);
+    await setup();
+    await chainChangeFilter(signerEvents);
+
+    walletSwitches(GNOSIS);
+    walletSwitches(1);
+
+    expect(state).toEqual({ chainId: 1, accounts: [ADDRESS], connected: true });
+  });
+
+  it('still disconnects on an empty list the wallet sends on its own after the change', async () => {
+    const { state, signerEvents, walletSwitches } = walletConnectSession([...ONLY_MAINNET]);
+    await setup();
+    await chainChangeFilter(signerEvents);
+
+    walletSwitches(GNOSIS);
+    expect(state.connected).toBe(true);
+    await Promise.resolve();
+    signerEvents.emit('accountsChanged', []);
+
+    expect(state).toEqual({ chainId: GNOSIS, accounts: [], connected: false });
+  });
+
+  it('puts the filter on the emitter only once, also across a connect', async () => {
+    const { state, signerEvents, walletSwitches } = walletConnectSession([...ONLY_MAINNET]);
+    const { result } = await setup();
+    const filter = await chainChangeFilter(signerEvents);
+
+    await result.current.connect(Blockchain.ETHEREUM, jest.fn());
+    walletSwitches(GNOSIS);
+
+    expect(signerEvents.emit).toBe(filter);
+    expect(state).toEqual({ chainId: GNOSIS, accounts: [ADDRESS], connected: true });
+  });
+
+  it('puts the filter on the emitter of a provider that was not there on mount when the user connects', async () => {
+    const { state, signerEvents, walletSwitches } = walletConnectSession([...ONLY_MAINNET], { exposeSigner: false });
+    const { result } = await setup();
+    await waitFor(() => expect(mockGetConnection).toHaveBeenCalled());
     expect(signerEvents.emit).toBe(EventEmitter.prototype.emit);
+    walletProvider.signer = { events: signerEvents };
+
+    await result.current.connect(Blockchain.ETHEREUM, jest.fn());
+    walletSwitches(GNOSIS);
+
+    expect(signerEvents.emit).not.toBe(EventEmitter.prototype.emit);
+    expect(state).toEqual({ chainId: GNOSIS, accounts: [ADDRESS], connected: true });
+  });
+
+  it.each([
+    ['has no UniversalProvider emitter', () => undefined],
+    ['has an emitter without emit', () => ({ events: {} })],
+  ])('leaves a chain change as it is when the provider %s', async (_case, signer) => {
+    const { state, signerEvents, walletSwitches } = walletConnectSession([...ONLY_MAINNET], { exposeSigner: false });
+    walletProvider.signer = signer();
+    await setup();
+    await waitFor(() => expect(mockGetConnection).toHaveBeenCalled());
+
+    walletSwitches(GNOSIS);
+
+    expect(signerEvents.emit).toBe(EventEmitter.prototype.emit);
+    expect(state).toEqual({ chainId: GNOSIS, accounts: [], connected: false });
   });
 });
 

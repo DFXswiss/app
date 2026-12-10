@@ -66,6 +66,9 @@ interface SessionEvents {
 // the emitter's own emit and the number of the app's switches that run on it at the moment, per emitter of a session
 const sessionAccountGuards = new WeakMap<SessionEvents, { emit: Emit; switches: number }>();
 
+// the emitters of a session that already drop the empty account list of a chain change, for the life of the provider
+const chainChangeFilters = new WeakSet<SessionEvents>();
+
 export interface WalletListings {
   listings: Record<string, WalletListing>;
 }
@@ -131,6 +134,7 @@ export function useWalletConnect(): WalletConnectInterface {
       await disconnect();
       const connector = getWalletConnectConnector();
       provider = (await connector.getProvider()) as WalletConnectProvider;
+      keepAccountsOnChainChange(provider);
       provider.events.on('display_uri', onConnectUri);
 
       const { accounts } = await wagmiConnect(config, {
@@ -159,6 +163,10 @@ export function useWalletConnect(): WalletConnectInterface {
 
   async function reconnect(): Promise<void> {
     try {
+      const connector = getWalletConnectConnector();
+      // before a connection can exist: a chain change in the wallet must not end it (see keepAccountsOnChainChange)
+      keepAccountsOnChainChange((await connector.getProvider()) as WalletConnectProvider);
+
       const { isDisconnected } = getConnection(config);
       if (isDisconnected) {
         await wagmiReconnect(config, { connectors: [getWalletConnectConnector()] });
@@ -273,6 +281,8 @@ export function useWalletConnect(): WalletConnectInterface {
   // that had to add the chain may report the switch, and with it the empty list, only after its answer.
   async function keepSessionAccounts<T>(connector: Connector, run: () => Promise<T>, chainId?: number): Promise<T> {
     const provider = (await connector.getProvider()) as WalletConnectProvider;
+    // the guard below restores the emit it found, so the filter of every chain change has to be in place first
+    keepAccountsOnChainChange(provider);
     const events = provider.signer?.events;
     if (!events) return run();
 
@@ -301,6 +311,32 @@ export function useWalletConnect(): WalletConnectInterface {
         sessionAccountGuards.delete(events);
       }
     }
+  }
+
+  // Keeps the connection and its account when the wallet changes to a chain the session lists no account for, also when
+  // the user changes it in the wallet (a chain outside the app's wagmi chains, for example), as the provider of
+  // @wagmi/connectors 5 did. The UniversalProvider (2.26.1) runs every chain change through `onChainChanged`, which emits
+  // `chainChanged` and then, in the same call, the session's accounts on the new chain (`emitAccountsChangedOnChainChange`),
+  // an empty list for such a chain; EthereumProvider would clear its accounts and the connector disconnect on it. For the
+  // life of the provider, only an empty `accountsChanged` that follows a `chainChanged` in the same task is dropped:
+  // an empty list the wallet sends on its own arrives in a later task and still disconnects, and a change back to a chain
+  // of the session passes its accounts. Without the emitter, or without its emit, nothing changes.
+  function keepAccountsOnChainChange(provider: WalletConnectProvider): void {
+    const events = provider.signer?.events;
+    const emit = events?.emit;
+    if (!events || typeof emit !== 'function' || chainChangeFilters.has(events)) return;
+
+    chainChangeFilters.add(events);
+    let changingChain = false;
+    events.emit = (event: string, ...args: unknown[]) => {
+      if (event === 'chainChanged') {
+        changingChain = true;
+        queueMicrotask(() => (changingChain = false));
+      } else if (changingChain && event === 'accountsChanged' && (args[0] as unknown[] | undefined)?.length === 0) {
+        return false;
+      }
+      return emit.call(events, event, ...args);
+    };
   }
 
   // Resolves when the provider reports the chain, at once when it is on it already or does not tell its chain, and at the
