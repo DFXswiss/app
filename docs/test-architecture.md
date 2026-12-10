@@ -1747,16 +1747,20 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   screen, or WalletConnect, whose relay the harness network cannot reach.
 - **The Trezor full-stack cases replace Trezor Suite.** `e2e-stack/specs/fixtures/trezor-suite.ts` answers the
   WebSocket that Trezor Connect 10 opens to Suite desktop (`ws://127.0.0.1:21335/connect-ws`) inside the page with
-  `page.routeWebSocket`, so no socket leaves the browser: it answers the handshake, and derives the addresses and signs
-  the login message with the keys of the public development seed (`test … junk`), as native SegWit mainnet addresses
-  with BIP-137 compact signatures for Bitcoin and as `personal_sign` signatures without `0x` for EVM; in one case it
-  answers the first call like a closed Suite dialog (`Method_Interrupted`, "Popup closed"). Without Suite desktop it
+  `page.routeWebSocket`, so no socket leaves the browser: it answers the handshake and pings, leaves a cancel
+  (`core-call-cancel`) unanswered as Suite desktop does, and derives the addresses and signs the login message with the
+  keys of the public development seed (`test … junk`), as native SegWit mainnet addresses with BIP-137 compact
+  signatures for Bitcoin and as `personal_sign` signatures without `0x` for EVM; in one case it answers the first call
+  like a closed Suite dialog (`Method_Interrupted`, "Popup closed"), in another it leaves the first call open and
+  answers each later call only after 25 seconds, longer than the 20 seconds Connect waits for the answer to a message
+  without a deadline of its own before it closes the socket. Without Suite desktop it
   answers `https://suite.trezor.io` (the Suite Web popup and its hidden bootstrap frame) with a page that refuses the
   handshake of the bootstrap frame (`storage-access-denied`). `e2e-stack/specs/trezor-suite.spec.ts` uses it. A green
   run proves, through the real frontend, the real Trezor Connect 10 in the page, the API's signature check and
   Postgres, that a Trezor signs in on Bitcoin with an address chosen from the loaded address list and on an EVM chain
   (Arbitrum), that a closed Suite dialog returns to the wallet selection with no error, no `POST /v1/log/clientError`,
-  no `POST /v1/auth` and no user row, and that a refused Suite Web handshake is shown and reported. It does not prove
+  no `POST /v1/auth` and no user row, that a retry behind a call Suite leaves open signs in on the same socket although
+  Suite confirms it only after 25 seconds, and that a refused Suite Web handshake is shown and reported. It does not prove
   that real Trezor Suite (desktop or Suite Web) or a Trezor device answers with exactly these shapes and codes, the
   Suite permission prompt, device choice and passphrase in Suite, Chrome's local network access prompt, quitting
   Suite desktop during a request, a popup the browser blocks, or a successful call through the Suite Web popup.

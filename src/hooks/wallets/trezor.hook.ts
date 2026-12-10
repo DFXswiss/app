@@ -23,9 +23,14 @@ export interface TrezorError {
 // opened it with `Handshake_Error` (or the failure's own text without a cancel code), so it stays an error. Connect 10
 // (popup/abstract.js `handleOpenFailure`, and `reset` when a new call finds the popup busy) may also answer an *older*
 // call still pending with `Method_Interrupted` and the text "Popup closed", the same answer as a closed popup. The hook
-// therefore keeps one call alive at a time (`latest`): a newer call ends the pending one at once as a cancel, asks
-// Connect to cancel it and ignores whatever it answers later. Then `Method_Interrupted` only reaches a call that is
-// still the latest, which means the user closed the popup or Suite.
+// therefore keeps one call alive at a time (`latest`): a newer call ends the pending one at once as a cancel and
+// ignores whatever it answers later. Then `Method_Interrupted` only reaches a call that is still the latest, which
+// means the user closed the popup or Suite.
+//
+// The hook does not call `TrezorConnect.cancel` for the superseded call. On Suite desktop Connect 10 sends the cancel
+// as a WebSocket message that waits 20 seconds for an answer Suite desktop never gives; when that time is up, Connect
+// rejects every message still waiting on the socket and closes it, so the newer call would fail. On Suite Web the newer
+// call takes over the popup by itself.
 const CANCEL_CODES = ['Method_Interrupted', 'Method_PermissionsNotGranted', 'Method_Cancel', 'Failure_ActionCancelled'];
 
 // Ends the pending call as a cancel; undefined while no call is pending.
@@ -34,10 +39,7 @@ let supersedePending: (() => void) | undefined;
 // Runs a Trezor Connect call as the latest one. Connect 10 does not time out a call that Suite never answers, so a call
 // that waits for an older one could wait forever: the newer call starts at once instead and supersedes the older.
 function latest<T>(call: () => Promise<T>): Promise<T> {
-  if (supersedePending) {
-    supersedePending();
-    TrezorConnect.cancel('superseded');
-  }
+  supersedePending?.();
 
   return new Promise<T>((resolve, reject) => {
     let current = true;

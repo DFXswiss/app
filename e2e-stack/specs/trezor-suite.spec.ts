@@ -12,6 +12,7 @@ import { recordAuthAndErrorReports } from './fixtures/injected-wallet';
 import {
   serveSuiteDesktop,
   serveSuiteWebRefusingHandshake,
+  SLOW_CONFIRM_MS,
   trezorBitcoinAddress,
   trezorEthereumAddress,
 } from './fixtures/trezor-suite';
@@ -111,6 +112,39 @@ test.describe('Trezor through Trezor Suite', () => {
         trezorBitcoinAddress(btcPath(0)),
       ]),
     ).toBeUndefined();
+  });
+
+  test('a retry behind a call Suite leaves open signs in, although Suite confirms each call only after 25 s', async ({
+    page,
+  }) => {
+    test.setTimeout(240000);
+
+    // The user leaves the Suite dialog of the first call open, goes back and starts again; Suite then takes longer
+    // than the 20 s Connect would wait for an answer to a cancel before closing the socket.
+    const suite = await serveSuiteDesktop(page, 'slow');
+    const sent = recordAuthAndErrorReports(page);
+    const address = trezorBitcoinAddress(btcPath(0));
+
+    await openTrezor(page, 'Bitcoin');
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+    await expect.poll(() => suite.calls.length, { timeout: 30000 }).toBe(1);
+
+    // the wallet pages keep one URL: the header's Back button returns to the hardware wallets
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.locator('[data-dfx-tile="trezor"]').click();
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+
+    await expect(page.getByText('Address index', { exact: true })).toBeVisible({ timeout: SLOW_CONFIRM_MS + 30000 });
+    await expect(page.getByText('Connection failed!')).toHaveCount(0);
+    await expect(page.getByText(address).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+
+    await expect.poll(() => sent, { timeout: SLOW_CONFIRM_MS + 30000 }).toContain('/v1/auth');
+    await expectSignedIn(page, address);
+    expect(suite.calls).toEqual([`getAddress ${btcPath(0)}`, `getAddress ${btcPath(0)}`, `signMessage ${btcPath(0)}`]);
+    expect(suite.notices).not.toContain('core-call-cancel');
+    expect(suite.closed).toBe(false);
+    expect(sent).toEqual(['/v1/auth']);
   });
 
   test('without Suite desktop, a failed Suite Web handshake is shown and reported as an error', async ({ page }) => {

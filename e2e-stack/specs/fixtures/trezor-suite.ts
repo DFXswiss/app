@@ -96,25 +96,46 @@ async function answerCall({ method, path, bundle, message }: Params): Promise<An
 // The answer of Trezor Connect when the user closes the Suite dialog (or the Suite Web popup) during a call.
 const CLOSED: Answer = { success: false, error: { message: 'Popup closed', code: 'Method_Interrupted' } };
 
+/**
+ * How long the user takes in `slow` mode to confirm a call in Suite: longer than the 20 seconds Trezor Connect gives a
+ * message on this socket that has no deadline of its own (a cancel, for example), after which Connect rejects every
+ * call still waiting and closes the socket.
+ */
+export const SLOW_CONFIRM_MS = 25000;
+
 export interface SuiteDesktop {
-  /** `answer`: Suite answers every call; `close`: the user closes the Suite dialog of the next call. */
-  mode: 'answer' | 'close';
+  /**
+   * `answer`: Suite answers every call; `close`: the user closes the Suite dialog of the next call; `slow`: the user
+   * leaves the Suite dialog of the next call open for good and confirms each later call after SLOW_CONFIRM_MS.
+   */
+  mode: 'answer' | 'close' | 'slow';
   /** The Connect methods Suite was asked for, in order, with the path or the number of bundled paths. */
   calls: string[];
+  /** The types of the messages Connect sent besides calls (handshakes, pings, cancels), in order. */
+  notices: string[];
+  /** Whether Connect closed the socket. */
+  closed: boolean;
 }
 
-/** Answers Connect's WebSocket to Suite desktop in this page. */
+/**
+ * Answers Connect's WebSocket to Suite desktop in this page. Like Suite desktop, it answers the handshake and pings and
+ * never answers a cancel (`core-call-cancel`): Suite desktop only passes a cancel on to its window.
+ */
 export async function serveSuiteDesktop(page: Page, mode: SuiteDesktop['mode'] = 'answer'): Promise<SuiteDesktop> {
-  const suite: SuiteDesktop = { mode, calls: [] };
+  const suite: SuiteDesktop = { mode, calls: [], notices: [], closed: false };
+  let held = false;
 
   await page.routeWebSocket(SUITE_DESKTOP, (ws: WebSocketRoute) => {
+    ws.onClose(() => {
+      suite.closed = true;
+    });
     ws.onMessage(async (raw) => {
       const request = JSON.parse(String(raw)) as { id: string; type: string; payload?: Params };
       const reply = (data: object) => ws.send(JSON.stringify({ id: request.id, ...data }));
 
       if (request.type !== 'iframe-call') {
-        // the handshake with the manifest, pings and cancel notices only need an answer
-        reply({ success: true, payload: {} });
+        suite.notices.push(request.type);
+        if (request.type !== 'core-call-cancel') reply({ success: true, payload: {} });
         return;
       }
 
@@ -124,6 +145,13 @@ export async function serveSuiteDesktop(page: Page, mode: SuiteDesktop['mode'] =
         suite.mode = 'answer';
         reply(CLOSED);
         return;
+      }
+      if (suite.mode === 'slow') {
+        if (!held) {
+          held = true;
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, SLOW_CONFIRM_MS));
       }
       reply(await answerCall(params));
     });

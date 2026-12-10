@@ -27,7 +27,8 @@ jest.mock('../contexts/wallet.context', () => ({
   WalletType: { TREZOR_BTC: 'TrezorBtc', TREZOR_ETH: 'TrezorEth' },
 }));
 
-import TrezorConnect, { CORE_CALL, ERRORS, POPUP } from '@trezor/connect-web';
+import TrezorConnect, { CORE_CALL, CORE_CALL_CANCEL, ERRORS, POPUP } from '@trezor/connect-web';
+import { EventEmitter } from 'events';
 import { BitcoinAddressType } from '../config/key-path';
 import { WalletType } from '../contexts/wallet.context';
 import { isUserCancel, TrezorError, TrezorInterface } from '../hooks/wallets/trezor.hook';
@@ -122,6 +123,63 @@ async function waitForCalls(calls: () => number, count: number) {
   expect(calls()).toBe(count);
 }
 
+// The socket of Connect's WebSocket client (@trezor/websocket-client) to Suite desktop.
+type DesktopSocket = EventEmitter & { readyState: number; send: (raw: string) => void; close: () => void };
+
+// Plays Trezor Suite desktop behind Connect's local WebSocket: it answers the handshake and pings at once, answers a call
+// as `onCall` says (`call` counts from 1) and, like Suite desktop, never answers a cancel (`core-call-cancel`).
+function suiteDesktop(onCall: (reply: (answer: object) => void, call: number) => void) {
+  const received: string[] = [];
+  let calls = 0;
+  const socket = Object.assign(new EventEmitter(), { readyState: 0 }) as DesktopSocket;
+  socket.send = (raw: string) => {
+    const message = JSON.parse(raw) as { id: string; type: string };
+    received.push(message.type);
+    const reply = (answer: object) =>
+      setTimeout(() => socket.emit('message', JSON.stringify({ id: message.id, ...answer })));
+    if (message.type === CORE_CALL) onCall(reply, ++calls);
+    else if (message.type !== CORE_CALL_CANCEL) reply({ success: true, payload: {} });
+  };
+  socket.close = () => {
+    if (socket.readyState !== 1) return;
+    socket.readyState = 3;
+    socket.emit('close');
+  };
+  setTimeout(() => {
+    socket.readyState = 1;
+    socket.emit('open');
+  });
+  return { socket, received, calls: () => calls, closed: () => socket.readyState !== 1 };
+}
+
+// The real timers, kept before a test fakes them: they let the promises of the code under test run between two steps.
+const realSetTimeout = global.setTimeout;
+const tick = () => new Promise((resolve) => realSetTimeout(resolve, 0));
+
+// Moves fake time forward in steps of 100 ms, letting the code under test run after each step.
+async function advance(ms: number) {
+  for (let passed = 0; passed < ms; passed += 100) {
+    jest.advanceTimersByTime(100);
+    await tick();
+  }
+}
+
+async function advanceUntil(done: () => boolean) {
+  for (let i = 0; i < 100 && !done(); i++) await advance(100);
+  expect(done()).toBe(true);
+}
+
+// Waits for a promise while fake time moves on (at most 10 s of it).
+async function withTimers<T>(promise: Promise<T>): Promise<T> {
+  let settled = false;
+  promise.then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+  for (let i = 0; i < 100 && !settled; i++) await advance(100);
+  return promise;
+}
+
 let stopSuiteWeb: (() => void) | undefined;
 
 function play(suite: SuiteWeb) {
@@ -211,20 +269,58 @@ describe('Trezor Connect 10 on Suite Web', () => {
 describe('the Trezor hook on Connect 10', () => {
   // A fresh Connect 10 with the hook and the React it renders with, loaded together, so no popup state of an earlier
   // case leaks in.
-  async function freshHook() {
+  // `desktop`: the socket Connect opens to Suite desktop (its WebSocket client of this module load is given this one).
+  async function freshHook(coreMode: 'suite-web' | 'auto' = 'suite-web', desktop?: DesktopSocket) {
     jest.resetModules();
     /* eslint-disable @typescript-eslint/no-var-requires */
+    if (desktop) {
+      const { WebsocketClient } = require('@trezor/websocket-client');
+      jest.spyOn(WebsocketClient.prototype, 'initWebsocket').mockImplementation(() => desktop);
+    }
     const connect: Connect = require('@trezor/connect-web').default;
     const { renderHook } = require('@testing-library/react/pure');
     const { useTrezor } = require('../hooks/wallets/trezor.hook');
     const { AbortError } = require('../util/abort-error');
     /* eslint-enable @typescript-eslint/no-var-requires */
-    await connect.init({ manifest, coreMode: 'suite-web' });
+    await connect.init({ manifest, coreMode });
     const hook: TrezorInterface = renderHook(() => useTrezor()).result.current;
     return { hook, AbortError: AbortError as typeof AbortErrorType };
   }
 
   const btc = (hook: TrezorInterface) => hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
+
+  describe('on Suite desktop', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('a retry behind a call Suite desktop leaves open still gets its answer more than 20 seconds later', async () => {
+      // Suite desktop leaves the first call open (its dialog stays unanswered) and answers the retry only after 25 s.
+      // Connect gives every message without its own deadline 20 s; a message Suite never answers (as a cancel would
+      // be) ends every call waiting on the socket and closes it.
+      jest.useFakeTimers('modern');
+      let answerRetry: (answer: object) => void = () => undefined;
+      const desktop = suiteDesktop((reply, call) => {
+        if (call === 2) answerRetry = reply;
+        if (call === 3) reply({ success: true, payload: { signature: 'btc-signature' } });
+      });
+      const { hook, AbortError } = await withTimers(freshHook('auto', desktop.socket));
+
+      const first = btc(hook);
+      await advanceUntil(() => desktop.calls() === 1);
+      const retry = btc(hook);
+      await expect(first).rejects.toBeInstanceOf(AbortError);
+      await advanceUntil(() => desktop.calls() === 2);
+
+      await advance(25000);
+      answerRetry({ success: true, payload: { address: 'bc1q-retry' } });
+
+      await expect(withTimers(retry)).resolves.toBe('bc1q-retry');
+      await expect(
+        withTimers(hook.signMessage('message', WalletType.TREZOR_BTC, 0, 0, BitcoinAddressType.NATIVE_SEGWIT)),
+      ).resolves.toBe('btc-signature');
+      expect(desktop.closed()).toBe(false);
+      expect(desktop.received).not.toContain(CORE_CALL_CANCEL);
+    });
+  });
 
   it('shows a blocked popup as an error, not as a cancel', async () => {
     play({ blocked: true });

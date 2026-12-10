@@ -228,7 +228,8 @@ describe('useTrezor', () => {
       return { promise, answer, fail };
     }
 
-    it('ends the pending call at once as a cancel, cancels it in Connect and runs the newer call directly', async () => {
+    it('ends the pending call at once as a cancel and runs the newer call directly, without a cancel to Connect', async () => {
+      // a cancel to Suite desktop is never answered and breaks its connection 20 s later (trezor-connect-10.test.ts)
       const first = unanswered();
       mockGetAddress.mockReturnValueOnce(first.promise).mockResolvedValueOnce({
         success: true,
@@ -242,10 +243,36 @@ describe('useTrezor', () => {
       const error = await pending.catch((e) => e);
       expect(error).toBeInstanceOf(AbortError);
       expect(error.message).toBe('User cancelled');
-      expect(mockCancel).toHaveBeenCalledTimes(1);
-      expect(mockCancel).toHaveBeenCalledWith('superseded');
       await expect(retry).resolves.toBe('bc1q-retry');
       expect(mockGetAddress).toHaveBeenCalledTimes(2);
+      expect(mockCancel).not.toHaveBeenCalled();
+    });
+
+    it('the late answer of a superseded call does not keep the next call from superseding the pending one', async () => {
+      const first = unanswered();
+      const second = unanswered();
+      mockGetAddress
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise)
+        .mockResolvedValueOnce({ success: true, payload: { address: 'bc1q-third' } });
+      const hook = trezor();
+
+      const firstCall = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
+      const secondCall = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
+      await expect(firstCall).rejects.toBeInstanceOf(AbortError);
+
+      // the superseded first call answers late, while the second is still pending
+      first.answer({ success: true, payload: { address: 'bc1q-late' } });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      const thirdCall = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
+      // Suite answers the second call afterwards: it was superseded by the third, so its answer is ignored
+      second.answer({ success: true, payload: { address: 'bc1q-second' } });
+
+      const error = await secondCall.catch((e) => e);
+      expect(error).toBeInstanceOf(AbortError);
+      await expect(thirdCall).resolves.toBe('bc1q-third');
+      expect(mockCancel).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -270,12 +297,12 @@ describe('useTrezor', () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       second.answer({ success: true, payload: { address: 'bc1q-retry' } });
 
-      // the retry is still the latest call: its own answer counts, and a further call does not cancel anything
+      // the retry is still the latest call: its own answer counts, and a further call runs normally
       await expect(retry).resolves.toBe('bc1q-retry');
       await expect(
         hook.signMessage('message', WalletType.TREZOR_BTC, 0, 0, BitcoinAddressType.NATIVE_SEGWIT),
       ).resolves.toBe('btc-signature');
-      expect(mockCancel).toHaveBeenCalledTimes(1);
+      expect(mockCancel).not.toHaveBeenCalled();
     });
 
     it('cancels nothing when the calls follow each other, also after a call that threw', async () => {
