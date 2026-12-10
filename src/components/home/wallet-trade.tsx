@@ -1,0 +1,28 @@
+import { Blockchain } from '@dfx.swiss/react';
+import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
+import { lazy, Suspense, type JSX } from 'react';
+
+// The DFX buy and sell forms on the passkey wallet's own pages /wallet/buy and /wallet/sell. They run on the DFX API
+// (the buy and sell exception of the wallet client rule, CONTRIBUTING.md), so they live outside the wallet folder:
+// connect-wrapper.tsx hands this slot to the wallet, which only frames it with its own page, header and Back.
+export interface WalletTradeMode {
+  // The wallet's chain: the form offers only its assets, and buys pay out to the address of the wallet's own DFX
+  // session on it (its DFX login address).
+  blockchain: Blockchain;
+  // Close of the completion: back into the wallet.
+  onDone: () => void;
+}
+
+export type WalletTradeKind = 'buy' | 'sell';
+
+const BuyScreen = lazy(() => import('../../screens/buy.screen'));
+const SellScreen = lazy(() => import('../../screens/sell.screen'));
+
+export function WalletTrade({ kind, onDone }: { kind: WalletTradeKind; onDone: () => void }): JSX.Element {
+  const wallet: WalletTradeMode = { blockchain: Blockchain.BITCOIN, onDone };
+  return (
+    <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
+      {kind === 'buy' ? <BuyScreen wallet={wallet} /> : <SellScreen wallet={wallet} />}
+    </Suspense>
+  );
+}

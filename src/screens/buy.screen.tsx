@@ -59,6 +59,7 @@ import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { TradeForm } from '../components/trade-form';
+import type { WalletTradeMode } from '../components/home/wallet-trade';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { useAppParams } from '../hooks/app-params.hook';
@@ -132,8 +133,11 @@ function quoteRequestSignature(data: QuoteRequestSignatureData): string {
   });
 }
 
-export default function BuyScreen(): JSX.Element {
-  useAddressGuard('/login');
+// `wallet`: the form on the passkey wallet's own page /wallet/buy. The DFX session is the wallet's own (its DFX login
+// address), so the API pays out to that address; the page shows and asks for no blockchain address and leaves the
+// layout and the session guard to the wallet around it.
+export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {}): JSX.Element {
+  useAddressGuard('/login', wallet === undefined);
 
   const { translate, translateError, currency: prefCurrency } = useSettingsContext();
   const { logout } = useSessionContext();
@@ -363,7 +367,7 @@ export default function BuyScreen(): JSX.Element {
   const availableCurrencies = currencies?.filter((c) => c.sellable);
 
   useEffect(() => {
-    const activeBlockchain = walletBlockchain ?? blockchain;
+    const activeBlockchain = wallet?.blockchain ?? walletBlockchain ?? blockchain;
     const activeBlockchains = activeBlockchain ? [activeBlockchain as Blockchain] : availableBlockchains ?? [];
     const blockchainAssets = getAssets(activeBlockchains, { buyable: true, comingSoon: false }).filter(
       (a) => a.category === AssetCategory.PUBLIC || a.name === assetOut,
@@ -987,6 +991,8 @@ export default function BuyScreen(): JSX.Element {
   }
 
   function setAddress() {
+    // The wallet's page has no target choice: the payout goes to the address of its own DFX session.
+    if (wallet) return;
     if (isInitialized && session?.address && addressItems) {
       const address = addressItems.find((a) => blockchain && a.chain === blockchain) ?? addressItems[0];
       setVal('address', address);
@@ -1098,11 +1104,14 @@ export default function BuyScreen(): JSX.Element {
     ? translate('screens/buy', 'Switch address')
     : translate('navigation/links', 'Buy');
 
-  useLayoutOptions({
-    title,
-    backButton: !showsActiveCompletion,
-    textStart: true,
-  });
+  useLayoutOptions(
+    {
+      title,
+      backButton: !showsActiveCompletion,
+      textStart: true,
+    },
+    wallet === undefined,
+  );
 
   const verifiedFrick =
     paymentInfo != null &&
@@ -1178,7 +1187,8 @@ export default function BuyScreen(): JSX.Element {
         <BuyCompletion
           user={user}
           paymentInfo={activeCompletedPaymentInfo}
-          navigateOnClose
+          navigateOnClose={wallet === undefined}
+          onClose={wallet?.onDone}
         />
       ) : (
         <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
@@ -1247,7 +1257,7 @@ export default function BuyScreen(): JSX.Element {
                       </div>
                     </StyledHorizontalStack>
 
-                    {!hideTargetSelection ? (
+                    {wallet ? null : !hideTargetSelection ? (
                       <StyledDropdown<Address>
                         rootRef={rootRef}
                         name="address"

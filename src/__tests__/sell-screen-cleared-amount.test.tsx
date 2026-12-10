@@ -53,7 +53,14 @@ let mockIsUserLoading = false;
 let mockHasBankAccount = true;
 const mockGetAsset = (list: any[], name?: string) =>
   name ? (list ?? []).find((a: any) => a.name === name) : undefined;
-const mockGetAssets = () => mockAssets;
+const mockGetAssetsCalls = jest.fn();
+const mockGetAssets = (...args: unknown[]) => {
+  mockGetAssetsCalls(...args);
+  return mockAssets;
+};
+const mockLayoutEnabled = jest.fn();
+const mockAddressGuard = jest.fn();
+const mockBankSelectorProps = jest.fn();
 const mockIsSameAsset = (asset: any, filter: string) => asset.name === filter || asset.uniqueName === filter;
 const mockGetCurrency = (list: any[], name?: string) => (list ?? []).find((c: any) => c.name === name);
 const mockGetDefaultCurrency = (list: any[]) => list?.[0];
@@ -288,7 +295,9 @@ jest.mock('@dfx.swiss/react-components', () => {
 });
 
 jest.mock('src/components/order/bank-account-selector', () => ({
-  BankAccountSelector: ({ onChange, onModalToggle }: any) => {
+  BankAccountSelector: (props: any) => {
+    const { onChange, onModalToggle } = props;
+    mockBankSelectorProps(props);
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const React = require('react');
     React.useEffect(() => {
@@ -395,10 +404,13 @@ jest.mock('../hooks/blockchain.hook', () => ({
   useBlockchain: () => ({ toString: () => 'Ethereum' }),
 }));
 jest.mock('../hooks/guard.hook', () => ({
-  useAddressGuard: () => undefined,
+  useAddressGuard: (...args: unknown[]) => mockAddressGuard(...args),
 }));
 jest.mock('../hooks/layout-config.hook', () => ({
-  useLayoutOptions: (opts: unknown) => mockLayoutOptions(opts),
+  useLayoutOptions: (opts: unknown, enabled?: boolean) => {
+    mockLayoutOptions(opts);
+    mockLayoutEnabled(enabled);
+  },
 }));
 jest.mock('../hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
@@ -413,7 +425,7 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
-import SellScreen from 'src/screens/sell.screen';
+import SellScreen, { WALLET_SELL_FAILED } from 'src/screens/sell.screen';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -1882,5 +1894,122 @@ describe('SellScreen', () => {
     await flushQuote();
     expect(screen.getByTestId('error-hint')).toHaveTextContent('boom');
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+  });
+
+  it('keeps the address choice, the deposit address and its own layout and guard on the app page', async () => {
+    mockSession = { address: 'bc1qwalletlogin' };
+    mockUseAppParams.mockReturnValue(baseAppParams({ hideTargetSelection: false }));
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByTestId('dropdown-address')).toBeInTheDocument();
+    expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-sell-info')).not.toBeInTheDocument();
+    expect(mockAddressGuard).toHaveBeenLastCalledWith('/login', true);
+    expect(mockLayoutEnabled).toHaveBeenLastCalledWith(true);
+    expect(mockBankSelectorProps).toHaveBeenLastCalledWith(expect.objectContaining({ modalVariant: undefined }));
+  });
+
+  describe('on the passkey wallet page /wallet/sell', () => {
+    const onDone = jest.fn();
+    const WALLET_LOGIN = 'bc1qwalletloginaddress';
+    const DEPOSIT = 'bc1qdfxdepositaddress';
+
+    function renderWallet() {
+      return render(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+    }
+
+    beforeEach(() => {
+      mockAssets = [btc];
+      mockSession = { address: WALLET_LOGIN, account: 7 };
+      mockIsLoggedIn = true;
+      mockActiveWallet = 'Passkey';
+      // The app's own state names another chain and asks for the address choice: the wallet page ignores both.
+      mockWalletBlockchain = 'Ethereum';
+      mockHideTarget = false;
+      mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'BTC', hideTargetSelection: false }));
+      mockReceiveFor.mockImplementation((req: any) =>
+        Promise.resolve({
+          ...quoteFor(req),
+          asset: btc,
+          depositAddress: DEPOSIT,
+          paymentRequest: `bitcoin:${DEPOSIT}?amount=0.001`,
+        }),
+      );
+    });
+
+    it('offers only the wallet chain and shows no address, no address choice and no deposit QR code', async () => {
+      const { container } = renderWallet();
+      await flushQuote();
+      expect(mockGetAssetsCalls).toHaveBeenLastCalledWith(['Bitcoin'], { sellable: true, comingSoon: false });
+      expect(screen.queryByTestId('dropdown-address')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('address-switch')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+      expect(screen.getByTestId('wallet-sell-info')).toHaveTextContent(
+        'Your wallet sends {{amount}} {{asset}} to DFX when you confirm. DFX pays the proceeds out to your IBAN {{iban}} in {{currency}}.',
+      );
+      expect(container.textContent).not.toContain(DEPOSIT);
+      expect(container.textContent).not.toContain(WALLET_LOGIN);
+      expect(container.textContent).not.toContain('bitcoin:');
+      // No address field is set either, so no address choice reaches the app state.
+      expect(mockSetParams).not.toHaveBeenCalled();
+      expect(mockSwitchBlockchain).not.toHaveBeenCalled();
+    });
+
+    it('leaves layout and session guard to the wallet and opens the bank list as a dialog', async () => {
+      renderWallet();
+      await flushQuote();
+      expect(mockAddressGuard).toHaveBeenLastCalledWith('/login', false);
+      expect(mockLayoutEnabled).toHaveBeenLastCalledWith(false);
+      expect(mockBankSelectorProps).toHaveBeenLastCalledWith(expect.objectContaining({ modalVariant: 'dialog' }));
+    });
+
+    it('lets the wallet pay after the confirmation and closes back into the wallet', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockResolvedValue('wallet-txid');
+      renderWallet();
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ depositAddress: DEPOSIT }));
+      expect(mockHandOff).not.toHaveBeenCalled();
+      expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+      expect(screen.queryByText(DEPOSIT)).not.toBeInTheDocument();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Close' }).click();
+      });
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(mockCloseServices).not.toHaveBeenCalled();
+    });
+
+    it('never ends in a manual transfer when the wallet cannot pay', async () => {
+      mockCanSendTransaction.mockReturnValue(false);
+      renderWallet();
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.queryByRole('button', { name: 'Click here once you have issued the transaction' })).toBeNull();
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(mockHandOff).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('sell-completion')).not.toBeInTheDocument();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent(WALLET_SELL_FAILED);
+    });
+
+    it('asks to try the wallet payment again, not for a manual transfer, when it fails', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue(new Error('Broadcast failed'));
+      renderWallet();
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('error-hint')).toHaveTextContent(WALLET_SELL_FAILED);
+      expect(screen.queryByText(/deposit address/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('sell-completion')).not.toBeInTheDocument();
+    });
   });
 });

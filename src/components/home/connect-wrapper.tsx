@@ -6,6 +6,7 @@ import { WalletType } from '../../contexts/wallet.context';
 import { isInviteDelivered } from '../../util/invite-delivery';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
+import { WalletTrade, type WalletTradeKind } from './wallet-trade';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
@@ -24,6 +25,12 @@ const ConnectTronLinkTrx = lazy(() => import('./wallet/connect-tronlink-trx'));
 const ConnectMail = lazy(() => import('./wallet/connect-mail'));
 const ConnectAddress = lazy(() => import('./wallet/connect-address'));
 const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
+
+// The DFX buy and sell forms of the passkey wallet's own pages, handed to the wallet from here, outside the wallet
+// folder: they run on the DFX API (the buy and sell exception of the wallet client rule).
+export function walletTrade(kind: WalletTradeKind, onDone: () => void): JSX.Element {
+  return <WalletTrade kind={kind} onDone={onDone} />;
+}
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
   const { isEmbedded } = useAppHandlingContext();
@@ -99,6 +106,7 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
           scrollRef={scrollRef}
           invitation={Boolean(invite && !isInviteDelivered(invite))}
           invite={invite}
+          trade={walletTrade}
         />
       );
   }

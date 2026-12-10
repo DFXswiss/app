@@ -175,7 +175,8 @@ jest.mock('../components/home/wallet/connect-passkey', () => ({
 
 import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ConnectWrapper } from '../components/home/connect-wrapper';
+import { ConnectWrapper, walletTrade } from '../components/home/connect-wrapper';
+import { WalletTrade } from '../components/home/wallet-trade';
 import { WalletType } from '../contexts/wallet.context';
 import { appOrigin } from '../util/app-origin';
 
@@ -344,6 +345,17 @@ require(path);`,
 
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
     expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: true }));
+  });
+
+  it('hands the DFX buy and sell form to the passkey connector for the wallet pages /wallet/buy and /wallet/sell', async () => {
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ trade: walletTrade }));
+    const onDone = jest.fn();
+    const form = walletTrade('sell', onDone);
+    expect(form.type).toBe(WalletTrade);
+    expect(form.props).toEqual({ kind: 'sell', onDone });
   });
 
   it('hands the invite to the passkey connector for a link to another browser', async () => {

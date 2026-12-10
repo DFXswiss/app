@@ -57,6 +57,7 @@ import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { TradeForm } from '../components/trade-form';
+import type { WalletTradeMode } from '../components/home/wallet-trade';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
@@ -98,8 +99,15 @@ interface ValidatedData extends SellPaymentInfo {
   sideToUpdate?: Side;
 }
 
-export default function SellScreen(): JSX.Element {
-  useAddressGuard('/login');
+// The text of a failed payment on the wallet's sell page. It offers no manual transfer: the wallet never shows a
+// deposit address.
+export const WALLET_SELL_FAILED = 'The payment from your wallet failed. Please try again.';
+
+// `wallet`: the form on the passkey wallet's own page /wallet/sell. The open wallet pays the sell itself after the
+// customer confirms (useTxHelper, paid through wallet-api), so the page shows no deposit address, no QR code and no
+// manual transfer, and leaves the layout and the session guard to the wallet around it.
+export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}): JSX.Element {
+  useAddressGuard('/login', wallet === undefined);
 
   const { translate, translateError, currency: prefCurrency } = useSettingsContext();
   const { isInitialized, handOff, isHandingOff } = useAppHandlingContext();
@@ -207,7 +215,7 @@ export default function SellScreen(): JSX.Element {
       : [];
 
   useEffect(() => {
-    const activeBlockchain = walletBlockchain ?? blockchain;
+    const activeBlockchain = wallet?.blockchain ?? walletBlockchain ?? blockchain;
     const blockchains = activeBlockchain ? [activeBlockchain as Blockchain] : availableBlockchains ?? [];
     const blockchainAssets = getAssets(blockchains, { sellable: true, comingSoon: false }).filter(
       (a) => a.category === AssetCategory.PUBLIC || a.name === assetIn,
@@ -571,6 +579,20 @@ export default function SellScreen(): JSX.Element {
     );
   }
 
+  // The wallet's page names what happens, without the deposit address: the wallet sends the amount itself.
+  function getWalletPaymentInfoString(paymentInfo: Sell, selectedBankAccount: BankAccount | undefined): string {
+    return translate(
+      'screens/sell',
+      'Your wallet sends {{amount}} {{asset}} to DFX when you confirm. DFX pays the proceeds out to your IBAN {{iban}} in {{currency}}.',
+      {
+        amount: Utils.formatAmountCrypto(paymentInfo.amount),
+        asset: paymentInfo.asset.name,
+        currency: paymentInfo.currency.name,
+        iban: Utils.formatIban(selectedBankAccount?.iban) ?? '',
+      },
+    );
+  }
+
   // misc
   function filterAssets(assets: Asset[], filter?: string): Asset[] {
     if (!filter) return assets;
@@ -596,6 +618,8 @@ export default function SellScreen(): JSX.Element {
   }
 
   function setAddress() {
+    // The wallet's page has no address choice: the wallet pays from its own addresses.
+    if (wallet) return;
     if (isInitialized && session?.address && addressItems) {
       const address = addressItems.find((a) => blockchain && a.chain === blockchain) ?? addressItems[0];
       setVal('address', address);
@@ -614,6 +638,13 @@ export default function SellScreen(): JSX.Element {
     try {
       await updateBankAccount();
 
+      // The wallet's page never ends in a manual transfer: a wallet that cannot pay (closed meanwhile, or a DFX
+      // session that is not its own) sends nothing and the order is not marked as paid.
+      if (wallet && !canSendTransaction()) {
+        setErrorMessage(translate('screens/sell', WALLET_SELL_FAILED));
+        return;
+      }
+
       if (canSendTransaction() && !activeWallet) {
         handOff({ type: CloseType.SELL, isComplete: false, sell: paymentInfo });
         return;
@@ -627,8 +658,16 @@ export default function SellScreen(): JSX.Element {
     } catch (error: any) {
       // User rejected in wallet - silently return, user stays on form
       if (error.code === 4001) return;
-      // Other errors - show message, user can click Retry to see deposit address for manual transfer
-      setErrorMessage(translate('screens/sell', 'Transaction failed. Click Retry to see the deposit address for manual transfer.'));
+      // Other errors - show message, user can click Retry to see deposit address for manual transfer (on the
+      // wallet's page: to try the payment again)
+      setErrorMessage(
+        translate(
+          'screens/sell',
+          wallet
+            ? WALLET_SELL_FAILED
+            : 'Transaction failed. Click Retry to see the deposit address for manual transfer.',
+        ),
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -642,17 +681,20 @@ export default function SellScreen(): JSX.Element {
   });
   const handleFormSubmit = handleSubmit(onSubmit);
 
-  useLayoutOptions({
-    title: bankAccountSelection
-      ? translate('screens/sell', 'Select payment account')
-      : isTxDone
-        ? translate('screens/buy', 'Done!')
-        : showsSwitchScreen
-          ? translate('screens/buy', 'Switch address')
-          : translate('navigation/links', 'Sell'),
-    onBack: bankAccountSelection ? () => setBankAccountSelection(false) : undefined,
-    textStart: true,
-  });
+  useLayoutOptions(
+    {
+      title: bankAccountSelection
+        ? translate('screens/sell', 'Select payment account')
+        : isTxDone
+          ? translate('screens/buy', 'Done!')
+          : showsSwitchScreen
+            ? translate('screens/buy', 'Switch address')
+            : translate('navigation/links', 'Sell'),
+      onBack: bankAccountSelection ? () => setBankAccountSelection(false) : undefined,
+      textStart: true,
+    },
+    wallet === undefined,
+  );
 
   const hasVisibleQuoteDisclosure =
     paymentInfo != null &&
@@ -682,7 +724,12 @@ export default function SellScreen(): JSX.Element {
       {showsSwitchScreen ? (
         <AddressSwitch onClose={(r) => (r ? onAddressSwitch() : setShowsSwitchScreen(false))} />
       ) : isTxDone && confirmedPaymentInfo ? (
-        <SellCompletion paymentInfo={confirmedPaymentInfo} navigateOnClose={true} txId={sellTxId} />
+        <SellCompletion
+          paymentInfo={confirmedPaymentInfo}
+          navigateOnClose={wallet === undefined}
+          txId={sellTxId}
+          onClose={wallet?.onDone}
+        />
       ) : (
         <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
           {availableAssets && sellableCurrencies && bankAccounts && (
@@ -744,7 +791,7 @@ export default function SellScreen(): JSX.Element {
                       />
                     </div>
                   </StyledHorizontalStack>
-                  {!hideTargetSelection && (
+                  {!wallet && !hideTargetSelection && (
                     <StyledDropdown<Address>
                       rootRef={rootRef}
                       name="address"
@@ -789,6 +836,7 @@ export default function SellScreen(): JSX.Element {
                     placeholder={translate('screens/sell', 'Add or select your IBAN')}
                     isModalOpen={bankAccountSelection}
                     onModalToggle={setBankAccountSelection}
+                    modalVariant={wallet ? 'dialog' : undefined}
                   />
                   {!isLoading && !paymentInfo && !kycError && !errorMessage && <AlreadyVerifiedLink />}
                 </StyledVerticalStack>
@@ -838,10 +886,16 @@ export default function SellScreen(): JSX.Element {
                       <>
                         {!walletDesign && quoteDisclosure}
 
-                        <PaymentInformationContent
-                          info={paymentInfo}
-                          infoText={getPaymentInfoString(paymentInfo, selectedBankAccount)}
-                        />
+                        {wallet ? (
+                          <p className="w-full text-left text-dfxBlue-800" data-testid="wallet-sell-info">
+                            {getWalletPaymentInfoString(paymentInfo, selectedBankAccount)}
+                          </p>
+                        ) : (
+                          <PaymentInformationContent
+                            info={paymentInfo}
+                            infoText={getPaymentInfoString(paymentInfo, selectedBankAccount)}
+                          />
+                        )}
 
                         <SanctionHint />
 
@@ -859,7 +913,7 @@ export default function SellScreen(): JSX.Element {
                             width={StyledButtonWidth.FULL}
                             label={translate(
                               'screens/sell',
-                              canSendTransaction()
+                              wallet || canSendTransaction()
                                 ? 'Complete transaction in your wallet'
                                 : 'Click here once you have issued the transaction',
                             )}

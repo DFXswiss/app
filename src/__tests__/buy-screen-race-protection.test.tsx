@@ -33,7 +33,14 @@ const mockAssets = [
   { name: 'WBTC', uniqueName: 'Bitcoin/WBTC', category: 'Public', blockchain: 'Bitcoin', description: 'Wrapped' },
 ];
 const mockAssetsMap = new Map([['Ethereum', mockAssets]]);
-const mockGetAssets = () => mockAssets;
+const mockGetAssetsCalls = jest.fn();
+const mockGetAssets = (...args: unknown[]) => {
+  mockGetAssetsCalls(...args);
+  return mockAssets;
+};
+const mockAddressGuard = jest.fn();
+const mockLayoutEnabled = jest.fn();
+const mockBuyCompletionProps = jest.fn();
 const mockGetAsset = (list: any[], name?: string) =>
   name ? (list ?? []).find((a: any) => a.name === name || a.uniqueName === name) : undefined;
 const mockIsSameAsset = (asset: any, filter: string) => asset.name === filter || asset.uniqueName === filter;
@@ -284,7 +291,10 @@ jest.mock('../components/payment/address-switch', () => ({
   ),
 }));
 jest.mock('../components/payment/buy-completion', () => ({
-  BuyCompletion: () => <div data-testid="buy-completion" />,
+  BuyCompletion: (props: any) => {
+    mockBuyCompletionProps(props);
+    return <div data-testid="buy-completion" />;
+  },
 }));
 jest.mock('../components/private-asset-hint', () => ({
   PrivateAssetHint: () => <div data-testid="private-asset-hint" />,
@@ -383,10 +393,10 @@ jest.mock('../hooks/blockchain.hook', () => ({
   useBlockchain: () => ({ toString: () => '' }),
 }));
 jest.mock('../hooks/guard.hook', () => ({
-  useAddressGuard: () => undefined,
+  useAddressGuard: (...args: unknown[]) => mockAddressGuard(...args),
 }));
 jest.mock('../hooks/layout-config.hook', () => ({
-  useLayoutOptions: () => undefined,
+  useLayoutOptions: (_options: unknown, enabled?: boolean) => mockLayoutEnabled(enabled),
 }));
 jest.mock('../hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
@@ -1568,6 +1578,67 @@ describe('BuyScreen cleared amount protection', () => {
     });
     await settle(() => expect(screen.getByTestId('buy-completion')).toBeInTheDocument());
     expect(mockConfirmFor).toHaveBeenCalled();
+    // The app page keeps its own layout, guard and the close to the account screen.
+    expect(mockAddressGuard).toHaveBeenLastCalledWith('/login', true);
+    expect(mockLayoutEnabled).toHaveBeenLastCalledWith(true);
+    expect(mockBuyCompletionProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ navigateOnClose: true, onClose: undefined }),
+    );
+  });
+
+  describe('on the passkey wallet page /wallet/buy', () => {
+    const onDone = jest.fn();
+    const WALLET_LOGIN = 'bc1qwalletloginaddress000000000000000000';
+
+    beforeEach(() => {
+      mockPersonalIban.mockReturnValue(undefined);
+      mockSession = { address: WALLET_LOGIN };
+      // The app's own parameters would show the address choice and name other chains, and without a chosen chain the
+      // app page would pick the first address and switch to its chain: the wallet page does none of that.
+      mockUseAppParams.mockReturnValue(
+        baseAppParams({
+          hideTargetSelection: false,
+          availableBlockchains: ['Ethereum', 'Bitcoin'],
+          blockchain: undefined,
+        }),
+      );
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
+      mockConfirmFor.mockResolvedValue(undefined);
+    });
+
+    function renderWallet() {
+      return render(<BuyScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+    }
+
+    it('offers only the wallet chain and shows no target address and no address choice', async () => {
+      const { container } = renderWallet();
+      await settle(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+      expect(mockGetAssetsCalls).toHaveBeenLastCalledWith(['Bitcoin'], { buyable: true, comingSoon: false });
+      expect(screen.queryByTestId('dropdown-address')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('receiving-address')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('address-switch')).not.toBeInTheDocument();
+      expect(container.textContent).not.toContain(WALLET_LOGIN);
+      // No address field is set, so nothing switches the app's chain or parameters.
+      expect(mockSetParams).not.toHaveBeenCalled();
+      expect(mockSwitchBlockchain).not.toHaveBeenCalled();
+      // The quote carries no address either: the API pays out to the wallet's own DFX session.
+      for (const [request] of mockReceiveFor.mock.calls) expect(JSON.stringify(request)).not.toContain(WALLET_LOGIN);
+    });
+
+    it('leaves layout and session guard to the wallet and closes the completion into the wallet', async () => {
+      renderWallet();
+      await settle(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+      expect(mockAddressGuard).toHaveBeenLastCalledWith('/login', false);
+      expect(mockLayoutEnabled).toHaveBeenLastCalledWith(false);
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId('form-submit').closest('form') as HTMLFormElement);
+        await Promise.resolve();
+      });
+      await settle(() => expect(screen.getByTestId('buy-completion')).toBeInTheDocument());
+      expect(mockBuyCompletionProps).toHaveBeenLastCalledWith(
+        expect.objectContaining({ navigateOnClose: false, onClose: onDone }),
+      );
+    });
   });
 
   it('validates required controls before a native form submit reaches confirmation', async () => {
