@@ -84,6 +84,38 @@ describe('useSessionStore', () => {
     });
   });
 
+  describe('paymentLinkReportStore', () => {
+    it('should return undefined when not set', () => {
+      const { result } = renderHook(() => useSessionStore());
+      expect(result.current.paymentLinkReportStore.get()).toBeUndefined();
+    });
+
+    it('should set, get and remove the held report under its own key', () => {
+      const { result } = renderHook(() => useSessionStore());
+      const report = JSON.stringify({
+        payment: 'pay-1',
+        quote: 'quote-1',
+        method: 'Ethereum',
+        tx: '0xtx',
+        account: '0xa',
+      });
+
+      act(() => {
+        result.current.paymentLinkReportStore.set(report);
+      });
+
+      expect(result.current.paymentLinkReportStore.get()).toBe(report);
+      expect(sessionStorageMock.getItem('dfx.paymentLinkReport')).toBe(report);
+      expect(result.current.paymentLinkApiUrlStore.get()).toBeUndefined();
+
+      act(() => {
+        result.current.paymentLinkReportStore.remove();
+      });
+
+      expect(result.current.paymentLinkReportStore.get()).toBeUndefined();
+    });
+  });
+
   describe('editMailReturn', () => {
     it('should return undefined when not set', () => {
       const { result } = renderHook(() => useSessionStore());
