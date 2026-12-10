@@ -18,6 +18,7 @@ export const FEATURE_FLAG_NAMES = [
   'debugQuery', // staff page /support/debug: structured queries to POST /v1/support/debug; off means no route and no sitemap entry
   'walletInvitation', // invitation link ?invite=<wallet name>: the DFX sign-in sends that wallet, the passkey wallet signs in at once
   'pwaAppShell', // installable app: service worker for the static app shell, no input zoom on iOS (src/pwa/)
+  'ultra', // DFX Ultra in the passkey wallet: the route /wallet/ultra and its Settings entry
   // EUR and CHF balances in the passkey wallet. Switching it on in stg and prd needs the regulatory and contractual
   // check of the fiat balance function first.
   'fiatBalances',

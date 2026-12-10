@@ -20,6 +20,7 @@ describe('passkey wallet routes', () => {
       send: '/wallet/send',
       'send-address': '/wallet/send/address',
       sell: '/wallet/sell',
+      ultra: '/wallet/ultra',
     });
     expect(new Set(Object.values(WALLET_PATHS)).size).toBe(Object.keys(WALLET_PATHS).length);
   });
@@ -32,7 +33,9 @@ describe('passkey wallet routes', () => {
       send: 'home',
       'send-address': 'send',
       sell: 'send',
+      ultra: 'home',
     });
+    expect(WALLET_TITLES.ultra).toBe('DFX Ultra');
     expect(
       new Set([
         WALLET_TITLES.receive,

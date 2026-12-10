@@ -138,8 +138,8 @@ Basic-Auth-Zugangsdaten werden **ausschliesslich** in der Deployment-Umgebung al
 `HANDBOOK_USER` / `HANDBOOK_PASSWORD` gesetzt. Weder Klartext noch Hash gehören in
 dieses öffentliche Repository.
 
-Draft-Pull-Requests laufen durch `.github/workflows/handbook-check.yaml`,
-sofern sie einen Pfad aus dessen `paths`-Filter berühren — unterhalb von `src/` ist
-das nur `src/static/assets/**`. Ready startet die CI nicht. Der Check macht einen
-Image-Build ohne Push und einen Container-Smoke (`/healthz`, Auth-Wand, Stichprobe
-aus `manifest.json`).
+`.github/workflows/handbook-check.yaml` macht einen Image-Build ohne Push und einen
+Container-Smoke (`/healthz`, Auth-Wand, Stichprobe aus `manifest.json`). Als schwere
+Suite startet er nach der CI-Startregel (CONTRIBUTING.md, „When CI starts“) nur von
+Hand: `gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <Branch>`. Die
+Unit-Tests der Deep-Links laufen in den leichten Checks (`pr.yml`, Lint-Job).
