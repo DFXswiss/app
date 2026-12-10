@@ -230,15 +230,17 @@ const ASSOCIATION = (path) =>
 export const PLATFORM_BOTS = ['dfx-agent[bot]'];
 export const FORMER_BOTS = ['dfx-agent-ci[bot]'];
 
-// The condition of the gate job: a person's dispatch, or a Review 1 comment on a pull request by OWNER, MEMBER or
-// COLLABORATOR. Every Review 1 comment the A38 guard counts: the marker and the title prefix `First review with ` or
-// `Erster Review mit ` followed by any reviewer (`Review session <ID>` of the platform, or the reviewer a local review
-// run names). Every other comment skips the job.
+// The condition of the gate job: a person's dispatch, or a Review 1 comment on a pull request by an OWNER, MEMBER,
+// COLLABORATOR or CONTRIBUTOR (the job then checks the poster's write permission) or by the platform App
+// `dfx-agent[bot]` (user type Bot). Every Review 1 comment the A38 guard counts whose JSON is compact: the marker, the
+// title prefix `First review with ` or `Erster Review mit ` followed by any reviewer (`Review session <ID>` of the
+// platform, or the reviewer a local review run names) and `"defects":0`. Every other comment skips the job.
 export const GATE_IF = `github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit ')) && contains(github.event.comment.body, '"defects":0') && ${ASSOCIATION('github.event.comment')})`;
 
 // The condition of the guard job: the sweep and a manual run; a comment with a marker the guard reads (review
-// declaration, local CI report; the pinned guard knows no comment commands) by OWNER, MEMBER or COLLABORATOR, never its
-// own comments; a completed light run that was dispatched, and the runs of a release pull request.
+// declaration, local CI report; the pinned guard knows no comment commands) by an OWNER, MEMBER, COLLABORATOR or
+// CONTRIBUTOR or by the platform App `dfx-agent[bot]` (user type Bot), never its own comments (the guard judges the
+// author itself); a completed light run that was dispatched and not cancelled; and the runs of a release pull request.
 export const GUARD_IF = `github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && (contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') || contains(github.event.comment.body, '<!-- DFX-LOCAL-CI:v1 -->')) && !contains(github.event.comment.body, '<!-- PR-GUARD:') && ${ASSOCIATION('github.event.comment')}) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.name == 'PR CI' && github.event.workflow_run.conclusion != 'cancelled') || (github.event.workflow_run.event == 'pull_request' && ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.pull_requests[0].base.ref == 'staging') || (github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.pull_requests[0].base.ref == 'main')))))`;
 
 // The concurrency group of a light workflow: one group per head branch (dispatch and push runs), a release pull request
@@ -620,7 +622,8 @@ export const interpolate = (template, context) =>
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Simulated events of an ordinary pull request before Review 1 (every pull request that is not a release pull request,
-// and every comment or review that is no Review 1 comment of an OWNER, MEMBER or COLLABORATOR).
+// and every comment or review that is no Review 1 comment of an OWNER, MEMBER, COLLABORATOR or CONTRIBUTOR or of the
+// platform App `dfx-agent[bot]`).
 
 const REPO = 'DFXswiss/app';
 const SHA = 'a'.repeat(40);
@@ -1359,7 +1362,7 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
           return;
         }
         if (!allowed) {
-          fail('c', `light job ${id} step ${index + 2} "${step.name ?? ''}" can run after a failed step; with a status function only success(), cancelled() or success() && ... are allowed`);
+          fail('c', `light job ${id} step ${index + 2} "${step.name ?? ''}" can run after a failed step; with a status function only success() or success() && ... are allowed`);
         }
       });
       if (!isStaleStep((job.steps ?? [])[0])) {
@@ -1903,7 +1906,7 @@ export const COERCION_CONDITIONS = [
   "always() && format('{{0}}', 'x') == '{0}'",
 ];
 
-test('a later light step is allowed only without a status function or as success(), cancelled() or success() && ...', () => {
+test('a later light step is allowed only without a status function or as success() or success() && ...', () => {
   for (const condition of [
     undefined,
     "github.event_name == 'push'",

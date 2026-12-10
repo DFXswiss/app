@@ -498,9 +498,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   when it is exactly `success()` or a top-level conjunction whose first operand is exactly
   `success()` (`success() && …`, also `success() && (…)`). Everything else is refused, for example `always() == 1`,
   `failure() == '1'`, `success() == 0`, `!success()`, `success() || true`, `always() && github.ref == '…'` and
-  `cancelled()` (a cleanup step that needs a status function would be allowed only as an exactly pinned exception;
-  there is none) (the
-  summary job `Build and test`: exactly `!cancelled() && (light gate)`);
+  `cancelled()`. A cleanup step that needs a status function would be allowed only as an exactly pinned exception, and
+  there is none. The summary job `Build and test` carries exactly `!cancelled() && (light gate)` as its job condition;
 - the gate does not dispatch exactly the light workflows, with `--ref` of the head branch and the inputs `pr`, `head`
   and `base`, or lacks its checks (open, same repository, base `develop`, draft label `ci`, marker, title prefix
   `First review with ` / `Erster Review mit ` with any reviewer, association, head, defects and first-run lanes), starts
