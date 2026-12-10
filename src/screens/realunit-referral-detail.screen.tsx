@@ -38,6 +38,10 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
   // Raised on every id the screen opens; an action answer that arrives under another attempt belongs to a record
   // the screen has left and is dropped.
   const attempt = useRef(0);
+  // The path id the screen shows now; a late action answer compares its relation with it.
+  const shownId = useRef<string>();
+  // Raised to read the shown relation again after a late action on it succeeded (A → B → A).
+  const [reload, setReload] = useState(0);
 
   // The route decides the context (promo or referral), so title and back target are right before the
   // relation has loaded.
@@ -48,6 +52,7 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
 
   useEffect(() => {
     attempt.current += 1;
+    shownId.current = id;
     setError(undefined);
     setNotFound(false);
     setRelation(undefined); // drop any stale record so the loading/not-found guards work on an id change
@@ -78,7 +83,7 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
     return () => {
       current = false;
     };
-  }, [id, getRelation]);
+  }, [id, getRelation, reload]);
 
   // Links from before the split open every redemption under /realunit/referral/:id. Once the record
   // is known, move to the route of its kind so title, Back and the section nav match it.
@@ -188,8 +193,12 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
           : action === 'reject'
             ? await rejectRelation(relation.id, trimmed)
             : await createManualPrize(relation.id, trimmed);
-      // The screen moved to another id (A → B, or A → B → A) while the action ran: its answer is not shown.
-      if (attempt.current !== actionAttempt) return;
+      // The screen moved to another id (A → B, or A → B → A) while the action ran: its answer is not shown. When
+      // the screen shows the acted-on relation again, its read may predate the action, so it is read once more.
+      if (attempt.current !== actionAttempt) {
+        if (Number(shownId.current) === relation.id) setReload((n) => n + 1);
+        return;
+      }
       setRelation(updated);
       setPendingAction(undefined);
       setReason('');

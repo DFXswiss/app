@@ -479,15 +479,23 @@ describe('RealunitReferralDetailScreen', () => {
     expect(screen.queryByText('REALU-STALE')).not.toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(screen.getByText('Approve')).not.toBeDisabled();
+    // B is not the acted-on relation, so it is not read again.
+    expect(mockGetRelation).toHaveBeenCalledTimes(2);
   });
 
-  it('drops the answer of an action on A after A → B → A, and shows the fresh read of A', async () => {
+  it('drops the answer of an action on A after A → B → A and reads A again once that action succeeded', async () => {
     const approve = deferred<RealUnitReferralRelationDetail>();
     const B: RealUnitReferralRelationDetail = { ...PENDING, id: 4, code: 'CODE-B' };
     mockGetRelation
       .mockResolvedValueOnce(PENDING)
       .mockResolvedValueOnce(B)
-      .mockResolvedValueOnce({ ...PENDING, qualifyingBuyReference: 'REALU-FRESH' });
+      // the read on the return to A runs while the approve is still in flight, so it shows A before the approve
+      .mockResolvedValueOnce({ ...PENDING, qualifyingBuyReference: 'REALU-FRESH' })
+      .mockResolvedValueOnce({
+        ...PENDING,
+        reviewStatus: RealUnitManualReviewStatus.APPROVED,
+        qualifyingBuyReference: 'REALU-RELOADED',
+      });
     mockApprove.mockReturnValue(approve.promise);
     const { rerender } = render(<RealunitReferralDetailScreen />);
     await waitFor(() => expect(screen.getByText('Approve')).toBeInTheDocument());
@@ -503,6 +511,7 @@ describe('RealunitReferralDetailScreen', () => {
     mockId = '1';
     rerender(<RealunitReferralDetailScreen />);
     await waitFor(() => expect(screen.getByText('REALU-FRESH')).toBeInTheDocument());
+    expect(mockGetRelation).toHaveBeenCalledTimes(3);
 
     await act(async () =>
       approve.resolve({
@@ -511,8 +520,14 @@ describe('RealunitReferralDetailScreen', () => {
         qualifyingBuyReference: 'REALU-STALE',
       }),
     );
-    expect(screen.getByText('REALU-FRESH')).toBeInTheDocument();
+    // The answer itself is not shown; the shown relation is read again and the read after the approve wins.
+    await waitFor(() => expect(screen.getByText('REALU-RELOADED')).toBeInTheDocument());
+    expect(mockGetRelation).toHaveBeenCalledTimes(4);
+    expect(mockGetRelation).toHaveBeenLastCalledWith(1);
     expect(screen.queryByText('REALU-STALE')).not.toBeInTheDocument();
+    expect(screen.queryByText('REALU-FRESH')).not.toBeInTheDocument();
+    expect(screen.queryByText('Approve')).not.toBeInTheDocument();
+    expect(screen.getByText('Award manual prize')).toBeInTheDocument();
   });
 
   it('closes a dialog opened for A and clears its reason when the screen moves to B', async () => {
