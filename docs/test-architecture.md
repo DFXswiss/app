@@ -333,7 +333,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   does not prove production auth, that the API returns those issues, that sending a message
   reaches the server, or the waiting times at the real time.
 - **The RealUnit referral visual spec answers the relation list and promo list itself.**
-  `e2e/realunit-referral.spec.ts` fulfils `GET /v1/realunit/referral/admin/relations` and
+  `e2e/realunit-referral.spec.ts` fulfils `GET /v1/realunit/referral/admin/relations` (the list,
+  without a payment reference), `GET /v1/realunit/referral/admin/relations/:id` (one relation of
+  that list with its payment reference, 404 for any other id) and
   `GET /v1/realunit/referral/promo` with synthetic fixtures: no promo codes for the referral
   list screenshots (that page does not show them) and for the empty promo list, one shareable
   campaign code on the landing-link, QR-dialog and inline-edit variants, plus one deactivated
@@ -353,11 +355,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   every code, the promo code list with status, both filters and both sort orders, a filled promo row with `realunit.app/promo/{code}` and QR overlay, an
   inline edit (Save/Cancel), a deactivated row with Activate after turning off the filter, a
   row deactivated in the visit that stays visible, the redeemed promo codes with the search
-  over guest name, guest account and remittance info, the credited filter, the redemptions
+  over guest name and guest account (a remittance reference does not match, the list has none),
+  the credited filter, the redemptions
   without a guest name hidden until "Show incomplete" is ticked, and the
   "x of y shown" counter, the invite-only
   referral table with and without the review filter, and the referral and promo redemption
-  detail fixtures render, in English and with the German labels. It does not prove that the
+  detail fixtures render from the single-relation read with the remittance reference, in English
+  and with the German labels, and that an unknown relation shows "Relation not found". It does
+  not prove that the
   live promo or relations API returns those payloads, that login or token verification works,
   that create/deactivate succeed against the server, or how the status reads at another time of
   day than the fixed clock.
