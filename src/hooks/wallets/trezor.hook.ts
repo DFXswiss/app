@@ -4,8 +4,29 @@ import KeyPath, { BitcoinAddressType } from '../../config/key-path';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { AbortError } from '../../util/abort-error';
+import { appOrigin } from '../../util/app-origin';
 
 export type TrezorWallet = WalletType.TREZOR_BTC | WalletType.TREZOR_ETH;
+
+// The error of a failed Trezor Connect 10 call: `message` is the text, `code` the Connect error code.
+export interface TrezorError {
+  message: string;
+  code?: string;
+}
+
+// The Connect codes that end an action without an error: the user closed the Trezor Suite popup or Suite
+// (`Method_Interrupted`, text "Popup closed"), refused the permission in Suite, cancelled in Suite or cancelled on the
+// device. Texts differ between Suite desktop and Suite Web, so the code decides; the text checks cover answers
+// without a code.
+const CANCEL_CODES = ['Method_Interrupted', 'Method_PermissionsNotGranted', 'Method_Cancel', 'Failure_ActionCancelled'];
+
+export function isUserCancel({ message, code }: TrezorError): boolean {
+  return (
+    (code != null && CANCEL_CODES.includes(code)) ||
+    message === 'Permissions not granted' ||
+    message.toLowerCase().includes('cancel')
+  );
+}
 
 export interface TrezorInterface {
   isSupported: () => Promise<boolean>;
@@ -34,18 +55,19 @@ export function useTrezor(): TrezorInterface {
 
   const [isInitialized, setIsInitialized] = useState<boolean | undefined>(get(storageKey));
 
+  // Connect 10 runs every call in Trezor Suite: Suite desktop over a local WebSocket when it runs, otherwise the
+  // Suite Web popup. `auto` fails only when the browser refuses the local network access to Suite desktop; Suite Web
+  // still works then, so the hook falls back to it.
   async function init(): Promise<boolean> {
-    return TrezorConnect.init({
-      popup: true,
-      debug: false,
-      lazyLoad: false,
-      manifest: {
-        appName: 'DFX Services',
-        email: 'support@dfx.swiss',
-        appUrl: window.location.origin,
-      },
-      transports: ['WebUsbTransport'],
-    })
+    const manifest = {
+      appName: 'DFX Services',
+      email: 'support@dfx.swiss',
+      appUrl: window.location.origin,
+      appIcon: `${appOrigin()}/icons/icon-192.png`,
+    };
+
+    return TrezorConnect.init({ manifest, debug: false, coreMode: 'auto' })
+      .catch(() => TrezorConnect.init({ manifest, debug: false, coreMode: 'suite-web' }))
       .then(() => initialized(true))
       .catch(() => initialized(false));
   }
@@ -76,7 +98,7 @@ export function useTrezor(): TrezorInterface {
       return result.payload.address;
     }
 
-    handlePayloadError('Trezor not connected', result.payload.error);
+    handleError('Trezor not connected', result.error);
   }
 
   async function fetchAddresses(
@@ -107,7 +129,7 @@ export function useTrezor(): TrezorInterface {
       return result.payload.map((p) => p.address);
     }
 
-    handlePayloadError('Trezor not connected', result.payload.error);
+    handleError('Trezor not connected', result.error);
   }
 
   async function signMessage(
@@ -133,15 +155,15 @@ export function useTrezor(): TrezorInterface {
       return result.payload.signature;
     }
 
-    handlePayloadError('Cannot sign message', result.payload.error);
+    handleError('Cannot sign message', result.error);
   }
 
-  function handlePayloadError(message: string, payloadError: string): never {
-    if (payloadError === 'Permissions not granted' || payloadError.toLowerCase().includes('cancel')) {
+  function handleError(message: string, error: TrezorError): never {
+    if (isUserCancel(error)) {
       throw new AbortError('User cancelled');
     }
 
-    throw new Error(`${message}: ${payloadError}`);
+    throw new Error(`${message}: ${error.message}`);
   }
 
   return useMemo(

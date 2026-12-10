@@ -1,0 +1,305 @@
+// Unit test of the Trezor hook with Trezor Connect 10 replaced: how it starts Trezor Connect, and which answers end an
+// action as a cancel (AbortError, no error text on the connect screen) and which as an error. A failed Connect 10 call
+// answers `{ success: false, error: { message, code } }` without `payload`, the shapes below.
+
+const mockInit = jest.fn();
+const mockGetAddress = jest.fn();
+const mockEthereumGetAddress = jest.fn();
+const mockSignMessage = jest.fn();
+const mockEthereumSignMessage = jest.fn();
+const mockGet = jest.fn();
+const mockPut = jest.fn();
+
+jest.mock('@trezor/connect-web', () => ({
+  __esModule: true,
+  default: {
+    init: (...args: unknown[]) => mockInit(...args),
+    getAddress: (...args: unknown[]) => mockGetAddress(...args),
+    ethereumGetAddress: (...args: unknown[]) => mockEthereumGetAddress(...args),
+    signMessage: (...args: unknown[]) => mockSignMessage(...args),
+    ethereumSignMessage: (...args: unknown[]) => mockEthereumSignMessage(...args),
+  },
+}));
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({ get: mockGet, put: mockPut }),
+}));
+
+jest.mock('../contexts/wallet.context', () => ({
+  WalletType: { TREZOR_BTC: 'TrezorBtc', TREZOR_ETH: 'TrezorEth' },
+}));
+
+import { act, renderHook } from '@testing-library/react';
+import { BitcoinAddressType } from '../config/key-path';
+import { WalletType } from '../contexts/wallet.context';
+import { isUserCancel, TrezorInterface, useTrezor } from '../hooks/wallets/trezor.hook';
+import { AbortError } from '../util/abort-error';
+
+// The answer of Trezor Connect 10 when the user closes the Suite Web popup or Suite (connect-web popup/abstract.js).
+const popupClosed = { success: false, error: { message: 'Popup closed', code: 'Method_Interrupted' } };
+const failure = (message: string, code: string) => ({ success: false, error: { message, code } });
+
+const manifest = {
+  appName: 'DFX Services',
+  email: 'support@dfx.swiss',
+  appUrl: 'http://localhost',
+  appIcon: 'http://localhost/icons/icon-192.png',
+};
+
+function trezor(): TrezorInterface {
+  return renderHook(() => useTrezor()).result.current;
+}
+
+async function isSupported(): Promise<boolean> {
+  const { result } = renderHook(() => useTrezor());
+  let supported = false;
+
+  await act(async () => {
+    supported = await result.current.isSupported();
+  });
+
+  return supported;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockGet.mockReturnValue(undefined);
+});
+
+describe('isUserCancel', () => {
+  it.each([
+    ['a closed popup or Suite', { message: 'Popup closed', code: 'Method_Interrupted' }],
+    ['a refused permission in Suite', { message: 'Permissions not granted', code: 'Method_PermissionsNotGranted' }],
+    ['a cancel in Suite', { message: 'Canceled', code: 'Method_Cancel' }],
+    ['a cancel on the device', { message: 'Action cancelled by user', code: 'Failure_ActionCancelled' }],
+    ['a refused permission without a code', { message: 'Permissions not granted' }],
+    ['a cancel without a code', { message: 'Cancelled' }],
+  ])('treats %s as a cancel', (_case, error) => {
+    expect(isUserCancel(error)).toBe(true);
+  });
+
+  it.each([
+    ['a device error', { message: 'Device disconnected', code: 'Device_Disconnected' }],
+    ['a blocked popup', { message: 'popup-blocked', code: 'Handshake_Error' }],
+    [
+      'a refused local network access',
+      { message: 'Local network permission is missing.', code: 'Browser_LocalNetworkPermissionMissing' },
+    ],
+    ['a closed popup text without the code', { message: 'Popup closed' }],
+    ['a wrong PIN', { message: 'Wrong PIN', code: 'Failure_PinInvalid' }],
+  ])('does not treat %s as a cancel', (_case, error) => {
+    expect(isUserCancel(error)).toBe(false);
+  });
+});
+
+describe('useTrezor', () => {
+  it('offers the Bitcoin address types with native SegWit as default', () => {
+    const { addressTypes, defaultAddressType } = trezor();
+
+    expect(addressTypes).toEqual([
+      BitcoinAddressType.NATIVE_SEGWIT,
+      BitcoinAddressType.SEGWIT,
+      BitcoinAddressType.LEGACY,
+    ]);
+    expect(defaultAddressType).toBe(BitcoinAddressType.NATIVE_SEGWIT);
+  });
+
+  describe('isSupported', () => {
+    it('answers the stored result without starting Trezor Connect again', async () => {
+      mockGet.mockReturnValue(true);
+
+      await expect(trezor().isSupported()).resolves.toBe(true);
+      expect(mockGet).toHaveBeenCalledWith('TrezorInitialized');
+      expect(mockInit).not.toHaveBeenCalled();
+    });
+
+    it('starts Trezor Connect 10 for Trezor Suite with the manifest and its icon, without the removed settings', async () => {
+      mockInit.mockResolvedValue(undefined);
+
+      await expect(isSupported()).resolves.toBe(true);
+
+      expect(mockInit).toHaveBeenCalledTimes(1);
+      expect(mockInit).toHaveBeenCalledWith({ manifest, debug: false, coreMode: 'auto' });
+      expect(mockPut).toHaveBeenCalledWith('TrezorInitialized', true);
+    });
+
+    it('builds the icon from the app origin, also when the app is embedded in another site', async () => {
+      process.env.REACT_APP_PUBLIC_URL = 'https://app.dfx.swiss/';
+      mockInit.mockResolvedValue(undefined);
+
+      try {
+        await isSupported();
+      } finally {
+        delete process.env.REACT_APP_PUBLIC_URL;
+      }
+
+      expect(mockInit.mock.calls[0][0].manifest).toEqual({
+        ...manifest,
+        appIcon: 'https://app.dfx.swiss/icons/icon-192.png',
+      });
+    });
+
+    it('falls back to Trezor Suite Web when the browser refuses the local connection to Suite desktop', async () => {
+      mockInit
+        .mockRejectedValueOnce(new Error('Local network permission is missing.'))
+        .mockResolvedValueOnce(undefined);
+
+      await expect(isSupported()).resolves.toBe(true);
+
+      expect(mockInit).toHaveBeenNthCalledWith(1, { manifest, debug: false, coreMode: 'auto' });
+      expect(mockInit).toHaveBeenNthCalledWith(2, { manifest, debug: false, coreMode: 'suite-web' });
+      expect(mockPut).toHaveBeenCalledWith('TrezorInitialized', true);
+    });
+
+    it('stores that it is not supported when Trezor Connect cannot start at all', async () => {
+      mockInit.mockRejectedValue(new Error('Manifest not set'));
+
+      await expect(isSupported()).resolves.toBe(false);
+
+      expect(mockInit).toHaveBeenCalledTimes(2);
+      expect(mockPut).toHaveBeenCalledWith('TrezorInitialized', false);
+    });
+  });
+
+  describe('connect', () => {
+    it('returns the first Bitcoin address of the chosen address type', async () => {
+      mockGetAddress.mockResolvedValue({ success: true, payload: { address: 'bc1q-first' } });
+
+      await expect(trezor().connect(WalletType.TREZOR_BTC, BitcoinAddressType.SEGWIT)).resolves.toBe('bc1q-first');
+      expect(mockGetAddress).toHaveBeenCalledWith({ path: "m/49'/0'/0'/0/0", showOnTrezor: false });
+    });
+
+    it('returns the first Ethereum address', async () => {
+      mockEthereumGetAddress.mockResolvedValue({ success: true, payload: { address: '0xfirst' } });
+
+      await expect(trezor().connect(WalletType.TREZOR_ETH, BitcoinAddressType.NATIVE_SEGWIT)).resolves.toBe('0xfirst');
+      expect(mockEthereumGetAddress).toHaveBeenCalledWith({ path: "m/44'/60'/0'/0/0", showOnTrezor: false });
+    });
+
+    it.each([
+      ['Bitcoin', WalletType.TREZOR_BTC, mockGetAddress],
+      ['Ethereum', WalletType.TREZOR_ETH, mockEthereumGetAddress],
+    ])('cancels when the user closes the popup or Suite (%s)', async (_chain, wallet, call) => {
+      call.mockResolvedValue(popupClosed);
+
+      const error = await trezor()
+        .connect(wallet, BitcoinAddressType.NATIVE_SEGWIT)
+        .catch((e) => e);
+
+      expect(error).toBeInstanceOf(AbortError);
+      expect(error.message).toBe('User cancelled');
+    });
+
+    it('cancels when the user refuses the permission in Suite', async () => {
+      mockGetAddress.mockResolvedValue(failure('Permissions not granted', 'Method_PermissionsNotGranted'));
+
+      await expect(trezor().connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT)).rejects.toBeInstanceOf(
+        AbortError,
+      );
+    });
+
+    it('fails with the message of Trezor Connect for any other failure', async () => {
+      mockGetAddress.mockResolvedValue(failure('popup-blocked', 'Handshake_Error'));
+
+      const error = await trezor()
+        .connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT)
+        .catch((e) => e);
+
+      expect(error).not.toBeInstanceOf(AbortError);
+      expect(error.message).toBe('Trezor not connected: popup-blocked');
+    });
+  });
+
+  describe('fetchAddresses', () => {
+    it('loads a bundle of Bitcoin addresses from the start index', async () => {
+      mockGetAddress.mockResolvedValue({ success: true, payload: [{ address: 'bc1-a' }, { address: 'bc1-b' }] });
+
+      await expect(trezor().fetchAddresses(WalletType.TREZOR_BTC, 3, 2, 1, BitcoinAddressType.LEGACY)).resolves.toEqual(
+        ['bc1-a', 'bc1-b'],
+      );
+      expect(mockGetAddress).toHaveBeenCalledWith({
+        bundle: [
+          { path: "m/44'/0'/1'/0/3", showOnTrezor: false },
+          { path: "m/44'/0'/1'/0/4", showOnTrezor: false },
+        ],
+      });
+    });
+
+    it('loads a bundle of Ethereum addresses from the start index', async () => {
+      mockEthereumGetAddress.mockResolvedValue({ success: true, payload: [{ address: '0xa' }] });
+
+      await expect(
+        trezor().fetchAddresses(WalletType.TREZOR_ETH, 0, 1, 2, BitcoinAddressType.NATIVE_SEGWIT),
+      ).resolves.toEqual(['0xa']);
+      expect(mockEthereumGetAddress).toHaveBeenCalledWith({
+        bundle: [{ path: "m/44'/60'/2'/0/0", showOnTrezor: false }],
+      });
+    });
+
+    it.each([
+      ['Bitcoin', WalletType.TREZOR_BTC, mockGetAddress],
+      ['Ethereum', WalletType.TREZOR_ETH, mockEthereumGetAddress],
+    ])('cancels when the user closes the popup or Suite (%s)', async (_chain, wallet, call) => {
+      call.mockResolvedValue(popupClosed);
+
+      await expect(trezor().fetchAddresses(wallet, 0, 10, 0, BitcoinAddressType.NATIVE_SEGWIT)).rejects.toBeInstanceOf(
+        AbortError,
+      );
+    });
+
+    it('fails with the message of Trezor Connect for any other failure', async () => {
+      mockGetAddress.mockResolvedValue(failure('Device disconnected', 'Device_Disconnected'));
+
+      await expect(
+        trezor().fetchAddresses(WalletType.TREZOR_BTC, 0, 10, 0, BitcoinAddressType.NATIVE_SEGWIT),
+      ).rejects.toThrow('Trezor not connected: Device disconnected');
+    });
+  });
+
+  describe('signMessage', () => {
+    it('signs with the Bitcoin address of the account, index and address type', async () => {
+      mockSignMessage.mockResolvedValue({ success: true, payload: { signature: 'btc-signature' } });
+
+      await expect(
+        trezor().signMessage('message', WalletType.TREZOR_BTC, 2, 5, BitcoinAddressType.NATIVE_SEGWIT),
+      ).resolves.toBe('btc-signature');
+      expect(mockSignMessage).toHaveBeenCalledWith({ path: "m/84'/0'/2'/0/5", message: 'message', coin: 'btc' });
+    });
+
+    it('signs with the Ethereum address of the account and index', async () => {
+      mockEthereumSignMessage.mockResolvedValue({ success: true, payload: { signature: 'eth-signature' } });
+
+      await expect(
+        trezor().signMessage('message', WalletType.TREZOR_ETH, 1, 3, BitcoinAddressType.NATIVE_SEGWIT),
+      ).resolves.toBe('eth-signature');
+      expect(mockEthereumSignMessage).toHaveBeenCalledWith({ path: "m/44'/60'/1'/0/3", message: 'message' });
+    });
+
+    it.each([
+      ['Bitcoin', WalletType.TREZOR_BTC, mockSignMessage],
+      ['Ethereum', WalletType.TREZOR_ETH, mockEthereumSignMessage],
+    ])('cancels when the user closes the popup or Suite (%s)', async (_chain, wallet, call) => {
+      call.mockResolvedValue(popupClosed);
+
+      await expect(
+        trezor().signMessage('message', wallet, 0, 0, BitcoinAddressType.NATIVE_SEGWIT),
+      ).rejects.toBeInstanceOf(AbortError);
+    });
+
+    it('cancels when the user cancels on the device', async () => {
+      mockEthereumSignMessage.mockResolvedValue(failure('Action cancelled by user', 'Failure_ActionCancelled'));
+
+      await expect(
+        trezor().signMessage('message', WalletType.TREZOR_ETH, 0, 0, BitcoinAddressType.NATIVE_SEGWIT),
+      ).rejects.toBeInstanceOf(AbortError);
+    });
+
+    it('fails with the message of Trezor Connect for any other failure', async () => {
+      mockSignMessage.mockResolvedValue(failure('Wrong PIN', 'Failure_PinInvalid'));
+
+      await expect(
+        trezor().signMessage('message', WalletType.TREZOR_BTC, 0, 0, BitcoinAddressType.NATIVE_SEGWIT),
+      ).rejects.toThrow('Cannot sign message: Wrong PIN');
+    });
+  });
+});

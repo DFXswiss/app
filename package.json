@@ -221,7 +221,7 @@
       "!src/**/*.d.ts"
     ],
     "transformIgnorePatterns": [
-      "node_modules/(?!(@dfx.swiss|@scure|@noble|@solana|bitcoinjs-lib|bitcoinjs-message|tronweb|tweetnacl)/)"
+      "node_modules/(?!(@dfx.swiss|@scure|@noble|@solana|@trezor|bitcoinjs-lib|bitcoinjs-message|tronweb|tweetnacl)/)"
     ],
     "testPathIgnorePatterns": [
       "/node_modules/"

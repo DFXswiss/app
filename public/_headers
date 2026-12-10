@@ -71,12 +71,16 @@
 # Reporting-Endpoints entry named by report-to and ignore report-uri; the others use report-uri.
 # Its frame-ancestors 'self' https: only reports: partners embed the app in iframes and no list of
 # their origins exists, so an allowlist has to come from the logged frame requests first.
+# Its connect-src names ws://127.0.0.1:21335, the local WebSocket of Trezor Suite desktop that Trezor Connect 10
+# (@trezor/connect-web) calls first; https: already covers its fallback, the Suite Web frame and popup on
+# https://suite.trezor.io. The enforced upgrade-insecure-requests leaves that loopback WebSocket alone in Chromium,
+# the only browser Trezor Suite Web supports.
 #
 # Permissions-Policy: switches off device and tracking features that neither the app nor the frames
 # it embeds use. Everything else stays at the browser default (self, plus frames the app delegates
 # a feature to with allow=), notably camera and microphone (KYC identification), hid (hardware
-# wallets), usb (left alone because the hardware-wallet bridge frame may need it), clipboard-write
-# (copy buttons) and fullscreen (KYC frame). WebAuthn (publickey-credentials-get/-create, used by
+# wallets), usb (WebUSB of hardware wallets), the local network access Trezor Connect 10 needs to reach Trezor
+# Suite desktop on 127.0.0.1, clipboard-write (copy buttons) and fullscreen (KYC frame). WebAuthn (publickey-credentials-get/-create, used by
 # the passkey wallet) is allowed for app.dfx.swiss documents only; this app never delegates it into a
 # frame of its own. That does not stop a third-party page that frames the app: the framed document is
 # app.dfx.swiss, so a parent that sets allow="publickey-credentials-get" hands WebAuthn to it.
@@ -86,7 +90,7 @@
 /*
   Strict-Transport-Security: max-age=31536000
   Content-Security-Policy: object-src 'self' blob:; base-uri 'self'; upgrade-insecure-requests
-  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://dfx.swiss https://assets.website-files.com https://uploads-ssl.webflow.com https://explorer-api.walletconnect.com https://miro.medium.com https://logowik.com; font-src 'self'; connect-src 'self' https: wss:; frame-src 'self' https:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https:; report-uri /csp-report; report-to csp-endpoint
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://dfx.swiss https://assets.website-files.com https://uploads-ssl.webflow.com https://explorer-api.walletconnect.com https://miro.medium.com https://logowik.com; font-src 'self'; connect-src 'self' https: wss: ws://127.0.0.1:21335; frame-src 'self' https:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https:; report-uri /csp-report; report-to csp-endpoint
   Reporting-Endpoints: csp-endpoint="/csp-report"
   Permissions-Policy: serial=(), bluetooth=(), midi=(), display-capture=(), browsing-topics=(), publickey-credentials-get=(self), publickey-credentials-create=(self)
   X-Content-Type-Options: nosniff

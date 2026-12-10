@@ -9,8 +9,7 @@ jest.mock('@dfx.swiss/react-components', () => {
       React.createElement('div', null, children as JSX.Element),
     StyledButton: ({ label, onClick }: { label: string; onClick: () => void }) =>
       React.createElement('button', { type: 'button', onClick }, label),
-    StyledLink: ({ label, url }: { label: string; url: string }) =>
-      React.createElement('a', { href: url }, label),
+    StyledLink: ({ label, url }: { label: string; url: string }) => React.createElement('a', { href: url }, label),
   };
 });
 
@@ -105,7 +104,7 @@ function expectedHeading(type: WalletType): string | undefined {
       return mockIsMobile ? 'Mobile not supported!' : 'Browser not supported!';
     case WalletType.TREZOR_BTC:
     case WalletType.TREZOR_ETH:
-      return 'Trezor Bridge not installed!';
+      return 'Trezor Suite not available!';
     case WalletType.PHANTOM_SOL:
       return 'Please install Phantom!';
     case WalletType.TRUST_SOL:
@@ -213,15 +212,18 @@ describe('InstallHint WebHID', () => {
 });
 
 describe('InstallHint Trezor', () => {
-  it.each([WalletType.TREZOR_BTC, WalletType.TREZOR_ETH])('explains the missing Trezor Bridge for %s', (wallet) => {
+  it.each([WalletType.TREZOR_BTC, WalletType.TREZOR_ETH])('explains the Trezor Suite requirement for %s', (wallet) => {
     const { onConfirm } = renderHint(wallet);
 
-    expect(screen.getByText('Trezor Bridge not installed!')).toBeInTheDocument();
-    expect(screen.getByText('Please install the Trezor Bridge to be able to use this service.')).toBeInTheDocument();
-    expect(screen.getByText('trezor.io')).toHaveAttribute(
-      'href',
-      'https://trezor.io/learn/a/what-is-trezor-bridge',
-    );
+    expect(screen.getByText('Trezor Suite not available!')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Please install the Trezor Suite desktop app, or use a Chromium browser (e.g. Chrome) for Trezor Suite Web, to be able to use this service.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('trezor.io')).toHaveAttribute('href', 'https://trezor.io/trezor-suite');
+    // Trezor Bridge is gone with Trezor Connect 10, so the hint no longer asks for it.
+    expect(screen.queryByText(/Bridge/)).toBeNull();
 
     clickOk(onConfirm);
   });
