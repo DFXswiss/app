@@ -266,9 +266,10 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           retryAction.current = 'run';
           return update({ step: 'error', errorKind: 'network' });
         }
-        if (error.kind === 'refused') return update({ step: 'key-missing' });
-        // the helper refused to sign or to give the attestation: asking it again by itself would only repeat that
+        // 'refused' never reaches this point: only the status answers with it, and probeHelper turns that into a
+        // helper without a YubiKey. The helper refused to sign or to give the attestation: asking it again by itself would only repeat that
         if (error.kind === 'denied') return update({ step: 'error', errorKind: 'helper-denied' });
+        // 'invalid': an unreadable answer, which the next attempt may not repeat
         return update({ step: 'error', errorKind: 'network' });
       }
 
