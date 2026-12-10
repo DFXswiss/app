@@ -1,6 +1,7 @@
 import type {
   WalletAssetRegistry,
   WalletPortfolio,
+  WalletPortfolioAsset,
   WalletPortfolioHistory,
   WalletRegistryAsset,
 } from '@dfx.swiss/react';
@@ -9,6 +10,8 @@ import {
   assetRows,
   clearPortfolioCache,
   formatAssetBalance,
+  formatFiatHolding,
+  isFiatHoldingRow,
   formatSyncedAt,
   historyKey,
   historyPaths,
@@ -21,6 +24,7 @@ import {
   writeHistoryCache,
   writePortfolioCache,
 } from '../components/home/wallet/passkey-portfolio';
+import { formatMoney } from '../components/home/wallet/passkey-price';
 
 const status = {
   state: 'synced' as const,
@@ -129,6 +133,39 @@ describe('passkey portfolio', () => {
       ['Bitcoin:BTC', 'chain', '150000'],
       ['Bitcoin:BTC', 'bank', '2000'],
     ]);
+  });
+
+  it('lists the EUR and CHF balances of the source fiat after the registry assets, in the order of the portfolio', () => {
+    const fiat = (assetId: string, balance: string | null): WalletPortfolioAsset => ({
+      assetId,
+      source: 'fiat',
+      balance,
+      value: balance === null ? null : 10,
+      state: balance === null ? 'syncing' : 'synced',
+      testValue: false,
+    });
+    const rows = assetRows(
+      {
+        ...portfolio,
+        assets: [
+          fiat('fiat:CHF', '1250'),
+          portfolio.assets[0],
+          fiat('fiat:EUR', null),
+          // Neither an unknown fiat key nor a fiat key of another source is a fiat balance.
+          fiat('fiat:USD', '100'),
+          { ...fiat('fiat:EUR', '5'), source: 'chain' },
+        ],
+      },
+      registry,
+    );
+    expect(rows.map((row) => (isFiatHoldingRow(row) ? row.fiat : row.asset.id))).toEqual(['Bitcoin:BTC', 'CHF', 'EUR']);
+    expect(rows[1].holding.balance).toBe('1250');
+    expect(isFiatHoldingRow(rows[0])).toBe(false);
+  });
+
+  it('shows a fiat balance in cents as money of its own currency', () => {
+    expect(formatFiatHolding('1250', 'CHF', 'en-US')).toBe(formatMoney(12.5, 'CHF', 'en-US'));
+    expect(formatFiatHolding('7', 'EUR', 'de-DE')).toBe(formatMoney(0.07, 'EUR', 'de-DE'));
   });
 
   it('places each point at its time and leaves a gap where wallet-api names no value', () => {

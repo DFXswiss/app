@@ -1,18 +1,27 @@
 import type { JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { formatAssetBalance, type AssetRow } from './passkey-portfolio';
+import {
+  formatAssetBalance,
+  formatFiatHolding,
+  isFiatHoldingRow,
+  type FiatHoldingCurrency,
+  type PortfolioRow,
+} from './passkey-portfolio';
 import { SYNCING } from './passkey-portfolio-chart';
 import { formatMoney, type WalletCurrency } from './passkey-price';
 
 interface PasskeyAssetListProps {
-  // The registry assets the account holds, as `assetRows` reads them; undefined while loading or after a failure.
-  rows?: AssetRow[];
+  // The holdings as `assetRows` reads them (registry assets and fiat balances); undefined while loading or after a
+  // failure.
+  rows?: PortfolioRow[];
   failed?: boolean;
   currency: WalletCurrency;
 }
 
-// The assets of the central registry with their balance and value, as wallet-api names them. A holding
-// that is still syncing says so instead of showing a zero.
+const FIAT_NAMES: Record<FiatHoldingCurrency, string> = { EUR: 'Euro', CHF: 'Swiss franc' };
+
+// The assets of the central registry and the fiat balances with their balance and value, as wallet-api names them. A
+// holding that is still syncing says so instead of showing a zero.
 export default function PasskeyAssetList({ rows, failed, currency }: PasskeyAssetListProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
@@ -21,27 +30,47 @@ export default function PasskeyAssetList({ rows, failed, currency }: PasskeyAsse
   if (rows && rows.length > 0) {
     body = (
       <ul>
-        {rows.map(({ asset, network, holding }) => (
-          <li
-            key={`${asset.id}:${holding.source}`}
-            data-testid="passkey-asset-row"
-            data-state={holding.state}
-            className="flex min-h-[60px] items-center justify-between gap-2 border-b border-dfxGray-400 px-4 py-3 last:border-b-0"
-          >
-            <div className="min-w-0">
-              <b className="font-semibold">{asset.name}</b>
-              <p className="text-sm leading-[1.43] text-dfxBlue-400">{network?.name ?? asset.network}</p>
-            </div>
-            <div className="text-right">
-              <div>{holding.balance === null ? t(SYNCING) : formatAssetBalance(holding.balance, asset)}</div>
-              {holding.value !== null && (
-                <div className="text-sm leading-[1.43] text-dfxBlue-400">
-                  {formatMoney(holding.value, currency, locale)}
-                </div>
-              )}
-            </div>
-          </li>
-        ))}
+        {rows.map((row) => {
+          const { holding } = row;
+          let fiat: FiatHoldingCurrency | undefined;
+          let title: string;
+          let subtitle: string;
+          let balance: string;
+          if (isFiatHoldingRow(row)) {
+            fiat = row.fiat;
+            title = t(FIAT_NAMES[row.fiat]);
+            subtitle = t('Cash balance');
+            balance = holding.balance === null ? t(SYNCING) : formatFiatHolding(holding.balance, row.fiat, locale);
+          } else {
+            title = row.asset.name;
+            subtitle = row.network?.name ?? row.asset.network;
+            balance = holding.balance === null ? t(SYNCING) : formatAssetBalance(holding.balance, row.asset);
+          }
+          // A fiat balance shown in its own currency already is its value: no second line with the same amount.
+          const showValue = holding.value !== null && fiat !== currency;
+          return (
+            <li
+              key={`${holding.assetId}:${holding.source}`}
+              data-testid="passkey-asset-row"
+              data-state={holding.state}
+              data-source={holding.source}
+              className="flex min-h-[60px] items-center justify-between gap-2 border-b border-dfxGray-400 px-4 py-3 last:border-b-0"
+            >
+              <div className="min-w-0">
+                <b className="font-semibold">{title}</b>
+                <p className="text-sm leading-[1.43] text-dfxBlue-400">{subtitle}</p>
+              </div>
+              <div className="text-right">
+                <div>{balance}</div>
+                {showValue && (
+                  <div className="text-sm leading-[1.43] text-dfxBlue-400">
+                    {formatMoney(holding.value as number, currency, locale)}
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
     );
   } else if (rows) {

@@ -10,7 +10,7 @@ import type {
 } from '@dfx.swiss/react';
 import BigNumber from 'bignumber.js';
 import { CHART_HEIGHT, CHART_WIDTH, type WalletPeriod } from './passkey-chart';
-import { fiatKey, type WalletCurrency } from './passkey-price';
+import { fiatKey, formatMoney, type WalletCurrency } from './passkey-price';
 
 // The pre-computed portfolio of wallet-api (switch `portfolioHistory` there, `walletPortfolio` here), read with
 // the calls of `useWalletApi`:
@@ -113,20 +113,58 @@ export const FEATURE_DISABLED = 'WalletFeatureDisabled';
 
 // One row of the asset list: a holding of the portfolio (one per asset and source) whose asset the registry names,
 // in the order wallet-api sorted the registry for display and, within an asset, in the order of the portfolio. An
-// asset the registry does not list (a custom token) is not shown. Nothing is summed.
+// asset the registry does not list (a custom token) is not shown, except the fiat balances (`FiatHoldingRow`, below).
+// Nothing is summed.
 export interface AssetRow {
   asset: WalletRegistryAsset;
   network?: WalletRegistryNetwork;
   holding: WalletPortfolioAsset;
 }
 
-export function assetRows(portfolio: WalletPortfolio, registry: WalletAssetRegistry): AssetRow[] {
-  return registry.assets.flatMap((asset) => {
+// The EUR and CHF balances of the linked DFX account in the portfolio (README of wallet-api, "Portfolio"): holdings of
+// the source `fiat` with the assets `fiat:EUR` and `fiat:CHF`, a balance in cents. The registry does not list them, so
+// they get rows of their own; wallet-api answers them only while its fiat features are on.
+export type FiatHoldingCurrency = 'EUR' | 'CHF';
+
+const FIAT_HOLDINGS: Record<string, FiatHoldingCurrency> = { 'fiat:EUR': 'EUR', 'fiat:CHF': 'CHF' };
+
+export const FIAT_SOURCE = 'fiat';
+
+export interface FiatHoldingRow {
+  fiat: FiatHoldingCurrency;
+  holding: WalletPortfolioAsset;
+}
+
+export type PortfolioRow = AssetRow | FiatHoldingRow;
+
+export function isFiatHoldingRow(row: PortfolioRow): row is FiatHoldingRow {
+  return 'fiat' in row;
+}
+
+function fiatHoldingCurrency(holding: WalletPortfolioAsset): FiatHoldingCurrency | undefined {
+  return holding.source === FIAT_SOURCE && Object.hasOwn(FIAT_HOLDINGS, holding.assetId)
+    ? FIAT_HOLDINGS[holding.assetId]
+    : undefined;
+}
+
+// The registry rows, then the fiat balances in the order of the portfolio.
+export function assetRows(portfolio: WalletPortfolio, registry: WalletAssetRegistry): PortfolioRow[] {
+  const registryRows: PortfolioRow[] = registry.assets.flatMap((asset) => {
     const network = registry.networks.find((item) => item.id === asset.network);
     return portfolio.assets
       .filter((holding) => holding.assetId === asset.id)
       .map((holding) => ({ asset, network, holding }));
   });
+  const fiatRows: PortfolioRow[] = portfolio.assets.flatMap((holding) => {
+    const fiat = fiatHoldingCurrency(holding);
+    return fiat ? [{ fiat, holding }] : [];
+  });
+  return [...registryRows, ...fiatRows];
+}
+
+// "€ 12.34": a fiat balance in cents as money of its own currency.
+export function formatFiatHolding(balance: string, fiat: FiatHoldingCurrency, locale: string): string {
+  return formatMoney(new BigNumber(balance).shiftedBy(-2).toNumber(), fiat, locale);
 }
 
 // "0.0015 BTC": the balance of the smallest unit in the asset's own unit, as wallet-api names it.

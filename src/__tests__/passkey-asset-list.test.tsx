@@ -1,7 +1,8 @@
 import type { WalletRegistryAsset } from '@dfx.swiss/react';
 import { render, screen, within } from '@testing-library/react';
 import PasskeyAssetList from '../components/home/wallet/passkey-asset-list';
-import type { AssetRow } from '../components/home/wallet/passkey-portfolio';
+import type { AssetRow, FiatHoldingRow } from '../components/home/wallet/passkey-portfolio';
+import { formatMoney } from '../components/home/wallet/passkey-price';
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -69,6 +70,68 @@ describe('PasskeyAssetList', () => {
     expect(syncing).toHaveTextContent('Syncing…');
     expect(syncing).not.toHaveTextContent('0');
     expect(within(syncing).queryByText(/CHF/)).not.toBeInTheDocument();
+  });
+
+  it('shows the EUR and CHF balances as money, with their value only in another display currency', () => {
+    const fiatRows: FiatHoldingRow[] = [
+      {
+        fiat: 'EUR',
+        holding: {
+          assetId: 'fiat:EUR',
+          source: 'fiat',
+          balance: '1250',
+          value: 12.5,
+          state: 'synced',
+          testValue: false,
+        },
+      },
+      {
+        fiat: 'CHF',
+        holding: {
+          assetId: 'fiat:CHF',
+          source: 'fiat',
+          balance: '2000',
+          value: 21.3,
+          state: 'stale',
+          testValue: false,
+        },
+      },
+    ];
+    render(<PasskeyAssetList rows={[rows[0], ...fiatRows]} currency="EUR" />);
+    const [, euro, franc] = within(list()).getAllByTestId('passkey-asset-row');
+    expect(euro).toHaveAttribute('data-source', 'fiat');
+    expect(euro).toHaveTextContent('Euro');
+    expect(euro).toHaveTextContent('Cash balance');
+    // Shown in euros already: one amount, no second line with the same value.
+    expect(within(euro).getAllByText(formatMoney(12.5, 'EUR', 'en-US'))).toHaveLength(1);
+    expect(franc).toHaveAttribute('data-state', 'stale');
+    expect(franc).toHaveTextContent('Swiss franc');
+    expect(franc).toHaveTextContent(formatMoney(20, 'CHF', 'en-US'));
+    expect(franc).toHaveTextContent(formatMoney(21.3, 'EUR', 'en-US'));
+  });
+
+  it('says syncing instead of a zero for a fiat balance that syncs', () => {
+    render(
+      <PasskeyAssetList
+        rows={[
+          {
+            fiat: 'CHF',
+            holding: {
+              assetId: 'fiat:CHF',
+              source: 'fiat',
+              balance: null,
+              value: null,
+              state: 'syncing',
+              testValue: false,
+            },
+          },
+        ]}
+        currency="CHF"
+      />,
+    );
+    const row = within(list()).getByTestId('passkey-asset-row');
+    expect(row).toHaveTextContent('Syncing…');
+    expect(row).not.toHaveTextContent('0');
   });
 
   it('says there are no assets yet', () => {
