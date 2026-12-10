@@ -22,7 +22,8 @@ name: dfx pr guard
 #   the local CI report `<!-- DFX-LOCAL-CI:v1 -->` (the pinned guard knows no
 #   comment commands); never for the guard's own `<!-- PR-GUARD:` comments.
 #   Every other comment gives a skipped job (no runner). A report of an author
-#   without that association is picked up by the sweep;
+#   that does not count here (a person without that association, or a bot other
+#   than dfx-agent[bot], whatever its association) is picked up by the sweep;
 # - a successful "a38 pr event" or "PR CI" run of a release pull request (the
 #   head branch is compared case-insensitively here; a case variant such as
 #   `Develop` fails the case-sensitive first step of those runs, so its run

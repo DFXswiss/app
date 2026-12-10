@@ -8,8 +8,8 @@
 //   5. a newer commit, or closing the pull request, cancels the CI run of the older one at once (a canceller per light
 //      workflow and per heavy suite, without a runner);
 //      deploy workflows keep their serialization.
-// Each workflow is parsed with a YAML parser. The rules (a) to (l) below fail the light checks when a change breaks the
-// rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
+// Each workflow is parsed with a YAML parser. The rules (a) to (m), (q), (r), (t), (u) and (z) below fail the light
+// checks when a change breaks the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
 // request or per ref otherwise), (e) no schedule or workflow_run outside control and no label but `ci`, (f) the triggers
 // and dispatch inputs of a light workflow, (g) the pinned concurrency of deploy and serialized control workflows, (h)
@@ -17,7 +17,12 @@
 // suite command, services or a container, (j) every job that a pull-request event can start is exactly the gate, the
 // guard's marker condition, release-pull-request-only or `if: false`, (k) the same, evaluated: no job condition is true
 // for any simulated event of an ordinary pull request before Review 1, (l) the gate checks and dispatches exactly as
-// the rule says, and no skipped or canceller job carries a required check name.
+// the rule says, and no skipped or canceller job carries a required check name, (m) CONTRIBUTING.md keeps the pinned
+// sentences of the rule, lists their topics and names no decision date in the rule's sections, (q) every job condition
+// and every light first-step condition is, on its raw value, at most exactly one `${{ … }}`, (r) Release source branch
+// is no required check of the guard or A38, (t) every workflow has exactly its allowlisted triggers and none starts on
+// status, check_suite, check_run or merge_group, (u) every canceller is ignored by pr-guard.json and excluded by
+// a38.json, (z) the stable control workflows are pinned as whole files by the SHA-256 of their normalised text.
 // A new light, control, gate, canceller or deploy job must be added to its allowlist here, with the reason in
 // CONTRIBUTING.md.
 import assert from 'node:assert/strict';
@@ -353,7 +358,7 @@ export const normalize = (expression) =>
 // comment included, fails the test until the pin is updated here, visibly in the same pull request. The light workflow
 // pr.yml keeps its structural checks instead.
 export const PINNED_WORKFLOW_SHA256 = {
-  'a38-guard.yml': 'ceb05a2d6cbbb42a7cb837da0c895071152815aa2c9b46c799e1712d3d582c93',
+  'a38-guard.yml': '41b5c986d7f7e4ce78e6c3db906cc472ede2791289449878edcec376c18cfda4',
   'a38-pr-event.yml': 'c7e8b584b11a8143df160e5829a5daa36ec75a05a08a5f2b94bccbcd11fda2e9',
   'ci-after-review-1.yml': '3bb4969f94dae15c0e96f7db11bbe737651266f56af8d1ad4a462bf961b99938',
   'heavy-cancel-codeql.yml': '872a24d07fcc413610a59ee5f5fae50297b3695baf02334e94c709c7b4da35f4',
@@ -1628,6 +1633,43 @@ export const DOC_SENTENCES = [
   ...FORK_AND_REMEDY_SENTENCES,
   ...RULE_DOC_SENTENCES,
 ];
+// The topics of the pinned sentences, each with its sentences. The bullet of CONTRIBUTING.md that lists what this test
+// fails on names every topic; every pinned sentence belongs to exactly one topic, so a new one needs its topic there.
+export const DOC_TOPICS = [
+  ['the rule items 1 to 5', RULE_ITEM_SENTENCES.slice(0, 8)],
+  ['the release exception', RULE_ITEM_SENTENCES.slice(8, 9)],
+  ['the bot rule', RULE_ITEM_SENTENCES.slice(9, 10)],
+  ['the binding draft order', DRAFT_ORDER_SENTENCES],
+  ['branches from before this rule', [...OLD_BRANCH_SENTENCES, FORK_AND_REMEDY_SENTENCES[0]]],
+  ['fork pull requests', FORK_AND_REMEDY_SENTENCES.slice(1, 3)],
+  ['the runs on A38 comments before Review 1', FORK_AND_REMEDY_SENTENCES.slice(3, 4)],
+  ['compact Review 1 JSON', FORK_AND_REMEDY_SENTENCES.slice(4, 5)],
+  ['heavy groups and their cancellers', FORK_AND_REMEDY_SENTENCES.slice(5, 6)],
+  ['the two exceptions', RULE_DOC_SENTENCES.slice(0, 2)],
+  ['where the workflows run from', RULE_DOC_SENTENCES.slice(2, 4)],
+  ['the cost of the dispatch race', RULE_DOC_SENTENCES.slice(4, 5)],
+  ['branch names that differ only in case', RULE_DOC_SENTENCES.slice(5, 7)],
+  ['the keying of a closed pull request', RULE_DOC_SENTENCES.slice(7, 8)],
+  ['skip markers', RULE_DOC_SENTENCES.slice(8, 9)],
+  ['the close of a conflicted pull request', RULE_DOC_SENTENCES.slice(9, 10)],
+  ['back-merges', RULE_DOC_SENTENCES.slice(10, 11)],
+  ["the pull request's own workflow changes", RULE_DOC_SENTENCES.slice(11, 15)],
+  ['the cost of a case-variant release head', RULE_DOC_SENTENCES.slice(15, 17)],
+  ['which runs count for a head', RULE_DOC_SENTENCES.slice(17, 19)],
+  ['names a decision date', []],
+];
+export const DOC_LIST_START = '- this file lacks a pinned sentence:';
+export const DOC_LIST_END = 'or this list omits one of these topics;';
+export function docListProblems(text) {
+  const flat = text.replace(/\s+/g, ' ');
+  const from = flat.indexOf(DOC_LIST_START);
+  const to = flat.indexOf(DOC_LIST_END, from);
+  if (from < 0 || to < 0) return ['CONTRIBUTING.md: (m) lacks the list of the pinned topics'];
+  const list = flat.slice(from, to);
+  return DOC_TOPICS.filter(([topic]) => !list.includes(topic)).map(
+    ([topic]) => `CONTRIBUTING.md: (m) the list of what the CI start rule test fails on omits the topic: ${topic}`,
+  );
+}
 // The rule is stated without decision dates: the parts of CONTRIBUTING.md about it, each from its heading to the next
 // one named here, hold no date and no "decided by the owner on" / "owner decision of".
 export const RULE_DOC_SECTIONS = [
@@ -1653,7 +1695,8 @@ export function docProblems(text) {
   const flat = text.replace(/\s+/g, ' ');
   return DOC_SENTENCES.filter((sentence) => !flat.includes(sentence))
     .map((sentence) => `CONTRIBUTING.md: (m) lacks the sentence: ${sentence}`)
-    .concat(docDateProblems(text));
+    .concat(docDateProblems(text))
+    .concat(docListProblems(text));
 }
 
 // The gate's checks and dispatch, (l).
@@ -2769,6 +2812,24 @@ for (const sentence of DOC_SENTENCES) {
     assert.ok(text.includes(sentence));
     // Flattened text has no headings of their own line, so only the sentence check counts here.
     assert.equal(docProblems(text.replace(sentence, '')).filter((p) => p.includes('lacks the sentence')).length, 1);
+  });
+}
+test('every pinned sentence belongs to exactly one topic, and CONTRIBUTING.md lists every topic', () => {
+  const owned = DOC_TOPICS.flatMap(([, sentences]) => sentences);
+  assert.deepEqual([...owned].sort(), [...DOC_SENTENCES].sort());
+  assert.equal(new Set(owned).size, owned.length);
+  assert.deepEqual(docListProblems(fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8')), []);
+});
+// Each topic removed alone from the list fails the doc test.
+for (const [topic] of DOC_TOPICS) {
+  test(`doc mutation: the list of pinned topics without "${topic}" fails (m)`, () => {
+    const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8').replace(/\s+/g, ' ');
+    const from = text.indexOf(DOC_LIST_START);
+    const to = text.indexOf(DOC_LIST_END, from);
+    const list = text.slice(from, to);
+    assert.ok(list.includes(topic), topic);
+    const mutated = text.slice(0, from) + list.split(topic).join('(removed)') + text.slice(to);
+    assert.deepEqual(docListProblems(mutated).length, 1);
   });
 }
 // A decision date in the rule's sections, each alone, fails the doc test.

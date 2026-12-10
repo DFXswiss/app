@@ -579,12 +579,17 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
 - any job condition, or the condition of a light job's first step, contains `${{` without being exactly one `${{ … }}`
   with nothing before or after it and no other template inside, checked on the raw value before any trimming (GitHub
   turns `"${{ … }} "`, `" ${{ … }}"` or a block scalar with a trailing newline into a string that is always true);
-- this file lacks the binding draft order (`ci` first, then Review 1, and the remedy), the sentences on branches from
-  before this rule and their remedy, on fork pull requests, on the runs on A38 comments before Review 1, on the compact
-  Review 1 JSON, on the heavy groups and their cancellers, on the two exceptions (the review process and the release
-  pull requests), on where the workflows run from, on the cost of the dispatch race, on branch names that differ only
-  in case, on the keying of a closed pull request, on skip markers or on the close of a conflicted pull request, or this
-  section or the baseline update names a decision date;
+- this file lacks a pinned sentence: the rule items 1 to 5 (no runner before Review 1 for the current head, the label
+  `ci` does not lift it, a new commit voids it, a draft also needs `ci`, heavy suites only by hand, a newer commit
+  cancels the older one, deploys keep their serialization), the release exception, the bot rule (a bot's association
+  counts for nothing), the binding draft order (`ci` first, then Review 1, and the remedy), the sentences on branches
+  from before this rule and their remedy, on fork pull requests, on the runs on A38 comments before Review 1, on the
+  compact Review 1 JSON, on the heavy groups and their cancellers, on the two exceptions (the review process and the
+  release pull requests), on where the workflows run from, on the cost of the dispatch race, on branch names that
+  differ only in case, on the keying of a closed pull request, on skip markers, on the close of a conflicted pull
+  request, on back-merges, on the pull request's own workflow changes, on the cost of a case-variant release head or
+  on which runs count for a head; or this section or the baseline update names a decision date; or this list omits
+  one of these topics;
 - the gate workflow has a workflow-level concurrency group (a skipped run of another comment would enter it);
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,
   types, workflows and cron; a new or widened trigger such as `push` of every branch fails), a workflow outside the list
