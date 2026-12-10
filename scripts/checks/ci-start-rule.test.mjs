@@ -1603,7 +1603,7 @@ export const RULE_DOC_SENTENCES = [
   'No branch may be named like `develop`, `staging` or `main` in another case (`Develop`, `MAIN`, ...): GitHub would treat it as the release branch in every expression.',
   "No two branches may differ only in case (`fix/A` and `fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy groups, and a push of one would cancel the runs of the other.",
   'Only a closed pull request into `develop` from another branch of this repository is keyed by its head branch (the gate dispatches only for those).',
-  'A commit message with `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or a `skip-checks: true` trailer starts no `push` workflow, so the cancellers do not fire and the older run of that branch keeps running; such markers must not be used in this repository.',
+  'A commit message with `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or the trailer `skip-checks: true` (also `skip-checks:true`) skips the `push` workflows of that push, the cancellers included, so the older run of that branch keeps running.',
   'Closing a pull request that has a merge conflict starts no `pull_request` run at all, so its close cancels nothing; a later push of the branch or a newer run by hand in the same group still cancels the older run.',
   'A pull request from `develop`, `staging` or `main` into `develop` gets no dispatch from the gate, in any case of the branch name: its run would join the push group of that branch and cancel its push run, and its close, keyed by the pull request number, would not cancel it.',
   "The rule holds for the workflow files as they are on `develop`; a pull request's own changes to workflow files take effect before Review 1.",
@@ -1616,6 +1616,9 @@ export const RULE_DOC_SENTENCES = [
   'For this rule only a run dispatched by the gate or started by a person for that head counts.',
   'GitHub also starts no `pull_request` run while a pull request has a merge conflict: when a newer commit on `develop` or `staging` leaves a release pull request conflicted, no `synchronize` run joins its groups (PR CI `light-pr-ci-pr:<number>`, `a38 pr event`, `Release source branch`), so the older run goes on to its end and its check runs stay on the old head.',
   'No workflow cancels it: a push canceller on those groups would race the new `pull_request` run once the conflict is resolved.',
+  'In the head commit of a pull request such an instruction also skips its `pull_request` runs, the close canceller included, so closing that pull request cancels nothing.',
+  'These markers and trailers must not be used in this repository.',
+  'Such a branch carries no cancellers and the group names from before this rule until `develop` is merged into it once; until then neither a newer commit nor the close of its pull request cancels a run that a person started there by hand, and the gate dispatches nothing for it.',
 ];
 // The rule itself (items 1 to 5 and the release exception) and who counts as a poster, stated in CONTRIBUTING.md.
 export const RULE_ITEM_SENTENCES = [
@@ -1645,7 +1648,10 @@ export const DOC_TOPICS = [
   ['the release exception', RULE_ITEM_SENTENCES.slice(9, 10)],
   ['the bot rule', RULE_ITEM_SENTENCES.slice(10, 11)],
   ['the binding draft order', DRAFT_ORDER_SENTENCES],
-  ['branches from before this rule', [...OLD_BRANCH_SENTENCES, FORK_AND_REMEDY_SENTENCES[0]]],
+  [
+    'branches from before this rule',
+    [...OLD_BRANCH_SENTENCES, FORK_AND_REMEDY_SENTENCES[0], ...RULE_DOC_SENTENCES.slice(23, 24)],
+  ],
   ['fork pull requests', FORK_AND_REMEDY_SENTENCES.slice(1, 3)],
   ['the runs on A38 comments before Review 1', FORK_AND_REMEDY_SENTENCES.slice(3, 4)],
   ['compact Review 1 JSON', FORK_AND_REMEDY_SENTENCES.slice(4, 5)],
@@ -1655,7 +1661,7 @@ export const DOC_TOPICS = [
   ['the cost of the dispatch race', RULE_DOC_SENTENCES.slice(4, 5)],
   ['branch names that differ only in case', RULE_DOC_SENTENCES.slice(5, 7)],
   ['the keying of a closed pull request', RULE_DOC_SENTENCES.slice(7, 8)],
-  ['skip markers', RULE_DOC_SENTENCES.slice(8, 9)],
+  ['skip markers', [...RULE_DOC_SENTENCES.slice(8, 9), ...RULE_DOC_SENTENCES.slice(21, 23)]],
   [
     'conflicted pull requests (their close, and a release pull request that a newer commit leaves conflicted)',
     [...RULE_DOC_SENTENCES.slice(9, 10), ...RULE_DOC_SENTENCES.slice(19, 21)],

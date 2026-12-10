@@ -356,7 +356,9 @@ for seconds, and the failed dispatched run then also starts one `dfx pr guard` j
 uses the ref it names (`--ref develop`). The light runs the gate dispatches run from the head branch's files, and the
 cancellers (`push`, and `pull_request` `closed`) run from the files of the event's commit (the pushed commit, or the
 closed pull request's last merge commit), not from the default branch; a branch from before this rule therefore has
-no cancellers of its own.
+no cancellers of its own. Such a branch carries no cancellers and the group names from before this rule until
+`develop` is merged into it once; until then neither a newer commit nor the close of its pull request cancels a run
+that a person started there by hand, and the gate dispatches nothing for it.
 
 **Back-merges.** A pull request from `develop`, `staging` or `main` into `develop` gets no dispatch from the gate, in any
 case of the branch name: its run would join the push group of that branch and cancel its push run, and its close, keyed
@@ -481,9 +483,11 @@ request is conflicted (below). The
 canceller's only job is skipped by `if: github.event_name != 'push' && github.event_name != 'pull_request'` (false on
 both of its triggers) and takes no runner, and its name `cancel older run` is no required check name (a skipped
 required check counts as passing). The deploy workflows keep their own serialized groups. A commit message with
-`[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or a `skip-checks: true` trailer starts no `push`
-workflow, so the cancellers do not fire and the older run of that branch keeps running; such markers must not be used
-in this repository. Closing a pull request that has a merge conflict starts no `pull_request` run at all, so its close
+`[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or the trailer `skip-checks: true` (also
+`skip-checks:true`) skips the `push` workflows of that push, the cancellers included, so the older run of that branch
+keeps running. In the head commit of a pull request such an instruction also skips its `pull_request` runs, the close
+canceller included, so closing that pull request cancels nothing. These markers and trailers must not be used in this
+repository. Closing a pull request that has a merge conflict starts no `pull_request` run at all, so its close
 cancels nothing; a later push of the branch or a newer run by hand in the same group still cancels the older run.
 GitHub also starts no `pull_request` run while a pull request has a merge conflict: when a newer commit on `develop` or
 `staging` leaves a release pull request conflicted, no `synchronize` run joins its groups (PR CI
