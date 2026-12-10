@@ -125,6 +125,7 @@ describe('balance and signature', () => {
     ['all lower case', LOWER, LOWER],
     ['all upper case', `0x${ADDRESS.slice(2).toUpperCase()}`, LOWER],
     ['without prefix', ADDRESS.slice(2), LOWER],
+    ['all upper case with a mixed-case checksum', `0x${TOKEN.slice(2).toUpperCase()}`, TOKEN.toLowerCase()],
   ])('accepts an address %s', async (_case, address, sent) => {
     const wallet = answering({ eth_getBalance: '0x0' });
 
@@ -187,6 +188,12 @@ describe('failures', () => {
     await expect(requestAccounts(provider(() => Promise.reject({ message: 'Failed', data: 'busy' })))).rejects.toThrow(
       'Failed\nbusy',
     );
+  });
+
+  it('passes on a user rejection that is an Error as it is', async () => {
+    const error = Object.assign(new Error('User rejected the request.'), { code: 4001 });
+
+    await expect(requestAccounts(provider(() => Promise.reject(error)))).rejects.toBe(error);
   });
 
   it('passes on a failure without data and an Error as they are', async () => {
@@ -391,6 +398,13 @@ describe('tokens', () => {
     expect(encodeTransfer(`0x${ADDRESS.slice(2).toUpperCase()}`, '0x16e360')).toBe(data);
   });
 
+  it('encodes a recipient in lower or upper case whose checksum has both', () => {
+    const data = `0xa9059cbb${word(BigInt(TOKEN))}${word(1n)}`;
+
+    expect(encodeTransfer(TOKEN.toLowerCase(), '1')).toBe(data);
+    expect(encodeTransfer(`0x${TOKEN.slice(2).toUpperCase()}`, '1')).toBe(data);
+  });
+
   it('encodes amounts longer than 32 characters unchanged by the padding', () => {
     const transfer = (amount: bigint) => `0xa9059cbb${word(BigInt(ADDRESS))}${word(amount)}`;
 
@@ -423,6 +437,18 @@ describe('tokens', () => {
       ADDRESS,
       '1123456.7',
       'invalid BigNumber string (argument="value", value="1123456.7", code=INVALID_ARGUMENT, version=bignumber/5.8.0)',
+    ],
+    [
+      'an amount of 32 characters with decimals, quoted without padding',
+      ADDRESS,
+      `1.${'2'.repeat(30)}`,
+      `invalid BigNumber string (argument="value", value="1.${'2'.repeat(30)}", code=INVALID_ARGUMENT, version=bignumber/5.8.0)`,
+    ],
+    [
+      'an amount of 33 characters with decimals, quoted with web3 padding',
+      ADDRESS,
+      `1.${'2'.repeat(31)}`,
+      `invalid BigNumber string (argument="value", value="${'0'.repeat(223)}1.${'2'.repeat(31)}", code=INVALID_ARGUMENT, version=bignumber/5.8.0)`,
     ],
     [
       'a negative amount',
@@ -475,10 +501,12 @@ describe('numbers', () => {
     expect(toBigInt('abc')).toBe(2748n);
     expect(toBigInt('1a')).toBe(26n);
     expect(toBigInt('-12')).toBe(-12n);
+    expect(toBigInt('-0x12')).toBe(-18n);
   });
 
   it.each([
     ['1.5', '"1.5"'],
+    ['-0x-5', '"-0x-5"'],
     ['1e+21', '"1e+21"'],
     ['0x1g', '"0x1g"'],
     [1.5, '1.5'],
@@ -544,6 +572,7 @@ describe('sendTransaction', () => {
   it.each([
     ['a value that is no number', { value: 'abc' }, 'Given input "abc" is not a number.'],
     ['a negative value', { value: '-16' }, null],
+    ['a negative hex value', { value: '-0x10' }, null],
   ])('converts %s like web3', async (_case, fields, message) => {
     const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: minedReceipt() });
 
@@ -554,6 +583,36 @@ describe('sendTransaction', () => {
       await sending;
       expect(wallet.request.mock.calls[0][0].params[0].value).toBe('-0x10');
     }
+  });
+
+  it('converts the fee fields to hex', async () => {
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: minedReceipt() });
+
+    await sendTransaction(wallet, { ...coin, maxPriorityFeePerGas: 2, maxFeePerGas: '100' });
+    expect(wallet.request.mock.calls[0][0].params[0]).toMatchObject({
+      maxPriorityFeePerGas: '0x2',
+      maxFeePerGas: '0x64',
+    });
+  });
+
+  it('keeps polling while the receipt has no block yet', async () => {
+    const wait = skipWaits();
+    const pending = minedReceipt({ blockHash: null, status: null });
+    const receipts = [pending, pending, minedReceipt()];
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: () => receipts.shift() });
+
+    await expect(sendTransaction(wallet, coin)).resolves.toBe(HASH);
+    expect(wallet.request).toHaveBeenCalledTimes(4);
+    expect(wait).toHaveBeenCalledTimes(2);
+  });
+
+  it('adds no gas price to a receipt without one', async () => {
+    const receipt = minedReceipt({ status: '0x0' });
+    delete (receipt as Record<string, unknown>).effectiveGasPrice;
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: receipt });
+
+    const error = await sendTransaction(wallet, coin).catch((e) => e);
+    expect(Object.keys(error.receipt)).not.toContain('effectiveGasPrice');
   });
 
   it('polls every second until the transaction is mined, after a failed first look', async () => {
@@ -576,7 +635,8 @@ describe('sendTransaction', () => {
     expect(error.message).toBe(
       'Transaction was not mined within 750 seconds, please make sure your transaction was properly sent. Be aware that it might still be mined!',
     );
-    expect(error).toHaveProperty('receipt', undefined);
+    expect(Object.keys(error)).toContain('receipt');
+    expect(error.receipt).toBeUndefined();
     expect(wait).toHaveBeenCalledTimes(RECEIPT_POLL_LIMIT + 1);
   });
 

@@ -603,6 +603,46 @@ describe('createTransaction', () => {
     expect(ethereum.request).not.toHaveBeenCalled();
   });
 
+  it('fails on a reverted token transfer with the events of the receipt instead of its logs', async () => {
+    answers.eth_getTransactionReceipt = () => ({ ...minedReceipt(), status: '0x0', logs: [] });
+
+    const error = await setup()
+      .createTransaction(new BigNumber(1500000), token, ADDRESS, TO, { isWeiAmount: true })
+      .catch((e) => e);
+
+    const formatted = {
+      transactionHash: HASH,
+      blockHash: `0x${'22'.repeat(32)}`,
+      blockNumber: 1,
+      gasUsed: 21000,
+      status: false,
+      events: {},
+    };
+    expect(error.message).toBe(`Transaction has been reverted by the EVM:\n${JSON.stringify(formatted, null, 2)}`);
+    expect(error.receipt).toHaveProperty('events', {});
+    expect(error.receipt).not.toHaveProperty('logs');
+  });
+
+  it('fails on a reverted coin transfer with the logs of the receipt', async () => {
+    answers.eth_getTransactionReceipt = () => ({ ...minedReceipt(), status: '0x0', logs: [] });
+
+    const error = await setup()
+      .createTransaction(new BigNumber(1000), coin, ADDRESS, TO, { isWeiAmount: true })
+      .catch((e) => e);
+
+    const formatted = {
+      transactionHash: HASH,
+      blockHash: `0x${'22'.repeat(32)}`,
+      blockNumber: 1,
+      gasUsed: 21000,
+      status: false,
+      logs: [],
+    };
+    expect(error.message).toBe(`Transaction has been reverted by the EVM:\n${JSON.stringify(formatted, null, 2)}`);
+    expect(error.receipt).toHaveProperty('logs', []);
+    expect(error.receipt).not.toHaveProperty('events');
+  });
+
   it('does not send a token without its address', async () => {
     await expect(
       setup().createTransaction(new BigNumber(1), { type: AssetType.TOKEN } as Asset, ADDRESS, TO, {
