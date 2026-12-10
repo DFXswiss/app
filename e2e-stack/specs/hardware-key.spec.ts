@@ -191,9 +191,7 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByText('Waiting for approval')).toHaveCount(0);
     });
 
-    test('a revoked key: the person adds a new YubiKey through the helper as the first key again', async ({
-      page,
-    }) => {
+    test('a revoked key: the person adds a new YubiKey through the helper as the first key again', async ({ page }) => {
       const staff = await staffWithHelper(page, 93, 'Revoked');
       const plugged = createFakeHardwareKey();
       staff.helper.key = plugged;

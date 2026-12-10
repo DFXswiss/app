@@ -4,7 +4,15 @@
  * verifies. They cannot produce a Yubico attestation, so a key is planted in hardware_key as starting state instead
  * of being registered.
  */
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, KeyObject, randomBytes, sign } from 'crypto';
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  KeyObject,
+  randomBytes,
+  sign,
+} from 'crypto';
 import { apiPost } from './api-client';
 import { queryOne } from './db';
 
