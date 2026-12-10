@@ -183,6 +183,13 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
       return fulfillJson(route, []);
     }
     if (method === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+    // the start of the compliance dashboard, the staff area the gate opens after the proof: nothing waits
+    if (
+      method === 'GET' &&
+      ['/v1/support/pending-reviews', '/v1/support/pending-transactions', '/v1/support/call-queues'].includes(path)
+    ) {
+      return fulfillJson(route, []);
+    }
 
     return fulfillJson(route, { statusCode: 404, message: 'Not part of this synthetic test' }, 404);
   });
@@ -405,6 +412,11 @@ test.describe('Staff hardware-key gate', () => {
     await expect(page.getByTestId('hardware-key-pending-notice')).toBeVisible();
     await expect(page.getByText('Dein YubiKey wartet auf Freigabe')).toBeVisible();
     await expect(page.getByText(FINGERPRINT)).toBeVisible();
+    // the dashboard behind the notice has loaded, without an error
+    await expect(page.getByText('Datenbank-Suche', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByText('Irgendwas hat nicht funktioniert', { exact: false })).toHaveCount(0);
+    await expect(page.getByText('Not part of this synthetic test')).toHaveCount(0);
     await shot(page, 'hardware-key-22-stage-one-pending-notice.png');
   });
 
