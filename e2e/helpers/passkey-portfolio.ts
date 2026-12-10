@@ -7,9 +7,19 @@ import type { Page } from '@playwright/test';
 // wallet-api answer or a real sync; the full-stack harness covers those.
 
 // `gaps` has a history with points without a value; `registryOff` answers the registry with 403
-// WalletFeatureDisabled (wallet-api's switch assetList off).
+// WalletFeatureDisabled (wallet-api's switch assetList off); `fiat` adds the EUR and CHF balances of a linked DFX
+// account (source `fiat`, assets `fiat:EUR` and `fiat:CHF`, balance in cents; DFXswiss/wallet-api#119).
 export type PortfolioFixture =
-  'synced' | 'syncing' | 'stale' | 'empty' | 'none' | 'assets' | 'fail' | 'gaps' | 'registryOff';
+  'synced' | 'syncing' | 'stale' | 'empty' | 'none' | 'assets' | 'fail' | 'gaps' | 'registryOff' | 'fiat';
+
+// The EUR and CHF balances of the `fiat` fixture in cents, and their values in each display currency.
+const FIAT_EUR_CENTS = '125050';
+const FIAT_CHF_CENTS = '30000';
+const FIAT_VALUES: Record<string, { eur: number; chf: number }> = {
+  chf: { eur: 1175.47, chf: 300 },
+  eur: { eur: 1250.5, chf: 319.15 },
+  usd: { eur: 1312.9, chf: 335.1 },
+};
 
 export const PORTFOLIO_SYNCED_AT = '2026-11-28T08:30:00.000Z';
 
@@ -98,6 +108,32 @@ export function portfolioAnswer(url: URL, fixture: PortfolioFixture): Record<str
       ],
     };
   }
+  if (fixture === 'fiat') {
+    const values = FIAT_VALUES[currency];
+    return {
+      ...status,
+      total: Math.round((fiat + values.eur + values.chf) * 100) / 100,
+      assets: [
+        holding(BTC.id, '150000', fiat, 'synced'),
+        {
+          assetId: 'fiat:EUR',
+          source: 'fiat',
+          balance: FIAT_EUR_CENTS,
+          value: values.eur,
+          state: 'synced',
+          testValue: false,
+        },
+        {
+          assetId: 'fiat:CHF',
+          source: 'fiat',
+          balance: FIAT_CHF_CENTS,
+          value: values.chf,
+          state: 'synced',
+          testValue: false,
+        },
+      ],
+    };
+  }
   return { ...status, total: fiat, assets: [holding(BTC.id, '150000', fiat, status.state)] };
 }
 
@@ -113,7 +149,13 @@ export function portfolioHistoryAnswer(url: URL, fixture: PortfolioFixture): Rec
       : period === '1m'
         ? [0.2, 0.5, 0.4, 0.8, 0.7, 1]
         : [0, 0, 0.6, 0.55, 0.9, 1];
-  const total = fixture === 'assets' ? fiat + 2 * fiat + 50 : fiat;
+  const fiatValues = FIAT_VALUES[currency];
+  const total =
+    fixture === 'assets'
+      ? fiat + 2 * fiat + 50
+      : fixture === 'fiat'
+        ? Math.round((fiat + fiatValues.eur + fiatValues.chf) * 100) / 100
+        : fiat;
   const points = shape.map((factor, index) => ({
     time: 1764288000 - (shape.length - 1 - index) * 86400,
     value:

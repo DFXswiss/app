@@ -234,6 +234,17 @@ test.describe('Passkey wallet home states', () => {
     await shot(page, 'passkey-home-assets.png');
   });
 
+  test('lists the EUR and CHF balances of the linked DFX account after the registry assets', async ({ page }) => {
+    await openLoadedWallet(page, { portfolio: 'fiat' });
+    const rows = page.getByTestId('passkey-asset-row');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(1)).toHaveAttribute('data-source', 'fiat');
+    await expect(rows.nth(1)).toContainText('Euro');
+    await expect(rows.nth(2)).toContainText('Swiss franc');
+    await expect(rows.nth(2)).toContainText('Cash balance');
+    await shot(page, 'passkey-home-fiat.png');
+  });
+
   test('leaves gaps in the chart and draws a lone value as a short level line', async ({ page }) => {
     await openLoadedWallet(page, { portfolio: 'gaps' });
     await expect(page.getByTestId('passkey-asset-row')).toBeVisible();

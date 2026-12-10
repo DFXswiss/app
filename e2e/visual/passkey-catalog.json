@@ -433,6 +433,12 @@
       "description": "Several registry assets; a custom token is left out"
     },
     {
+      "id": "assets-fiat",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-fiat",
+      "description": "The EUR and CHF balances of the linked DFX account after the registry assets, shown as money"
+    },
+    {
       "id": "portfolio-gaps",
       "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-chart-gaps",
