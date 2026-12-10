@@ -1231,13 +1231,19 @@ keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyVa
 
 Never stored: the words or the seed in plaintext, a private key, the password, the PRF output. A reload opens the entry
 only after wallet-api accepted its token (`GET wallet/credentials`); an entry that ended, does not open, or whose token
-wallet-api refuses with a 4xx is removed and the sign-in shows. When wallet-api cannot be reached the entry stays and
-the sign-in shows. Every lock removes the entry: "Use another passkey", Block passkey, a DFX logout (`lockOpenPasskey`),
-also on a page that never opened the wallet, and a newer sign-in replaces it.
+wallet-api refuses (a 4xx other than 408 and 429) is removed and the sign-in shows. When wallet-api cannot answer
+(network, 5xx, 408, 429) the entry stays and the sign-in shows. Every lock removes the entry and ends its session on
+wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block passkey, a DFX logout (`lockOpenPasskey`),
+also on a page that never opened the wallet; a lock during a restore wins over it, and a newer sign-in replaces the
+entry. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The
+localStorage key `dfx.wallet.reload.v1` holds only the end time of the entry, so a DFX logout and the start of the app
+load nothing of the wallet in a browser that keeps no entry.
 
-What remains: a person or program with access to the browser profile on the device, while an entry is valid, can open
-the wallet with that browser, as the open tab could. A change that keeps the words in plaintext, makes the key
-extractable, lets the entry outlive the wallet-api session, or keeps it after a lock breaks this rule.
+What remains: the AES key and the ciphertext lie in the same IndexedDB entry. A non-extractable key stops scripts, not
+someone who copies the browser profile from the disk: with such a copy the words can be decrypted offline for as long
+as the entry exists on that disk (also after the token ended, until the entry is removed, and in deleted but not yet
+overwritten blocks of the disk). A change that keeps the words in plaintext, makes the key extractable, lets the entry
+outlive the wallet-api session, or keeps it after a lock breaks this rule.
 
 ## Handbook
 

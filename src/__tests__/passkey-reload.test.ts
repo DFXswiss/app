@@ -22,9 +22,16 @@ function resetStore(): void {
 }
 const mockCredentials = jest.fn();
 const mockKeysFromWords = jest.fn();
+const mockLogout = jest.fn();
 let mockClientFails = false;
+// A plain counter: how often the device part of the wallet client was loaded.
+let mockDeviceLoads = 0;
 
 jest.mock('../components/home/wallet/wallet-client', () => ({
+  reloadDevice: () => {
+    mockDeviceLoads += 1;
+    return { store: mockStore, logout: (token: string) => mockLogout(token) };
+  },
   createWalletClient: () => {
     if (mockClientFails) throw new Error('client');
     return {
@@ -38,6 +45,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 
 import {
   RELOAD_ENTRY,
+  RELOAD_MARKER,
   RELOAD_MAX_MS,
   RELOAD_NAMESPACE,
   forgetOpenPasskey,
@@ -88,15 +96,23 @@ describe('passkey-reload', () => {
     setOpenPasskey(undefined);
     await forgetOpenPasskey();
     mockStoreData.clear();
+    window.localStorage.clear();
     jest.clearAllMocks();
     resetStore();
     mockClientFails = false;
+    mockDeviceLoads = 0;
     mockCredentials.mockResolvedValue([]);
     mockKeysFromWords.mockImplementation(() => ring());
+    mockLogout.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await forgetOpenPasskey();
+    installReloadPersistence()();
   });
 
   describe('tokenExpiry', () => {
@@ -216,12 +232,66 @@ describe('passkey-reload', () => {
   });
 
   describe('forgetOpenPasskey', () => {
-    it('removes the entry, after a write that was still running', async () => {
-      const kept = keepOpenPasskey(prfSession());
+    it('removes the entry and ends its session on wallet-api, after a write that was still running', async () => {
+      const session = prfSession();
+      const kept = keepOpenPasskey(session);
       const forgotten = forgetOpenPasskey();
       await Promise.all([kept, forgotten]);
       expect(mockStore.set).toHaveBeenCalledTimes(1);
       expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+    });
+
+    it('keeps the marker of the entry end in localStorage while an entry is kept, and nothing secret there', async () => {
+      const now = 1_800_000_000_000;
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      await keepOpenPasskey(prfSession(jwt({ exp: now / 1000 + 600 })));
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(now + 600_000));
+      expect(Object.keys(window.localStorage)).toEqual([RELOAD_MARKER]);
+      await keepOpenPasskey({ token: 'locked', bitcoinNetwork: 'regtest' });
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+    });
+
+    it('loads nothing of the wallet when this browser keeps no entry (a DFX logout of a non-wallet user)', async () => {
+      await forgetOpenPasskey();
+      expect(mockDeviceLoads).toBe(0);
+      expect(mockStore.delete).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it('removes only the entry of its own session, and ends its own session in any case', async () => {
+      const own = prfSession(jwt({ exp: Date.now() / 1000 + 60, n: 1 }));
+      const newer = prfSession(jwt({ exp: Date.now() / 1000 + 60, n: 2 }));
+      await keepOpenPasskey(own);
+      await keepOpenPasskey(newer);
+      await forgetOpenPasskey(own.token);
+      expect(stored()?.token).toBe(newer.token);
+      expect(mockLogout).toHaveBeenCalledWith(own.token);
+      await forgetOpenPasskey(newer.token);
+      expect(stored()).toBeUndefined();
+    });
+
+    it('removes the entry also when its session cannot be ended or the entry cannot be read', async () => {
+      await keepOpenPasskey(prfSession());
+      mockLogout.mockRejectedValue(new Error('offline'));
+      await forgetOpenPasskey();
+      expect(stored()).toBeUndefined();
+
+      await keepOpenPasskey(prfSession());
+      mockStore.get.mockRejectedValueOnce(new Error('blocked'));
+      mockLogout.mockClear();
+      await forgetOpenPasskey();
+      expect(stored()).toBeUndefined();
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it('removes the entry when it ends while the page stays open', async () => {
+      await keepOpenPasskey(prfSession(jwt({ exp: Date.now() / 1000 + 0.2 })));
+      expect(stored()).toBeDefined();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
     });
   });
 
@@ -330,6 +400,8 @@ describe('passkey-reload', () => {
       ['the network', Object.assign(new Error('offline'), { statusCode: 0 })],
       ['a server error', Object.assign(new Error('down'), { statusCode: 500 })],
       ['a 399', Object.assign(new Error('odd'), { statusCode: 399 })],
+      ['a rate limit', Object.assign(new Error('slow down'), { statusCode: 429 })],
+      ['a timeout', Object.assign(new Error('timeout'), { statusCode: 408 })],
       ['no status', new Error('unknown')],
       ['a status text', Object.assign(new Error('odd'), { statusCode: '401' })],
       ['null', null],
@@ -373,6 +445,120 @@ describe('passkey-reload', () => {
       const session = prfSession();
       void keepOpenPasskey(session);
       expect((await restoreOpenPasskey())?.token).toBe(session.token);
+    });
+
+    // A DFX logout (lockOpenPasskey) while wallet-api checks the kept token: the logout wins.
+    it('opens nothing when a lock comes while wallet-api checks the token', async () => {
+      await keepOpenPasskey(prfSession());
+      let answer: (value: unknown) => void = () => undefined;
+      mockCredentials.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const restoring = restoreOpenPasskey();
+      await settle(() => mockCredentials.mock.calls.length > 0);
+      void forgetOpenPasskey();
+      answer([]);
+      expect(await restoring).toBeUndefined();
+      expect(mockKeysFromWords).not.toHaveBeenCalled();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+    });
+
+    it('opens no password wallet when a lock comes while wallet-api checks the token', async () => {
+      await keepOpenPasskey({
+        ...prfSession(),
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+      let answer: (value: unknown) => void = () => undefined;
+      mockCredentials.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const restoring = restoreOpenPasskey();
+      await settle(() => mockCredentials.mock.calls.length > 0);
+      void forgetOpenPasskey();
+      answer([]);
+      expect(await restoring).toBeUndefined();
+    });
+
+    it('wipes the keys when a lock comes while they are derived', async () => {
+      await keepOpenPasskey(prfSession());
+      const keys = ring();
+      mockKeysFromWords.mockImplementation(() => {
+        void forgetOpenPasskey();
+        return keys;
+      });
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(keys.wipe).toHaveBeenCalledTimes(1);
+    });
+
+    it('removes the restored entry when it ends while the page stays open', async () => {
+      await keepOpenPasskey(prfSession(jwt({ exp: Date.now() / 1000 + 0.4 })));
+      expect(await restoreOpenPasskey()).toBeDefined();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+    });
+
+    it('removes the restored entry of a password wallet when it ends', async () => {
+      await keepOpenPasskey({
+        ...prfSession(jwt({ exp: Date.now() / 1000 + 0.4 })),
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+      expect(await restoreOpenPasskey()).toBeDefined();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+    });
+  });
+
+  describe('at the start of the app', () => {
+    it('removes an entry that ended, without ending a session', async () => {
+      installReloadPersistence()();
+      await keepOpenPasskey(prfSession());
+      window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1));
+      mockLogout.mockClear();
+      installReloadPersistence();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it('removes an entry whose marker cannot be read', async () => {
+      installReloadPersistence()();
+      await keepOpenPasskey(prfSession());
+      window.localStorage.setItem(RELOAD_MARKER, 'garbage');
+      installReloadPersistence();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+    });
+
+    it('keeps a valid entry until it ends', async () => {
+      installReloadPersistence()();
+      await keepOpenPasskey(prfSession());
+      window.localStorage.setItem(RELOAD_MARKER, String(Date.now() + 300));
+      installReloadPersistence();
+      await settle();
+      expect(stored()).toBeDefined();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+    });
+
+    it('does nothing without a marker', async () => {
+      installReloadPersistence()();
+      installReloadPersistence();
+      await settle();
+      expect(mockDeviceLoads).toBe(0);
+    });
+
+    it('works without localStorage', async () => {
+      const getItem = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new Error('denied');
+      });
+      const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('denied');
+      });
+      await keepOpenPasskey(prfSession());
+      expect(stored()).toBeDefined();
+      // Without a readable marker a removal still removes the entry.
+      await forgetOpenPasskey();
+      expect(stored()).toBeUndefined();
+      getItem.mockRestore();
+      setItem.mockRestore();
     });
   });
 

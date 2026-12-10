@@ -85,6 +85,12 @@ export function createWalletApi(): WalletApi {
   return new WalletApi(http);
 }
 
+// What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store
+// and the sign-out of a session (`POST wallet/logout`).
+export function reloadDevice(): { store: KeyValueStore; logout: (token: string) => Promise<void> } {
+  return { store: passwordDeviceStore(), logout: (token: string) => createWalletApi().logout(token) };
+}
+
 export function createWalletClient() {
   const env = walletEnvForHost(window.location.hostname);
   const api = createWalletApi();

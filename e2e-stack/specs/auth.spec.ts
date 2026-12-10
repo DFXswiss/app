@@ -1177,7 +1177,7 @@ test.describe('Auth area e2e', () => {
   });
 
   test('/wallet/tx/:txid opened directly asks for the passkey and stays on the transaction URL', async ({ page }) => {
-    // A reload drops the in-tab key ring, so a direct visit runs the unlock flow on this same URL.
+    // A fresh browser keeps no wallet session, so a direct visit runs the unlock flow on this same URL.
     const txid = 'a'.repeat(64);
     await ensurePasskeyPage();
     await installVirtualPasskey(page);

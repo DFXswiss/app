@@ -13,13 +13,17 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 //   device kept with "Keep the wallet unlocked", otherwise the password step), without a passkey prompt.
 // Never stored: the words or the seed in plaintext, a private key, the password, the PRF output.
 //
-// The entry ends with the wallet-api session (at most RELOAD_MAX_MS after the sign-in), and it is removed by every lock
-// of the wallet: "Use another passkey", the revoke, a DFX logout (lockOpenPasskey), a newer sign-in replaces it.
+// The entry ends with the wallet-api session (at most RELOAD_MAX_MS after the sign-in: a timer of the open page and the
+// next start of the app remove it), and every lock of the wallet removes it and ends its session on wallet-api: "Use
+// another passkey", the revoke, a DFX logout (lockOpenPasskey). A newer sign-in replaces it.
 export const RELOAD_NAMESPACE = 'passkey-open-session';
 export const RELOAD_ENTRY = 'current';
 // wallet-api's session lifetime (WALLET_SESSION_TTL_SECONDS of wallet-api, 12 hours): no entry outlives it, also when
 // the token carries no expiry of its own.
 export const RELOAD_MAX_MS = 12 * 60 * 60 * 1000;
+// When the kept entry ends, in localStorage: no secret, only a time. It lets the app's start and a DFX logout know
+// without loading the wallet package whether this browser keeps an entry at all.
+export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
 
 interface SealedWords {
   key: CryptoKey;
@@ -37,7 +41,7 @@ interface ReloadRecord {
   password?: true;
 }
 
-// What this module needs of the wallet client (wallet-client.ts).
+// What a restore needs of the wallet client (wallet-client.ts).
 export interface ReloadClient {
   bitcoinNetwork: OpenPasskey['bitcoinNetwork'];
   reloadStore(): KeyValueStore;
@@ -45,11 +49,21 @@ export interface ReloadClient {
   credentials(session: OpenPasskey): Promise<unknown>;
 }
 
-// The client is loaded on first use: the DFX logout of the main app locks the wallet (lockOpenPasskey) and must not
-// pull the wallet package into its bundle.
+// What writing and removing need: the device store and the sign-out of a token, without building the wallet client.
+export interface ReloadDevice {
+  store: KeyValueStore;
+  logout(token: string): Promise<unknown>;
+}
+
+// Both are loaded on first use, so the main app's bundle does not carry the wallet package.
 async function loadClient(): Promise<ReloadClient> {
   const { createWalletClient } = await import('./wallet-client');
   return createWalletClient();
+}
+
+async function loadDevice(): Promise<ReloadDevice> {
+  const { reloadDevice } = await import('./wallet-client');
+  return reloadDevice();
 }
 
 // When the wallet-api token ends: the `exp` of its JWT payload, undefined when the token has none.
@@ -59,6 +73,25 @@ export function tokenExpiry(token: string): number | undefined {
     return typeof payload.exp === 'number' ? payload.exp * 1000 : undefined;
   } catch {
     return undefined;
+  }
+}
+
+function readMarker(): number | undefined {
+  try {
+    const value = window.localStorage.getItem(RELOAD_MARKER);
+    return value === null ? undefined : Number(value);
+  } catch {
+    // Unreadable: an entry may exist, and it counts as ended, so a removal or the start of the app removes it.
+    return 0;
+  }
+}
+
+function writeMarker(expiresAt: number | undefined): void {
+  try {
+    if (expiresAt === undefined) window.localStorage.removeItem(RELOAD_MARKER);
+    else window.localStorage.setItem(RELOAD_MARKER, String(expiresAt));
+  } catch {
+    void 0;
   }
 }
 
@@ -82,8 +115,12 @@ async function unseal(seed: SealedWords): Promise<string> {
   }
 }
 
+function entryEnd(session: OpenPasskey, now: number): number {
+  return Math.min(tokenExpiry(session.token) ?? Infinity, now + RELOAD_MAX_MS);
+}
+
 async function recordOf(session: OpenPasskey, now: number): Promise<ReloadRecord | undefined> {
-  const expiresAt = Math.min(tokenExpiry(session.token) ?? Infinity, now + RELOAD_MAX_MS);
+  const expiresAt = entryEnd(session, now);
   if (expiresAt <= now) return undefined;
   const base: ReloadRecord = {
     v: 1,
@@ -117,38 +154,88 @@ function isRecord(value: unknown): value is ReloadRecord {
 let queue: Promise<void> = Promise.resolve();
 // The token whose entry this page wrote or restored last; a change of the same session (receive index) writes nothing.
 let keptToken: string | undefined;
+// Counts the removals: a restore that a lock overtook while it waited opens nothing.
+let removals = 0;
+let endTimer: ReturnType<typeof setTimeout> | undefined;
 
 function enqueue(task: () => Promise<void>): Promise<void> {
   queue = queue.then(task).catch(() => undefined);
   return queue;
 }
 
+// Removes the entry when it ends, while this page stays open.
+function removeAt(expiresAt: number): void {
+  clearTimeout(endTimer);
+  endTimer = setTimeout(() => void forgetOpenPasskey(), Math.max(0, expiresAt - Date.now()));
+}
+
 // Keeps `session` for the next load of this browser. A session that cannot be kept (no keys, no token time left, a
 // store that fails) leaves no entry: the next load asks for the passkey, as before.
 export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
   keptToken = session.token;
+  // The marker is set at once, so a removal asked for while the write still runs knows there is an entry to remove.
+  writeMarker(entryEnd(session, Date.now()));
   return enqueue(async () => {
-    const store = (await loadClient()).reloadStore();
+    const { store } = await loadDevice();
     const record = await recordOf(session, Date.now()).catch(() => undefined);
-    if (record) await store.set(RELOAD_NAMESPACE, RELOAD_ENTRY, record);
-    else await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+    if (record) {
+      await store.set(RELOAD_NAMESPACE, RELOAD_ENTRY, record);
+      writeMarker(record.expiresAt);
+      removeAt(record.expiresAt);
+    } else {
+      await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+      writeMarker(undefined);
+    }
   });
 }
 
-// Removes the entry: the next load of this browser asks for the passkey.
-export function forgetOpenPasskey(): Promise<void> {
+// Removes the entry and ends its session on wallet-api (best effort): the next load of this browser asks for the
+// passkey, and a copy of the entry made before opens nothing either. With `token`, only an entry of that session is
+// removed (another tab may have kept a newer one), and that session is ended in any case. Without a marker this browser
+// keeps no entry, and the wallet package is not loaded.
+export function forgetOpenPasskey(token?: string): Promise<void> {
+  removals += 1;
+  if (token === undefined || token === keptToken) keptToken = undefined;
+  clearTimeout(endTimer);
+  if (readMarker() === undefined && token === undefined) return queue;
+  return enqueue(async () => {
+    const device = await loadDevice();
+    const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined)) as
+      { token?: unknown } | undefined;
+    const storedToken = typeof stored?.token === 'string' ? stored.token : undefined;
+    if (token === undefined || storedToken === token) {
+      await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+      writeMarker(undefined);
+    }
+    const ended = token ?? storedToken;
+    if (ended) await device.logout(ended).catch(() => undefined);
+  });
+}
+
+// Removes the entry without ending a session: it ended already, or it never opened.
+function dropEntry(): Promise<void> {
+  removals += 1;
   keptToken = undefined;
   return enqueue(async () => {
-    await (await loadClient()).reloadStore().delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+    await (await loadDevice()).store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+    writeMarker(undefined);
   });
+}
+
+// wallet-api refuses the token: 4xx, except a rate limit (429) or a timeout (408), which only say "not now".
+function refused(error: unknown): boolean {
+  const status = (error as { statusCode?: unknown } | null)?.statusCode;
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
 // The session the last load of this browser kept, checked with wallet-api; undefined asks for the passkey. An entry that
-// ended, does not open, or whose token wallet-api refuses (4xx) is removed. When wallet-api cannot be reached (network,
-// 5xx), the entry stays for the next load and this load asks for the passkey. A password wallet comes back without keys
-// (`password` unset): its password step or its device unlock follows.
+// ended, does not open, or whose token wallet-api refuses is removed. When wallet-api cannot answer (network, 5xx, 408,
+// 429), the entry stays for the next load and this load asks for the passkey. A password wallet comes back without keys
+// (`password` unset): its password step or its device unlock follows. A lock while the restore runs wins: it opens
+// nothing.
 export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   await queue;
+  const started = removals;
   let client: ReloadClient;
   let value: unknown;
   try {
@@ -159,7 +246,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   }
   if (value === undefined) return undefined;
   if (!isRecord(value) || value.expiresAt <= Date.now()) {
-    await forgetOpenPasskey();
+    await dropEntry();
     return undefined;
   }
   const session: OpenPasskey = {
@@ -171,26 +258,34 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   try {
     await client.credentials(session);
   } catch (error) {
-    const status = (error as { statusCode?: unknown } | null)?.statusCode;
-    if (typeof status === 'number' && status >= 400 && status < 500) await forgetOpenPasskey();
+    if (refused(error)) await dropEntry();
     return undefined;
   }
+  if (removals !== started) return undefined;
   if (value.password) {
     keptToken = session.token;
+    removeAt(value.expiresAt);
     return session;
   }
+  let keys: KeyRing;
   try {
-    const keys = client.keysFromWords(await unseal(value.seed as SealedWords));
-    keptToken = session.token;
-    return { ...session, keys };
+    keys = client.keysFromWords(await unseal(value.seed as SealedWords));
   } catch {
-    await forgetOpenPasskey();
+    await dropEntry();
     return undefined;
   }
+  if (removals !== started) {
+    keys.wipe();
+    return undefined;
+  }
+  keptToken = session.token;
+  removeAt(value.expiresAt);
+  return { ...session, keys };
 }
 
-// Follows the open session of this tab: a new session (with keys) is kept, a lock removes the entry. Installed once,
-// when the wallet code loads; a session opens only through it.
+// Follows the open session of this tab: a new session (with keys) is kept, a lock removes its entry and ends it on
+// wallet-api. Installed once, when the wallet code loads; a session opens only through it. At the start of the app an
+// entry that ended is removed, and one that is still valid is removed when it ends.
 let unsubscribe: (() => void) | undefined;
 
 export function installReloadPersistence(): () => void {
@@ -198,14 +293,20 @@ export function installReloadPersistence(): () => void {
   const stop = subscribeOpenPasskey(() => {
     const open = getOpenPasskey();
     if (!open) {
-      if (keptToken !== undefined) void forgetOpenPasskey();
+      if (keptToken !== undefined) void forgetOpenPasskey(keptToken);
       return;
     }
     if (open.token === keptToken || (!open.keys && !open.password)) return;
     void keepOpenPasskey(open);
   });
+  const end = readMarker();
+  if (end !== undefined) {
+    if (!(end > Date.now())) void dropEntry();
+    else removeAt(end);
+  }
   unsubscribe = () => {
     stop();
+    clearTimeout(endTimer);
     unsubscribe = undefined;
   };
   return unsubscribe;

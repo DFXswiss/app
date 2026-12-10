@@ -23,6 +23,7 @@ const mockDeviceStore = { deviceStore: true };
 let mockStoresCreated = 0;
 const mockPasswordWalletCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockDiagnostics = jest.fn();
+const mockApiLogout = jest.fn();
 const mockHttpCreated = jest.fn((_options: unknown, _instance: unknown) => undefined);
 const mockWalletApiCreated = jest.fn((_http: unknown, _instance: unknown) => undefined);
 const mockCacheCreated = jest.fn((_storage: unknown, _key: unknown, _rpId: unknown) => undefined);
@@ -73,7 +74,7 @@ jest.mock('@dfx.swiss/core', () => ({
     return http;
   },
   WalletApi: function WalletApi(http: unknown) {
-    const api = { diagnostics: mockDiagnostics };
+    const api = { diagnostics: mockDiagnostics, logout: mockApiLogout };
     mockWalletApiCreated(http, api);
     return api;
   },
@@ -86,7 +87,7 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 
 import { credentialBytes } from '../components/home/wallet/passkey-bytes';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
-import { createWalletApi, createWalletClient } from '../components/home/wallet/wallet-client';
+import { createWalletApi, createWalletClient, reloadDevice } from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 
 const apiConfig = Api as { url: string };
@@ -637,5 +638,20 @@ describe('createWalletClient', () => {
     mockFromMnemonic.mockReturnValue(ring);
     expect(client.keysFromWords('abandon ability')).toBe(ring);
     expect(mockFromMnemonic).toHaveBeenCalledWith('abandon ability', { bitcoinNetwork: 'regtest', env: 'stg' });
+  });
+
+  // Removing the reload entry needs only the device store and the sign-out, not the whole client.
+  it('hands the reload the same device store and ends a session on wallet-api, without building the client', async () => {
+    const store = createWalletClient().reloadStore();
+    jest.clearAllMocks();
+    const device = reloadDevice();
+    expect(device.store).toBe(store);
+    expect(mockAuthCreated).not.toHaveBeenCalled();
+    expect(mockCacheCreated).not.toHaveBeenCalled();
+
+    mockApiLogout.mockResolvedValue(undefined);
+    await device.logout('kept-token');
+    expect(mockApiLogout).toHaveBeenCalledWith('kept-token');
+    expect(mockHttpCreated.mock.calls[0][0]).toEqual({ apiUrl: `${Api.url.replace(/\/$/, '')}/${Api.version}` });
   });
 });
