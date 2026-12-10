@@ -9,6 +9,14 @@ function gateApiUrl(): { REACT_APP_API_URL?: string } {
   return process.env.CI ? { REACT_APP_API_URL: 'http://127.0.0.1:9' } : {};
 }
 
+// The app's own address: REACT_APP_PUBLIC_URL when set, the dev server in CI (as in .env.sample), else .env decides.
+// url() of src/util/utils.ts builds the app's links on it, among them the QR code of a payment link with a quote,
+// which cannot render without it.
+function gatePublicUrl(): { REACT_APP_PUBLIC_URL?: string } {
+  if (process.env.REACT_APP_PUBLIC_URL) return { REACT_APP_PUBLIC_URL: process.env.REACT_APP_PUBLIC_URL };
+  return process.env.CI ? { REACT_APP_PUBLIC_URL: 'http://localhost:3001' } : {};
+}
+
 // Visual regression suite (see CONTRIBUTING.md, "Visual regression tests (Playwright)").
 //
 // Project `chromium` is the CI gate: every spec that renders against mocked network answers. Its
@@ -112,6 +120,7 @@ export default defineConfig({
       BROWSER: 'none',
       NODE_OPTIONS: '--max-old-space-size=6144',
       ...gateApiUrl(),
+      ...gatePublicUrl(),
     },
   },
 });

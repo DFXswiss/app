@@ -3,8 +3,10 @@
 // font files to /widget/ and keeps Google Fonts (Main.widget.tsx).
 import '@fontsource-variable/inter';
 import './index.css';
+import { startInstallableApp } from './pwa/installable-app';
 import reportWebVitals from './reportWebVitals';
 import { startStandaloneApp } from './util/boot-standalone';
 
 startStandaloneApp();
+startInstallableApp();
 reportWebVitals();
