@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useAdminGuard } from 'src/hooks/guard.hook';
-import { HardwareKeyState, StaffHardwareKey, useHardwareKeyAdmin } from 'src/hooks/hardware-key.hook';
+import { HardwareKeyPath, HardwareKeyState, StaffHardwareKey, useHardwareKeyAdmin } from 'src/hooks/hardware-key.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { formatSwissDateTime } from 'src/util/utils';
 
@@ -28,8 +28,22 @@ function personOf(key: StaffHardwareKey): string {
   return key.name ?? key.mail ?? `#${key.userDataId}`;
 }
 
-// Administration of the staff YubiKeys: approve or reject the keys staff registered themselves, and revoke
-// active keys. The session itself carries a hardware-key proof (the route is behind the gate).
+// The path of a key: the PIV key of the local helper (or the CLI), or the WebAuthn credential of the browser. One
+// YubiKey may be registered on both paths, as two keys.
+function pathOf(key: StaffHardwareKey, t: (key: string) => string): string {
+  switch (key.path) {
+    case HardwareKeyPath.PIV:
+      return t('Helper (PIV)');
+    case HardwareKeyPath.WEBAUTHN:
+      return t('Browser (WebAuthn)');
+    default:
+      return '-';
+  }
+}
+
+// Administration of the staff YubiKeys: revoke active keys (staff add their keys themselves, active at once), and
+// approve or reject the pending keys registered before stage 1. The session itself carries a hardware-key proof (the
+// route is behind the gate).
 export default function AdminHardwareKeysScreen(): JSX.Element {
   useAdminGuard();
   const { translate } = useSettingsContext();
@@ -84,7 +98,7 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
   }
 
   function dialogContent({ action, key }: PendingAction): { title: string; message: string; label: string } {
-    const params = { person: personOf(key), fingerprint: key.fingerprint };
+    const params = { person: personOf(key), fingerprint: key.fingerprint, path: pathOf(key, t) };
     switch (action) {
       case 'approve':
         return {
@@ -103,9 +117,10 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
         };
       case 'revoke':
         return {
-          title: t('Revoke this YubiKey?'),
+          title: t('Revoke this key?'),
+          // per key: the same YubiKey on the other path is another key and stays active
           message: t(
-            'The YubiKey {{fingerprint}} of {{person}} stops working at once. {{person}} has to register a new YubiKey.',
+            'The key {{fingerprint}} of {{person}} ({{path}}) stops working at once. The other keys of {{person}} stay active, also the same YubiKey on the other path, and must be revoked separately.',
             params,
           ),
           label: t('Revoke'),
@@ -209,6 +224,7 @@ function KeyTable({ title, empty, keys, showLastUse, actions }: KeyTableProps): 
               <th className={th}>{t('Person')}</th>
               <th className={th}>{t('Account')}</th>
               <th className={th}>{t('Code of the YubiKey')}</th>
+              <th className={th}>{t('Path')}</th>
               <th className={th}>{t('YubiKey')}</th>
               <th className={th}>{t('Registered')}</th>
               {showLastUse && <th className={th}>{t('Last used')}</th>}
@@ -227,6 +243,7 @@ function KeyTable({ title, empty, keys, showLastUse, actions }: KeyTableProps): 
                   </td>
                   <td className={td}>#{key.userDataId}</td>
                   <td className={`${td} font-mono break-all`}>{key.fingerprint}</td>
+                  <td className={td}>{pathOf(key, t)}</td>
                   <td className={td}>
                     <div>
                       {t('Serial')}: {key.serial ?? '-'}
@@ -244,7 +261,7 @@ function KeyTable({ title, empty, keys, showLastUse, actions }: KeyTableProps): 
               ))
             ) : (
               <tr>
-                <td colSpan={showLastUse ? 7 : 6} className="px-4 py-3 text-center text-dfxGray-700">
+                <td colSpan={showLastUse ? 8 : 7} className="px-4 py-3 text-center text-dfxGray-700">
                   {empty}
                 </td>
               </tr>

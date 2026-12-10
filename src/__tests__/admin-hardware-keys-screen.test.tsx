@@ -69,6 +69,7 @@ const pendingKey: StaffHardwareKey = {
   serial: 12345678,
   firmware: '5.7.1',
   status: 'Pending' as StaffHardwareKey['status'],
+  path: 'Piv' as StaffHardwareKey['path'],
   created: '2026-12-01T10:00:00.000Z',
 };
 const mailOnlyKey: StaffHardwareKey = {
@@ -79,6 +80,7 @@ const mailOnlyKey: StaffHardwareKey = {
   fingerprint: 'SHA256:mailonly',
   serial: undefined,
   firmware: undefined,
+  path: undefined,
 };
 const activeKey: StaffHardwareKey = {
   ...pendingKey,
@@ -88,9 +90,19 @@ const activeKey: StaffHardwareKey = {
   mail: undefined,
   fingerprint: 'SHA256:active',
   status: 'Active' as StaffHardwareKey['status'],
+  path: 'WebAuthn' as StaffHardwareKey['path'],
+  serial: undefined,
+  firmware: undefined,
   lastUsed: '2026-12-05T08:30:00.000Z',
 };
-const unusedKey: StaffHardwareKey = { ...activeKey, id: 4, fingerprint: 'SHA256:unused', lastUsed: undefined };
+// the same person's YubiKey on the helper path: another key, which a revocation of activeKey leaves active
+const unusedKey: StaffHardwareKey = {
+  ...activeKey,
+  id: 4,
+  fingerprint: 'SHA256:unused',
+  path: 'Piv' as StaffHardwareKey['path'],
+  lastUsed: undefined,
+};
 
 function answerLists(pending: StaffHardwareKey[], active: StaffHardwareKey[]): void {
   mockAdmin.getKeys.mockImplementation((status: string) => Promise.resolve(status === 'Pending' ? pending : active));
@@ -142,6 +154,24 @@ describe('AdminHardwareKeysScreen', () => {
     expect(pending.queryByText('Last used')).not.toBeInTheDocument();
     expect(mockAdmin.getKeys).toHaveBeenCalledWith('Pending');
     expect(mockAdmin.getKeys).toHaveBeenCalledWith('Active');
+  });
+
+  it('shows the path of every key: helper (PIV) or browser (WebAuthn)', async () => {
+    render(<AdminHardwareKeysScreen />);
+    const pending = within(await section('Waiting for approval'));
+    const active = within(await section('Active keys'));
+
+    expect(pending.getByRole('columnheader', { name: 'Path' })).toBeInTheDocument();
+    expect(active.getByRole('columnheader', { name: 'Path' })).toBeInTheDocument();
+    expect(pending.getByText('Helper (PIV)')).toBeInTheDocument();
+    // a key without a path (an API that does not send it) shows a dash
+    const noPathRow = within(pending.getByText('SHA256:mailonly').closest('tr') as HTMLElement);
+    // columns: person, account, code, path
+    expect(noPathRow.getAllByRole('cell')[3]).toHaveTextContent(/^-$/);
+    const webAuthnRow = within(active.getByText('SHA256:active').closest('tr') as HTMLElement);
+    expect(webAuthnRow.getByText('Browser (WebAuthn)')).toBeInTheDocument();
+    const pivRow = within(active.getByText('SHA256:unused').closest('tr') as HTMLElement);
+    expect(pivRow.getByText('Helper (PIV)')).toBeInTheDocument();
   });
 
   it('lists the active keys with their last use', async () => {
@@ -197,15 +227,16 @@ describe('AdminHardwareKeysScreen', () => {
     await waitFor(() => expect(mockAdmin.rejectKey).toHaveBeenCalledWith(2));
   });
 
-  it('revokes an active key, naming the account when there is neither name nor mail', async () => {
+  it('revokes one key, naming its path and the account when there is neither name nor mail', async () => {
     render(<AdminHardwareKeysScreen />);
     const active = within(await section('Active keys'));
     fireEvent.click(active.getAllByRole('button', { name: 'Revoke' })[0]);
 
-    const dialog = screen.getByRole('dialog', { name: 'Revoke this YubiKey?' });
+    // per key: the other keys of the person, also the same YubiKey on the other path, stay active
+    const dialog = screen.getByRole('dialog', { name: 'Revoke this key?' });
     expect(
       within(dialog).getByText(
-        'The YubiKey SHA256:active of #103 stops working at once. #103 has to register a new YubiKey.',
+        'The key SHA256:active of #103 (Browser (WebAuthn)) stops working at once. The other keys of #103 stay active, also the same YubiKey on the other path, and must be revoked separately.',
       ),
     ).toBeInTheDocument();
 

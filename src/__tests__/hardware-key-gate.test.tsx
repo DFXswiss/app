@@ -455,17 +455,35 @@ describe('HardwareKeyGate', () => {
       },
     );
 
-    it('falls back to the touch when the helper YubiKey is registered elsewhere and the account has a credential', async () => {
-      mockApi.getStatus.mockResolvedValue(bothPaths);
-      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT });
-      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));
-      mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
-      renderGate();
+    // WebAuthn only when the helper does not answer: an unusable helper YubiKey stays on the helper path, also when the
+    // account has a WebAuthn credential
+    it.each([
+      [
+        'registered elsewhere',
+        () => {
+          mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));
+          mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
+        },
+      ],
+      ['revoked', () => mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyRevoked'))],
+    ])(
+      'never switches to WebAuthn while the helper answers with a YubiKey %s',
+      async (_case, refuse) => {
+        mockApi.getStatus.mockResolvedValue(bothPaths);
+        const helper = { version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT };
+        mockHelper.getHelperStatus.mockResolvedValue(helper);
+        refuse();
+        renderGate();
 
-      await click('Confirm with YubiKey');
-      expect(await tool()).toBeInTheDocument();
-      expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
-    });
+        expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Confirm with YubiKey' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
+        expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+        expect(mockApi.createWebAuthnRegistrationOptions).not.toHaveBeenCalled();
+        expect(mockWebAuthn.get).not.toHaveBeenCalled();
+        expect(mockWebAuthn.create).not.toHaveBeenCalled();
+      },
+    );
 
     it('explains a registration the API refuses and runs it again on request', async () => {
       mockApi.getStatus.mockResolvedValue(noKey);
@@ -757,14 +775,16 @@ describe('HardwareKeyGate', () => {
       expect(mockWebAuthn.create).not.toHaveBeenCalled();
     });
 
-    it('takes the touch when the helper YubiKey cannot be added (registered elsewhere)', async () => {
+    it('stays on the helper path when the helper YubiKey cannot be added (registered elsewhere)', async () => {
       mockApi.getStatus.mockResolvedValue(webAuthnOnly);
       mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
       renderGate();
 
-      await click('Confirm with YubiKey');
-      expect(await tool()).toBeInTheDocument();
-      expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+      // the helper answers, so no touch is offered: another YubiKey has to be plugged in
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Confirm with YubiKey' })).not.toBeInTheDocument();
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
       expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
     });
   });

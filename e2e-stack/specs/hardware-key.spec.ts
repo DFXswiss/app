@@ -532,7 +532,7 @@ test.describe('Staff hardware-key login', () => {
       await openAsProvenAdmin(page, 86);
 
       await rowOf(page, 'Active keys', active.fingerprint).getByRole('button', { name: 'Revoke' }).click();
-      await page.getByRole('dialog', { name: 'Revoke this YubiKey?' }).getByRole('button', { name: 'Revoke' }).click();
+      await page.getByRole('dialog', { name: 'Revoke this key?' }).getByRole('button', { name: 'Revoke' }).click();
 
       await expect.poll(() => keyStatus(active.id)).toBe('Revoked');
       await expect(rowOf(page, 'Active keys', active.fingerprint)).toHaveCount(0);

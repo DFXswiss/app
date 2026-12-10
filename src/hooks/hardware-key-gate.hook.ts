@@ -368,13 +368,12 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     [api],
   );
 
-  // The YubiKey in the helper cannot prove for this account (revoked, rejected, or a key of another account): a WebAuthn
-  // credential of the account may prove instead, else another YubiKey has to be plugged in.
+  // The YubiKey in the helper cannot prove for this account (revoked, rejected, or a key of another account): another
+  // YubiKey has to be plugged in. The helper answers, so this stays on the helper path (WebAuthn only when the helper
+  // does not answer); the wrong-key screen re-checks by itself.
   const otherKey = useCallback(
-    (paths: HardwareKeyPath[], helper: HardwareKeyHelperStatus) => {
+    (helper: HardwareKeyHelperStatus) => {
       refusedFingerprint.current = helper.fingerprint;
-      if (paths.includes(HardwareKeyPath.WEBAUTHN) && isWebAuthnSupported())
-        return update({ step: 'confirm', mode: 'webauthn' });
       return update({ step: 'wrong-key' });
     },
     [update],
@@ -383,7 +382,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // challenge -> signature -> verification; a challenge that ran out between request and answer is asked for once more.
   // A YubiKey that is no key of the account yet is added (adding a key is free) and signs in right after, once.
   const loginWithHelper = useCallback(
-    async (guard: Guard, paths: HardwareKeyPath[], helper: HardwareKeyHelperStatus): Promise<void> => {
+    async (guard: Guard, helper: HardwareKeyHelperStatus): Promise<void> => {
       let added = false;
       for (let retry = 0; ; retry++) {
         const challenge = await guard(api.createLoginChallenge());
@@ -401,12 +400,12 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
               await registerWithHelper(guard);
             } catch (r) {
               // registered already: revoked, rejected, or a key of another account
-              if (codeOf(r) === HardwareKeyErrorCode.ALREADY_REGISTERED) return otherKey(paths, helper);
+              if (codeOf(r) === HardwareKeyErrorCode.ALREADY_REGISTERED) return otherKey(helper);
               throw r;
             }
             continue;
           }
-          if (OTHER_KEY_CODES.includes(code as string)) return otherKey(paths, helper);
+          if (OTHER_KEY_CODES.includes(code as string)) return otherKey(helper);
           throw e;
         }
       }
@@ -488,16 +487,16 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           try {
             await registerWithHelper(guard);
           } catch (e) {
-            // a YubiKey registered already (revoked, rejected, of another account): a WebAuthn credential may prove
-            if (codeOf(e) === HardwareKeyErrorCode.ALREADY_REGISTERED && paths.length) return otherKey(paths, helper);
+            // a YubiKey registered already (revoked, rejected, of another account): another YubiKey has to be plugged in
+            if (codeOf(e) === HardwareKeyErrorCode.ALREADY_REGISTERED && paths.length) return otherKey(helper);
             return fail(e, 'register');
           }
-          return await loginWithHelper(guard, paths, helper);
+          return await loginWithHelper(guard, helper);
         }
 
         // from here on the sign-in runs: a quiet re-check shows it, which also ends the automatic re-checks
         update({ step: 'working' });
-        await loginWithHelper(guard, paths, helper);
+        await loginWithHelper(guard, helper);
       } catch (e) {
         fail(e, 'run');
       }
