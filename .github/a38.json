@@ -76,6 +76,11 @@
     },
     {
       "workflow": ".github/workflows/full-stack-e2e.yml",
+      "job": "hardware-key-levels",
+      "reason": "GitHub-hosted hardware-key level passes of the on-demand full-stack E2E run: the Docker stack with the API's hardware-key level lowered to stage 1 and to Off, and the cases of hardware-key.spec.ts tagged for that level. Not a local author-measured job."
+    },
+    {
+      "workflow": ".github/workflows/full-stack-e2e.yml",
       "job": "result",
       "reason": "Summary of the full-stack E2E shards: merged report, route coverage gate over all shards, commit table. Passes only when every part succeeded; not a local author-measured job."
     },
