@@ -36,9 +36,13 @@ import type { OrganizationDetail } from 'src/hooks/compliance.hook';
 
 const mockSave = jest.fn();
 
+const ALL_FIELDS = ['name', 'street', 'houseNumber', 'zip', 'location'] as const;
+const COMPLIANCE_FIELDS = ['street', 'houseNumber', 'zip', 'location'] as const;
+
 interface FormProps {
   userDataId: number;
   organization: OrganizationDetail;
+  fields: readonly (typeof ALL_FIELDS)[number][];
   onCancel: jest.Mock;
 }
 
@@ -61,6 +65,7 @@ function form(props: Partial<FormProps> = {}) {
     <OrganizationEditForm
       userDataId={props.userDataId ?? 88001}
       organization={props.organization ?? organization()}
+      fields={props.fields ?? ALL_FIELDS}
       onSave={mockSave}
       onCancel={props.onCancel ?? jest.fn()}
     />
@@ -134,6 +139,33 @@ describe('OrganizationEditForm', () => {
     expect(screen.queryByLabelText('legalEntity')).not.toBeInTheDocument();
 
     expect(saveButton()).toBeDisabled();
+  });
+
+  it('shows a field outside the given fields read only and never sends it', async () => {
+    renderForm({ fields: COMPLIANCE_FIELDS });
+
+    expect(input('name').value).toBe('DFX AG');
+    expect(input('name').readOnly).toBe(true);
+    expect(input('street').readOnly).toBe(false);
+
+    // A change event on the read-only name (which a person cannot type into) still never reaches the request.
+    typeInto('name', 'Other AG');
+    expect(input('name').value).toBe('DFX AG');
+    typeInto('Reason', 'Commercial register extract');
+    expect(saveButton()).toBeDisabled();
+
+    typeInto('street', 'Neugasse');
+    fireEvent.change(select('country'), { target: { value: '2' } });
+    expect(saveButton()).toBeEnabled();
+    saveForm();
+
+    await waitFor(() =>
+      expect(mockSave).toHaveBeenCalledWith(
+        88001,
+        { organizationStreet: 'Neugasse', organizationCountryId: 2 },
+        'Commercial register extract',
+      ),
+    );
   });
 
   it('offers an empty country option only when the organization has no country', () => {

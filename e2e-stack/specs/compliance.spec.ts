@@ -865,17 +865,68 @@ test.describe('Compliance area (overview)', () => {
     await waitForRow(`SELECT id FROM organization WHERE id = $1 AND name = 'E2E Org AG'`, [customer.organizationId]);
   });
 
-  test('/compliance/user/:id shows Compliance the organization data without an edit entry point', async ({ page }) => {
+  test('/compliance/user/:id lets Compliance edit the organization address but not its name', async ({ page }) => {
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffKycComplete(userId);
 
     const customer = await createOrganizationCustomer('cmp-organization-edit-compliance');
+    const reason = `e2e compliance organization edit ${Date.now()}`;
 
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
 
     await expect(page.getByText('E2E Org AG', { exact: true })).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole('button', { name: 'Edit personal data', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Edit organization data', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+
+    const form = page.getByTestId('organization-edit-form');
+    const name = form.getByLabel('name', { exact: true });
+    await expect(name).toHaveValue('E2E Org AG');
+    await expect(name).toHaveAttribute('readonly', '');
+    await expect(name).not.toBeEditable();
+    await form.getByLabel('street', { exact: true }).fill('Neugasse');
+    await form.getByLabel('zip', { exact: true }).fill('3011');
+    await form.getByLabel('Reason', { exact: true }).fill(reason);
+
+    const mutationResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/v1/userData/${customer.userDataId}/operatorMutation`,
+    );
+
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+
+    const mutationResponse = await mutationResponsePromise;
+    expect(mutationResponse.status()).toBe(200);
+    // The name is never part of a Compliance request.
+    expect(mutationResponse.request().postDataJSON()).toEqual({
+      organizationStreet: 'Neugasse',
+      organizationZip: '3011',
+      comment: reason,
+    });
+
+    await expect(page.getByRole('button', { name: 'Edit organization data', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByText('3011 Bern', { exact: true })).toBeVisible();
+
+    // The linked organization row changed in the requested columns only; its name stayed.
+    await waitForRow(
+      `SELECT o.id FROM organization o JOIN user_data u ON u."organizationId" = o.id
+         WHERE u.id = $1 AND o.id = $2 AND o.name = 'E2E Org AG' AND o.street = 'Neugasse' AND o.zip = '3011'
+           AND o."houseNumber" = '1' AND o.location = 'Bern' AND u."accountType" = 'Organization'`,
+      [customer.userDataId, customer.organizationId],
+      15000,
+    );
+    await waitForRow(
+      `SELECT id FROM kyc_log WHERE "userDataId" = $1 AND type = 'ManualLog'
+         AND comment LIKE $2 AND comment LIKE $3 AND comment LIKE $4`,
+      [
+        customer.userDataId,
+        '%API UserData operator mutation%',
+        `%comment: ${reason}%`,
+        '%"organizationStreet":"Neugasse"%',
+      ],
+      15000,
+    );
   });
 
   test('/compliance/user/:id lets Compliance merge two accounts with a reason and logs it on both', async ({

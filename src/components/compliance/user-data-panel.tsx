@@ -20,7 +20,7 @@ import { canMergeAccounts } from 'src/util/account-merge.util';
 import { appOrigin } from 'src/util/app-origin';
 import { display, formatBirthday, formatDate, formatDateTime, Primitive, refName } from 'src/util/compliance-helpers';
 import { canManageOnboardingFee } from 'src/util/onboarding-fee.util';
-import { canEditOrganization } from 'src/util/organization-edit.util';
+import { canEditOrganization, editableOrganizationFields } from 'src/util/organization-edit.util';
 import { canManageRiskStatus } from 'src/util/risk-status.util';
 import { editableTextFields } from 'src/util/user-data-edit.util';
 
@@ -289,13 +289,15 @@ export function UserDataPanel({
   const editTarget = editEntryPoint && editEntryPoint.userDataId === editFormUserDataId ? editEntryPoint : undefined;
   // The organization form follows the same rules, for a linked organization of an organization account and
   // a role that may edit it.
+  const organizationFields = editableOrganizationFields(session?.role);
   const organizationEditEntryPoint =
     userDataId !== undefined &&
     rowIsThisAccount &&
     onAccountAccessChanged &&
     userData.organization &&
+    organizationFields &&
     canEditOrganization(session?.role, userData.accountType)
-      ? { userDataId }
+      ? { userDataId, fields: organizationFields }
       : undefined;
   const organizationEditTarget =
     organizationEditEntryPoint && organizationEditEntryPoint.userDataId === organizationEdit.formUserDataId
@@ -360,6 +362,7 @@ export function UserDataPanel({
         key={JSON.stringify([name, street, houseNumber, zip, location, country?.symbol])}
         userDataId={organizationEditTarget.userDataId}
         organization={userData.organization}
+        fields={organizationEditTarget.fields}
         onSave={organizationEdit.save}
         onCancel={organizationEdit.close}
       />

@@ -14,6 +14,7 @@ import type { OrganizationDetail } from 'src/hooks/compliance.hook';
 import {
   canEditOrganization,
   EDITABLE_ORGANIZATION_FIELDS,
+  editableOrganizationFields,
   initialOrganizationEditValues,
   OrganizationEditValues,
   planOrganizationEdit,
@@ -36,10 +37,30 @@ describe('organization-edit.util', () => {
     expect(EDITABLE_ORGANIZATION_FIELDS).toEqual(['name', 'street', 'houseNumber', 'zip', 'location']);
   });
 
+  describe('editableOrganizationFields', () => {
+    it('gives Admin every field and Compliance every field but the name', () => {
+      expect(editableOrganizationFields('Admin' as UserRole)).toEqual(EDITABLE_ORGANIZATION_FIELDS);
+      expect(editableOrganizationFields('Compliance' as UserRole)).toEqual([
+        'street',
+        'houseNumber',
+        'zip',
+        'location',
+      ]);
+    });
+
+    it('gives every other role no form', () => {
+      for (const role of ['Support', 'Marketing', 'VIP', 'User']) {
+        expect(editableOrganizationFields(role as UserRole)).toBeUndefined();
+      }
+      expect(editableOrganizationFields(undefined)).toBeUndefined();
+    });
+  });
+
   describe('canEditOrganization', () => {
-    it('allows Admin only, the one role the API lets change organization fields', () => {
+    it('allows Admin and Compliance, the roles the API lets change organization fields', () => {
       expect(canEditOrganization('Admin' as UserRole, 'Organization')).toBe(true);
-      for (const role of ['Compliance', 'Support', 'Marketing', 'VIP', 'User']) {
+      expect(canEditOrganization('Compliance' as UserRole, 'Organization')).toBe(true);
+      for (const role of ['Support', 'Marketing', 'VIP', 'User']) {
         expect(canEditOrganization(role as UserRole, 'Organization')).toBe(false);
       }
       expect(canEditOrganization(undefined, 'Organization')).toBe(false);
@@ -47,7 +68,9 @@ describe('organization-edit.util', () => {
 
     it('allows only the account types whose linked organization the API writes', () => {
       expect(canEditOrganization('Admin' as UserRole, 'SoleProprietorship')).toBe(true);
+      expect(canEditOrganization('Compliance' as UserRole, 'SoleProprietorship')).toBe(true);
       expect(canEditOrganization('Admin' as UserRole, 'Personal')).toBe(false);
+      expect(canEditOrganization('Compliance' as UserRole, 'Personal')).toBe(false);
       expect(canEditOrganization('Admin' as UserRole, undefined)).toBe(false);
     });
   });
@@ -76,8 +99,11 @@ describe('organization-edit.util', () => {
   });
 
   describe('planOrganizationEdit', () => {
+    const all = EDITABLE_ORGANIZATION_FIELDS;
+    const compliance = ['street', 'houseNumber', 'zip', 'location'] as const;
+
     it('sends nothing and reports nothing without a change', () => {
-      expect(planOrganizationEdit(values({}, 1), values({ name: '  DFX AG  ' }, 1))).toEqual({
+      expect(planOrganizationEdit(values({}, 1), values({ name: '  DFX AG  ' }, 1), all)).toEqual({
         payload: {},
         errors: [],
       });
@@ -89,7 +115,7 @@ describe('organization-edit.util', () => {
         2,
       );
 
-      expect(planOrganizationEdit(values({}, 1), edited)).toEqual({
+      expect(planOrganizationEdit(values({}, 1), edited, all)).toEqual({
         payload: {
           organizationName: 'DFX Swiss AG',
           organizationStreet: 'Neugasse',
@@ -103,16 +129,29 @@ describe('organization-edit.util', () => {
     });
 
     it('fills an empty field and sets a first country', () => {
-      expect(planOrganizationEdit(values({ zip: '' }), values({ zip: '6300' }, 1))).toEqual({
+      expect(planOrganizationEdit(values({ zip: '' }), values({ zip: '6300' }, 1), all)).toEqual({
         payload: { organizationZip: '6300', organizationCountryId: 1 },
         errors: [],
       });
     });
 
     it('refuses to clear a field or the country', () => {
-      expect(planOrganizationEdit(values({}, 1), values({ name: '   ', location: '' }))).toEqual({
+      expect(planOrganizationEdit(values({}, 1), values({ name: '   ', location: '' }), all)).toEqual({
         payload: {},
         errors: ['name cannot be cleared', 'location cannot be cleared', 'country cannot be cleared'],
+      });
+    });
+
+    it('never sends or checks a field outside the given fields, but the address and the country', () => {
+      const edited = values({ name: 'Other AG', street: 'Neugasse' }, 2);
+
+      expect(planOrganizationEdit(values({}, 1), edited, compliance)).toEqual({
+        payload: { organizationStreet: 'Neugasse', organizationCountryId: 2 },
+        errors: [],
+      });
+      expect(planOrganizationEdit(values({}, 1), values({ name: '' }, 1), compliance)).toEqual({
+        payload: {},
+        errors: [],
       });
     });
   });

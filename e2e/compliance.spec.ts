@@ -464,6 +464,48 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       });
     });
 
+    test('shows the organization data edit form to Compliance with the name read only', async ({ page }) => {
+      // As for the personal data: the browser's role guard reads the role from an unsigned token, and every API
+      // request is forwarded with the real Admin token.
+      const adminPayload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as Record<
+        string,
+        unknown
+      >;
+      const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const complianceToken = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+        account: adminPayload.account,
+        user: adminPayload.user,
+        role: 'Compliance',
+        hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
+        exp: adminPayload.exp,
+      })}.unsigned`;
+
+      // The last route registered runs first: it swaps the token and falls back to the organization answer, whose
+      // fetch then carries the Admin token too.
+      await withOrganization(page);
+      const asAdmin = (route: Route) =>
+        route.fallback({ headers: { ...route.request().headers(), authorization: `Bearer ${token}` } });
+      await page.route('**/v1/**', asAdmin);
+      await page.route('**/v2/**', asAdmin);
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${complianceToken}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await expect(page.locator('#organization-edit-name')).toHaveAttribute('readonly', '');
+      await expect(page.locator('#organization-edit-street')).toBeEditable();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Organization Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-29-edit-organization-data-compliance.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
     test('shows account access toggles in the off state', async ({ page }) => {
       await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
         const response = await route.fetch();

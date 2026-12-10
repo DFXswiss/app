@@ -19,6 +19,8 @@ const OPERATOR_MUTATION_DISABLED = 'Editing organization data is not enabled on 
 interface Props {
   userDataId: number;
   organization: OrganizationDetail;
+  // The text fields the role may change; the others are shown read only and never sent.
+  fields: readonly EditableOrganizationField[];
   onSave: (userDataId: number, payload: Record<string, string | number>, comment: string) => Promise<void>;
   onCancel: () => void;
 }
@@ -29,13 +31,20 @@ interface FieldsProps extends Props {
 
 const inputClass =
   'w-full px-3 py-2 text-sm text-dfxBlue-800 border border-dfxGray-300 rounded bg-white focus:outline-none focus:border-dfxBlue-800';
+const readOnlyInputClass = 'bg-dfxGray-300 text-dfxGray-700 cursor-not-allowed';
 const labelClass = 'text-sm font-medium text-dfxBlue-800';
 const buttonClass =
   'px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors whitespace-nowrap';
 const secondaryButtonClass =
   'px-3 py-1 text-xs bg-white text-dfxBlue-800 border border-dfxBlue-800 rounded hover:bg-dfxGray-300 transition-colors whitespace-nowrap';
 
-export function OrganizationEditForm({ userDataId, organization, onSave, onCancel }: Readonly<Props>): JSX.Element {
+export function OrganizationEditForm({
+  userDataId,
+  organization,
+  fields,
+  onSave,
+  onCancel,
+}: Readonly<Props>): JSX.Element {
   const { countries } = useSettingsContext();
 
   // The country list is fetched after the panel mounts. Editing before it arrives would lock the
@@ -57,6 +66,7 @@ export function OrganizationEditForm({ userDataId, organization, onSave, onCance
     <OrganizationEditFields
       userDataId={userDataId}
       organization={organization}
+      fields={fields}
       countries={countries}
       onSave={onSave}
       onCancel={onCancel}
@@ -74,6 +84,7 @@ function saveErrorMessage(e: unknown): string {
 function OrganizationEditFields({
   userDataId,
   organization,
+  fields,
   countries,
   onSave,
   onCancel,
@@ -106,7 +117,7 @@ function OrganizationEditFields({
     setError(undefined);
   }, [userDataId]);
 
-  const plan = useMemo(() => planOrganizationEdit(initial, values), [initial, values]);
+  const plan = useMemo(() => planOrganizationEdit(initial, values, fields), [initial, values, fields]);
   const hasChanges = Object.keys(plan.payload).length > 0;
   const hasErrors = plan.errors.length > 0;
   const hasReason = reason.trim().length > 0;
@@ -154,19 +165,23 @@ function OrganizationEditFields({
         save();
       }}
     >
-      {EDITABLE_ORGANIZATION_FIELDS.map((field) => (
-        <div key={field} className="flex flex-col gap-1">
-          <label htmlFor={`organization-edit-${field}`} className={labelClass}>
-            {field}
-          </label>
-          <input
-            id={`organization-edit-${field}`}
-            className={inputClass}
-            value={values.text[field]}
-            onChange={(e) => updateText(field, e.target.value)}
-          />
-        </div>
-      ))}
+      {EDITABLE_ORGANIZATION_FIELDS.map((field) => {
+        const editable = fields.includes(field);
+        return (
+          <div key={field} className="flex flex-col gap-1">
+            <label htmlFor={`organization-edit-${field}`} className={labelClass}>
+              {field}
+            </label>
+            <input
+              id={`organization-edit-${field}`}
+              className={editable ? inputClass : `${inputClass} ${readOnlyInputClass}`}
+              value={editable ? values.text[field] : initial.text[field]}
+              readOnly={!editable}
+              onChange={(e) => updateText(field, e.target.value)}
+            />
+          </div>
+        );
+      })}
 
       <div className="flex flex-col gap-1">
         <label htmlFor="organization-edit-country" className={labelClass}>

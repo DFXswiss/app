@@ -30,6 +30,7 @@ const mockEditFormProps: {
 const mockOrganizationFormProps: {
   userDataId?: number;
   organization?: OrganizationDetail;
+  fields?: readonly string[];
   onSave?: (userDataId: number, payload: Record<string, string | number>, comment: string) => Promise<void>;
   onCancel?: () => void;
 } = {};
@@ -869,7 +870,19 @@ describe('UserDataPanel', () => {
       },
     );
 
-    it.each(['Compliance', 'Support', 'User'])(
+    it.each([
+      ['Admin', ['name', 'street', 'houseNumber', 'zip', 'location']],
+      ['Compliance', ['street', 'houseNumber', 'zip', 'location']],
+    ])('opens the form for %s with the fields the API lets it change', (role, fields) => {
+      mockSession = { role };
+      render(<UserDataPanel userData={withOrganization()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Edit organization data' }));
+
+      expect(mockOrganizationFormProps.fields).toEqual(fields);
+    });
+
+    it.each(['Support', 'Marketing', 'User'])(
       'hides the entry point from %s, whose request the API refuses',
       (role) => {
         mockSession = { role };
