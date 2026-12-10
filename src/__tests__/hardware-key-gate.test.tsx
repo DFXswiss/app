@@ -671,6 +671,34 @@ describe('HardwareKeyGate', () => {
       expect(await heading('This YubiKey is already registered')).toBeInTheDocument();
     });
 
+    it('explains a touch the browser could not complete (kind failed) as a sign-in that did not go through', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockWebAuthn.get.mockRejectedValueOnce(new HardwareKeyWebAuthnError('failed', 'UnknownError'));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('The sign-in with your YubiKey did not go through')).toBeInTheDocument();
+      expect(mockApi.verifyWebAuthnLogin).not.toHaveBeenCalled();
+
+      await click('Try again');
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('explains a registration touch the browser could not complete (kind failed) as a refused registration', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockWebAuthn.create.mockRejectedValueOnce(new HardwareKeyWebAuthnError('failed', 'UnknownError'));
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading('The YubiKey could not be registered')).toBeInTheDocument();
+      expect(mockApi.registerWebAuthn).not.toHaveBeenCalled();
+
+      await click('Try again');
+      expect(await heading('Add your YubiKey')).toBeInTheDocument();
+      expect(mockWebAuthn.create).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
       ['another origin or RP ID', 'HardwareKeyClientDataInvalid'],
       ['a counter that did not grow', 'HardwareKeyCounterRegression'],
@@ -687,6 +715,25 @@ describe('HardwareKeyGate', () => {
         jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS.error as number));
       });
       expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes back to the button on "Try again" after a refused signature, without a touch by itself', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockApi.verifyWebAuthnLogin.mockRejectedValueOnce(apiError(401, 'HardwareKeySignatureInvalid'));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('The sign-in with your YubiKey did not go through')).toBeInTheDocument();
+
+      await click('Try again');
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+      expect(mockApi.verifyWebAuthnLogin).toHaveBeenCalledTimes(1);
+
+      // the touch itself starts again only with the click of the person
+      await click('Confirm with YubiKey');
+      expect(await tool()).toBeInTheDocument();
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(2);
     });
 
     it('goes back to the button after a connection problem, never to a touch by itself', async () => {
@@ -724,6 +771,40 @@ describe('HardwareKeyGate', () => {
 
       await click('Add this YubiKey');
       expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
+    });
+
+    // "Check again" on the unsupported screen of a touch asks the helper first, never offers the touch by itself
+    it.each([
+      [
+        'the browser refuses WebAuthn at the touch',
+        () => mockWebAuthn.get.mockRejectedValueOnce(new HardwareKeyWebAuthnError('unsupported', 'NotSupportedError')),
+        1,
+      ],
+      [
+        'the API has no WebAuthn',
+        () => mockApi.createWebAuthnLoginOptions.mockRejectedValueOnce(apiError(503, 'HardwareKeyWebAuthnUnavailable')),
+        0,
+      ],
+    ])('asks the helper first on "Check again" when %s', async (_case, refuse, touches) => {
+      mockApi.getStatus.mockResolvedValue(bothPaths);
+      refuse();
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(1);
+
+      // the helper is started
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: FINGERPRINT });
+      await click('Check again');
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(2);
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('heading', { name: 'Confirm with your YubiKey' })).not.toBeInTheDocument();
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(touches);
+      expect(mockApi.verifyWebAuthnLogin).not.toHaveBeenCalled();
     });
 
     // WebAuthn only when the helper does not answer: a failed touch leaves no retry behind that starts WebAuthn once

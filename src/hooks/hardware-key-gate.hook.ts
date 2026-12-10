@@ -593,7 +593,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       case 'register':
         return modeRef.current === 'helper' ? run(false) : update({ step: 'register' });
       case 'confirm':
-        return modeRef.current === 'helper' ? run(false) : update({ step: 'confirm' });
+        // only a WebAuthn touch leaves 'confirm' behind: once the helper answers, run() sets 'run' with mode 'helper'
+        return update({ step: 'confirm' });
       default:
         return run(false);
     }
