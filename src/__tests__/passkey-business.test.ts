@@ -5,11 +5,14 @@ import {
   businessRow,
   DFX_LINK_NOTICES,
   dfxLinkNotice,
+  entryLegs,
   fiatLegsText,
+  fiatMovementText,
   fileName,
   formatTime,
   legsText,
   receiptLanguage,
+  returnedText,
   saveFile,
   signedAmount,
   type BusinessEntry,
@@ -191,8 +194,110 @@ describe('businessRow', () => {
     ['send', 'send', 't:Sent'],
     ['receive', 'receive', 't:Received'],
     ['self', 'send', 't:Sent to yourself'],
+    ['payout', 'send', 't:Bank payout'],
   ] as const)('shows a %s with its icon and title', (kind, type, title) => {
     expect(businessRow(entry({ kind }), t, 'en-US')).toMatchObject({ type, title });
+  });
+
+  it('shows a bank payout of the fiat balance by its fiat leg', () => {
+    const row = businessRow(
+      entry({
+        id: 'f-Zm9vYmFy',
+        kind: 'payout',
+        state: 'completed',
+        legs: [],
+        fiatLegs: [{ currency: 'EUR', amount: '50.00', direction: 'out' }],
+        dfxReference: '4711',
+      }),
+      t,
+      'en-US',
+    );
+    expect(row).toMatchObject({
+      txid: 'f-Zm9vYmFy',
+      type: 'send',
+      title: 't:Bank payout',
+      amount: '−50.00 EUR',
+      direction: 'out',
+      fiatValue: '',
+      statusLabel: undefined,
+    });
+  });
+
+  it('shows what a returned payout paid, not what came back', () => {
+    const row = businessRow(
+      entry({
+        kind: 'payout',
+        state: 'returned',
+        legs: [],
+        fiatLegs: [
+          { currency: 'CHF', amount: '20.00', direction: 'out' },
+          { currency: 'CHF', amount: '20.00', direction: 'in' },
+        ],
+      }),
+      t,
+      'en-US',
+    );
+    expect(row).toMatchObject({ amount: '−20.00 CHF', direction: 'out', statusLabel: 'Returned' });
+  });
+});
+
+describe('entryLegs', () => {
+  it('splits a failed buy from the fiat balance into what it paid and what came back', () => {
+    const split = entryLegs(
+      entry({
+        kind: 'buy',
+        state: 'failed',
+        legs: [],
+        fiatLegs: [
+          { currency: 'EUR', amount: '30.00', direction: 'out' },
+          { currency: 'EUR', amount: '30.00', direction: 'in' },
+        ],
+      }),
+    );
+    expect(split.fiatLegs).toEqual([{ currency: 'EUR', amount: '30.00', direction: 'out' }]);
+    expect(split.returnedFiatLegs).toEqual([{ currency: 'EUR', amount: '30.00', direction: 'in' }]);
+    expect(returnedText(split)).toBe('+30.00 EUR');
+  });
+
+  it('names crypto and fiat that came back of a returned entry together', () => {
+    const split = entryLegs(
+      entry({
+        state: 'returned',
+        legs: [
+          { assetId: 'bitcoin:BTC', amount: '0.01', direction: 'out' },
+          { assetId: 'bitcoin:BTC', amount: '0.009', direction: 'in' },
+        ],
+        fiatLegs: [{ currency: 'CHF', amount: '5.00', direction: 'in' }],
+      }),
+    );
+    expect(legsText(split.legs)).toBe('−0.01 BTC');
+    expect(returnedText(split)).toBe('+0.009 BTC / +5.00 CHF');
+  });
+
+  it('keeps every leg of a completed entry, and of a failed one that only paid or only received', () => {
+    const completed = entryLegs(entry());
+    expect(completed.legs).toHaveLength(2);
+    expect(returnedText(completed)).toBe('');
+    const onlyPaid = entryLegs(
+      entry({ state: 'failed', legs: [], fiatLegs: [{ currency: 'EUR', amount: '1.00', direction: 'out' }] }),
+    );
+    expect(onlyPaid.fiatLegs).toHaveLength(1);
+    expect(returnedText(onlyPaid)).toBe('');
+    expect(entryLegs({ id: 'h3', kind: 'buy', state: 'returned', time: TIME })).toEqual({
+      legs: [],
+      fiatLegs: [],
+      returnedLegs: [],
+      returnedFiatLegs: [],
+    });
+  });
+});
+
+describe('fiatMovementText', () => {
+  it('names every movement type of the fiat balance, and the generic text for any other', () => {
+    expect(fiatMovementText('PayoutReturned')).toBe('Payout returned');
+    expect(fiatMovementText('BuyReservationReleased')).toBe('Buy reservation released');
+    expect(fiatMovementText('SomethingNew')).toBe('Balance movement');
+    expect(fiatMovementText('constructor')).toBe('Balance movement');
   });
 });
 

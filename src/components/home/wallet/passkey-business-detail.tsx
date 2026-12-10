@@ -9,14 +9,17 @@ import {
   businessPending,
   businessRefusal,
   dfxStatusTexts,
+  entryLegs,
   FEE_KINDS,
   fiatLegsText,
+  fiatMovementText,
   fileName,
   formatTime,
   legsText,
   PAYMENT_METHODS,
   receiptErrorText,
   receiptLanguage,
+  returnedText,
   saveFile,
   signedAmount,
   type BusinessDetail,
@@ -221,8 +224,12 @@ function EntryFacts({
   receiptError?: string;
   onReceipt: () => void;
 }): JSX.Element {
-  const crypto = legsText(entry.legs);
-  const fiat = fiatLegsText(entry.fiatLegs);
+  // A failed or returned entry shows what it paid, and what came back as a fact of its own.
+  const split = entryLegs(entry);
+  const crypto = legsText(split.legs);
+  const fiat = fiatLegsText(split.fiatLegs);
+  const returned = returnedText(split);
+  const movements = entry.fiatMovements ?? [];
   const pending = businessPending(entry.state);
   const tone = pending ? 'pending' : businessFailed(entry.state) ? 'failed' : undefined;
   const chains = entry.chainTransactions ?? [];
@@ -243,6 +250,7 @@ function EntryFacts({
     if (shown) facts.push({ label: t(label), value: shown });
   }
   if (crypto && fiat) facts.push({ label: t('Fiat amount'), value: fiat });
+  if (returned) facts.push({ label: t('Returned to you'), value: returned });
   for (const fee of entry.fees ?? []) {
     const unit = fee.currency ?? (fee.assetId ? assetSymbol(fee.assetId) : '');
     facts.push({ label: t(FEE_KINDS[fee.kind]), value: `${fee.amount} ${unit}`.trim() });
@@ -270,6 +278,26 @@ function EntryFacts({
           </div>
         ))}
       </dl>
+      {movements.length > 0 && (
+        <section className="mt-6" aria-label={t('Balance movements')}>
+          <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Balance movements')}</h2>
+          <ul className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+            {movements.map((movement) => (
+              <li key={movement.id} data-testid="business-fiat-movement" className="border-b border-white px-4 py-3">
+                <div className="flex justify-between gap-3">
+                  <span className="text-dfxGray-800">{t(fiatMovementText(movement.type))}</span>
+                  <span className="font-semibold">
+                    {signedAmount(movement.amount, movement.direction, movement.currency)}
+                  </span>
+                </div>
+                {formatTime(movement.time, locale) && (
+                  <p className="text-sm text-dfxGray-800">{formatTime(movement.time, locale)}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {chains.length > 0 && (
         <section className="mt-6" aria-label={t('Chain transactions')}>
           <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Chain transactions')}</h2>

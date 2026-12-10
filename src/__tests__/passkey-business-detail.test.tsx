@@ -189,6 +189,65 @@ describe('PasskeyBusinessDetail', () => {
     expect(screen.queryByText('Not confirmed yet')).not.toBeInTheDocument();
   });
 
+  it('shows a returned bank payout of the fiat balance with what came back and its balance movements', async () => {
+    const payout: BusinessDetail = {
+      id: 'f-Zm9vYmFy',
+      kind: 'payout',
+      state: 'returned',
+      time: CREATED,
+      legs: [],
+      fiatLegs: [
+        { currency: 'EUR', amount: '50.00', direction: 'out' },
+        { currency: 'EUR', amount: '50.00', direction: 'in' },
+      ],
+      chainTxIds: [],
+      dfxReference: '4711',
+      fees: [],
+      rates: [],
+      paymentMethod: null,
+      times: { created: CREATED },
+      chainTransactions: [],
+      dfx: null,
+      fiatMovements: [
+        { id: 'm1', type: 'PayoutReserved', currency: 'EUR', amount: '50.00', direction: 'out', time: CREATED },
+        { id: 'm2', type: 'PayoutSent', currency: 'EUR', amount: '50.00', direction: 'out', time: UPDATED },
+        { id: 'm3', type: 'PayoutReturned', currency: 'EUR', amount: '50.00', direction: 'in', time: COMPLETED },
+        { id: 'm4', type: 'SomethingNew', currency: 'EUR', amount: '1.00', direction: 'in', time: 'broken' },
+      ],
+    };
+    const api = client({ getHistoryEntry: jest.fn().mockResolvedValue(payout) });
+    mockUseWalletApi.mockReturnValue(api);
+
+    await show('f-Zm9vYmFy');
+
+    expect(api.getHistoryEntry).toHaveBeenCalledWith('f-Zm9vYmFy');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Bank payout');
+    // The headline is what was paid out; what came back is a fact of its own.
+    expect(screen.getByText('−50.00 EUR', { selector: 'p' })).toBeInTheDocument();
+    expect(fact('Status')).toHaveTextContent('Returned');
+    expect(fact('Returned to you')).toHaveTextContent('+50.00 EUR');
+    // The DFX order id of an entry of the fiat balance.
+    expect(fact('DFX reference')).toHaveTextContent('4711');
+    expect(screen.queryByText('Fiat amount', { selector: 'dt' })).not.toBeInTheDocument();
+    const movements = within(screen.getByRole('region', { name: 'Balance movements' })).getAllByTestId(
+      'business-fiat-movement',
+    );
+    expect(movements.map((item) => item.textContent)).toEqual([
+      `Reserved for a payout−50.00 EUR${shown(CREATED)}`,
+      `Payout sent−50.00 EUR${shown(UPDATED)}`,
+      `Payout returned+50.00 EUR${shown(COMPLETED)}`,
+      'Balance movement+1.00 EUR',
+    ]);
+    expect(screen.queryByRole('region', { name: 'Chain transactions' })).not.toBeInTheDocument();
+  });
+
+  it('shows no balance movements and nothing that came back for an entry without them', async () => {
+    mockUseWalletApi.mockReturnValue(client());
+    await show();
+    expect(screen.queryByRole('region', { name: 'Balance movements' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Returned to you', { selector: 'dt' })).not.toBeInTheDocument();
+  });
+
   it('shows a chain transaction only DFX reported, an unconfirmed one and one to the wallet itself', async () => {
     mockUseWalletApi.mockReturnValue(
       client({
@@ -269,7 +328,9 @@ describe('PasskeyBusinessDetail', () => {
 
     await show();
 
-    expect(screen.getByText('−1 BTC / +22 ETH', { selector: 'p' })).not.toHaveClass('text-[#8A5A00]');
+    // An ended entry shows what it paid; its `in` leg is what came back (wallet-api#120).
+    expect(screen.getByText('−1 BTC', { selector: 'p' })).not.toHaveClass('text-[#8A5A00]');
+    expect(fact('Returned to you')).toHaveTextContent('+22 ETH');
     expect(fact('Status')).toHaveClass('text-dfxRedBlue-400');
     expect(fact('Status')).toHaveTextContent(state === 'failed' ? 'Failed' : 'Returned');
     expect(fact('DFX status')).toHaveTextContent(state === 'failed' ? 'Failed' : 'Refunded');

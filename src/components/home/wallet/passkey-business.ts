@@ -7,8 +7,10 @@ import type { PasskeyTx } from './passkey-wallet-history';
 // The shapes follow the client API of @dfx.swiss/core (WalletHistoryPage, WalletHistoryEntryDetail,
 // WalletHistoryReceiptQuery, WalletCoinTrackingQuery of DFXswiss/packages#310).
 
-// The kinds and states of wallet-api#96 (src/dfx-history/history-entry.ts there).
-export type BusinessKind = 'buy' | 'sell' | 'swap' | 'deposit' | 'send' | 'receive' | 'self' | 'referral';
+// The kinds and states of wallet-api#96 (src/dfx-history/history-entry.ts there); `payout` (a bank payout from the fiat
+// balance of the linked DFX account) of wallet-api#120. The entries of that balance have the id `f-<hash>`, and their
+// `dfxReference` is the DFX order id (else the transaction uid).
+export type BusinessKind = 'buy' | 'sell' | 'swap' | 'deposit' | 'send' | 'receive' | 'self' | 'referral' | 'payout';
 export type BusinessState = 'pending' | 'processing' | 'completed' | 'failed' | 'returned' | 'unassigned';
 export type BusinessDirection = 'in' | 'out';
 
@@ -76,7 +78,20 @@ export interface BusinessChainTransaction {
   blockTime?: string | null;
 }
 
+// One movement of the fiat balance of the linked DFX account that makes up or belongs to an entry (wallet-api#120):
+// `in` adds to the available balance, `out` takes from it; the amount is a positive decimal string.
+export interface BusinessFiatMovement {
+  id: string;
+  type: string;
+  currency: string;
+  amount: string;
+  direction: BusinessDirection;
+  time: string;
+}
+
 export interface BusinessDetail extends BusinessEntry {
+  // Absent on an entry without movements of the fiat balance; oldest first.
+  fiatMovements?: BusinessFiatMovement[];
   fees?: BusinessFee[];
   rates?: BusinessRate[];
   paymentMethod?: 'bank' | 'card' | 'instant' | 'crypto' | null;
@@ -352,7 +367,27 @@ export const BUSINESS_TITLES: Record<BusinessKind, string> = {
   receive: 'Received',
   self: 'Sent to yourself',
   referral: 'Referral reward',
+  payout: 'Bank payout',
 };
+
+// The movement types of the fiat balance (wallet-api#120, HistoryFiatMovementDto); a type not listed shows the generic
+// text, never the raw code.
+export const FIAT_MOVEMENT_TYPES: Record<string, string> = {
+  DepositCredited: 'Deposit credited',
+  BuyReserved: 'Reserved for a buy',
+  BuyReservationReleased: 'Buy reservation released',
+  BuySettled: 'Buy settled',
+  SaleProceedsCredited: 'Sale proceeds credited',
+  PayoutReserved: 'Reserved for a payout',
+  PayoutSent: 'Payout sent',
+  PayoutReturned: 'Payout returned',
+};
+
+export const FIAT_MOVEMENT_OTHER = 'Balance movement';
+
+export function fiatMovementText(type: string): string {
+  return listedText(FIAT_MOVEMENT_TYPES, type) ?? FIAT_MOVEMENT_OTHER;
+}
 
 export const BUSINESS_STATES: Record<BusinessState, string> = {
   pending: 'Pending',
@@ -387,7 +422,40 @@ const ICONS: Record<BusinessKind, PasskeyTx['type']> = {
   receive: 'receive',
   self: 'send',
   referral: 'receive',
+  payout: 'send',
 };
+
+// What an entry paid and, for a failed or returned entry, what came back: wallet-api answers such an entry with the
+// `out` legs that were paid and `in` legs of what was released or returned (wallet-api#120, README "Fiat balances").
+// Every other entry shows all its legs as paid.
+export interface EntryLegs {
+  legs: BusinessLeg[];
+  fiatLegs: BusinessFiatLeg[];
+  returnedLegs: BusinessLeg[];
+  returnedFiatLegs: BusinessFiatLeg[];
+}
+
+export function entryLegs(entry: BusinessEntry): EntryLegs {
+  const legs = entry.legs ?? [];
+  const fiatLegs = entry.fiatLegs ?? [];
+  const all: { direction: BusinessDirection }[] = [...legs, ...fiatLegs];
+  const cameBack =
+    businessFailed(entry.state) &&
+    all.some((leg) => leg.direction === 'out') &&
+    all.some((leg) => leg.direction === 'in');
+  if (!cameBack) return { legs, fiatLegs, returnedLegs: [], returnedFiatLegs: [] };
+  return {
+    legs: legs.filter((leg) => leg.direction === 'out'),
+    fiatLegs: fiatLegs.filter((leg) => leg.direction === 'out'),
+    returnedLegs: legs.filter((leg) => leg.direction === 'in'),
+    returnedFiatLegs: fiatLegs.filter((leg) => leg.direction === 'in'),
+  };
+}
+
+// "+0.001 BTC / +50.00 EUR": what came back of a failed or returned entry; empty for every other entry.
+export function returnedText(split: EntryLegs): string {
+  return [legsText(split.returnedLegs), fiatLegsText(split.returnedFiatLegs)].filter(Boolean).join(' / ');
+}
 
 // The symbol of an asset id ('bitcoin:BTC' -> 'BTC'); an id without a network is shown as it is.
 export function assetSymbol(assetId: string): string {
@@ -422,11 +490,12 @@ type Translate = (key: string, values?: Record<string, string | number>) => stri
 
 // One row of the history list. The row's key is the wallet-api entry id; it opens /wallet/tx/:id.
 export function businessRow(entry: BusinessEntry, t: Translate, locale: string): PasskeyTx {
-  const legs = entry.legs ?? [];
+  // A failed or returned entry shows what it paid; what came back is in its detail.
+  const { legs, fiatLegs } = entryLegs(entry);
   const crypto = legsText(legs);
-  const fiat = fiatLegsText(entry.fiatLegs);
+  const fiat = fiatLegsText(fiatLegs);
   // The shown amount is the crypto legs, or the fiat legs of an entry without crypto; it is green when all come in.
-  const shown: { direction: BusinessDirection }[] = legs.length > 0 ? legs : (entry.fiatLegs ?? []);
+  const shown: { direction: BusinessDirection }[] = legs.length > 0 ? legs : fiatLegs;
   const incoming = shown.length > 0 && shown.every((leg) => leg.direction === 'in');
   return {
     txid: entry.id,
