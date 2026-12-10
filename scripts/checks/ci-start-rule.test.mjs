@@ -141,13 +141,23 @@ function concurrencyOf(holder) {
 const DOCKER_RUN = /\bdocker(?:-compose|\s+(?:build|buildx|compose|run|load|pull))\b/i;
 const BROWSER_ACTION = /^browser-actions\//i;
 
-// A browser: installing one, Puppeteer, or a Playwright test run other than the route ownership gate
-// (`--project=coverage-gate`, which opens no browser).
+// The route ownership gate opens no browser only as `playwright test --project=coverage-gate --no-deps`: without
+// `--no-deps` it starts the projects it depends on (chromium, e2e-stack/playwright.config.ts), and any other project
+// is a browser run.
+export function isOwnershipGate(command) {
+  const projects = [...command.matchAll(/--project(?:=|\s+)(\S+)/g)].map((match) => match[1]);
+  return projects.length === 1 && projects[0] === 'coverage-gate' && /(?:^|\s)--no-deps(?:\s|$)/.test(command);
+}
+
+// A browser: installing one, Puppeteer, or any `playwright test` command but the route ownership gate. A `run` is split
+// into commands at `&&`, `||`, `;`, `|` and new lines (a line continuation joins its lines first).
 export function runsBrowser(run) {
   if (/playwright\s+install|puppeteer/i.test(run)) return true;
   return run
-    .split('\n')
-    .some((line) => /playwright\s+test\b/i.test(line) && !/--project[= ]coverage-gate\b/.test(line));
+    .replace(/\\\r?\n/g, ' ')
+    .split(/&&|\|\||;|\||\n/)
+    .map((command) => command.trim())
+    .some((command) => /playwright\s+test\b/i.test(command) && !isOwnershipGate(command));
 }
 
 // A heavy command or the start of another workflow, which no automatically started job may run.
@@ -470,6 +480,32 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
     /\(b\) .*browser action/,
   );
   assert.deepEqual(light(good.replace('npm test', 'npx playwright test --project=coverage-gate --no-deps')), []);
+  // Only `--project=coverage-gate --no-deps` alone is exempt, command by command.
+  for (const run of [
+    'npx playwright test --project=coverage-gate --reporter=list',
+    'npx playwright test --project=coverage-gate --project=chromium --no-deps',
+    'npx playwright test --project=coverage-gate --no-deps --reporter=list && npx playwright test',
+    'npx playwright test --project=coverage-gate-full --no-deps',
+    'npx playwright test --project coverage-gate --no-deps; npx playwright test --project=chromium',
+    'npx playwright test --project=coverage-gate --no-deps | tee log || npx playwright test',
+    'npx playwright test --project=coverage-gate \\\n  --reporter=list',
+  ]) {
+    assert.equal(runsBrowser(run), true, run);
+  }
+  for (const run of [
+    'npx playwright test --project=coverage-gate --no-deps --reporter=list',
+    'npx playwright test --project coverage-gate --no-deps',
+    'npm ci --no-audit --no-fund\nnpx playwright test --project=coverage-gate --no-deps --reporter=list',
+    'npx playwright test --project=coverage-gate \\\n  --no-deps --reporter=list',
+  ]) {
+    assert.equal(runsBrowser(run), false, run);
+  }
+  assert.match(
+    light(
+      good.replace('npm test', 'npx playwright test --project=coverage-gate --reporter=list && npx playwright test'),
+    ).join('\n'),
+    /\(b\) light job lint runs a browser/,
+  );
 });
 
 test('(h) control jobs run no build or test tool and only their pinned actions', () => {

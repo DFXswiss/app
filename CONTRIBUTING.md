@@ -339,7 +339,8 @@ older deploy never goes live after a newer one); they are not keyed by pull requ
 job outside its light, control or deploy allowlist can start on an automatic trigger; a light job uses a service
 container, a job container, Docker (also a `docker://<image>` step), a service started on the runner (`systemctl
 start`, `service <name> start`, `pg_ctl`) or a browser (`playwright install`, Puppeteer, a `browser-actions/` action,
-or `playwright test` other than the route ownership gate `--project=coverage-gate`); a pull-request job lacks the draft/label gate; the
+or any `playwright test` command other than the route ownership gate `--project=coverage-gate --no-deps` alone,
+checked command by command at `&&`, `||`, `;`, `|` and line breaks); a pull-request job lacks the draft/label gate; the
 `pull_request` types are other than the five above (an extra or a missing one); a workflow on `pull_request` or `push`
 that is neither deploy nor serialized control, control workflows included, lacks exactly the group
 `${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}` (push-only:
