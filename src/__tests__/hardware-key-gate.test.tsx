@@ -524,18 +524,46 @@ describe('HardwareKeyGate', () => {
       expect(screen.queryByTestId('hardware-key-pending-notice')).not.toBeInTheDocument();
     });
 
-    it('shows the notice again on the next screen of the same token without asking the API', async () => {
+    it('shows the notice at once on the next screen of the same token and asks once whether it still waits', async () => {
       mockApi.getStatus.mockResolvedValue(stageOne('Pending'));
       const { unmount } = renderGate();
       await confirm();
       expect(await notice()).toBeInTheDocument();
       const token = mockSetToken.mock.calls[0][0] as string;
+      // the sign-in itself learnt the key's state: this screen does not ask again
       const calls = mockApi.getStatus.mock.calls.length;
+      await act(async () => undefined);
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(calls);
       unmount();
 
+      mockApi.getStatus.mockResolvedValue(stageOne('Pending', true));
       renderGate(token);
+      expect(screen.getByTestId('hardware-key-pending-notice')).toBeInTheDocument();
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(calls + 1));
       expect(await notice()).toBeInTheDocument();
+    });
+
+    it('removes the notice on the next screen once an admin approved the key, and then stops asking', async () => {
+      mockApi.getStatus.mockResolvedValue(stageOne('Pending'));
+      const first = renderGate();
+      await confirm();
+      expect(await notice()).toBeInTheDocument();
+      const token = mockSetToken.mock.calls[0][0] as string;
+      first.unmount();
+
+      // approved in the meantime
+      mockApi.getStatus.mockResolvedValue(stageOne('Active', true));
+      const second = renderGate(token);
+      await waitFor(() => expect(screen.queryByTestId('hardware-key-pending-notice')).not.toBeInTheDocument());
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      const calls = mockApi.getStatus.mock.calls.length;
+      second.unmount();
+
+      renderGate(token);
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+      await act(async () => undefined);
       expect(mockApi.getStatus).toHaveBeenCalledTimes(calls);
+      expect(screen.queryByTestId('hardware-key-pending-notice')).not.toBeInTheDocument();
     });
 
     it('asks the API for a proven token it does not know, for example after a reload', async () => {

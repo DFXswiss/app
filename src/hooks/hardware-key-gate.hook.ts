@@ -99,7 +99,8 @@ const STALE = Symbol('stale');
 // Tokens for which the API said that no proof is needed; the gate of the next staff screen does not ask again.
 const openTokens = new Set<string>();
 
-// Proven tokens and their key, so the gate of the next staff screen shows a pending key without asking again.
+// Proven tokens and their key as last asked, so the gate of the next staff screen opens with the notice of a pending
+// key at once; it asks again for a key that was pending (approved in the meantime?), never for one that was not.
 const provenKeys = new Map<string, ProvenKey>();
 
 export function forgetHardwareKeyStatus(): void {
@@ -186,6 +187,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   stepRef.current = state.step;
   const stateRef = useRef(state);
   stateRef.current = state;
+  // the token whose key status this gate (this staff screen) asked or learnt already
+  const statusAskedFor = useRef<string>();
 
   const update = useCallback((patch: Partial<GateState>) => setState((prev) => ({ ...prev, ...patch })), []);
 
@@ -242,6 +245,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     (accessToken: string, key: ProvenKey) => {
       openTokens.add(accessToken);
       provenKeys.set(accessToken, key);
+      statusAskedFor.current = accessToken;
       setAuthToken(accessToken);
       update({ step: 'open', renewal: false, keyPending: key.pending });
     },
@@ -370,7 +374,10 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       }
       openTokens.add(sessionToken);
       const key = provenKeyOf(status);
-      if (status.proven) provenKeys.set(sessionToken, key);
+      if (status.proven) {
+        provenKeys.set(sessionToken, key);
+        statusAskedFor.current = sessionToken;
+      }
       update({ step: 'open', level: levelOf(status), keyPending: key.pending, fingerprint: status.fingerprint });
     } catch (e) {
       // an API without the hardware-key routes needs no proof; it enforces the roles itself
@@ -403,18 +410,22 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     return runAt(expiresAt - HARDWARE_KEY_RENEWAL_LEAD_MS, () => update({ step: 'confirm', renewal: true }));
   }, [state.step, proven, expiresAt, update]);
 
-  // A proven token the gate opened without the API (for example after a reload): it asks once whether the key that
-  // proved it still waits for the approval, so the open screen says so. Only that answer changes the screen; a failed
-  // answer shows nothing.
+  // A proven token the gate opened without the API (for example after a reload), or one whose key waited for the
+  // approval when it was last asked: the gate asks once per staff screen whether the key that proved it still waits,
+  // so the open screen says so, and stops saying so once an admin approved the key. A token known to need no notice is
+  // not asked again. Only that answer changes the screen; a failed answer shows nothing.
   useEffect(() => {
-    if (state.step !== 'open' || !proven || !token || provenKeys.has(token)) return;
+    if (state.step !== 'open' || !proven || !token) return;
+    if (provenKeys.get(token)?.pending === false || statusAskedFor.current === token) return;
+    statusAskedFor.current = token;
     let stopped = false;
     api.getStatus().then(
       (status) => {
         const key = provenKeyOf(status);
         provenKeys.set(token, key);
-        if (!stopped && key.pending)
-          update({ keyPending: true, fingerprint: status.fingerprint, level: levelOf(status) });
+        if (stopped) return;
+        if (key.pending) update({ keyPending: true, fingerprint: status.fingerprint, level: levelOf(status) });
+        else if (stateRef.current.keyPending) update({ keyPending: false });
       },
       () => undefined,
     );
