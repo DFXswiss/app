@@ -125,7 +125,19 @@ export function labelNames(condition) {
   return names;
 }
 
-const DOCKER_ACTION = /^docker\//i;
+// A Docker action (`docker/...`) or a Docker image as a step (`docker://<image>`).
+const DOCKER_ACTION = /^docker(\/|:\/\/)/i;
+// A service started on the runner: `systemctl start`, `service <name> start`, `pg_ctl`.
+const SERVICE_START = /\bsystemctl\s+(?:start|restart)\b|\bservice\s+\S+\s+(?:start|restart)\b|\bpg_ctl(?:cluster)?\b/i;
+
+// The concurrency of a workflow or job: its group and its raw cancel-in-progress.
+function concurrencyOf(holder) {
+  const concurrency = holder?.concurrency;
+  if (typeof concurrency === 'object' && concurrency !== null) {
+    return { group: concurrency.group, cancel: concurrency['cancel-in-progress'] };
+  }
+  return { group: concurrency, cancel: undefined };
+}
 const DOCKER_RUN = /\bdocker(?:-compose|\s+(?:build|buildx|compose|run|load|pull))\b/i;
 const BROWSER_ACTION = /^browser-actions\//i;
 
@@ -192,6 +204,9 @@ export function problems(name, text) {
       if (typeof step.uses === 'string' && DOCKER_ACTION.test(step.uses)) {
         fail('b', `light job ${id} uses the Docker action ${step.uses}`);
       }
+      if (typeof step.run === 'string' && SERVICE_START.test(step.run)) {
+        fail('b', `light job ${id} starts a service in step "${label}"`);
+      }
       if (typeof step.uses === 'string' && BROWSER_ACTION.test(step.uses)) {
         fail('b', `light job ${id} uses the browser action ${step.uses}`);
       }
@@ -224,8 +239,7 @@ export function problems(name, text) {
   // nor serialized control (control included) has exactly one group per pull request, or per ref when push-only.
   const pushed = 'push' in on;
   if ((prTriggered || pushed) && !(name in DEPLOY) && !(name in SERIALIZED_CONTROL)) {
-    const group = typeof workflow.concurrency === 'object' ? workflow.concurrency?.group : workflow.concurrency;
-    const cancel = typeof workflow.concurrency === 'object' ? workflow.concurrency?.['cancel-in-progress'] : undefined;
+    const { group, cancel } = concurrencyOf(workflow);
     const expected = prTriggered ? GROUP : PUSH_GROUP;
     if (typeof group !== 'string') {
       fail('d', 'no workflow-level concurrency group');
@@ -241,9 +255,8 @@ export function problems(name, text) {
       fail('g', 'a deploy or serialized control workflow without a pinned concurrency');
     } else {
       const holder = pinned.job ? workflow?.jobs?.[pinned.job] : workflow;
-      const concurrency = holder?.concurrency;
-      const group = typeof concurrency === 'object' ? concurrency?.group : concurrency;
-      const cancel = typeof concurrency === 'object' ? (concurrency?.['cancel-in-progress'] ?? false) : false;
+      const { group, cancel: rawCancel } = concurrencyOf(holder);
+      const cancel = rawCancel ?? false;
       if (normalize(group) !== normalize(pinned.group)) fail('g', `the concurrency group is not ${pinned.group}`);
       if (cancel !== pinned.cancel) fail('g', `cancel-in-progress must stay ${pinned.cancel}`);
     }
@@ -429,6 +442,14 @@ test('(b) a light job with services, a container or Docker fails', () => {
     light(good.replace('      - run: npm test', '      - run: docker compose up -d')).join('\n'),
     /\(b\) .*runs Docker/,
   );
+  assert.match(
+    light(good.replace('      - run: npm test', '      - uses: docker://postgres:16')).join('\n'),
+    /\(b\) light job lint uses the Docker action docker:\/\/postgres:16/,
+  );
+  for (const run of ['sudo systemctl start postgresql', 'sudo service postgresql start', 'pg_ctl -D /tmp/db start']) {
+    assert.match(light(good.replace('npm test', run)).join('\n'), /\(b\) light job lint starts a service/, run);
+  }
+  assert.deepEqual(light(good.replace('npm test', 'echo "the service starts later"')), []);
 });
 
 test('(b) a light job with a browser fails; the route ownership gate passes', () => {
