@@ -929,6 +929,7 @@
     "You get": "Du erhältst",
     "You get about": "Du erhältst ungefähr",
     "Target address": "Ziel-Adresse",
+    "Receiving address": "Empfangsadresse",
     "Switch address": "Adresse wechseln",
     "Login with a different address": "Mit einer anderen Adresse anmelden",
     "Are you sure you want to send to a different address?": "Bist Du sicher, dass Du auf eine andere Adresse senden willst?",
@@ -958,6 +959,7 @@
     "Transaction hash": "Transaktions-Hash",
     "Transaction failed. Click Retry to see the deposit address for manual transfer.": "Transaktion fehlgeschlagen. Klicke auf Wiederholen, um die Einzahlungsadresse für eine manuelle Überweisung zu sehen.",
     "Optional - Account Designation": "Optional - Kontobezeichnung",
+    "The link you opened suggests this bank account for your payout. Add it only if it is your own account.": "Der geöffnete Link schlägt diese Bankverbindung für deine Auszahlung vor. Füge sie nur hinzu, wenn es dein eigenes Konto ist.",
     "e.g. Deutsche Bank": "z.B. Deutsche Bank",
     "As soon as the transaction arrives in our wallet, we will transfer your money to your bank account.": "Sobald die Transaktion in unserem Wallet eingegangen ist, werden wir Dein Guthaben auf Dein Bankkonto überweisen.",
     "The output amount is computed as the input amount times the base rate minus the DFX fee, bank fee and the network fee. That is, {{output}} {{inputSymbol}} = {{input}} {{outputSymbol}} × {{baseRate}} - {{dfxFee}} {{feeSymbol}} - {{bankFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}.": "Der Ausgabebetrag wird als Eingabebetrag multipliziert mit dem Basiskurs abzüglich der DFX-Gebühr, Bankgebühr und Netzwerkgebühr berechnet. Das heißt, {{output}} {{inputSymbol}} = {{input}} {{outputSymbol}} × {{baseRate}} - {{dfxFee}} {{feeSymbol}} - {{bankFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}.",
@@ -1245,6 +1247,7 @@
     "Create Payment": "Zahlung erstellen",
     "Copy POS link": "POS-Link kopieren",
     "Assign payment link '{{id}}'": "Payment Link '{{id}}' zuweisen",
+    "Assign payment link": "Payment Link zuweisen",
     "Assign": "Zuweisen",
     "Total amount": "Gesamtbetrag",
     "You will be redirected to the site shortly": "Du wirst in Kürze zur Seite weitergeleitet",
@@ -1409,7 +1412,9 @@
     "No, don't call me": "Nein, ruft mich nicht an",
     "Verification may require a phone call. Should we call you?": "Die Verifizierung kann einen Anruf erfordern. Sollen wir Dich anrufen?",
     "Phone verification": "Telefonische Verifizierung",
-    "Danger Zone": "Gefahrenzone"
+    "Danger Zone": "Gefahrenzone",
+    "Deleting your account, an address or a bank account does not work inside another page. Open the settings in their own tab to do it.": "Das Löschen Deines Kontos, einer Adresse oder eines Bankkontos funktioniert nicht innerhalb einer anderen Seite. Öffne die Einstellungen dafür in einem eigenen Tab.",
+    "Open settings in their own tab": "Einstellungen in eigenem Tab öffnen"
   },
   "screens/safe": {
     "My DFX Safe": "Mein DFX Safe",
@@ -1458,6 +1463,7 @@
   "screens/realunit": {
     "Account Summary": "Kontozusammenfassung",
     "No data available": "Keine Daten verfügbar",
+    "Not available": "Nicht verfügbar",
     "Account Details": "Kontodetails",
     "Key": "Schlüssel",
     "Value": "Wert",
@@ -1660,6 +1666,12 @@
     "Invite": "Einladung",
     "Promo": "Promo"
   },
+  "components/special-code": {
+    "Special code": "Spezialcode",
+    "The link you opened contains a special code. Add it to your account only if you trust the sender.": "Der geöffnete Link enthält einen Spezialcode. Füge ihn deinem Konto nur hinzu, wenn du dem Absender vertraust.",
+    "Dismiss": "Verwerfen",
+    "Add special code": "Spezialcode hinzufügen"
+  },
   "screens/partner": {
     "Onboarding fee": "Onboarding-Gebühr",
     "Enter the wallet address of your customer and the onboarding fee. The customer is attributed to your referral code.": "Gib die Wallet-Adresse Deines Kunden und die Onboarding-Gebühr ein. Der Kunde wird Deinem Empfehlungscode zugeordnet.",
@@ -1683,6 +1695,16 @@
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Alle DFX-Core-Funktionen sind wieder verfügbar. Senden Sie keine Crypto Tokens an Einzahlungsadressen, die Sie vor dem 18. November 2026 von DFX erhalten haben.",
     "More": "Mehr"
+  },
+  "components/url-login": {
+    "Switch account?": "Konto wechseln?",
+    "This link signs you in to another DFX account. Your current account stays signed in unless you switch.": "Dieser Link meldet Sie bei einem anderen DFX-Konto an. Ihr aktuelles Konto bleibt angemeldet, solange Sie nicht wechseln.",
+    "Signed in now": "Jetzt angemeldet",
+    "Account in the link": "Konto im Link",
+    "Account {{account}}": "Konto {{account}}",
+    "Unknown account": "Unbekanntes Konto",
+    "Keep current account": "Aktuelles Konto behalten",
+    "Switch account": "Konto wechseln"
   },
   "screens/hardware-key": {
     "Staff sign-in": "Mitarbeiter-Anmeldung",

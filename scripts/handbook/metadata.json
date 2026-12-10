@@ -229,7 +229,7 @@
   },
   "passkey-wallet-states": {
     "title": "Passkey-Wallet: alle Zustände",
-    "description": "Die Zustände des Passkey-Wallets, die passkey-login, passkey-wallet und wallet-entry nicht zeigen: der falsche Host, der kopierte Link im In-App-Browser, ein Passkey mit fremdem Seed und der Rahmenhinweis; Chart beim Laden, Preisverlauf einer leeren Wallet, anderer Zeitraum, Karte ohne Bitcoin, Hinweis zur Adress-Wiederverwendung, kopierte Adresse und gekürzter Verlauf; Empfangen mit mehreren Familien vor und nach der Wahl und mit dem Wiederverwendungs-Hinweis; Senden ohne Bitcoin, ohne Gebührenschätzung, während der Vorbereitung, die Prüfung eines echten PSBT, gesendet und bereits gesendet; Einstellungen, Wiederherstellungswörter und Sperren während einer Aktion oder nach einem Fehler; die Transaktionsseite (empfangen, gesendet, unbestätigt, laden, Fehler, nicht gefunden, kopiert, keine Zwischenablage). e2e/visual/passkey-catalog.json listet jeden Zustand mit seiner Baseline."
+    "description": "Die Zustände des Passkey-Wallets, die passkey-login, passkey-wallet und wallet-entry nicht zeigen: der falsche Host, der kopierte Link im In-App-Browser, ein Passkey mit fremdem Seed und der Rahmenhinweis; Chart beim Laden, Preisverlauf einer leeren Wallet, anderer Zeitraum, Karte ohne Bitcoin, Hinweis zur Adress-Wiederverwendung, kopierte Adresse und gekürzter Verlauf; die Startseite, während ein Einladungslink bei DFX anmeldet, und der Hinweis, wenn diese Anmeldung fehlschlägt; Empfangen mit mehreren Familien vor und nach der Wahl und mit dem Wiederverwendungs-Hinweis; Senden ohne Bitcoin, ohne Gebührenschätzung, während der Vorbereitung, die Prüfung eines echten PSBT, gesendet und bereits gesendet; Einstellungen, Wiederherstellungswörter und Sperren während einer Aktion oder nach einem Fehler; die Transaktionsseite (empfangen, gesendet, unbestätigt, laden, Fehler, nicht gefunden, kopiert, keine Zwischenablage). e2e/visual/passkey-catalog.json listet jeden Zustand mit seiner Baseline."
   },
   "wallet-entry": {
     "title": "Passkey über /wallet",
@@ -238,6 +238,14 @@
   "home-wallet-tile": {
     "title": "Startseite: Wallet-Kachel",
     "description": "Die Toolbox der Startseite zeigt ohne ?feature=Passkey nur Kaufen, Verkaufen und Swap. Mit ?feature=Passkey steht nach Swap eine vierte Kachel «Wallet»; sie zeigt das eigene Bild mit der Aufschrift «WALLET» und öffnet /wallet mit der Passkey-Anmeldung. Auf /wallet selbst und in einem Iframe einer anderen Website erscheint die Kachel nicht. Nur die Kachel hängt am Parameter: /wallet selbst ist auch ohne ihn direkt erreichbar."
+  },
+  "special-code-confirmation": {
+    "title": "Spezialcode aus einem Link",
+    "description": "Öffnet eine angemeldete Kundin einen Link mit ?special-code=…, erscheint über dem Bildschirm die Bestätigung «Special code» mit dem Hinweis, den Code nur bei vertrauenswürdigem Absender hinzuzufügen, und dem Code selbst. Erst «Add special code» fügt ihn dem Konto hinzu; während des Hinzufügens lädt die Schaltfläche, nach einer Ablehnung steht der Fehler der API in der Bestätigung. «Dismiss» verwirft den Code, ohne etwas zu senden. Der Code wird nie gespeichert und beim Login nicht mitgesendet."
+  },
+  "link-prefill": {
+    "title": "Formulare aus einem Link vorausgefüllt",
+    "description": "Werte aus einem Link füllen Formulare nur vor: ?mail=… das E-Mail-Feld des KYC-Schritts «Contact data» und das E-Mail-Feld nach einem Kauf («Done!»), ?account-type=…, ?first-name=… und die weiteren Personen- und Adressfelder das KYC-Formular «Personal data», für eine Organisation auch Firmenname und Firmenadresse. Gesendet wird erst, wenn die Kundin das Formular absendet; der Link allein ändert am Konto nichts."
   },
   "login-wallets": {
     "title": "Login: Wallet-Auswahl",
@@ -254,6 +262,10 @@
   "sitemap": {
     "title": "Sitemap",
     "description": "Die Sitemap listet die Seiten. Unter Auth & Account steht der Eintrag Passkey login (/wallet)."
+  },
+  "support-debug": {
+    "title": "Mitarbeiterbereich: Debug Query",
+    "description": "Die interne Seite /support/debug (Debug, Support, Compliance, Admin) schickt eine strukturierte Abfrage als JSON an POST /v1/support/debug und zeigt das Ergebnis als Tabelle. Gezeigt werden die Seite mit der Beispielabfrage, das Ergebnis, ein Text, der kein JSON ist, eine Abfrage, die die API ablehnt, und der in der API abgeschaltete Endpunkt."
   },
   "signature-login": {
     "title": "Signatur-Login",
@@ -346,6 +358,10 @@
   "merchant-page": {
     "title": "Händlerseite",
     "description": "Zahlungslink mit Händler (/pl?merchant=<Route>), jeweils die ganze Seite: Name, Empfänger, Zahlungsmethoden und die empfohlenen, kompatiblen und teilweise kompatiblen Apps aus der Händler-Info, ohne dass eine Zahlung angelegt wird; die gewählte App mit den Zahlungsmethoden, die sie unterstützt, auch direkt über ?wallet-id=<ID> geöffnet; und der Fehlertext, wenn die Händler-Info nicht geladen werden kann (z.B. unbekannte Route oder Händler ohne öffentliche Händler-Info)."
+  },
+  "payment-link-assign": {
+    "title": "Blanko-Zahlungslink zuweisen",
+    "description": "Ein noch nicht zugewiesener Blanko-Zahlungslink (/pl?lightning=<LNURL>, Antwort «Payment link not assigned») öffnet /pl/assign. Hat der Blanko-Link eine externe ID, nennt die Überschrift sie («Assign payment link '<ID>'»); ohne externe ID steht nur «Assign payment link». Der Händler gibt seinen öffentlichen Namen ein und weist den Link mit «Assign» zu; die App sendet dafür die zufällige uniqueId aus dem QR-Code und die externe ID nur, wenn es eine gibt. Schlägt die Zuweisung fehl, steht der allgemeine Fehlerhinweis mit der Meldung der API unter dem Button."
   },
   "spar-place-map": {
     "title": "SPAR-Standorte",

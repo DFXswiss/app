@@ -86,6 +86,9 @@ test.describe('2FA screen merged-account redirect - Visual Regression Tests', ()
     await expect(page.getByText('User is merged')).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/kyc\\?code=${MASTER_KYC_CODE}$`));
     assertRedirectedToMasterKyc(page);
+    // The /kyc screen loads its KYC info after the redirect (as in link-merged-redirect.spec.ts); React 19 shows it
+    // up to 300 ms after the loading screen, so without this wait the screenshot catches the loading page.
+    await expect(page.getByText('Trading limit')).toBeVisible();
 
     // Independently generated from this spec, but expected to be pixel-identical to
     // link-merged-redirect's baseline: both land on the same /kyc?code=MASTER_KYC_CODE URL
