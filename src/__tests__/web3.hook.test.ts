@@ -20,7 +20,10 @@ jest.mock('@dfx.swiss/react', () => ({
   },
 }));
 
+// the real web3 loads tar through web3-bzz, which needs the decoder jsdom does not provide
 jest.mock('web3', () => {
+  const { TextDecoder, TextEncoder } = jest.requireActual('util');
+  Object.assign(global, { TextDecoder, TextEncoder });
   const MockWeb3: any = jest.fn();
   MockWeb3.utils = jest.requireActual('web3').utils;
   return MockWeb3;
