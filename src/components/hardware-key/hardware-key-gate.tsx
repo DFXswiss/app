@@ -62,6 +62,9 @@ function useStepContent(gate: Gate): StepContent | undefined {
       {t('If your browser asks whether this page may access apps on this device, allow it.')}
     </p>
   );
+  // adding a further YubiKey is always free: in the WebAuthn fallback, a YubiKey that is not (or no longer) a key of the
+  // account, e.g. a new one after a lost one, is added with the touch instead of asking for the registered one again
+  const addKey = gate.mode === 'webauthn' ? { label: t('Add this YubiKey'), onClick: gate.register } : undefined;
 
   switch (gate.step as Exclude<HardwareKeyGateStep, 'open'>) {
     case 'checking':
@@ -88,6 +91,7 @@ function useStepContent(gate: Gate): StepContent | undefined {
           ? t('Your YubiKey confirmation runs out soon. Confirm again to keep working. Your page stays as it is.')
           : t('Plug in your YubiKey, press the button and touch the YubiKey when it blinks.'),
         primary: { label: t('Confirm with YubiKey'), onClick: gate.confirm },
+        secondary: addKey,
       };
 
     case 'register':
@@ -119,6 +123,7 @@ function useStepContent(gate: Gate): StepContent | undefined {
         title: t('The confirmation was cancelled'),
         text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
         primary: { label: t('Try again'), onClick: gate.retryTouch },
+        secondary: addKey,
       };
 
     case 'wrong-key':
@@ -127,6 +132,7 @@ function useStepContent(gate: Gate): StepContent | undefined {
             title: t('This is not your registered YubiKey'),
             text: t('The YubiKey you touched is not registered for your account. Use your registered YubiKey.'),
             primary: { label: t('Try again'), onClick: gate.confirm },
+            secondary: addKey,
           }
         : {
             title: t('This is not your registered YubiKey'),

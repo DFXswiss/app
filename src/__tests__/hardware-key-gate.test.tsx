@@ -411,6 +411,8 @@ describe('HardwareKeyGate', () => {
 
       expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
       expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      // the helper path offers no WebAuthn registration: the helper adds a key by itself
+      expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
     });
 
     it('names a YubiKey registered elsewhere and signs again only once the helper names another one', async () => {
@@ -610,6 +612,39 @@ describe('HardwareKeyGate', () => {
       ).toBeVisible();
       await click('Try again');
       expect(await tool()).toBeInTheDocument();
+    });
+
+    it('adds another YubiKey from the touch screens when the account has a credential already (e.g. after a lost one)', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      // the browser answers a YubiKey without a credential of the account like a cancelled prompt
+      mockWebAuthn.get.mockRejectedValueOnce(new HardwareKeyWebAuthnError('cancelled', 'NotAllowedError'));
+      renderGate();
+
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add this YubiKey' })).toBeVisible();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('The confirmation was cancelled')).toBeInTheDocument();
+      await click('Add this YubiKey');
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.createWebAuthnRegistrationOptions).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.create).toHaveBeenCalledWith({ challenge: 'wr1', rp: { id: 'app.dfx.swiss' } });
+      expect(mockApi.registerWebAuthn).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers to add the touched YubiKey on the wrong-key screen of the touch', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockApi.verifyWebAuthnLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyRevoked'));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      await click('Add this YubiKey');
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.registerWebAuthn).toHaveBeenCalledTimes(1);
     });
 
     it('names a YubiKey whose credential the account has already', async () => {
