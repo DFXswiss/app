@@ -110,12 +110,21 @@ export function triggers(workflow) {
   return {};
 }
 
-// A job condition passes the gate when it is the gate itself, or `always() && (gate)` for a summary job that must
-// also run after a failed part.
-export function hasGate(condition) {
+// The summary jobs of the light workflows: a required check that reports the result of the parts before it, so it must
+// also run after a failed part. Its condition is exactly `!cancelled() && (gate)`: `!cancelled()` is true unless the
+// workflow run itself was cancelled, so a failed part still runs the summary and fails it, while a run a newer commit
+// cancels ends as cancelled instead of a red check. `always() && (gate)` ran the summary on a cancelled run as well and
+// made it end `failure` (run 48552670124), so it is refused.
+export const SUMMARY_JOBS = {
+  'pr.yml': ['build'],
+};
+
+// A job condition passes the gate when it is exactly the gate (an ordinary light job), or exactly
+// `!cancelled() && (gate)` (a summary job of SUMMARY_JOBS).
+export function hasGate(condition, summary = false) {
   const got = normalize(condition);
   const gate = normalize(GATE);
-  return got === gate || got === `always() && (${gate})`;
+  return summary ? got === `!cancelled() && (${gate})` : got === gate;
 }
 
 // Every label name a condition compares with: `label.name == 'x'`, `'x' == label.name`, `contains(...labels.*.name,
@@ -264,8 +273,15 @@ export function problems(name, text) {
         fail('c', `${event} types are ${types.join(', ')}; they must be exactly ${PR_TYPES.join(', ')}`);
       }
     }
+    const summaries = SUMMARY_JOBS[name] ?? [];
     for (const [id, job] of gated) {
-      if (!hasGate(job.if)) fail('c', `job ${id} lacks the draft/label gate of the CI start rule`);
+      if (summaries.includes(id)) {
+        if (!hasGate(job.if, true)) {
+          fail('c', `summary job ${id} must have exactly the condition !cancelled() && (gate of the CI start rule)`);
+        }
+      } else if (!hasGate(job.if)) {
+        fail('c', `job ${id} lacks the draft/label gate of the CI start rule`);
+      }
     }
   }
 
@@ -404,6 +420,9 @@ test('the allowlists name only existing workflows and jobs', () => {
     }
   }
   for (const file of Object.keys(SERIALIZED_CONTROL)) assert.ok(file in CONTROL, `${file} is a control workflow`);
+  for (const [file, ids] of Object.entries(SUMMARY_JOBS)) {
+    for (const id of ids) assert.ok(LIGHT[file]?.includes(id), `${file} summary job ${id} is a light job`);
+  }
 });
 
 test('the light checks run on pushes of develop, staging and main, which also serve the release pull requests', () => {
@@ -434,8 +453,26 @@ const good = [
 
 test('a compliant light workflow has no problem', () => {
   assert.deepEqual(light(good), []);
-  assert.deepEqual(light(good.replace(`if: ${GATE}`, `if: always() && (${GATE})`)), []);
   assert.deepEqual(light(good.replace(`if: ${GATE}`, `if: \${{ ${GATE.replace(/ \|\| /g, '  ||\n      ')} }}`)), []);
+});
+
+test('(c) a summary job needs exactly !cancelled() && (gate); always() and the bare gate fail', () => {
+  // `build` is the summary job of pr.yml (SUMMARY_JOBS).
+  const withSummary = (condition) =>
+    `${good}  build:\n    needs: [lint]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
+  assert.deepEqual(light(withSummary(`\${{ !cancelled() && (${GATE}) }}`)), []);
+  assert.match(
+    light(withSummary(`always() && (${GATE})`)).join('\n'),
+    /\(c\) summary job build must have exactly the condition !cancelled\(\)/,
+  );
+  assert.match(light(withSummary(GATE)).join('\n'), /\(c\) summary job build must have exactly/);
+  assert.match(light(withSummary('${{ !cancelled() }}')).join('\n'), /\(c\) summary job build must have exactly/);
+  // An ordinary light job keeps the bare gate; `!cancelled()` or `always()` around it fails there.
+  assert.match(
+    light(good.replace(`if: ${GATE}`, `if: \${{ !cancelled() && (${GATE}) }}`)).join('\n'),
+    /\(c\) job lint lacks/,
+  );
+  assert.match(light(good.replace(`if: ${GATE}`, `if: always() && (${GATE})`)).join('\n'), /\(c\) job lint lacks/);
 });
 
 test('(a) a heavy job on an automatic trigger fails; on workflow_dispatch it passes', () => {
