@@ -1113,7 +1113,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
   Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
-  from the wallet) is not exercised by these cases yet. The wallet-api outage case switches wallet-link
+  from the wallet) is not exercised by these cases yet. The case with a failing price source deletes the 1D price
+  series in US dollars from wallet-api's database, so that the sync service asks the source again; it does not prove
+  how a series comes to lack points. The wallet-api outage case switches wallet-link
   to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
@@ -2016,7 +2018,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
   gate.
 - **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
-  `context.setOffline(true)` instead of losing a real connection. A green run does not prove how a phone that loses its
+  `context.setOffline(true)`, which the harness applies to the worker too
+  (`PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS` in `e2e-stack/compose.tests.yml`), instead of losing a real
+  connection. A green run does not prove how a phone that loses its
   network behaves.
 - **`e2e-stack/specs/pwa-shell.spec.ts` starts the app offline only from files it loaded under the worker before.** The
   worker keeps the main script and style on install and the other files of the build only once a page loads them

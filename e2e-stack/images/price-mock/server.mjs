@@ -49,15 +49,17 @@ function quote(url, res) {
   json(res, 200, { bitcoin });
 }
 
-// A smooth series around the fixed price, newest point now: [[unix ms, price], ...], oldest first.
+// A smooth series around the fixed price, newest point now: [[unix ms, price], ...], oldest first, with CoinGecko's
+// spacing: 5 minutes for one day, an hour up to 90 days, a day beyond.
 function series(currency, days) {
   const base = PRICES[currency];
   const now = Date.now();
-  const spanMs = (days === 'max' ? 3650 : Math.max(Number(days), 1)) * 86_400_000;
-  const points = 60;
+  const length = days === 'max' ? 3650 : Math.max(Number(days), 1);
+  const stepMs = length === 1 ? 300_000 : length <= 90 ? 3_600_000 : 86_400_000;
+  const points = (length * 86_400_000) / stepMs + 1;
   const prices = [];
   for (let index = 0; index < points; index += 1) {
-    const time = now - spanMs + Math.round((spanMs * index) / (points - 1));
+    const time = now - (points - 1 - index) * stepMs;
     const factor = index === points - 1 ? 1 : 1 + 0.02 * Math.sin(index / 5);
     prices.push([time, Math.round(base * factor * 100) / 100]);
   }

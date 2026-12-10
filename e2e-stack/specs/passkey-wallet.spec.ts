@@ -16,8 +16,9 @@
  * invitation the server already has signing in no more on its own while a new invitation link does again, also over
  * an open DFX session of another account.
  *
- * What the tests plant: nothing in wallet-api; the invitation cases add referrers and their invitation wallets to the
- * DFX database (fixtures/invitation.ts). The starting state of a payment test is a payment from the
+ * What the tests plant: in wallet-api only an emptied US dollar price series (the case with a failing price source);
+ * the invitation cases add referrers and their invitation wallets to the DFX database (fixtures/invitation.ts). The
+ * starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
  * chain.
@@ -83,7 +84,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
   test('wallet-api runs in the stack and offers Bitcoin only', async () => {
     const config = await walletApiGet('/v1/wallet/config');
-    expect(config).toEqual({ status: 200, body: { families: { bitcoin: true, spark: false, evm: false } } });
+    expect(config.status).toBe(200);
+    expect((config.body as { families: unknown }).families).toEqual({ bitcoin: true, spark: false, evm: false });
   });
 
   test('a new wallet is registered with a PRF passkey and keeps its address after a new login', async ({ page }) => {
@@ -157,9 +159,11 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // The price source fails in each known way (HTTP 500, a malformed answer, CoinGecko's rate limit) for both the
     // current price and the series: wallet-api keeps what it stored, so a reload still values the wallet, and
-    // its price route still answers the stored price.
+    // its price route still answers the stored price. The sync service asks for a series only while it lacks points,
+    // so the 1D series in US dollars, which this wallet does not use, is emptied first.
     await waitForSyncJobSuccess('price-history-1d');
     await whilePriceSource('error', async () => {
+      await walletDb(`DELETE FROM price_point WHERE currency = 'usd' AND resolution = '1d'`);
       let historyError: string | null = null;
       let quoteError: string | null = null;
       for (const mode of ['error', 'malformed', 'rate-limited'] as const) {
