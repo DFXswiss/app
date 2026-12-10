@@ -217,9 +217,9 @@ async function fetchPaymentLinkDto(jwt: string, uniqueId: string, paymentLinkId:
 
 /**
  * A payment link whose quote the API prices and hands EVM payment details for: the API's lnurlp forwarder routes a link
- * id with the `pl_` prefix only (LnUrlForwardService.PAYMENT_LINK_PREFIX) and a payment-link answer reads the label of
- * the route behind the sell route, so the factory's link gets both, as a link the API creates has them. `standards`
- * replaces the link's standards (default: OpenCryptoPay only). Returns the `lightning=` parameter of the pay page.
+ * id with the `pl_` prefix only (LnUrlForwardService.PAYMENT_LINK_PREFIX), so the factory's link gets that prefix (its
+ * route already has the label row a payment-link answer reads). `standards` replaces the link's standards (default:
+ * OpenCryptoPay only). Returns the `lightning=` parameter of the pay page.
  */
 async function payableLink(
   tag: string,
@@ -230,12 +230,6 @@ async function payableLink(
   if (!pl.paymentId || !pl.routeId) throw new Error('payableLink: the factory created no payment or route');
 
   const uniqueId = `pl_${pl.uniqueId}`;
-  const route = await queryOne<{ id: number }>(`INSERT INTO route (label) VALUES ($1) RETURNING id`, [
-    `e2e-${pl.uniqueId}`,
-  ]);
-  if (!route) throw new Error('payableLink: failed to insert the route label');
-  trackRow('route', route.id);
-  await queryRows(`UPDATE deposit_route SET "routeId" = $1 WHERE id = $2`, [route.id, pl.routeId]);
   await queryRows(`UPDATE payment_link SET "uniqueId" = $1, config = $2 WHERE id = $3`, [
     uniqueId,
     standards ? JSON.stringify({ standards }) : null,
@@ -1335,8 +1329,8 @@ test.describe('Payment links / routes / invoice', () => {
         // - The Sell route's optional `Route.label` relation (Sell.route, nullable: true in
         //   sell.entity.ts) must be a real row: PaymentLinkService.createDefaultErrorResponse reads
         //   `paymentLink.route.route.label` with no null guard, so any Sell route without one --
-        //   which includes every route the createSell/createPaymentLink factories produce, since
-        //   neither sets it -- crashes any payment-link error response (not assigned / payment
+        //   which includes every route createSell or a hand-built route like this one produces
+        //   (createPaymentLink writes it) -- crashes any payment-link error response (not assigned / payment
         //   complete / no pending payment) with `500 Cannot read properties of null (reading
         //   'label')` instead of the intended 4xx. That looks like a genuine null-safety gap in the
         //   application, not a harness limitation; a base `route` row is inserted here purely to

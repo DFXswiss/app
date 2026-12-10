@@ -198,6 +198,9 @@ the "level 50 but no limit granted" case instead.
 | **Returns** | `{ paymentLinkId, uniqueId, paymentId?, routeId? }`                                                                                                                                                                                                                                                             |
 | **Why SQL** | API `POST /paymentLink` only allows **Lightning** routes and requires free Lightning deposits + `paymentLinksAllowed`. Global EVM deposit seed does not include Lightning, so the API path is usually unavailable. Factory enables `paymentLinksAllowed` and inserts a synthetic Lightning deposit when needed. |
 
+A `deposit_route` the factory creates also gets its `route` label row, as a route the API creates has it: the pay
+request of a payment link reads that label (`link.route.route.label`) and fails with HTTP 500 without it.
+
 ### `createKycStep(userDataId, options?)`
 
 |             |                                                                                                                |
