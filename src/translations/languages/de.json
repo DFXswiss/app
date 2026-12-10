@@ -687,7 +687,7 @@
     "The link to your DFX account was removed. Only the transactions of this wallet are shown.": "Die Verknüpfung mit Deinem DFX-Konto wurde entfernt. Es werden nur die Transaktionen dieser Wallet angezeigt.",
     "DFX did not accept the link to your DFX account. Only the transactions of this wallet are shown.": "DFX hat die Verknüpfung mit Deinem DFX-Konto nicht angenommen. Es werden nur die Transaktionen dieser Wallet angezeigt.",
     "Your DFX account is linked the next time you sign in to DFX with this wallet, for example for a buy or a sell. The link gives the DFX wallet service read-only access to the transaction history of your DFX account. It cannot move money or change your account.": "Dein DFX-Konto wird verknüpft, wenn Du Dich das nächste Mal mit dieser Wallet bei DFX anmeldest, zum Beispiel für einen Kauf oder Verkauf. Die Verknüpfung gibt dem DFX-Wallet-Dienst Lesezugriff auf den Transaktionsverlauf Deines DFX-Kontos. Er kann kein Geld bewegen und Dein Konto nicht ändern.",
-    "Your DFX account is linked. Its buys, sells, swaps and bank deposits are shown here.": "Dein DFX-Konto ist verknüpft. Seine Käufe, Verkäufe, Swaps und Bankeinzahlungen werden hier angezeigt.",
+    "Your DFX account is linked. Its buys, sells, swaps, bank deposits and payouts are shown here.": "Dein DFX-Konto ist verknüpft. Seine Käufe, Verkäufe, Swaps, Bankeinzahlungen und Auszahlungen werden hier angezeigt.",
     "Created": "Erstellt",
     "Updated": "Aktualisiert",
     "Fiat amount": "Fiat-Betrag",

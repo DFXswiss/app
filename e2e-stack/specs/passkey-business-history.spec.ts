@@ -47,7 +47,7 @@ import { blockCount, mineBlocks, payTo } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitForChainTip, waitForSyncJobSuccess } from './fixtures/wallet-api';
 
 const NOT_LINKED = 'Your DFX account is not linked to this wallet. Only the transactions of this wallet are shown.';
-const LINKED = 'Your DFX account is linked. Its buys, sells, swaps and bank deposits are shown here.';
+const LINKED = 'Your DFX account is linked. Its buys, sells, swaps, bank deposits and payouts are shown here.';
 const COINTRACKING_HEADER =
   'type,buyAmount,buyAsset,sellAmount,sellAsset,fee,feeAsset,exchange,tradeGroup,comment,date,txid,buyValueInEur,sellValueInEur';
 const WAITS_FOR_HISTORY =

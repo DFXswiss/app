@@ -213,7 +213,8 @@ export function dfxLinkNotice(state: DfxLinkState | undefined): string | undefin
 // no button and no consent screen of its own; the grant happens once, at the existing DFX login (linkDfxAccountAtLogin).
 export const DFX_LINK_INFO =
   'Your DFX account is linked the next time you sign in to DFX with this wallet, for example for a buy or a sell. The link gives the DFX wallet service read-only access to the transaction history of your DFX account. It cannot move money or change your account.';
-export const DFX_LINK_ACTIVE = 'Your DFX account is linked. Its buys, sells, swaps and bank deposits are shown here.';
+export const DFX_LINK_ACTIVE =
+  'Your DFX account is linked. Its buys, sells, swaps, bank deposits and payouts are shown here.';
 
 // A history grant of the DFX API (HistoryGrant of passkey-dfx-account): the credential and its own revocation.
 export interface IssuedHistoryGrant {

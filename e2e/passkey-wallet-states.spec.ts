@@ -525,15 +525,33 @@ async function installBusinessHistory(
         dfxReference: 'B-48213',
       },
       {
-        // A sell that ended without success: its state in red, not as pending.
+        // A sell that ended without success: its state in red, not as pending. wallet-api answers what was paid and
+        // what came back (the BTC returned), never the fiat proceeds of a sale that failed.
         id: 'h-sell',
         kind: 'sell',
         state: 'failed',
         time: '2026-11-26T14:20:00.000Z',
-        legs: [{ assetId: 'bitcoin:BTC', amount: '0.002', direction: 'out' }],
-        fiatLegs: [{ currency: 'CHF', amount: '160.00', direction: 'in' }],
+        legs: [
+          { assetId: 'bitcoin:BTC', amount: '0.002', direction: 'out' },
+          { assetId: 'bitcoin:BTC', amount: '0.002', direction: 'in' },
+        ],
+        fiatLegs: [],
         chainTxIds: [],
         dfxReference: 'S-30117',
+      },
+      {
+        // A bank payout from the fiat balance that came back (wallet-api#120): what was paid out and what came back.
+        id: 'f-cGF5b3V0LTc3MzE',
+        kind: 'payout',
+        state: 'returned',
+        time: '2026-11-26T11:00:00.000Z',
+        legs: [],
+        fiatLegs: [
+          { currency: 'EUR', amount: '300.00', direction: 'out' },
+          { currency: 'EUR', amount: '300.00', direction: 'in' },
+        ],
+        chainTxIds: [],
+        dfxReference: '7731',
       },
       {
         id: 'h-deposit',
@@ -594,6 +612,41 @@ async function installBusinessHistory(
         times: { created: entries[1].time, updated: entries[1].time },
         chainTransactions: [],
         dfx: { uid: 'B-48213', state: 'KycRequired', reason: 'KycDataNeeded' },
+      },
+      'f-cGF5b3V0LTc3MzE': {
+        ...entries[3],
+        fees: [],
+        rates: [],
+        paymentMethod: null,
+        times: { created: entries[3].time, updated: '2026-11-27T10:00:00.000Z' },
+        chainTransactions: [],
+        dfx: null,
+        fiatMovements: [
+          {
+            id: 'm-1',
+            type: 'PayoutReserved',
+            currency: 'EUR',
+            amount: '300.00',
+            direction: 'out',
+            time: entries[3].time,
+          },
+          {
+            id: 'm-2',
+            type: 'PayoutSent',
+            currency: 'EUR',
+            amount: '300.00',
+            direction: 'out',
+            time: '2026-11-26T15:00:00.000Z',
+          },
+          {
+            id: 'm-3',
+            type: 'PayoutReturned',
+            currency: 'EUR',
+            amount: '300.00',
+            direction: 'in',
+            time: '2026-11-27T10:00:00.000Z',
+          },
+        ],
       },
     };
     const refuse = (route: Route, code: string) =>
@@ -772,6 +825,16 @@ test.describe('Passkey business history', () => {
     await openBusinessEntry(page, /Swapped/, 'Swapped');
     await expect(page.getByRole('region', { name: 'Chain transactions' })).toBeVisible();
     await shot(page, 'passkey-business-detail-swap.png');
+  });
+
+  test('shows a returned bank payout of the fiat balance with what came back and its balance movements', async ({
+    page,
+  }) => {
+    await openBusinessEntry(page, /Bank payout/, 'Bank payout');
+    await expect(page.getByText('Returned to you', { exact: true })).toBeVisible();
+    await expect(page.getByText('7731', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('business-fiat-movement')).toHaveCount(3);
+    await shot(page, 'passkey-business-detail-payout-returned.png');
   });
 
   test('shows a pending buy with its bank payment', async ({ page }) => {

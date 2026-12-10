@@ -718,7 +718,7 @@
       "id": "business-history",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history",
-      "description": "Merged history of a linked DFX account (the linked note): a swap as one entry, a pending buy, a failed sell, an unassigned deposit and both CoinTracking exports"
+      "description": "Merged history of a linked DFX account (the linked note): a swap as one entry, a pending buy, a failed sell, a returned bank payout of the fiat balance, an unassigned deposit and both CoinTracking exports"
     },
     {
       "id": "business-history-chain-only",
@@ -785,6 +785,12 @@
       "source": "src/components/home/wallet/passkey-business-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-buy",
       "description": "Pending buy with its bank payment, reference and the DFX status (KYC required)"
+    },
+    {
+      "id": "business-detail-payout-returned",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-payout-returned",
+      "description": "Returned bank payout of the fiat balance: what was paid out, what came back, the DFX order id and its balance movements"
     },
     {
       "id": "business-detail-loading",

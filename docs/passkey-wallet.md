@@ -93,10 +93,11 @@ Wenn weitere Einträge gerade geladen werden, siehst du Platzhalter. Falls das L
 ### Zusammengeführter Verlauf mit Belegen
 
 Mit dem Schalter `walletBusinessHistory` (heute nur in Develop und lokal an) zeigt **History** den Verlauf, den
-wallet-api zusammenführt: Käufe, Verkäufe, Tausche, Bankeinzahlungen und die Blockchain-Transaktionen der Wallet. Ein
-Tausch steht als ein Eintrag mit beiden Beträgen da; eine Bankeinzahlung, die DFX noch keinem Auftrag zuordnen konnte,
-heisst **Unassigned bank deposit**. Ist das DFX-Konto nicht mit der Wallet verknüpft, enthält der Verlauf nur die
-Transaktionen der Wallet selbst, und ein Hinweis über der Liste sagt das.
+wallet-api zusammenführt: Käufe, Verkäufe, Tausche, Bankeinzahlungen, Auszahlungen aus dem Guthaben in EUR und CHF
+(**Bank payout**) und die Blockchain-Transaktionen der Wallet. Ein Tausch steht als ein Eintrag mit beiden Beträgen da;
+eine Bankeinzahlung, die DFX noch keinem Auftrag zuordnen konnte, heisst **Unassigned bank deposit**. Ist das DFX-Konto
+nicht mit der Wallet verknüpft, enthält der Verlauf nur die Transaktionen der Wallet selbst, und ein Hinweis über der
+Liste sagt das.
 
 Die Verknüpfung entsteht einmal, bei der DFX-Anmeldung, die es ohnehin gibt: Meldest du dich mit dieser Wallet für einen
 Kauf oder Verkauf bei DFX an, lässt die App DFX mit derselben Anmeldung einen Lesezugriff auf den Transaktionsverlauf
@@ -108,7 +109,8 @@ und eine spätere Anmeldung stellt sie nicht von selbst wieder her. Wiederherste
 bleiben auf dem Gerät. Danach steht über der Liste, dass das DFX-Konto verknüpft ist.
 
 Ausstehende, laufende und nicht zugeordnete Einträge sind gelb mit ihrem Zustand markiert; fehlgeschlagene und
-zurückerstattete Einträge nennen ihren Zustand rot.
+zurückerstattete Einträge nennen ihren Zustand rot. Sie zeigen den Betrag, der bezahlt wurde; was zurückkam, steht auf
+ihrer Seite unter **Returned to you**.
 
 Unter der Liste lädt **Export for CoinTracking (CSV)** alle abgeschlossenen Einträge als CSV-Datei für CoinTracking.
 **Export without the DFX account (CSV)** lässt die Käufe, Verkäufe, Tausche und Empfehlungsprämien weg, die der
@@ -122,6 +124,12 @@ den Blockchain-Transaktionen; bei einem Geschäft von DFX auch mit dem DFX-Statu
 Seite. Kann wallet-api keinen Beleg erstellen, nennt die Seite den Grund, zum Beispiel einen fehlenden Kurs.
 
 ![Seite eines Tauschs mit Gebühren, Kurs, Zeiten und beiden Blockchain-Transaktionen](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-detail-swap-chromium-linux.png)
+
+Ein Eintrag des Guthabens in EUR und CHF nennt als DFX-Referenz die Auftragsnummer bei DFX und zeigt unter **Balance
+movements** die Bewegungen des Guthabens, die zu ihm gehören, mit Art, Betrag und Buchungszeit; bei einer
+zurückgekommenen Auszahlung zum Beispiel die Reservierung, die gesendete und die zurückgekommene Auszahlung.
+
+![Seite einer zurückgekommenen Auszahlung mit dem Betrag, der zurückkam, der Auftragsnummer und den Bewegungen des Guthabens](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-detail-payout-returned-chromium-linux.png)
 
 ## Bitcoin empfangen oder per Banküberweisung kaufen
 
