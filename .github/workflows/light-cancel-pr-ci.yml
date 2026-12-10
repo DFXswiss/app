@@ -1,0 +1,33 @@
+# Canceller of the CI start rule (CONTRIBUTING.md, "CI start rule"): a new commit cancels the light
+# checks of the older one at once, without a runner.
+#
+# A push of any branch but develop, staging and main starts this workflow. Its workflow-level
+# concurrency group is exactly the group a PR CI (pr.yml) run on that branch has, with
+# cancel-in-progress, so it cancels the running or waiting PR CI run of the older commit. Its only job
+# is skipped by its `if:` (always false on push) and takes no runner. The job name is no required check name: a skipped
+# required check counts as passed. The new commit gets its light checks only from the gate after its
+# own Review 1 comment.
+
+name: cancel light PR CI
+
+on:
+  push:
+    branches-ignore: [develop, staging, main]
+
+permissions: {}
+
+concurrency:
+  group: light-pr-ci-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  cancel:
+    name: cancel older light run
+    # Always false: this workflow starts only on push. Written as an expression, not `false`, so that actionlint
+    # accepts it.
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Nothing to run
+        run: echo "The concurrency group of this run cancels the older light run."

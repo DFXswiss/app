@@ -1,35 +1,24 @@
 # PR CI: the light checks of this repository - lint, format, type and catalog checks, Jest unit
 # tests (no service, database or browser) and the two builds.
 #
-# CI start rule (CONTRIBUTING.md, "When CI starts"):
-# - a draft without the label `ci` starts nothing: every job below is skipped by its `if:`;
-# - a pull request that is not a draft, or carries the label `ci`, runs these light checks on
-#   opened, synchronize, reopened and labeled. Any `labeled` event re-runs them on such a pull
-#   request and never skips them there: GitHub counts only the newest run of a workflow on a
-#   commit, and a skipped job reports success, so a labeled event never adds a skipped run after a
-#   red one;
-# - `ready_for_review` starts nothing here (no such type below): the shared CI start rule of the
-#   five repositories leaves it out, because leaving draft must not start CI and the light checks
-#   of a draft come from the label `ci`. Where a guard acts with an App token, a run started by its
-#   own Ready would also make it return Triage or fork pull requests to draft without end; this
-#   repository's guard (a38-guard.yml) acts with secrets.GITHUB_TOKEN and no actor_app_slug, so its
-#   Ready starts no run here. Order on a draft: Review 1, label `ci`, light checks, the guard sets
-#   Ready. A draft without `ci` that a person marks Ready gets no run; its newest run is the
-#   skipped draft run, which proves nothing. The guard holds a Ready set by hand by a write
-#   collaborator (or on a pull request of a write author) even then, so that pull request can be
-#   merged on the skipped run, which GitHub counts as passing: before merging, someone sets `ci`
-#   (or pushes a commit while it is not a draft) so the light checks end with success. Without that
-#   hold the guard returns it to draft, where a pushed commit only adds another skipped run: only
-#   the label `ci` gets it out;
-# - a push to develop, staging or main runs them for that commit. The release pull requests
-#   develop -> staging and staging -> main are opened by auto-release-pr.yaml with the workflow
-#   token; GitHub creates their pull_request runs but holds them as "Action required" until a
-#   maintainer approves them (for example run 48527734209 of #1863). The automation opens them as
-#   no draft, so an approved run runs the jobs. Until then the head of a release pull request is
-#   the tip of develop or staging, and the push run of that branch puts the checks on that commit.
-#   A release pull request turned into a draft without `ci` gets a skipped run that counts and
-#   proves nothing; marking it ready starts no run, so it gets the label `ci` instead;
-# - a newer commit cancels the run of the older one at once (concurrency below).
+# CI start rule (CONTRIBUTING.md, "CI start rule"): no CI before Review 1.
+# - An ordinary pull request starts nothing here: there is no pull_request trigger for it. Its
+#   light checks start only when ci-after-review-1.yml (the gate) finds a Review 1 comment for its
+#   current head and dispatches this workflow on the head branch with the inputs pr, head and base;
+#   a draft also needs the label `ci` for that. A person can dispatch it the same way by hand.
+# - Every job runs a dispatch only when `inputs.head == github.sha`: when a newer commit reached
+#   the branch between the gate's check and the dispatch, the run is skipped (no runner), and the
+#   guard never takes a skipped required run as success.
+# - The release pull requests develop -> staging and staging -> main (opened by
+#   auto-release-pr.yaml, head in this repository) are the only pull requests with a pull_request
+#   run: the trigger is filtered to the bases staging and main, and the job gate checks base, head
+#   branch and head repository. They get no review comments, so they keep the light checks
+#   automatically. Any other pull request into staging or main gets a run whose jobs are all
+#   skipped (no runner).
+# - A push to develop, staging or main runs them for that commit.
+# - A newer commit cancels the run of the older one at once: dispatch runs share one concurrency
+#   group per head branch, and light-cancel-pr-ci.yml, on every push of another branch, enters that
+#   same group with cancel-in-progress and a job that is skipped (no runner).
 # Heavy suites (full-stack E2E, visual regression, CodeQL, review bot, handbook image) never start
 # here; they start only by hand (workflow_dispatch).
 #
@@ -38,35 +27,38 @@
 # required check `Build and test` is the summary job after them: it passes
 # only when all three succeeded.
 #
-# In Unit tests, develop PRs run only Jest `--findRelatedTests` on changed files
-# under `src/**` and `functions/**`. The whole Jest suite (Unit tests 4m31s in
-# run 48532946977, Jest 2m33s of it, and 4m29s in run 48525661446) runs for pushes, PRs into main, a bare workflow_dispatch (empty
-# base_ref), test/build infrastructure changes, unsafe path characters, and any
-# deleted (or renamed-as-deleted) source file under `src/` or `functions/`. A
-# workflow_dispatch with base_ref follows pull-request scope. No label changes
-# the scope. Lint, Markdown format check, `build:dev`, and `widget:dev` always
-# run in full.
+# In Unit tests, a dispatch with the input base (the gate passes the base of the
+# pull request) and a release pull request into staging run only Jest
+# `--findRelatedTests` on changed files under `src/**` and `functions/**`. The
+# whole Jest suite (Unit tests 4m31s in run 48532946977, Jest 2m33s of it, and
+# 4m29s in run 48525661446) runs for pushes, PRs into main, a dispatch without
+# base, test/build infrastructure changes, unsafe path characters, and any
+# deleted (or renamed-as-deleted) source file under `src/` or `functions/`. No
+# label changes the scope. Lint, Markdown format check, `build:dev`, and
+# `widget:dev` always run in full.
 
 name: PR CI
 
 on:
+  # Only the release pull requests (job gate below); every other pull request gets its light checks
+  # from the gate after Review 1. No `labeled` and no `ready_for_review`: neither starts CI.
   pull_request:
-    branches:
-      - main
-      - develop
-      # The release pull request develop -> staging gets PR CI; A38 excludes staging (pr-guard.json).
-      - staging
-    types: [opened, synchronize, reopened, labeled]
+    branches: [staging, main]
+    types: [opened, synchronize, reopened]
   push:
     branches: [develop, staging, main]
   workflow_dispatch:
     inputs:
-      pr_number:
-        description: PR number for a manual run (empty = manual full run)
+      pr:
+        description: Pull request number (for the record; the gate sets it)
         required: false
         type: string
-      base_ref:
-        description: PR base branch for a manual run
+      head:
+        description: Head commit to check; the run is skipped unless it is the tip of the chosen branch
+        required: true
+        type: string
+      base:
+        description: Base branch of the pull request (empty = whole Jest suite)
         required: false
         type: string
 
@@ -77,15 +69,19 @@ env:
   NODE_VERSION: '24.x'
 
 concurrency:
-  # One group per pull request (or pushed ref): a newer commit cancels the run of the older one at once.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # One group per head branch (dispatch and push runs) or per release pull request: a newer commit
+  # cancels the run of the older one at once. light-cancel-pr-ci.yml uses exactly the group a run on
+  # a pushed branch has here. A release pull request run is keyed by its number (`:` cannot occur in
+  # a branch name), so it never cancels the push run of develop or staging on the same commit.
+  group: light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
   lint:
     name: Lint and Markdown format
-    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
+    # CI start rule (CONTRIBUTING.md): a push of develop, staging or main, a release pull request,
+    # or a dispatch for the tip of its branch. The same gate on every job of this workflow.
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch' && inputs.head == github.sha)
     runs-on: ubuntu-latest
     # Guard, not a target: the job takes about 2 minutes on a 4-vCPU GitHub-hosted runner. No run
     # started by a pull request may take 10 minutes or more.
@@ -163,8 +159,9 @@ jobs:
       - name: Handbook deep-link unit tests
         run: node --test scripts/handbook/deep-link.node-test.cjs
 
-      # The CI start rule (CONTRIBUTING.md, "When CI starts"): every workflow under .github/workflows
-      # is parsed and checked, so a heavy suite on an automatic trigger or a missing draft gate fails here.
+      # The CI start rule (CONTRIBUTING.md, "CI start rule"): every workflow under .github/workflows
+      # is parsed and checked, so a run on a pull request before Review 1 or a heavy suite on an
+      # automatic trigger fails here.
       - name: Check the CI start rule
         run: node --test scripts/checks/ci-start-rule.test.mjs
 
@@ -176,8 +173,8 @@ jobs:
   # within 8 minutes.
   test:
     name: Unit tests
-    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
+    # CI start rule (CONTRIBUTING.md): the gate of the job lint.
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch' && inputs.head == github.sha)
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -196,7 +193,7 @@ jobs:
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE: ${{ github.base_ref || inputs.base_ref }}
+          BASE: ${{ github.base_ref || inputs.base }}
         run: |
           set -euo pipefail
 
@@ -210,8 +207,9 @@ jobs:
             exit 0
           }
 
-          # workflow_dispatch with a non-empty base_ref maps to pull-request
-          # scope. A bare manual dispatch has empty BASE and stays full.
+          # workflow_dispatch with a non-empty base (the gate passes the pull
+          # request's base) maps to pull-request scope. A dispatch without base
+          # has empty BASE and stays full.
           if [ "$EVENT_NAME" = 'workflow_dispatch' ] && [ -n "${BASE:-}" ]; then
             EVENT_NAME=pull_request
           fi
@@ -344,8 +342,8 @@ jobs:
 
   build-app:
     name: Build app
-    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
+    # CI start rule (CONTRIBUTING.md): the gate of the job lint.
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch' && inputs.head == github.sha)
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -370,8 +368,8 @@ jobs:
 
   build-widget:
     name: Build widget
-    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
+    # CI start rule (CONTRIBUTING.md): the gate of the job lint.
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch' && inputs.head == github.sha)
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -397,13 +395,13 @@ jobs:
   # `!cancelled()` is true unless the workflow run itself was cancelled, so a failed part still
   # makes this job run and fail, while a run that a newer commit cancels (concurrency above) ends
   # here as cancelled instead of a red check (`always()` ran it on a cancelled run too, run
-  # 48552670124). The gate keeps an unlabelled draft from starting a runner here. Its job ID stays
+  # 48552670124). The gate keeps a pull request before Review 1 from starting a runner here. Its job ID stays
   # `build` and its name `Build and test`: .github/pr-guard.json requires the check by that name.
   build:
     name: Build and test
     needs: [test, build-app, build-widget]
     # In `${{ }}`: a YAML value may not start with `!` (a tag).
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')) }}
+    if: ${{ !cancelled() && ((github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch' && inputs.head == github.sha)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:

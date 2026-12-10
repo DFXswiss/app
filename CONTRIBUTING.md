@@ -112,12 +112,9 @@ that release pull request, which only the release automation opens; the agent ne
 or a local merge into `staging` is not allowed. The conditions are:
 
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green, and a
-  skipped check is no green evidence (a skipped light check on a draft without `ci` is the expected skip of the
-  [CI start rule](#when-ci-starts)). GitHub counts a skipped check as passing, and the A38 guard holds a Ready set by
-  hand by a write collaborator, or on a pull request whose author has write access, also on a skipped run. A pull
-  request whose newest light checks are skipped is therefore not merged: first someone sets the label `ci`, or pushes
-  a commit while it is not a draft, and the light checks end with `success`. The same holds for a release pull request
-  that was a draft;
+  skipped check is no green evidence (see the [CI start rule](#ci-start-rule)). GitHub counts a skipped check as
+  passing. The light checks of the final head must have run and ended with `success`: they start after the Review 1
+  comment for that head (on a draft with the label `ci`), or by a person's hand;
 - for a pull request into `develop`: the first and the second review comment (see [A38](#a38)) name exactly that head
   and report no defect; an agent's merge needs both, also for an author in `one_review_authors`, for whom the guard
   sets Ready after one. The release pull request into `staging` carries only commits that passed this in their own pull
@@ -252,8 +249,11 @@ Every pull request targets `develop`. The release path is `develop` -> `staging`
 deploys DEV, a push to `staging` deploys STG and a push to `main` deploys PRD. `.github/workflows/auto-release-pr.yaml`
 runs after every push to `develop` or `staging` (and by hand) and opens the release pull requests `develop` ->
 `staging` and `staging` -> `main` whenever the head has commits the base lacks and no such pull request is open;
-nobody opens a release pull request by hand. The check `Release source branch` fails a pull request into `staging`
-whose head is not this repository's `develop` and one into `main` whose head is not this repository's `staging`.
+nobody opens a release pull request by hand. The check `Release source branch` runs only for the release pull requests
+(head this repository's `develop` into `staging`, or its `staging` into `main`). Under the
+[CI start rule](#ci-start-rule) its job is skipped on any other pull request into `staging` or `main`, without a
+runner, and GitHub counts that skip as passing: such a pull request is not allowed, and nothing but this rule and the
+reviewers keeps it out.
 Release pull requests are merged with a merge commit. An AI agent may merge into `develop` and, under the conditions of
 this file, the release pull request `develop` -> `staging`; only a person merges `staging` -> `main`.
 
@@ -280,25 +280,88 @@ no check), both without force pushes. Until then, nothing but this rule keeps ot
 
 ## Pull requests
 
-### When CI starts
+### CI start rule
 
-The owner's CI start rule of 2026-12-10 is binding for every workflow of this repository. A runner costs money and
-time, so CI starts only where it is needed:
+The owner's CI start rule of 2026-12-10 is binding for every workflow of this repository: **no CI before Review 1.**
+A runner costs money and time, so a pull request starts nothing that takes a runner until its current head has a
+Review 1 comment:
 
-1. A draft pull request without the label `ci` starts no CI job: no build, lint, format, type check, test, analysis,
-   CodeQL, review bot, E2E or platform check takes a runner. A run whose jobs are all skipped by their `if:` is
-   allowed.
-2. The label `ci` (on a draft or not) starts only the light checks. No label ever starts a heavy suite; `ci:full` and
-   similar labels have no effect.
-3. A pull request that is not a draft, also a release pull request the release automation opens, starts only the light
-   checks. Ready for review starts no CI run at all (see below).
-4. Heavy suites never start by themselves: not on a push, pull request, label, ready for review, `workflow_run`,
-   schedule, A38 guard or platform CI controller. Only a person starts one by hand (`workflow_dispatch`, see
-   [Tests on demand](#tests-on-demand)), or an agent on a person's explicit order. No suite is deleted; each stays
-   runnable by hand.
-5. A new commit cancels the CI of the older commit at once: every pull-request workflow has a `concurrency` group per
-   pull request with `cancel-in-progress: true`, and a newer push to `develop`, `staging` or `main` cancels the older
-   run of that branch.
+1. On a pull request no run takes a runner before a Review 1 comment for its **current** head exists on it: no light
+   check, no control or signal workflow (`a38 pr event`, `dfx pr guard`, `Release source branch`, notices), no CodeQL,
+   no review bot, nothing of the platform's CI controller. The label `ci` does not lift this. A new commit voids it
+   until a Review 1 comment names the new head.
+2. Draft or not, no CI until the Review 1 comment for the head; then only the light checks start automatically. A draft
+   additionally needs the label `ci` at that moment.
+3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), or by an agent on a
+   person's explicit order. No suite is deleted.
+4. A newer commit cancels everything of the older one at once.
+5. The deploy workflows keep their serialization.
+
+The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
+`auto-release-pr.yaml` opens from this repository's own branches. By the rule of this repository they get no review
+comments, so they keep the light checks automatically (and `Release source branch` and `a38 pr event`), and nothing
+else.
+
+A **Review 1 comment for the head** is an issue comment on the pull request whose author is an `OWNER`, `MEMBER` or
+`COLLABORATOR` of the repository (GitHub's `author_association`), that holds `<!-- A38-REVIEW:v1 -->`, the visible
+title `First review with Review session` (or `Erster Review mit Review session`), and in its JSON `"head":"<sha>"`
+equal to the current head of the pull request and `"defects":0` (see [A38](#a38)).
+
+#### The gate
+
+`.github/workflows/ci-after-review-1.yml` (`ci after review 1`) starts the light checks. It runs on every new comment,
+but its single job runs only when the comment is on a pull request, holds the marker and a first-review title, and its
+author is an `OWNER`, `MEMBER` or `COLLABORATOR`; every other comment gives a run whose job is skipped, without a
+runner. The job checks out nothing and runs no code of the pull request. With the API it reads the pull request and its
+comments and checks that the pull request is open, its head branch is in this repository, its base is `develop`, a
+draft carries `ci` (any case), and a Review 1 comment as above names the current head with no defect. Then it starts
+every light workflow on the head branch:
+
+```sh
+gh workflow run pr.yml --repo DFXswiss/app --ref <head branch> -f pr=<number> -f head=<head sha> -f base=develop
+```
+
+Every light job runs such a dispatch only when `inputs.head` is still the tip of the branch (`inputs.head ==
+github.sha`). When a newer commit reached the branch between the check and the dispatch, the run is skipped without a
+runner; the A38 guard never takes a skipped required run as success, and the new commit needs its own Review 1
+comment. The gate acts only from the default branch: GitHub runs `issue_comment` workflows from there.
+
+**How to start CI on a pull request:**
+
+- Post the Review 1 comment for the head. That starts the light checks.
+- On a draft, set the label `ci` **before** posting Review 1. The label alone starts nothing. If Review 1 is already
+  there, set `ci` and let a person run the gate by hand.
+- A person (anyone with write access) can run the gate or a light workflow by hand:
+
+  ```sh
+  gh workflow run ci-after-review-1.yml --repo DFXswiss/app --ref develop -f pr=<number>
+  gh workflow run pr.yml --repo DFXswiss/app --ref <head branch> -f pr=<number> -f head=$(git rev-parse origin/<head branch>) -f base=develop
+  ```
+
+  The gate run by hand checks the same conditions as on a comment. A light workflow run by hand checks nothing but
+  that `head` is the tip of the branch; it is the way to start CI without Review 1, and only a person decides that.
+  Without `base` the unit tests run the whole Jest suite.
+
+**Fork pull requests:** GitHub cannot dispatch a workflow on a branch of another repository, so the gate starts nothing
+for them and says so in its log. A person starts their CI, for example by pushing the reviewed head to a branch of this
+repository and running `pr.yml` there by hand as above.
+
+#### What runs where
+
+| Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the gate after Review 1; `pull_request` only for the release pull requests                                                                                        |
+| `ci-after-review-1.yml` (`ci after review 1`)                                                                     | gate      | `issue_comment`; the job only for a Review 1 comment as above (no checkout, seconds)                                                                                            |
+| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch; cancels the older light run, its job is always skipped (no runner)                                                                                  |
+| `a38-pr-event.yml` (`a38 pr event`)                                                                               | control   | only the release pull requests                                                                                                                                                  |
+| `a38-guard.yml` (`dfx pr guard`)                                                                                  | control   | comments with `<!-- A38-REVIEW:v1 -->` or `<!-- DFX-LOCAL-CI:v1 -->` by `OWNER`/`MEMBER`/`COLLABORATOR`; completed light runs (dispatched, or of a release pull request); sweep |
+| `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                  |
+| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                             |
+| `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                        |
+| `dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`                                                           | deploy    | never; `push` of their branch                                                                                                                                                   |
+
+The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
+nothing left to say.
 
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
@@ -311,86 +374,73 @@ database, browser or Docker):
 | `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                               |
 | `Build and test`           | summary of the three parts above (the required check)                                                                                                                                                                                         |
 
-They run on `opened`, `synchronize`, `reopened` and `labeled` of a pull request into `develop`, `staging` or `main`
-that is not a draft or carries the label `ci`, and on every push to `develop`, `staging` and `main`. Every `labeled`
-event, whatever the label, re-runs the light checks of such a pull request; it never skips them there. GitHub's
-required checks count only the newest run of a workflow on a commit, and a job skipped by its `if:` reports success,
-so a skipped run after a red one would hide the red one. A skipped run arises only on a draft without `ci`. A skipped
-light check is the expected skip and no green evidence. One concurrency group per pull request
-(`${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}`) cancels the older run of the same
-pull request.
+They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull
+request, and on every push to `develop`, `staging` and `main`. `labeled` and `ready_for_review` start nothing. A
+`pull_request` run of any other pull request into `staging` or `main` has all jobs skipped (no runner); such a pull
+request is not allowed, and the gate starts nothing for it.
 
-Ready for review (`ready_for_review`) starts no light run. The shared CI start rule of the five repositories (app,
-backend, front-api, wallet-api, agent) leaves it out: leaving draft must not start CI, and the light checks of a draft
-come from the label `ci`. Where a guard acts with an App token, a run started by its own Ready would also make it see
-the newest required run queued or in progress and return a Triage or fork pull request to draft, without end. This
-repository's guard (`.github/workflows/a38-guard.yml`) acts with `secrets.GITHUB_TOKEN` and no `actor_app_slug`, so
-GitHub starts no workflow run for its Ready here. The order on a draft is: Review 1, then the label `ci`, then the light
-checks, then the A38 guard sets Ready, and the pull request stays Ready.
+**A newer commit cancels the older one.** The light runs share one concurrency group per head branch,
+`light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}`
+(a release pull request run is keyed by its number, so it never cancels the push run of `develop` or `staging`).
+`light-cancel-pr-ci.yml` runs on every push of a branch other than `develop`, `staging` and `main` in exactly the group
+`light-pr-ci-${{ github.ref_name }}` with `cancel-in-progress: true`, so it cancels the running or waiting light run of
+the older commit; its only job is skipped by `if: github.event_name != 'push'` (always false on its only trigger) and
+takes no runner, and its name `cancel older light run` is
+no required check name (a skipped required check counts as passing). The deploy workflows keep their own groups.
 
-A person who marks a draft without `ci` Ready by hand starts no run: the newest light run stays the skipped draft run.
-What happens then depends on who it is. The A38 guard holds a Ready that a write collaborator set by hand, and the
-Ready of a pull request whose author has write access, also when CI is not green; only a conflict or a review problem
-sends it back to draft. Such a pull request is not a draft, can be merged, and its newest light check is the skipped
-draft run, which GitHub counts as passing. So a skipped run **can** be the deciding check of a pull request that is
-about to be merged. Before such a pull request is merged, someone sets the label `ci` (or pushes a commit while it is
-not a draft) so that the light checks run and end with `success`. Without the write hold (for example a Triage or fork
-author), the guard accepts only `success` and returns the pull request to draft. Back in draft, a pushed commit only
-adds another skipped run, so only the label `ci` gets it out: the light checks run, end with `success`, and the guard
-sets Ready.
+**What still runs before Review 1:** nothing on a pull request. The runs that are no pull-request runs go on:
 
-The release pull requests are opened by `auto-release-pr.yaml` with the workflow token. GitHub creates their
-`pull_request` runs, but holds them as "Action required" until a maintainer approves them (all five runs of the
-opening of #1863: PR CI 48527734209, Release source branch 48527734385, a38 pr event 48527734324, PR Review Bot
-48527734437, Handbook Build Check 48527734425). The automation opens every release pull request as **not a draft**
-(`gh pr create` without `--draft`), so an approved run runs the light jobs. Until it is approved, the checks of the
-head commit come from the push run of PR CI on the head branch (`develop` or `staging`), which ran for that same
-commit. If a person turns a release pull request into a draft without `ci`, its next approved pull-request run ends
-`skipped`; being newer than the push run on the same commit, that skipped run is the check that counts, and the skip
-is no evidence. A38 does not apply to the release pull requests (`.github/pr-guard.json` excludes `staging` and
-`main`), so no guard keeps such a pull request in draft. Marking it ready by hand starts no run and would leave the
-skipped run as the check that counts on a pull request that can be merged. A release pull request that was turned into
-a draft therefore gets the label `ci` (which runs the light checks, also once it is ready again) instead of being
-marked ready by hand.
+- on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within about 8 minutes, Lint and
+  Markdown format about 2 minutes), the deploy of that branch (`dev.yml`, `stg.yml`, `prd.yml`: verify and the two
+  builds side by side with 6-minute limits, then a deploy with a 3-minute limit; `handbook-deploy.yaml` on handbook
+  changes of `develop`, about 1 to 2 minutes plus a smoke of at most 4 minutes) and, for `develop` and `staging`,
+  `auto-release-pr.yaml` (under 30 seconds);
+- the sweep of `dfx pr guard` twice an hour (`17,47 * * * *`; under 2 minutes per open pull request, limit 45 minutes);
+- a push of any other branch starts `cancel light PR CI`, which takes no runner.
 
-**Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand) for how to start each): full-stack E2E
-(`full-stack-e2e.yml`), visual regression (`visual.yml`), visual baselines update (`visual-update.yml`), CodeQL
-(`codeql.yml`), PR Review Bot (`pr-review-bot.yml`) and the handbook image build with its container smoke
-(`handbook-check.yaml`). None of them is a required check.
+**Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand)): full-stack E2E (`full-stack-e2e.yml`),
+visual regression (`visual.yml`), visual baselines update (`visual-update.yml`), CodeQL (`codeql.yml`), PR Review Bot
+(`pr-review-bot.yml`) and the handbook image build with its container smoke (`handbook-check.yaml`). None of them is a
+required check.
 
-**Control workflows** build and test nothing and may run on their own triggers: `a38-pr-event.yml` (signal to the A38
-guard), `a38-guard.yml` (`dfx pr guard`; `workflow_run`, comments and a sweep twice an hour, serialized per head by
-design), `release-source-branch.yml` (the release source policy; it runs for drafts too, because a skipped required
-check would count as passing), `ci-on-ready.yaml` (a notice that ready for review starts no CI run) and `auto-release-pr.yaml` (opens the release pull
-requests; one run at a time with `cancel-in-progress: false`, so two pushes never open two release pull requests).
-Every pull-request control workflow cancels its older run of the same pull request.
+**Control workflows** build and test nothing: `a38-pr-event.yml`, `a38-guard.yml` (serialized per head by design;
+the sweep has its own group), `release-source-branch.yml`, `auto-release-pr.yaml` (one run at a time with
+`cancel-in-progress: false`, so two pushes never open two release pull requests) and the gate.
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
-older deploy never goes live after a newer one); they are not keyed by pull request.
+older deploy never goes live after a newer one).
 
-`scripts/checks/ci-start-rule.test.mjs` enforces the rule in the lint job: it parses every workflow and fails when a
-job outside its light, control or deploy allowlist can start on an automatic trigger; a light job uses a service
-container, a job container, Docker (also a `docker://<image>` step), a service started on the runner (`systemctl
-start`, `service <name> start`, `pg_ctl`) or a browser (`playwright install`, a browser installed through a package
-script such as `npm run synpress:setup`, Puppeteer, a `browser-actions/` action,
-or any `playwright test` command other than the route ownership gate `--project=coverage-gate --no-deps` alone,
-checked command by command at `&&`, `||`, `;`, `|` and line breaks); a pull-request job lacks the draft/label gate
-(exactly the gate, or for the summary job `Build and test` exactly `!cancelled() && (gate)`; `always()` is refused); the
-`pull_request` types are other than the four above (an extra one such as `ready_for_review`, or a missing one); a workflow on `pull_request` or `push`
-that is neither deploy nor serialized control, control workflows included, lacks exactly the group
-`${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}` (push-only:
-`${{ github.workflow }}-${{ github.ref }}`) with `cancel-in-progress: true`; a workflow outside the control list has
-`schedule` or `workflow_run`; a condition reacts to a label other than `ci`; a light workflow lacks
-`workflow_dispatch` or a `push` whose `branches` are exactly `develop`, `staging` and `main` (a missing or an extra
-branch fails; path filters may stay), or starts on anything but those, the gated
-`pull_request` and `workflow_call` (`pull_request_target` runs outside the control list nowhere); a deploy or
-serialized control workflow changes its pinned group or `cancel-in-progress` (deploys `deploy-dev`, `deploy-stg`,
-`deploy-prd`, `handbook-deploy` with `true`; `auto-release-pr` and the job group of `dfx pr guard` with `false`); a
-control step runs npm, npx, node, yarn, pnpm, make or Docker or uses an action outside its pinned list; or an
-automatically started job (light, control or deploy) starts another workflow (`gh workflow run`, `/dispatches`,
-`gh run rerun`, a reusable workflow), runs a heavy suite command (E2E scripts, a browser) or has services or a
-container. A new light, control or deploy job goes into that allowlist and into this section in the same pull request.
+**Merging.** A required check that is skipped is no green evidence: GitHub counts it as passing, the A38 guard does
+not. A pull request is merged only when its newest light checks on the final head ended with `success`, which needs a
+Review 1 comment for that head (and `ci` on a draft) or a light run a person started by hand.
+
+`scripts/checks/ci-start-rule.test.mjs` enforces the rule in the lint job. It parses every workflow and fails when
+
+- a job can take a runner on a pull-request event (`pull_request`, `pull_request_target`, `pull_request_review`,
+  `pull_request_review_comment`, `issue_comment`, or `workflow_run` of a workflow that runs on one of these) of an
+  ordinary pull request: every such job must carry exactly the gate condition of `ci after review 1`, exactly the
+  marker condition of `dfx pr guard`, exactly the release pull request condition (the light gate, or the release
+  condition alone for `a38 pr event` and `Release source branch`), or `if: false`;
+- a light workflow has another trigger than `pull_request` with `branches: [staging, main]` and `types: [opened,
+synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and `workflow_dispatch` with the inputs
+  `pr`, `head` and `base`, or a light job lacks exactly the light gate (the summary job `Build and test`: exactly
+  `!cancelled() && (light gate)`);
+- the gate does not dispatch exactly the light workflows, with `--ref` of the head branch and the inputs `pr`, `head`
+  and `base`, or lacks its checks (open, same repository, base `develop`, draft label `ci`, marker, title,
+  association, head and defects), or another job starts a workflow;
+- a canceller's group is not exactly the light group of a pushed branch, it lacks `cancel-in-progress: true`, its job
+  is not skipped by exactly that condition (or `if: false`), or a job of a canceller or any job with `if: false`
+  carries a required check name;
+- a heavy job can start automatically; a light job uses a service container, a job container, Docker (also a
+  `docker://<image>` step), a service started on the runner or a browser (any `playwright test` command but the route
+  ownership gate `--project=coverage-gate --no-deps` alone); a workflow outside the control list has `schedule` or
+  `workflow_run`; a condition reacts to a label other than `ci`; a deploy or serialized control workflow changes its
+  pinned group or `cancel-in-progress`; a control step runs npm, npx, node, yarn, pnpm, make or Docker or uses an action
+  outside its pinned list.
+
+A new light, control, gate, canceller or deploy job goes into that allowlist and into this section in the same pull
+request.
 
 ### Every pull request is self-contained
 
@@ -406,9 +456,9 @@ next reviewer then finds the same points again and the work is done twice.
 
 Open feature pull requests against `develop`. `main` receives only the release
 pull request `staging` -> `main` that the release automation opens (see
-[Branches and environments](#branches-and-environments)). CI rejects a pull
-request into `main` unless its head is this repository's `staging` (check name
-`Release source branch`). Only a person merges into `main`; an agent never does
+[Branches and environments](#branches-and-environments)). Any other pull
+request into `main` is not allowed; its `Release source branch` job is skipped
+under the [CI start rule](#ci-start-rule). Only a person merges into `main`; an agent never does
 (see [Who merges](#who-merges)).
 
 ### Staging
@@ -422,15 +472,16 @@ opened, when the conditions of [Who merges](#who-merges) are met on its head, an
 then tests on Staging. Nobody opens that pull request by hand. Do not merge other
 branches into `staging`, and do not rebase or force-push it: Staging shows the
 state of `develop` that is being tested for Production. The check
-`Release source branch` fails a pull request into `staging` whose head is not
-this repository's `develop`.
+`Release source branch` runs only for the release pull request from this
+repository's `develop`.
 
-A pull request into `staging` runs PR CI like one into `develop`: Jest runs
-`--findRelatedTests` on the changed files under `src/` and `functions/` unless
-a full-run trigger applies, and lint, Markdown format, `build:dev` and
-`widget:dev` run in full. The release pull request `develop` -> `staging` gets
-its checks from the push run of PR CI on `develop` (see
-[When CI starts](#when-ci-starts)). The full-stack E2E of `staging` is
+The release pull request `develop` -> `staging` runs PR CI on its own
+`pull_request` run (the only pull requests that do without a Review 1 comment,
+see [CI start rule](#ci-start-rule)): Jest runs `--findRelatedTests` on the
+changed files under `src/` and `functions/` unless a full-run trigger applies,
+and lint, Markdown format, `build:dev` and `widget:dev` run in full. While
+GitHub holds that run for approval, its head carries the checks of the push run
+of PR CI on `develop`. The full-stack E2E of `staging` is
 started by hand with `-f branch=staging` (see [Tests on demand](#tests-on-demand)).
 
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
@@ -906,14 +957,13 @@ light local jobs in `.github/a38.json` (`npm run lint` and
 `npm run format:md:check`). Do not run Jest, production builds, widget
 builds, handbook Docker, or full-stack E2E locally for A38.
 
-A draft pull request runs PR CI only with the label `ci`; a pull request that
-is not a draft runs it without a label (see [When CI starts](#when-ci-starts)).
-GitHub holds fork runs from external contributors as `action_required`. After a
-fresh A38 enforce pass on
-the current head, `dfx pr guard` approves those waiting initial runs, then sets
-Ready when the review rule below is met, required GitHub jobs are green, and
-the PR is mergeable. On a draft, add the label `ci` after Review 1, so the
-required checks run before the guard sets Ready.
+A pull request runs PR CI only after the Review 1 comment for its current head
+(see [CI start rule](#ci-start-rule)); a draft also needs the label `ci` when
+that comment is posted. `dfx pr guard` sets Ready when the review rule below is
+met, required GitHub jobs are green, and the PR is mergeable. On a draft, add
+the label `ci` before posting Review 1, so the required checks run before the
+guard sets Ready. A fork pull request gets its CI from a person (see
+[CI start rule](#ci-start-rule)).
 A draft that a person sets stays draft until a person marks the pull request
 Ready or a first-run review comment posted after that draft names the current head.
 
@@ -979,15 +1029,14 @@ has run, and a test that settles or rejects "the" request then hits a
 placeholder (#1702). Hold the answer in a deferred promise, wait until the
 request was made, then settle it and assert the result.
 
-PR CI runs under the [CI start rule](#when-ci-starts): not on a draft without
-the label `ci`, the light checks otherwise. GitHub holds fork runs from external
-contributors as `action_required`. After a fresh A38 enforce pass on
-the current head, `dfx pr guard` approves those waiting initial runs. Do not
-ask a maintainer to approve workflow runs. When the job runs, develop PRs
-run Jest `--findRelatedTests` on changed files under `src/`
+PR CI runs under the [CI start rule](#ci-start-rule): only after the Review 1
+comment for the current head (a draft also needs the label `ci`), started by
+the gate `ci after review 1`. Do not ask a maintainer to approve workflow runs.
+When the job runs for a pull request into `develop` (the gate passes the input
+`base`), Jest runs `--findRelatedTests` on changed files under `src/`
 and `functions/`. A PR with no such files and no full-run trigger records
 `mode=none` and skips the suite without failing. The whole Jest suite runs for
-pushes, PRs into `main`, a bare `workflow_dispatch`, unsafe path
+pushes, PRs into `main`, a `workflow_dispatch` without `base`, unsafe path
 characters, test/build infrastructure, and deleting or renaming files under
 `src/` or `functions/`; no label changes the scope. Lint, Markdown formatting
 (`format:md:check`), `build:dev` and `widget:dev` always run in full when the
@@ -999,7 +1048,7 @@ and test is three jobs that run side by side, each on its own runner: Unit
 tests, Build app and Build widget (7 each). The required check
 `Build and test` is the summary job after them (1); it passes only when all
 three succeeded, so a failed, cancelled or skipped part fails it. Its condition is
-`!cancelled()` together with the gate of the CI start rule: it runs after a
+`!cancelled()` together with the light gate of the CI start rule: it runs after a
 failed part (and fails), but when the run itself is cancelled, for example by a
 newer commit, it ends cancelled instead of leaving a red check (`always()` did
 that, run 48552670124); `scripts/checks/ci-start-rule.test.mjs` requires exactly
@@ -1013,12 +1062,14 @@ together; from the measured times such a run takes 3.5 to 7.5. The limits are gu
 runs 48532946977 and 48525661446 (whole Jest suite) Unit tests, the slowest part, took 4m31s (`npm ci` 1m34s, Jest
 2m33s) and 4m29s, Build app 3m4s and 3m9s, and Build widget 2m18s and 2m12s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
 the tenth for the jobs to get their runners. A run never queues behind another run unless it
-must: pull-request runs and all deploys (DEV, STG, PRD and the handbook) cancel
-the older run of the same pull request or branch instead of waiting for it, so
-an older deploy never goes live after a newer one. Only `dfx pr guard`
-(one group per head commit for its event runs, comment runs per pull request) and the release pull-request job
-keep one run at a time and wait for the run in progress; they have a limit of 4,
-so waiting plus running stays at 8 minutes or less. The guard's all-open sweep
+must: light runs (per head branch, and per release pull request) and all deploys
+(DEV, STG, PRD and the handbook) cancel the older run of the same branch or pull
+request instead of waiting for it, so an older deploy never goes live after a
+newer one. Only `dfx pr guard` (one group per head commit for its event runs,
+comment runs per pull request), the release pull-request job and the gate
+`ci after review 1` (per pull request, seconds) keep one run at a time and wait
+for the run in progress; the first two have a limit of 4, so waiting plus
+running stays at 8 minutes or less. The guard's all-open sweep
 (schedule, or a manual run without `pr_number`) has its own repository-wide
 group and 45 minutes; it is neither a pull-request nor a push run.
 
@@ -1058,7 +1109,7 @@ GitHub Actions on demand (`.github/workflows/visual.yml`, see
 starts it on its branch and links the green run. A difference or a missing
 baseline fails the run, and the `visual-diff-*` artifact of the run holds the
 expected, actual and diff images. The lint job of the light checks (see
-[When CI starts](#when-ci-starts)) still checks that every passkey wallet state has its committed baseline.
+[CI start rule](#ci-start-rule)) still checks that every passkey wallet state has its committed baseline.
 
 #### One environment
 
@@ -1258,7 +1309,7 @@ back to a title derived from the file name — only an orphaned entry, one with 
 matching screenshots, produces a stderr warning (see `docs/handbook/README.md`).
 
 The registration is enforced by `node scripts/handbook/metadata-check.js`, which
-the lint job runs with the light checks (see [When CI starts](#when-ci-starts)). It fails when a screenshot group the
+the lint job runs with the light checks (see [CI start rule](#ci-start-rule)). It fails when a screenshot group the
 build renders has no `metadata.json` entry, when a spec under `e2e/` whose own
 source calls `toHaveScreenshot` or `toMatchSnapshot` has none, when an entry
 lacks a title or a description, and when an entry has no committed baselines.
@@ -1435,7 +1486,7 @@ real HTTP between them, driven by Playwright in Chromium.
 
 Pull request CI runs only the light checks (lint, Markdown format, unit tests,
 the app and widget builds), each job with a limit of 9 minutes or less (see
-[When CI starts](#when-ci-starts)). The heavy suites run only when a person
+[CI start rule](#ci-start-rule)). The heavy suites run only when a person
 starts them, or an agent on a person's explicit order: never on a pull request,
 a push, a label, ready for review, `workflow_run` or a schedule, and they create
 no required check on a pull request, no commit status and no deployment. Start
@@ -1508,7 +1559,7 @@ pointing at a file that never visits the route does not satisfy it. Adding a rou
 therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
 navigates there. The ownership half — one claim per route, and every claim
 naming an existing suite — needs no stack, so the lint job runs it with the light
-checks (step `Check route ownership`; see [When CI starts](#when-ci-starts)); a route added without its claim fails
+checks (step `Check route ownership`; see [CI start rule](#ci-start-rule)); a route added without its claim fails
 there (#1686, #1699, #1717, #1719). The navigation half runs in
 `Full-stack E2E` over the navigations of all shards together. Opening a route
 satisfies only this route gate. It does not satisfy

@@ -14,7 +14,6 @@
     "workflows": [
       ".github/workflows/pr.yml",
       ".github/workflows/pr-review-bot.yml",
-      ".github/workflows/ci-on-ready.yaml",
       ".github/workflows/handbook-check.yaml",
       ".github/workflows/release-source-branch.yml"
     ]
@@ -26,7 +25,8 @@
     "ignored_workflows": [
       ".github/workflows/a38-guard.yml",
       ".github/workflows/a38-pr-event.yml",
-      ".github/workflows/ci-on-ready.yaml",
+      ".github/workflows/ci-after-review-1.yml",
+      ".github/workflows/light-cancel-pr-ci.yml",
       ".github/workflows/visual-update.yml"
     ],
     "required_checks": {

@@ -1,6 +1,6 @@
 name: PR Review Bot
 
-# A heavy suite under the CI start rule (CONTRIBUTING.md, "When CI starts"): it starts only by hand,
+# A heavy suite under the CI start rule (CONTRIBUTING.md, "CI start rule"): it starts only by hand,
 # never on a pull request, push, label or ready for review. Start it on the branch of the pull request:
 # `gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <branch> -f pr_number=<number> -f base_ref=develop`.
 on:

@@ -5,23 +5,32 @@
 # The guard lists its name "a38 pr event" under workflow_run. It runs on pull_request with no
 # permissions, checks out nothing and runs no pull-request code; its completion starts the guard
 # on the default branch.
+#
+# CI start rule (CONTRIBUTING.md, "CI start rule"): only for the release pull requests. The trigger
+# is filtered to the bases staging and main, and the job runs only for the head develop into
+# staging or staging into main from this repository; any other pull request into staging or main
+# gets a skipped job (no runner), and a pull request into develop gets no run at all. Ordinary pull
+# requests reach the guard through their A38 comments (issue_comment), the completed light runs
+# after Review 1 (workflow_run of PR CI) and the guard's sweep.
 
 name: a38 pr event
 
 on:
   pull_request:
+    branches: [staging, main]
     types: [opened, reopened, synchronize, edited, ready_for_review]
 
 permissions: {}
 
-# A control workflow of the CI start rule (CONTRIBUTING.md, "When CI starts"): one echo step, no build
-# or test. A newer event of the same pull request cancels the older signal (takes over #1853).
+# A control workflow of the CI start rule: one echo step, no build or test. A newer event of the same
+# pull request cancels the older signal.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   event:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:

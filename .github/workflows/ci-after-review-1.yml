@@ -1,0 +1,113 @@
+# The gate of the CI start rule (CONTRIBUTING.md, "CI start rule"): no CI before Review 1.
+#
+# A pull request starts no run that takes a runner until a Review 1 comment for its current head
+# exists. This workflow starts the light checks then: on a new comment its single job runs only when
+# the comment is on a pull request, holds `<!-- A38-REVIEW:v1 -->` and the first-review title, and
+# comes from an OWNER, MEMBER or COLLABORATOR (author_association). Every other comment gives a run
+# whose job is skipped (no runner).
+#
+# The job checks out nothing and runs no code of the pull request. With the API it reads the pull
+# request and its comments and starts the light workflows only when
+# - the pull request is open, its head branch is in this repository (no dispatch for a fork) and its
+#   base is develop;
+# - a draft carries the label `ci` (any case): on a draft without it nothing starts, and setting the
+#   label later starts nothing by itself (set `ci` before posting Review 1, or a person runs this
+#   workflow by hand afterwards);
+# - a comment by OWNER, MEMBER or COLLABORATOR holds the marker, the first-review title, and in its
+#   JSON `"head":"<sha>"` equal to the current head and `"defects":0` (every `head` and every
+#   `defects` value of the comment).
+# Then it dispatches every light workflow on the head branch with the inputs pr, head and base. A
+# light job runs a dispatch only while `inputs.head` is still the tip of the branch.
+#
+# By hand (a person, for example on a draft that got `ci` after its Review 1):
+#   gh workflow run ci-after-review-1.yml --repo DFXswiss/app --ref develop -f pr=<number>
+#
+# The workflow acts only from the default branch (GitHub runs issue_comment workflows from there).
+
+name: ci after review 1
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: ci after review 1
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with Review session') || contains(github.event.comment.body, 'Erster Review mit Review session')) && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))
+    runs-on: ubuntu-latest
+    # Two API reads and one dispatch per light workflow: seconds.
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: read
+    # Job level: a skipped run of another comment never enters the group. One run per pull request at a
+    # time; a second Review 1 comment waits and then checks the head again.
+    concurrency:
+      group: ci-after-review-1-${{ github.event.issue.number || inputs.pr }}
+      cancel-in-progress: false
+    steps:
+      - name: Start the light checks of the reviewed head
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number || inputs.pr }}
+        run: |
+          set -euo pipefail
+          light_workflows='pr.yml'
+          case "$PR" in
+            '' | *[!0-9]*)
+              echo "::error::pr must be a pull request number (got '${PR}')."
+              exit 1
+              ;;
+          esac
+          pull=$(gh api "repos/${REPO}/pulls/${PR}")
+          state=$(jq -r '.state' <<< "$pull")
+          draft=$(jq -r '.draft' <<< "$pull")
+          head_sha=$(jq -r '.head.sha' <<< "$pull")
+          head_ref=$(jq -r '.head.ref' <<< "$pull")
+          head_repo=$(jq -r '.head.repo.full_name // ""' <<< "$pull")
+          base_ref=$(jq -r '.base.ref' <<< "$pull")
+          if [ "$state" != 'open' ]; then
+            echo "::notice::#${PR} is ${state}; nothing starts."
+            exit 0
+          fi
+          if [ "$head_repo" != "$REPO" ]; then
+            echo "::notice::#${PR} comes from ${head_repo:-a deleted fork}; a fork's branch cannot be dispatched. A person starts its CI (CONTRIBUTING.md, \"CI start rule\")."
+            exit 0
+          fi
+          if [ "$base_ref" != 'develop' ]; then
+            echo "::notice::#${PR} targets ${base_ref}; only pull requests into develop get CI through this gate (the release pull requests have their own light run)."
+            exit 0
+          fi
+          if [ "$draft" = 'true' ] && ! jq -e '[.labels[].name | ascii_downcase] | index("ci") != null' <<< "$pull" > /dev/null; then
+            echo "::notice::#${PR} is a draft without the label ci; nothing starts. Set ci, then run this workflow by hand (CONTRIBUTING.md, \"CI start rule\")."
+            exit 0
+          fi
+          export HEAD_SHA="$head_sha"
+          review_filter='.[]
+            | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")
+            | select(.body | contains("<!-- A38-REVIEW:v1 -->"))
+            | select(.body | test("(^|\n)(First review with Review session|Erster Review mit Review session) "))
+            | select([.body | match("\"head\"\\s*:\\s*\"([^\"]*)\""; "g") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))
+            | select([.body | match("\"defects\"\\s*:\\s*([^,}\\s]*)"; "g") | .captures[0].string] | length > 0 and all(. == "0"))
+            | .id'
+          reviews=$(gh api --paginate "repos/${REPO}/issues/${PR}/comments?per_page=100" --jq "$review_filter")
+          if [ -z "$reviews" ]; then
+            echo "::notice::#${PR} has no Review 1 comment with no defect for its head ${head_sha}; nothing starts."
+            exit 0
+          fi
+          echo "Review 1 comment(s) for ${head_sha}: $(tr '\n' ' ' <<< "$reviews")"
+          for workflow in $light_workflows; do
+            gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"
+            echo "Started ${workflow} on ${head_ref} for ${head_sha}."
+          done

@@ -1,17 +1,24 @@
-// The CI start rule (CONTRIBUTING.md, "When CI starts"), checked on every workflow under .github/workflows:
-//   1. a draft pull request without the label `ci` starts no CI job;
-//   2. the label `ci` starts only the light checks; no label starts a heavy suite;
-//   3. a pull request that is not a draft starts only the light checks; ready for review starts no light run (leaving
-//      draft must not start CI; the light checks of a draft come from the label `ci`);
+// The CI start rule (CONTRIBUTING.md, "CI start rule"), checked on every workflow under .github/workflows:
+//   1. no CI before Review 1: on a pull request no run takes a runner before a Review 1 comment for its current head
+//      exists; the label `ci` does not lift this, and a new commit voids it;
+//   2. after Review 1 the gate (ci-after-review-1.yml) dispatches the light checks, on a draft only with the label `ci`;
+//   3. the release pull requests develop -> staging and staging -> main of this repository are the only exception: they
+//      keep the light checks (and their two control workflows) automatically;
 //   4. heavy suites start only by hand (workflow_dispatch, or workflow_call from such a run);
-//   5. a newer commit cancels the CI run of the older one at once.
-// Each workflow is parsed with a YAML parser. The rules (a) to (i) below fail the light checks when a change breaks
-// the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the
-// draft/label gate and exactly four pull_request types, (d) exactly one cancelling group per pull request (or per ref
-// when push-only) for every workflow that is neither deploy nor serialized control, (e) no schedule or workflow_run
-// outside control and no label but `ci`, (f) the required and allowed triggers of a light workflow, (g) the pinned
-// concurrency of deploy and serialized control workflows, (h) control jobs do control work only, (i) no automatically
-// started job starts a workflow, a heavy suite command, services or a container. A new light, control or deploy job must be added to its allowlist here, with the reason in CONTRIBUTING.md.
+//   5. a newer commit cancels the CI run of the older one at once (a canceller per light workflow, without a runner);
+//      deploy workflows keep their serialization.
+// Each workflow is parsed with a YAML parser. The rules (a) to (l) below fail the light checks when a change breaks the
+// rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
+// on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
+// request or per ref otherwise), (e) no schedule or workflow_run outside control and no label but `ci`, (f) the triggers
+// and dispatch inputs of a light workflow, (g) the pinned concurrency of deploy and serialized control workflows, (h)
+// control and gate jobs do control work only, (i) no automatically started job but the gate starts a workflow, a heavy
+// suite command, services or a container, (j) every job that a pull-request event can start is exactly the gate, the
+// guard's marker condition, release-pull-request-only or `if: false`, (k) the same, evaluated: no job condition is true
+// for any simulated event of an ordinary pull request before Review 1, (l) the gate checks and dispatches exactly as
+// the rule says, and no skipped or canceller job carries a required check name.
+// A new light, control, gate, canceller or deploy job must be added to its allowlist here, with the reason in
+// CONTRIBUTING.md.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -21,20 +28,30 @@ const root = new URL('../../', import.meta.url);
 const workflowsDir = new URL('.github/workflows/', root);
 
 // Light: format, lint, type check, build and unit tests without service container, database, browser or Docker,
-// normally under about 5 minutes. They start on pull requests (behind the draft/label gate) and on pushes.
+// normally under about 5 minutes. They start on a dispatch of the gate after Review 1, on a release pull request and on
+// pushes of develop, staging and main.
 export const LIGHT = {
   'pr.yml': ['lint', 'test', 'build-app', 'build-widget', 'build'],
 };
 
-// Control: no build and no test. They may run on any trigger; the draft/label gate and the pull_request types rule
-// do not apply to them.
+// Control: no build and no test.
 export const CONTROL = {
   'a38-guard.yml': ['guard'],
   'a38-pr-event.yml': ['event'],
   'auto-release-pr.yaml': ['create-release-pr'],
-  'ci-on-ready.yaml': ['ensure-ci-label'],
   'release-source-branch.yml': ['release-source'],
 };
+
+// Control workflows on pull_request that run only for the release pull requests.
+export const RELEASE_ONLY_CONTROL = ['a38-pr-event.yml', 'release-source-branch.yml'];
+
+// The gate: after a Review 1 comment for the current head it dispatches the light workflows.
+export const GATE_WORKFLOW = { 'ci-after-review-1.yml': ['dispatch'] };
+
+// The cancellers: on a push of another branch, each enters the concurrency group of its light workflow and cancels
+// the older run; its only job is skipped by CANCEL_IF, which is false on push, the canceller's only trigger.
+export const CANCELLERS = { 'light-cancel-pr-ci.yml': { light: 'pr.yml', jobs: ['cancel'] } };
+export const CANCEL_IF = "github.event_name != 'push'";
 
 // Deploy: build and publish an environment on a push of its branch; they keep their own serialization.
 export const DEPLOY = {
@@ -44,29 +61,60 @@ export const DEPLOY = {
   'handbook-deploy.yaml': ['build-and-deploy'],
 };
 
-// Control workflows on push or pull_request that are serialized by design (cancel-in-progress: false), with the reason.
+// Control workflows on push that are serialized by design (cancel-in-progress: false), with the reason.
 export const SERIALIZED_CONTROL = {
   'auto-release-pr.yaml': 'one run at a time, so two pushes can never open two release pull requests',
 };
 
-// The gate every job of a light workflow on pull_request carries (compared after whitespace normalisation). It has no
-// clause on the label of a `labeled` event on purpose: GitHub's required checks count only the newest run of a
-// workflow on a commit, and a job skipped by `if:` reports success. A `labeled` event therefore re-runs the light
-// checks of a pull request that is not a draft (or carries `ci`) instead of adding a skipped run that would hide a red
-// one. A skipped run arises only on a draft without `ci` and proves nothing. A draft marked Ready by hand keeps it as
-// its newest light run, and the A38 guard holds such a Ready for write collaborators, so it can be the deciding check
-// of a merge: before merging, someone sets `ci` (CONTRIBUTING.md, "Who merges").
-export const GATE =
-  "github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')";
+// The check names a branch protection or the A38 guard may require: every light job, the release policy and the guard.
+// A skipped job reports success under its name, so a job that is always skipped (a canceller, `if: false`) never
+// carries one of them.
+export const REQUIRED_CHECK_NAMES = [
+  'Lint and Markdown format',
+  'Unit tests',
+  'Build app',
+  'Build widget',
+  'Build and test',
+  'Release source branch',
+  'dfx pr guard',
+];
 
-// The concurrency group of a light workflow on pull_request: one group per pull request or pushed ref, nothing else
-// (a per-event or per-run suffix would let an older run of the same pull request keep running).
+// A release pull request: develop -> staging or staging -> main, head in this repository.
+export const RELEASE_PR =
+  "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))";
+export const PUSH_CLAUSE =
+  "github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')";
+// A dispatch runs only for the tip of its branch: a newer commit between the gate's check and the dispatch skips it.
+export const DISPATCH_CLAUSE = "github.event_name == 'workflow_dispatch' && inputs.head == github.sha";
+// The gate every job of a light workflow carries (compared after whitespace normalisation).
+export const LIGHT_GATE = `(${PUSH_CLAUSE}) || (${RELEASE_PR}) || (${DISPATCH_CLAUSE})`;
+
+const ASSOCIATION = (path) =>
+  `(${path}.author_association == 'OWNER' || ${path}.author_association == 'MEMBER' || ${path}.author_association == 'COLLABORATOR')`;
+
+// The condition of the gate job: a person's dispatch, or a Review 1 comment on a pull request by OWNER, MEMBER or
+// COLLABORATOR. Every other comment skips the job.
+export const GATE_IF = `github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with Review session') || contains(github.event.comment.body, 'Erster Review mit Review session')) && ${ASSOCIATION('github.event.comment')})`;
+
+// The condition of the guard job: the sweep and a manual run; a comment with a marker the guard reads (review
+// declaration, local CI report; the pinned guard knows no comment commands) by OWNER, MEMBER or COLLABORATOR, never its
+// own comments; a completed light run that was dispatched, and the runs of a release pull request.
+export const GUARD_IF = `github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && (contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') || contains(github.event.comment.body, '<!-- DFX-LOCAL-CI:v1 -->')) && !contains(github.event.comment.body, '<!-- PR-GUARD:') && ${ASSOCIATION('github.event.comment')}) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.name == 'PR CI') || (github.event.workflow_run.event == 'pull_request' && ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.pull_requests[0].base.ref == 'staging') || (github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.pull_requests[0].base.ref == 'main')))))`;
+
+// The concurrency group of a light workflow: one group per head branch (dispatch and push runs), a release pull request
+// run keyed by its number (`:` cannot occur in a branch name). Its canceller uses the group of a pushed branch.
+export const LIGHT_PREFIX = { 'pr.yml': 'light-pr-ci' };
+const PR_KEY = "github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number)";
+export const lightGroup = (prefix) => `${prefix}-\${{ ${PR_KEY} || github.ref_name }}`;
+export const cancelGroup = (prefix) => `${prefix}-\${{ github.ref_name }}`;
+
+// The concurrency group of a control workflow on pull_request: one group per pull request.
 export const GROUP = '${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}';
+// The exact concurrency group of a push-only workflow that is neither deploy nor serialized control.
+export const PUSH_GROUP = '${{ github.workflow }}-${{ github.ref }}';
 
-// Today's concurrency of the deploy and serialized control workflows, pinned: a change of group or of
-// cancel-in-progress is a decision of its own. The deploys of this repository cancel the run of an older push of their
-// branch (newest push wins: an older deploy never goes live after a newer one); auto-release-pr and the A38 guard keep
-// one run at a time and never cancel. `job` names a job-level group.
+// Today's concurrency of the deploy, serialized control and gate workflows, pinned: a change of group or of
+// cancel-in-progress is a decision of its own. `job` names a job-level group.
 export const PINNED_CONCURRENCY = {
   'dev.yml': { group: 'deploy-dev', cancel: true },
   'stg.yml': { group: 'deploy-stg', cancel: true },
@@ -79,20 +127,31 @@ export const PINNED_CONCURRENCY = {
       "${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && format('a38-pr-guard-sweep-{0}', github.repository) || format('a38-pr-guard-event-{0}-{1}', github.repository, github.event.workflow_run.head_sha || github.event.issue.number || inputs.pr_number || github.run_id) }}",
     cancel: false,
   },
+  'ci-after-review-1.yml': {
+    job: 'dispatch',
+    group: 'ci-after-review-1-${{ github.event.issue.number || inputs.pr }}',
+    cancel: false,
+  },
 };
 
-// The only triggers of a light workflow, and the branches its push must name: exactly these three, as a set.
+// The triggers of a light workflow, its pull_request filter (release pull requests only), its push branches and its
+// dispatch inputs.
 export const LIGHT_EVENTS = ['pull_request', 'push', 'workflow_dispatch', 'workflow_call'];
 export const PUSH_BRANCHES = ['develop', 'staging', 'main'];
+export const RELEASE_BASES = ['staging', 'main'];
+export const LIGHT_PR_TYPES = ['opened', 'synchronize', 'reopened'];
+export const DISPATCH_INPUTS = ['pr', 'head', 'base'];
 
-// The pull_request types of a light workflow, exactly. No `ready_for_review`: the shared CI start rule of the five
-// repositories leaves it out (leaving draft must not start CI; the light checks of a draft come from the label `ci`).
-// Where a guard acts with an App token, a run started by its own Ready would also make it return Triage or fork pull
-// requests to draft without end; this repository's guard acts with secrets.GITHUB_TOKEN, whose Ready starts no run.
-// The control workflows keep `ready_for_review`.
-export const PR_TYPES = ['opened', 'synchronize', 'reopened', 'labeled'];
 const MANUAL = new Set(['workflow_dispatch', 'workflow_call']);
 const PR_EVENTS = ['pull_request', 'pull_request_target'];
+// Every event that a pull request (or a comment or review on it) starts.
+export const PR_RELATED = [
+  'pull_request',
+  'pull_request_target',
+  'pull_request_review',
+  'pull_request_review_comment',
+  'issue_comment',
+];
 
 export const normalize = (expression) =>
   String(expression ?? '')
@@ -111,19 +170,19 @@ export function triggers(workflow) {
 }
 
 // The summary jobs of the light workflows: a required check that reports the result of the parts before it, so it must
-// also run after a failed part. Its condition is exactly `!cancelled() && (gate)`: `!cancelled()` is true unless the
-// workflow run itself was cancelled, so a failed part still runs the summary and fails it, while a run a newer commit
-// cancels ends as cancelled instead of a red check. `always() && (gate)` ran the summary on a cancelled run as well and
-// made it end `failure` (run 48552670124), so it is refused.
+// also run after a failed part. Its condition is exactly `!cancelled() && (light gate)`: `!cancelled()` is true unless
+// the workflow run itself was cancelled, so a failed part still runs the summary and fails it, while a run a newer
+// commit cancels ends as cancelled instead of a red check. `always() && (gate)` ran the summary on a cancelled run as
+// well and made it end `failure` (run 48552670124), so it is refused.
 export const SUMMARY_JOBS = {
   'pr.yml': ['build'],
 };
 
-// A job condition passes the gate when it is exactly the gate (an ordinary light job), or exactly
+// A job condition passes the light gate when it is exactly the gate (an ordinary light job), or exactly
 // `!cancelled() && (gate)` (a summary job of SUMMARY_JOBS).
 export function hasGate(condition, summary = false) {
   const got = normalize(condition);
-  const gate = normalize(GATE);
+  const gate = normalize(LIGHT_GATE);
   return summary ? got === `!cancelled() && (${gate})` : got === gate;
 }
 
@@ -138,6 +197,456 @@ export function labelNames(condition) {
     /contains\(\s*[\w.*]*labels\.\*\.name\s*,\s*'([^']*)'\s*\)/gi,
   ]) {
     for (const match of text.matchAll(re)) names.push(match[1]);
+  }
+  return names;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A small evaluator of GitHub Actions expressions: literals, context paths (`a.b`, `a[0]`, `a.*.b`), `!`, `==`, `!=`,
+// `<`, `<=`, `>`, `>=`, `&&`, `||`, parentheses and the functions contains, startsWith, endsWith, format, fromJSON,
+// toJSON, success, always, cancelled and failure. Strings compare case-insensitively and mixed types as numbers, as on
+// GitHub. An unknown function or token throws, so a new construct fails the test instead of passing it unread.
+
+function tokenize(src) {
+  const tokens = [];
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (/\s/.test(c)) {
+      i += 1;
+      continue;
+    }
+    if (c === "'") {
+      let j = i + 1;
+      let value = '';
+      for (;;) {
+        if (j >= src.length) throw new Error(`unterminated string in: ${src}`);
+        if (src[j] === "'") {
+          if (src[j + 1] === "'") {
+            value += "'";
+            j += 2;
+            continue;
+          }
+          break;
+        }
+        value += src[j];
+        j += 1;
+      }
+      tokens.push({ t: 'lit', v: value });
+      i = j + 1;
+      continue;
+    }
+    const two = src.slice(i, i + 2);
+    if (['==', '!=', '&&', '||', '<=', '>='].includes(two)) {
+      tokens.push({ t: 'op', v: two });
+      i += 2;
+      continue;
+    }
+    if ('()[],.!<>*'.includes(c)) {
+      tokens.push({ t: 'op', v: c });
+      i += 1;
+      continue;
+    }
+    const number = /^\d+(?:\.\d+)?/.exec(src.slice(i));
+    if (number) {
+      tokens.push({ t: 'lit', v: Number(number[0]) });
+      i += number[0].length;
+      continue;
+    }
+    const id = /^[A-Za-z_][A-Za-z0-9_-]*/.exec(src.slice(i));
+    if (id) {
+      tokens.push({ t: 'id', v: id[0] });
+      i += id[0].length;
+      continue;
+    }
+    throw new Error(`unexpected '${c}' in: ${src}`);
+  }
+  return tokens;
+}
+
+const truthy = (value) => !(value === false || value === null || value === undefined || value === '' || value === 0 || Number.isNaN(value));
+
+function toNumber(value) {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') return value.trim() === '' ? 0 : Number(value);
+  return NaN;
+}
+
+function equals(a, b) {
+  if (typeof a === 'string' && typeof b === 'string') return a.toLowerCase() === b.toLowerCase();
+  if ((typeof a === 'object' && a !== null) || (typeof b === 'object' && b !== null)) return a === b;
+  return toNumber(a) === toNumber(b);
+}
+
+function compare(op, a, b) {
+  if (op === '==') return equals(a, b);
+  if (op === '!=') return !equals(a, b);
+  const x = toNumber(a);
+  const y = toNumber(b);
+  return { '<': x < y, '>': x > y, '<=': x <= y, '>=': x >= y }[op];
+}
+
+const STAR = Symbol('star');
+function property(object, key) {
+  if (Array.isArray(object) && object[STAR]) {
+    return Object.assign(
+      object.map((item) => property(item, key)),
+      { [STAR]: true },
+    );
+  }
+  if (object === null || object === undefined || typeof object !== 'object') return null;
+  return object[key] ?? null;
+}
+function star(object) {
+  if (object === null || typeof object !== 'object') return Object.assign([], { [STAR]: true });
+  return Object.assign(Array.isArray(object) ? [...object] : Object.values(object), { [STAR]: true });
+}
+
+const asText = (value) => (value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value));
+const FUNCTIONS = {
+  contains: (_, haystack, needle) =>
+    Array.isArray(haystack)
+      ? haystack.some((item) => equals(item, needle))
+      : asText(haystack).toLowerCase().includes(asText(needle).toLowerCase()),
+  startswith: (_, a, b) => asText(a).toLowerCase().startsWith(asText(b).toLowerCase()),
+  endswith: (_, a, b) => asText(a).toLowerCase().endsWith(asText(b).toLowerCase()),
+  format: (_, pattern, ...args) => asText(pattern).replace(/\{(\d+)\}/g, (_m, n) => asText(args[Number(n)])),
+  fromjson: (_, value) => JSON.parse(asText(value)),
+  tojson: (_, value) => JSON.stringify(value),
+  success: (context) => !context.__cancelled && !context.__failed,
+  always: () => true,
+  cancelled: (context) => Boolean(context.__cancelled),
+  failure: (context) => Boolean(context.__failed),
+};
+
+export function compile(src) {
+  const tokens = tokenize(src);
+  let p = 0;
+  const isOp = (v) => tokens[p]?.t === 'op' && tokens[p].v === v;
+  const expect = (v) => {
+    if (!isOp(v)) throw new Error(`expected '${v}' at token ${p} in: ${src}`);
+    p += 1;
+  };
+  const or = () => {
+    let left = and();
+    while (isOp('||')) {
+      p += 1;
+      const a = left;
+      const b = and();
+      left = (c) => {
+        const x = a(c);
+        return truthy(x) ? x : b(c);
+      };
+    }
+    return left;
+  };
+  const and = () => {
+    let left = cmp();
+    while (isOp('&&')) {
+      p += 1;
+      const a = left;
+      const b = cmp();
+      left = (c) => {
+        const x = a(c);
+        return truthy(x) ? b(c) : x;
+      };
+    }
+    return left;
+  };
+  const cmp = () => {
+    let left = unary();
+    while (['==', '!=', '<', '>', '<=', '>='].some(isOp)) {
+      const op = tokens[p].v;
+      p += 1;
+      const a = left;
+      const b = unary();
+      left = (c) => compare(op, a(c), b(c));
+    }
+    return left;
+  };
+  const unary = () => {
+    if (isOp('!')) {
+      p += 1;
+      const a = unary();
+      return (c) => !truthy(a(c));
+    }
+    return postfix();
+  };
+  const postfix = () => {
+    let value = primary();
+    for (;;) {
+      if (isOp('.')) {
+        p += 1;
+        if (isOp('*')) {
+          p += 1;
+          const a = value;
+          value = (c) => star(a(c));
+        } else {
+          const name = tokens[p];
+          if (name?.t !== 'id') throw new Error(`expected a property at token ${p} in: ${src}`);
+          p += 1;
+          const a = value;
+          value = (c) => property(a(c), name.v);
+        }
+      } else if (isOp('[')) {
+        p += 1;
+        const index = or();
+        expect(']');
+        const a = value;
+        value = (c) => property(a(c), index(c));
+      } else {
+        return value;
+      }
+    }
+  };
+  const primary = () => {
+    const token = tokens[p];
+    if (!token) throw new Error(`unexpected end of: ${src}`);
+    p += 1;
+    if (token.t === 'lit') return () => token.v;
+    if (token.t === 'op' && token.v === '(') {
+      const inner = or();
+      expect(')');
+      return inner;
+    }
+    if (token.t === 'id') {
+      if (token.v === 'true') return () => true;
+      if (token.v === 'false') return () => false;
+      if (token.v === 'null') return () => null;
+      if (isOp('(')) {
+        p += 1;
+        const args = [];
+        if (!isOp(')')) {
+          args.push(or());
+          while (isOp(',')) {
+            p += 1;
+            args.push(or());
+          }
+        }
+        expect(')');
+        const fn = FUNCTIONS[token.v.toLowerCase()];
+        if (!fn) throw new Error(`unknown function ${token.v} in: ${src}`);
+        return (c) => fn(c, ...args.map((arg) => arg(c)));
+      }
+      return (c) => c[token.v] ?? null;
+    }
+    throw new Error(`unexpected token '${token.v}' in: ${src}`);
+  };
+  const expression = or();
+  if (p !== tokens.length) throw new Error(`unexpected token at ${p} in: ${src}`);
+  return expression;
+}
+
+// The value of an expression (with or without `${{ }}`) in a context.
+export const evaluate = (expression, context) => compile(normalize(expression))(context);
+
+// Whether a job runs: no `if` is `success()`, a YAML boolean is itself, a string is an expression.
+export function jobRuns(condition, context) {
+  if (condition === undefined || condition === null) return FUNCTIONS.success(context);
+  if (typeof condition === 'boolean') return condition;
+  return truthy(evaluate(String(condition), context));
+}
+
+// A string with `${{ }}` parts, such as a concurrency group, in a context.
+export const interpolate = (template, context) =>
+  String(template).replace(/\$\{\{([\s\S]*?)\}\}/g, (_m, expression) => asText(compile(expression.trim())(context)));
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Simulated events of an ordinary pull request before Review 1 (every pull request that is not a release pull request,
+// and every comment or review that is no Review 1 comment of an OWNER, MEMBER or COLLABORATOR).
+
+const REPO = 'DFXswiss/app';
+const SHA = 'a'.repeat(40);
+const OTHER_SHA = 'b'.repeat(40);
+
+export function prContext(event, { action, base, head, draft, labels, fork }) {
+  return {
+    github: {
+      event_name: event,
+      repository: REPO,
+      sha: SHA,
+      ref: 'refs/pull/7/merge',
+      ref_name: '7/merge',
+      base_ref: base,
+      head_ref: head,
+      workflow: 'workflow',
+      run_id: 1,
+      event: {
+        action,
+        number: 7,
+        pull_request: {
+          number: 7,
+          draft,
+          labels: labels.map((name) => ({ name })),
+          head: { ref: head, sha: SHA, repo: { full_name: fork ? 'someone/app' : REPO } },
+          base: { ref: base, repo: { full_name: REPO } },
+        },
+      },
+    },
+    inputs: {},
+  };
+}
+
+export function commentContext({ body, association, onPullRequest = true, type = 'User' }) {
+  return {
+    github: {
+      event_name: 'issue_comment',
+      repository: REPO,
+      sha: SHA,
+      ref: 'refs/heads/develop',
+      ref_name: 'develop',
+      base_ref: '',
+      head_ref: '',
+      event: {
+        action: 'created',
+        issue: { number: 7, ...(onPullRequest ? { pull_request: { url: 'x' } } : {}) },
+        comment: { body, author_association: association, user: { type } },
+      },
+    },
+    inputs: {},
+  };
+}
+
+export function workflowRunContext({ name, event, headBranch, base, fork }) {
+  return {
+    github: {
+      event_name: 'workflow_run',
+      repository: REPO,
+      sha: SHA,
+      ref: 'refs/heads/develop',
+      ref_name: 'develop',
+      event: {
+        action: 'completed',
+        workflow_run: {
+          name,
+          event,
+          head_branch: headBranch,
+          head_sha: SHA,
+          head_repository: { full_name: fork ? 'someone/app' : REPO },
+          pull_requests: base ? [{ number: 7, base: { ref: base } }] : [],
+        },
+      },
+    },
+    inputs: {},
+  };
+}
+
+const isRelease = ({ base, head, fork }) =>
+  !fork && ((base === 'staging' && head === 'develop') || (base === 'main' && head === 'staging'));
+
+// Every ordinary pull request shape: bases, heads, draft, labels and forks, without the two release shapes.
+export function ordinaryPullRequests() {
+  const shapes = [];
+  for (const base of ['develop', 'staging', 'main', 'feature-base'])
+    for (const head of ['feature', 'develop', 'staging', 'main'])
+      for (const draft of [true, false])
+        for (const labels of [[], ['ci'], ['CI'], ['ci', 'e2e']])
+          for (const fork of [false, true]) {
+            const shape = { base, head, draft, labels, fork };
+            if (!isRelease(shape) && base !== head) shapes.push(shape);
+          }
+  return shapes;
+}
+
+const PR_ACTIONS = [
+  'opened',
+  'synchronize',
+  'reopened',
+  'edited',
+  'labeled',
+  'unlabeled',
+  'ready_for_review',
+  'converted_to_draft',
+  'closed',
+  'review_requested',
+];
+
+const review1 = (head = SHA, defects = 0) =>
+  `EN:\nFirst review with Review session x\n<details>\n<!-- A38-REVIEW:v1 -->\n{"head":"${head}","defects":${defects}}\n<!-- /A38-REVIEW:v1 -->\n</details>`;
+
+// Comments that must start nothing (the comment of an ordinary pull request before Review 1).
+export const ORDINARY_COMMENTS = [
+  ...['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR', 'NONE', 'FIRST_TIME_CONTRIBUTOR'].map((association) => ({
+    body: 'Looks good, please also check the widget build. ci',
+    association,
+  })),
+  { body: 'First review with Review session x, without the marker', association: 'COLLABORATOR' },
+  { body: '/ci run please', association: 'OWNER' },
+  { body: review1(), association: 'CONTRIBUTOR' },
+  { body: review1(), association: 'NONE' },
+  { body: review1(), association: 'COLLABORATOR', onPullRequest: false },
+  { body: '<!-- DFX-LOCAL-CI:v1 -->\nLocal CI report', association: 'NONE' },
+  { body: '<!-- PR-GUARD:A38:v1 -->\nA38 pass <!-- A38-REVIEW:v1 --> <!-- DFX-LOCAL-CI:v1 -->', association: 'MEMBER', type: 'Bot' },
+];
+
+// The events of an ordinary pull request that a workflow can receive, with a description, for its triggers. A
+// pull_request trigger is filtered by its branches, branches-ignore and types, as on GitHub.
+function matches(name, patterns) {
+  return patterns.some((pattern) => new RegExp(`^${String(pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*')}$`).test(name));
+}
+
+export function ordinaryEvents(on, prWorkflowNames) {
+  const scenarios = [];
+  for (const event of ['pull_request', 'pull_request_target']) {
+    if (!(event in on)) continue;
+    const filter = on[event] ?? {};
+    const types = Array.isArray(filter.types) ? filter.types : ['opened', 'synchronize', 'reopened'];
+    for (const shape of ordinaryPullRequests()) {
+      if (Array.isArray(filter.branches) && !matches(shape.base, filter.branches)) continue;
+      if (Array.isArray(filter['branches-ignore']) && matches(shape.base, filter['branches-ignore'])) continue;
+      for (const action of PR_ACTIONS) {
+        if (!types.includes(action)) continue;
+        scenarios.push({ what: `${event} ${action} ${JSON.stringify(shape)}`, context: prContext(event, { action, ...shape }) });
+      }
+    }
+  }
+  for (const event of ['pull_request_review', 'pull_request_review_comment']) {
+    if (!(event in on)) continue;
+    for (const shape of ordinaryPullRequests().slice(0, 4)) {
+      const context = prContext(event, { action: 'submitted', ...shape });
+      context.github.event.review = { state: 'approved', body: review1(), author_association: 'OWNER' };
+      context.github.event.comment = { body: review1(), author_association: 'OWNER' };
+      scenarios.push({ what: `${event} ${JSON.stringify(shape)}`, context });
+    }
+  }
+  if ('issue_comment' in on) {
+    for (const comment of ORDINARY_COMMENTS) {
+      scenarios.push({ what: `issue_comment ${JSON.stringify(comment)}`, context: commentContext(comment) });
+    }
+  }
+  if ('workflow_run' in on) {
+    const listed = on.workflow_run?.workflows;
+    const names = Array.isArray(listed) ? listed.filter((n) => prWorkflowNames.has(n)) : ['any workflow'];
+    for (const name of names) {
+      for (const shape of [
+        { headBranch: 'feature', base: 'develop' },
+        { headBranch: 'feature', base: 'staging' },
+        { headBranch: 'feature', base: 'main' },
+        { headBranch: 'develop', base: 'main' },
+        { headBranch: 'staging', base: 'staging' },
+        { headBranch: 'develop', base: 'staging', fork: true },
+        { headBranch: 'staging', base: 'main', fork: true },
+        { headBranch: 'feature', base: undefined, fork: true },
+      ]) {
+        scenarios.push({
+          what: `workflow_run of ${name} (pull_request ${JSON.stringify(shape)})`,
+          context: workflowRunContext({ name, event: 'pull_request', ...shape }),
+        });
+      }
+    }
+  }
+  return scenarios;
+}
+
+// The names of the workflows a pull-request event starts (for workflow_run chains).
+export function prWorkflowNames(files) {
+  const names = new Set();
+  for (const [, body] of files) {
+    const workflow = parse(body);
+    const on = triggers(workflow);
+    if (PR_RELATED.some((event) => event in on) && typeof workflow?.name === 'string') names.add(workflow.name);
   }
   return names;
 }
@@ -193,7 +702,7 @@ export function runsBrowser(run, scripts = PACKAGE_SCRIPTS, depth = 0) {
   });
 }
 
-// A heavy command or the start of another workflow, which no automatically started job may run.
+// A heavy command or the start of another workflow, which no automatically started job but the gate may run.
 const WORKFLOW_START = /gh\s+workflow\s+run|\/dispatches\b|gh\s+run\s+rerun/i;
 const HEAVY_COMMAND = /npm\s+run\s+(?:test:e2e|e2e:stack|test:all)|e2e-stack\/scripts\/|scripts\/e2e-test\.sh/i;
 
@@ -203,15 +712,70 @@ export const CONTROL_ACTIONS = {
   'a38-guard.yml': ['DFXswiss/agent/.github/actions/a38-guard'],
   'a38-pr-event.yml': [],
   'auto-release-pr.yaml': ['actions/checkout'],
-  'ci-on-ready.yaml': [],
   'release-source-branch.yml': ['actions/checkout'],
+  'ci-after-review-1.yml': [],
+  'light-cancel-pr-ci.yml': [],
 };
 
-// The exact concurrency group of a workflow that is neither deploy nor serialized control.
-export const PUSH_GROUP = '${{ github.workflow }}-${{ github.ref }}';
+// What the gate's single step must hold, each as an exact piece of its script. Every early exit is checked to end the
+// step with `exit 0` before any dispatch.
+export const GATE_EXITS = [
+  `if [ "$state" != 'open' ]; then`,
+  `if [ "$head_repo" != "$REPO" ]; then`,
+  `if [ "$base_ref" != 'develop' ]; then`,
+  `if [ "$draft" = 'true' ] && ! jq -e '[.labels[].name | ascii_downcase] | index("ci") != null' <<< "$pull" > /dev/null; then`,
+  `if [ -z "$reviews" ]; then`,
+];
+export const GATE_FILTER = [
+  'select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")',
+  'select(.body | contains("<!-- A38-REVIEW:v1 -->"))',
+  'select(.body | test("(^|\\n)(First review with Review session|Erster Review mit Review session) "))',
+  'select([.body | match("\\"head\\"\\\\s*:\\\\s*\\"([^\\"]*)\\""; "g") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))',
+  'select([.body | match("\\"defects\\"\\\\s*:\\\\s*([^,}\\\\s]*)"; "g") | .captures[0].string] | length > 0 and all(. == "0"))',
+];
+export const GATE_PIECES = [
+  `pull=$(gh api "repos/\${REPO}/pulls/\${PR}")`,
+  `export HEAD_SHA="$head_sha"`,
+  `reviews=$(gh api --paginate "repos/\${REPO}/issues/\${PR}/comments?per_page=100" --jq "$review_filter")`,
+];
+export const GATE_DISPATCH = `gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"`;
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// All problems of one workflow file; `name` is its file name, `text` its YAML.
-export function problems(name, text) {
+// The gate's checks and dispatch, (l).
+function gateProblems(job, fail) {
+  const steps = job?.steps ?? [];
+  if (steps.length !== 1 || typeof steps[0].run !== 'string' || steps[0].uses) {
+    fail('l', 'the gate job has exactly one run step and uses no action');
+    return;
+  }
+  const { run, env = {} } = steps[0];
+  if (normalize(env.PR) !== 'github.event.issue.number || inputs.pr') fail('l', 'the gate reads PR from the comment or the input pr');
+  if (normalize(env.GH_TOKEN) !== 'secrets.GITHUB_TOKEN') fail('l', 'the gate dispatches with secrets.GITHUB_TOKEN');
+  if (job.permissions?.actions !== 'write') fail('l', 'the gate job needs actions: write');
+  const listed = /light_workflows='([^']*)'/.exec(run)?.[1]?.split(/\s+/).filter(Boolean) ?? [];
+  const light = Object.keys(LIGHT);
+  if (listed.length !== light.length || !light.every((file) => listed.includes(file))) {
+    fail('l', `the gate must dispatch exactly the light workflows ${light.join(', ')}`);
+  }
+  const dispatches = run.match(/gh\s+workflow\s+run/g) ?? [];
+  if (dispatches.length !== 1 || !new RegExp(`for workflow in \\$light_workflows; do\\s*${escapeRe(GATE_DISPATCH)}`).test(run)) {
+    fail('l', `the gate dispatches each light workflow exactly as: ${GATE_DISPATCH}`);
+  }
+  const dispatchAt = run.indexOf('gh workflow run');
+  for (const exit of GATE_EXITS) {
+    const at = run.indexOf(exit);
+    if (at < 0 || at > dispatchAt || !new RegExp(`${escapeRe(exit)}\\s*\\n\\s*echo [^\\n]*\\n\\s*exit 0\\s*\\n\\s*fi`).test(run)) {
+      fail('l', `the gate lacks the check, before the dispatch and ending with exit 0: ${exit}`);
+    }
+  }
+  for (const piece of [...GATE_FILTER, ...GATE_PIECES]) {
+    if (!run.includes(piece)) fail('l', `the gate lacks: ${piece}`);
+  }
+}
+
+// All problems of one workflow file; `name` is its file name, `text` its YAML; `prNames` the names of the workflows a
+// pull-request event starts (for workflow_run).
+export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   const found = [];
   const fail = (rule, message) => found.push(`${name}: (${rule}) ${message}`);
   const workflow = parse(text);
@@ -223,14 +787,17 @@ export function problems(name, text) {
   const light = LIGHT[name] ?? [];
   const control = CONTROL[name] ?? [];
   const deploy = DEPLOY[name] ?? [];
+  const gate = GATE_WORKFLOW[name] ?? [];
+  const canceller = CANCELLERS[name];
+  const cancellerJobs = canceller?.jobs ?? [];
 
   // (a) A job outside the allowlists (a heavy suite) starts only by hand.
   if (automatic.length > 0) {
     for (const [id] of jobs) {
-      if (![...light, ...control, ...deploy].includes(id)) {
+      if (![...light, ...control, ...deploy, ...gate, ...cancellerJobs].includes(id)) {
         fail(
           'a',
-          `job ${id} is not light, control or deploy but starts on ${automatic.join(', ')}; a heavy suite runs on workflow_dispatch only`,
+          `job ${id} is not light, control, gate, canceller or deploy but starts on ${automatic.join(', ')}; a heavy suite runs on workflow_dispatch only`,
         );
       }
     }
@@ -262,33 +829,53 @@ export function problems(name, text) {
     }
   }
 
-  // (c) On a pull request every job that is not control carries the draft/label gate, and the types are explicit.
-  const gated = jobs.filter(([id]) => !control.includes(id));
-  if (prTriggered && gated.length > 0) {
-    for (const event of PR_EVENTS.filter((e) => e in on)) {
-      const types = on[event]?.types;
-      if (!Array.isArray(types)) {
-        fail('c', `${event} lists no types; list exactly ${PR_TYPES.join(', ')}`);
-      } else if (types.length !== PR_TYPES.length || !PR_TYPES.every((type) => types.includes(type))) {
-        fail('c', `${event} types are ${types.join(', ')}; they must be exactly ${PR_TYPES.join(', ')}`);
-      }
-    }
+  // (c) Every job of a light workflow carries exactly the light gate (the summary job `!cancelled() && (gate)`).
+  if (light.length > 0) {
     const summaries = SUMMARY_JOBS[name] ?? [];
-    for (const [id, job] of gated) {
+    for (const [id, job] of jobs) {
       if (summaries.includes(id)) {
         if (!hasGate(job.if, true)) {
-          fail('c', `summary job ${id} must have exactly the condition !cancelled() && (gate of the CI start rule)`);
+          fail('c', `summary job ${id} must have exactly the condition !cancelled() && (light gate of the CI start rule)`);
         }
       } else if (!hasGate(job.if)) {
-        fail('c', `job ${id} lacks the draft/label gate of the CI start rule`);
+        fail('c', `job ${id} lacks the light gate of the CI start rule`);
       }
     }
   }
 
-  // (d) A newer commit cancels the run of the older one: every workflow on pull_request or push that is neither deploy
-  // nor serialized control (control included) has exactly one group per pull request, or per ref when push-only.
+  // (d) A newer commit cancels the run of the older one.
   const pushed = 'push' in on;
-  if ((prTriggered || pushed) && !(name in DEPLOY) && !(name in SERIALIZED_CONTROL)) {
+  if (light.length > 0) {
+    const { group, cancel } = concurrencyOf(workflow);
+    const expected = lightGroup(LIGHT_PREFIX[name]);
+    if (typeof group !== 'string' || normalize(group) !== normalize(expected)) {
+      fail('d', `the concurrency group must be exactly ${expected}`);
+    }
+    if (cancel !== true) fail('d', 'concurrency has no cancel-in-progress: true');
+  } else if (canceller) {
+    const { group, cancel } = concurrencyOf(workflow);
+    const expected = cancelGroup(LIGHT_PREFIX[canceller.light]);
+    if (typeof group !== 'string' || normalize(group) !== normalize(expected)) {
+      fail('d', `the canceller group must be exactly ${expected}, the light group of a pushed branch`);
+    }
+    if (cancel !== true) fail('d', 'the canceller has no cancel-in-progress: true');
+    const ignored = on.push?.['branches-ignore'];
+    if (
+      events.length !== 1 ||
+      !pushed ||
+      !Array.isArray(ignored) ||
+      ignored.length !== PUSH_BRANCHES.length ||
+      !PUSH_BRANCHES.every((b) => ignored.includes(b)) ||
+      Object.keys(on.push ?? {}).length !== 1
+    ) {
+      fail('d', `the canceller starts only on push with branches-ignore exactly ${PUSH_BRANCHES.join(', ')}`);
+    }
+    for (const [id, job] of jobs) {
+      if (job.if !== false && normalize(job.if) !== normalize(CANCEL_IF)) {
+        fail('d', `canceller job ${id} must be skipped by if: ${CANCEL_IF} (or false)`);
+      }
+    }
+  } else if ((prTriggered || pushed) && !(name in DEPLOY) && !(name in SERIALIZED_CONTROL)) {
     const { group, cancel } = concurrencyOf(workflow);
     const expected = prTriggered ? GROUP : PUSH_GROUP;
     if (typeof group !== 'string') {
@@ -298,7 +885,7 @@ export function problems(name, text) {
     }
     if (cancel !== true) fail('d', 'concurrency has no cancel-in-progress: true');
   }
-  // (g) Deploy and serialized control workflows keep today's group and cancel-in-progress.
+  // (g) Deploy, serialized control and gate workflows keep their pinned group and cancel-in-progress.
   const pinned = PINNED_CONCURRENCY[name];
   if (name in DEPLOY || name in SERIALIZED_CONTROL || pinned) {
     if (!pinned) {
@@ -329,15 +916,24 @@ export function problems(name, text) {
     if (!/^\s*#/.test(line) && /ci:full/i.test(line)) fail('e', `line ${index + 1} names the label ci:full`);
   });
 
-  // (f) A light workflow starts only on pull_request (behind the gate), on a push of develop, staging or main, or by
-  // hand; pull_request_target runs outside the control allowlist nowhere.
+  // (f) A light workflow starts only on a release pull request, a push of develop, staging or main, or by hand with the
+  // inputs pr, head (required) and base; pull_request_target runs outside the control allowlist nowhere.
   if (light.length > 0) {
     for (const event of events) {
       if (!LIGHT_EVENTS.includes(event)) {
         fail('f', `light workflow starts on ${event}; only ${LIGHT_EVENTS.join(', ')}`);
       }
     }
-    if (!('workflow_dispatch' in on)) fail('f', 'light workflow lacks workflow_dispatch');
+    if (!('workflow_dispatch' in on)) {
+      fail('f', 'light workflow lacks workflow_dispatch');
+    } else {
+      const inputs = on.workflow_dispatch?.inputs ?? {};
+      const keys = Object.keys(inputs);
+      if (keys.length !== DISPATCH_INPUTS.length || !DISPATCH_INPUTS.every((key) => keys.includes(key))) {
+        fail('f', `workflow_dispatch must have exactly the inputs ${DISPATCH_INPUTS.join(', ')}`);
+      }
+      if (inputs.head?.required !== true) fail('f', 'the dispatch input head must be required');
+    }
     if (!('push' in on)) fail('f', 'light workflow lacks push of develop, staging or main');
     if ('push' in on) {
       const push = on.push;
@@ -353,15 +949,25 @@ export function problems(name, text) {
         if (!['branches', 'paths', 'paths-ignore'].includes(key)) fail('f', `push has ${key}`);
       }
     }
+    if ('pull_request' in on) {
+      const types = on.pull_request?.types;
+      if (
+        !Array.isArray(types) ||
+        types.length !== LIGHT_PR_TYPES.length ||
+        !LIGHT_PR_TYPES.every((type) => types.includes(type))
+      ) {
+        fail('f', `pull_request types must be exactly ${LIGHT_PR_TYPES.join(', ')}`);
+      }
+    }
   }
   if ('pull_request_target' in on && control.length === 0) {
     fail('f', 'pull_request_target outside the control allowlist');
   }
 
-  // (h) Control jobs do control work only: no npm, npx, node, yarn, pnpm, make or Docker in a step, and only the
-  // actions the file uses today.
+  // (h) Control, gate and canceller jobs do control work only: no npm, npx, node, yarn, pnpm, make or Docker in a step,
+  // and only the actions the file uses today.
   for (const [id, job] of jobs) {
-    if (!control.includes(id)) continue;
+    if (![...control, ...gate, ...cancellerJobs].includes(id)) continue;
     const actions = CONTROL_ACTIONS[name] ?? [];
     for (const step of job.steps ?? []) {
       if (typeof step.run === 'string' && CONTROL_TOOL.test(step.run)) {
@@ -373,8 +979,8 @@ export function problems(name, text) {
     }
   }
 
-  // (i) No automatically started job (light, control or deploy) starts another workflow, runs a heavy suite command or
-  // has services or a container.
+  // (i) No automatically started job (light, control or deploy; the gate excepted) starts another workflow, runs a heavy
+  // suite command or has services or a container.
   if (automatic.length > 0) {
     for (const [id, job] of jobs) {
       if (job.services) fail('i', `job ${id} starts automatically and has services`);
@@ -385,11 +991,74 @@ export function problems(name, text) {
       for (const step of job.steps ?? []) {
         if (typeof step.run !== 'string') continue;
         const label = step.name ?? step.run.split('\n')[0];
-        if (WORKFLOW_START.test(step.run)) fail('i', `job ${id} starts a workflow in step "${label}"`);
+        if (WORKFLOW_START.test(step.run) && !gate.includes(id)) fail('i', `job ${id} starts a workflow in step "${label}"`);
         if (HEAVY_COMMAND.test(step.run) || runsBrowser(step.run)) {
           fail('i', `job ${id} runs a heavy suite command in step "${label}"`);
         }
       }
+    }
+  }
+
+  // (j) A pull-request event (a pull request, a comment or review on it, or the workflow_run of a workflow such an
+  // event starts) of an ordinary pull request takes no runner before Review 1: every job it can start is exactly the
+  // gate job, the guard's marker condition, release-pull-request-only (light gate or release condition) or if: false.
+  const runListed = on.workflow_run?.workflows;
+  const chained =
+    'workflow_run' in on && (!Array.isArray(runListed) || runListed.some((listed) => prNames.has(listed)));
+  const prEvents = [...PR_RELATED.filter((event) => event in on), ...(chained ? ['workflow_run'] : [])];
+  if (prEvents.length > 0) {
+    const releaseOnly = light.length > 0 || RELEASE_ONLY_CONTROL.includes(name);
+    for (const [id, job] of jobs) {
+      const condition = normalize(job.if);
+      const ok =
+        job.if === false ||
+        (gate.includes(id) && condition === normalize(GATE_IF)) ||
+        (name === 'a38-guard.yml' && id === 'guard' && condition === normalize(GUARD_IF)) ||
+        (light.includes(id) && (hasGate(job.if) || ((SUMMARY_JOBS[name] ?? []).includes(id) && hasGate(job.if, true)))) ||
+        (RELEASE_ONLY_CONTROL.includes(name) && condition === normalize(RELEASE_PR));
+      if (!ok) {
+        fail('j', `job ${id} can take a runner on ${prEvents.join(', ')} of an ordinary pull request before Review 1`);
+      }
+    }
+    // A release-only workflow is filtered to the release bases, so a pull request into develop gets no run at all.
+    for (const event of PR_EVENTS.filter((e) => e in on)) {
+      const branches = on[event]?.branches;
+      if (
+        releaseOnly &&
+        (!Array.isArray(branches) ||
+          branches.length !== RELEASE_BASES.length ||
+          !RELEASE_BASES.every((b) => branches.includes(b)))
+      ) {
+        fail('j', `${event} must be filtered to exactly the branches ${RELEASE_BASES.join(', ')} (release pull requests)`);
+      }
+      if (!releaseOnly && jobs.some(([, job]) => job.if !== false)) {
+        fail('j', `${event} starts a job that is not release-pull-request-only`);
+      }
+    }
+  }
+
+  // (k) The same, evaluated: no job condition is true for any simulated event of an ordinary pull request before
+  // Review 1. A condition the evaluator cannot read fails as well.
+  for (const scenario of ordinaryEvents(on, prNames)) {
+    for (const [id, job] of jobs) {
+      let runs;
+      try {
+        runs = jobRuns(job.if, scenario.context);
+      } catch (error) {
+        fail('k', `job ${id}: ${error.message}`);
+        continue;
+      }
+      if (runs) fail('k', `job ${id} takes a runner on ${scenario.what}`);
+    }
+  }
+
+  // (l) The gate checks and dispatches as the rule says, and no job that is always skipped carries a required check
+  // name (a skipped required check counts as passed).
+  for (const id of gate) gateProblems(workflow?.jobs?.[id], fail);
+  for (const [id, job] of jobs) {
+    const checkName = job.name ?? id;
+    if ((job.if === false || cancellerJobs.includes(id)) && REQUIRED_CHECK_NAMES.includes(checkName)) {
+      fail('l', `job ${id} is always skipped and carries the required check name ${checkName}`);
     }
   }
 
@@ -402,6 +1071,8 @@ const workflowFiles = () =>
     .filter((file) => /\.ya?ml$/.test(file))
     .sort();
 const readWorkflow = (file) => fs.readFileSync(new URL(file, workflowsDir), 'utf8');
+const realFiles = () => workflowFiles().map((file) => [file, readWorkflow(file)]);
+const REAL_PR_WORKFLOW_NAMES = prWorkflowNames(realFiles());
 
 test('every workflow keeps the CI start rule', () => {
   const files = workflowFiles();
@@ -412,7 +1083,8 @@ test('every workflow keeps the CI start rule', () => {
 
 test('the allowlists name only existing workflows and jobs', () => {
   const files = new Set(workflowFiles());
-  for (const list of [LIGHT, CONTROL, DEPLOY]) {
+  const cancellers = Object.fromEntries(Object.entries(CANCELLERS).map(([file, c]) => [file, c.jobs]));
+  for (const list of [LIGHT, CONTROL, DEPLOY, GATE_WORKFLOW, cancellers]) {
     for (const [file, ids] of Object.entries(list)) {
       assert.ok(files.has(file), `${file} exists`);
       const jobs = Object.keys(parse(readWorkflow(file)).jobs ?? {});
@@ -420,59 +1092,266 @@ test('the allowlists name only existing workflows and jobs', () => {
     }
   }
   for (const file of Object.keys(SERIALIZED_CONTROL)) assert.ok(file in CONTROL, `${file} is a control workflow`);
+  for (const file of RELEASE_ONLY_CONTROL) assert.ok(file in CONTROL, `${file} is a control workflow`);
   for (const [file, ids] of Object.entries(SUMMARY_JOBS)) {
     for (const id of ids) assert.ok(LIGHT[file]?.includes(id), `${file} summary job ${id} is a light job`);
   }
-});
-
-test('the light checks run on pushes of develop, staging and main, which also serve the release pull requests', () => {
+  // Every light workflow has its canceller and its group prefix; every job name of a light workflow is a required name.
   for (const file of Object.keys(LIGHT)) {
-    const branches = triggers(parse(readWorkflow(file))).push?.branches ?? [];
-    for (const branch of ['develop', 'staging', 'main'])
-      assert.ok(branches.includes(branch), `${file} on push ${branch}`);
+    assert.ok(LIGHT_PREFIX[file], `${file} has a group prefix`);
+    assert.ok(
+      Object.values(CANCELLERS).some((c) => c.light === file),
+      `${file} has a canceller`,
+    );
+    for (const job of Object.values(parse(readWorkflow(file)).jobs ?? {})) {
+      assert.ok(REQUIRED_CHECK_NAMES.includes(job.name), `${file}: ${job.name} is in REQUIRED_CHECK_NAMES`);
+    }
   }
 });
 
-// The rules themselves, on small workflows.
-const light = (body) => problems('pr.yml', body);
-const gatedJob = (id, extra = '') =>
-  `  ${id}:\n    if: ${GATE}\n    runs-on: ubuntu-latest\n${extra}    steps:\n      - run: npm test\n`;
-const good = [
+// The evaluator itself, and the conditions where they must be true: otherwise (k) would pass by reading everything as
+// false.
+test('the evaluator reads GitHub expressions as GitHub does', () => {
+  const c = { github: { a: 'Develop', n: 3, labels: [{ name: 'CI' }, { name: 'x' }], e: null }, inputs: {} };
+  assert.equal(evaluate("github.a == 'develop'", c), true);
+  assert.equal(evaluate("contains(github.labels.*.name, 'ci')", c), true);
+  assert.equal(evaluate("contains('Hello World', 'world')", c), true);
+  assert.equal(evaluate("github.e == ''", c), true);
+  assert.equal(evaluate('github.n == 3 && !github.e', c), true);
+  assert.equal(evaluate("github.missing || 'x'", c), 'x');
+  assert.equal(evaluate("format('pr:{0}-{1}', github.n, github.a)", c), 'pr:3-Develop');
+  assert.equal(evaluate('github.labels[1].name', c), 'x');
+  assert.equal(evaluate("${{ !cancelled() && (github.a != 'main') }}", c), true);
+  assert.equal(jobRuns(undefined, c), true);
+  assert.equal(jobRuns(false, c), false);
+  assert.throws(() => evaluate('hashFiles(github.a)', c), /unknown function/);
+  assert.throws(() => evaluate("github.a == 'x", c), /unterminated/);
+  assert.throws(() => evaluate('github.a ==', c), /unexpected end/);
+  assert.throws(() => evaluate('(github.a', c), /expected '\)'/);
+  assert.throws(() => evaluate('github.a github.b', c), /unexpected token/);
+  assert.throws(() => evaluate('github.a # x', c), /unexpected '#'/);
+});
+
+const dispatchContext = (head, refName = 'feature/x') => ({
+  github: { event_name: 'workflow_dispatch', repository: REPO, sha: SHA, ref: `refs/heads/${refName}`, ref_name: refName, event: {} },
+  inputs: { pr: '7', head, base: 'develop' },
+});
+const pushContext = (branch, sha = SHA) => ({
+  github: { event_name: 'push', repository: REPO, sha, ref: `refs/heads/${branch}`, ref_name: branch, event: {} },
+  inputs: {},
+});
+
+test('the light gate runs a push of develop, staging and main, a release pull request and a dispatch for the tip', () => {
+  for (const branch of PUSH_BRANCHES) assert.equal(jobRuns(LIGHT_GATE, pushContext(branch)), true, branch);
+  assert.equal(jobRuns(LIGHT_GATE, pushContext('feature/x')), false);
+  for (const [base, head] of [
+    ['staging', 'develop'],
+    ['main', 'staging'],
+  ]) {
+    for (const draft of [true, false]) {
+      const context = prContext('pull_request', { action: 'opened', base, head, draft, labels: [], fork: false });
+      assert.equal(jobRuns(LIGHT_GATE, context), true, `${head} -> ${base}`);
+      assert.equal(jobRuns(RELEASE_PR, context), true, `${head} -> ${base}`);
+      const fork = prContext('pull_request', { action: 'opened', base, head, draft, labels: [], fork: true });
+      assert.equal(jobRuns(LIGHT_GATE, fork), false, `fork ${head} -> ${base}`);
+    }
+  }
+  assert.equal(jobRuns(LIGHT_GATE, dispatchContext(SHA)), true);
+  // A newer commit between the gate's check and the dispatch: the run is skipped.
+  assert.equal(jobRuns(LIGHT_GATE, dispatchContext(OTHER_SHA)), false);
+  assert.equal(jobRuns(LIGHT_GATE, dispatchContext('')), false);
+  assert.equal(jobRuns(`!cancelled() && (${LIGHT_GATE})`, { ...dispatchContext(SHA), __cancelled: true }), false);
+});
+
+test('the gate job runs for a Review 1 comment of OWNER, MEMBER or COLLABORATOR and for a dispatch only', () => {
+  for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+    assert.equal(jobRuns(GATE_IF, commentContext({ body: review1(), association })), true, association);
+    assert.equal(
+      jobRuns(GATE_IF, commentContext({ body: review1().replace('First review with', 'Erster Review mit'), association })),
+      true,
+    );
+    assert.equal(
+      jobRuns(GATE_IF, commentContext({ body: review1().replace('First review', 'Second review'), association })),
+      false,
+    );
+  }
+  assert.equal(jobRuns(GATE_IF, dispatchContext(SHA)), true);
+  for (const comment of ORDINARY_COMMENTS) assert.equal(jobRuns(GATE_IF, commentContext(comment)), false, comment.body);
+});
+
+test('the guard runs for its marker comments, dispatched and release light runs, the sweep and by hand only', () => {
+  for (const body of [review1(), '<!-- DFX-LOCAL-CI:v1 -->\nreport']) {
+    for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+      assert.equal(jobRuns(GUARD_IF, commentContext({ body, association })), true);
+    }
+    assert.equal(jobRuns(GUARD_IF, commentContext({ body, association: 'NONE' })), false);
+  }
+  assert.equal(jobRuns(GUARD_IF, commentContext({ body: `<!-- PR-GUARD:A38:v1 -->${review1()}`, association: 'OWNER' })), false);
+  assert.equal(
+    jobRuns(GUARD_IF, workflowRunContext({ name: 'PR CI', event: 'workflow_dispatch', headBranch: 'feature' })),
+    true,
+  );
+  assert.equal(
+    jobRuns(GUARD_IF, workflowRunContext({ name: 'PR CI', event: 'workflow_dispatch', headBranch: 'feature', fork: true })),
+    false,
+  );
+  assert.equal(jobRuns(GUARD_IF, workflowRunContext({ name: 'PR CI', event: 'push', headBranch: 'develop' })), false);
+  for (const name of ['a38 pr event', 'PR CI']) {
+    assert.equal(
+      jobRuns(GUARD_IF, workflowRunContext({ name, event: 'pull_request', headBranch: 'develop', base: 'staging' })),
+      true,
+    );
+    assert.equal(
+      jobRuns(GUARD_IF, workflowRunContext({ name, event: 'pull_request', headBranch: 'staging', base: 'main' })),
+      true,
+    );
+  }
+  assert.equal(jobRuns(GUARD_IF, { github: { event_name: 'schedule' }, inputs: {} }), true);
+});
+
+test('the canceller enters exactly the light group of the pushed branch, and never a release or protected group', () => {
+  for (const [file, { light }] of Object.entries(CANCELLERS)) {
+    const lightWorkflow = parse(readWorkflow(light));
+    const canceller = parse(readWorkflow(file));
+    for (const branch of ['feature/x', '01a25f9c-ci-after-review-1', 'fix_1.2']) {
+      const pushed = interpolate(canceller.concurrency.group, pushContext(branch, OTHER_SHA));
+      assert.equal(pushed, interpolate(lightWorkflow.concurrency.group, dispatchContext(SHA, branch)), branch);
+      assert.equal(pushed, `${LIGHT_PREFIX[light]}-${branch}`);
+    }
+    // The release pull request run has a group no branch can have; develop, staging and main have their push groups.
+    const release = prContext('pull_request', { action: 'opened', base: 'staging', head: 'develop', draft: false, labels: [], fork: false });
+    assert.equal(interpolate(lightWorkflow.concurrency.group, release), `${LIGHT_PREFIX[light]}-pr:7`);
+    for (const branch of PUSH_BRANCHES) {
+      assert.equal(interpolate(lightWorkflow.concurrency.group, pushContext(branch)), `${LIGHT_PREFIX[light]}-${branch}`);
+    }
+    assert.deepEqual(triggers(canceller).push['branches-ignore'], PUSH_BRANCHES);
+    // Its job never takes a runner on its only trigger.
+    for (const job of Object.values(canceller.jobs)) assert.equal(jobRuns(job.if, pushContext('feature/x')), false);
+  }
+});
+
+test('the gate step filter and dispatch are the pinned ones in the real workflow', () => {
+  const run = parse(readWorkflow('ci-after-review-1.yml')).jobs.dispatch.steps[0].run;
+  for (const piece of [...GATE_EXITS, ...GATE_FILTER, ...GATE_PIECES, GATE_DISPATCH]) assert.ok(run.includes(piece), piece);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Mutation matrix: each mutation alone, applied to the real workflow, makes the rule named fail. A mutation whose text
+// is not found fails as well, so the matrix cannot go stale silently.
+
+export const MUTATIONS = [
+  ['M01 PR CI on pull requests into develop', 'pr.yml', 'branches: [staging, main]\n    types', 'branches: [develop, staging, main]\n    types', ['j']],
+  ['M02 PR CI pull_request without branch filter', 'pr.yml', '    branches: [staging, main]\n    types: [opened, synchronize, reopened]', '    types: [opened, synchronize, reopened]', ['j']],
+  ['M03 PR CI on labeled', 'pr.yml', 'types: [opened, synchronize, reopened]', 'types: [opened, synchronize, reopened, labeled]', ['f']],
+  [
+    'M04 PR CI lint with the old draft/label gate',
+    'pr.yml',
+    `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    # Guard`,
+    "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')\n    runs-on: ubuntu-latest\n    # Guard",
+    ['c', 'j', 'k'],
+  ],
+  ['M05 PR CI dispatch without the head check', 'pr.yml', `(${DISPATCH_CLAUSE})\n    runs-on: ubuntu-latest\n    # Guard`, "(github.event_name == 'workflow_dispatch')\n    runs-on: ubuntu-latest\n    # Guard", ['c', 'j']],
+  ['M06 PR CI summary with always()', 'pr.yml', 'if: ${{ !cancelled() && (', 'if: ${{ always() && (', ['c', 'j']],
+  ['M07 PR CI group per workflow and ref', 'pr.yml', "group: light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}", 'group: ${{ github.workflow }}-${{ github.ref }}', ['d']],
+  ['M08 PR CI release gate without the head repository', 'pr.yml', `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n      # Full`, `    if: ${LIGHT_GATE.replace(' && github.event.pull_request.head.repo.full_name == github.repository', '')}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n      # Full`, ['c', 'j', 'k']],
+  ['M09 PR CI on issue_comment', 'pr.yml', '  push:\n    branches: [develop, staging, main]', '  issue_comment:\n    types: [created]\n  push:\n    branches: [develop, staging, main]', ['f']],
+  ['M10 PR CI dispatch input head optional', 'pr.yml', "      head:\n        description: Head commit to check; the run is skipped unless it is the tip of the chosen branch\n        required: true", "      head:\n        description: Head commit to check; the run is skipped unless it is the tip of the chosen branch\n        required: false", ['f']],
+  ['M11 PR CI cancel-in-progress false', 'pr.yml', '  cancel-in-progress: true', '  cancel-in-progress: false', ['d']],
+  ['M12 a38 pr event for every pull request', 'a38-pr-event.yml', '    branches: [staging, main]\n', '', ['j']],
+  ['M13 a38 pr event job without condition', 'a38-pr-event.yml', `    if: ${RELEASE_PR}\n`, '', ['j', 'k']],
+  ['M14 guard on comments of anyone', 'a38-guard.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))", ')', ['j', 'k']],
+  ['M15 guard on comments of issues', 'a38-guard.yml', "(github.event_name == 'issue_comment' && github.event.issue.pull_request && ", "(github.event_name == 'issue_comment' && ", ['j', 'k']],
+  ['M16 guard on its own comments', 'a38-guard.yml', " && !contains(github.event.comment.body, '<!-- PR-GUARD:')", '', ['j', 'k']],
+  ['M17 guard on every workflow_run', 'a38-guard.yml', "(github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ", "(github.event_name == 'workflow_run' || ", ['j', 'k']],
+  ['M18 guard with the old condition', 'a38-guard.yml', `    if: ${GUARD_IF}`, "    if: ${{ !(github.event_name == 'issue_comment' && github.event.comment.user.type == 'Bot' && contains(github.event.comment.body, '<!-- PR-GUARD:')) }}", ['j', 'k']],
+  ['M19 Release source branch for every pull request into staging or main', 'release-source-branch.yml', `    if: ${RELEASE_PR}\n`, '', ['j', 'k']],
+  ['M20 Release source branch on develop', 'release-source-branch.yml', '    branches:\n      - staging\n      - main', '    branches:\n      - develop\n      - staging\n      - main', ['j']],
+  ['M21 gate for comments of anyone', 'ci-after-review-1.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))", ')', ['j', 'k']],
+  ['M22 gate without the first-review title', 'ci-after-review-1.yml', " && (contains(github.event.comment.body, 'First review with Review session') || contains(github.event.comment.body, 'Erster Review mit Review session'))", '', ['j']],
+  ['M23 gate always', 'ci-after-review-1.yml', "    if: github.event_name == 'workflow_dispatch' || ", "    if: true || github.event_name == 'workflow_dispatch' || ", ['j', 'k']],
+  ['M24 gate dispatches on develop', 'ci-after-review-1.yml', '--ref "$head_ref"', '--ref develop', ['l']],
+  ['M25 gate dispatch without head', 'ci-after-review-1.yml', ' -f head="$head_sha"', '', ['l']],
+  ['M26 gate without the open check', 'ci-after-review-1.yml', `if [ "$state" != 'open' ]; then`, `if false; then`, ['l']],
+  ['M27 gate without the same-repository check', 'ci-after-review-1.yml', `if [ "$head_repo" != "$REPO" ]; then`, `if [ -z "$head_repo" ]; then`, ['l']],
+  ['M28 gate without the base check', 'ci-after-review-1.yml', `if [ "$base_ref" != 'develop' ]; then`, `if false; then`, ['l']],
+  ['M29 gate without the draft label check', 'ci-after-review-1.yml', `if [ "$draft" = 'true' ] && ! jq -e`, `if false && ! jq -e`, ['l']],
+  ['M30 gate draft label case-sensitive', 'ci-after-review-1.yml', '[.labels[].name | ascii_downcase]', '[.labels[].name]', ['l']],
+  ['M31 gate filter without association', 'ci-after-review-1.yml', GATE_FILTER[0], 'select(true)', ['l']],
+  ['M32 gate filter without marker', 'ci-after-review-1.yml', GATE_FILTER[1], 'select(true)', ['l']],
+  ['M33 gate filter without title', 'ci-after-review-1.yml', GATE_FILTER[2], 'select(true)', ['l']],
+  ['M34 gate filter without the head check', 'ci-after-review-1.yml', 'length > 0 and all(. == env.HEAD_SHA)', 'true', ['l']],
+  ['M35 gate filter without the defects check', 'ci-after-review-1.yml', 'length > 0 and all(. == "0")', 'true', ['l']],
+  ['M36 gate starts nothing', 'ci-after-review-1.yml', "light_workflows='pr.yml'", "light_workflows=''", ['l']],
+  ['M37 gate dispatch before its checks', 'ci-after-review-1.yml', `          if [ "$state" != 'open' ]; then`, `          gh workflow run pr.yml --repo "$REPO" --ref "$head_ref"\n          if [ "$state" != 'open' ]; then`, ['l']],
+  ['M38 gate check without exit', 'ci-after-review-1.yml', `rule\\")."\n            exit 0\n          fi\n          export HEAD_SHA`, `rule\\")."\n          fi\n          export HEAD_SHA`, ['l']],
+  ['M39 canceller in another group', 'light-cancel-pr-ci.yml', 'group: light-pr-ci-${{ github.ref_name }}', 'group: light-pr-ci-${{ github.ref }}', ['d']],
+  ['M40 canceller without cancel-in-progress', 'light-cancel-pr-ci.yml', 'cancel-in-progress: true', 'cancel-in-progress: false', ['d']],
+  ['M41 canceller job runs', 'light-cancel-pr-ci.yml', `    if: ${CANCEL_IF}\n`, '', ['d']],
+  ['M41b canceller job runs on push', 'light-cancel-pr-ci.yml', `    if: ${CANCEL_IF}\n`, "    if: github.event_name == 'push'\n", ['d']],
+  ['M42 canceller job with a required check name', 'light-cancel-pr-ci.yml', 'name: cancel older light run', 'name: Build and test', ['l']],
+  ['M43 canceller also on develop', 'light-cancel-pr-ci.yml', 'branches-ignore: [develop, staging, main]', 'branches-ignore: [staging, main]', ['d']],
+  ['M44 CodeQL on pull requests', 'codeql.yml', 'on:\n  workflow_dispatch:', 'on:\n  pull_request:\n  workflow_dispatch:', ['a', 'j', 'k']],
+  ['M45 auto release starts a workflow', 'auto-release-pr.yaml', '          set -euo pipefail\n          failed=""', '          set -euo pipefail\n          gh workflow run pr.yml\n          failed=""', ['i']],
+];
+
+// New workflows that a pull-request event would start, each alone.
+export const NEW_WORKFLOWS = [
+  ['N1 a workflow on issue_comment', 'comment-bot.yml', 'on:\n  issue_comment:\n    types: [created]\njobs:\n  answer:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n', ['a', 'j', 'k']],
+  ['N2 a workflow on pull_request_review', 'review-bot.yml', 'on:\n  pull_request_review:\n    types: [submitted]\njobs:\n  answer:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n', ['a', 'j', 'k']],
+  ['N3 a workflow on workflow_run of PR CI', 'after-ci.yml', 'on:\n  workflow_run:\n    workflows: [PR CI]\n    types: [completed]\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n', ['a', 'e', 'j', 'k']],
+  ['N4 a notice on ready_for_review', 'ci-on-ready.yaml', 'on:\n  pull_request:\n    types: [ready_for_review]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\njobs:\n  notice:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n', ['a', 'j', 'k']],
+  ['N5 a skipped job with a required name on a pull request', 'skipped.yml', 'on:\n  pull_request:\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\njobs:\n  x:\n    name: Build and test\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n', ['a', 'l']],
+];
+
+const rulesOf = (found) => [...new Set(found.map((line) => /: \(([a-z])\) /.exec(line)?.[1]))].sort();
+
+for (const [label, file, from, to, rules] of MUTATIONS) {
+  test(`mutation ${label} fails (${rules.join(', ')})`, () => {
+    const original = readWorkflow(file);
+    assert.ok(original.includes(from), `the mutation text is in ${file}: ${from}`);
+    const mutated = original.replace(from, to);
+    assert.notEqual(mutated, original);
+    const found = problems(file, mutated);
+    for (const rule of rules) assert.ok(rulesOf(found).includes(rule), `${label}: rule (${rule}) fails; got ${found.join('\n')}`);
+  });
+}
+
+for (const [label, file, body, rules] of NEW_WORKFLOWS) {
+  test(`new workflow ${label} fails (${rules.join(', ')})`, () => {
+    const found = problems(file, body);
+    for (const rule of rules) assert.ok(rulesOf(found).includes(rule), `${label}: rule (${rule}) fails; got ${found.join('\n')}`);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The rules that check job contents, on small workflows.
+const lightGood = [
   'on:',
   '  pull_request:',
-  '    types: [opened, synchronize, reopened, labeled]',
+  '    branches: [staging, main]',
+  '    types: [opened, synchronize, reopened]',
   '  push:',
   '    branches: [develop, staging, main]',
   '  workflow_dispatch:',
+  '    inputs:',
+  '      pr:',
+  '        type: string',
+  '      head:',
+  '        required: true',
+  '        type: string',
+  '      base:',
+  '        type: string',
   'concurrency:',
-  `  group: ${GROUP}`,
+  `  group: ${lightGroup('light-pr-ci')}`,
   '  cancel-in-progress: true',
   'jobs:',
-  gatedJob('lint'),
+  `  lint:\n    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n`,
 ].join('\n');
+const light = (body) => problems('pr.yml', body);
 
 test('a compliant light workflow has no problem', () => {
-  assert.deepEqual(light(good), []);
-  assert.deepEqual(light(good.replace(`if: ${GATE}`, `if: \${{ ${GATE.replace(/ \|\| /g, '  ||\n      ')} }}`)), []);
-});
-
-test('(c) a summary job needs exactly !cancelled() && (gate); always() and the bare gate fail', () => {
-  // `build` is the summary job of pr.yml (SUMMARY_JOBS).
-  const withSummary = (condition) =>
-    `${good}  build:\n    needs: [lint]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
-  assert.deepEqual(light(withSummary(`\${{ !cancelled() && (${GATE}) }}`)), []);
-  assert.match(
-    light(withSummary(`always() && (${GATE})`)).join('\n'),
-    /\(c\) summary job build must have exactly the condition !cancelled\(\)/,
-  );
-  assert.match(light(withSummary(GATE)).join('\n'), /\(c\) summary job build must have exactly/);
-  assert.match(light(withSummary('${{ !cancelled() }}')).join('\n'), /\(c\) summary job build must have exactly/);
-  // An ordinary light job keeps the bare gate; `!cancelled()` or `always()` around it fails there.
-  assert.match(
-    light(good.replace(`if: ${GATE}`, `if: \${{ !cancelled() && (${GATE}) }}`)).join('\n'),
-    /\(c\) job lint lacks/,
-  );
-  assert.match(light(good.replace(`if: ${GATE}`, `if: always() && (${GATE})`)).join('\n'), /\(c\) job lint lacks/);
+  assert.deepEqual(light(lightGood), []);
+  assert.deepEqual(light(lightGood.replace(`if: ${LIGHT_GATE}`, `if: \${{ ${LIGHT_GATE.replace(/ \|\| /g, '  ||\n      ')} }}`)), []);
 });
 
 test('(a) a heavy job on an automatic trigger fails; on workflow_dispatch it passes', () => {
@@ -484,47 +1363,33 @@ test('(a) a heavy job on an automatic trigger fails; on workflow_dispatch it pas
     [],
   );
   assert.match(
-    problems(
-      'e2e.yml',
-      heavy.replace('on:\n  push:\n    branches: [develop]', 'on: [workflow_dispatch, schedule]'),
-    ).join('\n'),
+    problems('e2e.yml', heavy.replace('on:\n  push:\n    branches: [develop]', 'on: [workflow_dispatch, schedule]')).join('\n'),
     /\(a\) job e2e/,
   );
-  assert.match(light(good + gatedJob('e2e')).join('\n'), /\(a\) job e2e/);
 });
 
 test('(b) a light job with services, a container or Docker fails', () => {
   assert.match(
-    light(
-      good.replace(
-        '    runs-on: ubuntu-latest\n',
-        '    runs-on: ubuntu-latest\n    services:\n      db:\n        image: postgres\n',
-      ),
-    ).join('\n'),
+    light(lightGood.replace('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    services:\n      db:\n        image: postgres\n')).join('\n'),
     /\(b\) light job lint has services/,
   );
   assert.match(
-    light(good.replace('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    container: node:24\n')).join(
-      '\n',
-    ),
+    light(lightGood.replace('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    container: node:24\n')).join('\n'),
     /\(b\) light job lint has a container/,
   );
   assert.match(
-    light(good.replace('      - run: npm test', '      - uses: docker/build-push-action@v6')).join('\n'),
+    light(lightGood.replace('      - run: npm test', '      - uses: docker/build-push-action@v6')).join('\n'),
     /\(b\) .*Docker action/,
   );
+  assert.match(light(lightGood.replace('      - run: npm test', '      - run: docker compose up -d')).join('\n'), /\(b\) .*runs Docker/);
   assert.match(
-    light(good.replace('      - run: npm test', '      - run: docker compose up -d')).join('\n'),
-    /\(b\) .*runs Docker/,
-  );
-  assert.match(
-    light(good.replace('      - run: npm test', '      - uses: docker://postgres:16')).join('\n'),
+    light(lightGood.replace('      - run: npm test', '      - uses: docker://postgres:16')).join('\n'),
     /\(b\) light job lint uses the Docker action docker:\/\/postgres:16/,
   );
   for (const run of ['sudo systemctl start postgresql', 'sudo service postgresql start', 'pg_ctl -D /tmp/db start']) {
-    assert.match(light(good.replace('npm test', run)).join('\n'), /\(b\) light job lint starts a service/, run);
+    assert.match(light(lightGood.replace('npm test', run)).join('\n'), /\(b\) light job lint starts a service/, run);
   }
-  assert.deepEqual(light(good.replace('npm test', 'echo "the service starts later"')), []);
+  assert.deepEqual(light(lightGood.replace('npm test', 'echo "the service starts later"')), []);
 });
 
 test('(b) a light job with a browser fails; the route ownership gate passes', () => {
@@ -533,15 +1398,13 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
     'npx playwright test --project=chromium',
     'npx playwright test',
     'node scripts/puppeteer-shot.js',
-    // A browser installed or started through a package script of package.json.
     'npm run synpress:setup',
     'npm run synpress:install-chrome',
     'npm run test:e2e:local',
     'npm ci && npm run test:e2e:metamask',
   ]) {
-    assert.match(light(good.replace('npm test', run)).join('\n'), /\(b\) light job lint runs a browser/, run);
+    assert.match(light(lightGood.replace('npm test', run)).join('\n'), /\(b\) light job lint runs a browser/, run);
   }
-  // Package scripts are followed through `npm run`, `yarn` and `pnpm`; scripts without a browser pass.
   const scripts = {
     e2e: 'npm run prepare-e2e && echo done',
     'prepare-e2e': 'yarn browsers',
@@ -551,21 +1414,14 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
   assert.equal(runsBrowser('npm run e2e', scripts), true);
   assert.equal(runsBrowser('pnpm browsers', scripts), true);
   assert.equal(runsBrowser('npm run lint && npm test', scripts), false);
-  for (const run of [
-    'npm run lint',
-    'npm test',
-    'npm run format:md:check',
-    'npm run build:dev',
-    'npm run widget:dev',
-  ]) {
+  for (const run of ['npm run lint', 'npm test', 'npm run format:md:check', 'npm run build:dev', 'npm run widget:dev']) {
     assert.equal(runsBrowser(run), false, run);
   }
   assert.match(
-    light(good.replace('      - run: npm test', '      - uses: browser-actions/setup-chrome@v1')).join('\n'),
+    light(lightGood.replace('      - run: npm test', '      - uses: browser-actions/setup-chrome@v1')).join('\n'),
     /\(b\) .*browser action/,
   );
-  assert.deepEqual(light(good.replace('npm test', 'npx playwright test --project=coverage-gate --no-deps')), []);
-  // Only `--project=coverage-gate --no-deps` alone is exempt, command by command.
+  assert.deepEqual(light(lightGood.replace('npm test', 'npx playwright test --project=coverage-gate --no-deps')), []);
   for (const run of [
     'npx playwright test --project=coverage-gate --reporter=list',
     'npx playwright test --project=coverage-gate --project=chromium --no-deps',
@@ -585,140 +1441,18 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
   ]) {
     assert.equal(runsBrowser(run), false, run);
   }
-  assert.match(
-    light(
-      good.replace('npm test', 'npx playwright test --project=coverage-gate --reporter=list && npx playwright test'),
-    ).join('\n'),
-    /\(b\) light job lint runs a browser/,
-  );
 });
 
-test('(h) control jobs run no build or test tool and only their pinned actions', () => {
-  const signal = (step) =>
-    `on:\n  pull_request:\n    types: [opened]\nconcurrency:\n  group: ${GROUP}\n  cancel-in-progress: true\njobs:\n  event:\n    runs-on: ubuntu-latest\n    steps:\n${step}`;
-  assert.deepEqual(problems('a38-pr-event.yml', signal('      - run: echo "pull request"\n')), []);
-  assert.match(
-    problems('a38-pr-event.yml', signal('      - run: npm ci && npm test\n')).join('\n'),
-    /\(h\) control job event runs a build or test tool/,
-  );
-  assert.match(
-    problems('a38-pr-event.yml', signal('      - run: |\n          git fetch\n          docker build .\n')).join('\n'),
-    /\(h\) control job event runs a build or test tool/,
-  );
-  assert.match(
-    problems('a38-pr-event.yml', signal('      - uses: actions/setup-node@v4\n')).join('\n'),
-    /\(h\) control job event uses actions\/setup-node@v4/,
-  );
-});
-
-test('(i) no automatically started job starts a workflow, a heavy suite, services or a container', () => {
-  const release = (extra, step) =>
-    `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: auto-release-pr\n  cancel-in-progress: false\njobs:\n  create-release-pr:\n    runs-on: ubuntu-latest\n${extra}    steps:\n      - run: ${step}\n`;
-  assert.deepEqual(problems('auto-release-pr.yaml', release('', 'gh pr list')), []);
-  for (const step of [
-    'gh workflow run full-stack-e2e.yml',
-    'gh api -X POST repos/x/y/actions/workflows/e2e.yml/dispatches',
-    'gh run rerun 123',
-  ]) {
-    assert.match(
-      problems('auto-release-pr.yaml', release('', step)).join('\n'),
-      /\(i\) job create-release-pr starts a workflow/,
-    );
-  }
-  assert.match(
-    problems('auto-release-pr.yaml', release('', 'bash e2e-stack/scripts/run.sh')).join('\n'),
-    /\(i\) .*heavy suite command/,
-  );
-  const deploy = (extra) =>
-    `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: deploy-dev\n  cancel-in-progress: true\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n${extra}    steps:\n      - run: echo\n`;
-  assert.deepEqual(problems('dev.yml', deploy('')), []);
-  assert.match(
-    problems('dev.yml', deploy('    services:\n      db:\n        image: postgres:16\n')).join('\n'),
-    /\(i\) job deploy starts automatically and has services/,
-  );
-  assert.match(
-    problems('dev.yml', deploy('    uses: ./.github/workflows/full-stack-e2e.yml\n')).join('\n'),
-    /\(i\) job deploy starts automatically and calls the workflow/,
-  );
-});
-
-test('(c) a missing or changed gate and other pull_request types fail', () => {
-  assert.match(light(good.replace(`    if: ${GATE}\n`, '')).join('\n'), /\(c\) job lint lacks/);
-  assert.match(
-    light(good.replace("labels.*.name, 'ci')", "labels.*.name, 'ci') || true")).join('\n'),
-    /\(c\) job lint lacks/,
-  );
-  // The former clause that skipped the light checks on a `labeled` event for another label fails: such a skipped run
-  // would be the newest suite of the commit and hide a red one.
-  assert.match(
-    light(
-      good.replace(
-        `if: ${GATE}`,
-        "if: github.event_name != 'pull_request' || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci'))",
-      ),
-    ).join('\n'),
-    /\(c\) job lint lacks/,
-  );
-  assert.match(
-    light(good.replace('reopened, labeled]', 'reopened, labeled, unlabeled]')).join('\n'),
-    /\(c\) pull_request types/,
-  );
-  // `ready_for_review` re-added (leaving draft would start CI) and `labeled` dropped both fail.
-  assert.match(
-    light(good.replace('reopened, labeled]', 'reopened, ready_for_review, labeled]')).join('\n'),
-    /\(c\) pull_request types/,
-  );
-  assert.match(light(good.replace('reopened, labeled]', 'reopened]')).join('\n'), /\(c\) pull_request types/);
-  assert.match(
-    light(good.replace('    types: [opened, synchronize, reopened, labeled]\n', '')).join('\n'),
-    /\(c\) pull_request lists no types/,
-  );
-  assert.match(
-    problems('pr.yml', good.replace('  pull_request:', '  pull_request_target:').replace(`    if: ${GATE}\n`, '')).join(
-      '\n',
-    ),
-    /\(c\) job lint lacks/,
-  );
-});
-
-test('(d) a workflow without a cancelling group per pull request and ref fails', () => {
-  assert.match(
-    light(good.replace('  cancel-in-progress: true', '  cancel-in-progress: false')).join('\n'),
-    /\(d\) concurrency has no cancel-in-progress: true/,
-  );
-  assert.match(
-    light(good.replace('github.event.pull_request.number || ', '')).join('\n'),
-    /\(d\) .*pull_request.number/,
-  );
-  assert.match(light(good.replace(' || github.ref', '')).join('\n'), /\(d\) .*github.ref/);
-  assert.match(
-    light(
-      good.replace(
-        GROUP,
-        `${GROUP}\${{ github.event.action == 'labeled' && github.event.label.name != 'ci' && format('-label-{0}', github.run_id) || '' }}`,
-      ),
-    ).join('\n'),
-    /\(d\) the concurrency group must be exactly/,
-  );
-  // Control workflows on pull_request get no exemption, and a push-only workflow is grouped per ref.
-  const signal = (group) =>
-    `on:\n  pull_request:\n    types: [opened]\nconcurrency:\n  group: ${group}\n  cancel-in-progress: true\njobs:\n  event:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
-  assert.deepEqual(problems('a38-pr-event.yml', signal(GROUP)), []);
-  assert.match(
-    problems('a38-pr-event.yml', signal(`${GROUP}-\${{ github.run_id }}`)).join('\n'),
-    /\(d\) the concurrency group must be exactly/,
-  );
-  const pushOnly = (group) =>
-    `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: ${group}\n  cancel-in-progress: true\njobs:\n  event:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
-  assert.deepEqual(problems('a38-pr-event.yml', pushOnly(PUSH_GROUP)), []);
-  assert.match(
-    problems('a38-pr-event.yml', pushOnly(GROUP)).join('\n'),
-    /\(d\) the concurrency group must be exactly \$\{\{ github.workflow \}\}-\$\{\{ github.ref \}\}/,
-  );
-  assert.match(
-    light(good.replace(/concurrency:\n.*\n.*\n/, '')).join('\n'),
-    /\(d\) no workflow-level concurrency group/,
-  );
+test('(c) the light gate, and for the summary exactly !cancelled() && (gate), on every light job', () => {
+  const withSummary = (condition) =>
+    `${lightGood}  build:\n    needs: [lint]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
+  assert.deepEqual(light(withSummary(`\${{ !cancelled() && (${LIGHT_GATE}) }}`)), []);
+  assert.match(light(withSummary(`\${{ always() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) summary job build must have exactly/);
+  assert.match(light(withSummary(LIGHT_GATE)).join('\n'), /\(c\) summary job build must have exactly/);
+  assert.match(light(withSummary('${{ !cancelled() }}')).join('\n'), /\(c\) summary job build must have exactly/);
+  assert.match(light(lightGood.replace(`if: ${LIGHT_GATE}`, `if: \${{ !cancelled() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) job lint lacks/);
+  assert.match(light(lightGood.replace(`    if: ${LIGHT_GATE}\n`, '')).join('\n'), /\(c\) job lint lacks/);
+  assert.match(light(lightGood.replace(`if: ${LIGHT_GATE}`, `if: ${LIGHT_GATE} || contains(github.event.pull_request.labels.*.name, 'ci')`)).join('\n'), /\(c\) job lint lacks/);
 });
 
 test('(e) schedule or workflow_run outside control, and labels other than ci, fail', () => {
@@ -726,105 +1460,68 @@ test('(e) schedule or workflow_run outside control, and labels other than ci, fa
     'on:\n  schedule:\n    - cron: "0 * * * *"\njobs:\n  sweep:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n';
   assert.match(problems('sweep.yml', scheduled).join('\n'), /\(e\) schedule trigger/);
   assert.match(
-    problems(
-      'sweep.yml',
-      scheduled.replace('schedule:\n    - cron: "0 * * * *"', 'workflow_run:\n    workflows: [x]'),
-    ).join('\n'),
+    problems('sweep.yml', scheduled.replace('schedule:\n    - cron: "0 * * * *"', 'workflow_run:\n    workflows: [x]')).join('\n'),
     /\(e\) workflow_run trigger/,
   );
   assert.match(
-    light(good.replace("labels.*.name, 'ci')", "labels.*.name, 'ci:full')")).join('\n'),
-    /\(e\) job lint reacts to the label 'ci:full'/,
-  );
-  assert.match(
-    light(
-      good.replace('      - run: npm test', "      - if: github.event.label.name == 'e2e'\n        run: npm test"),
-    ).join('\n'),
+    light(lightGood.replace('      - run: npm test', "      - if: github.event.label.name == 'e2e'\n        run: npm test")).join('\n'),
     /\(e\) job lint reacts to the label 'e2e'/,
   );
-  assert.match(
-    light(good.replace('      - run: npm test', '      - run: jq \'.name == "ci:full"\'')).join('\n'),
-    /\(e\) line \d+ names the label ci:full/,
-  );
-  assert.deepEqual(labelNames(GATE.replace(/'ci'/g, "'CI'")), ['CI']);
+  assert.match(light(lightGood.replace('      - run: npm test', '      - run: jq \'.name == "ci:full"\'')).join('\n'), /\(e\) line \d+ names the label ci:full/);
+  assert.deepEqual(labelNames("contains(github.event.pull_request.labels.*.name, 'CI')"), ['CI']);
+  assert.deepEqual(labelNames("github.event.label.name == 'ci' && 'e2e' != github.event.label.name"), ['ci', 'e2e']);
 });
 
-test('(f) a light workflow starts only on gated pull_request, push of develop/staging/main and by hand', () => {
-  assert.deepEqual(light(good.replace('  push:\n', '  workflow_call:\n  push:\n')), []);
-  assert.match(
-    light(good.replace('  workflow_dispatch:\n', '')).join('\n'),
-    /\(f\) light workflow lacks workflow_dispatch/,
-  );
-  assert.match(
-    light(good.replace('  push:\n    branches: [develop, staging, main]\n', '')).join('\n'),
-    /\(f\) light workflow lacks push/,
-  );
-  assert.match(
-    light(good.replace('  push:\n    branches: [develop, staging, main]', '  push:')).join('\n'),
-    /\(f\) push must list exactly the branches/,
-  );
-  assert.match(
-    light(good.replace('branches: [develop, staging, main]', 'branches: [develop, feature]')).join('\n'),
-    /\(f\) push must list exactly the branches/,
-  );
-  for (const branches of [
-    '[main]',
-    '[develop]',
-    '[develop, staging]',
-    '[develop, staging, main, feature]',
-    '[develop, develop, main]',
-  ]) {
+test('(f) a light workflow starts only on a release pull request, push of develop/staging/main and by hand', () => {
+  assert.deepEqual(light(lightGood.replace('  push:\n', '  workflow_call:\n  push:\n')), []);
+  assert.match(light(lightGood.replace(/  workflow_dispatch:\n(?: {4,}.*\n)*/, '')).join('\n'), /\(f\) light workflow lacks workflow_dispatch/);
+  assert.match(light(lightGood.replace('  push:\n    branches: [develop, staging, main]\n', '')).join('\n'), /\(f\) light workflow lacks push/);
+  for (const branches of ['[main]', '[develop]', '[develop, staging]', '[develop, staging, main, feature]', '[develop, develop, main]']) {
     assert.match(
-      light(good.replace('branches: [develop, staging, main]', `branches: ${branches}`)).join('\n'),
+      light(lightGood.replace('branches: [develop, staging, main]', `branches: ${branches}`)).join('\n'),
       /\(f\) push must list exactly the branches/,
       branches,
     );
   }
-  assert.deepEqual(light(good.replace('branches: [develop, staging, main]', 'branches: [main, develop, staging]')), []);
-  assert.deepEqual(
-    light(
-      good.replace(
-        'branches: [develop, staging, main]',
-        "branches: [develop, staging, main]\n    paths-ignore: ['**.md']",
-      ),
-    ),
-    [],
-  );
-  assert.match(
-    light(
-      good.replace('branches: [develop, staging, main]', 'branches: [develop, staging, main]\n    tags: [v*]'),
-    ).join('\n'),
-    /\(f\) push has tags/,
-  );
-  assert.match(
-    light(good.replace('  push:\n', '  issue_comment:\n    types: [created]\n  push:\n')).join('\n'),
-    /\(f\) light workflow starts on issue_comment/,
-  );
-  assert.match(
-    light(good.replace('  pull_request:', '  pull_request_target:')).join('\n'),
-    /\(f\) light workflow starts on pull_request_target/,
-  );
-  assert.match(
-    problems('other.yml', 'on:\n  pull_request_target:\n    types: [opened]\njobs: {}\n').join('\n'),
-    /\(f\) pull_request_target outside the control allowlist/,
-  );
+  assert.deepEqual(light(lightGood.replace('branches: [develop, staging, main]', 'branches: [main, develop, staging]')), []);
+  assert.match(light(lightGood.replace('branches: [develop, staging, main]', 'branches: [develop, staging, main]\n    tags: [v*]')).join('\n'), /\(f\) push has tags/);
+  assert.match(light(lightGood.replace('      base:\n        type: string\n', '')).join('\n'), /\(f\) workflow_dispatch must have exactly the inputs/);
+  assert.match(light(lightGood.replace('  pull_request:', '  pull_request_target:')).join('\n'), /\(f\) light workflow starts on pull_request_target/);
+  assert.match(problems('other.yml', 'on:\n  pull_request_target:\n    types: [opened]\njobs: {}\n').join('\n'), /\(f\) pull_request_target outside the control allowlist/);
 });
 
 test('(g) deploy and serialized control workflows keep their pinned concurrency', () => {
   const deploy = (group, cancel) =>
     `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: ${group}\n  cancel-in-progress: ${cancel}\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
-  assert.deepEqual(
-    problems('dev.yml', deploy('deploy-dev', true)).filter((p) => p.includes('(g)')),
-    [],
-  );
+  assert.deepEqual(problems('dev.yml', deploy('deploy-dev', true)).filter((p) => p.includes('(g)')), []);
   assert.match(problems('dev.yml', deploy('deploy-dev', false)).join('\n'), /\(g\) cancel-in-progress must stay true/);
+  assert.match(problems('dev.yml', deploy('deploy-dev-${{ github.ref }}', true)).join('\n'), /\(g\) the concurrency group/);
   assert.match(
-    problems('dev.yml', deploy('deploy-dev-${{ github.ref }}', true)).join('\n'),
-    /\(g\) the concurrency group/,
+    problems('ci-after-review-1.yml', readWorkflow('ci-after-review-1.yml').replace('cancel-in-progress: false', 'cancel-in-progress: true')).join('\n'),
+    /\(g\) cancel-in-progress must stay false/,
   );
-  const release = (cancel) =>
-    `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: auto-release-pr\n  cancel-in-progress: ${cancel}\njobs:\n  create-release-pr:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
-  assert.deepEqual(problems('auto-release-pr.yaml', release(false)), []);
-  assert.match(problems('auto-release-pr.yaml', release(true)).join('\n'), /\(g\) cancel-in-progress must stay false/);
-  assert.deepEqual(labelNames("github.event.label.name == 'ci' && 'e2e' != github.event.label.name"), ['ci', 'e2e']);
+});
+
+test('(h) control jobs run no build or test tool and only their pinned actions', () => {
+  const signal = (step) =>
+    `on:\n  pull_request:\n    branches: [staging, main]\n    types: [opened]\nconcurrency:\n  group: ${GROUP}\n  cancel-in-progress: true\njobs:\n  event:\n    if: ${RELEASE_PR}\n    runs-on: ubuntu-latest\n    steps:\n${step}`;
+  assert.deepEqual(problems('a38-pr-event.yml', signal('      - run: echo "pull request"\n')), []);
+  assert.match(problems('a38-pr-event.yml', signal('      - run: npm ci && npm test\n')).join('\n'), /\(h\) control job event runs a build or test tool/);
+  assert.match(problems('a38-pr-event.yml', signal('      - uses: actions/setup-node@v4\n')).join('\n'), /\(h\) control job event uses actions\/setup-node@v4/);
+  assert.match(
+    problems('ci-after-review-1.yml', readWorkflow('ci-after-review-1.yml').replace("light_workflows='pr.yml'", "light_workflows='pr.yml'\n          npx something")).join('\n'),
+    /\(h\) control job dispatch runs a build or test tool/,
+  );
+});
+
+test('(i) no automatically started job starts a workflow, a heavy suite, services or a container', () => {
+  const deploy = (extra) =>
+    `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: deploy-dev\n  cancel-in-progress: true\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n${extra}    steps:\n      - run: echo\n`;
+  assert.deepEqual(problems('dev.yml', deploy('')), []);
+  assert.match(problems('dev.yml', deploy('    services:\n      db:\n        image: postgres:16\n')).join('\n'), /\(i\) job deploy starts automatically and has services/);
+  assert.match(problems('dev.yml', deploy('    uses: ./.github/workflows/full-stack-e2e.yml\n')).join('\n'), /\(i\) job deploy starts automatically and calls the workflow/);
+  for (const step of ['gh api -X POST repos/x/y/actions/workflows/e2e.yml/dispatches', 'gh run rerun 123']) {
+    assert.match(problems('dev.yml', deploy('').replace('run: echo', `run: ${step}`)).join('\n'), /\(i\) job deploy starts a workflow/);
+  }
+  assert.match(problems('dev.yml', deploy('').replace('run: echo', 'run: bash e2e-stack/scripts/run.sh')).join('\n'), /\(i\) .*heavy suite command/);
 });
