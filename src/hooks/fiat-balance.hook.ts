@@ -67,6 +67,7 @@ export interface FiatBalanceSell {
   minVolume?: number;
   maxVolume?: number;
   isValid: boolean;
+  /** The quote error of a refused sale (`QuoteError` of the DFX API, for example `AmountTooLow`). */
   error?: string;
 }
 

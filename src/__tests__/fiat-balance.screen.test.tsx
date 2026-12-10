@@ -93,6 +93,7 @@ import FiatBalanceScreen, {
   parseFiatAmount,
   parseFiatCurrency,
   plainTransfer,
+  sellRefusalCode,
   walletPaymentText,
 } from '../screens/fiat-balance.screen';
 
@@ -309,6 +310,11 @@ describe('parsers', () => {
 
   it('reads the code of an API failure', () => {
     expect(fiatErrorCode(apiError('KYC_REQUIRED'))).toBe('KYC_REQUIRED');
+    // A quote error of a refused sale: only those with a text of the page are named, never an inherited key.
+    expect(sellRefusalCode('LimitExceeded')).toBe('LIMIT_EXCEEDED');
+    expect(sellRefusalCode('KycDataRequired')).toBe('KYC_REQUIRED');
+    expect(sellRefusalCode('toString')).toBeUndefined();
+    expect(sellRefusalCode(undefined)).toBeUndefined();
     expect(fiatErrorCode({ code: 404 })).toBeUndefined();
     expect(fiatErrorCode(undefined)).toBeUndefined();
     expect(fiatErrorCode(null)).toBeUndefined();
@@ -649,7 +655,8 @@ describe('FiatBalanceScreen', () => {
     });
 
     it('shows a sale the API refused without its address, and goes back to the form', async () => {
-      mockSell.mockResolvedValueOnce({ ...SELL, isValid: false, error: 'AMOUNT_TOO_LOW' });
+      // The sell answer names a quote error of the DFX API.
+      mockSell.mockResolvedValueOnce({ ...SELL, isValid: false, error: 'AmountTooLow' });
       renderAt('?action=sell&currency=EUR');
       fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
       type('Amount of the asset', '1');
@@ -665,6 +672,28 @@ describe('FiatBalanceScreen', () => {
       await press('Change the sale');
       expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
       expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    });
+
+    it('offers the verification for a sale refused with a KYC quote error', async () => {
+      mockSell.mockResolvedValueOnce({ ...SELL, isValid: false, error: 'KycRequired' });
+      renderAt('?action=sell&currency=EUR');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '1');
+      await press('Continue');
+
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('Please complete your verification first.');
+      expect(screen.getByRole('button', { name: 'Complete verification' })).toBeInTheDocument();
+    });
+
+    it('shows the fallback text of a sale refused with a quote error the page has no text for', async () => {
+      mockSell.mockResolvedValueOnce({ ...SELL, isValid: false, error: 'AmountTooHigh' });
+      renderAt('?action=sell&currency=EUR');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '1');
+      await press('Continue');
+
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('This sale cannot be placed.');
+      expect(screen.queryByRole('button', { name: 'Complete verification' })).not.toBeInTheDocument();
     });
 
     it('shows the fallback text of a refused sale without a code', async () => {

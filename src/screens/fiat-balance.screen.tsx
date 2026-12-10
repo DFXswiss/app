@@ -64,6 +64,24 @@ const ERROR_TEXTS: Record<string, string> = {
   TRANSACTIONS_PAUSED: 'This function is paused at the moment. Please try again later.',
 };
 
+// A refused sale (`isValid: false`) names a quote error of the DFX API (`QuoteError`, `AmountTooLow`, …), not one of the
+// codes above. Those with the same meaning as one of them show its text; every other quote error shows the page's text
+// for a sale that cannot be placed.
+const QUOTE_ERROR_CODES: Record<string, string> = {
+  AmountTooLow: 'AMOUNT_TOO_LOW',
+  LimitExceeded: 'LIMIT_EXCEEDED',
+  AssetUnsupported: 'ASSET_UNSUPPORTED',
+  CurrencyUnsupported: 'CURRENCY_UNSUPPORTED',
+  KycRequired: KYC_REQUIRED,
+  KycDataRequired: KYC_REQUIRED,
+};
+
+export function sellRefusalCode(quoteError: string | undefined): string | undefined {
+  return quoteError !== undefined && Object.hasOwn(QUOTE_ERROR_CODES, quoteError)
+    ? QUOTE_ERROR_CODES[quoteError]
+    : undefined;
+}
+
 const UNKNOWN_ERROR = 'Something went wrong. Please try again.';
 
 export function parseFiatAction(value: string | null): FiatOrderAction | undefined {
@@ -529,7 +547,9 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   if (info && !info.isValid) {
     return (
       <StyledVerticalStack gap={4} full>
-        <FailureView failure={failureOf({ code: info.error, message: 'This sale cannot be placed.' })} />
+        <FailureView
+          failure={failureOf({ code: sellRefusalCode(info.error), message: 'This sale cannot be placed.' })}
+        />
         <StyledButton
           width={StyledButtonWidth.FULL}
           label={translate(SCREEN, 'Change the sale')}

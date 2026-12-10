@@ -200,7 +200,7 @@ test.describe('Fiat balance orders', () => {
   });
 
   test('shows a sale the API refused without its deposit address', async ({ page }) => {
-    const unexpected = await open(page, 'sell', 'CHF', { sell: { ...SELL, isValid: false, error: 'AMOUNT_TOO_LOW' } });
+    const unexpected = await open(page, 'sell', 'CHF', { sell: { ...SELL, isValid: false, error: 'AmountTooLow' } });
     await page.getByLabel('Asset', { exact: true }).selectOption(String(BTC.id));
     await page.getByLabel('Amount of the asset').fill('0.00001');
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
