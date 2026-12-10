@@ -71,7 +71,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import SumsubWebSdk from '@sumsub/websdk-react';
-import { ReactNode, RefObject, useEffect, useRef, useState } from 'react';
+import { ReactNode, RefObject, useEffect, useRef, useState, type JSX } from 'react';
 import { isMobile } from 'react-device-detect';
 import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
@@ -92,6 +92,13 @@ import { useWalletContext } from '../contexts/wallet.context';
 import { useGeoLocation } from '../hooks/geo-location.hook';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
+import {
+  EMPTY_KYC_ADDRESS,
+  kycPrefillForAccountType,
+  showsOrganization,
+  useKycPrefill,
+  useMailPrefill,
+} from '../hooks/kyc-prefill.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { createKeyedSerial } from '../util/single-flight';
@@ -147,7 +154,7 @@ export default function KycScreen(): JSX.Element {
   const { isInitialized, params } = useAppHandlingContext();
   // a session or launch credentials from the link are applied once the wallet context is initialized
   const { isInitialized: isWalletInitialized } = useWalletContext();
-  const reloadedForAccount = useRef<number>();
+  const reloadedForAccount = useRef<number | undefined>(undefined);
   const wasWalletInitialized = useRef(false);
 
   const paramKycCode = new URLSearchParams(search).get('code');
@@ -210,6 +217,7 @@ export default function KycScreen(): JSX.Element {
             )}
           </p>
           <StyledButton
+            className="dfx-wallet-danger"
             width={StyledButtonWidth.MIN}
             label={translate('general/actions', 'Logout')}
             onClick={() => logout()}
@@ -367,7 +375,7 @@ interface KycContentProps {
 
 function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const { clearParams } = useNavigation();
-  const { translate, changeLanguage, processingKycData } = useSettingsContext();
+  const { translate, changeLanguage } = useSettingsContext();
   const { reloadUser } = useUserContext();
   const { getKycInfo, continueKyc, startStep, addTransferClient, cancelStep } = useKyc();
   const { nameToString } = useKycHelper();
@@ -418,14 +426,14 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   useEffect(() => {
     if (params.autoStart !== 'true') {
       setIsAutoStarting(false);
-    } else if (!processingKycData) {
+    } else {
       onLoad(true).finally(() => {
         if (!isMounted.current) return;
         setIsAutoStarting(false);
         setParams({ autoStart: undefined });
       });
     }
-  }, [processingKycData]);
+  }, []);
 
   useEffect(() => {
     if (info) {
@@ -752,7 +760,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
 }
 
 interface EditProps {
-  rootRef: RefObject<HTMLDivElement>;
+  rootRef: RefObject<HTMLDivElement | null>;
   mode: Mode;
   code: string;
   isLoading: boolean;
@@ -874,6 +882,7 @@ function KycEdit(props: EditProps): JSX.Element {
 function ContactData({ code, mode, isLoading, step, onDone, onBack, showLinkHint }: EditProps): JSX.Element {
   const { translate, translateError } = useSettingsContext();
   const { setContactData } = useKyc();
+  const mail = useMailPrefill();
 
   const [isUpdating, setIsUpdating] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
@@ -884,7 +893,7 @@ function ContactData({ code, mode, isLoading, step, onDone, onBack, showLinkHint
     control,
     handleSubmit,
     formState: { isValid, errors },
-  } = useForm<KycContactData>({ mode: 'onTouched' });
+  } = useForm<KycContactData>({ mode: 'onTouched', defaultValues: { mail } });
 
   function showMailConfirmation(data: KycContactData): void {
     setPendingData(data);
@@ -983,47 +992,58 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
   const { allowedCountries, allowedOrganizationCountries, translate, translateError } = useSettingsContext();
   const { setPersonalData } = useKyc();
   const { accountTypeToString } = useKycHelper();
+  const prefill = useKycPrefill();
 
   const { countryCode } = useGeoLocation();
 
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string>();
 
+  // the values of a link only pre-fill the form; the customer submits it (SEC-082)
   const {
     control,
     handleSubmit,
     getValues,
+    setValue,
     reset,
     formState: { isValid, errors },
-  } = useForm<KycPersonalData>({ mode: 'onTouched', defaultValues: { organizationAddress: {} } });
+  } = useForm<KycPersonalData>({
+    mode: 'onTouched',
+    defaultValues: { ...prefill.personalData, accountType: prefill.accountType, organizationAddress: {} },
+  });
 
   const selectedAccountType = useWatch({ control, name: 'accountType' });
+  const ipCountry = allowedCountries.find((c) => c.symbol === countryCode);
 
+  // the values of the link for the chosen account type, applied only when the account type changes
   useEffect(() => {
     if (!selectedAccountType) return;
-
-    const ipCountry = allowedCountries.find((c) => c.symbol === countryCode);
 
     reset({
       ...getValues(),
       accountType: selectedAccountType,
-      address: {
-        street: undefined,
-        zip: undefined,
-        city: undefined,
-        country: ipCountry,
-      },
-      organizationAddress: {
-        street: undefined,
-        zip: undefined,
-        city: undefined,
-        country: undefined,
-      },
+      ...kycPrefillForAccountType(prefill, selectedAccountType, ipCountry),
     });
-  }, [selectedAccountType, countryCode, allowedCountries]);
+  }, [selectedAccountType]);
+
+  // a late location or country list only fills an empty country; it never resets what the customer entered
+  useEffect(() => {
+    if (!selectedAccountType) return;
+
+    const { address, organizationAddress } = kycPrefillForAccountType(prefill, selectedAccountType, ipCountry);
+    fillEmptyCountry('address.country', address.country);
+    fillEmptyCountry('organizationAddress.country', organizationAddress.country);
+  }, [countryCode, allowedCountries, allowedOrganizationCountries]);
+
+  function fillEmptyCountry(name: 'address.country' | 'organizationAddress.country', country?: Country) {
+    if (country && !getValues(name)) setValue(name, country, { shouldValidate: true });
+  }
 
   function onSubmit(data: KycPersonalData) {
     if (!step.session) return;
+
+    // the organization fields are not shown for this account type, so nothing of them is sent
+    const organization = showsOrganization(data.accountType);
 
     setIsUpdating(true);
     setError(undefined);
@@ -1032,8 +1052,10 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
       firstName: normalizeApostrophes(data.firstName),
       lastName: normalizeApostrophes(data.lastName),
       address: normalizeAddressApostrophes(data.address),
-      organizationName: normalizeApostrophes(data.organizationName),
-      organizationAddress: normalizeAddressApostrophes(data.organizationAddress),
+      organizationName: organization ? normalizeApostrophes(data.organizationName) : undefined,
+      organizationAddress: organization
+        ? normalizeAddressApostrophes(data.organizationAddress)
+        : { ...EMPTY_KYC_ADDRESS },
     })
       .then(() => (mode === Mode.KYC ? onDone() : onBack()))
       .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))

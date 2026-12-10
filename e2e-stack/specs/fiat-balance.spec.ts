@@ -48,7 +48,7 @@ test.describe('Fiat balance orders', () => {
 
     const details = page.getByTestId('fiat-deposit-details');
     await expect(details).toBeVisible({ timeout: 15000 });
-    const deposit = await apiGet<Deposit>('fiat-balance/deposit?currency=EUR', { jwt: user.jwt });
+    const deposit = await apiGet<Deposit>('fiatBalance/deposit?currency=EUR', { jwt: user.jwt });
     await expect(details).toContainText(deposit.iban);
     await expect(details).toContainText(deposit.bic);
     if (deposit.reference) await expect(details).toContainText(deposit.reference);
@@ -74,7 +74,7 @@ test.describe('Fiat balance orders', () => {
     await page.getByRole('button', { name: 'Buy', exact: true }).click();
 
     await expect(page.getByText('Your available balance is too low for this amount.')).toBeVisible({ timeout: 15000 });
-    const orders = await apiGet<Order[]>('fiat-balance/orders', { jwt: user.jwt });
+    const orders = await apiGet<Order[]>('fiatBalance/orders', { jwt: user.jwt });
     expect(orders.filter((order) => order.type === 'Buy')).toEqual([]);
   });
 
@@ -90,7 +90,7 @@ test.describe('Fiat balance orders', () => {
     await page.getByRole('button', { name: 'Pay out', exact: true }).click();
 
     await expect(page.getByText('Your available balance is too low for this amount.')).toBeVisible({ timeout: 15000 });
-    const orders = await apiGet<Order[]>('fiat-balance/orders', { jwt: user.jwt });
+    const orders = await apiGet<Order[]>('fiatBalance/orders', { jwt: user.jwt });
     expect(orders.filter((order) => order.type === 'Payout')).toEqual([]);
   });
 
@@ -103,7 +103,7 @@ test.describe('Fiat balance orders', () => {
     await asset.selectOption({ index: 1 });
     await page.getByLabel('Amount of the asset').fill('0.1');
     const answer = page.waitForResponse(
-      (response) => response.request().method() === 'PUT' && response.url().endsWith('/v1/fiat-balance/sell'),
+      (response) => response.request().method() === 'PUT' && response.url().endsWith('/v1/fiatBalance/sell'),
     );
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     const sell = (await (await answer).json()) as { depositAddress: string; isValid: boolean };

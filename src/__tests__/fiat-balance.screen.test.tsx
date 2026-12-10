@@ -127,7 +127,8 @@ const SELL = {
   blockchain: 'Bitcoin',
   asset: { id: 1, name: 'BTC', blockchain: 'Bitcoin' },
   amount: 0.001,
-  currency: 'CHF',
+  // The API answers the target currency as FiatDto, an object.
+  currency: { id: 1, name: 'CHF' },
   estimatedAmount: 80.12,
   isValid: true,
 };
@@ -301,6 +302,9 @@ describe('parsers', () => {
     expect(transfer).toEqual({ asset: ASSETS[0], amount: 0.001, depositAddress: 'bcrt1qdeposit' });
     const foreign = { ...SELL, asset: { id: 99, name: 'X', blockchain: 'Y' } };
     expect(plainTransfer(foreign as never, ASSETS as never)).toBeUndefined();
+    // The API may leave the deposit address out (optional in SellPaymentInfoDto): nothing to transfer to.
+    const { depositAddress: _address, ...withoutAddress } = SELL;
+    expect(plainTransfer(withoutAddress as never, ASSETS as never)).toBeUndefined();
   });
 
   it('reads the code of an API failure', () => {
@@ -615,6 +619,33 @@ describe('FiatBalanceScreen', () => {
 
       expect(screen.getByText('Send exactly this amount to the deposit address.')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+    });
+
+    it('shows the estimate in the currency of the page, not the object the API answers', async () => {
+      mockSell.mockResolvedValue({ ...SELL, currency: { id: 2, name: 'EUR' }, estimatedAmount: 70.5 });
+      renderAt('?action=sell&currency=EUR');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '1');
+      await press('Continue');
+
+      const details = screen.getByTestId('fiat-sell-details');
+      expect(details).toHaveTextContent(fiat(70.5, 'EUR'));
+      expect(details).not.toHaveTextContent('[object Object]');
+    });
+
+    it('offers neither a payment nor a manual transfer for a sale without a deposit address', async () => {
+      const { depositAddress: _address, ...withoutAddress } = SELL;
+      mockSell.mockResolvedValue(withoutAddress);
+      renderAt('?action=sell&currency=CHF');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '1');
+      await press('Continue');
+
+      expect(screen.getByTestId('fiat-sell-details')).not.toHaveTextContent('Deposit address');
+      expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Send exactly this amount to the deposit address.')).not.toBeInTheDocument();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('Something went wrong. Please try again.');
+      expect(mockSendTransaction).not.toHaveBeenCalled();
     });
 
     it('shows a sale the API refused without its address, and goes back to the form', async () => {

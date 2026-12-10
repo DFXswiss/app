@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 
 // The DFX API order routes of the customer fiat balances (EUR and CHF). The balances themselves are shown only in the
 // passkey wallet, from wallet-api; these routes place the orders behind them. @dfx.swiss/react has no hook family for
-// /v1/fiat-balance yet, so the calls go through useApi().call here until the SDK adds one (see the pull request).
+// /v1/fiatBalance yet, so the calls go through useApi().call here until the SDK adds one (see the pull request).
 
 export type FiatBalanceCurrency = 'EUR' | 'CHF';
 
@@ -48,13 +48,20 @@ export interface FiatBalanceSellAsset {
   blockchain: string;
 }
 
+/** The target currency of a sale as the API answers it (`FiatDto`), an object and not the currency code. */
+export interface FiatBalanceSellCurrency {
+  id: number;
+  name: string;
+}
+
+/** `PUT fiatBalance/sell` answers the sell payment info of the DFX API (`SellPaymentInfoDto`), the fields read here. */
 export interface FiatBalanceSell {
   id: number;
-  depositAddress: string;
+  depositAddress?: string;
   blockchain: string;
   asset: FiatBalanceSellAsset;
   amount: number;
-  currency: FiatBalanceCurrency;
+  currency: FiatBalanceSellCurrency;
   estimatedAmount: number;
   exchangeRate?: number;
   minVolume?: number;
@@ -94,10 +101,10 @@ export function useFiatBalance(): FiatBalanceApi {
   return useMemo(
     () => ({
       getDeposit: (currency) =>
-        call<FiatBalanceDeposit>({ url: `fiat-balance/deposit?currency=${currency}`, method: 'GET' }),
-      buy: (data) => call<FiatBalanceOrder>({ url: 'fiat-balance/buy', method: 'POST', data }),
-      sell: (data) => call<FiatBalanceSell>({ url: 'fiat-balance/sell', method: 'PUT', data }),
-      payout: (data) => call<FiatBalanceOrder>({ url: 'fiat-balance/payout', method: 'POST', data }),
+        call<FiatBalanceDeposit>({ url: `fiatBalance/deposit?currency=${currency}`, method: 'GET' }),
+      buy: (data) => call<FiatBalanceOrder>({ url: 'fiatBalance/buy', method: 'POST', data }),
+      sell: (data) => call<FiatBalanceSell>({ url: 'fiatBalance/sell', method: 'PUT', data }),
+      payout: (data) => call<FiatBalanceOrder>({ url: 'fiatBalance/payout', method: 'POST', data }),
     }),
     [call],
   );

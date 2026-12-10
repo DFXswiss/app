@@ -1,5 +1,8 @@
 {
   "serviceNotice": true,
   "passwordWallet": false,
+  "debugQuery": false,
+  "walletInvitation": false,
+  "pwaAppShell": false,
   "fiatBalances": false
 }

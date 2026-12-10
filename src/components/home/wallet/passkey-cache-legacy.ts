@@ -87,3 +87,49 @@ export function dropLegacyCredentialEntries(
     return 'unavailable';
   }
 }
+
+export type CredentialCacheMove = 'unavailable' | 'clean' | 'moved' | 'merged';
+
+function credentialIdOfEntry(entry: unknown): string | undefined {
+  return isRecord(entry) && typeof entry.credentialId === 'string' && entry.credentialId
+    ? entry.credentialId
+    : undefined;
+}
+
+function readList(storage: Storage, key: string): unknown[] | null | 'invalid' {
+  const raw = storage.getItem(key);
+  if (raw === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : 'invalid';
+  } catch {
+    return 'invalid';
+  }
+}
+
+// A STG or DEV build on localhost kept its cache under the key of the environment's app host until its cache got a
+// key of its own (`<prefix>.<env>.localhost`, wallet-client.ts). This moves those entries to the new key, so their
+// credential ids stay in `excludeCredentials`: entries already under the new key win, the others are added, and the
+// old key is removed. A value at either key that is not a JSON list is left as it is, and so is the old key then.
+// No step ever throws: a storage that cannot be read or written leaves both keys to the SDK as they are.
+export function moveCredentialEntries(storage: Storage | undefined, from: string, to: string): CredentialCacheMove {
+  if (!storage) return 'unavailable';
+  try {
+    const moving = readList(storage, from);
+    if (moving === null || moving === 'invalid') return 'clean';
+    const present = readList(storage, to);
+    if (present === 'invalid') return 'clean';
+
+    const kept = present ?? [];
+    const keptIds = new Set(kept.map(credentialIdOfEntry).filter((id): id is string => id !== undefined));
+    const added = moving.filter((entry) => {
+      const id = credentialIdOfEntry(entry);
+      return id === undefined || !keptIds.has(id);
+    });
+    storage.setItem(to, JSON.stringify([...kept, ...added]));
+    storage.removeItem(from);
+    return present === null ? 'moved' : 'merged';
+  } catch {
+    return 'unavailable';
+  }
+}

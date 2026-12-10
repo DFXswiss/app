@@ -42,7 +42,7 @@ interface FormData {
 const equalKeys = (a: TransactionFilterKey[] | undefined, b: TransactionFilterKey[] | undefined) =>
   !(a || b) || (a && b && a.length === b.length && a.every((v) => b.includes(v)));
 
-export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTMLDivElement> }) {
+export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTMLDivElement | null> }) {
   const { filterCT, keyCT, generateKeyCT, deleteKeyCT, updateFilterCT } = useUserContext();
   const { lang } = useAppParams();
   const { translate } = useSettingsContext();
@@ -180,7 +180,7 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
                 <StyledDataTableRow label={translate('screens/payment', 'API key')}>
                   <div className="flex flex-row gap-2">
                     <p>{blankedAddress(keyCT, { width })}</p>
-                    <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(keyCT ?? '')} />
+                    <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(keyCT)} />
                   </div>
                 </StyledDataTableRow>
                 {apiSecret && (

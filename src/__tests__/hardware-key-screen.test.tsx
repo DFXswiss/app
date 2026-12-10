@@ -9,6 +9,13 @@ jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ session: mockSession }),
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn }),
 }));
+// The roles of the RealUnit dashboard; a case adds the RealUnit role to show that the one constant brings it back.
+let mockDashboardRoles = ['Admin', 'Compliance'];
+jest.mock('src/config/realunit-dashboard-roles', () => ({
+  get REALUNIT_DASHBOARD_ROLES() {
+    return mockDashboardRoles;
+  },
+}));
 jest.mock('src/contexts/wallet.context', () => ({ useWalletContext: () => ({ isInitialized: mockIsInitialized }) }));
 jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('src/components/hardware-key/hardware-key-gate', () => ({
@@ -28,6 +35,7 @@ beforeEach(() => {
   mockIsLoggedIn = true;
   mockIsInitialized = true;
   mockNavigate.mockClear();
+  mockDashboardRoles = ['Admin', 'Compliance'];
 });
 
 describe('HardwareKeyScreen', () => {
@@ -36,10 +44,27 @@ describe('HardwareKeyScreen', () => {
     expect(screen.getByTestId('gate')).toHaveAttribute('data-proof-for', HARDWARE_KEY_ROLES.join(','));
   });
 
-  it.each(Object.entries(STAFF_HOME))('opens the staff area of %s', (role, path) => {
-    mockSession = { role };
+  it.each(Object.entries(STAFF_HOME).filter(([role]) => role !== 'RealUnit'))(
+    'opens the staff area of %s',
+    (role, path) => {
+      mockSession = { role };
+      render(<HardwareKeyScreen />);
+      expect(mockNavigate).toHaveBeenCalledWith(path, { replace: true });
+    },
+  );
+
+  it('sends the RealUnit role to the home page while the RealUnit dashboard leaves it out', () => {
+    mockSession = { role: 'RealUnit' };
     render(<HardwareKeyScreen />);
-    expect(mockNavigate).toHaveBeenCalledWith(path, { replace: true });
+    expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true });
+    expect(mockNavigate).not.toHaveBeenCalledWith('/realunit', expect.anything());
+  });
+
+  it('opens the RealUnit dashboard for the RealUnit role once REALUNIT_DASHBOARD_ROLES lists it', () => {
+    mockDashboardRoles = ['Admin', 'Compliance', 'RealUnit'];
+    mockSession = { role: 'RealUnit' };
+    render(<HardwareKeyScreen />);
+    expect(mockNavigate).toHaveBeenCalledWith('/realunit', { replace: true });
   });
 
   it('goes to the home page for a role without a staff screen', () => {

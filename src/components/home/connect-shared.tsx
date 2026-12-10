@@ -1,14 +1,17 @@
 import { Blockchain } from '@dfx.swiss/react';
-import type { RefObject } from 'react';
+import type { RefObject, JSX } from 'react';
 import { BitcoinAddressType } from '../../config/key-path';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { useReportDisplayedError } from '../../hooks/report-displayed-error.hook';
+import { SignInfo } from '../../hooks/sign-in-challenge.hook';
 
 export type Account =
   | {
       address: string;
       signature?: string;
+      // the sign info the given signature was made for
+      signInfo?: SignInfo;
       key?: string;
       accountIndex?: number;
       index?: number;
@@ -22,8 +25,8 @@ export interface Address {
 }
 
 export interface ConnectProps {
-  rootRef: RefObject<HTMLDivElement>;
-  scrollRef?: RefObject<HTMLDivElement>;
+  rootRef: RefObject<HTMLDivElement | null>;
+  scrollRef?: RefObject<HTMLDivElement | null>;
   wallet: WalletType;
   blockchain?: Blockchain;
   isConnect: boolean;
@@ -33,7 +36,7 @@ export interface ConnectProps {
 }
 
 export interface ConnectContentProps {
-  rootRef: RefObject<HTMLDivElement>;
+  rootRef: RefObject<HTMLDivElement | null>;
   back: () => void;
   connect: (chain?: Blockchain) => Promise<void>;
   isConnecting: boolean;

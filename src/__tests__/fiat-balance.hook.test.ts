@@ -16,7 +16,7 @@ describe('useFiatBalance', () => {
     const { result } = renderHook(() => useFiatBalance());
 
     await expect(result.current.getDeposit('CHF')).resolves.toEqual({ id: 1 });
-    expect(mockCall).toHaveBeenCalledWith({ url: 'fiat-balance/deposit?currency=CHF', method: 'GET' });
+    expect(mockCall).toHaveBeenCalledWith({ url: 'fiatBalance/deposit?currency=CHF', method: 'GET' });
   });
 
   it('places buy, sell and payout orders', async () => {
@@ -27,9 +27,9 @@ describe('useFiatBalance', () => {
     await result.current.payout({ currency: 'EUR', amount: 7.5, bankAccountId: 3 });
 
     expect(mockCall.mock.calls).toEqual([
-      [{ url: 'fiat-balance/buy', method: 'POST', data: { currency: 'EUR', amount: 10, assetId: 2 } }],
-      [{ url: 'fiat-balance/sell', method: 'PUT', data: { assetId: 2, currency: 'EUR', amount: 0.5 } }],
-      [{ url: 'fiat-balance/payout', method: 'POST', data: { currency: 'EUR', amount: 7.5, bankAccountId: 3 } }],
+      [{ url: 'fiatBalance/buy', method: 'POST', data: { currency: 'EUR', amount: 10, assetId: 2 } }],
+      [{ url: 'fiatBalance/sell', method: 'PUT', data: { assetId: 2, currency: 'EUR', amount: 0.5 } }],
+      [{ url: 'fiatBalance/payout', method: 'POST', data: { currency: 'EUR', amount: 7.5, bankAccountId: 3 } }],
     ]);
   });
 

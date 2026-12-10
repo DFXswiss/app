@@ -14,7 +14,7 @@
  * Runs only while wallet-api offers the balances (GET /v1/wallet/config, features.fiatBalances). wallet-api switches
  * them per environment, and its loc environment, which the harness runs, keeps them off until its fiat balance pull
  * request turns them on there; until then each case is reported as skipped with that reason, never as passed. The
- * hand-off case also needs the DFX API order routes (GET /v1/fiat-balance/deposit) in the API the harness builds.
+ * hand-off case also needs the DFX API order routes (GET /v1/fiatBalance/deposit) in the API the harness builds.
  *
  * Not covered here (see docs/test-architecture.md, "passkey-fiat-balances.spec.ts"):
  * - Synced balances (ok, stale) and notSynced: they need a linked DFX account, and wallet-api has no link route yet;
@@ -85,7 +85,7 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
     await expect(section.getByTestId('passkey-fiat-state')).toHaveText(NOT_LINKED, { timeout: 30_000 });
     const answer = page.waitForResponse(
       (response) =>
-        response.request().method() === 'GET' && response.url().includes('/v1/fiat-balance/deposit?currency=EUR'),
+        response.request().method() === 'GET' && response.url().includes('/v1/fiatBalance/deposit?currency=EUR'),
       { timeout: 60_000 },
     );
     await section

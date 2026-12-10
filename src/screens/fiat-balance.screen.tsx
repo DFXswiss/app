@@ -135,10 +135,11 @@ export function formatAssetAmount(value: number, locale: string): string {
 
 // The plain transfer of a sale for the transaction helper: the full asset of the API's asset list, the amount and the
 // deposit address. Without an id, gasless data or a prepared deposit transaction the helper takes its plain transfer
-// path and never confirms an order of the /sell route. undefined: the asset is not one the session can send.
+// path and never confirms an order of the /sell route. undefined: the asset is not one the session can send, or the API
+// named no deposit address (optional in its answer).
 export function plainTransfer(info: FiatBalanceSell, assets: Asset[]): Sell | undefined {
   const asset = assets.find((candidate) => candidate.id === info.asset.id);
-  if (!asset) return undefined;
+  if (!asset || !info.depositAddress) return undefined;
   const transfer: Pick<Sell, 'asset' | 'amount' | 'depositAddress'> = {
     asset,
     amount: info.amount,
@@ -548,11 +549,12 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
             label={translate(SCREEN, 'You send')}
             value={`${formatAssetAmount(info.amount, locale)} ${info.asset.name}`}
           />
+          {/* The API answers the target currency as an object (FiatDto); the sale is in the currency of this page. */}
           <Row
             label={translate(SCREEN, 'You receive about')}
-            value={formatFiat(info.estimatedAmount, info.currency, locale)}
+            value={formatFiat(info.estimatedAmount, currency, locale)}
           />
-          <Row label={translate(SCREEN, 'Deposit address')} value={info.depositAddress} />
+          {info.depositAddress && <Row label={translate(SCREEN, 'Deposit address')} value={info.depositAddress} />}
         </div>
         {paymentError !== undefined && (
           <StyledVerticalStack gap={2} full>
@@ -574,8 +576,10 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
         ) : keptPayment !== undefined ? (
           // The kept payment may have been sent: never ask for a transfer by hand next to it.
           <p className="text-dfxGray-800">{translate(SCREEN, KEPT_PAYMENT_WAITS)}</p>
-        ) : (
+        ) : info.depositAddress ? (
           <p className="text-dfxGray-800">{translate(SCREEN, 'Send exactly this amount to the deposit address.')}</p>
+        ) : (
+          <ErrorHint message={translate(SCREEN, UNKNOWN_ERROR)} />
         )}
       </StyledVerticalStack>
     );

@@ -72,7 +72,8 @@ const SELL = {
   blockchain: 'Bitcoin',
   asset: BTC,
   amount: 0.001,
-  currency: 'CHF',
+  // The API answers the target currency as FiatDto, an object.
+  currency: { id: 1, name: 'CHF' },
   estimatedAmount: 80.12,
   isValid: true,
 };
@@ -111,13 +112,13 @@ async function installRoutes(page: Page, answers: Answers = {}): Promise<string[
       if (method === 'GET' && path === '/v1/country') return fulfillJson(route, []);
       if (method === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
       if (method === 'GET' && path === '/v2/user') return fulfillJson(route, USER);
-      if (method === 'GET' && path === '/v1/fiat-balance/deposit') {
+      if (method === 'GET' && path === '/v1/fiatBalance/deposit') {
         if (answers.depositError) {
           return fulfillJson(route, answers.depositError, Number(answers.depositError.statusCode));
         }
         return fulfillJson(route, DEPOSIT);
       }
-      if (method === 'POST' && path === '/v1/fiat-balance/buy') {
+      if (method === 'POST' && path === '/v1/fiatBalance/buy') {
         const body = request.postDataJSON() as { currency: string; amount: number };
         return fulfillJson(route, {
           id: 31,
@@ -130,7 +131,7 @@ async function installRoutes(page: Page, answers: Answers = {}): Promise<string[
           updated: '2026-12-08T08:00:00.000Z',
         });
       }
-      if (method === 'PUT' && path === '/v1/fiat-balance/sell') return fulfillJson(route, answers.sell ?? SELL);
+      if (method === 'PUT' && path === '/v1/fiatBalance/sell') return fulfillJson(route, answers.sell ?? SELL);
       if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
 
       unexpected.push(`${method} ${path}`);
