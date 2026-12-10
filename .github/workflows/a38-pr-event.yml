@@ -9,7 +9,10 @@
 # CI start rule (CONTRIBUTING.md, "CI start rule"): only for the release pull requests. The trigger
 # is filtered to the bases staging and main, and the job runs only for the head develop into
 # staging or staging into main from this repository; any other pull request into staging or main
-# gets a skipped job (no runner), and a pull request into develop gets no run at all. Ordinary pull
+# gets a skipped job (no runner), and a pull request into develop gets no run at all. A case variant
+# such as `Develop` into staging passes the job condition (expressions compare case-insensitively)
+# and fails the job's first step, which compares case-sensitively: seconds of a runner, and the
+# failed run starts no guard job. Ordinary pull
 # requests reach the guard through their A38 comments (issue_comment), the completed light runs
 # after Review 1 (workflow_run of PR CI) and the guard's sweep.
 
@@ -34,6 +37,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
+      # GitHub's expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition.
+      # This step compares head, base and head repository case-sensitively and fails every other pull request, so its
+      # run ends failure and the guard (which follows only a successful run of a release pull request) does not start.
+      # It costs a runner for seconds, only for such a branch.
+      - name: Stop unless this is a release pull request
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); the A38 guard is not signalled."
+          exit 1
       - name: Signal the pull request event to the A38 guard
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}

@@ -285,7 +285,7 @@ export const GATE_IF = `github.event_name == 'workflow_dispatch' || (github.even
 // declaration, local CI report; the pinned guard knows no comment commands) by an OWNER, MEMBER, COLLABORATOR or
 // CONTRIBUTOR or by the platform App `dfx-agent[bot]` (user type Bot), never its own comments (the guard judges the
 // author itself); a completed light run that was dispatched and not cancelled; and the runs of a release pull request.
-export const GUARD_IF = `github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && (contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') || contains(github.event.comment.body, '<!-- DFX-LOCAL-CI:v1 -->')) && !contains(github.event.comment.body, '<!-- PR-GUARD:') && ${ASSOCIATION('github.event.comment')}) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.name == 'PR CI' && github.event.workflow_run.conclusion != 'cancelled') || (github.event.workflow_run.event == 'pull_request' && ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.pull_requests[0].base.ref == 'staging') || (github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.pull_requests[0].base.ref == 'main')))))`;
+export const GUARD_IF = `github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && (contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') || contains(github.event.comment.body, '<!-- DFX-LOCAL-CI:v1 -->')) && !contains(github.event.comment.body, '<!-- PR-GUARD:') && ${ASSOCIATION('github.event.comment')}) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.name == 'PR CI' && github.event.workflow_run.conclusion != 'cancelled') || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.pull_requests[0].base.ref == 'staging') || (github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.pull_requests[0].base.ref == 'main')))))`;
 
 // The concurrency group of a light workflow: one group per head branch (dispatch and push runs), a release pull request
 // run keyed by its number (`:` cannot occur in a branch name). Its canceller uses the group of a pushed branch.
@@ -350,8 +350,8 @@ export const normalize = (expression) =>
 // comment included, fails the test until the pin is updated here, visibly in the same pull request. The light workflow
 // pr.yml keeps its structural checks instead.
 export const PINNED_WORKFLOW_SHA256 = {
-  'a38-guard.yml': '44285d9f6011f976a73eaed65e6eb4af3d582fcc2e2d50319e32cf43bd4c3e65',
-  'a38-pr-event.yml': 'daa51a31eca27ac59fdcc38bc748f91e9f86ced08b1bcaaaf27dc8bd2c76fde4',
+  'a38-guard.yml': 'facc15cf84f7c2cd5b59b454eb32f13c63860804d9c5872e918d209af29a337d',
+  'a38-pr-event.yml': 'c7e8b584b11a8143df160e5829a5daa36ec75a05a08a5f2b94bccbcd11fda2e9',
   'ci-after-review-1.yml': '3798ca63bd4ea0a7d3a7f65aa057ab36c0f2be95b82d14b126cde1e18d2f7bb5',
   'heavy-cancel-codeql.yml': '872a24d07fcc413610a59ee5f5fae50297b3695baf02334e94c709c7b4da35f4',
   'heavy-cancel-full-stack-e2e.yml': '749960da54597c60909fd86c56ca31b84c95b85326718b75445288dd0c367d4f',
@@ -1587,6 +1587,10 @@ export const RULE_DOC_SENTENCES = [
   'A commit that adds or changes a workflow with a `push` or `pull_request` trigger can start a runner on that commit, before any review.',
   "The failing first step of a dispatched light run holds only while the tip of the branch keeps that step: a dispatch runs the workflow file of the branch's tip, so a newer commit that changes or removes the step is not stopped by it.",
   "Changes to workflow files therefore need a person's review.",
+  '`dfx pr guard` follows only a successful run of a release pull request, so these failed runs start no guard job.',
+  'A case-variant head therefore costs only the seconds of the failing first steps.',
+  'Check runs belong to the commit, not to the pull request: a run of the same commit from elsewhere (a push of `develop`, another pull request) can show on it.',
+  'For this rule only a run dispatched by the gate or started by a person for that head counts.',
 ];
 export const DOC_SENTENCES = [
   ...DRAFT_ORDER_SENTENCES,
@@ -1663,6 +1667,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   const gate = GATE_WORKFLOW[name] ?? [];
   const canceller = CANCELLERS[name];
   const cancellerJobs = canceller?.jobs ?? [];
+  // (h) The a38 pr event job fails a case variant of a release pull request in its first step (case-sensitive bash).
+  if (name === 'a38-pr-event.yml') for (const problem of releaseEventProblems(text)) fail('h', problem);
 
   // (a) A job outside the allowlists (a heavy suite) starts only by hand.
   if (automatic.length > 0) {
@@ -2295,6 +2301,35 @@ test('release-source-branch rejects every head but the exact previous branch, co
   }
 });
 
+// The first step of the a38 pr event job: GitHub's expressions compare case-insensitively, so `Develop` into staging
+// passes the job condition; this step compares case-sensitively and fails it, so the run ends failure and the guard,
+// which follows only a successful run of a release pull request, does not start.
+export const RELEASE_EVENT_STEP = 'Stop unless this is a release pull request';
+export function releaseEventProblems(text) {
+  const steps = parse(text)?.jobs?.event?.steps ?? [];
+  const step = steps[0];
+  if (step?.name !== RELEASE_EVENT_STEP) return [`the a38 pr event job does not start with "${RELEASE_EVENT_STEP}"`];
+  const found = [];
+  const extra = Object.keys(step).filter((key) => !['name', 'env', 'run'].includes(key));
+  if (extra.length) found.push(`the first step of the a38 pr event job has ${extra.join(', ')}`);
+  if (steps.some((s) => 'uses' in s)) found.push('the a38 pr event job uses an action (no checkout)');
+  for (const [headRepo, headRef, baseRef, release] of RELEASE_CASES) {
+    const env = { HEAD_REF: headRef, BASE_REF: baseRef, HEAD_REPO: headRepo, REPO: THIS_REPO };
+    if (runStep(String(step.run), env) !== (release ? 0 : 1))
+      found.push(`the a38 pr event first step ${release ? 'fails' : 'passes'} ${headRepo}:${headRef} -> ${baseRef}`);
+  }
+  return found;
+}
+
+test('the a38 pr event job fails a case variant of a release pull request in its first step, without checkout', () => {
+  assert.deepEqual(releaseEventProblems(readWorkflow('a38-pr-event.yml')), []);
+  // The job condition alone lets `Develop` into staging through, which is why the step exists.
+  const condition = parse(readWorkflow('a38-pr-event.yml')).jobs.event.if;
+  const pr = (head, base) => prContext('pull_request', { action: 'opened', base, head, draft: false, labels: [] });
+  assert.equal(jobRuns(condition, pr('Develop', 'staging')), true);
+  assert.equal(jobRuns(condition, pr('feature', 'staging')), false);
+});
+
 test('the gate job runs for a Review 1 comment of OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR or dfx-agent[bot] and for a dispatch only', () => {
   for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR']) {
     assert.equal(jobRuns(GATE_IF, commentContext({ body: review1(), association })), true, association);
@@ -2399,6 +2434,18 @@ test('the guard runs for its marker comments, dispatched and release light runs,
       jobRuns(GUARD_IF, workflowRunContext({ name, event: 'pull_request', headBranch: 'staging', base: 'main' })),
       true,
     );
+    // A case variant passes the expression but fails the first step of both runs: a failed or cancelled run of a
+    // release pull request starts no guard job.
+    for (const conclusion of ['failure', 'cancelled']) {
+      assert.equal(
+        jobRuns(
+          GUARD_IF,
+          workflowRunContext({ name, event: 'pull_request', headBranch: 'Develop', base: 'staging', conclusion }),
+        ),
+        false,
+        `${name} ${conclusion}`,
+      );
+    }
   }
   assert.equal(jobRuns(GUARD_IF, { github: { event_name: 'schedule' }, inputs: {} }), true);
 });
@@ -2907,6 +2954,48 @@ export const MUTATIONS = [
     ['l'],
   ],
   ...HEAD_REF_MUTATIONS.map(([label, from, to]) => [label, 'ci-after-review-1.yml', from, to, ['l']]),
+  [
+    'E01 a38 pr event first step compares the head ref case-insensitively',
+    'a38-pr-event.yml',
+    '[ "$HEAD_REF" = develop ]',
+    '[ "${HEAD_REF,,}" = develop ]',
+    ['h', 'z'],
+  ],
+  [
+    'E02 a38 pr event first step passes every pull request',
+    'a38-pr-event.yml',
+    '          exit 1\n      - name: Signal',
+    '          exit 0\n      - name: Signal',
+    ['h', 'z'],
+  ],
+  [
+    'E03 a38 pr event first step without the repository check',
+    'a38-pr-event.yml',
+    '[ "$HEAD_REPO" = "$REPO" ] && ',
+    '',
+    ['h', 'z'],
+  ],
+  [
+    'E04 a38 pr event first step with continue-on-error',
+    'a38-pr-event.yml',
+    '        env:\n          HEAD_REF:',
+    '        continue-on-error: true\n        env:\n          HEAD_REF:',
+    ['h', 'z'],
+  ],
+  [
+    'E05 a38 pr event without the first step',
+    'a38-pr-event.yml',
+    '      - name: Stop unless this is a release pull request',
+    '      - name: Check the event',
+    ['h', 'z'],
+  ],
+  [
+    'E06 guard follows a failed run of a release pull request',
+    'a38-guard.yml',
+    " && github.event.workflow_run.conclusion == 'success'",
+    '',
+    ['j', 'z'],
+  ],
   [
     'M29 gate without the draft label check',
     'ci-after-review-1.yml',
@@ -4452,9 +4541,17 @@ test('(g) deploy and serialized control workflows keep their pinned concurrency'
 test('(h) control jobs run no build or test tool and only their pinned actions', () => {
   const signal = (step) =>
     `on:\n  pull_request:\n    branches: [staging, main]\n    types: [opened]\nconcurrency:\n  group: ${GROUP}\n  cancel-in-progress: true\njobs:\n  event:\n    if: ${RELEASE_PR}\n    runs-on: ubuntu-latest\n    steps:\n${step}`;
-  // The small signal has fewer pull_request types than the allowlist and is not the pinned file, so only (t) and (z)
-  // fail on it.
-  assert.deepEqual(rulesOf(problems('a38-pr-event.yml', signal('      - run: echo "pull request"\n'))), ['t', 'z']);
+  // The small signal has fewer pull_request types than the allowlist, is not the pinned file and lacks the
+  // case-sensitive first step, so only (h), (t) and (z) fail on it.
+  assert.deepEqual(rulesOf(problems('a38-pr-event.yml', signal('      - run: echo "pull request"\n'))), [
+    'h',
+    't',
+    'z',
+  ]);
+  assert.match(
+    problems('a38-pr-event.yml', signal('      - run: echo "pull request"\n')).join('\n'),
+    /\(h\) the a38 pr event job does not start with "Stop unless this is a release pull request"/,
+  );
   assert.match(
     problems('a38-pr-event.yml', signal('      - run: npm ci && npm test\n')).join('\n'),
     /\(h\) control job event runs a build or test tool/,
