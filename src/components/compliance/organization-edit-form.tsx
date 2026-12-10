@@ -29,9 +29,12 @@ interface FieldsProps extends Props {
   countries: Country[];
 }
 
-const inputClass =
-  'w-full px-3 py-2 text-sm text-dfxBlue-800 border border-dfxGray-300 rounded bg-white focus:outline-none focus:border-dfxBlue-800';
-const readOnlyInputClass = 'bg-dfxGray-300 text-dfxGray-700 cursor-not-allowed';
+// The colours are per state: Tailwind decides between two background classes by the order of its CSS, not of the
+// attribute, so a read-only field must not carry the editable colours as well.
+const inputBaseClass =
+  'w-full px-3 py-2 text-sm border border-dfxGray-300 rounded focus:outline-none focus:border-dfxBlue-800';
+const inputClass = `${inputBaseClass} bg-white text-dfxBlue-800`;
+const readOnlyInputClass = `${inputBaseClass} bg-dfxGray-300 text-dfxGray-700 cursor-not-allowed`;
 const labelClass = 'text-sm font-medium text-dfxBlue-800';
 const buttonClass =
   'px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors whitespace-nowrap';
@@ -174,7 +177,7 @@ function OrganizationEditFields({
             </label>
             <input
               id={`organization-edit-${field}`}
-              className={editable ? inputClass : `${inputClass} ${readOnlyInputClass}`}
+              className={editable ? inputClass : readOnlyInputClass}
               value={editable ? values.text[field] : initial.text[field]}
               readOnly={!editable}
               onChange={(e) => updateText(field, e.target.value)}

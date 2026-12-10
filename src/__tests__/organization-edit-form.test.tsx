@@ -147,6 +147,11 @@ describe('OrganizationEditForm', () => {
     expect(input('name').value).toBe('DFX AG');
     expect(input('name').readOnly).toBe(true);
     expect(input('street').readOnly).toBe(false);
+    // Each state carries only its own colours; Tailwind would not let the read-only grey win over bg-white.
+    expect(input('name').className).toContain('bg-dfxGray-300');
+    expect(input('name').className).not.toContain('bg-white');
+    expect(input('street').className).toContain('bg-white');
+    expect(input('street').className).not.toContain('bg-dfxGray-300');
 
     // A change event on the read-only name (which a person cannot type into) still never reaches the request.
     typeInto('name', 'Other AG');
