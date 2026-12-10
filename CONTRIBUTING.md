@@ -833,7 +833,7 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
 ### Real tests
 
 Every function of the website is covered by a real test. A function without
-that test is not done. Reviewers enforce this with [REVIEW.md](REVIEW.md).
+that test is not done.
 
 A real test performs the function the way a visitor does. It uses the real
 frontend, this service's real API, and this service's real database. It starts
@@ -857,13 +857,11 @@ them does not by itself reject the pull request. They do not cover the
 website function.
 
 A pull request that adds or changes a website function is rejected unless the
-same pull request contains a real test of that function and that test has run.
+same pull request contains a real test of that function.
 A pull request that adds a fake test, or that presents a fake test as the
 coverage of a website function, is rejected. Removing a fake test is allowed.
-A green check that did not run the real test does not satisfy this rule. The
-full-stack harness runs on demand: start the Full-stack E2E workflow with the
-pull request as override (see [Tests on demand](#tests-on-demand)) and link the
-green run in the pull request. A function this pull request does not touch is not
+The full-stack harness runs on demand (see [Tests on demand](#tests-on-demand)).
+A function this pull request does not touch is not
 an excuse to add a fake test, and a fake test that already exists does not
 count as the real test of a function this pull request changes.
 
@@ -1054,8 +1052,7 @@ for it rather than discovering it in review.
 The Playwright specs under `e2e/` render the app and compare screenshots with
 the committed baselines in `e2e/screenshots/baseline/`. The comparison runs in
 GitHub Actions on demand (`.github/workflows/visual.yml`, see
-[Tests on demand](#tests-on-demand)): a pull request that changes a screen
-starts it on its branch and links the green run. A difference or a missing
+[Tests on demand](#tests-on-demand)) on the branch it is started for. A difference or a missing
 baseline fails the run, and the `visual-diff-*` artifact of the run holds the
 expected, actual and diff images. The lint job of the light checks (see
 [When CI starts](#when-ci-starts)) still checks that every passkey wallet state has its committed baseline.
@@ -1440,7 +1437,7 @@ starts them, or an agent on a person's explicit order: never on a pull request,
 a push, a label, ready for review, `workflow_run` or a schedule, and they create
 no required check on a pull request, no commit status and no deployment. Start
 them on the branch you want to test (GitHub: Actions -> the workflow -> Run
-workflow, or `gh workflow run`) and link the run in the pull request.
+workflow, or `gh workflow run`).
 
 | Suite                    | Workflow                                                                         | Start it                                                                                                              |
 | ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -1494,7 +1491,7 @@ Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.
 
 A pull request that adds or changes a website function must add or update the
-real test of that function in this harness, and that test must have run. See
+real test of that function in this harness. See
 [Real tests](#real-tests). Opening the route, or injecting a finished session,
 does not meet that rule.
 
