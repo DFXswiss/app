@@ -111,7 +111,13 @@ condition of this repository is met on the final head of that pull request. `dev
 that release pull request, which only the release automation opens; the agent never opens it itself, and a direct push
 or a local merge into `staging` is not allowed. The conditions are:
 
-- every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green;
+- every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green, and a
+  skipped check is no green evidence (a skipped light check on a draft without `ci` is the expected skip of the
+  [CI start rule](#when-ci-starts)). GitHub counts a skipped check as passing, and the A38 guard holds a Ready set by
+  hand by a write collaborator, or on a pull request whose author has write access, also on a skipped run. A pull
+  request whose newest light checks are skipped is therefore not merged: first someone sets the label `ci`, or pushes
+  a commit while it is not a draft, and the light checks end with `success`. The same holds for a release pull request
+  that was a draft;
 - for a pull request into `develop`: the first and the second review comment (see [A38](#a38)) name exactly that head
   and report no defect; an agent's merge needs both, also for an author in `one_review_authors`, for whom the guard
   sets Ready after one. The release pull request into `staging` carries only commits that passed this in their own pull
@@ -195,6 +201,10 @@ sets them), and point 5 as follows:
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
   `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
   test both positions.
+- `pwaAppShell`: when it is off, a page registers no service worker and leaves the viewport as it is, and it and the
+  worker that build serves remove the caches and a worker an earlier build left; see
+  [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
+  `src/__tests__/app-shell-worker.test.ts` test both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
@@ -251,13 +261,136 @@ In this repository each push deploys automatically, with no manual step and no m
 the rollout; `staging` deploys Staging with the feature configuration of Production. The check `Release source branch`
 (`.github/workflows/release-source-branch.yml`) also fails a pull request into `main` whose `staging` head carries a
 non-merge commit that is neither on `main` nor on `develop` (a commit made on `staging`, or a squash or rebase merge of
-the release into `staging`). A38 does not apply to the release pull requests (`.github/pr-guard.json` excludes
+the release into `staging`). The same check runs `scripts/release-ancestry.sh` on every release pull request: head
+and base must have exactly one merge base, and a release into `main` fails when `main` has a commit outside the
+`staging` head that is no release merge of `staging`. GitHub judges a pull request against one merge base, and with
+two (for example after `staging` was recreated from `main` while releases still went `develop` -> `main`) it may
+report a conflict for content that merges cleanly (#1854). GitHub starts no `pull_request` run while it reports a pull
+request as conflicting, so in that state the check has no run (a missing required check blocks the merge; it does not
+pass). The signal then is `auto-release-pr.yaml`: it runs the same script on every push to `develop` or `staging`,
+before it handles a pair, and its run fails loudly when the script does not hold. The repair the script prints is a
+merge commit built locally
+(`git merge origin/main` on a branch of `staging`, merged into `staging` through a pull request), because a pull
+request between the two branches on GitHub shows the same false conflict; `bash scripts/release-ancestry.test.sh`
+tests the script. A38 does not apply to the release pull requests (`.github/pr-guard.json` excludes
 `staging` and `main`). Not in place yet, an open point for an admin of the repository: branch protection of
 `staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
 `main`.
 
 ## Pull requests
+
+### When CI starts
+
+The owner's CI start rule of 2026-12-10 is binding for every workflow of this repository. A runner costs money and
+time, so CI starts only where it is needed:
+
+1. A draft pull request without the label `ci` starts no CI job: no build, lint, format, type check, test, analysis,
+   CodeQL, review bot, E2E or platform check takes a runner. A run whose jobs are all skipped by their `if:` is
+   allowed.
+2. The label `ci` (on a draft or not) starts only the light checks. No label ever starts a heavy suite; `ci:full` and
+   similar labels have no effect.
+3. A pull request that is not a draft, also a release pull request the release automation opens, starts only the light
+   checks. Ready for review starts no CI run at all (see below).
+4. Heavy suites never start by themselves: not on a push, pull request, label, ready for review, `workflow_run`,
+   schedule, A38 guard or platform CI controller. Only a person starts one by hand (`workflow_dispatch`, see
+   [Tests on demand](#tests-on-demand)), or an agent on a person's explicit order. No suite is deleted; each stays
+   runnable by hand.
+5. A new commit cancels the CI of the older commit at once: every pull-request workflow has a `concurrency` group per
+   pull request with `cancel-in-progress: true`, and a newer push to `develop`, `staging` or `main` cancels the older
+   run of that branch.
+
+**Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
+database, browser or Docker):
+
+| Job                        | What it runs                                                                                                                                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, PRD deploy by hand, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule (2m15s in run 48532946977, 2m8s in run 48525661446) |
+| `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                         |
+| `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                  |
+| `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                               |
+| `Build and test`           | summary of the three parts above (the required check)                                                                                                                                                                                         |
+
+They run on `opened`, `synchronize`, `reopened` and `labeled` of a pull request into `develop`, `staging` or `main`
+that is not a draft or carries the label `ci`, and on every push to `develop`, `staging` and `main`. Every `labeled`
+event, whatever the label, re-runs the light checks of such a pull request; it never skips them there. GitHub's
+required checks count only the newest run of a workflow on a commit, and a job skipped by its `if:` reports success,
+so a skipped run after a red one would hide the red one. A skipped run arises only on a draft without `ci`. A skipped
+light check is the expected skip and no green evidence. One concurrency group per pull request
+(`${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}`) cancels the older run of the same
+pull request.
+
+Ready for review (`ready_for_review`) starts no light run. The shared CI start rule of the five repositories (app,
+backend, front-api, wallet-api, agent) leaves it out: leaving draft must not start CI, and the light checks of a draft
+come from the label `ci`. Where a guard acts with an App token, a run started by its own Ready would also make it see
+the newest required run queued or in progress and return a Triage or fork pull request to draft, without end. This
+repository's guard (`.github/workflows/a38-guard.yml`) acts with `secrets.GITHUB_TOKEN` and no `actor_app_slug`, so
+GitHub starts no workflow run for its Ready here. The order on a draft is: Review 1, then the label `ci`, then the light
+checks, then the A38 guard sets Ready, and the pull request stays Ready.
+
+A person who marks a draft without `ci` Ready by hand starts no run: the newest light run stays the skipped draft run.
+What happens then depends on who it is. The A38 guard holds a Ready that a write collaborator set by hand, and the
+Ready of a pull request whose author has write access, also when CI is not green; only a conflict or a review problem
+sends it back to draft. Such a pull request is not a draft, can be merged, and its newest light check is the skipped
+draft run, which GitHub counts as passing. So a skipped run **can** be the deciding check of a pull request that is
+about to be merged. Before such a pull request is merged, someone sets the label `ci` (or pushes a commit while it is
+not a draft) so that the light checks run and end with `success`. Without the write hold (for example a Triage or fork
+author), the guard accepts only `success` and returns the pull request to draft. Back in draft, a pushed commit only
+adds another skipped run, so only the label `ci` gets it out: the light checks run, end with `success`, and the guard
+sets Ready.
+
+The release pull requests are opened by `auto-release-pr.yaml` with the workflow token. GitHub creates their
+`pull_request` runs, but holds them as "Action required" until a maintainer approves them (all five runs of the
+opening of #1863: PR CI 48527734209, Release source branch 48527734385, a38 pr event 48527734324, PR Review Bot
+48527734437, Handbook Build Check 48527734425). The automation opens every release pull request as **not a draft**
+(`gh pr create` without `--draft`), so an approved run runs the light jobs. Until it is approved, the checks of the
+head commit come from the push run of PR CI on the head branch (`develop` or `staging`), which ran for that same
+commit. If a person turns a release pull request into a draft without `ci`, its next approved pull-request run ends
+`skipped`; being newer than the push run on the same commit, that skipped run is the check that counts, and the skip
+is no evidence. A38 does not apply to the release pull requests (`.github/pr-guard.json` excludes `staging` and
+`main`), so no guard keeps such a pull request in draft. Marking it ready by hand starts no run and would leave the
+skipped run as the check that counts on a pull request that can be merged. A release pull request that was turned into
+a draft therefore gets the label `ci` (which runs the light checks, also once it is ready again) instead of being
+marked ready by hand.
+
+**Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand) for how to start each): full-stack E2E
+(`full-stack-e2e.yml`), visual regression (`visual.yml`), visual baselines update (`visual-update.yml`), CodeQL
+(`codeql.yml`), PR Review Bot (`pr-review-bot.yml`) and the handbook image build with its container smoke
+(`handbook-check.yaml`). None of them is a required check.
+
+**Control workflows** build and test nothing and may run on their own triggers: `a38-pr-event.yml` (signal to the A38
+guard), `a38-guard.yml` (`dfx pr guard`; `workflow_run`, comments and a sweep twice an hour, serialized per head by
+design), `release-source-branch.yml` (the release source policy; it runs for drafts too, because a skipped required
+check would count as passing), `ci-on-ready.yaml` (a notice that ready for review starts no CI run) and `auto-release-pr.yaml` (opens the release pull
+requests; one run at a time with `cancel-in-progress: false`, so two pushes never open two release pull requests).
+Every pull-request control workflow cancels its older run of the same pull request.
+
+**Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
+its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
+older deploy never goes live after a newer one); they are not keyed by pull request.
+
+`scripts/checks/ci-start-rule.test.mjs` enforces the rule in the lint job: it parses every workflow and fails when a
+job outside its light, control or deploy allowlist can start on an automatic trigger; a light job uses a service
+container, a job container, Docker (also a `docker://<image>` step), a service started on the runner (`systemctl
+start`, `service <name> start`, `pg_ctl`) or a browser (`playwright install`, a browser installed through a package
+script such as `npm run synpress:setup`, Puppeteer, a `browser-actions/` action,
+or any `playwright test` command other than the route ownership gate `--project=coverage-gate --no-deps` alone,
+checked command by command at `&&`, `||`, `;`, `|` and line breaks); a pull-request job lacks the draft/label gate
+(exactly the gate, or for the summary job `Build and test` exactly `!cancelled() && (gate)`; `always()` is refused); the
+`pull_request` types are other than the four above (an extra one such as `ready_for_review`, or a missing one); a workflow on `pull_request` or `push`
+that is neither deploy nor serialized control, control workflows included, lacks exactly the group
+`${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}` (push-only:
+`${{ github.workflow }}-${{ github.ref }}`) with `cancel-in-progress: true`; a workflow outside the control list has
+`schedule` or `workflow_run`; a condition reacts to a label other than `ci`; a light workflow lacks
+`workflow_dispatch` or a `push` whose `branches` are exactly `develop`, `staging` and `main` (a missing or an extra
+branch fails; path filters may stay), or starts on anything but those, the gated
+`pull_request` and `workflow_call` (`pull_request_target` runs outside the control list nowhere); a deploy or
+serialized control workflow changes its pinned group or `cancel-in-progress` (deploys `deploy-dev`, `deploy-stg`,
+`deploy-prd`, `handbook-deploy` with `true`; `auto-release-pr` and the job group of `dfx pr guard` with `false`); a
+control step runs npm, npx, node, yarn, pnpm, make or Docker or uses an action outside its pinned list; or an
+automatically started job (light, control or deploy) starts another workflow (`gh workflow run`, `/dispatches`,
+`gh run rerun`, a reusable workflow), runs a heavy suite command (E2E scripts, a browser) or has services or a
+container. A new light, control or deploy job goes into that allowlist and into this section in the same pull request.
 
 ### Every pull request is self-contained
 
@@ -294,8 +427,10 @@ this repository's `develop`.
 
 A pull request into `staging` runs PR CI like one into `develop`: Jest runs
 `--findRelatedTests` on the changed files under `src/` and `functions/` unless
-`ci:full` or another full-run trigger applies, and lint, Markdown format,
-`build:dev` and `widget:dev` run in full. The full-stack E2E of `staging` is
+a full-run trigger applies, and lint, Markdown format, `build:dev` and
+`widget:dev` run in full. The release pull request `develop` -> `staging` gets
+its checks from the push run of PR CI on `develop` (see
+[When CI starts](#when-ci-starts)). The full-stack E2E of `staging` is
 started by hand with `-f branch=staging` (see [Tests on demand](#tests-on-demand)).
 
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
@@ -591,12 +726,78 @@ redirect target and keeps the session.
 - A redirect target never outlives the launch it came with. A target that
   survives into a later launch hands that launch's order to the wrong wallet
   (#1689).
-- Launch credentials are dropped when another login or a session start replaces
-  the session, and a session that the API rejects after an account merge is
-  renewed once for the current launch instead of logging the partner out
-  (#1700).
+- A launch signature signs in once, for its launch, and is not kept anywhere.
+  It is never sent again: a session that the API rejects, also after an account
+  merge, ends with a logout like every other rejected session, and the visitor
+  signs in fresh (SEC-084; this replaces the renewal of #1700).
+- A wallet login signs the single-use challenge `GET auth/signMessage` returns
+  and sends it back unchanged with the signature; only an API that issues no
+  challenge gets the static message signed (SEC-084). Two exceptions sign the
+  static message and send no challenge: the passkey wallet, until
+  `LoginAutoSigner` of `@dfx.swiss/wallet` accepts the challenge, and a
+  custodial Lightning address (LNURL, LNDHUB or a Lightning address, not a
+  node id LNNID), whose signature the API compares with the one stored at
+  sign-up, made over the static message (`signsStaticMessage`).
+- The command-line login loads a new challenge at the expiry of the shown one
+  and after a failed sign-in, clears the signature field when the text
+  changes, and ignores the answer of a superseded sign-message request.
 - Test both: a launch after one with a target, and the return after the change
   that invalidates the session.
+
+## Installable app
+
+The wallet is installable as an app (Add to Home Screen, Install app). `/wallet` and its subpages are served from
+`wallet.html` with `public/wallet-manifest.json` (start URL `/wallet`, `display: standalone`, white theme and
+background like the wallet page, icons of 192 and 512 pixels and a maskable one), and with the tags Safari on iOS
+reads when the page is added to the home screen (`scripts/wallet-html.js`: open without the browser bar, default status
+bar, name "DFX Wallet"). Every page uses the opaque `public/icons/apple-touch-icon.png`, because iOS fills a transparent
+home screen icon with black. The icons in `public/icons/` show the DFX mark of `src/static/assets/logo-dark.svg` (the
+"D" with its two circles) centred on white: at 72 % of the width in `icon-192.png` and `icon-512.png`, at 60 % in
+`icon-maskable-512.png`, so the mark stays inside the central circle of 80 % that every mask keeps, and at 66 % in the
+180-pixel `apple-touch-icon.png`. These are static
+files that the browser reads before any script runs, so they are the same in every environment.
+
+The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) turns on the rest:
+
+- **The app-shell service worker** (`src/service-worker.ts`, built into `/service-worker.js`; the logic is in
+  `src/pwa/app-shell-worker.ts`). It keeps only the static app shell of its build: the documents `/` and `/wallet`, the
+  main script and style, the two web app manifests and the icons, loaded on install past the HTTP cache. Further
+  content-hashed files under `/static/` that the same build produced are kept when a page first loads them. It never
+  keeps wallet data, an API answer or any other response, and it does not answer them: a request to another origin
+  (the DFX API and wallet-api have hosts of their own), a request that is not `GET`, `/v1/*` and every other path go to
+  the network as if there were no worker. An answer under `/static/` is kept only when it is a complete same-origin
+  answer that is not HTML, so the app shell that answers a missing file is never kept as a script.
+- **Updates.** A page and a public file of the shell (the manifests and the icons) are always loaded from the network
+  first; the kept `/` and `/wallet` and the kept public files answer only when the network fails (an offline start:
+  the app starts, and the wallet shows its data once wallet-api answers again). Only the main script and style are
+  kept on install; the other scripts and styles of the build are kept when a page first loads them under the worker.
+  An offline start therefore has every screen whose files a page loaded under the worker before, and a screen whose
+  split file no page loaded yet fails to open until the network is back. The next start
+  after a deploy runs the new version. A new worker waits until no
+  page of the old one is open, then deletes the caches of earlier builds and the files under `/static/` its build no
+  longer has. `public/_headers` serves `/service-worker.js` with `no-cache`, and `public/_routes.json` answers it 404
+  when it is missing.
+- **Registration.** `src/pwa/installable-app.ts`, called from `src/index.tsx`, registers the worker on a top-level
+  page of a production build. A page in a frame (a partner site that embeds the app) and the widget never register
+  it; the widget build drops the worker (`config-overrides.js`).
+- **No zoom into form fields on iOS.** On an iPhone or iPad the same file adds `maximum-scale=1` to the viewport, so
+  focusing a field with text below 16 pixels does not zoom the page; iOS still lets a person zoom with two fingers.
+  Other browsers keep the viewport as it is, because there the limit would also stop zooming with two fingers.
+
+With the switch off (`stg.json` and `prd.json` today), a page registers nothing and keeps its viewport, and the worker
+of that build answers nothing, deletes its caches and unregisters itself, so switching it off also removes a worker an
+earlier build installed. Every start of a top-level page of that build also unregisters any worker of the app and
+deletes the caches above, whether a worker still controls the page or not: an old worker that still controls an open
+page can keep files again after it was unregistered, and the next start removes them.
+
+The worker and the wallet client rule: the worker is not a wallet file, no wallet file imports it or its
+registration, and it carries no wallet datum, because it never keeps or answers a request to wallet-api or the DFX
+API (see [Wallet client rule](#wallet-client-rule)). A change that lets it keep or answer such a request breaks that
+rule.
+
+The browser offers the installation itself (the install button of Chrome and Edge, the menu of Safari and Firefox);
+the app shows no install button of its own. The safe areas of a phone with a notch stay with the browser: the viewport
+does not use `viewport-fit=cover`, so the page does not extend into them and the browser lays it out as before.
 
 ## Compliance AML UI
 
@@ -697,20 +898,22 @@ the guard deletes never-started held fork `pull_request` runs that no open pull 
 on the same fork and branch still needs, with the `actions: write` permission it already
 has. Protection rules and bounds are in the pinned guard documentation.
 
-This is a **public** repository. GitHub-hosted runners execute the heavy suite
-(Jest, `build:dev`, `widget:dev`, handbook smoke, and on demand full-stack E2E
-and CodeQL).
+This is a **public** repository. GitHub-hosted runners execute PR CI (Jest,
+`build:dev`, `widget:dev`) and, on demand only, the heavy suites (handbook
+smoke, full-stack E2E, visual regression and CodeQL).
 A38 does not replace those GitHub checks. The author report only covers the
 light local jobs in `.github/a38.json` (`npm run lint` and
 `npm run format:md:check`). Do not run Jest, production builds, widget
 builds, handbook Docker, or full-stack E2E locally for A38.
 
-Draft pull requests run the GitHub PR CI jobs. GitHub holds fork runs from
-external contributors as `action_required`. Ready does not start CI. After a
+A draft pull request runs PR CI only with the label `ci`; a pull request that
+is not a draft runs it without a label (see [When CI starts](#when-ci-starts)).
+GitHub holds fork runs from external contributors as `action_required`. After a
 fresh A38 enforce pass on
 the current head, `dfx pr guard` approves those waiting initial runs, then sets
 Ready when the review rule below is met, required GitHub jobs are green, and
-the PR is mergeable.
+the PR is mergeable. On a draft, add the label `ci` after Review 1, so the
+required checks run before the guard sets Ready.
 A draft that a person sets stays draft until a person marks the pull request
 Ready or a first-run review comment posted after that draft names the current head.
 
@@ -776,35 +979,39 @@ has run, and a test that settles or rejects "the" request then hits a
 placeholder (#1702). Hold the answer in a deferred promise, wait until the
 request was made, then settle it and assert the result.
 
-Draft pull requests run the PR CI jobs. GitHub holds fork runs from external
-contributors as `action_required`. Ready does not start CI. After a fresh A38
-enforce pass on
+PR CI runs under the [CI start rule](#when-ci-starts): not on a draft without
+the label `ci`, the light checks otherwise. GitHub holds fork runs from external
+contributors as `action_required`. After a fresh A38 enforce pass on
 the current head, `dfx pr guard` approves those waiting initial runs. Do not
 ask a maintainer to approve workflow runs. When the job runs, develop PRs
-without `ci:full` run Jest `--findRelatedTests` on changed files under `src/`
+run Jest `--findRelatedTests` on changed files under `src/`
 and `functions/`. A PR with no such files and no full-run trigger records
-`mode=none` and skips the suite without failing. Apply `ci:full` to force the
-full suite, as do PRs into `main`, a bare `workflow_dispatch`, unsafe path
+`mode=none` and skips the suite without failing. The whole Jest suite runs for
+pushes, PRs into `main`, a bare `workflow_dispatch`, unsafe path
 characters, test/build infrastructure, and deleting or renaming files under
-`src/` or `functions/`. Lint, Markdown formatting (`format:md:check`),
-`build:dev` and `widget:dev` always run in full when the job runs. A standard
-PR into `develop` (no `ci:full`) must finish CI in under 10 minutes
+`src/` or `functions/`; no label changes the scope. Lint, Markdown formatting
+(`format:md:check`), `build:dev` and `widget:dev` always run in full when the
+job runs. A standard PR into `develop` must finish CI in under 10 minutes
 wall-clock. In fact every run that a pull request or a pull-request comment
 starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
 9 or less, and jobs that run one after another share those 9 minutes. Build
 and test is three jobs that run side by side, each on its own runner: Unit
 tests, Build app and Build widget (7 each). The required check
 `Build and test` is the summary job after them (1); it passes only when all
-three succeeded, so a failed, cancelled or skipped part fails it. The heavy
+three succeeded, so a failed, cancelled or skipped part fails it. Its condition is
+`!cancelled()` together with the gate of the CI start rule: it runs after a
+failed part (and fails), but when the run itself is cancelled, for example by a
+newer commit, it ends cancelled instead of leaving a red check (`always()` did
+that, run 48552670124); `scripts/checks/ci-start-rule.test.mjs` requires exactly
+this condition. The heavy
 suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploys that a push starts are
 built the same way: lint and test, the app build and the widget build run side
 by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
 PRD; on STG and PRD it also runs the smoke test, which waits at most 75
 seconds). The jobs of a DEV, STG or PRD run therefore take at most 9 minutes
-together; from the measured times such a run takes 3.5 to 7.5. The limits are guards, not targets: on the GitHub-hosted
-runners `npm ci` takes 0:35 to 2:05, the Jest suite 0:36 to 1:30, the app build
-1:35 to 2:50 and the widget build 1:10 to 2:15, so Build app, the slowest job,
-takes 2.5 to 5.25 minutes. Waiting counts too: the limits bound the jobs at 9 minutes and leave
+together; from the measured times such a run takes 3.5 to 7.5. The limits are guards, not targets: in the PR CI
+runs 48532946977 and 48525661446 (whole Jest suite) Unit tests, the slowest part, took 4m31s (`npm ci` 1m34s, Jest
+2m33s) and 4m29s, Build app 3m4s and 3m9s, and Build widget 2m18s and 2m12s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
 the tenth for the jobs to get their runners. A run never queues behind another run unless it
 must: pull-request runs and all deploys (DEV, STG, PRD and the handbook) cancel
 the older run of the same pull request or branch instead of waiting for it, so
@@ -850,8 +1057,8 @@ GitHub Actions on demand (`.github/workflows/visual.yml`, see
 [Tests on demand](#tests-on-demand)): a pull request that changes a screen
 starts it on its branch and links the green run. A difference or a missing
 baseline fails the run, and the `visual-diff-*` artifact of the run holds the
-expected, actual and diff images. The lint job of every pull request still
-checks that every passkey wallet state has its committed baseline.
+expected, actual and diff images. The lint job of the light checks (see
+[When CI starts](#when-ci-starts)) still checks that every passkey wallet state has its committed baseline.
 
 #### One environment
 
@@ -874,8 +1081,10 @@ without an arm64 build, and the dev server needs none of their install scripts.
 colour scheme, disabled animations and a hidden caret (a spec that needs
 `prefers-reduced-motion` sets it itself; the gate does not force it). The gate
 reaches no deployed environment: the API address of the dev server is a closed
-local port (`http://127.0.0.1:9`), every request to another host fails at once,
-and each spec answers the API calls it needs with `page.route`. Gate specs import
+local port (`http://127.0.0.1:9`), its own address (`REACT_APP_PUBLIC_URL`, on
+which the app builds its links) is the dev server (`http://localhost:3001`),
+every request to another host fails at once, and each spec answers the API calls
+it needs with `page.route`. Gate specs import
 `test` and `expect` from `e2e/visual/fixtures.ts`: it answers pictures of other
 hosts (the DFX logo, the wallet card background, tiles, partner logos) from the
 copies in `e2e/fixtures/external/<host>/<path>`. A picture without a copy fails
@@ -1049,7 +1258,7 @@ back to a title derived from the file name — only an orphaned entry, one with 
 matching screenshots, produces a stderr warning (see `docs/handbook/README.md`).
 
 The registration is enforced by `node scripts/handbook/metadata-check.js`, which
-the lint job runs on every pull request. It fails when a screenshot group the
+the lint job runs with the light checks (see [When CI starts](#when-ci-starts)). It fails when a screenshot group the
 build renders has no `metadata.json` entry, when a spec under `e2e/` whose own
 source calls `toHaveScreenshot` or `toMatchSnapshot` has none, when an entry
 lacks a title or a description, and when an entry has no committed baselines.
@@ -1224,18 +1433,23 @@ real HTTP between them, driven by Playwright in Chromium.
 
 ### Tests on demand
 
-Pull request CI runs only the fast checks (lint, Markdown format, unit tests,
-the app and widget builds), each job with a limit of 9 minutes or less. The
-heavy suites run only when someone starts them, never on a pull request, a push
-or a schedule, and they create no check on a pull request, no commit status
-and no deployment. Start them on the branch you want to test and link the run
-in the pull request.
+Pull request CI runs only the light checks (lint, Markdown format, unit tests,
+the app and widget builds), each job with a limit of 9 minutes or less (see
+[When CI starts](#when-ci-starts)). The heavy suites run only when a person
+starts them, or an agent on a person's explicit order: never on a pull request,
+a push, a label, ready for review, `workflow_run` or a schedule, and they create
+no required check on a pull request, no commit status and no deployment. Start
+them on the branch you want to test (GitHub: Actions -> the workflow -> Run
+workflow, or `gh workflow run`) and link the run in the pull request.
 
-| Suite             | Workflow                                                                       | Start it                                                                   |
-| ----------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| Full-stack E2E    | [`.github/workflows/full-stack-e2e.yml`](.github/workflows/full-stack-e2e.yml) | `gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop` |
-| Visual regression | [`.github/workflows/visual.yml`](.github/workflows/visual.yml)                 | `gh workflow run visual.yml --repo DFXswiss/app --ref <your branch>`       |
-| CodeQL            | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)                 | `gh workflow run codeql.yml --repo DFXswiss/app --ref <your branch>`       |
+| Suite                    | Workflow                                                                         | Start it                                                                                                              |
+| ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Full-stack E2E           | [`.github/workflows/full-stack-e2e.yml`](.github/workflows/full-stack-e2e.yml)   | `gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop`                                            |
+| Visual regression        | [`.github/workflows/visual.yml`](.github/workflows/visual.yml)                   | `gh workflow run visual.yml --repo DFXswiss/app --ref <your branch>`                                                  |
+| Visual baselines update  | [`.github/workflows/visual-update.yml`](.github/workflows/visual-update.yml)     | `gh workflow run visual-update.yml --repo DFXswiss/app --ref <your branch>`                                           |
+| CodeQL                   | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)                   | `gh workflow run codeql.yml --repo DFXswiss/app --ref <your branch>`                                                  |
+| PR Review Bot            | [`.github/workflows/pr-review-bot.yml`](.github/workflows/pr-review-bot.yml)     | `gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <your branch> -f pr_number=<number> -f base_ref=develop` |
+| Handbook image and smoke | [`.github/workflows/handbook-check.yaml`](.github/workflows/handbook-check.yaml) | `gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <your branch>`                                         |
 
 **Full-stack E2E** runs the four services of the product at their current
 heads. All four repositories have the branches `develop`, `staging` and `main`.
@@ -1293,8 +1507,8 @@ makes, and the gate compares that recording against the route list, so a claim
 pointing at a file that never visits the route does not satisfy it. Adding a route
 therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
 navigates there. The ownership half — one claim per route, and every claim
-naming an existing suite — needs no stack, so the lint job runs it on every pull
-request (step `Check route ownership`); a route added without its claim fails
+naming an existing suite — needs no stack, so the lint job runs it with the light
+checks (step `Check route ownership`; see [When CI starts](#when-ci-starts)); a route added without its claim fails
 there (#1686, #1699, #1717, #1719). The navigation half runs in
 `Full-stack E2E` over the navigations of all shards together. Opening a route
 satisfies only this route gate. It does not satisfy
