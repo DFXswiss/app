@@ -1,3 +1,12 @@
+import type {
+  WalletFiatMovement,
+  WalletFiatMovementType,
+  WalletHistoryDirection,
+  WalletHistoryEntryDetail,
+  WalletHistoryKind,
+  WalletHistoryPage,
+  WalletHistoryState,
+} from '@dfx.swiss/core';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // The merged business history of wallet-api (DFXswiss/wallet-api#96: GET wallet/history and
@@ -5,14 +14,16 @@ import type { PasskeyTx } from './passkey-wallet-history';
 // wallet-api merges buys, sells, swaps, bank deposits and payouts with their chain transactions and
 // answers every value shown here; the app only renders the answer and sends the user's choice.
 // The shapes follow the client API of @dfx.swiss/core (WalletHistoryPage, WalletHistoryEntryDetail,
-// WalletHistoryReceiptQuery, WalletCoinTrackingQuery of DFXswiss/packages#310).
+// WalletHistoryReceiptQuery, WalletCoinTrackingQuery of DFXswiss/packages#310, the fiat balance entries of #319).
 
-// The kinds and states of wallet-api#96 (src/dfx-history/history-entry.ts there); `payout` (a bank payout from the fiat
-// balance of the linked DFX account) of wallet-api#120. The entries of that balance have the id `f-<hash>`, and their
-// `dfxReference` is the DFX order id (else the transaction uid).
-export type BusinessKind = 'buy' | 'sell' | 'swap' | 'deposit' | 'send' | 'receive' | 'self' | 'referral' | 'payout';
-export type BusinessState = 'pending' | 'processing' | 'completed' | 'failed' | 'returned' | 'unassigned';
-export type BusinessDirection = 'in' | 'out';
+// The kinds and states of the client (wallet-api#96, src/dfx-history/history-entry.ts there); `payout` is a bank payout
+// from the fiat balance of the linked DFX account (wallet-api#120; the payout of a sale stays part of its `sell`), and
+// `deposit`, `buy` and `sell` may also be a deposit to, a buy from and a sale into that balance. The entries of that
+// balance have the opaque id `f-<hash>`; no id is parsed, every id is only a key and a route. Their `dfxReference` is
+// the DFX order id (else a transaction uid), so it is shown as a reference and never made into a link.
+export type BusinessKind = WalletHistoryKind;
+export type BusinessState = WalletHistoryState;
+export type BusinessDirection = WalletHistoryDirection;
 
 export interface BusinessLeg {
   // '<network id>:<symbol>', for example 'bitcoin:BTC'.
@@ -79,15 +90,9 @@ export interface BusinessChainTransaction {
 }
 
 // One movement of the fiat balance of the linked DFX account that makes up or belongs to an entry (wallet-api#120):
-// `in` adds to the available balance, `out` takes from it; the amount is a positive decimal string.
-export interface BusinessFiatMovement {
-  id: string;
-  type: string;
-  currency: string;
-  amount: string;
-  direction: BusinessDirection;
-  time: string;
-}
+// `in` adds to the available balance, `out` takes from it; the amount is a positive decimal string with two places. Its
+// type may be one a later wallet-api adds.
+export type BusinessFiatMovement = WalletFiatMovement;
 
 export interface BusinessDetail extends BusinessEntry {
   // Absent on an entry without movements of the fiat balance; oldest first.
@@ -101,6 +106,12 @@ export interface BusinessDetail extends BusinessEntry {
   // reason (TransactionFailureReason); null for a chain transaction of the wallet.
   dfx?: { uid?: string; state: string; reason?: string | null } | null;
 }
+
+// The app reads the answers more loosely than the client types them (a list may be left out); this fails the type check
+// when a release of @dfx.swiss/core types an answer these screens cannot read.
+type ReadableBy<Answer extends Shape, Shape> = Answer;
+export type ClientHistoryPage = ReadableBy<WalletHistoryPage, BusinessHistoryPage>;
+export type ClientHistoryEntryDetail = ReadableBy<WalletHistoryEntryDetail, BusinessDetail>;
 
 // The texts of the DFX states and reasons, as the app's transaction screen names them (PaymentStateLabels and
 // PaymentFailureReasons of src/config/labels.ts, translated in screens/payment). The wallet may not import that module
@@ -371,9 +382,9 @@ export const BUSINESS_TITLES: Record<BusinessKind, string> = {
   payout: 'Bank payout',
 };
 
-// The movement types of the fiat balance (wallet-api#120, HistoryFiatMovementDto); a type not listed shows the generic
-// text, never the raw code.
-export const FIAT_MOVEMENT_TYPES: Record<string, string> = {
+// The movement types of the fiat balance (WalletFiatMovementType, wallet-api#120); a type not listed (a later one) shows
+// the generic text, never the raw code.
+export const FIAT_MOVEMENT_TYPES: Record<WalletFiatMovementType, string> = {
   DepositCredited: 'Deposit credited',
   BuyReserved: 'Reserved for a buy',
   BuyReservationReleased: 'Buy reservation released',

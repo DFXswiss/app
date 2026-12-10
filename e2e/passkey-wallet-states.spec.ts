@@ -525,16 +525,13 @@ async function installBusinessHistory(
         dfxReference: 'B-48213',
       },
       {
-        // A sell that ended without success: its state in red, not as pending. wallet-api answers what was paid and
-        // what came back (the BTC returned), never the fiat proceeds of a sale that failed.
+        // A sell that ended without success: its state in red, not as pending. wallet-api answers a failed sell with
+        // the BTC paid only: no fiat proceeds, and a leg of what came back only once the BTC is returned (`returned`).
         id: 'h-sell',
         kind: 'sell',
         state: 'failed',
         time: '2026-11-26T14:20:00.000Z',
-        legs: [
-          { assetId: 'bitcoin:BTC', amount: '0.002', direction: 'out' },
-          { assetId: 'bitcoin:BTC', amount: '0.002', direction: 'in' },
-        ],
+        legs: [{ assetId: 'bitcoin:BTC', amount: '0.002', direction: 'out' }],
         fiatLegs: [],
         chainTxIds: [],
         dfxReference: 'S-30117',
@@ -562,6 +559,21 @@ async function installBusinessHistory(
         fiatLegs: [{ currency: 'EUR', amount: '250.00', direction: 'in' }],
         chainTxIds: [],
         dfxReference: null,
+      },
+      {
+        // A returned bank deposit: wallet-api keeps the deposit `in` and the amount sent back to the sender `out`;
+        // the app shows both legs as they are, never as what came back to the user.
+        id: 'd-T48C2A19F3B',
+        kind: 'deposit',
+        state: 'returned',
+        time: '2026-11-25T16:30:00.000Z',
+        legs: [],
+        fiatLegs: [
+          { currency: 'EUR', amount: '100.00', direction: 'in' },
+          { currency: 'EUR', amount: '99.00', direction: 'out' },
+        ],
+        chainTxIds: [],
+        dfxReference: 'T48C2A19F3B',
       },
       {
         // A chain transaction of the wallet itself, the only kind a history without the DFX account holds.
@@ -617,8 +629,14 @@ async function installBusinessHistory(
         ...entries[3],
         fees: [],
         rates: [],
-        paymentMethod: null,
-        times: { created: entries[3].time, updated: '2026-11-27T10:00:00.000Z' },
+        // wallet-api answers every payout of the fiat balance as a bank payment, and an ended one with the time of its
+        // last movement as completed.
+        paymentMethod: 'bank',
+        times: {
+          created: entries[3].time,
+          updated: '2026-11-27T10:00:00.000Z',
+          completed: '2026-11-27T10:00:00.000Z',
+        },
         chainTransactions: [],
         dfx: null,
         fiatMovements: [
@@ -647,6 +665,19 @@ async function installBusinessHistory(
             time: '2026-11-27T10:00:00.000Z',
           },
         ],
+      },
+      'd-T48C2A19F3B': {
+        ...entries[5],
+        fees: [{ kind: 'bank', currency: 'EUR', amount: '1.00' }],
+        rates: [],
+        paymentMethod: 'bank',
+        times: {
+          created: entries[5].time,
+          updated: '2026-11-26T09:00:00.000Z',
+          completed: '2026-11-26T09:00:00.000Z',
+        },
+        chainTransactions: [],
+        dfx: { uid: 'T48C2A19F3B', state: 'Returned', reason: 'AccountHolderMismatch' },
       },
     };
     const refuse = (route: Route, code: string) =>
@@ -833,8 +864,23 @@ test.describe('Passkey business history', () => {
     await openBusinessEntry(page, /Bank payout/, 'Bank payout');
     await expect(page.getByText('Returned to you', { exact: true })).toBeVisible();
     await expect(page.getByText('7731', { exact: true })).toBeVisible();
+    await expect(page.getByText('Bank transfer', { exact: true })).toBeVisible();
+    await expect(page.getByText('Completed', { exact: true })).toBeVisible();
     await expect(page.getByTestId('business-fiat-movement')).toHaveCount(3);
     await shot(page, 'passkey-business-detail-payout-returned.png');
+  });
+
+  test('shows a returned bank deposit with the deposit and the amount sent back to the sender', async ({ page }) => {
+    await openBusinessWallet(page);
+    // The sixth entry: the list shows five until Show more.
+    await page.getByRole('button', { name: 'Show more' }).click();
+    await page.getByRole('button', { name: /^Bank deposit/ }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Bank deposit' })).toBeVisible();
+    await expect(page.getByText('+100.00 EUR / −99.00 EUR', { exact: true })).toBeVisible();
+    await expect(page.getByText('Returned to you', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Refunded', { exact: true })).toBeVisible();
+    await expect(page.getByText('Account holder mismatch', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-detail-deposit-returned.png');
   });
 
   test('shows a pending buy with its bank payment', async ({ page }) => {
