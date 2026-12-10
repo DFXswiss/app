@@ -331,8 +331,9 @@ for write, maintain or admin (the base permission `.permission`, so a custom rep
 or for that App account without that check; every other bot is refused, and
 otherwise the job stops with a notice. The job checks out nothing and runs no code of the pull
 request. With the API it reads the pull request and its comments and checks that the pull request is open, its head
-branch is in this repository, its base is `develop`, a draft carries `ci` (any case), and a Review 1 comment as above
-names the current head with no defect. Then it starts every light workflow on the head branch:
+branch is in this repository, its base is `develop`, its head branch is none of `develop`, `staging` or `main`, a draft
+carries `ci` (any case), and a Review 1 comment as above names the current head with no defect. Then it starts every
+light workflow on the head branch:
 
 ```sh
 gh workflow run pr.yml --repo DFXswiss/app --ref <head branch> -f pr=<number> -f head=<head sha> -f base=develop
@@ -351,6 +352,17 @@ uses the ref it names (`--ref develop`). The light runs the gate dispatches run 
 cancellers (`push`, and `pull_request` `closed`) run from the files of the event's commit (the pushed commit, or the
 closed pull request's last merge commit), not from the default branch; a branch from before this rule therefore has
 no cancellers of its own.
+
+**Back-merges.** A pull request from `develop`, `staging` or `main` into `develop` gets no dispatch from the gate, in any
+case of the branch name: its run would join the push group of that branch and cancel its push run, and its close, keyed
+by the pull request number, would not cancel it. A person starts its CI by hand when it needs one.
+
+**Workflow changes of the pull request itself.** The rule holds for the workflow files as they are on `develop`; a pull
+request's own changes to workflow files take effect before Review 1. A commit that adds or changes a workflow with a
+`push` or `pull_request` trigger can start a runner on that commit, before any review. The failing first step of a
+dispatched light run holds only while the tip of the branch keeps that step: a dispatch runs the workflow file of the
+branch's tip, so a newer commit that changes or removes the step is not stopped by it. Changes to workflow files
+therefore need a person's review.
 
 **How to start CI on a pull request:**
 

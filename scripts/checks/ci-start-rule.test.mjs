@@ -352,7 +352,7 @@ export const normalize = (expression) =>
 export const PINNED_WORKFLOW_SHA256 = {
   'a38-guard.yml': '44285d9f6011f976a73eaed65e6eb4af3d582fcc2e2d50319e32cf43bd4c3e65',
   'a38-pr-event.yml': 'daa51a31eca27ac59fdcc38bc748f91e9f86ced08b1bcaaaf27dc8bd2c76fde4',
-  'ci-after-review-1.yml': 'a1b68160752fdfeb0bf16052ec78ff8444bf3baff192d81507d4948eb57bbddf',
+  'ci-after-review-1.yml': '3798ca63bd4ea0a7d3a7f65aa057ab36c0f2be95b82d14b126cde1e18d2f7bb5',
   'heavy-cancel-codeql.yml': '872a24d07fcc413610a59ee5f5fae50297b3695baf02334e94c709c7b4da35f4',
   'heavy-cancel-full-stack-e2e.yml': '749960da54597c60909fd86c56ca31b84c95b85326718b75445288dd0c367d4f',
   'heavy-cancel-handbook-check.yml': 'b5d4adcfe0fc68fa48ada52998882bea797b0ffc27008b6fae7ac88cb80f7ade',
@@ -998,10 +998,14 @@ export const CONTROL_ACTIONS = {
 
 // What the gate's single step must hold, each as an exact piece of its script. Every early exit is checked to end the
 // step with `exit 0` before any dispatch.
+// A pull request from develop, staging or main (in any case) into develop, a back-merge, gets no dispatch: its run would
+// join that branch's push group (and cancel its push run), and its close, keyed by the number, would not cancel it.
+export const HEAD_REF_CHECK = `if [ "\${head_ref,,}" = 'develop' ] || [ "\${head_ref,,}" = 'staging' ] || [ "\${head_ref,,}" = 'main' ]; then`;
 export const GATE_EXITS = [
   `if [ "$state" != 'open' ]; then`,
   `if [ "$head_repo" != "$REPO" ]; then`,
   `if [ "$base_ref" != 'develop' ]; then`,
+  HEAD_REF_CHECK,
   `if [ "$draft" = 'true' ] && ! jq -e '[.labels[].name | ascii_downcase] | index("ci") != null' <<< "$pull" > /dev/null; then`,
   `if [ -z "$reviews" ]; then`,
   `if [ -z "$trusted" ]; then`,
@@ -1056,6 +1060,10 @@ export const GATE_RUN = [
   'fi',
   'if [ "$base_ref" != \'develop\' ]; then',
   '  echo "::notice::#${PR} targets ${base_ref}; only pull requests into develop get CI through this gate (the release pull requests have their own light run)."',
+  '  exit 0',
+  'fi',
+  HEAD_REF_CHECK,
+  '  echo "::notice::#${PR} comes from ${head_ref}; a head develop, staging or main (in any case) gets no CI through this gate: its run would join that branch\'s push group, and its close would not cancel it. A person starts its CI by hand."',
   '  exit 0',
   'fi',
   'if [ "$draft" = \'true\' ] && ! jq -e \'[.labels[].name | ascii_downcase] | index("ci") != null\' <<< "$pull" > /dev/null; then',
@@ -1466,6 +1474,53 @@ export const PERMISSION_CASES = [
   { name: 'another bot named like a writer', reviews: '16 writer Bot', reached: null },
   { name: 'a user named like the App', reviews: '17 dfx-agent[bot] User', reached: null },
 ];
+// The head branches the gate refuses (a back-merge into develop) and some it lets through, each run with bash.
+export const HEAD_REF_CASES = [
+  ['develop', false],
+  ['Develop', false],
+  ['DEVELOP', false],
+  ['staging', false],
+  ['Staging', false],
+  ['main', false],
+  ['MAIN', false],
+  ['feature', true],
+  ['develop-fix', true],
+  ['fix/main', true],
+  ['maint', true],
+  ['staging2', true],
+];
+// Mutations of the head-branch check: each alone fails (l), through the pinned script and through the bash run.
+export const HEAD_REF_MUTATIONS = [
+  ['M28b gate without the head-branch check', HEAD_REF_CHECK, 'if false; then'],
+  ['M28c gate head-branch check case-sensitive', `[ "\${head_ref,,}" = 'develop' ]`, `[ "$head_ref" = 'develop' ]`],
+  ['M28d gate head-branch check without staging', ` || [ "\${head_ref,,}" = 'staging' ]`, ''],
+  ['M28e gate head-branch check by prefix', `[ "\${head_ref,,}" = 'main' ]`, `[[ "\${head_ref,,}" == main* ]]`],
+  [
+    'M28f gate head-branch check without exit',
+    'A person starts its CI by hand."\n            exit 0',
+    'A person starts its CI by hand."\n            true',
+  ],
+];
+export function headRefProblems(run) {
+  const lines = String(run).split('\n');
+  const start = lines.findIndex((line) => /^if\b/.test(line.trim()) && line.includes('head_ref'));
+  if (start < 0) return ['the gate has no check of the head branch (develop, staging or main)'];
+  const end = lines.findIndex((line, index) => index > start && line.trim() === 'fi');
+  const block = lines.slice(start, end + 1).join('\n');
+  const found = [];
+  for (const [ref, reached] of HEAD_REF_CASES) {
+    const script = `set -euo pipefail\nPR=7 head_ref='${ref}'\n${block}\necho REACHED\n`;
+    const result = spawnSync('bash', ['-c', script], { encoding: 'utf8' });
+    const got = /REACHED/.test(result.stdout);
+    const noticed = /::notice::/.test(result.stdout);
+    if (result.status !== 0 || got !== reached || noticed === reached) {
+      found.push(
+        `head branch ${ref}: expected ${reached ? 'to go on' : 'a stop with a notice'}; got exit ${result.status}, ${got ? 'went on' : 'stopped'}, notice ${noticed}`,
+      );
+    }
+  }
+  return found;
+}
 export function permissionProblems(run) {
   const block = /^trusted=''$[\s\S]*?^fi$/m.exec(run)?.[0];
   if (!block) return ['the gate has no permission check of the poster'];
@@ -1527,6 +1582,11 @@ export const RULE_DOC_SENTENCES = [
   'Only a closed pull request into `develop` from another branch of this repository is keyed by its head branch (the gate dispatches only for those).',
   'A commit message with `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or a `skip-checks: true` trailer starts no `push` workflow, so the cancellers do not fire and the older run of that branch keeps running; such markers must not be used in this repository.',
   'Closing a pull request that has a merge conflict starts no `pull_request` run at all, so its close cancels nothing; a later push of the branch or a newer run by hand in the same group still cancels the older run.',
+  'A pull request from `develop`, `staging` or `main` into `develop` gets no dispatch from the gate, in any case of the branch name: its run would join the push group of that branch and cancel its push run, and its close, keyed by the pull request number, would not cancel it.',
+  "The rule holds for the workflow files as they are on `develop`; a pull request's own changes to workflow files take effect before Review 1.",
+  'A commit that adds or changes a workflow with a `push` or `pull_request` trigger can start a runner on that commit, before any review.',
+  "The failing first step of a dispatched light run holds only while the tip of the branch keeps that step: a dispatch runs the workflow file of the branch's tip, so a newer commit that changes or removes the step is not stopped by it.",
+  "Changes to workflow files therefore need a person's review.",
 ];
 export const DOC_SENTENCES = [
   ...DRAFT_ORDER_SENTENCES,
@@ -1583,6 +1643,7 @@ function gateProblems(job, fail) {
   }
   for (const problem of dispatchProblems(run)) fail('l', problem);
   for (const problem of permissionProblems(run)) fail('l', problem);
+  for (const problem of headRefProblems(run)) fail('l', problem);
 }
 
 // All problems of one workflow file; `name` is its file name, `text` its YAML; `prNames` the names of the workflows a
@@ -2552,6 +2613,17 @@ test('the gate passes the inputs the workflow file at the head declares, skips w
   assert.deepEqual(dispatchProblems('echo nothing'), ['the gate has no dispatch loop over $light_workflows']);
 });
 
+test('the gate refuses a head develop, staging or main in any case and lets every other branch go on', () => {
+  const text = readWorkflow('ci-after-review-1.yml');
+  assert.deepEqual(headRefProblems(parse(text).jobs.dispatch.steps[0].run), []);
+  // Each mutation alone is caught by the bash run, not only by the pinned script text.
+  for (const [label, from, to] of HEAD_REF_MUTATIONS) {
+    assert.ok(text.includes(from), `${label}: the mutation text is in the gate`);
+    const run = parse(text.replace(from, to)).jobs.dispatch.steps[0].run;
+    assert.notDeepEqual(headRefProblems(run), [], label);
+  }
+});
+
 test('(r) Release source branch is no required check of the guard or A38, so its skip passes nothing', () => {
   const prGuard = fs.readFileSync(new URL('.github/pr-guard.json', root), 'utf8');
   const a38 = fs.readFileSync(new URL('.github/a38.json', root), 'utf8');
@@ -2834,6 +2906,7 @@ export const MUTATIONS = [
     `if false; then`,
     ['l'],
   ],
+  ...HEAD_REF_MUTATIONS.map(([label, from, to]) => [label, 'ci-after-review-1.yml', from, to, ['l']]),
   [
     'M29 gate without the draft label check',
     'ci-after-review-1.yml',

@@ -16,7 +16,8 @@
 # The job checks out nothing and runs no code of the pull request. With the API it reads the pull
 # request and its comments and starts the light workflows only when
 # - the pull request is open, its head branch is in this repository (no dispatch for a fork) and its
-#   base is develop;
+#   base is develop, and its head branch is none of develop, staging or main in any case (a back-merge run would
+#   join that branch's push group and cancel its push run, and its close, keyed by the number, would not cancel it);
 # - a draft carries the label `ci` (any case): on a draft without it nothing starts, and setting the
 #   label later starts nothing by itself. Binding order: set `ci` on a draft, then post Review 1. If
 #   reversed, a person runs this workflow by hand or posts the Review 1 comment again. There is on
@@ -108,6 +109,10 @@ jobs:
           fi
           if [ "$base_ref" != 'develop' ]; then
             echo "::notice::#${PR} targets ${base_ref}; only pull requests into develop get CI through this gate (the release pull requests have their own light run)."
+            exit 0
+          fi
+          if [ "${head_ref,,}" = 'develop' ] || [ "${head_ref,,}" = 'staging' ] || [ "${head_ref,,}" = 'main' ]; then
+            echo "::notice::#${PR} comes from ${head_ref}; a head develop, staging or main (in any case) gets no CI through this gate: its run would join that branch's push group, and its close would not cancel it. A person starts its CI by hand."
             exit 0
           fi
           if [ "$draft" = 'true' ] && ! jq -e '[.labels[].name | ascii_downcase] | index("ci") != null' <<< "$pull" > /dev/null; then
