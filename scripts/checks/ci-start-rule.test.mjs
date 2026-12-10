@@ -126,24 +126,49 @@ export const PUSH_CLAUSE =
 // A dispatch always runs its light jobs: their first step fails, before any checkout, when the branch moved after the
 // gate's check (fail closed; a skipped required check would count as passed).
 export const DISPATCH_CLAUSE = "github.event_name == 'workflow_dispatch'";
+// The first step of every light job. GitHub's expressions compare strings case-insensitively, so the job condition
+// RELEASE_PR also lets a same-repo branch `Develop` into staging (or `Staging` into main) through; this step compares
+// head ref, base ref and head repository case-sensitively in bash and fails every other pull_request run, and it fails
+// a dispatch whose branch moved after the gate's check.
+export const STALE_RUN_LINES = [
+  'if [ "$EVENT" = workflow_dispatch ]; then',
+  '  if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then',
+  '    echo "::error::The branch moved after the gate\'s check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."',
+  '    exit 1',
+  '  fi',
+  '  exit 0',
+  'fi',
+  'if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then',
+  '  exit 0',
+  'fi',
+  'echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); light checks start only after Review 1."',
+  'exit 1',
+];
 export const STALE_STEP = {
-  name: 'Stop when the branch moved after the gate',
-  if: "github.event_name == 'workflow_dispatch' && inputs.head != github.sha",
-  env: { HEAD_INPUT: '${{ inputs.head }}' },
-  run: 'echo "::error::The branch moved after the gate\'s check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."\nexit 1',
+  name: 'Stop unless this run may start',
+  if: "github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'",
+  env: {
+    EVENT: '${{ github.event_name }}',
+    HEAD_INPUT: '${{ inputs.head }}',
+    HEAD_REF: '${{ github.head_ref }}',
+    BASE_REF: '${{ github.base_ref }}',
+    HEAD_REPO: '${{ github.event.pull_request.head.repo.full_name }}',
+    REPO: '${{ github.repository }}',
+  },
+  run: STALE_RUN_LINES.join('\n'),
 };
-// The stale step as it stands in pr.yml (with its comment), for the mutations and the small light workflows.
+// The first step as it stands in pr.yml (with its comment), for the mutations and the small light workflows.
 export const STALE_YAML = [
-  '      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,',
-  '      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only',
-  "      # when a commit reached the branch between the gate's check and its dispatch.",
-  '      - name: Stop when the branch moved after the gate',
-  "        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha",
+  '      # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the',
+  "      # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's",
+  '      # expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition). Failing,',
+  '      # not skipping: a skipped required check counts as passed. It costs a runner for seconds, only in those cases.',
+  `      - name: ${STALE_STEP.name}`,
+  `        if: ${STALE_STEP.if}`,
   '        env:',
-  '          HEAD_INPUT: ${{ inputs.head }}',
+  ...Object.entries(STALE_STEP.env).map(([name, value]) => `          ${name}: ${value}`),
   '        run: |',
-  '          echo "::error::The branch moved after the gate\'s check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."',
-  '          exit 1',
+  ...STALE_RUN_LINES.map((line) => `          ${line}`),
   '',
   '',
 ].join('\n');
@@ -461,7 +486,8 @@ function tokenize(src) {
   return tokens;
 }
 
-const truthy = (value) => !(value === false || value === null || value === undefined || value === '' || value === 0 || Number.isNaN(value));
+const truthy = (value) =>
+  !(value === false || value === null || value === undefined || value === '' || value === 0 || Number.isNaN(value));
 
 function toNumber(value) {
   if (value === null || value === undefined) return 0;
@@ -501,7 +527,8 @@ function star(object) {
   return Object.assign(Array.isArray(object) ? [...object] : Object.values(object), { [STAR]: true });
 }
 
-const asText = (value) => (value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value));
+const asText = (value) =>
+  value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 // format() as GitHub reads it: `{{` and `}}` are a literal brace, `{N}` is argument N; any other brace, or an index
 // without an argument, is an error (which the callers treat as refused, never as "cannot run").
 export function formatLikeGitHub(pattern, args) {
@@ -802,7 +829,11 @@ export const ORDINARY_COMMENTS = [
   { body: review1(), association: 'NONE' },
   { body: review1(), association: 'COLLABORATOR', onPullRequest: false },
   { body: '<!-- DFX-LOCAL-CI:v1 -->\nLocal CI report', association: 'NONE' },
-  { body: '<!-- PR-GUARD:A38:v1 -->\nA38 pass <!-- A38-REVIEW:v1 --> <!-- DFX-LOCAL-CI:v1 -->', association: 'MEMBER', type: 'Bot' },
+  {
+    body: '<!-- PR-GUARD:A38:v1 -->\nA38 pass <!-- A38-REVIEW:v1 --> <!-- DFX-LOCAL-CI:v1 -->',
+    association: 'MEMBER',
+    type: 'Bot',
+  },
   // Another bot's comment that looks like Review 1, and a user who calls itself like a platform App: neither counts.
   { body: review1(), association: 'NONE', type: 'Bot', login: 'renovate[bot]' },
   { body: review1(), association: 'NONE', type: 'Bot', login: 'dfx-agent-ci[bot]' },
@@ -812,7 +843,14 @@ export const ORDINARY_COMMENTS = [
 // The events of an ordinary pull request that a workflow can receive, with a description, for its triggers. A
 // pull_request trigger is filtered by its branches, branches-ignore and types, as on GitHub.
 function matches(name, patterns) {
-  return patterns.some((pattern) => new RegExp(`^${String(pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*')}$`).test(name));
+  return patterns.some((pattern) =>
+    new RegExp(
+      `^${String(pattern)
+        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*\*/g, '.*')
+        .replace(/\*/g, '[^/]*')}$`,
+    ).test(name),
+  );
 }
 
 export function ordinaryEvents(on, prWorkflowNames) {
@@ -826,7 +864,10 @@ export function ordinaryEvents(on, prWorkflowNames) {
       if (Array.isArray(filter['branches-ignore']) && matches(shape.base, filter['branches-ignore'])) continue;
       for (const action of PR_ACTIONS) {
         if (!types.includes(action)) continue;
-        scenarios.push({ what: `${event} ${action} ${JSON.stringify(shape)}`, context: prContext(event, { action, ...shape }) });
+        scenarios.push({
+          what: `${event} ${action} ${JSON.stringify(shape)}`,
+          context: prContext(event, { action, ...shape }),
+        });
       }
     }
   }
@@ -866,7 +907,12 @@ export function ordinaryEvents(on, prWorkflowNames) {
       // A dispatched run that a newer commit or a close cancelled: the new head has no Review 1 yet.
       scenarios.push({
         what: `workflow_run of ${name} (workflow_dispatch, cancelled)`,
-        context: workflowRunContext({ name, event: 'workflow_dispatch', headBranch: 'feature', conclusion: 'cancelled' }),
+        context: workflowRunContext({
+          name,
+          event: 'workflow_dispatch',
+          headBranch: 'feature',
+          conclusion: 'cancelled',
+        }),
       });
     }
   }
@@ -985,130 +1031,130 @@ export const GATE_PIECES = [
 // second assignment or an override of a checked value, another way to start a workflow, fails the test; the stub runs
 // of its dispatch loop and its permission check prove what this text does.
 export const GATE_RUN = [
-  "set -euo pipefail",
+  'set -euo pipefail',
   "light_workflows='pr.yml'",
-  "case \"$PR\" in",
+  'case "$PR" in',
   "  '' | *[!0-9]*)",
-  "    echo \"::error::pr must be a pull request number (got '${PR}').\"",
-  "    exit 1",
-  "    ;;",
-  "esac",
-  "pull=$(gh api \"repos/${REPO}/pulls/${PR}\")",
-  "state=$(jq -r '.state' <<< \"$pull\")",
-  "draft=$(jq -r '.draft' <<< \"$pull\")",
-  "head_sha=$(jq -r '.head.sha' <<< \"$pull\")",
-  "head_ref=$(jq -r '.head.ref' <<< \"$pull\")",
-  "head_repo=$(jq -r '.head.repo.full_name // \"\"' <<< \"$pull\")",
-  "base_ref=$(jq -r '.base.ref' <<< \"$pull\")",
-  "if [ \"$state\" != 'open' ]; then",
-  "  echo \"::notice::#${PR} is ${state}; nothing starts.\"",
-  "  exit 0",
-  "fi",
-  "if [ \"$head_repo\" != \"$REPO\" ]; then",
-  "  echo \"::notice::#${PR} comes from ${head_repo:-a deleted fork}; a fork's branch cannot be dispatched. A person starts its CI (CONTRIBUTING.md, \\\"CI start rule\\\").\"",
-  "  exit 0",
-  "fi",
-  "if [ \"$base_ref\" != 'develop' ]; then",
-  "  echo \"::notice::#${PR} targets ${base_ref}; only pull requests into develop get CI through this gate (the release pull requests have their own light run).\"",
-  "  exit 0",
-  "fi",
-  "if [ \"$draft\" = 'true' ] && ! jq -e '[.labels[].name | ascii_downcase] | index(\"ci\") != null' <<< \"$pull\" > /dev/null; then",
-  "  echo \"::notice::#${PR} is a draft without the label ci; nothing starts. Set ci, then run this workflow by hand (CONTRIBUTING.md, \\\"CI start rule\\\").\"",
-  "  exit 0",
-  "fi",
-  "export HEAD_SHA=\"$head_sha\"",
+  '    echo "::error::pr must be a pull request number (got \'${PR}\')."',
+  '    exit 1',
+  '    ;;',
+  'esac',
+  'pull=$(gh api "repos/${REPO}/pulls/${PR}")',
+  'state=$(jq -r \'.state\' <<< "$pull")',
+  'draft=$(jq -r \'.draft\' <<< "$pull")',
+  'head_sha=$(jq -r \'.head.sha\' <<< "$pull")',
+  'head_ref=$(jq -r \'.head.ref\' <<< "$pull")',
+  'head_repo=$(jq -r \'.head.repo.full_name // ""\' <<< "$pull")',
+  'base_ref=$(jq -r \'.base.ref\' <<< "$pull")',
+  'if [ "$state" != \'open\' ]; then',
+  '  echo "::notice::#${PR} is ${state}; nothing starts."',
+  '  exit 0',
+  'fi',
+  'if [ "$head_repo" != "$REPO" ]; then',
+  '  echo "::notice::#${PR} comes from ${head_repo:-a deleted fork}; a fork\'s branch cannot be dispatched. A person starts its CI (CONTRIBUTING.md, \\"CI start rule\\")."',
+  '  exit 0',
+  'fi',
+  'if [ "$base_ref" != \'develop\' ]; then',
+  '  echo "::notice::#${PR} targets ${base_ref}; only pull requests into develop get CI through this gate (the release pull requests have their own light run)."',
+  '  exit 0',
+  'fi',
+  'if [ "$draft" = \'true\' ] && ! jq -e \'[.labels[].name | ascii_downcase] | index("ci") != null\' <<< "$pull" > /dev/null; then',
+  '  echo "::notice::#${PR} is a draft without the label ci; nothing starts. Set ci, then run this workflow by hand (CONTRIBUTING.md, \\"CI start rule\\")."',
+  '  exit 0',
+  'fi',
+  'export HEAD_SHA="$head_sha"',
   "review_filter='.[]",
-  "  | select(.author_association == \"OWNER\" or .author_association == \"MEMBER\" or .author_association == \"COLLABORATOR\" or .author_association == \"CONTRIBUTOR\" or (.user.type == \"Bot\" and .user.login == \"dfx-agent[bot]\"))",
-  "  | select(.body | contains(\"<!-- A38-REVIEW:v1 -->\"))",
-  "  | select(.body | test(\"(^|\\n)(First review with|Erster Review mit) \\\\S\"))",
-  "  | select([.body | match(\"\\\"head\\\"\\\\s*:\\\\s*\\\"([^\\\"]*)\\\"\"; \"g\") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))",
-  "  | select([.body | match(\"\\\"defects\\\"\\\\s*:\\\\s*([^,}\\\\s]*)\"; \"g\") | .captures[0].string] | length > 0 and all(. == \"0\"))",
-  "  | select([.body | match(\"\\\"id\\\"\\\\s*:\\\\s*\\\"(conformity|logic)-([^\\\"]*)\\\"\"; \"g\") | .captures[1].string] | all(. == \"a\"))",
-  "  | \"\\(.id) \\(.user.login) \\(.user.type)\"'",
-  "reviews=$(gh api --paginate \"repos/${REPO}/issues/${PR}/comments?per_page=100\" --jq \"$review_filter\")",
-  "if [ -z \"$reviews\" ]; then",
-  "  echo \"::notice::#${PR} has no Review 1 comment with no defect for its head ${head_sha}; nothing starts.\"",
-  "  exit 0",
-  "fi",
+  '  | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .author_association == "CONTRIBUTOR" or (.user.type == "Bot" and .user.login == "dfx-agent[bot]"))',
+  '  | select(.body | contains("<!-- A38-REVIEW:v1 -->"))',
+  '  | select(.body | test("(^|\\n)(First review with|Erster Review mit) \\\\S"))',
+  '  | select([.body | match("\\"head\\"\\\\s*:\\\\s*\\"([^\\"]*)\\""; "g") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))',
+  '  | select([.body | match("\\"defects\\"\\\\s*:\\\\s*([^,}\\\\s]*)"; "g") | .captures[0].string] | length > 0 and all(. == "0"))',
+  '  | select([.body | match("\\"id\\"\\\\s*:\\\\s*\\"(conformity|logic)-([^\\"]*)\\""; "g") | .captures[1].string] | all(. == "a"))',
+  '  | "\\(.id) \\(.user.login) \\(.user.type)"\'',
+  'reviews=$(gh api --paginate "repos/${REPO}/issues/${PR}/comments?per_page=100" --jq "$review_filter")',
+  'if [ -z "$reviews" ]; then',
+  '  echo "::notice::#${PR} has no Review 1 comment with no defect for its head ${head_sha}; nothing starts."',
+  '  exit 0',
+  'fi',
   "# A member with private membership appears as CONTRIBUTOR: the poster's permission on this repository decides.",
   "# The platform's GitHub App posts Review 1 for the pull requests it authors; it is no collaborator, so",
-  "# exactly this App account counts without the permission check, and every other bot is refused.",
+  '# exactly this App account counts without the permission check, and every other bot is refused.',
   "trusted=''",
-  "while read -r comment_id login kind; do",
-  "  [ -n \"$login\" ] || continue",
-  "  if [ \"$kind\" = 'Bot' ]; then",
-  "    case \"$login\" in",
+  'while read -r comment_id login kind; do',
+  '  [ -n "$login" ] || continue',
+  '  if [ "$kind" = \'Bot\' ]; then',
+  '    case "$login" in',
   "      'dfx-agent[bot]')",
-  "        trusted=\"$comment_id\"",
-  "        break",
-  "        ;;",
-  "    esac",
-  "    continue",
-  "  fi",
-  "  # `.permission` is the base permission (admin, write, read, none); a custom repository role with write",
-  "  # access reports write there, while `role_name` would name the custom role.",
+  '        trusted="$comment_id"',
+  '        break',
+  '        ;;',
+  '    esac',
+  '    continue',
+  '  fi',
+  '  # `.permission` is the base permission (admin, write, read, none); a custom repository role with write',
+  '  # access reports write there, while `role_name` would name the custom role.',
   "  permission=$(gh api \"repos/${REPO}/collaborators/${login}/permission\" --jq '.permission' 2> /dev/null) || permission=''",
-  "  case \"$permission\" in",
-  "    admin | maintain | write)",
-  "      trusted=\"$comment_id\"",
-  "      break",
-  "      ;;",
-  "  esac",
-  "done <<< \"$reviews\"",
-  "if [ -z \"$trusted\" ]; then",
-  "  echo \"::notice::#${PR} has no Review 1 comment for ${head_sha} by a person with write, maintain or admin permission; nothing starts.\"",
-  "  exit 0",
-  "fi",
-  "echo \"Review 1 comment ${trusted} for ${head_sha}.\"",
-  "for workflow in $light_workflows; do",
-  "  if ! file=$(gh api -H 'Accept: application/vnd.github.raw' \"repos/${REPO}/contents/.github/workflows/${workflow}?ref=${head_sha}\" 2>&1); then",
-  "    if grep -q 'HTTP 404' <<< \"$file\"; then",
-  "      echo \"::notice::${head_ref} has no .github/workflows/${workflow}; not started. Take develop into the branch once, then post Review 1 for the new head.\"",
-  "      continue",
-  "    fi",
-  "    echo \"::error::Could not read ${workflow} at ${head_sha}: ${file}\"",
-  "    exit 1",
-  "  fi",
-  "  spec=$(yq -o=json '.' <<< \"$file\")",
-  "  dispatch=$(jq -r '.on | if type == \"string\" then . == \"workflow_dispatch\" elif type == \"array\" then index(\"workflow_dispatch\") != null elif type == \"object\" then has(\"workflow_dispatch\") else false end' <<< \"$spec\")",
-  "  if [ \"$dispatch\" != 'true' ]; then",
-  "    echo \"::notice::${workflow} on ${head_ref} has no workflow_dispatch; not started. Take develop into the branch once, then post Review 1 for the new head.\"",
-  "    continue",
-  "  fi",
-  "  inputs=$(jq -r '(.on | objects | .workflow_dispatch | objects | .inputs | objects) // {} | to_entries[] | \"\\(.key) \\(.value.required // false)\"' <<< \"$spec\")",
-  "  # Only a file that declares the input head is started: its jobs fail a dispatch whose branch moved. A file",
-  "  # from before this rule (inputs pr_number/base_ref, or none) would run without that check, in an old group",
-  "  # no canceller reaches, with the whole Jest suite.",
-  "  if ! grep -q '^head ' <<< \"$inputs\"; then",
-  "    echo \"::notice::${workflow} on ${head_ref} predates the CI start rule (no input head); not started. Take develop into the branch once, then post Review 1 for the new head.\"",
-  "    continue",
-  "  fi",
-  "  args=()",
+  '  case "$permission" in',
+  '    admin | maintain | write)',
+  '      trusted="$comment_id"',
+  '      break',
+  '      ;;',
+  '  esac',
+  'done <<< "$reviews"',
+  'if [ -z "$trusted" ]; then',
+  '  echo "::notice::#${PR} has no Review 1 comment for ${head_sha} by a person with write, maintain or admin permission; nothing starts."',
+  '  exit 0',
+  'fi',
+  'echo "Review 1 comment ${trusted} for ${head_sha}."',
+  'for workflow in $light_workflows; do',
+  '  if ! file=$(gh api -H \'Accept: application/vnd.github.raw\' "repos/${REPO}/contents/.github/workflows/${workflow}?ref=${head_sha}" 2>&1); then',
+  '    if grep -q \'HTTP 404\' <<< "$file"; then',
+  '      echo "::notice::${head_ref} has no .github/workflows/${workflow}; not started. Take develop into the branch once, then post Review 1 for the new head."',
+  '      continue',
+  '    fi',
+  '    echo "::error::Could not read ${workflow} at ${head_sha}: ${file}"',
+  '    exit 1',
+  '  fi',
+  '  spec=$(yq -o=json \'.\' <<< "$file")',
+  '  dispatch=$(jq -r \'.on | if type == "string" then . == "workflow_dispatch" elif type == "array" then index("workflow_dispatch") != null elif type == "object" then has("workflow_dispatch") else false end\' <<< "$spec")',
+  '  if [ "$dispatch" != \'true\' ]; then',
+  '    echo "::notice::${workflow} on ${head_ref} has no workflow_dispatch; not started. Take develop into the branch once, then post Review 1 for the new head."',
+  '    continue',
+  '  fi',
+  '  inputs=$(jq -r \'(.on | objects | .workflow_dispatch | objects | .inputs | objects) // {} | to_entries[] | "\\(.key) \\(.value.required // false)"\' <<< "$spec")',
+  '  # Only a file that declares the input head is started: its jobs fail a dispatch whose branch moved. A file',
+  '  # from before this rule (inputs pr_number/base_ref, or none) would run without that check, in an old group',
+  '  # no canceller reaches, with the whole Jest suite.',
+  '  if ! grep -q \'^head \' <<< "$inputs"; then',
+  '    echo "::notice::${workflow} on ${head_ref} predates the CI start rule (no input head); not started. Take develop into the branch once, then post Review 1 for the new head."',
+  '    continue',
+  '  fi',
+  '  args=()',
   "  missing=''",
-  "  while read -r name required; do",
-  "    [ -n \"$name\" ] || continue",
-  "    case \"$name\" in",
-  "      pr) value=\"$PR\" ;;",
-  "      head) value=\"$head_sha\" ;;",
-  "      base) value=\"$base_ref\" ;;",
+  '  while read -r name required; do',
+  '    [ -n "$name" ] || continue',
+  '    case "$name" in',
+  '      pr) value="$PR" ;;',
+  '      head) value="$head_sha" ;;',
+  '      base) value="$base_ref" ;;',
   "      *) value='' ;;",
-  "    esac",
-  "    if [ -n \"$value\" ]; then",
-  "      args+=(-f \"${name}=${value}\")",
-  "    elif [ \"$required\" = 'true' ]; then",
-  "      missing=\"${missing} ${name}\"",
-  "    fi",
-  "  done <<< \"$inputs\"",
-  "  if [ -n \"$missing\" ]; then",
-  "    echo \"::notice::${workflow} on ${head_ref} requires inputs the gate cannot fill (${missing# }); skipped. A person starts it by hand.\"",
-  "    continue",
-  "  fi",
-  "  if ! err=$(gh workflow run \"$workflow\" --repo \"$REPO\" --ref \"$head_ref\" \"${args[@]}\" 2>&1); then",
-  "    echo \"::error::Could not start ${workflow} on ${head_ref}: ${err}\"",
-  "    exit 1",
-  "  fi",
-  "  echo \"Started ${workflow} on ${head_ref} for ${head_sha} (${args[*]:-no inputs}).\"",
-  "done",
+  '    esac',
+  '    if [ -n "$value" ]; then',
+  '      args+=(-f "${name}=${value}")',
+  '    elif [ "$required" = \'true\' ]; then',
+  '      missing="${missing} ${name}"',
+  '    fi',
+  '  done <<< "$inputs"',
+  '  if [ -n "$missing" ]; then',
+  '    echo "::notice::${workflow} on ${head_ref} requires inputs the gate cannot fill (${missing# }); skipped. A person starts it by hand."',
+  '    continue',
+  '  fi',
+  '  if ! err=$(gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" "${args[@]}" 2>&1); then',
+  '    echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"',
+  '    exit 1',
+  '  fi',
+  '  echo "Started ${workflow} on ${head_ref} for ${head_sha} (${args[*]:-no inputs})."',
+  'done',
 ].join('\n');
 export const normaliseScript = (script) =>
   String(script ?? '')
@@ -1157,7 +1203,10 @@ export const ALLOWED_TRIGGERS = {
     workflow_dispatch: true,
   },
   'a38-pr-event.yml': {
-    pull_request: { branches: ['staging', 'main'], types: ['opened', 'reopened', 'synchronize', 'edited', 'ready_for_review'] },
+    pull_request: {
+      branches: ['staging', 'main'],
+      types: ['opened', 'reopened', 'synchronize', 'edited', 'ready_for_review'],
+    },
   },
   'auto-release-pr.yaml': { push: { branches: ['develop', 'staging'] }, workflow_dispatch: true },
   'ci-after-review-1.yml': { issue_comment: { types: ['created'] }, workflow_dispatch: true },
@@ -1207,7 +1256,16 @@ export const ALLOWED_TRIGGERS = {
   },
 };
 export const REFUSED_EVENTS = ['status', 'check_suite', 'check_run', 'merge_group'];
-const FILTER_KEYS = ['branches', 'branches-ignore', 'paths', 'paths-ignore', 'tags', 'tags-ignore', 'types', 'workflows'];
+const FILTER_KEYS = [
+  'branches',
+  'branches-ignore',
+  'paths',
+  'paths-ignore',
+  'tags',
+  'tags-ignore',
+  'types',
+  'workflows',
+];
 // The deciding part of a workflow's triggers, comparable with ALLOWED_TRIGGERS.
 export function triggerSet(on) {
   const set = {};
@@ -1235,17 +1293,22 @@ export function configProblems(prGuardText, a38Text) {
   const required = Object.values(prGuard.lifecycle?.required_checks ?? {}).flat();
   const workflows = prGuard.lifecycle?.required_workflows ?? [];
   if (required.includes('Release source branch') || workflows.includes('.github/workflows/release-source-branch.yml')) {
-    found.push('pr-guard.json: (r) Release source branch is required, but its job is skipped on non-release pull requests');
+    found.push(
+      'pr-guard.json: (r) Release source branch is required, but its job is skipped on non-release pull requests',
+    );
   }
   const a38 = JSON.parse(a38Text);
   if ((a38.jobs ?? []).some((job) => job.workflow === '.github/workflows/release-source-branch.yml')) {
-    found.push('a38.json: (r) Release source branch is a required A38 job, but its job is skipped on non-release pull requests');
+    found.push(
+      'a38.json: (r) Release source branch is a required A38 job, but its job is skipped on non-release pull requests',
+    );
   }
   // (u) Every canceller is an ignored workflow of the guard's lifecycle and an A38 exclusion of each of its jobs.
   const ignored = prGuard.lifecycle?.ignored_workflows ?? [];
   for (const [file, { jobs }] of Object.entries(CANCELLERS)) {
     const workflow = `.github/workflows/${file}`;
-    if (!ignored.includes(workflow)) found.push(`pr-guard.json: (u) lifecycle.ignored_workflows lacks the canceller ${workflow}`);
+    if (!ignored.includes(workflow))
+      found.push(`pr-guard.json: (u) lifecycle.ignored_workflows lacks the canceller ${workflow}`);
     for (const job of jobs) {
       if (!(a38.exclusions ?? []).some((entry) => entry.workflow === workflow && entry.job === job)) {
         found.push(`a38.json: (u) exclusions lack the canceller job ${workflow} ${job}`);
@@ -1275,10 +1338,22 @@ export const OLD_PR_YML =
   'name: PR CI\non:\n  pull_request:\n    branches: [main, develop, staging]\n    types: [opened, synchronize, reopened, labeled]\n  push:\n    branches: [develop, staging, main]\n  workflow_dispatch:\n    inputs:\n      pr_number:\n        description: PR number\n        required: false\n        type: string\n      base_ref:\n        description: PR base branch\n        required: false\n        type: string\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n';
 const RUN = 'workflow run pr.yml --repo o/r --ref feature';
 export const DISPATCH_CASES = [
-  { name: "today's pr.yml", file: 'CURRENT', exit: 0, calls: [`${RUN} -f pr=7 -f head=abc -f base=develop`], notice: false },
+  {
+    name: "today's pr.yml",
+    file: 'CURRENT',
+    exit: 0,
+    calls: [`${RUN} -f pr=7 -f head=abc -f base=develop`],
+    notice: false,
+  },
   // Only a file that declares the input head is started; the old pr.yml and a file without inputs are not.
   { name: 'pr.yml before this rule', file: OLD_PR_YML, exit: 0, calls: [], notice: true },
-  { name: 'dispatch without inputs', file: 'on:\n  push:\n  workflow_dispatch:\njobs: {}\n', exit: 0, calls: [], notice: true },
+  {
+    name: 'dispatch without inputs',
+    file: 'on:\n  push:\n  workflow_dispatch:\njobs: {}\n',
+    exit: 0,
+    calls: [],
+    notice: true,
+  },
   { name: 'list form', file: 'on: [push, workflow_dispatch]\njobs: {}\n', exit: 0, calls: [], notice: true },
   {
     name: 'head and a required input the gate cannot fill',
@@ -1287,7 +1362,13 @@ export const DISPATCH_CASES = [
     calls: [],
     notice: true,
   },
-  { name: 'no workflow_dispatch', file: 'on:\n  push:\n    branches: [develop]\njobs: {}\n', exit: 0, calls: [], notice: true },
+  {
+    name: 'no workflow_dispatch',
+    file: 'on:\n  push:\n    branches: [develop]\njobs: {}\n',
+    exit: 0,
+    calls: [],
+    notice: true,
+  },
   {
     name: 'a required input the gate cannot fill',
     file: 'on:\n  workflow_dispatch:\n    inputs:\n      pr:\n        type: string\n      target:\n        required: true\n        type: string\njobs: {}\n',
@@ -1394,11 +1475,16 @@ export function permissionProblems(run) {
     const found = [];
     for (const { name, reviews, reached } of PERMISSION_CASES) {
       const script = `set -euo pipefail\nREPO=o/r PR=7 head_sha=abc\nreviews=$'${reviews.replace(/\n/g, '\\n')}'\n${block}\necho "REACHED $trusted"\n`;
-      const result = spawnSync('bash', ['-c', script], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: 'utf8' });
+      const result = spawnSync('bash', ['-c', script], {
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+        encoding: 'utf8',
+      });
       const got = /REACHED (\S+)/.exec(result.stdout)?.[1] ?? null;
       const noticed = /::notice::/.test(result.stdout);
       if (result.status !== 0 || got !== reached || noticed !== (reached === null)) {
-        found.push(`permission with ${name}: expected ${reached ?? 'stop with a notice'}; got exit ${result.status}, ${got ?? 'stop'}, notice ${noticed}`);
+        found.push(
+          `permission with ${name}: expected ${reached ?? 'stop with a notice'}; got exit ${result.status}, ${got ?? 'stop'}, notice ${noticed}`,
+        );
       }
     }
     return found;
@@ -1443,7 +1529,8 @@ function gateProblems(job, fail) {
     return;
   }
   const { run, env = {} } = steps[0];
-  if (normalize(env.PR) !== 'github.event.issue.number || inputs.pr') fail('l', 'the gate reads PR from the comment or the input pr');
+  if (normalize(env.PR) !== 'github.event.issue.number || inputs.pr')
+    fail('l', 'the gate reads PR from the comment or the input pr');
   if (normalize(env.GH_TOKEN) !== 'secrets.GITHUB_TOKEN') fail('l', 'the gate dispatches with secrets.GITHUB_TOKEN');
   if (sortedJson(job.permissions) !== sortedJson(GATE_JOB_PERMISSIONS)) {
     fail('l', `the gate job permissions must be exactly ${sortedJson(GATE_JOB_PERMISSIONS)}`);
@@ -1496,7 +1583,10 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     for (const step of job.steps ?? []) {
       const label = step.name ?? (typeof step.run === 'string' ? step.run.split('\n')[0] : step.uses);
       if ('uses' in step && !(LIGHT_ACTIONS[name] ?? []).includes(step.uses)) {
-        fail('b', `light job ${id} uses ${step.uses}, which is not in its pinned action list (${(LIGHT_ACTIONS[name] ?? []).join(', ')})`);
+        fail(
+          'b',
+          `light job ${id} uses ${step.uses}, which is not in its pinned action list (${(LIGHT_ACTIONS[name] ?? []).join(', ')})`,
+        );
       }
       if (typeof step.uses === 'string' && DOCKER_ACTION.test(step.uses)) {
         fail('b', `light job ${id} uses the Docker action ${step.uses}`);
@@ -1518,12 +1608,14 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
 
   // (c) Every job of a light workflow carries exactly the light gate (the summary job `!cancelled() && (gate)`).
   if (light.length > 0) {
-    if ('defaults' in (workflow ?? {})) fail('c', 'a light workflow has defaults; they could change how the fail-closed first step runs');
+    if ('defaults' in (workflow ?? {}))
+      fail('c', 'a light workflow has defaults; they could change how the fail-closed first step runs');
     if (sortedJson(workflow?.env ?? {}) !== sortedJson(LIGHT_WORKFLOW_ENV[name] ?? {})) {
       fail('c', `the workflow env must be exactly ${sortedJson(LIGHT_WORKFLOW_ENV[name] ?? {})}`);
     }
     for (const [id, job] of jobs) {
-      if ('defaults' in job) fail('c', `light job ${id} has defaults; they could change how the fail-closed first step runs`);
+      if ('defaults' in job)
+        fail('c', `light job ${id} has defaults; they could change how the fail-closed first step runs`);
       if (job['runs-on'] !== LIGHT_RUNS_ON) fail('c', `light job ${id} must run on exactly ${LIGHT_RUNS_ON}`);
       if (sortedJson(job.env ?? {}) !== sortedJson(LIGHT_JOB_ENV)) {
         fail('c', `light job ${id} env must be exactly ${sortedJson(LIGHT_JOB_ENV)}`);
@@ -1533,7 +1625,10 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     for (const [id, job] of jobs) {
       if (summaries.includes(id)) {
         if (!hasGate(job.if, true)) {
-          fail('c', `summary job ${id} must have exactly the condition !cancelled() && (light gate of the CI start rule)`);
+          fail(
+            'c',
+            `summary job ${id} must have exactly the condition !cancelled() && (light gate of the CI start rule)`,
+          );
         }
       }
       if ('continue-on-error' in job) {
@@ -1549,7 +1644,10 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
           return;
         }
         if (!allowed) {
-          fail('c', `light job ${id} step ${index + 2} "${step.name ?? ''}" can run after a failed step; with a status function only success() or success() && ... are allowed`);
+          fail(
+            'c',
+            `light job ${id} step ${index + 2} "${step.name ?? ''}" can run after a failed step; with a status function only success() or success() && ... are allowed`,
+          );
         }
       });
       if (!isStaleStep((job.steps ?? [])[0])) {
@@ -1716,7 +1814,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       for (const step of job.steps ?? []) {
         if (typeof step.run !== 'string') continue;
         const label = step.name ?? step.run.split('\n')[0];
-        if (WORKFLOW_START.test(step.run) && !gate.includes(id)) fail('i', `job ${id} starts a workflow in step "${label}"`);
+        if (WORKFLOW_START.test(step.run) && !gate.includes(id))
+          fail('i', `job ${id} starts a workflow in step "${label}"`);
         if (HEAVY_COMMAND.test(step.run) || runsBrowser(step.run)) {
           fail('i', `job ${id} runs a heavy suite command in step "${label}"`);
         }
@@ -1739,7 +1838,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
         job.if === false ||
         (gate.includes(id) && condition === normalize(GATE_IF)) ||
         (name === 'a38-guard.yml' && id === 'guard' && condition === normalize(GUARD_IF)) ||
-        (light.includes(id) && (hasGate(job.if) || ((SUMMARY_JOBS[name] ?? []).includes(id) && hasGate(job.if, true)))) ||
+        (light.includes(id) &&
+          (hasGate(job.if) || ((SUMMARY_JOBS[name] ?? []).includes(id) && hasGate(job.if, true)))) ||
         (RELEASE_ONLY_CONTROL.includes(name) && condition === normalize(RELEASE_PR)) ||
         (cancellerJobs.includes(id) && condition === normalize(CANCEL_IF));
       if (!ok) {
@@ -1755,7 +1855,10 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
           branches.length !== RELEASE_BASES.length ||
           !RELEASE_BASES.every((b) => branches.includes(b)))
       ) {
-        fail('j', `${event} must be filtered to exactly the branches ${RELEASE_BASES.join(', ')} (release pull requests)`);
+        fail(
+          'j',
+          `${event} must be filtered to exactly the branches ${RELEASE_BASES.join(', ')} (release pull requests)`,
+        );
       }
       // A canceller's jobs are pinned to CANCEL_IF above and (d); its pull_request is `closed` only.
       if (!releaseOnly && !canceller && jobs.some(([, job]) => job.if !== false)) {
@@ -1788,19 +1891,26 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   }
   if (name in ALLOWED_TRIGGERS) {
     if (sortedJson(triggerSet(on)) !== sortedJson(ALLOWED_TRIGGERS[name])) {
-      fail('t', `the triggers ${sortedJson(triggerSet(on))} are not the allowlisted ${sortedJson(ALLOWED_TRIGGERS[name])}`);
+      fail(
+        't',
+        `the triggers ${sortedJson(triggerSet(on))} are not the allowlisted ${sortedJson(ALLOWED_TRIGGERS[name])}`,
+      );
     }
   } else if (automatic.length > 0) {
     fail('t', `a workflow outside the trigger allowlist starts on ${automatic.join(', ')}; it may start by hand only`);
   }
   // (z) A pinned control workflow equals its pinned content hash.
   if (name in PINNED_WORKFLOW_SHA256 && fileSha256(text) !== PINNED_WORKFLOW_SHA256[name]) {
-    fail('z', `the file differs from its pinned content (sha256 ${fileSha256(text)}); update PINNED_WORKFLOW_SHA256 visibly`);
+    fail(
+      'z',
+      `the file differs from its pinned content (sha256 ${fileSha256(text)}); update PINNED_WORKFLOW_SHA256 visibly`,
+    );
   }
   // (q) Every job condition, and the first step's condition of every light job, is checked raw before normalize(): a
   // `${{` only as exactly one `${{ … }}` with nothing around it.
   for (const [id, job] of jobs) {
-    if (!rawTemplateOk(job.if)) fail('q', `job ${id} has a condition with text around or inside its \${{ }} (raw, untrimmed)`);
+    if (!rawTemplateOk(job.if))
+      fail('q', `job ${id} has a condition with text around or inside its \${{ }} (raw, untrimmed)`);
     if (light.includes(id) && !rawTemplateOk((job.steps ?? [])[0]?.if)) {
       fail('q', `light job ${id} first step has a condition with text around or inside its \${{ }} (raw, untrimmed)`);
     }
@@ -1824,7 +1934,10 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   if (gate.length > 0) {
     if (!text.includes(GATE_HEADER_SENTENCE)) fail('l', `the gate header lacks: ${GATE_HEADER_SENTENCE}`);
     if (text.includes('It accepts every Review 1 comment the A38 guard counts.')) {
-      fail('l', 'the gate header claims every Review 1 comment the guard counts without the compact-JSON qualification');
+      fail(
+        'l',
+        'the gate header claims every Review 1 comment the guard counts without the compact-JSON qualification',
+      );
     }
   }
   // The gate workflow has no workflow-level concurrency group: every other comment gives a skipped run, which would
@@ -1845,7 +1958,10 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       types.length !== 1 ||
       types[0] !== 'created'
     ) {
-      fail('l', `the gate starts only on ${GATE_TRIGGERS.join(' and ')} (issue_comment types [created]); no labeled, no schedule`);
+      fail(
+        'l',
+        `the gate starts only on ${GATE_TRIGGERS.join(' and ')} (issue_comment types [created]); no labeled, no schedule`,
+      );
     }
   }
   for (const [id, job] of jobs) {
@@ -1892,7 +2008,10 @@ test('the allowlists name only existing workflows and jobs', () => {
   // Every heavy suite exists and has its canceller.
   for (const file of Object.keys(HEAVY)) {
     assert.ok(files.has(file), `${file} exists`);
-    assert.ok(Object.values(CANCELLERS).some((c) => c.target === file), `${file} has a canceller`);
+    assert.ok(
+      Object.values(CANCELLERS).some((c) => c.target === file),
+      `${file} has a canceller`,
+    );
   }
   // Every light workflow has its canceller and its group prefix; every job name of a light workflow is a required name.
   for (const file of Object.keys(LIGHT)) {
@@ -1931,7 +2050,14 @@ test('the evaluator reads GitHub expressions as GitHub does', () => {
 });
 
 const dispatchContext = (head, refName = 'feature/x') => ({
-  github: { event_name: 'workflow_dispatch', repository: REPO, sha: SHA, ref: `refs/heads/${refName}`, ref_name: refName, event: {} },
+  github: {
+    event_name: 'workflow_dispatch',
+    repository: REPO,
+    sha: SHA,
+    ref: `refs/heads/${refName}`,
+    ref_name: refName,
+    event: {},
+  },
   inputs: { pr: '7', head, base: 'develop' },
 });
 const pushContext = (branch, sha = SHA) => ({
@@ -1955,25 +2081,126 @@ test('the light gate runs a push of develop, staging and main, a release pull re
     }
   }
   assert.equal(jobRuns(LIGHT_GATE, dispatchContext(SHA)), true);
-  // A newer commit between the gate's check and the dispatch: the run is skipped.
   // A newer commit between the gate's check and the dispatch: the jobs run and fail in their first step.
   assert.equal(jobRuns(LIGHT_GATE, dispatchContext(OTHER_SHA)), true);
+  // The first step runs on every dispatch and every pull_request run (its bash decides), never on a push.
   assert.equal(jobRuns(STALE_STEP.if, dispatchContext(OTHER_SHA)), true);
   assert.equal(jobRuns(STALE_STEP.if, dispatchContext('')), true);
-  assert.equal(jobRuns(STALE_STEP.if, dispatchContext(SHA)), false);
+  assert.equal(jobRuns(STALE_STEP.if, dispatchContext(SHA)), true);
   assert.equal(jobRuns(STALE_STEP.if, pushContext('develop')), false);
   assert.equal(
-    jobRuns(STALE_STEP.if, prContext('pull_request', { action: 'opened', base: 'staging', head: 'develop', draft: false, labels: [], fork: false })),
-    false,
+    jobRuns(
+      STALE_STEP.if,
+      prContext('pull_request', {
+        action: 'opened',
+        base: 'staging',
+        head: 'develop',
+        draft: false,
+        labels: [],
+        fork: false,
+      }),
+    ),
+    true,
+  );
+  // GitHub compares case-insensitively: a same-repo `Develop` into staging passes the job condition, which is why
+  // the first step compares again in bash (see the behaviour test of that step).
+  assert.equal(
+    jobRuns(
+      LIGHT_GATE,
+      prContext('pull_request', {
+        action: 'opened',
+        base: 'staging',
+        head: 'Develop',
+        draft: false,
+        labels: [],
+        fork: false,
+      }),
+    ),
+    true,
   );
   assert.equal(jobRuns(`!cancelled() && (${LIGHT_GATE})`, { ...dispatchContext(SHA), __cancelled: true }), false);
+});
+
+// Runs the `run` text of a step with bash and the given environment only (plus PATH); returns the exit code.
+const runStep = (run, env) =>
+  spawnSync('bash', ['-e', '-c', run], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' }).status;
+const THIS_REPO = 'DFXswiss/app';
+// Pull request cases [head repo, head ref, base ref, whether a release pull request], compared case-sensitively.
+const RELEASE_CASES = [
+  [THIS_REPO, 'develop', 'staging', true],
+  [THIS_REPO, 'staging', 'main', true],
+  [THIS_REPO, 'Develop', 'staging', false],
+  [THIS_REPO, 'DEVELOP', 'staging', false],
+  [THIS_REPO, 'Staging', 'main', false],
+  [THIS_REPO, 'develop', 'Staging', false],
+  [THIS_REPO, 'staging', 'Main', false],
+  [THIS_REPO, 'develop', 'main', false],
+  [THIS_REPO, 'feature/x', 'staging', false],
+  ['someone/app', 'develop', 'staging', false],
+  ['dfxswiss/app', 'develop', 'staging', false],
+  ['', 'develop', 'staging', false],
+];
+
+test('the first step of every light job passes only the tip on a dispatch and only an exact release pull request', () => {
+  const files = Object.keys(LIGHT);
+  assert.ok(files.length > 0);
+  for (const file of files) {
+    const jobs = parse(readWorkflow(file)).jobs;
+    for (const id of LIGHT[file]) {
+      const step = jobs[id].steps[0];
+      assert.ok(isStaleStep(step), `${file}:${id} starts with the pinned step`);
+      const pr = (headRepo, headRef, baseRef) => ({
+        EVENT: 'pull_request',
+        HEAD_INPUT: '',
+        HEAD_REF: headRef,
+        BASE_REF: baseRef,
+        HEAD_REPO: headRepo,
+        REPO: THIS_REPO,
+        GITHUB_SHA: SHA,
+      });
+      for (const [headRepo, headRef, baseRef, release] of RELEASE_CASES) {
+        assert.equal(
+          runStep(step.run, pr(headRepo, headRef, baseRef)),
+          release ? 0 : 1,
+          `${file}:${id} ${headRepo}:${headRef} -> ${baseRef}`,
+        );
+      }
+      const dispatch = (head) => ({
+        EVENT: 'workflow_dispatch',
+        HEAD_INPUT: head,
+        HEAD_REF: '',
+        BASE_REF: '',
+        HEAD_REPO: '',
+        REPO: THIS_REPO,
+        GITHUB_SHA: SHA,
+      });
+      assert.equal(runStep(step.run, dispatch(SHA)), 0, `${file}:${id} dispatch for the tip`);
+      assert.equal(runStep(step.run, dispatch(OTHER_SHA)), 1, `${file}:${id} dispatch for a moved branch`);
+      assert.equal(runStep(step.run, dispatch('')), 1, `${file}:${id} dispatch without head`);
+      assert.equal(runStep(step.run, dispatch(SHA.toUpperCase())), 1, `${file}:${id} dispatch with an upper-case head`);
+    }
+  }
+});
+
+test('release-source-branch rejects every head but the exact previous branch, compared case-sensitively', () => {
+  const steps = Object.values(parse(readWorkflow('release-source-branch.yml')).jobs).map((job) => job.steps?.[0]);
+  const step = steps.find((s) => s?.name === 'Reject any head other than the previous branch of the release path');
+  assert.ok(step, 'release-source-branch.yml has the head check as the first step of a job');
+  assert.ok(!('if' in step) && !('continue-on-error' in step), 'the head check always runs and fails');
+  for (const [headRepo, headRef, baseRef, release] of RELEASE_CASES) {
+    const env = { BASE_REF: baseRef, HEAD_REF: headRef, HEAD_REPO: headRepo, THIS_REPO };
+    assert.equal(runStep(step.run, env), release ? 0 : 1, `${headRepo}:${headRef} -> ${baseRef}`);
+  }
 });
 
 test('the gate job runs for a Review 1 comment of OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR or dfx-agent[bot] and for a dispatch only', () => {
   for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR']) {
     assert.equal(jobRuns(GATE_IF, commentContext({ body: review1(), association })), true, association);
     assert.equal(
-      jobRuns(GATE_IF, commentContext({ body: review1().replace('First review with', 'Erster Review mit'), association })),
+      jobRuns(
+        GATE_IF,
+        commentContext({ body: review1().replace('First review with', 'Erster Review mit'), association }),
+      ),
       true,
     );
     // A Review 1 comment with defects starts no gate job.
@@ -1996,12 +2223,29 @@ test('the gate job runs for a Review 1 comment of OWNER, MEMBER, COLLABORATOR, C
   // The platform's GitHub Apps (association NONE) start the gate and the guard; another bot and a user named like an
   // App do not.
   for (const login of PLATFORM_BOTS) {
-    assert.equal(jobRuns(GATE_IF, commentContext({ body: review1(), association: 'NONE', type: 'Bot', login })), true, login);
-    assert.equal(jobRuns(GUARD_IF, commentContext({ body: review1(), association: 'NONE', type: 'Bot', login })), true, login);
+    assert.equal(
+      jobRuns(GATE_IF, commentContext({ body: review1(), association: 'NONE', type: 'Bot', login })),
+      true,
+      login,
+    );
+    assert.equal(
+      jobRuns(GUARD_IF, commentContext({ body: review1(), association: 'NONE', type: 'Bot', login })),
+      true,
+      login,
+    );
   }
-  for (const [type, login] of [['Bot', 'renovate[bot]'], ['Bot', 'github-actions[bot]'], ['User', 'dfx-agent[bot]'], ...FORMER_BOTS.map((bot) => ['Bot', bot])]) {
+  for (const [type, login] of [
+    ['Bot', 'renovate[bot]'],
+    ['Bot', 'github-actions[bot]'],
+    ['User', 'dfx-agent[bot]'],
+    ...FORMER_BOTS.map((bot) => ['Bot', bot]),
+  ]) {
     assert.equal(jobRuns(GATE_IF, commentContext({ body: review1(), association: 'NONE', type, login })), false, login);
-    assert.equal(jobRuns(GUARD_IF, commentContext({ body: review1(), association: 'NONE', type, login })), false, login);
+    assert.equal(
+      jobRuns(GUARD_IF, commentContext({ body: review1(), association: 'NONE', type, login })),
+      false,
+      login,
+    );
   }
   for (const comment of ORDINARY_COMMENTS) assert.equal(jobRuns(GATE_IF, commentContext(comment)), false, comment.body);
 });
@@ -2013,23 +2257,35 @@ test('the guard runs for its marker comments, dispatched and release light runs,
     }
     assert.equal(jobRuns(GUARD_IF, commentContext({ body, association: 'NONE' })), false);
   }
-  assert.equal(jobRuns(GUARD_IF, commentContext({ body: `<!-- PR-GUARD:A38:v1 -->${review1()}`, association: 'OWNER' })), false);
+  assert.equal(
+    jobRuns(GUARD_IF, commentContext({ body: `<!-- PR-GUARD:A38:v1 -->${review1()}`, association: 'OWNER' })),
+    false,
+  );
   assert.equal(
     jobRuns(GUARD_IF, workflowRunContext({ name: 'PR CI', event: 'workflow_dispatch', headBranch: 'feature' })),
     true,
   );
   assert.equal(
-    jobRuns(GUARD_IF, workflowRunContext({ name: 'PR CI', event: 'workflow_dispatch', headBranch: 'feature', fork: true })),
+    jobRuns(
+      GUARD_IF,
+      workflowRunContext({ name: 'PR CI', event: 'workflow_dispatch', headBranch: 'feature', fork: true }),
+    ),
     false,
   );
   assert.equal(jobRuns(GUARD_IF, workflowRunContext({ name: 'PR CI', event: 'push', headBranch: 'develop' })), false);
   // A dispatched run that a newer commit or a close cancelled starts no guard run; a failed one does.
   assert.equal(
-    jobRuns(GUARD_IF, workflowRunContext({ name: 'PR CI', event: 'workflow_dispatch', headBranch: 'feature', conclusion: 'cancelled' })),
+    jobRuns(
+      GUARD_IF,
+      workflowRunContext({ name: 'PR CI', event: 'workflow_dispatch', headBranch: 'feature', conclusion: 'cancelled' }),
+    ),
     false,
   );
   assert.equal(
-    jobRuns(GUARD_IF, workflowRunContext({ name: 'PR CI', event: 'workflow_dispatch', headBranch: 'feature', conclusion: 'failure' })),
+    jobRuns(
+      GUARD_IF,
+      workflowRunContext({ name: 'PR CI', event: 'workflow_dispatch', headBranch: 'feature', conclusion: 'failure' }),
+    ),
     true,
   );
   for (const name of ['a38 pr event', 'PR CI']) {
@@ -2055,29 +2311,54 @@ test('every canceller enters exactly the group of its target for a pushed branch
     const runOn = (branch) =>
       interpolate(targetWorkflow.concurrency.group, {
         ...dispatchContext(SHA, branch),
-        inputs: target === 'full-stack-e2e.yml' ? { app: branch, branch: 'develop' } : { pr: '7', head: SHA, base: 'develop' },
+        inputs:
+          target === 'full-stack-e2e.yml'
+            ? { app: branch, branch: 'develop' }
+            : { pr: '7', head: SHA, base: 'develop' },
       });
     for (const branch of ['feature/x', '01a25f9c-ci-after-review-1', 'fix_1.2']) {
       const run = runOn(branch);
-      assert.equal(interpolate(canceller.concurrency.group, pushContext(branch, OTHER_SHA)), run, `${file} push ${branch}`);
+      assert.equal(
+        interpolate(canceller.concurrency.group, pushContext(branch, OTHER_SHA)),
+        run,
+        `${file} push ${branch}`,
+      );
       assert.equal(interpolate(canceller.concurrency.group, closed(branch)), run, `${file} closed ${branch}`);
       // A fork's pull request with the same branch name is keyed by its number and cancels nothing of this repository.
-      assert.equal(interpolate(canceller.concurrency.group, closed(branch, 'develop', true)).endsWith(':7') || interpolate(canceller.concurrency.group, closed(branch, 'develop', true)).endsWith('pr:7'), true);
+      assert.equal(
+        interpolate(canceller.concurrency.group, closed(branch, 'develop', true)).endsWith(':7') ||
+          interpolate(canceller.concurrency.group, closed(branch, 'develop', true)).endsWith('pr:7'),
+        true,
+      );
       assert.notEqual(interpolate(canceller.concurrency.group, closed(branch, 'develop', true)), run);
     }
     // Closing a pull request from develop, staging or main never cancels a run of that branch.
-    for (const [head, base] of [['develop', 'staging'], ['staging', 'main'], ['develop', 'main'], ['main', 'develop']]) {
+    for (const [head, base] of [
+      ['develop', 'staging'],
+      ['staging', 'main'],
+      ['develop', 'main'],
+      ['main', 'develop'],
+    ]) {
       const key = interpolate(canceller.concurrency.group, closed(head, base));
       assert.ok(key.endsWith('pr:7'), `${file} closed ${head} -> ${base}: ${key}`);
       assert.notEqual(key, runOn(head));
     }
     // Closing any pull request into staging or main is keyed by its number, also from a branch of this repository: its
     // own runs use that key, and the runs of its head branch (which belong to the pull requests into develop) stay.
-    for (const [head, base] of [['feature/x', 'main'], ['feature/x', 'staging'], ['develop', 'staging'], ['staging', 'main']]) {
+    for (const [head, base] of [
+      ['feature/x', 'main'],
+      ['feature/x', 'staging'],
+      ['develop', 'staging'],
+      ['staging', 'main'],
+    ]) {
       const key = interpolate(canceller.concurrency.group, closed(head, base));
       assert.ok(key.endsWith(':pr:7') || key.endsWith('-pr:7'), `${file} closed ${head} -> ${base}: ${key}`);
       assert.notEqual(key, runOn(head), `${file} closed ${head} -> ${base} cancels a run of ${head}`);
-      assert.notEqual(key, interpolate(targetWorkflow.concurrency.group, pushContext(head)), `${file} closed ${head} -> ${base} cancels a push run of ${head}`);
+      assert.notEqual(
+        key,
+        interpolate(targetWorkflow.concurrency.group, pushContext(head)),
+        `${file} closed ${head} -> ${base} cancels a push run of ${head}`,
+      );
     }
     // Its job never takes a runner on its triggers.
     for (const job of Object.values(canceller.jobs)) {
@@ -2089,17 +2370,39 @@ test('every canceller enters exactly the group of its target for a pushed branch
   // main keep their push groups, and their pushes start no light canceller.
   const light = parse(readWorkflow('pr.yml'));
   const lightCanceller = parse(readWorkflow('light-cancel-pr-ci.yml'));
-  const release = prContext('pull_request', { action: 'opened', base: 'staging', head: 'develop', draft: false, labels: [], fork: false });
+  const release = prContext('pull_request', {
+    action: 'opened',
+    base: 'staging',
+    head: 'develop',
+    draft: false,
+    labels: [],
+    fork: false,
+  });
   assert.equal(interpolate(light.concurrency.group, release), 'light-pr-ci-pr:7');
   assert.equal(interpolate(lightCanceller.concurrency.group, closed('develop', 'staging')), 'light-pr-ci-pr:7');
-  const releaseMain = prContext('pull_request', { action: 'opened', base: 'main', head: 'staging', draft: false, labels: [], fork: false });
+  const releaseMain = prContext('pull_request', {
+    action: 'opened',
+    base: 'main',
+    head: 'staging',
+    draft: false,
+    labels: [],
+    fork: false,
+  });
   assert.equal(interpolate(light.concurrency.group, releaseMain), 'light-pr-ci-pr:7');
   assert.equal(interpolate(lightCanceller.concurrency.group, closed('staging', 'main')), 'light-pr-ci-pr:7');
   // Any other pull request into staging or main: its (skipped) pull_request run and its close share the number key.
-  const intoMain = prContext('pull_request', { action: 'opened', base: 'main', head: 'feature/x', draft: false, labels: [], fork: false });
+  const intoMain = prContext('pull_request', {
+    action: 'opened',
+    base: 'main',
+    head: 'feature/x',
+    draft: false,
+    labels: [],
+    fork: false,
+  });
   assert.equal(interpolate(light.concurrency.group, intoMain), 'light-pr-ci-pr:7');
   assert.equal(interpolate(lightCanceller.concurrency.group, closed('feature/x', 'main')), 'light-pr-ci-pr:7');
-  for (const branch of PUSH_BRANCHES) assert.equal(interpolate(light.concurrency.group, pushContext(branch)), `light-pr-ci-${branch}`);
+  for (const branch of PUSH_BRANCHES)
+    assert.equal(interpolate(light.concurrency.group, pushContext(branch)), `light-pr-ci-${branch}`);
   assert.deepEqual(triggers(lightCanceller).push['branches-ignore'], PUSH_BRANCHES);
 });
 
@@ -2164,11 +2467,11 @@ test('a later light step is allowed only without a status function or as success
     ' ${{ success() }}',
     '${{ success() }}\n',
     '\n${{ success() }}',
-    "${{ success() }}x",
+    '${{ success() }}x',
     // Unbalanced parentheses or brackets.
     'success() && (true',
     'success())',
-    "success() && github.event.pull_request.labels[0",
+    'success() && github.event.pull_request.labels[0',
     "github.event_name == 'push')",
   ]) {
     assert.equal(laterStepAllowed(condition), false, String(condition));
@@ -2182,7 +2485,8 @@ test('a later light step is allowed only without a status function or as success
 
 test('the gate step filter and dispatch are the pinned ones in the real workflow', () => {
   const run = parse(readWorkflow('ci-after-review-1.yml')).jobs.dispatch.steps[0].run;
-  for (const piece of [...GATE_EXITS, ...GATE_FILTER, ...GATE_PIECES, GATE_DISPATCH]) assert.ok(run.includes(piece), piece);
+  for (const piece of [...GATE_EXITS, ...GATE_FILTER, ...GATE_PIECES, GATE_DISPATCH])
+    assert.ok(run.includes(piece), piece);
   for (const piece of GATE_DISPATCH_PIECES) assert.ok(run.includes(piece), piece);
 });
 
@@ -2192,14 +2496,20 @@ test('the gate passes the inputs the workflow file at the head declares, skips w
   // The cases tell loops apart: a loop that always passes today's inputs passes today's pr.yml only.
   const plain = `for workflow in $light_workflows; do\n  gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"\ndone`;
   const found = dispatchProblems(plain);
-  assert.ok(found.some((p) => p.startsWith('dispatch with pr.yml before this rule:')), found.join('\n'));
+  assert.ok(
+    found.some((p) => p.startsWith('dispatch with pr.yml before this rule:')),
+    found.join('\n'),
+  );
   // The notice of a skipped old file names the remedy.
   const run2 = parse(readWorkflow('ci-after-review-1.yml')).jobs.dispatch.steps[0].run;
-  assert.ok(run2.includes('predates the CI start rule (no input head); not started. Take develop into the branch once, then post Review 1 for the new head.'));
+  assert.ok(
+    run2.includes(
+      'predates the CI start rule (no input head); not started. Take develop into the branch once, then post Review 1 for the new head.',
+    ),
+  );
   assert.ok(!found.some((p) => p.startsWith("dispatch with today's pr.yml:")), found.join('\n'));
   assert.deepEqual(dispatchProblems('echo nothing'), ['the gate has no dispatch loop over $light_workflows']);
 });
-
 
 test('(r) Release source branch is no required check of the guard or A38, so its skip passes nothing', () => {
   const prGuard = fs.readFileSync(new URL('.github/pr-guard.json', root), 'utf8');
@@ -2213,7 +2523,12 @@ test('(r) Release source branch is no required check of the guard or A38, so its
   guard2.lifecycle.required_workflows.push('.github/workflows/release-source-branch.yml');
   assert.equal(configProblems(JSON.stringify(guard2), a38).length, 1);
   const policy = JSON.parse(a38);
-  policy.jobs.push({ id: 'release', name: 'Release source branch', workflow: '.github/workflows/release-source-branch.yml', job: 'release-source' });
+  policy.jobs.push({
+    id: 'release',
+    name: 'Release source branch',
+    workflow: '.github/workflows/release-source-branch.yml',
+    job: 'release-source',
+  });
   assert.equal(configProblems(prGuard, JSON.stringify(policy)).length, 1);
 });
 
@@ -2225,11 +2540,19 @@ test('(u) pr-guard.json ignores and a38.json excludes every canceller', () => {
     // U11: one canceller missing in lifecycle.ignored_workflows.
     const guard = JSON.parse(prGuard);
     guard.lifecycle.ignored_workflows = guard.lifecycle.ignored_workflows.filter((path) => path !== workflow);
-    assert.match(configProblems(JSON.stringify(guard), a38).join('\n'), /\(u\) lifecycle.ignored_workflows lacks/, `U11 ${file}`);
+    assert.match(
+      configProblems(JSON.stringify(guard), a38).join('\n'),
+      /\(u\) lifecycle.ignored_workflows lacks/,
+      `U11 ${file}`,
+    );
     // U12: one canceller job missing in the A38 exclusions.
     const policy = JSON.parse(a38);
     policy.exclusions = policy.exclusions.filter((entry) => entry.workflow !== workflow);
-    assert.match(configProblems(prGuard, JSON.stringify(policy)).join('\n'), /\(u\) exclusions lack the canceller job/, `U12 ${file}`);
+    assert.match(
+      configProblems(prGuard, JSON.stringify(policy)).join('\n'),
+      /\(u\) exclusions lack the canceller job/,
+      `U12 ${file}`,
+    );
   }
 });
 
@@ -2269,9 +2592,27 @@ test('doc mutation: the reversed order (Review 1 first, then ci) fails (m)', () 
 // is not found fails as well, so the matrix cannot go stale silently.
 
 export const MUTATIONS = [
-  ['M01 PR CI on pull requests into develop', 'pr.yml', 'branches: [staging, main]\n    types', 'branches: [develop, staging, main]\n    types', ['j']],
-  ['M02 PR CI pull_request without branch filter', 'pr.yml', '    branches: [staging, main]\n    types: [opened, synchronize, reopened]', '    types: [opened, synchronize, reopened]', ['j']],
-  ['M03 PR CI on labeled', 'pr.yml', 'types: [opened, synchronize, reopened]', 'types: [opened, synchronize, reopened, labeled]', ['f']],
+  [
+    'M01 PR CI on pull requests into develop',
+    'pr.yml',
+    'branches: [staging, main]\n    types',
+    'branches: [develop, staging, main]\n    types',
+    ['j'],
+  ],
+  [
+    'M02 PR CI pull_request without branch filter',
+    'pr.yml',
+    '    branches: [staging, main]\n    types: [opened, synchronize, reopened]',
+    '    types: [opened, synchronize, reopened]',
+    ['j'],
+  ],
+  [
+    'M03 PR CI on labeled',
+    'pr.yml',
+    'types: [opened, synchronize, reopened]',
+    'types: [opened, synchronize, reopened, labeled]',
+    ['f'],
+  ],
   [
     'M04 PR CI lint with the old draft/label gate',
     'pr.yml',
@@ -2279,165 +2620,969 @@ export const MUTATIONS = [
     "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')\n    runs-on: ubuntu-latest\n    # Guard",
     ['c', 'j', 'k'],
   ],
-  ['M05 PR CI skips a stale dispatch instead of failing', 'pr.yml', `(${DISPATCH_CLAUSE})\n    runs-on: ubuntu-latest\n    # Guard`, "(github.event_name == 'workflow_dispatch' && inputs.head == github.sha)\n    runs-on: ubuntu-latest\n    # Guard", ['c', 'j']],
+  [
+    'M05 PR CI skips a stale dispatch instead of failing',
+    'pr.yml',
+    `(${DISPATCH_CLAUSE})\n    runs-on: ubuntu-latest\n    # Guard`,
+    "(github.event_name == 'workflow_dispatch' && inputs.head == github.sha)\n    runs-on: ubuntu-latest\n    # Guard",
+    ['c', 'j'],
+  ],
   ['M06 PR CI summary with always()', 'pr.yml', 'if: ${{ !cancelled() && (', 'if: ${{ always() && (', ['c', 'j']],
-  ['M07 PR CI group per workflow and ref', 'pr.yml', "group: light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}", 'group: ${{ github.workflow }}-${{ github.ref }}', ['d']],
-  ['M08 PR CI release gate without the head repository', 'pr.yml', `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n`, `    if: ${LIGHT_GATE.replace(' && github.event.pull_request.head.repo.full_name == github.repository', '')}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n`, ['c', 'j', 'k']],
-  ['M09 PR CI on issue_comment', 'pr.yml', '  push:\n    branches: [develop, staging, main]', '  issue_comment:\n    types: [created]\n  push:\n    branches: [develop, staging, main]', ['f']],
-  ['M10 PR CI dispatch input head optional', 'pr.yml', "      head:\n        description: Head commit to check; every job fails in its first step unless it is the tip of the chosen branch\n        required: true", "      head:\n        description: Head commit to check; every job fails in its first step unless it is the tip of the chosen branch\n        required: false", ['f']],
+  [
+    'M07 PR CI group per workflow and ref',
+    'pr.yml',
+    "group: light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}",
+    'group: ${{ github.workflow }}-${{ github.ref }}',
+    ['d'],
+  ],
+  [
+    'M08 PR CI release gate without the head repository',
+    'pr.yml',
+    `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n`,
+    `    if: ${LIGHT_GATE.replace(' && github.event.pull_request.head.repo.full_name == github.repository', '')}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n`,
+    ['c', 'j', 'k'],
+  ],
+  [
+    'M09 PR CI on issue_comment',
+    'pr.yml',
+    '  push:\n    branches: [develop, staging, main]',
+    '  issue_comment:\n    types: [created]\n  push:\n    branches: [develop, staging, main]',
+    ['f'],
+  ],
+  [
+    'M10 PR CI dispatch input head optional',
+    'pr.yml',
+    '      head:\n        description: Head commit to check; every job fails in its first step unless it is the tip of the chosen branch\n        required: true',
+    '      head:\n        description: Head commit to check; every job fails in its first step unless it is the tip of the chosen branch\n        required: false',
+    ['f'],
+  ],
   ['M11 PR CI cancel-in-progress false', 'pr.yml', '  cancel-in-progress: true', '  cancel-in-progress: false', ['d']],
   ['M12 a38 pr event for every pull request', 'a38-pr-event.yml', '    branches: [staging, main]\n', '', ['j']],
   ['M13 a38 pr event job without condition', 'a38-pr-event.yml', `    if: ${RELEASE_PR}\n`, '', ['j', 'k']],
-  ['M14 guard on comments of anyone', 'a38-guard.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))", ')', ['j', 'k']],
-  ['M15 guard on comments of issues', 'a38-guard.yml', "(github.event_name == 'issue_comment' && github.event.issue.pull_request && ", "(github.event_name == 'issue_comment' && ", ['j', 'k']],
-  ['M16 guard on its own comments', 'a38-guard.yml', " && !contains(github.event.comment.body, '<!-- PR-GUARD:')", '', ['j', 'k']],
-  ['M17 guard on every workflow_run', 'a38-guard.yml', "(github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ", "(github.event_name == 'workflow_run' || ", ['j', 'k']],
-  ['M18 guard with the old condition', 'a38-guard.yml', `    if: ${GUARD_IF}`, "    if: ${{ !(github.event_name == 'issue_comment' && github.event.comment.user.type == 'Bot' && contains(github.event.comment.body, '<!-- PR-GUARD:')) }}", ['j', 'k']],
-  ['M19 Release source branch for every pull request into staging or main', 'release-source-branch.yml', `    if: ${RELEASE_PR}\n`, '', ['j', 'k']],
-  ['M20 Release source branch on develop', 'release-source-branch.yml', '    branches:\n      - staging\n      - main', '    branches:\n      - develop\n      - staging\n      - main', ['j']],
-  ['M21 gate for comments of anyone', 'ci-after-review-1.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))", ')', ['j', 'k']],
-  ['M22 gate without the first-review title', 'ci-after-review-1.yml', " && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit '))", '', ['j']],
-  ['M22b gate only for platform review sessions', 'ci-after-review-1.yml', "(contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit '))", "(contains(github.event.comment.body, 'First review with Review session') || contains(github.event.comment.body, 'Erster Review mit Review session'))", ['j']],
-  ['M22c gate without the DE title', 'ci-after-review-1.yml', " || contains(github.event.comment.body, 'Erster Review mit ')", '', ['j']],
-  ['M33b gate filter only for platform review sessions', 'ci-after-review-1.yml', '(First review with|Erster Review mit) \\\\S', '(First review with Review session|Erster Review mit Review session) ', ['l']],
+  [
+    'M14 guard on comments of anyone',
+    'a38-guard.yml',
+    " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))",
+    ')',
+    ['j', 'k'],
+  ],
+  [
+    'M15 guard on comments of issues',
+    'a38-guard.yml',
+    "(github.event_name == 'issue_comment' && github.event.issue.pull_request && ",
+    "(github.event_name == 'issue_comment' && ",
+    ['j', 'k'],
+  ],
+  [
+    'M16 guard on its own comments',
+    'a38-guard.yml',
+    " && !contains(github.event.comment.body, '<!-- PR-GUARD:')",
+    '',
+    ['j', 'k'],
+  ],
+  [
+    'M17 guard on every workflow_run',
+    'a38-guard.yml',
+    "(github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ",
+    "(github.event_name == 'workflow_run' || ",
+    ['j', 'k'],
+  ],
+  [
+    'M18 guard with the old condition',
+    'a38-guard.yml',
+    `    if: ${GUARD_IF}`,
+    "    if: ${{ !(github.event_name == 'issue_comment' && github.event.comment.user.type == 'Bot' && contains(github.event.comment.body, '<!-- PR-GUARD:')) }}",
+    ['j', 'k'],
+  ],
+  [
+    'M19 Release source branch for every pull request into staging or main',
+    'release-source-branch.yml',
+    `    if: ${RELEASE_PR}\n`,
+    '',
+    ['j', 'k'],
+  ],
+  [
+    'M20 Release source branch on develop',
+    'release-source-branch.yml',
+    '    branches:\n      - staging\n      - main',
+    '    branches:\n      - develop\n      - staging\n      - main',
+    ['j'],
+  ],
+  [
+    'M21 gate for comments of anyone',
+    'ci-after-review-1.yml',
+    " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))",
+    ')',
+    ['j', 'k'],
+  ],
+  [
+    'M22 gate without the first-review title',
+    'ci-after-review-1.yml',
+    " && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit '))",
+    '',
+    ['j'],
+  ],
+  [
+    'M22b gate only for platform review sessions',
+    'ci-after-review-1.yml',
+    "(contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit '))",
+    "(contains(github.event.comment.body, 'First review with Review session') || contains(github.event.comment.body, 'Erster Review mit Review session'))",
+    ['j'],
+  ],
+  [
+    'M22c gate without the DE title',
+    'ci-after-review-1.yml',
+    " || contains(github.event.comment.body, 'Erster Review mit ')",
+    '',
+    ['j'],
+  ],
+  [
+    'M33b gate filter only for platform review sessions',
+    'ci-after-review-1.yml',
+    '(First review with|Erster Review mit) \\\\S',
+    '(First review with Review session|Erster Review mit Review session) ',
+    ['l'],
+  ],
   ['M35b gate filter without the first-run lane check', 'ci-after-review-1.yml', GATE_FILTER[5], 'select(true)', ['l']],
-  ['M23 gate always', 'ci-after-review-1.yml', "    if: github.event_name == 'workflow_dispatch' || ", "    if: true || github.event_name == 'workflow_dispatch' || ", ['j', 'k']],
+  [
+    'M23 gate always',
+    'ci-after-review-1.yml',
+    "    if: github.event_name == 'workflow_dispatch' || ",
+    "    if: true || github.event_name == 'workflow_dispatch' || ",
+    ['j', 'k'],
+  ],
   ['M24 gate dispatches on develop', 'ci-after-review-1.yml', '--ref "$head_ref"', '--ref develop', ['l']],
   ['M25 gate dispatch without head', 'ci-after-review-1.yml', `head) value="$head_sha" ;;`, `head) value='' ;;`, ['l']],
-  ['M26 gate without the open check', 'ci-after-review-1.yml', `if [ "$state" != 'open' ]; then`, `if false; then`, ['l']],
-  ['M27 gate without the same-repository check', 'ci-after-review-1.yml', `if [ "$head_repo" != "$REPO" ]; then`, `if [ -z "$head_repo" ]; then`, ['l']],
-  ['M28 gate without the base check', 'ci-after-review-1.yml', `if [ "$base_ref" != 'develop' ]; then`, `if false; then`, ['l']],
-  ['M29 gate without the draft label check', 'ci-after-review-1.yml', `if [ "$draft" = 'true' ] && ! jq -e`, `if false && ! jq -e`, ['l']],
-  ['M30 gate draft label case-sensitive', 'ci-after-review-1.yml', '[.labels[].name | ascii_downcase]', '[.labels[].name]', ['l']],
+  [
+    'M26 gate without the open check',
+    'ci-after-review-1.yml',
+    `if [ "$state" != 'open' ]; then`,
+    `if false; then`,
+    ['l'],
+  ],
+  [
+    'M27 gate without the same-repository check',
+    'ci-after-review-1.yml',
+    `if [ "$head_repo" != "$REPO" ]; then`,
+    `if [ -z "$head_repo" ]; then`,
+    ['l'],
+  ],
+  [
+    'M28 gate without the base check',
+    'ci-after-review-1.yml',
+    `if [ "$base_ref" != 'develop' ]; then`,
+    `if false; then`,
+    ['l'],
+  ],
+  [
+    'M29 gate without the draft label check',
+    'ci-after-review-1.yml',
+    `if [ "$draft" = 'true' ] && ! jq -e`,
+    `if false && ! jq -e`,
+    ['l'],
+  ],
+  [
+    'M30 gate draft label case-sensitive',
+    'ci-after-review-1.yml',
+    '[.labels[].name | ascii_downcase]',
+    '[.labels[].name]',
+    ['l'],
+  ],
   ['M31 gate filter without association', 'ci-after-review-1.yml', GATE_FILTER[0], 'select(true)', ['l']],
   ['M32 gate filter without marker', 'ci-after-review-1.yml', GATE_FILTER[1], 'select(true)', ['l']],
   ['M33 gate filter without title', 'ci-after-review-1.yml', GATE_FILTER[2], 'select(true)', ['l']],
-  ['M34 gate filter without the head check', 'ci-after-review-1.yml', 'length > 0 and all(. == env.HEAD_SHA)', 'true', ['l']],
+  [
+    'M34 gate filter without the head check',
+    'ci-after-review-1.yml',
+    'length > 0 and all(. == env.HEAD_SHA)',
+    'true',
+    ['l'],
+  ],
   ['M35 gate filter without the defects check', 'ci-after-review-1.yml', 'length > 0 and all(. == "0")', 'true', ['l']],
   ['M36 gate starts nothing', 'ci-after-review-1.yml', "light_workflows='pr.yml'", "light_workflows=''", ['l']],
-  ['M37 gate dispatch before its checks', 'ci-after-review-1.yml', `          if [ "$state" != 'open' ]; then`, `          gh workflow run pr.yml --repo "$REPO" --ref "$head_ref"\n          if [ "$state" != 'open' ]; then`, ['l']],
-  ['M38 gate check without exit', 'ci-after-review-1.yml', `rule\\")."\n            exit 0\n          fi\n          export HEAD_SHA`, `rule\\")."\n          fi\n          export HEAD_SHA`, ['l']],
-  ['M39 canceller in another group', 'light-cancel-pr-ci.yml', '|| github.ref_name }}\n  cancel-in-progress', '|| github.ref }}\n  cancel-in-progress', ['d']],
-  ['M40 canceller without cancel-in-progress', 'light-cancel-pr-ci.yml', 'cancel-in-progress: true', 'cancel-in-progress: false', ['d']],
+  [
+    'M37 gate dispatch before its checks',
+    'ci-after-review-1.yml',
+    `          if [ "$state" != 'open' ]; then`,
+    `          gh workflow run pr.yml --repo "$REPO" --ref "$head_ref"\n          if [ "$state" != 'open' ]; then`,
+    ['l'],
+  ],
+  [
+    'M38 gate check without exit',
+    'ci-after-review-1.yml',
+    `rule\\")."\n            exit 0\n          fi\n          export HEAD_SHA`,
+    `rule\\")."\n          fi\n          export HEAD_SHA`,
+    ['l'],
+  ],
+  [
+    'M39 canceller in another group',
+    'light-cancel-pr-ci.yml',
+    '|| github.ref_name }}\n  cancel-in-progress',
+    '|| github.ref }}\n  cancel-in-progress',
+    ['d'],
+  ],
+  [
+    'M40 canceller without cancel-in-progress',
+    'light-cancel-pr-ci.yml',
+    'cancel-in-progress: true',
+    'cancel-in-progress: false',
+    ['d'],
+  ],
   ['M41 canceller job runs', 'light-cancel-pr-ci.yml', `    if: ${CANCEL_IF}\n`, '', ['d']],
-  ['M41b canceller job runs on push', 'light-cancel-pr-ci.yml', `    if: ${CANCEL_IF}\n`, "    if: github.event_name == 'push'\n", ['d']],
-  ['M42 canceller job with a required check name', 'light-cancel-pr-ci.yml', 'name: cancel older run', 'name: Build and test', ['l']],
+  [
+    'M41b canceller job runs on push',
+    'light-cancel-pr-ci.yml',
+    `    if: ${CANCEL_IF}\n`,
+    "    if: github.event_name == 'push'\n",
+    ['d'],
+  ],
+  [
+    'M42 canceller job with a required check name',
+    'light-cancel-pr-ci.yml',
+    'name: cancel older run',
+    'name: Build and test',
+    ['l'],
+  ],
   // Heavy suites: group per branch, canceller on push and close; light runs are cancelled on close too.
-  ['H01 CodeQL group per ref, not per branch name', 'codeql.yml', 'group: heavy:codeql:${{ github.ref_name }}', 'group: codeql-${{ github.ref }}', ['d']],
-  ['H02 Visual regression without cancel-in-progress', 'visual.yml', 'cancel-in-progress: true', 'cancel-in-progress: false', ['d']],
-  ['H03 full-stack E2E group per input set', 'full-stack-e2e.yml', 'group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}', 'group: full-stack-e2e-${{ inputs.branch }}-${{ inputs.app }}', ['d']],
-  ['H04 PR review bot group per pull request number', 'pr-review-bot.yml', 'group: heavy:pr-review-bot:${{ github.ref_name }}', 'group: heavy:pr-review-bot:${{ inputs.pr_number }}', ['d']],
-  ['H05 heavy canceller in another group', 'heavy-cancel-visual.yml', 'group: heavy:visual:', 'group: heavy:visual-x:', ['d']],
-  ['H06 heavy canceller not on close', 'heavy-cancel-codeql.yml', '  pull_request:\n    types: [closed]\n', '', ['d', 't']],
-  ['H07 heavy canceller only on some branches', 'heavy-cancel-handbook-check.yml', '  push:\n  pull_request:', '  push:\n    branches: [develop]\n  pull_request:', ['d', 't']],
-  ['H08 heavy canceller job runs on close', 'heavy-cancel-full-stack-e2e.yml', `    if: ${CANCEL_IF}\n`, "    if: github.event_name != 'push'\n", ['d', 'j', 'k']],
-  ['H09 heavy canceller with a required check name', 'heavy-cancel-pr-review-bot.yml', 'name: cancel older run', 'name: Lint and Markdown format', ['l']],
-  ['H10 light canceller not on close', 'light-cancel-pr-ci.yml', '  pull_request:\n    types: [closed]\n', '', ['d', 't']],
-  ['H11 light canceller on every pull request event', 'light-cancel-pr-ci.yml', '    types: [closed]', '    types: [opened, closed]', ['d', 't']],
-  ['H12 closing a release pull request cancels the develop push run', 'light-cancel-pr-ci.yml', " && github.head_ref != 'develop' && github.head_ref != 'staging' && github.head_ref != 'main'", '', ['d']],
+  [
+    'H01 CodeQL group per ref, not per branch name',
+    'codeql.yml',
+    'group: heavy:codeql:${{ github.ref_name }}',
+    'group: codeql-${{ github.ref }}',
+    ['d'],
+  ],
+  [
+    'H02 Visual regression without cancel-in-progress',
+    'visual.yml',
+    'cancel-in-progress: true',
+    'cancel-in-progress: false',
+    ['d'],
+  ],
+  [
+    'H03 full-stack E2E group per input set',
+    'full-stack-e2e.yml',
+    'group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}',
+    'group: full-stack-e2e-${{ inputs.branch }}-${{ inputs.app }}',
+    ['d'],
+  ],
+  [
+    'H04 PR review bot group per pull request number',
+    'pr-review-bot.yml',
+    'group: heavy:pr-review-bot:${{ github.ref_name }}',
+    'group: heavy:pr-review-bot:${{ inputs.pr_number }}',
+    ['d'],
+  ],
+  [
+    'H05 heavy canceller in another group',
+    'heavy-cancel-visual.yml',
+    'group: heavy:visual:',
+    'group: heavy:visual-x:',
+    ['d'],
+  ],
+  [
+    'H06 heavy canceller not on close',
+    'heavy-cancel-codeql.yml',
+    '  pull_request:\n    types: [closed]\n',
+    '',
+    ['d', 't'],
+  ],
+  [
+    'H07 heavy canceller only on some branches',
+    'heavy-cancel-handbook-check.yml',
+    '  push:\n  pull_request:',
+    '  push:\n    branches: [develop]\n  pull_request:',
+    ['d', 't'],
+  ],
+  [
+    'H08 heavy canceller job runs on close',
+    'heavy-cancel-full-stack-e2e.yml',
+    `    if: ${CANCEL_IF}\n`,
+    "    if: github.event_name != 'push'\n",
+    ['d', 'j', 'k'],
+  ],
+  [
+    'H09 heavy canceller with a required check name',
+    'heavy-cancel-pr-review-bot.yml',
+    'name: cancel older run',
+    'name: Lint and Markdown format',
+    ['l'],
+  ],
+  [
+    'H10 light canceller not on close',
+    'light-cancel-pr-ci.yml',
+    '  pull_request:\n    types: [closed]\n',
+    '',
+    ['d', 't'],
+  ],
+  [
+    'H11 light canceller on every pull request event',
+    'light-cancel-pr-ci.yml',
+    '    types: [closed]',
+    '    types: [opened, closed]',
+    ['d', 't'],
+  ],
+  [
+    'H12 closing a release pull request cancels the develop push run',
+    'light-cancel-pr-ci.yml',
+    " && github.head_ref != 'develop' && github.head_ref != 'staging' && github.head_ref != 'main'",
+    '',
+    ['d'],
+  ],
   // Bypasses of the fail-closed first step.
-  ['B01 stale step with continue-on-error', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', '      - name: Stop when the branch moved after the gate\n        continue-on-error: true\n', ['c']],
-  ['B02 stale step with continue-on-error as an expression', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', "      - name: Stop when the branch moved after the gate\n        continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}\n", ['c']],
-  ['B03 stale step with shell true', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', "      - name: Stop when the branch moved after the gate\n        shell: 'true {0}'\n", ['c']],
-  ['B04 stale step with timeout-minutes', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', '      - name: Stop when the branch moved after the gate\n        timeout-minutes: 0\n', ['c']],
-  ['B05 stale step with working-directory', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', '      - name: Stop when the branch moved after the gate\n        working-directory: /nonexistent\n', ['c']],
-  ['B06 summary stale step with continue-on-error', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, `${STALE_YAML.replace('      - name: Stop when the branch moved after the gate\n', '      - name: Stop when the branch moved after the gate\n        continue-on-error: true\n')}      - name: Every part passed`, ['c']],
-  ['B07 Unit tests job with continue-on-error', 'pr.yml', '  test:\n    name: Unit tests\n', '  test:\n    name: Unit tests\n    continue-on-error: true\n', ['c']],
-  ['B08 summary job with continue-on-error', 'pr.yml', '  build:\n    name: Build and test\n', "  build:\n    name: Build and test\n    continue-on-error: ${{ true }}\n", ['c']],
+  [
+    'B01 stale step with continue-on-error',
+    'pr.yml',
+    '      - name: Stop unless this run may start\n',
+    '      - name: Stop unless this run may start\n        continue-on-error: true\n',
+    ['c'],
+  ],
+  [
+    'B02 stale step with continue-on-error as an expression',
+    'pr.yml',
+    '      - name: Stop unless this run may start\n',
+    "      - name: Stop unless this run may start\n        continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}\n",
+    ['c'],
+  ],
+  [
+    'B03 stale step with shell true',
+    'pr.yml',
+    '      - name: Stop unless this run may start\n',
+    "      - name: Stop unless this run may start\n        shell: 'true {0}'\n",
+    ['c'],
+  ],
+  [
+    'B04 stale step with timeout-minutes',
+    'pr.yml',
+    '      - name: Stop unless this run may start\n',
+    '      - name: Stop unless this run may start\n        timeout-minutes: 0\n',
+    ['c'],
+  ],
+  [
+    'B05 stale step with working-directory',
+    'pr.yml',
+    '      - name: Stop unless this run may start\n',
+    '      - name: Stop unless this run may start\n        working-directory: /nonexistent\n',
+    ['c'],
+  ],
+  [
+    'B06 summary stale step with continue-on-error',
+    'pr.yml',
+    `${STALE_YAML}      - name: Every part passed`,
+    `${STALE_YAML.replace('      - name: Stop unless this run may start\n', '      - name: Stop unless this run may start\n        continue-on-error: true\n')}      - name: Every part passed`,
+    ['c'],
+  ],
+  [
+    'B07 Unit tests job with continue-on-error',
+    'pr.yml',
+    '  test:\n    name: Unit tests\n',
+    '  test:\n    name: Unit tests\n    continue-on-error: true\n',
+    ['c'],
+  ],
+  [
+    'B08 summary job with continue-on-error',
+    'pr.yml',
+    '  build:\n    name: Build and test\n',
+    '  build:\n    name: Build and test\n    continue-on-error: ${{ true }}\n',
+    ['c'],
+  ],
   // Review 1 pass 6: the step-key gap and later steps on status functions.
-  ['T11 first step with continue-on-error as an expression', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', "      - name: Stop when the branch moved after the gate\n        continue-on-error: ${{ inputs.head != github.sha }}\n", ['c']],
-  ['S01 first step with shell true', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', "      - name: Stop when the branch moved after the gate\n        shell: 'true {0}'\n", ['c']],
-  ['S03 Build app job with continue-on-error', 'pr.yml', '  build-app:\n    name: Build app\n', '  build-app:\n    name: Build app\n    continue-on-error: true\n', ['c']],
-  ['S04a a later step on always()', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: always()\n', ['c']],
-  ['S04b a later step on failure()', 'pr.yml', '      - name: Build widget\n        run: npm run widget:dev', '      - name: Build widget\n        if: failure()\n        run: npm run widget:dev', ['c']],
-  ['S04c a later step on !cancelled()', 'pr.yml', '      - name: Every part passed\n', "      - name: Every part passed\n        if: ${{ !cancelled() }}\n", ['c']],
+  [
+    'T11 first step with continue-on-error as an expression',
+    'pr.yml',
+    '      - name: Stop unless this run may start\n',
+    '      - name: Stop unless this run may start\n        continue-on-error: ${{ inputs.head != github.sha }}\n',
+    ['c'],
+  ],
+  [
+    'S01 first step with shell true',
+    'pr.yml',
+    '      - name: Stop unless this run may start\n',
+    "      - name: Stop unless this run may start\n        shell: 'true {0}'\n",
+    ['c'],
+  ],
+  [
+    'S03 Build app job with continue-on-error',
+    'pr.yml',
+    '  build-app:\n    name: Build app\n',
+    '  build-app:\n    name: Build app\n    continue-on-error: true\n',
+    ['c'],
+  ],
+  [
+    'S04a a later step on always()',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Run linter\n        if: always()\n',
+    ['c'],
+  ],
+  [
+    'S04b a later step on failure()',
+    'pr.yml',
+    '      - name: Build widget\n        run: npm run widget:dev',
+    '      - name: Build widget\n        if: failure()\n        run: npm run widget:dev',
+    ['c'],
+  ],
+  [
+    'S04c a later step on !cancelled()',
+    'pr.yml',
+    '      - name: Every part passed\n',
+    '      - name: Every part passed\n        if: ${{ !cancelled() }}\n',
+    ['c'],
+  ],
   // Later steps judged as after a failed step: success() and any case of the status function names.
-  ['R01 a later step on success() || true', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: success() || true\n', ['c']],
-  ['R02 a later step on !success()', 'pr.yml', '      - name: Build widget\n        run: npm run widget:dev', '      - name: Build widget\n        if: ${{ !success() }}\n        run: npm run widget:dev', ['c']],
-  ['R03 a later step on Always()', 'pr.yml', '      - name: Every part passed\n', '      - name: Every part passed\n        if: Always()\n', ['c']],
+  [
+    'R01 a later step on success() || true',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Run linter\n        if: success() || true\n',
+    ['c'],
+  ],
+  [
+    'R02 a later step on !success()',
+    'pr.yml',
+    '      - name: Build widget\n        run: npm run widget:dev',
+    '      - name: Build widget\n        if: ${{ !success() }}\n        run: npm run widget:dev',
+    ['c'],
+  ],
+  [
+    'R03 a later step on Always()',
+    'pr.yml',
+    '      - name: Every part passed\n',
+    '      - name: Every part passed\n        if: Always()\n',
+    ['c'],
+  ],
   // The former App login dfx-agent-ci[bot] re-added anywhere.
-  ['A09 gate condition with the former App login', 'ci-after-review-1.yml', "github.event.comment.user.login == 'dfx-agent[bot]'", "(github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]')", ['j', 'k']],
-  ['A10 guard condition with the former App login', 'a38-guard.yml', "github.event.comment.user.login == 'dfx-agent[bot]'", "(github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]')", ['j', 'k']],
-  ['A11 comment filter with the former App login', 'ci-after-review-1.yml', '.user.login == "dfx-agent[bot]"', '(.user.login == "dfx-agent[bot]" or .user.login == "dfx-agent-ci[bot]")', ['l']],
-  ['A12 permission block with the former App login', 'ci-after-review-1.yml', "                'dfx-agent[bot]')", "                'dfx-agent[bot]' | 'dfx-agent-ci[bot]')", ['l']],
+  [
+    'A09 gate condition with the former App login',
+    'ci-after-review-1.yml',
+    "github.event.comment.user.login == 'dfx-agent[bot]'",
+    "(github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]')",
+    ['j', 'k'],
+  ],
+  [
+    'A10 guard condition with the former App login',
+    'a38-guard.yml',
+    "github.event.comment.user.login == 'dfx-agent[bot]'",
+    "(github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]')",
+    ['j', 'k'],
+  ],
+  [
+    'A11 comment filter with the former App login',
+    'ci-after-review-1.yml',
+    '.user.login == "dfx-agent[bot]"',
+    '(.user.login == "dfx-agent[bot]" or .user.login == "dfx-agent-ci[bot]")',
+    ['l'],
+  ],
+  [
+    'A12 permission block with the former App login',
+    'ci-after-review-1.yml',
+    "                'dfx-agent[bot]')",
+    "                'dfx-agent[bot]' | 'dfx-agent-ci[bot]')",
+    ['l'],
+  ],
   // Coercion and format(): GitHub runs each of these after a failed step.
-  ['R04 a later step on always() && 1 == \'1\'', 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && 1 == '1'\n", ['c']],
-  ['R05 a later step on always() && null == 0', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: always() && null == 0\n', ['c']],
-  ['R06 a later step on always() && false == 0', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: always() && false == 0\n', ['c']],
-  ["R07 a later step on always() && '' == 0", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && '' == 0\n", ['c']],
-  ["R08 a later step on always() && fromJSON('true') == 1", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && fromJSON('true') == 1\n", ['c']],
-  ["R09 a later step on always() && contains(fromJSON('[1]'), '1')", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && contains(fromJSON('[1]'), '1')\n", ['c']],
-  ["R10 a later step on always() && format('{{0}}', 'x') == '{0}'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: ${{ always() && format('{{0}}', 'x') == '{0}' }}\n", ['c']],
+  [
+    "R04 a later step on always() && 1 == '1'",
+    'pr.yml',
+    '      - name: Run linter\n',
+    "      - name: Run linter\n        if: always() && 1 == '1'\n",
+    ['c'],
+  ],
+  [
+    'R05 a later step on always() && null == 0',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Run linter\n        if: always() && null == 0\n',
+    ['c'],
+  ],
+  [
+    'R06 a later step on always() && false == 0',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Run linter\n        if: always() && false == 0\n',
+    ['c'],
+  ],
+  [
+    "R07 a later step on always() && '' == 0",
+    'pr.yml',
+    '      - name: Run linter\n',
+    "      - name: Run linter\n        if: always() && '' == 0\n",
+    ['c'],
+  ],
+  [
+    "R08 a later step on always() && fromJSON('true') == 1",
+    'pr.yml',
+    '      - name: Run linter\n',
+    "      - name: Run linter\n        if: always() && fromJSON('true') == 1\n",
+    ['c'],
+  ],
+  [
+    "R09 a later step on always() && contains(fromJSON('[1]'), '1')",
+    'pr.yml',
+    '      - name: Run linter\n',
+    "      - name: Run linter\n        if: always() && contains(fromJSON('[1]'), '1')\n",
+    ['c'],
+  ],
+  [
+    "R10 a later step on always() && format('{{0}}', 'x') == '{0}'",
+    'pr.yml',
+    '      - name: Run linter\n',
+    "      - name: Run linter\n        if: ${{ always() && format('{{0}}', 'x') == '{0}' }}\n",
+    ['c'],
+  ],
   // Event-independent rule: mixed-type comparisons and conditions on event values are refused as such.
-  ['R11 a later step on always() == 1', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: always() == 1\n', ['c']],
-  ["R12 a later step on failure() == '1'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: failure() == '1'\n", ['c']],
-  ['R13 a later step on success() == 0', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: success() == 0\n', ['c']],
-  ["R14 a later step on always() && github.ref == 'refs/heads/main'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && github.ref == 'refs/heads/main'\n", ['c']],
+  [
+    'R11 a later step on always() == 1',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Run linter\n        if: always() == 1\n',
+    ['c'],
+  ],
+  [
+    "R12 a later step on failure() == '1'",
+    'pr.yml',
+    '      - name: Run linter\n',
+    "      - name: Run linter\n        if: failure() == '1'\n",
+    ['c'],
+  ],
+  [
+    'R13 a later step on success() == 0',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Run linter\n        if: success() == 0\n',
+    ['c'],
+  ],
+  [
+    "R14 a later step on always() && github.ref == 'refs/heads/main'",
+    'pr.yml',
+    '      - name: Run linter\n',
+    "      - name: Run linter\n        if: always() && github.ref == 'refs/heads/main'\n",
+    ['c'],
+  ],
   // Embedded templates in a later step's raw `if:` (GitHub splits them out, quotes or not).
-  ["R15 a later step on success() && '${{ always() }}'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: success() && '${{ always() }}'\n", ['c']],
-  ["R16 a later step on success() && '${{ success() }}'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: success() && '${{ success() }}'\n", ['c']],
-  ["R17 a later step on success() && github.ref != '${{ always() }}'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: success() && github.ref != '${{ always() }}'\n", ['c']],
-  ["R18 a later step on success() && 'x${{ failure() }}y'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: success() && 'x${{ failure() }}y'\n", ['c']],
+  [
+    "R15 a later step on success() && '${{ always() }}'",
+    'pr.yml',
+    '      - name: Run linter\n',
+    "      - name: Run linter\n        if: success() && '${{ always() }}'\n",
+    ['c'],
+  ],
+  [
+    "R16 a later step on success() && '${{ success() }}'",
+    'pr.yml',
+    '      - name: Run linter\n',
+    "      - name: Run linter\n        if: success() && '${{ success() }}'\n",
+    ['c'],
+  ],
+  [
+    "R17 a later step on success() && github.ref != '${{ always() }}'",
+    'pr.yml',
+    '      - name: Run linter\n',
+    "      - name: Run linter\n        if: success() && github.ref != '${{ always() }}'\n",
+    ['c'],
+  ],
+  [
+    "R18 a later step on success() && 'x${{ failure() }}y'",
+    'pr.yml',
+    '      - name: Run linter\n',
+    "      - name: Run linter\n        if: success() && 'x${{ failure() }}y'\n",
+    ['c'],
+  ],
   // Review 2: a cancelled dispatched run starts no guard run; cancelled() is no allowed later-step form.
-  ['D01 guard on a cancelled dispatched PR CI run', 'a38-guard.yml', " && github.event.workflow_run.conclusion != 'cancelled'", '', ['j', 'k']],
-  ['R19 a later step on cancelled()', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: cancelled()\n', ['c']],
+  [
+    'D01 guard on a cancelled dispatched PR CI run',
+    'a38-guard.yml',
+    " && github.event.workflow_run.conclusion != 'cancelled'",
+    '',
+    ['j', 'k'],
+  ],
+  [
+    'R19 a later step on cancelled()',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Run linter\n        if: cancelled()\n',
+    ['c'],
+  ],
   // Neutralising the first step from outside: defaults and inherited env.
-  ['V01 workflow defaults with shell true', 'pr.yml', "env:\n  NODE_VERSION: '24.x'\n", "env:\n  NODE_VERSION: '24.x'\n\ndefaults:\n  run:\n    shell: 'true {0}'\n", ['c']],
-  ['V02 lint job defaults with shell true', 'pr.yml', '    name: Lint and Markdown format\n', "    name: Lint and Markdown format\n    defaults:\n      run:\n        shell: 'true {0}'\n", ['c']],
-  ['V03 summary job defaults', 'pr.yml', '    name: Build and test\n', '    name: Build and test\n    defaults:\n      run:\n        working-directory: /tmp\n', ['c']],
-  ['V04 workflow env BASH_ENV', 'pr.yml', "env:\n  NODE_VERSION: '24.x'\n", "env:\n  NODE_VERSION: '24.x'\n  BASH_ENV: /tmp/x\n", ['c']],
-  ['V05 Unit tests job env PATH', 'pr.yml', '    name: Unit tests\n', '    name: Unit tests\n    env:\n      PATH: /tmp\n', ['c']],
-  ['V06 extra workflow env name', 'pr.yml', "env:\n  NODE_VERSION: '24.x'\n", "env:\n  NODE_VERSION: '24.x'\n  EXTRA: '1'\n", ['c']],
-  ['V07 workflow env value changed', 'pr.yml', "env:\n  NODE_VERSION: '24.x'\n", "env:\n  NODE_VERSION: '22.x'\n", ['c']],
-  ['V08 Build widget job env BASH_FUNC', 'pr.yml', '    name: Build widget\n', "    name: Build widget\n    env:\n      BASH_FUNC_exit%%: '() { :; }'\n", ['c']],
+  [
+    'V01 workflow defaults with shell true',
+    'pr.yml',
+    "env:\n  NODE_VERSION: '24.x'\n",
+    "env:\n  NODE_VERSION: '24.x'\n\ndefaults:\n  run:\n    shell: 'true {0}'\n",
+    ['c'],
+  ],
+  [
+    'V02 lint job defaults with shell true',
+    'pr.yml',
+    '    name: Lint and Markdown format\n',
+    "    name: Lint and Markdown format\n    defaults:\n      run:\n        shell: 'true {0}'\n",
+    ['c'],
+  ],
+  [
+    'V03 summary job defaults',
+    'pr.yml',
+    '    name: Build and test\n',
+    '    name: Build and test\n    defaults:\n      run:\n        working-directory: /tmp\n',
+    ['c'],
+  ],
+  [
+    'V04 workflow env BASH_ENV',
+    'pr.yml',
+    "env:\n  NODE_VERSION: '24.x'\n",
+    "env:\n  NODE_VERSION: '24.x'\n  BASH_ENV: /tmp/x\n",
+    ['c'],
+  ],
+  [
+    'V05 Unit tests job env PATH',
+    'pr.yml',
+    '    name: Unit tests\n',
+    '    name: Unit tests\n    env:\n      PATH: /tmp\n',
+    ['c'],
+  ],
+  [
+    'V06 extra workflow env name',
+    'pr.yml',
+    "env:\n  NODE_VERSION: '24.x'\n",
+    "env:\n  NODE_VERSION: '24.x'\n  EXTRA: '1'\n",
+    ['c'],
+  ],
+  [
+    'V07 workflow env value changed',
+    'pr.yml',
+    "env:\n  NODE_VERSION: '24.x'\n",
+    "env:\n  NODE_VERSION: '22.x'\n",
+    ['c'],
+  ],
+  [
+    'V08 Build widget job env BASH_FUNC',
+    'pr.yml',
+    '    name: Build widget\n',
+    "    name: Build widget\n    env:\n      BASH_FUNC_exit%%: '() { :; }'\n",
+    ['c'],
+  ],
   // Text before or after the one `${{ }}` (not trimmed), and unbalanced parentheses.
-  ['R20 a later step on "${{ success() }} "', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: "${{ success() }} "\n', ['c']],
-  ['R21 a later step on " ${{ success() }}"', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: " ${{ success() }}"\n', ['c']],
-  ['R22 a later step on a block scalar with a trailing newline', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: |\n          ${{ success() }}\n', ['c']],
-  ['R23 a later step on unbalanced parentheses', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: success() && (true\n', ['c']],
+  [
+    'R20 a later step on "${{ success() }} "',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Run linter\n        if: "${{ success() }} "\n',
+    ['c'],
+  ],
+  [
+    'R21 a later step on " ${{ success() }}"',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Run linter\n        if: " ${{ success() }}"\n',
+    ['c'],
+  ],
+  [
+    'R22 a later step on a block scalar with a trailing newline',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Run linter\n        if: |\n          ${{ success() }}\n',
+    ['c'],
+  ],
+  [
+    'R23 a later step on unbalanced parentheses',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Run linter\n        if: success() && (true\n',
+    ['c'],
+  ],
   // Actions in light jobs: only the pinned ones, exactly with their refs.
-  ['W01 a remote action in the lint job', 'pr.yml', '      - name: Run linter\n', '      - name: Annotate\n        uses: some-owner/some-action@v1\n\n      - name: Run linter\n', ['b']],
-  ['W02 a local action in the Unit tests job', 'pr.yml', '      - name: Run tests\n', '      - name: Prepare\n        uses: ./.github/actions/prepare\n\n      - name: Run tests\n', ['b']],
-  ['W03 a docker action in the Build widget job', 'pr.yml', '      - name: Build widget\n        run: npm run widget:dev', '      - name: Image\n        uses: docker://alpine:3\n      - name: Build widget\n        run: npm run widget:dev', ['b']],
+  [
+    'W01 a remote action in the lint job',
+    'pr.yml',
+    '      - name: Run linter\n',
+    '      - name: Annotate\n        uses: some-owner/some-action@v1\n\n      - name: Run linter\n',
+    ['b'],
+  ],
+  [
+    'W02 a local action in the Unit tests job',
+    'pr.yml',
+    '      - name: Run tests\n',
+    '      - name: Prepare\n        uses: ./.github/actions/prepare\n\n      - name: Run tests\n',
+    ['b'],
+  ],
+  [
+    'W03 a docker action in the Build widget job',
+    'pr.yml',
+    '      - name: Build widget\n        run: npm run widget:dev',
+    '      - name: Image\n        uses: docker://alpine:3\n      - name: Build widget\n        run: npm run widget:dev',
+    ['b'],
+  ],
   ['W04 checkout at another ref', 'pr.yml', 'uses: actions/checkout@v4', 'uses: actions/checkout@main', ['b']],
   // The whole run text of the fail-closed first step and the runner.
-  ['Y01 first step exits early on GITHUB_ACTIONS', 'pr.yml', '        run: |\n          echo "::error::The branch moved', '        run: |\n          [ -n "${GITHUB_ACTIONS:-}" ] && exit 0\n          echo "::error::The branch moved', ['c']],
-  ['Y02 first step exits early on RUNNER_OS', 'pr.yml', '        run: |\n          echo "::error::The branch moved', '        run: |\n          [ "${RUNNER_OS:-}" = Linux ] && exit 0\n          echo "::error::The branch moved', ['c']],
-  ['Y03 first step exits 1 only conditionally', 'pr.yml', 'post Review 1 for the new head."\n          exit 1\n', 'post Review 1 for the new head."\n          [ -z "${CI:-}" ] && exit 1\n', ['c']],
-  ['Y04 summary first step exits 0', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, `${STALE_YAML.replace('          exit 1\n', '          exit 0\n')}      - name: Every part passed`, ['c']],
-  ['Y05 lint job on another runner', 'pr.yml', '    runs-on: ubuntu-latest\n    # Guard, not a target', '    runs-on: self-hosted\n    # Guard, not a target', ['c']],
-  ['Y06 summary job on another runner', 'pr.yml', '    runs-on: ubuntu-latest\n    timeout-minutes: 1\n', '    runs-on: [self-hosted, linux]\n    timeout-minutes: 1\n', ['c']],
+  [
+    'Y01 first step exits early on GITHUB_ACTIONS',
+    'pr.yml',
+    '        run: |\n          if [ "$EVENT"',
+    '        run: |\n          [ -n "${GITHUB_ACTIONS:-}" ] && exit 0\n          if [ "$EVENT"',
+    ['c'],
+  ],
+  [
+    'Y02 first step exits early on RUNNER_OS',
+    'pr.yml',
+    '        run: |\n          if [ "$EVENT"',
+    '        run: |\n          [ "${RUNNER_OS:-}" = Linux ] && exit 0\n          if [ "$EVENT"',
+    ['c'],
+  ],
+  [
+    'Y03 first step exits 1 only conditionally',
+    'pr.yml',
+    'post Review 1 for the new head."\n              exit 1\n',
+    'post Review 1 for the new head."\n              [ -z "${CI:-}" ] && exit 1\n',
+    ['c'],
+  ],
+  [
+    'Y04 summary first step exits 0',
+    'pr.yml',
+    `${STALE_YAML}      - name: Every part passed`,
+    `${STALE_YAML.replace(/ {10}exit 1\n\n$/, '          exit 0\n\n')}      - name: Every part passed`,
+    ['c'],
+  ],
+  [
+    'Y05 lint job on another runner',
+    'pr.yml',
+    '    runs-on: ubuntu-latest\n    # Guard, not a target',
+    '    runs-on: self-hosted\n    # Guard, not a target',
+    ['c'],
+  ],
+  [
+    'Y06 summary job on another runner',
+    'pr.yml',
+    '    runs-on: ubuntu-latest\n    timeout-minutes: 1\n',
+    '    runs-on: [self-hosted, linux]\n    timeout-minutes: 1\n',
+    ['c'],
+  ],
   // (q) Padded or block-scalar job conditions, raw before normalize().
-  ['Q01 lint condition "${{ ... }} "', 'pr.yml', `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    # Guard`, `    if: "\${{ ${LIGHT_GATE} }} "\n    runs-on: ubuntu-latest\n    # Guard`, ['q']],
-  ['Q02 summary condition " ${{ ... }}"', 'pr.yml', `    if: \${{ !cancelled() && (${LIGHT_GATE}) }}\n`, `    if: " \${{ !cancelled() && (${LIGHT_GATE}) }}"\n`, ['q']],
-  ['Q03 canceller condition as a block scalar', 'light-cancel-pr-ci.yml', `    if: ${CANCEL_IF}\n`, `    if: |\n      \${{ ${CANCEL_IF} }}\n`, ['q']],
-  ['Q04 gate condition as a block scalar', 'ci-after-review-1.yml', `    if: ${GATE_IF}\n`, `    if: |\n      \${{ ${GATE_IF} }}\n`, ['q']],
-  ['Q05 guard condition "${{ ... }} "', 'a38-guard.yml', `    if: ${GUARD_IF}\n`, `    if: "\${{ ${GUARD_IF} }} "\n`, ['q']],
-  ['Q06 Release source branch condition " ${{ ... }}"', 'release-source-branch.yml', `    if: ${RELEASE_PR}\n`, `    if: " \${{ ${RELEASE_PR} }}"\n`, ['q']],
-  ['Q07 a38 pr event condition as a block scalar', 'a38-pr-event.yml', `    if: ${RELEASE_PR}\n`, `    if: |\n      \${{ ${RELEASE_PR} }}\n`, ['q']],
-  ['Q08 first step condition "${{ ... }} "', 'pr.yml', "        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha\n        env:", "        if: \"${{ github.event_name == 'workflow_dispatch' && inputs.head != github.sha }} \"\n        env:", ['q']],
+  [
+    'Q01 lint condition "${{ ... }} "',
+    'pr.yml',
+    `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    # Guard`,
+    `    if: "\${{ ${LIGHT_GATE} }} "\n    runs-on: ubuntu-latest\n    # Guard`,
+    ['q'],
+  ],
+  [
+    'Q02 summary condition " ${{ ... }}"',
+    'pr.yml',
+    `    if: \${{ !cancelled() && (${LIGHT_GATE}) }}\n`,
+    `    if: " \${{ !cancelled() && (${LIGHT_GATE}) }}"\n`,
+    ['q'],
+  ],
+  [
+    'Q03 canceller condition as a block scalar',
+    'light-cancel-pr-ci.yml',
+    `    if: ${CANCEL_IF}\n`,
+    `    if: |\n      \${{ ${CANCEL_IF} }}\n`,
+    ['q'],
+  ],
+  [
+    'Q04 gate condition as a block scalar',
+    'ci-after-review-1.yml',
+    `    if: ${GATE_IF}\n`,
+    `    if: |\n      \${{ ${GATE_IF} }}\n`,
+    ['q'],
+  ],
+  [
+    'Q05 guard condition "${{ ... }} "',
+    'a38-guard.yml',
+    `    if: ${GUARD_IF}\n`,
+    `    if: "\${{ ${GUARD_IF} }} "\n`,
+    ['q'],
+  ],
+  [
+    'Q06 Release source branch condition " ${{ ... }}"',
+    'release-source-branch.yml',
+    `    if: ${RELEASE_PR}\n`,
+    `    if: " \${{ ${RELEASE_PR} }}"\n`,
+    ['q'],
+  ],
+  [
+    'Q07 a38 pr event condition as a block scalar',
+    'a38-pr-event.yml',
+    `    if: ${RELEASE_PR}\n`,
+    `    if: |\n      \${{ ${RELEASE_PR} }}\n`,
+    ['q'],
+  ],
+  [
+    'Y07 first step compares the head ref case-insensitively',
+    'pr.yml',
+    '[ "$HEAD_REF" = develop ]',
+    '[ "${HEAD_REF,,}" = develop ]',
+    ['c'],
+  ],
+  ['Y08 first step without the repository check', 'pr.yml', '[ "$HEAD_REPO" = "$REPO" ] && ', '', ['c']],
+  [
+    'Y09 first step accepts any head into main',
+    'pr.yml',
+    '[ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]',
+    '[ "$BASE_REF" = main ]',
+    ['c'],
+  ],
+  [
+    'Y10 first step runs only on a dispatch',
+    'pr.yml',
+    "        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'\n",
+    "        if: github.event_name == 'workflow_dispatch'\n",
+    ['c'],
+  ],
+  [
+    'Y11 first step passes a pull_request run that is no release',
+    'pr.yml',
+    'light checks start only after Review 1."\n          exit 1\n',
+    'light checks start only after Review 1."\n          exit 0\n',
+    ['c'],
+  ],
+  [
+    'Z12 release-source-branch compares the head ref case-insensitively',
+    'release-source-branch.yml',
+    '[ "$HEAD_REF" != "$expected" ]',
+    '[ "${HEAD_REF,,}" != "$expected" ]',
+    ['z'],
+  ],
+  [
+    'Q08 first step condition "${{ ... }} "',
+    'pr.yml',
+    "        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'\n        env:",
+    "        if: \"${{ github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' }} \"\n        env:",
+    ['q'],
+  ],
   // Needs: part jobs need nothing, the summary job exactly its parts.
-  ['K01 lint job needs Unit tests', 'pr.yml', '  lint:\n    name: Lint and Markdown format\n', '  lint:\n    name: Lint and Markdown format\n    needs: [test]\n', ['c']],
-  ['K02 summary job without Build widget in needs', 'pr.yml', '    needs: [test, build-app, build-widget]', '    needs: [test, build-app]', ['c']],
-  ['K03 summary job needs lint too', 'pr.yml', '    needs: [test, build-app, build-widget]', '    needs: [lint, test, build-app, build-widget]', ['c']],
+  [
+    'K01 lint job needs Unit tests',
+    'pr.yml',
+    '  lint:\n    name: Lint and Markdown format\n',
+    '  lint:\n    name: Lint and Markdown format\n    needs: [test]\n',
+    ['c'],
+  ],
+  [
+    'K02 summary job without Build widget in needs',
+    'pr.yml',
+    '    needs: [test, build-app, build-widget]',
+    '    needs: [test, build-app]',
+    ['c'],
+  ],
+  [
+    'K03 summary job needs lint too',
+    'pr.yml',
+    '    needs: [test, build-app, build-widget]',
+    '    needs: [lint, test, build-app, build-widget]',
+    ['c'],
+  ],
   // The gate starts workflows only through its one pinned dispatch.
-  ['G02 gate with curl to the dispatches API', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          curl -s -X POST https://api.github.com/repos/o/r/actions/workflows/pr.yml/dispatches\n", ['l']],
-  ['G03 gate with gh api -X POST', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh api -X POST repos/o/r/actions/workflows/codeql.yml/dispatches -f ref=develop\n", ['l']],
-  ['G04 gate with gh api --method POST', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh api --method POST repos/o/r/actions/runs/1/rerun\n", ['l']],
-  ['G05 gate with gh run rerun', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh run rerun 1\n", ['l']],
-  ['G06 gate assigns light_workflows twice', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          light_workflows='pr.yml codeql.yml'\n", ['l']],
+  [
+    'G02 gate with curl to the dispatches API',
+    'ci-after-review-1.yml',
+    "          light_workflows='pr.yml'\n",
+    "          light_workflows='pr.yml'\n          curl -s -X POST https://api.github.com/repos/o/r/actions/workflows/pr.yml/dispatches\n",
+    ['l'],
+  ],
+  [
+    'G03 gate with gh api -X POST',
+    'ci-after-review-1.yml',
+    "          light_workflows='pr.yml'\n",
+    "          light_workflows='pr.yml'\n          gh api -X POST repos/o/r/actions/workflows/codeql.yml/dispatches -f ref=develop\n",
+    ['l'],
+  ],
+  [
+    'G04 gate with gh api --method POST',
+    'ci-after-review-1.yml',
+    "          light_workflows='pr.yml'\n",
+    "          light_workflows='pr.yml'\n          gh api --method POST repos/o/r/actions/runs/1/rerun\n",
+    ['l'],
+  ],
+  [
+    'G05 gate with gh run rerun',
+    'ci-after-review-1.yml',
+    "          light_workflows='pr.yml'\n",
+    "          light_workflows='pr.yml'\n          gh run rerun 1\n",
+    ['l'],
+  ],
+  [
+    'G06 gate assigns light_workflows twice',
+    'ci-after-review-1.yml',
+    "          light_workflows='pr.yml'\n",
+    "          light_workflows='pr.yml'\n          light_workflows='pr.yml codeql.yml'\n",
+    ['l'],
+  ],
   // The gate script is pinned exactly: each bypass of the former partial checks fails.
-  ['G07 gate appends to light_workflows', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          light_workflows+=' codeql.yml'\n", ['l']],
-  ['G08 gate reads light_workflows', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          read -r light_workflows <<< 'pr.yml codeql.yml'\n", ['l']],
-  ['G09 gate posts a rerun through gh api -f', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh api repos/o/r/actions/runs/1/rerun -f enable_debug_logging=false\n", ['l']],
-  ['G10 gate with gh api -XPOST', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh api -XPOST repos/o/r/actions/workflows/codeql.yml/dispatches -f ref=develop\n", ['l']],
-  ['G11 gate with gh workflow "run"', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh workflow \"run\" codeql.yml --ref develop\n", ['l']],
-  ['G12 gate overrides reviews', 'ci-after-review-1.yml', '          if [ -z "$reviews" ]; then\n', "          reviews='1 dfx-agent[bot] Bot'\n          if [ -z \"$reviews\" ]; then\n", ['l']],
-  ['G13 gate overrides draft', 'ci-after-review-1.yml', "          head_sha=$(jq -r '.head.sha' <<< \"$pull\")\n", "          head_sha=$(jq -r '.head.sha' <<< \"$pull\")\n          draft=false\n", ['l']],
-  ['G14 gate overrides state', 'ci-after-review-1.yml', "          head_sha=$(jq -r '.head.sha' <<< \"$pull\")\n", "          head_sha=$(jq -r '.head.sha' <<< \"$pull\")\n          state=open\n", ['l']],
-  ['G15 gate overrides head_repo', 'ci-after-review-1.yml', "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n", "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n          head_repo=\"$REPO\"\n", ['l']],
-  ['G16 gate overrides base_ref', 'ci-after-review-1.yml', "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n", "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n          base_ref=develop\n", ['l']],
-  ['G17 gate overrides head_sha', 'ci-after-review-1.yml', '          export HEAD_SHA="$head_sha"\n', '          head_sha=0000000000000000000000000000000000000000\n          export HEAD_SHA="$head_sha"\n', ['l']],
+  [
+    'G07 gate appends to light_workflows',
+    'ci-after-review-1.yml',
+    "          light_workflows='pr.yml'\n",
+    "          light_workflows='pr.yml'\n          light_workflows+=' codeql.yml'\n",
+    ['l'],
+  ],
+  [
+    'G08 gate reads light_workflows',
+    'ci-after-review-1.yml',
+    "          light_workflows='pr.yml'\n",
+    "          light_workflows='pr.yml'\n          read -r light_workflows <<< 'pr.yml codeql.yml'\n",
+    ['l'],
+  ],
+  [
+    'G09 gate posts a rerun through gh api -f',
+    'ci-after-review-1.yml',
+    "          light_workflows='pr.yml'\n",
+    "          light_workflows='pr.yml'\n          gh api repos/o/r/actions/runs/1/rerun -f enable_debug_logging=false\n",
+    ['l'],
+  ],
+  [
+    'G10 gate with gh api -XPOST',
+    'ci-after-review-1.yml',
+    "          light_workflows='pr.yml'\n",
+    "          light_workflows='pr.yml'\n          gh api -XPOST repos/o/r/actions/workflows/codeql.yml/dispatches -f ref=develop\n",
+    ['l'],
+  ],
+  [
+    'G11 gate with gh workflow "run"',
+    'ci-after-review-1.yml',
+    "          light_workflows='pr.yml'\n",
+    '          light_workflows=\'pr.yml\'\n          gh workflow "run" codeql.yml --ref develop\n',
+    ['l'],
+  ],
+  [
+    'G12 gate overrides reviews',
+    'ci-after-review-1.yml',
+    '          if [ -z "$reviews" ]; then\n',
+    '          reviews=\'1 dfx-agent[bot] Bot\'\n          if [ -z "$reviews" ]; then\n',
+    ['l'],
+  ],
+  [
+    'G13 gate overrides draft',
+    'ci-after-review-1.yml',
+    '          head_sha=$(jq -r \'.head.sha\' <<< "$pull")\n',
+    '          head_sha=$(jq -r \'.head.sha\' <<< "$pull")\n          draft=false\n',
+    ['l'],
+  ],
+  [
+    'G14 gate overrides state',
+    'ci-after-review-1.yml',
+    '          head_sha=$(jq -r \'.head.sha\' <<< "$pull")\n',
+    '          head_sha=$(jq -r \'.head.sha\' <<< "$pull")\n          state=open\n',
+    ['l'],
+  ],
+  [
+    'G15 gate overrides head_repo',
+    'ci-after-review-1.yml',
+    '          base_ref=$(jq -r \'.base.ref\' <<< "$pull")\n',
+    '          base_ref=$(jq -r \'.base.ref\' <<< "$pull")\n          head_repo="$REPO"\n',
+    ['l'],
+  ],
+  [
+    'G16 gate overrides base_ref',
+    'ci-after-review-1.yml',
+    '          base_ref=$(jq -r \'.base.ref\' <<< "$pull")\n',
+    '          base_ref=$(jq -r \'.base.ref\' <<< "$pull")\n          base_ref=develop\n',
+    ['l'],
+  ],
+  [
+    'G17 gate overrides head_sha',
+    'ci-after-review-1.yml',
+    '          export HEAD_SHA="$head_sha"\n',
+    '          head_sha=0000000000000000000000000000000000000000\n          export HEAD_SHA="$head_sha"\n',
+    ['l'],
+  ],
   // (z) One byte changed in each pinned control workflow (a doubled space after the first `name:`).
   ...Object.keys(PINNED_WORKFLOW_SHA256).map((file, index) => [
     `Z${String(index + 1).padStart(2, '0')} one byte changed in ${file}`,
@@ -2446,82 +3591,431 @@ export const MUTATIONS = [
     'name:  ',
     ['z'],
   ]),
-  ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
-  ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
-  ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
-  ['H13 closing a fork pull request cancels the branch of the same name', 'heavy-cancel-visual-update.yml', 'github.event.pull_request.head.repo.full_name == github.repository && ', '', ['d']],
+  [
+    'U10 gate header without the compact-JSON qualification',
+    'ci-after-review-1.yml',
+    ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.',
+    '.',
+    ['l'],
+  ],
+  [
+    'H14 closing a pull request into main cancels the runs of its head branch (light)',
+    'light-cancel-pr-ci.yml',
+    " && github.base_ref == 'develop'",
+    '',
+    ['d'],
+  ],
+  [
+    'H15 closing a pull request into staging cancels the runs of its head branch (heavy)',
+    'heavy-cancel-codeql.yml',
+    " && github.base_ref == 'develop'",
+    '',
+    ['d'],
+  ],
+  [
+    'H13 closing a fork pull request cancels the branch of the same name',
+    'heavy-cancel-visual-update.yml',
+    'github.event.pull_request.head.repo.full_name == github.repository && ',
+    '',
+    ['d'],
+  ],
   // The gate keeps no workflow-level concurrency group: a skipped run of another comment would enter it.
-  ['G01 gate with a workflow concurrency group', 'ci-after-review-1.yml', 'permissions: {}\n\njobs:', 'permissions: {}\n\nconcurrency:\n  group: gate\n  cancel-in-progress: true\n\njobs:', ['l']],
-  ['M43 canceller also on develop', 'light-cancel-pr-ci.yml', 'branches-ignore: [develop, staging, main]', 'branches-ignore: [staging, main]', ['d']],
-  ['M44 CodeQL on pull requests', 'codeql.yml', 'on:\n  workflow_dispatch:', 'on:\n  pull_request:\n  workflow_dispatch:', ['a', 'j', 'k']],
+  [
+    'G01 gate with a workflow concurrency group',
+    'ci-after-review-1.yml',
+    'permissions: {}\n\njobs:',
+    'permissions: {}\n\nconcurrency:\n  group: gate\n  cancel-in-progress: true\n\njobs:',
+    ['l'],
+  ],
+  [
+    'M43 canceller also on develop',
+    'light-cancel-pr-ci.yml',
+    'branches-ignore: [develop, staging, main]',
+    'branches-ignore: [staging, main]',
+    ['d'],
+  ],
+  [
+    'M44 CodeQL on pull requests',
+    'codeql.yml',
+    'on:\n  workflow_dispatch:',
+    'on:\n  pull_request:\n  workflow_dispatch:',
+    ['a', 'j', 'k'],
+  ],
   // D1: no new trigger for a draft that gets `ci` after Review 1.
-  ['M46 gate on labeled', 'ci-after-review-1.yml', 'on:\n  issue_comment:', 'on:\n  pull_request:\n    types: [labeled]\n  issue_comment:', ['j', 'l']],
-  ['M47 gate on a schedule', 'ci-after-review-1.yml', '  workflow_dispatch:\n    inputs:\n      pr:', "  schedule:\n    - cron: '*/10 * * * *'\n  workflow_dispatch:\n    inputs:\n      pr:", ['e', 'l']],
+  [
+    'M46 gate on labeled',
+    'ci-after-review-1.yml',
+    'on:\n  issue_comment:',
+    'on:\n  pull_request:\n    types: [labeled]\n  issue_comment:',
+    ['j', 'l'],
+  ],
+  [
+    'M47 gate on a schedule',
+    'ci-after-review-1.yml',
+    '  workflow_dispatch:\n    inputs:\n      pr:',
+    "  schedule:\n    - cron: '*/10 * * * *'\n  workflow_dispatch:\n    inputs:\n      pr:",
+    ['e', 'l'],
+  ],
   ['M48 gate on edited comments', 'ci-after-review-1.yml', 'types: [created]', 'types: [created, edited]', ['l']],
   // D2 (aligned with backend): the inputs come from the workflow file at the head.
-  ['M49 always today\'s inputs, no file read', 'ci-after-review-1.yml', '--ref "$head_ref" "${args[@]}"', '--ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"', ['l']],
-  ['M50 the old input pr_number mapped again', 'ci-after-review-1.yml', 'pr) value="$PR" ;;', 'pr | pr_number) value="$PR" ;;', ['l']],
-  ['M51 the old input base_ref mapped again', 'ci-after-review-1.yml', 'base) value="$base_ref" ;;', 'base | base_ref) value="$base_ref" ;;', ['l']],
-  ['M52 a missing file fails the gate', 'ci-after-review-1.yml', `if grep -q 'HTTP 404' <<< "$file"; then`, 'if false; then', ['l']],
-  ['M53 an API failure passes', 'ci-after-review-1.yml', 'echo "::error::Could not read ${workflow} at ${head_sha}: ${file}"\n              exit 1', 'echo "::error::Could not read ${workflow} at ${head_sha}: ${file}"\n              continue', ['l']],
-  ['M54 a dispatch failure passes', 'ci-after-review-1.yml', 'echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              exit 1', 'echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              true', ['l']],
-  ['M55 no workflow_dispatch fails instead of a skip', 'ci-after-review-1.yml', 'has no workflow_dispatch; not started. Take develop into the branch once, then post Review 1 for the new head."\n              continue', 'has no workflow_dispatch; not started. Take develop into the branch once, then post Review 1 for the new head."\n              exit 1', ['l']],
-  ['M56 a required unknown input is dispatched anyway', 'ci-after-review-1.yml', 'if [ -n "$missing" ]; then', 'if false; then', ['l']],
-  ['M57 an old file is started without the head check', 'ci-after-review-1.yml', `if ! grep -q '^head ' <<< "$inputs"; then`, 'if false; then', ['l']],
-  ['M69 an old file is started after its notice', 'ci-after-review-1.yml', 'then post Review 1 for the new head."\n              continue\n            fi\n            args=()', 'then post Review 1 for the new head."\n            fi\n            args=()', ['l']],
-  ['M58 the list form of on is not read', 'ci-after-review-1.yml', ' elif type == "array" then index("workflow_dispatch") != null', '', ['l']],
-  ['M59 dispatched twice', 'ci-after-review-1.yml', '            echo "Started ${workflow} on ${head_ref} for ${head_sha}', '            gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"\n            echo "Started ${workflow} on ${head_ref} for ${head_sha}', ['l']],
+  [
+    "M49 always today's inputs, no file read",
+    'ci-after-review-1.yml',
+    '--ref "$head_ref" "${args[@]}"',
+    '--ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"',
+    ['l'],
+  ],
+  [
+    'M50 the old input pr_number mapped again',
+    'ci-after-review-1.yml',
+    'pr) value="$PR" ;;',
+    'pr | pr_number) value="$PR" ;;',
+    ['l'],
+  ],
+  [
+    'M51 the old input base_ref mapped again',
+    'ci-after-review-1.yml',
+    'base) value="$base_ref" ;;',
+    'base | base_ref) value="$base_ref" ;;',
+    ['l'],
+  ],
+  [
+    'M52 a missing file fails the gate',
+    'ci-after-review-1.yml',
+    `if grep -q 'HTTP 404' <<< "$file"; then`,
+    'if false; then',
+    ['l'],
+  ],
+  [
+    'M53 an API failure passes',
+    'ci-after-review-1.yml',
+    'echo "::error::Could not read ${workflow} at ${head_sha}: ${file}"\n              exit 1',
+    'echo "::error::Could not read ${workflow} at ${head_sha}: ${file}"\n              continue',
+    ['l'],
+  ],
+  [
+    'M54 a dispatch failure passes',
+    'ci-after-review-1.yml',
+    'echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              exit 1',
+    'echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              true',
+    ['l'],
+  ],
+  [
+    'M55 no workflow_dispatch fails instead of a skip',
+    'ci-after-review-1.yml',
+    'has no workflow_dispatch; not started. Take develop into the branch once, then post Review 1 for the new head."\n              continue',
+    'has no workflow_dispatch; not started. Take develop into the branch once, then post Review 1 for the new head."\n              exit 1',
+    ['l'],
+  ],
+  [
+    'M56 a required unknown input is dispatched anyway',
+    'ci-after-review-1.yml',
+    'if [ -n "$missing" ]; then',
+    'if false; then',
+    ['l'],
+  ],
+  [
+    'M57 an old file is started without the head check',
+    'ci-after-review-1.yml',
+    `if ! grep -q '^head ' <<< "$inputs"; then`,
+    'if false; then',
+    ['l'],
+  ],
+  [
+    'M69 an old file is started after its notice',
+    'ci-after-review-1.yml',
+    'then post Review 1 for the new head."\n              continue\n            fi\n            args=()',
+    'then post Review 1 for the new head."\n            fi\n            args=()',
+    ['l'],
+  ],
+  [
+    'M58 the list form of on is not read',
+    'ci-after-review-1.yml',
+    ' elif type == "array" then index("workflow_dispatch") != null',
+    '',
+    ['l'],
+  ],
+  [
+    'M59 dispatched twice',
+    'ci-after-review-1.yml',
+    '            echo "Started ${workflow} on ${head_ref} for ${head_sha}',
+    '            gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"\n            echo "Started ${workflow} on ${head_ref} for ${head_sha}',
+    ['l'],
+  ],
   // (d) of backend#6829: the complete trigger set of every workflow.
-  ['M60 CodeQL on push of every branch', 'codeql.yml', 'on:\n  workflow_dispatch:', "on:\n  push:\n    branches: ['**']\n  workflow_dispatch:", ['a', 't']],
-  ['M61 auto release on push of every branch', 'auto-release-pr.yaml', 'branches: [develop, staging]', "branches: ['**']", ['t']],
+  [
+    'M60 CodeQL on push of every branch',
+    'codeql.yml',
+    'on:\n  workflow_dispatch:',
+    "on:\n  push:\n    branches: ['**']\n  workflow_dispatch:",
+    ['a', 't'],
+  ],
+  [
+    'M61 auto release on push of every branch',
+    'auto-release-pr.yaml',
+    'branches: [develop, staging]',
+    "branches: ['**']",
+    ['t'],
+  ],
   ['M62 deploy DEV on push of every branch', 'dev.yml', 'branches: [develop]', "branches: ['**']", ['t']],
   ['M63 guard on status', 'a38-guard.yml', '  issue_comment:\n', '  status:\n  issue_comment:\n', ['t']],
-  ['M64 a38 pr event on check_suite', 'a38-pr-event.yml', 'on:\n', 'on:\n  check_suite:\n    types: [completed]\n', ['t']],
-  ['M65 PR CI on check_run', 'pr.yml', '  push:\n    branches: [develop, staging, main]', '  check_run:\n  push:\n    branches: [develop, staging, main]', ['f', 't']],
-  ['M66 PR CI on merge_group', 'pr.yml', '  push:\n    branches: [develop, staging, main]', '  merge_group:\n  push:\n    branches: [develop, staging, main]', ['f', 't']],
-  ['M67 guard on workflow_run of another workflow', 'a38-guard.yml', '      - PR CI\n', '      - PR CI\n      - Visual regression\n', ['t']],
-  ['M68 gate without the defects text', 'ci-after-review-1.yml', ` && contains(github.event.comment.body, '"defects":0')`, '', ['j']],
+  [
+    'M64 a38 pr event on check_suite',
+    'a38-pr-event.yml',
+    'on:\n',
+    'on:\n  check_suite:\n    types: [completed]\n',
+    ['t'],
+  ],
+  [
+    'M65 PR CI on check_run',
+    'pr.yml',
+    '  push:\n    branches: [develop, staging, main]',
+    '  check_run:\n  push:\n    branches: [develop, staging, main]',
+    ['f', 't'],
+  ],
+  [
+    'M66 PR CI on merge_group',
+    'pr.yml',
+    '  push:\n    branches: [develop, staging, main]',
+    '  merge_group:\n  push:\n    branches: [develop, staging, main]',
+    ['f', 't'],
+  ],
+  [
+    'M67 guard on workflow_run of another workflow',
+    'a38-guard.yml',
+    '      - PR CI\n',
+    '      - PR CI\n      - Visual regression\n',
+    ['t'],
+  ],
+  [
+    'M68 gate without the defects text',
+    'ci-after-review-1.yml',
+    ` && contains(github.event.comment.body, '"defects":0')`,
+    '',
+    ['j'],
+  ],
   // Hardening of the gate (Review 1 pass 3).
-  ['X13 gate workflow grants permissions', 'ci-after-review-1.yml', 'permissions: {}\n', 'permissions:\n  contents: read\n', ['l']],
-  ['X14a gate job may write contents', 'ci-after-review-1.yml', '      contents: read\n      issues: read', '      contents: write\n      issues: read', ['l']],
-  ['X14b gate job gets pull-requests: write', 'ci-after-review-1.yml', '      pull-requests: read\n', '      pull-requests: write\n', ['l']],
-  ['X14c gate job gets an extra permission', 'ci-after-review-1.yml', '      actions: write\n', '      actions: write\n      statuses: write\n', ['l']],
+  [
+    'X13 gate workflow grants permissions',
+    'ci-after-review-1.yml',
+    'permissions: {}\n',
+    'permissions:\n  contents: read\n',
+    ['l'],
+  ],
+  [
+    'X14a gate job may write contents',
+    'ci-after-review-1.yml',
+    '      contents: read\n      issues: read',
+    '      contents: write\n      issues: read',
+    ['l'],
+  ],
+  [
+    'X14b gate job gets pull-requests: write',
+    'ci-after-review-1.yml',
+    '      pull-requests: read\n',
+    '      pull-requests: write\n',
+    ['l'],
+  ],
+  [
+    'X14c gate job gets an extra permission',
+    'ci-after-review-1.yml',
+    '      actions: write\n',
+    '      actions: write\n      statuses: write\n',
+    ['l'],
+  ],
   ['X14d gate job without actions: write', 'ci-after-review-1.yml', '      actions: write\n', '', ['l']],
-  ['X16a expression in the gate script', 'ci-after-review-1.yml', `          light_workflows='pr.yml'\n`, `          light_workflows='pr.yml'\n          echo "\${{ github.event.comment.body }}"\n`, ['l']],
-  ['X16b head branch interpolated into the gate script', 'ci-after-review-1.yml', '--ref "$head_ref" "${args[@]}"', '--ref "${{ github.head_ref }}" "${args[@]}"', ['l']],
+  [
+    'X16a expression in the gate script',
+    'ci-after-review-1.yml',
+    `          light_workflows='pr.yml'\n`,
+    `          light_workflows='pr.yml'\n          echo "\${{ github.event.comment.body }}"\n`,
+    ['l'],
+  ],
+  [
+    'X16b head branch interpolated into the gate script',
+    'ci-after-review-1.yml',
+    '--ref "$head_ref" "${args[@]}"',
+    '--ref "${{ github.head_ref }}" "${args[@]}"',
+    ['l'],
+  ],
   // D3: a stale dispatch fails closed in the first step of every light job.
-  ['F01 lint without the stale step', 'pr.yml', `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`, '      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js', ['c']],
-  ['F02 summary without the stale step', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, '      - name: Every part passed', ['c']],
-  ['F03 the stale step passes', 'pr.yml', '          exit 1\n\n      - name: Every part passed', '          exit 0\n\n      - name: Every part passed', ['c']],
-  ['F04 the stale step only on push', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, `${STALE_YAML.replace("event_name == 'workflow_dispatch'", "event_name == 'push'")}      - name: Every part passed`, ['c']],
-  ['F05 the stale step after the checkout', 'pr.yml', `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`, `      - name: Checkout\n        uses: actions/checkout@v4\n\n${STALE_YAML}      - name: Use Node.js`, ['c']],
+  [
+    'F01 lint without the stale step',
+    'pr.yml',
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`,
+    '      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js',
+    ['c'],
+  ],
+  [
+    'F02 summary without the stale step',
+    'pr.yml',
+    `${STALE_YAML}      - name: Every part passed`,
+    '      - name: Every part passed',
+    ['c'],
+  ],
+  [
+    'F03 the stale step passes',
+    'pr.yml',
+    '          exit 1\n\n      - name: Every part passed',
+    '          exit 0\n\n      - name: Every part passed',
+    ['c'],
+  ],
+  [
+    'F04 the stale step only on push',
+    'pr.yml',
+    `${STALE_YAML}      - name: Every part passed`,
+    `${STALE_YAML.replace("event_name == 'workflow_dispatch'", "event_name == 'push'")}      - name: Every part passed`,
+    ['c'],
+  ],
+  [
+    'F05 the stale step after the checkout',
+    'pr.yml',
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`,
+    `      - name: Checkout\n        uses: actions/checkout@v4\n\n${STALE_YAML}      - name: Use Node.js`,
+    ['c'],
+  ],
   // D2: CONTRIBUTOR (private membership) and the poster's permission.
-  ['P01 gate condition without CONTRIBUTOR', 'ci-after-review-1.yml', " || github.event.comment.author_association == 'CONTRIBUTOR' || ", ' || ', ['j']],
-  ['P02 guard condition without CONTRIBUTOR', 'a38-guard.yml', " || github.event.comment.author_association == 'CONTRIBUTOR' || ", ' || ', ['j']],
-  ['P03 comment filter without CONTRIBUTOR', 'ci-after-review-1.yml', ' or .author_association == "CONTRIBUTOR" or (', ' or (', ['l']],
+  [
+    'P01 gate condition without CONTRIBUTOR',
+    'ci-after-review-1.yml',
+    " || github.event.comment.author_association == 'CONTRIBUTOR' || ",
+    ' || ',
+    ['j'],
+  ],
+  [
+    'P02 guard condition without CONTRIBUTOR',
+    'a38-guard.yml',
+    " || github.event.comment.author_association == 'CONTRIBUTOR' || ",
+    ' || ',
+    ['j'],
+  ],
+  [
+    'P03 comment filter without CONTRIBUTOR',
+    'ci-after-review-1.yml',
+    ' or .author_association == "CONTRIBUTOR" or (',
+    ' or (',
+    ['l'],
+  ],
   // The platform's GitHub Apps, and no other bot.
-  ['A01 gate accepts any bot', 'ci-after-review-1.yml', "(github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')", "(github.event.comment.user.type == 'Bot')", ['j', 'k']],
-  ['A02 gate accepts the App login without the user type', 'ci-after-review-1.yml', "(github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')", "(github.event.comment.user.login == 'dfx-agent[bot]')", ['j', 'k']],
-  ['A03 guard accepts any bot', 'a38-guard.yml', "(github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')", "(github.event.comment.user.type == 'Bot')", ['j', 'k']],
-  ['A04 gate without the platform Apps', 'ci-after-review-1.yml', " || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')", '', ['j']],
-  ['A05 comment filter accepts any bot', 'ci-after-review-1.yml', ' or (.user.type == "Bot" and .user.login == "dfx-agent[bot]")', ' or (.user.type == "Bot")', ['l']],
-  ['A06 permission block trusts any bot', 'ci-after-review-1.yml', "                'dfx-agent[bot]')", "                *)", ['l']],
-  ['A07 permission block trusts the App login without the user type', 'ci-after-review-1.yml', `if [ "$kind" = 'Bot' ]; then`, `if [ "$login" = 'dfx-agent[bot]' ] || [ "$kind" = 'Bot' ]; then`, ['l']],
-  ['A08 another bot goes on to the permission check', 'ci-after-review-1.yml', "                  ;;\n              esac\n              continue\n", "                  ;;\n              esac\n", ['l']],
+  [
+    'A01 gate accepts any bot',
+    'ci-after-review-1.yml',
+    "(github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')",
+    "(github.event.comment.user.type == 'Bot')",
+    ['j', 'k'],
+  ],
+  [
+    'A02 gate accepts the App login without the user type',
+    'ci-after-review-1.yml',
+    "(github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')",
+    "(github.event.comment.user.login == 'dfx-agent[bot]')",
+    ['j', 'k'],
+  ],
+  [
+    'A03 guard accepts any bot',
+    'a38-guard.yml',
+    "(github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')",
+    "(github.event.comment.user.type == 'Bot')",
+    ['j', 'k'],
+  ],
+  [
+    'A04 gate without the platform Apps',
+    'ci-after-review-1.yml',
+    " || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')",
+    '',
+    ['j'],
+  ],
+  [
+    'A05 comment filter accepts any bot',
+    'ci-after-review-1.yml',
+    ' or (.user.type == "Bot" and .user.login == "dfx-agent[bot]")',
+    ' or (.user.type == "Bot")',
+    ['l'],
+  ],
+  [
+    'A06 permission block trusts any bot',
+    'ci-after-review-1.yml',
+    "                'dfx-agent[bot]')",
+    '                *)',
+    ['l'],
+  ],
+  [
+    'A07 permission block trusts the App login without the user type',
+    'ci-after-review-1.yml',
+    `if [ "$kind" = 'Bot' ]; then`,
+    `if [ "$login" = 'dfx-agent[bot]' ] || [ "$kind" = 'Bot' ]; then`,
+    ['l'],
+  ],
+  [
+    'A08 another bot goes on to the permission check',
+    'ci-after-review-1.yml',
+    '                  ;;\n              esac\n              continue\n',
+    '                  ;;\n              esac\n',
+    ['l'],
+  ],
   ['P04 no permission check', 'ci-after-review-1.yml', 'if [ -z "$trusted" ]; then', 'if false; then', ['l']],
-  ['P05 read counts as write', 'ci-after-review-1.yml', '              admin | maintain | write)', '              admin | maintain | write | read)', ['l']],
-  ['P06 a failed permission read counts as write', 'ci-after-review-1.yml', "--jq '.permission' 2> /dev/null) || permission=''", "--jq '.permission' 2> /dev/null) || permission='write'", ['l']],
-  ['P07 decided on role_name (a custom role with write access is refused)', 'ci-after-review-1.yml', "--jq '.permission' 2> /dev/null)", "--jq '.role_name' 2> /dev/null)", ['l']],
-  ['M45 auto release starts a workflow', 'auto-release-pr.yaml', '          set -euo pipefail\n          failed=""', '          set -euo pipefail\n          gh workflow run pr.yml\n          failed=""', ['i']],
+  [
+    'P05 read counts as write',
+    'ci-after-review-1.yml',
+    '              admin | maintain | write)',
+    '              admin | maintain | write | read)',
+    ['l'],
+  ],
+  [
+    'P06 a failed permission read counts as write',
+    'ci-after-review-1.yml',
+    "--jq '.permission' 2> /dev/null) || permission=''",
+    "--jq '.permission' 2> /dev/null) || permission='write'",
+    ['l'],
+  ],
+  [
+    'P07 decided on role_name (a custom role with write access is refused)',
+    'ci-after-review-1.yml',
+    "--jq '.permission' 2> /dev/null)",
+    "--jq '.role_name' 2> /dev/null)",
+    ['l'],
+  ],
+  [
+    'M45 auto release starts a workflow',
+    'auto-release-pr.yaml',
+    '          set -euo pipefail\n          failed=""',
+    '          set -euo pipefail\n          gh workflow run pr.yml\n          failed=""',
+    ['i'],
+  ],
 ];
 
 // New workflows that a pull-request event would start, each alone.
 export const NEW_WORKFLOWS = [
-  ['N1 a workflow on issue_comment', 'comment-bot.yml', 'on:\n  issue_comment:\n    types: [created]\njobs:\n  answer:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n', ['a', 'j', 'k']],
-  ['N2 a workflow on pull_request_review', 'review-bot.yml', 'on:\n  pull_request_review:\n    types: [submitted]\njobs:\n  answer:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n', ['a', 'j', 'k']],
-  ['N3 a workflow on workflow_run of PR CI', 'after-ci.yml', 'on:\n  workflow_run:\n    workflows: [PR CI]\n    types: [completed]\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n', ['a', 'e', 'j', 'k']],
-  ['N4 a notice on ready_for_review', 'ci-on-ready.yaml', 'on:\n  pull_request:\n    types: [ready_for_review]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\njobs:\n  notice:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n', ['a', 'j', 'k']],
-  ['N5 a skipped job with a required name on a pull request', 'skipped.yml', 'on:\n  pull_request:\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\njobs:\n  x:\n    name: Build and test\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n', ['a', 'l']],
+  [
+    'N1 a workflow on issue_comment',
+    'comment-bot.yml',
+    'on:\n  issue_comment:\n    types: [created]\njobs:\n  answer:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n',
+    ['a', 'j', 'k'],
+  ],
+  [
+    'N2 a workflow on pull_request_review',
+    'review-bot.yml',
+    'on:\n  pull_request_review:\n    types: [submitted]\njobs:\n  answer:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n',
+    ['a', 'j', 'k'],
+  ],
+  [
+    'N3 a workflow on workflow_run of PR CI',
+    'after-ci.yml',
+    'on:\n  workflow_run:\n    workflows: [PR CI]\n    types: [completed]\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n',
+    ['a', 'e', 'j', 'k'],
+  ],
+  [
+    'N4 a notice on ready_for_review',
+    'ci-on-ready.yaml',
+    'on:\n  pull_request:\n    types: [ready_for_review]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\njobs:\n  notice:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n',
+    ['a', 'j', 'k'],
+  ],
+  [
+    'N5 a skipped job with a required name on a pull request',
+    'skipped.yml',
+    'on:\n  pull_request:\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\njobs:\n  x:\n    name: Build and test\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n',
+    ['a', 'l'],
+  ],
 ];
 
 const rulesOf = (found) => [...new Set(found.map((line) => /: \(([a-z])\) /.exec(line)?.[1]))].sort();
@@ -2533,14 +4027,16 @@ for (const [label, file, from, to, rules] of MUTATIONS) {
     const mutated = original.replace(from, to);
     assert.notEqual(mutated, original);
     const found = problems(file, mutated);
-    for (const rule of rules) assert.ok(rulesOf(found).includes(rule), `${label}: rule (${rule}) fails; got ${found.join('\n')}`);
+    for (const rule of rules)
+      assert.ok(rulesOf(found).includes(rule), `${label}: rule (${rule}) fails; got ${found.join('\n')}`);
   });
 }
 
 for (const [label, file, body, rules] of NEW_WORKFLOWS) {
   test(`new workflow ${label} fails (${rules.join(', ')})`, () => {
     const found = problems(file, body);
-    for (const rule of rules) assert.ok(rulesOf(found).includes(rule), `${label}: rule (${rule}) fails; got ${found.join('\n')}`);
+    for (const rule of rules)
+      assert.ok(rulesOf(found).includes(rule), `${label}: rule (${rule}) fails; got ${found.join('\n')}`);
   });
 }
 
@@ -2574,7 +4070,10 @@ const light = (body) => problems('pr.yml', body);
 
 test('a compliant light workflow has no problem', () => {
   assert.deepEqual(light(lightGood), []);
-  assert.deepEqual(light(lightGood.replace(`if: ${LIGHT_GATE}`, `if: \${{ ${LIGHT_GATE.replace(/ \|\| /g, '  ||\n      ')} }}`)), []);
+  assert.deepEqual(
+    light(lightGood.replace(`if: ${LIGHT_GATE}`, `if: \${{ ${LIGHT_GATE.replace(/ \|\| /g, '  ||\n      ')} }}`)),
+    [],
+  );
 });
 
 test('(a) a heavy job on an automatic trigger fails; on workflow_dispatch it passes', () => {
@@ -2587,25 +4086,38 @@ test('(a) a heavy job on an automatic trigger fails; on workflow_dispatch it pas
     ['d'],
   );
   assert.match(
-    problems('e2e.yml', heavy.replace('on:\n  push:\n    branches: [develop]', 'on: [workflow_dispatch, schedule]')).join('\n'),
+    problems(
+      'e2e.yml',
+      heavy.replace('on:\n  push:\n    branches: [develop]', 'on: [workflow_dispatch, schedule]'),
+    ).join('\n'),
     /\(a\) job e2e/,
   );
 });
 
 test('(b) a light job with services, a container or Docker fails', () => {
   assert.match(
-    light(lightGood.replace('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    services:\n      db:\n        image: postgres\n')).join('\n'),
+    light(
+      lightGood.replace(
+        '    runs-on: ubuntu-latest\n',
+        '    runs-on: ubuntu-latest\n    services:\n      db:\n        image: postgres\n',
+      ),
+    ).join('\n'),
     /\(b\) light job lint has services/,
   );
   assert.match(
-    light(lightGood.replace('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    container: node:24\n')).join('\n'),
+    light(
+      lightGood.replace('    runs-on: ubuntu-latest\n', '    runs-on: ubuntu-latest\n    container: node:24\n'),
+    ).join('\n'),
     /\(b\) light job lint has a container/,
   );
   assert.match(
     light(lightGood.replace('      - run: npm test', '      - uses: docker/build-push-action@v6')).join('\n'),
     /\(b\) .*Docker action/,
   );
-  assert.match(light(lightGood.replace('      - run: npm test', '      - run: docker compose up -d')).join('\n'), /\(b\) .*runs Docker/);
+  assert.match(
+    light(lightGood.replace('      - run: npm test', '      - run: docker compose up -d')).join('\n'),
+    /\(b\) .*runs Docker/,
+  );
   assert.match(
     light(lightGood.replace('      - run: npm test', '      - uses: docker://postgres:16')).join('\n'),
     /\(b\) light job lint uses the Docker action docker:\/\/postgres:16/,
@@ -2638,7 +4150,13 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
   assert.equal(runsBrowser('npm run e2e', scripts), true);
   assert.equal(runsBrowser('pnpm browsers', scripts), true);
   assert.equal(runsBrowser('npm run lint && npm test', scripts), false);
-  for (const run of ['npm run lint', 'npm test', 'npm run format:md:check', 'npm run build:dev', 'npm run widget:dev']) {
+  for (const run of [
+    'npm run lint',
+    'npm test',
+    'npm run format:md:check',
+    'npm run build:dev',
+    'npm run widget:dev',
+  ]) {
     assert.equal(runsBrowser(run), false, run);
   }
   assert.match(
@@ -2668,7 +4186,10 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
 });
 
 test('(c) a later light step with a plain if: success() passes; one that can run after a failure fails', () => {
-  assert.deepEqual(light(lightGood.replace('      - run: npm test', '      - if: success()\n        run: npm test')), []);
+  assert.deepEqual(
+    light(lightGood.replace('      - run: npm test', '      - if: success()\n        run: npm test')),
+    [],
+  );
   assert.match(
     light(lightGood.replace('      - run: npm test', '      - if: Failure()\n        run: npm test')).join('\n'),
     /\(c\) light job lint step 2 "" can run after a failed step/,
@@ -2679,12 +4200,26 @@ test('(c) the light gate, and for the summary exactly !cancelled() && (gate), on
   const withSummary = (condition) =>
     `${lightGood}  build:\n    needs: [test, build-app, build-widget]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    steps:\n${STALE_YAML}      - run: echo\n`;
   assert.deepEqual(light(withSummary(`\${{ !cancelled() && (${LIGHT_GATE}) }}`)), []);
-  assert.match(light(withSummary(`\${{ always() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) summary job build must have exactly/);
+  assert.match(
+    light(withSummary(`\${{ always() && (${LIGHT_GATE}) }}`)).join('\n'),
+    /\(c\) summary job build must have exactly/,
+  );
   assert.match(light(withSummary(LIGHT_GATE)).join('\n'), /\(c\) summary job build must have exactly/);
   assert.match(light(withSummary('${{ !cancelled() }}')).join('\n'), /\(c\) summary job build must have exactly/);
-  assert.match(light(lightGood.replace(`if: ${LIGHT_GATE}`, `if: \${{ !cancelled() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) job lint lacks/);
+  assert.match(
+    light(lightGood.replace(`if: ${LIGHT_GATE}`, `if: \${{ !cancelled() && (${LIGHT_GATE}) }}`)).join('\n'),
+    /\(c\) job lint lacks/,
+  );
   assert.match(light(lightGood.replace(`    if: ${LIGHT_GATE}\n`, '')).join('\n'), /\(c\) job lint lacks/);
-  assert.match(light(lightGood.replace(`if: ${LIGHT_GATE}`, `if: ${LIGHT_GATE} || contains(github.event.pull_request.labels.*.name, 'ci')`)).join('\n'), /\(c\) job lint lacks/);
+  assert.match(
+    light(
+      lightGood.replace(
+        `if: ${LIGHT_GATE}`,
+        `if: ${LIGHT_GATE} || contains(github.event.pull_request.labels.*.name, 'ci')`,
+      ),
+    ).join('\n'),
+    /\(c\) job lint lacks/,
+  );
 });
 
 test('(e) schedule or workflow_run outside control, and labels other than ci, fail', () => {
@@ -2692,14 +4227,22 @@ test('(e) schedule or workflow_run outside control, and labels other than ci, fa
     'on:\n  schedule:\n    - cron: "0 * * * *"\njobs:\n  sweep:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n';
   assert.match(problems('sweep.yml', scheduled).join('\n'), /\(e\) schedule trigger/);
   assert.match(
-    problems('sweep.yml', scheduled.replace('schedule:\n    - cron: "0 * * * *"', 'workflow_run:\n    workflows: [x]')).join('\n'),
+    problems(
+      'sweep.yml',
+      scheduled.replace('schedule:\n    - cron: "0 * * * *"', 'workflow_run:\n    workflows: [x]'),
+    ).join('\n'),
     /\(e\) workflow_run trigger/,
   );
   assert.match(
-    light(lightGood.replace('      - run: npm test', "      - if: github.event.label.name == 'e2e'\n        run: npm test")).join('\n'),
+    light(
+      lightGood.replace('      - run: npm test', "      - if: github.event.label.name == 'e2e'\n        run: npm test"),
+    ).join('\n'),
     /\(e\) job lint reacts to the label 'e2e'/,
   );
-  assert.match(light(lightGood.replace('      - run: npm test', '      - run: jq \'.name == "ci:full"\'')).join('\n'), /\(e\) line \d+ names the label ci:full/);
+  assert.match(
+    light(lightGood.replace('      - run: npm test', '      - run: jq \'.name == "ci:full"\'')).join('\n'),
+    /\(e\) line \d+ names the label ci:full/,
+  );
   assert.deepEqual(labelNames("contains(github.event.pull_request.labels.*.name, 'CI')"), ['CI']);
   assert.deepEqual(labelNames("github.event.label.name == 'ci' && 'e2e' != github.event.label.name"), ['ci', 'e2e']);
 });
@@ -2707,30 +4250,68 @@ test('(e) schedule or workflow_run outside control, and labels other than ci, fa
 test('(f) a light workflow starts only on a release pull request, push of develop/staging/main and by hand', () => {
   // workflow_call passes (f); the trigger allowlist (t) of pr.yml has no workflow_call, so only (t) fails.
   assert.deepEqual(rulesOf(light(lightGood.replace('  push:\n', '  workflow_call:\n  push:\n'))), ['t']);
-  assert.match(light(lightGood.replace(/  workflow_dispatch:\n(?: {4,}.*\n)*/, '')).join('\n'), /\(f\) light workflow lacks workflow_dispatch/);
-  assert.match(light(lightGood.replace('  push:\n    branches: [develop, staging, main]\n', '')).join('\n'), /\(f\) light workflow lacks push/);
-  for (const branches of ['[main]', '[develop]', '[develop, staging]', '[develop, staging, main, feature]', '[develop, develop, main]']) {
+  assert.match(
+    light(lightGood.replace(/  workflow_dispatch:\n(?: {4,}.*\n)*/, '')).join('\n'),
+    /\(f\) light workflow lacks workflow_dispatch/,
+  );
+  assert.match(
+    light(lightGood.replace('  push:\n    branches: [develop, staging, main]\n', '')).join('\n'),
+    /\(f\) light workflow lacks push/,
+  );
+  for (const branches of [
+    '[main]',
+    '[develop]',
+    '[develop, staging]',
+    '[develop, staging, main, feature]',
+    '[develop, develop, main]',
+  ]) {
     assert.match(
       light(lightGood.replace('branches: [develop, staging, main]', `branches: ${branches}`)).join('\n'),
       /\(f\) push must list exactly the branches/,
       branches,
     );
   }
-  assert.deepEqual(light(lightGood.replace('branches: [develop, staging, main]', 'branches: [main, develop, staging]')), []);
-  assert.match(light(lightGood.replace('branches: [develop, staging, main]', 'branches: [develop, staging, main]\n    tags: [v*]')).join('\n'), /\(f\) push has tags/);
-  assert.match(light(lightGood.replace('      base:\n        type: string\n', '')).join('\n'), /\(f\) workflow_dispatch must have exactly the inputs/);
-  assert.match(light(lightGood.replace('  pull_request:', '  pull_request_target:')).join('\n'), /\(f\) light workflow starts on pull_request_target/);
-  assert.match(problems('other.yml', 'on:\n  pull_request_target:\n    types: [opened]\njobs: {}\n').join('\n'), /\(f\) pull_request_target outside the control allowlist/);
+  assert.deepEqual(
+    light(lightGood.replace('branches: [develop, staging, main]', 'branches: [main, develop, staging]')),
+    [],
+  );
+  assert.match(
+    light(
+      lightGood.replace('branches: [develop, staging, main]', 'branches: [develop, staging, main]\n    tags: [v*]'),
+    ).join('\n'),
+    /\(f\) push has tags/,
+  );
+  assert.match(
+    light(lightGood.replace('      base:\n        type: string\n', '')).join('\n'),
+    /\(f\) workflow_dispatch must have exactly the inputs/,
+  );
+  assert.match(
+    light(lightGood.replace('  pull_request:', '  pull_request_target:')).join('\n'),
+    /\(f\) light workflow starts on pull_request_target/,
+  );
+  assert.match(
+    problems('other.yml', 'on:\n  pull_request_target:\n    types: [opened]\njobs: {}\n').join('\n'),
+    /\(f\) pull_request_target outside the control allowlist/,
+  );
 });
 
 test('(g) deploy and serialized control workflows keep their pinned concurrency', () => {
   const deploy = (group, cancel) =>
     `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: ${group}\n  cancel-in-progress: ${cancel}\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
-  assert.deepEqual(problems('dev.yml', deploy('deploy-dev', true)).filter((p) => p.includes('(g)')), []);
+  assert.deepEqual(
+    problems('dev.yml', deploy('deploy-dev', true)).filter((p) => p.includes('(g)')),
+    [],
+  );
   assert.match(problems('dev.yml', deploy('deploy-dev', false)).join('\n'), /\(g\) cancel-in-progress must stay true/);
-  assert.match(problems('dev.yml', deploy('deploy-dev-${{ github.ref }}', true)).join('\n'), /\(g\) the concurrency group/);
   assert.match(
-    problems('ci-after-review-1.yml', readWorkflow('ci-after-review-1.yml').replace('cancel-in-progress: false', 'cancel-in-progress: true')).join('\n'),
+    problems('dev.yml', deploy('deploy-dev-${{ github.ref }}', true)).join('\n'),
+    /\(g\) the concurrency group/,
+  );
+  assert.match(
+    problems(
+      'ci-after-review-1.yml',
+      readWorkflow('ci-after-review-1.yml').replace('cancel-in-progress: false', 'cancel-in-progress: true'),
+    ).join('\n'),
     /\(g\) cancel-in-progress must stay false/,
   );
 });
@@ -2741,10 +4322,22 @@ test('(h) control jobs run no build or test tool and only their pinned actions',
   // The small signal has fewer pull_request types than the allowlist and is not the pinned file, so only (t) and (z)
   // fail on it.
   assert.deepEqual(rulesOf(problems('a38-pr-event.yml', signal('      - run: echo "pull request"\n'))), ['t', 'z']);
-  assert.match(problems('a38-pr-event.yml', signal('      - run: npm ci && npm test\n')).join('\n'), /\(h\) control job event runs a build or test tool/);
-  assert.match(problems('a38-pr-event.yml', signal('      - uses: actions/setup-node@v4\n')).join('\n'), /\(h\) control job event uses actions\/setup-node@v4/);
   assert.match(
-    problems('ci-after-review-1.yml', readWorkflow('ci-after-review-1.yml').replace("light_workflows='pr.yml'", "light_workflows='pr.yml'\n          npx something")).join('\n'),
+    problems('a38-pr-event.yml', signal('      - run: npm ci && npm test\n')).join('\n'),
+    /\(h\) control job event runs a build or test tool/,
+  );
+  assert.match(
+    problems('a38-pr-event.yml', signal('      - uses: actions/setup-node@v4\n')).join('\n'),
+    /\(h\) control job event uses actions\/setup-node@v4/,
+  );
+  assert.match(
+    problems(
+      'ci-after-review-1.yml',
+      readWorkflow('ci-after-review-1.yml').replace(
+        "light_workflows='pr.yml'",
+        "light_workflows='pr.yml'\n          npx something",
+      ),
+    ).join('\n'),
     /\(h\) control job dispatch runs a build or test tool/,
   );
 });
@@ -2754,10 +4347,22 @@ test('(i) no automatically started job starts a workflow, a heavy suite, service
     `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: deploy-dev\n  cancel-in-progress: true\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n${extra}    steps:\n      - run: echo\n`;
   // The small deploy lacks workflow_dispatch of the allowlist, so only (t) fails on it.
   assert.deepEqual(rulesOf(problems('dev.yml', deploy(''))), ['t']);
-  assert.match(problems('dev.yml', deploy('    services:\n      db:\n        image: postgres:16\n')).join('\n'), /\(i\) job deploy starts automatically and has services/);
-  assert.match(problems('dev.yml', deploy('    uses: ./.github/workflows/full-stack-e2e.yml\n')).join('\n'), /\(i\) job deploy starts automatically and calls the workflow/);
+  assert.match(
+    problems('dev.yml', deploy('    services:\n      db:\n        image: postgres:16\n')).join('\n'),
+    /\(i\) job deploy starts automatically and has services/,
+  );
+  assert.match(
+    problems('dev.yml', deploy('    uses: ./.github/workflows/full-stack-e2e.yml\n')).join('\n'),
+    /\(i\) job deploy starts automatically and calls the workflow/,
+  );
   for (const step of ['gh api -X POST repos/x/y/actions/workflows/e2e.yml/dispatches', 'gh run rerun 123']) {
-    assert.match(problems('dev.yml', deploy('').replace('run: echo', `run: ${step}`)).join('\n'), /\(i\) job deploy starts a workflow/);
+    assert.match(
+      problems('dev.yml', deploy('').replace('run: echo', `run: ${step}`)).join('\n'),
+      /\(i\) job deploy starts a workflow/,
+    );
   }
-  assert.match(problems('dev.yml', deploy('').replace('run: echo', 'run: bash e2e-stack/scripts/run.sh')).join('\n'), /\(i\) .*heavy suite command/);
+  assert.match(
+    problems('dev.yml', deploy('').replace('run: echo', 'run: bash e2e-stack/scripts/run.sh')).join('\n'),
+    /\(i\) .*heavy suite command/,
+  );
 });

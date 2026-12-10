@@ -10,7 +10,9 @@
 #   `github.sha` (fail closed; a skipped required check would count as passed), that is when a newer
 #   commit reached the branch between the gate's check and the dispatch. The accepted cost of that
 #   race is a runner for seconds and one dfx pr guard job that the failed run starts for the
-#   unreviewed head; the new head needs its own Review 1 comment.
+#   unreviewed head; the new head needs its own Review 1 comment. The same step fails a
+#   pull_request run whose head and base are no release pull request when compared
+#   case-sensitively (a branch `Develop` into staging passes the case-insensitive job condition).
 # - The release pull requests develop -> staging and staging -> main (opened by
 #   auto-release-pr.yaml, head in this repository) are the only pull requests with a pull_request
 #   run: the trigger is filtered to the bases staging and main, and the job gate checks base, head
@@ -89,15 +91,31 @@ jobs:
     # started by a pull request may take 10 minutes or more.
     timeout-minutes: 9
     steps:
-      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,
-      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only
-      # when a commit reached the branch between the gate's check and its dispatch.
-      - name: Stop when the branch moved after the gate
-        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha
+      # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
+      # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
+      # expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition). Failing,
+      # not skipping: a skipped required check counts as passed. It costs a runner for seconds, only in those cases.
+      - name: Stop unless this run may start
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
         env:
+          EVENT: ${{ github.event_name }}
           HEAD_INPUT: ${{ inputs.head }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); light checks start only after Review 1."
           exit 1
 
       - name: Checkout
@@ -191,15 +209,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
-      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,
-      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only
-      # when a commit reached the branch between the gate's check and its dispatch.
-      - name: Stop when the branch moved after the gate
-        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha
+      # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
+      # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
+      # expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition). Failing,
+      # not skipping: a skipped required check counts as passed. It costs a runner for seconds, only in those cases.
+      - name: Stop unless this run may start
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
         env:
+          EVENT: ${{ github.event_name }}
           HEAD_INPUT: ${{ inputs.head }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); light checks start only after Review 1."
           exit 1
 
       # Full history (fetch-depth: 0): the scope step below diffs against the merge base
@@ -371,15 +405,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
-      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,
-      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only
-      # when a commit reached the branch between the gate's check and its dispatch.
-      - name: Stop when the branch moved after the gate
-        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha
+      # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
+      # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
+      # expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition). Failing,
+      # not skipping: a skipped required check counts as passed. It costs a runner for seconds, only in those cases.
+      - name: Stop unless this run may start
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
         env:
+          EVENT: ${{ github.event_name }}
           HEAD_INPUT: ${{ inputs.head }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); light checks start only after Review 1."
           exit 1
 
       - name: Checkout
@@ -408,15 +458,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
-      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,
-      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only
-      # when a commit reached the branch between the gate's check and its dispatch.
-      - name: Stop when the branch moved after the gate
-        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha
+      # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
+      # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
+      # expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition). Failing,
+      # not skipping: a skipped required check counts as passed. It costs a runner for seconds, only in those cases.
+      - name: Stop unless this run may start
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
         env:
+          EVENT: ${{ github.event_name }}
           HEAD_INPUT: ${{ inputs.head }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); light checks start only after Review 1."
           exit 1
 
       - name: Checkout
@@ -451,15 +517,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
-      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,
-      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only
-      # when a commit reached the branch between the gate's check and its dispatch.
-      - name: Stop when the branch moved after the gate
-        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha
+      # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
+      # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
+      # expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition). Failing,
+      # not skipping: a skipped required check counts as passed. It costs a runner for seconds, only in those cases.
+      - name: Stop unless this run may start
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
         env:
+          EVENT: ${{ github.event_name }}
           HEAD_INPUT: ${{ inputs.head }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); light checks start only after Review 1."
           exit 1
 
       - name: Every part passed

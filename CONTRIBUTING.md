@@ -425,7 +425,17 @@ database, browser or Docker):
 They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull
 request, and on every push to `develop`, `staging` and `main`. `labeled` and `ready_for_review` start nothing. A
 `pull_request` run of any other pull request into `staging` or `main` has all jobs skipped (no runner); such a pull
-request is not allowed, and the gate starts nothing for it.
+request is not allowed, and the gate starts nothing for it. GitHub's expressions compare strings case-insensitively, so
+a branch of this repository named `Develop` into `staging` (or `Staging` into `main`) passes the job condition. On every
+`pull_request` run the first step of every light job therefore compares head branch, base branch and head repository
+again in bash, case-sensitively (exactly `develop` into `staging` or `staging` into `main`, head in this repository),
+and fails before any checkout otherwise; that costs a runner for seconds, only for such a pull request. The first step
+of `Release source branch` compares the same way and fails such a pull request too.
+
+**Branch names.** No branch may be named like `develop`, `staging` or `main` in another case (`Develop`, `MAIN`, ...):
+GitHub would treat it as the release branch in every expression. No two branches may differ only in case (`fix/A` and
+`fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy
+groups, and a push of one would cancel the runs of the other.
 
 **A newer commit, or closing the pull request, cancels the older run.** The light runs share one concurrency group per
 head branch,
@@ -457,7 +467,8 @@ No group key can collide with a branch: the keys of a pull request are `pr:<numb
 `heavy:<suite>:pr:<number>`), and a git branch name can never contain `:`, so no push or dispatch on a branch enters
 such a group. The heavy groups separate the suite and the branch with `:` for the same reason. The one input-based key
 is the full-stack E2E's (`inputs.app`, else `inputs.branch`): a run for a pull request number such as `1872` shares the
-group of a branch named `1872`.
+group of a branch named `1872`. Group names compare case-insensitively, so branches that differ only in case share
+their groups; that is why such branch names are not allowed (**Branch names** above).
 
 **What still runs before Review 1:** no check, build, test or signal run of a pull request. Two runs belong to the
 review process itself and run only on A38 comments of the authors listed below (the gate then checks the poster's write permission, the guard judges the author itself), each without a checkout and without code of the pull
@@ -507,9 +518,12 @@ Review 1 comment for that head (and `ci` on a draft) or a light run a person sta
 - a light workflow has another trigger than `pull_request` with `branches: [staging, main]` and `types: [opened,
 synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and `workflow_dispatch` with the inputs
   `pr`, `head` and `base`, or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
-  exactly the step that fails a dispatch whose branch moved (exactly the keys `name`, `if`, `env` and `run`: no
+  exactly the step that fails a dispatch whose branch moved and a `pull_request` run that is no release pull request
+  when compared case-sensitively (exactly the keys `name`, `if`, `env` and `run`: no
   `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass; its whole `run` text is
-  pinned exactly, so an early `exit 0` on `GITHUB_ACTIONS` or `RUNNER_OS` or a conditional `exit 1` fails), or a light
+  pinned exactly, so an early `exit 0` on `GITHUB_ACTIONS` or `RUNNER_OS`, a conditional `exit 1` or a case-insensitive
+  comparison fails; its behaviour is proven by running it with bash for `Develop`, `Staging`, a fork and the exact
+  release pull requests, and the same for the first step of `Release source branch`), or a light
   job runs on anything but exactly `ubuntu-latest`, or a light part job has `needs`, or the summary job needs anything
   but exactly `test`, `build-app` and `build-widget`, or when the light
   workflow or a light job has `defaults` (a `shell: 'true {0}'` there would neutralise that step), or the workflow `env`
