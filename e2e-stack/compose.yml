@@ -45,6 +45,10 @@ services:
       # never committed. The API honours it only in its local environment (loc), which this stack runs; dev, stg and
       # prd ignore it. It lets hardware-key.spec.ts run a real self-registration with a stand-in YubiKey.
       LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      # The level of the API's hardware-key login: empty runs the loc file's level (stage 2); Registered (stage 1) or
+      # Off lowers it for the hardware-key level passes of full-stack-e2e.yml. The API honours it only in loc and only
+      # to lower the level (DFXswiss/backend docs/hardware-key-login.md, Test level in loc).
+      LOC_HARDWARE_KEY_LEVEL: ${E2E_HARDWARE_KEY_LEVEL:-}
       # The sandbox network has no route out, so every lookup of an external host name (an EVM RPC provider, for
       # example, from POST /v1/blockchain/balances or a cron job) fails only after about 5 s (EAI_AGAIN) and holds one
       # thread of Node's libuv pool that long. With the default of 4 threads such lookups also made the lookup of the

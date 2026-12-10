@@ -443,9 +443,106 @@ jobs:
         if: always()
         run: bash e2e-stack/scripts/down.sh
 
+  # The shards run the API's loc file, whose hardware-key login is at stage 2. This job brings the stack up once per
+  # lowered level (the API honours LOC_HARDWARE_KEY_LEVEL only in loc and only to lower it) and runs the cases of
+  # hardware-key.spec.ts tagged for that level; in the shards those cases skip, because the API names another level.
+  hardware-key-levels:
+    name: Hardware-key level ${{ matrix.level }}
+    needs: [heads, api-image, images]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - level: Registered
+            grep: '\[stage 1\]'
+          - level: Off
+            grep: '\[level off\]'
+    env:
+      E2E_API_IMAGE: dfx-api:e2e
+      E2E_FRONTEND_IMAGE: dfx-services-frontend:e2e
+      E2E_WIDGET_IMAGE: dfx-services-widget:e2e
+      E2E_WALLET_API_IMAGE: dfx-wallet-api:e2e
+      E2E_ELECTRS_IMAGE: dfx-wallet-api-electrs:e2e
+      E2E_FRONT_API_IMAGE: dfx-front-api:e2e
+      E2E_TESTS_IMAGE: dfx-e2e-stack-tests:e2e
+      E2E_HARDWARE_KEY_LEVEL: ${{ matrix.level }}
+      E2E_PUBLIC_LOGS: '1'
+    steps:
+      - name: Check out the app (harness)
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/app
+          ref: ${{ needs.heads.outputs.app }}
+          persist-credentials: false
+
+      - name: Download the images
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-*image*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+
+      - name: Load the images
+        env:
+          KEY: ${{ secrets.E2E_API_CHECKOUT_KEY }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/images"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KEY -in api-image.enc | zstd -q -d | docker load
+          for image in frontend widget wallet-api electrs front-api; do
+            zstd -q -d -c "$image.tar.zst" | docker load
+          done
+          rm -rf "$RUNNER_TEMP/images"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build the tests image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: e2e-stack/images/playwright/Dockerfile
+          tags: ${{ env.E2E_TESTS_IMAGE }}
+          load: true
+          cache-from: type=gha,scope=e2e-tests
+
+      - name: Bring the stack up
+        run: bash e2e-stack/scripts/up.sh
+
+      # The API of this pass names the lowered level in its status; a pass that still ran stage 2 would skip every case.
+      - name: Check the level of the API
+        run: |
+          set -euo pipefail
+          level="$(docker compose -p dfx-e2e-stack --env-file e2e-stack/.env.generated -f e2e-stack/compose.yml exec -T api \
+            printenv LOC_HARDWARE_KEY_LEVEL)"
+          echo "LOC_HARDWARE_KEY_LEVEL of the API: ${level}"
+          if [ "$level" != "$E2E_HARDWARE_KEY_LEVEL" ]; then
+            echo "::error::The API does not run the hardware-key level ${E2E_HARDWARE_KEY_LEVEL}."
+            exit 1
+          fi
+
+      - name: Run the cases of the level
+        env:
+          GREP: ${{ matrix.grep }}
+        run: |
+          set -euo pipefail
+          E2E_FULL_RUN='' docker compose \
+            -p dfx-e2e-stack \
+            --env-file e2e-stack/.env.generated \
+            -f e2e-stack/compose.yml \
+            -f e2e-stack/compose.tests.yml \
+            run --name dfx-e2e-stack-tests tests \
+            --project=chromium hardware-key.spec.ts --grep "$GREP" --reporter=list
+
+      - name: Tear down the stack
+        if: always()
+        run: bash e2e-stack/scripts/down.sh
+
   result:
     name: Full-stack E2E
-    needs: [heads, api-image, images, shard]
+    needs: [heads, api-image, images, shard, hardware-key-levels]
     if: always()
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
@@ -522,6 +619,7 @@ jobs:
           API_IMAGE: ${{ needs.api-image.result }}
           IMAGES: ${{ needs.images.result }}
           SHARDS_RESULT: ${{ needs.shard.result }}
+          LEVELS_RESULT: ${{ needs.hardware-key-levels.result }}
         run: |
           set -uo pipefail
           key="$RUNNER_TEMP/api-key"
@@ -548,7 +646,7 @@ jobs:
             row wallet-api wallet_api https://github.com/DFXswiss/wallet-api.git "$WALLET_API"
             row front-api front_api https://github.com/DFXswiss/front-api.git "$FRONT_API"
             echo
-            echo "API image: ${API_IMAGE}, image builds: ${IMAGES}, shards: ${SHARDS_RESULT}."
+            echo "API image: ${API_IMAGE}, image builds: ${IMAGES}, shards: ${SHARDS_RESULT}, hardware-key levels (stage 1, Off): ${LEVELS_RESULT}."
             echo 'The HTML report with traces of failed tests is the artifact `full-stack-e2e-report`; each shard artifact holds its service logs, except those of the private API and its database.'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -557,9 +655,11 @@ jobs:
           API_IMAGE: ${{ needs.api-image.result }}
           IMAGES: ${{ needs.images.result }}
           SHARDS_RESULT: ${{ needs.shard.result }}
+          LEVELS_RESULT: ${{ needs.hardware-key-levels.result }}
         run: |
           failed=0
-          for part in "Build the API image:$API_IMAGE" "Build the images:$IMAGES" "Shards:$SHARDS_RESULT"; do
+          for part in "Build the API image:$API_IMAGE" "Build the images:$IMAGES" "Shards:$SHARDS_RESULT" \
+            "Hardware-key levels:$LEVELS_RESULT"; do
             name="${part%%:*}"
             result="${part##*:}"
             if [ "$result" != 'success' ]; then

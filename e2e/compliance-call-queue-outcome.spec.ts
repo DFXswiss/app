@@ -1,3 +1,4 @@
+import { answerHardwareKeyStatus } from './helpers/hardware-key-status';
 import { expect, Page, Route, test } from './visual/fixtures';
 
 const USER_DATA_ID = 2001;
@@ -103,6 +104,7 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
   const seenGets: string[] = [];
 
   await page.route('**/v1/**', async (route) => {
+    if (await answerHardwareKeyStatus(route)) return;
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === 'GET') seenGets.push(path);

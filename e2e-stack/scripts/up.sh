@@ -123,6 +123,12 @@ printf 'E2E_TESTS_IMAGE=%s\n' "$E2E_TESTS_IMAGE" >> "$generated_env"
 printf 'E2E_WALLET_API_IMAGE=%s\n' "$E2E_WALLET_API_IMAGE" >> "$generated_env"
 printf 'E2E_ELECTRS_IMAGE=%s\n' "$E2E_ELECTRS_IMAGE" >> "$generated_env"
 printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
+# The hardware-key login level the API runs (compose.yml, LOC_HARDWARE_KEY_LEVEL): empty is the loc file's stage 2,
+# Registered or Off a level pass of full-stack-e2e.yml. Recorded for the same reason as the images above; a value in a
+# developer's .env (copied in above) stays when the shell sets none.
+if [[ -n "${E2E_HARDWARE_KEY_LEVEL:-}" ]]; then
+  printf 'E2E_HARDWARE_KEY_LEVEL=%s\n' "$E2E_HARDWARE_KEY_LEVEL" >> "$generated_env"
+fi
 # A fresh PIV attestation test chain for this run, made in memory and never committed: the API's local environment
 # trusts its root (and only that environment does), and the tests sign the attestation of a stand-in YubiKey with its
 # f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests

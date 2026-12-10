@@ -10,14 +10,14 @@
  * The staff sign-in and the admin page ask for the proof at every level of the API's hardware-key login (the API's key
  * administration refuses a session without it). The gate of the other staff areas asks only while the API requires
  * the proof: its case skips while the level is off, and the pass-through case skips while it is not (the full stack
- * runs the loc level, stage 2: only an approved key proves). Stage 1, where a key that waits for the approval proves,
- * is a level of the API's environment file that this stack does not run; the backend's flow spec and the app's unit
- * tests and visual spec cover it. See docs/test-architecture.md.
+ * runs the loc level, stage 2: only an approved key proves). The cases tagged [stage 1] and [level off] run in the
+ * level passes of full-stack-e2e.yml, which bring the stack up with the API's level lowered (E2E_HARDWARE_KEY_LEVEL,
+ * the API's loc-only LOC_HARDWARE_KEY_LEVEL); at any other level they skip. See docs/test-architecture.md.
  */
 
 import type { Page } from '@playwright/test';
 import { apiGet, expect, gotoWithSession, normPath, openScreen, queryOne, test } from './fixtures';
-import { apiPut } from './fixtures/api-client';
+import { apiPost, apiPut } from './fixtures/api-client';
 import { authToken } from './fixtures/auth';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import {
@@ -43,6 +43,11 @@ async function proofRequired(jwt: string): Promise<boolean> {
     onStatus: (s) => (status = s),
   }).catch(() => undefined);
   return status === 200 && answer?.required === true;
+}
+
+/** The level of the API's hardware-key login, from its status (Off, Registered or Approved). */
+async function apiLevel(jwt: string): Promise<string | undefined> {
+  return (await apiGet<{ level?: string }>('auth/hardwareKey/status', { jwt })).level;
 }
 
 async function waitForPath(page: Page, expected: string, message: string): Promise<void> {
@@ -447,7 +452,82 @@ test.describe('Staff hardware-key login', () => {
     });
   });
 
-  test('a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
+  // The cases of a lowered level of the API: the stage 1 and Off passes of full-stack-e2e.yml run them (--grep on the
+  // tag in the title) against an API whose loc level LOC_HARDWARE_KEY_LEVEL lowered; at any other level they skip.
+  test.describe('stage 1 of the API: a registered key works before its approval', () => {
+    async function skipUnlessStageOne(jwt: string): Promise<void> {
+      test.skip((await apiLevel(jwt)) !== 'Registered', 'runs in the stage 1 pass of full-stack-e2e.yml');
+    }
+
+    test('[stage 1] a staff member without a key registers it on the staff sign-in and works with it at once', async ({
+      page,
+    }) => {
+      const { jwt, account } = await loginStaff(68);
+      await skipUnlessStageOne(jwt);
+      const key = createFakeHardwareKey();
+      const signed = await serveFakeHelper(page, { key, mode: 'ok', attestation: testChainAttestation(key, 31000068) });
+
+      await confirmOnStaffSignIn(page, jwt);
+      await expect(page.getByRole('heading', { name: 'Register this YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.locator(GATE_SCREEN)).toContainText('You can work with it at once');
+      await page.getByRole('button', { name: 'Register this YubiKey' }).click();
+
+      // no approval: the registered key signs in at once, and the open staff area says that it waits
+      await expectComplianceDashboard(page);
+      await expect(page.getByTestId('hardware-key-pending-notice')).toContainText(key.fingerprint);
+      expect(signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
+      const stored = await queryOne<{ id: number; status: string }>(
+        'SELECT id, status FROM hardware_key WHERE "userDataId" = $1 AND fingerprint = $2',
+        [account, key.fingerprint],
+      );
+      expect(stored?.status).toBe('Pending');
+      await expect.poll(() => loginRecorded(stored?.id as number)).toBe(true);
+    });
+
+    test('[stage 1] a key that waits for the approval opens the staff area, which says so also after a reload', async ({
+      page,
+    }) => {
+      const staff = await staffWithHelper(page, 67, 'Pending');
+      await skipUnlessStageOne(staff.jwt);
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+      await expectComplianceDashboard(page);
+      await expect(page.getByTestId('hardware-key-pending-notice')).toContainText(staff.key.fingerprint);
+      await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+
+      await page.reload();
+      await expect(page.getByTestId('hardware-key-pending-notice')).toBeVisible({ timeout: 15000 });
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+    });
+
+    test('[stage 1] the first factor alone does not replace a waiting key', async ({ page }) => {
+      const staff = await staffWithHelper(page, 66, 'Pending');
+      await skipUnlessStageOne(staff.jwt);
+
+      let status = 0;
+      const refusal = await apiPost<{ code?: string }>('auth/hardwareKey/enrollment/challenge', undefined, {
+        jwt: staff.jwt,
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      expect([status, refusal.code]).toEqual([403, 'HardwareKeyProofRequired']);
+      expect(await keyStatus(staff.keyId)).toBe('Pending');
+    });
+  });
+
+  test.describe('level off of the API', () => {
+    test('[level off] the staff sign-in keeps a key waiting for the approval', async ({ page }) => {
+      const staff = await staffWithHelper(page, 64, 'Pending');
+      test.skip((await apiLevel(staff.jwt)) !== 'Off', 'runs in the Off pass of full-stack-e2e.yml');
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible({ timeout: 15000 });
+      await expect(page.locator(GATE_SCREEN)).toContainText(staff.key.fingerprint);
+      expect(staff.signed).toEqual([]);
+    });
+  });
+
+  test('[level off] a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
     const { jwt } = await loginStaff(88);
     test.skip(await proofRequired(jwt), 'the API of this stack requires the proof; the case above covers it');
 

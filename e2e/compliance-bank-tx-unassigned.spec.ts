@@ -1,4 +1,5 @@
 // Visual variants: admin list, expanded admin assign form, and non-admin read-only list.
+import { answerHardwareKeyStatus } from './helpers/hardware-key-status';
 import { expect, Page, Route, test } from './visual/fixtures';
 
 type UnassignedBankTxFixture = {
@@ -79,6 +80,7 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
   const unexpectedRequests: string[] = [];
 
   await page.route('**/v1/**', async (route) => {
+    if (await answerHardwareKeyStatus(route)) return;
     const request = route.request();
     const path = new URL(request.url()).pathname;
 
