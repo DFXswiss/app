@@ -36,6 +36,7 @@ import {
   createKycStep,
   createTransaction,
   createUser,
+  syntheticSwissIban,
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
@@ -169,7 +170,9 @@ test.describe('Compliance area (cases)', () => {
     // Ensure verifiedName aligns with bank data name to avoid mismatch UI noise
     await queryRows(`UPDATE user_data SET "verifiedName" = $1 WHERE id = $2`, ['E2E Tester', customer.userDataId]);
 
-    const ba = await createBankAccount(customer.jwt, { iban: TEST_IBAN, label: 'E2E ManualReview BA' });
+    // The case approves the row, and an approved IBAN belongs to one account only: a fresh IBAN, not TEST_IBAN.
+    const iban = syntheticSwissIban();
+    const ba = await createBankAccount(customer.jwt, { iban, label: 'E2E ManualReview BA' });
     await queryRows(
       `UPDATE bank_data
        SET status = 'ManualReview', type = 'User', name = $1, approved = false
@@ -195,7 +198,7 @@ test.describe('Compliance area (cases)', () => {
 
     await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Checks', { exact: true })).toBeVisible();
-    await expect(page.getByText(ibanTextPattern(TEST_IBAN)).first()).toBeVisible();
+    await expect(page.getByText(ibanTextPattern(iban)).first()).toBeVisible();
 
     await page
       .getByText('Die Bank-Daten werden:', { exact: true })
@@ -236,8 +239,10 @@ test.describe('Compliance area (cases)', () => {
       await queryRows(`UPDATE user_data SET "verifiedName" = $1 WHERE id = $2`, ['E2E Tester', customer.userDataId]);
 
       // The customer enters the IBAN through the API, as on the account page. The API's verification job never
-      // checks type User, so the starting state is the one it leaves: no status and no decision.
-      const ba = await createBankAccount(customer.jwt, { iban: TEST_IBAN, label: `E2E customer BA ${decision}` });
+      // checks type User, so the starting state is the one it leaves: no status and no decision. Each case takes a
+      // fresh IBAN: an approved IBAN belongs to one account only, and no other account's row may share it.
+      const iban = syntheticSwissIban();
+      const ba = await createBankAccount(customer.jwt, { iban, label: `E2E customer BA ${decision}` });
       await queryRows(
         `UPDATE bank_data SET type = 'User', status = NULL, approved = NULL, "manualApproved" = NULL, name = $1
          WHERE id = $2`,
@@ -253,7 +258,9 @@ test.describe('Compliance area (cases)', () => {
       await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toBeVisible({
         timeout: 15000,
       });
-      await expect(page.getByText(ibanTextPattern(TEST_IBAN)).first()).toBeVisible();
+      await expect(page.getByText(ibanTextPattern(iban)).first()).toBeVisible();
+      // No other account holds this IBAN, so the row offers no alternatives.
+      await expect(page.getByText('Alternative bankData mit gleicher IBAN:')).toHaveCount(0);
       // The strict name match of the API fails for this sender name; the screen shows the mismatch question.
       await expect(page.getByText(/Handelt es sich bei "E2E Tester" und "M E2E Tester"/)).toBeVisible();
 

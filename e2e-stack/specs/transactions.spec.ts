@@ -1,4 +1,4 @@
-import { createHash, randomInt } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { expect, openScreen, queryOne, queryRows, required, test } from './fixtures';
 import {
   createUser,
@@ -6,16 +6,11 @@ import {
   createBuy,
   createTransaction,
   cleanupCreatedData,
+  syntheticSwissIban,
   TEST_IBAN,
 } from './fixtures/factories';
 
 const ACTION_SECRET = 'ab'.repeat(32);
-
-function syntheticSwissIban(): string {
-  const bban = `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`;
-  const checkDigits = (98n - (BigInt(`${bban}121700`) % 97n)).toString().padStart(2, '0');
-  return `CH${checkDigits}${bban}`;
-}
 
 async function seedActionSecret(uid: string, secret = ACTION_SECRET): Promise<void> {
   const actionSecretHash = createHash('sha256').update(secret).digest('hex');

@@ -19,22 +19,24 @@ jest.mock('src/components/error-hint', () => ({
 const UNCHECKED_LABEL = /Vom Kunden erfasste IBAN ohne automatische Prüfung/;
 const EMPTY_TEXT = 'Keine Bank-Daten zur Prüfung vorhanden.';
 
-// The API sends `approved: null` and no status for a customer-entered row it never checked.
-function customerRow(overrides: Partial<BankDataInfo> = {}): BankDataInfo {
-  return {
+// A row as the screen receives it: parsed JSON of the API, where a customer-entered row nobody checked has
+// `"status": null` and `"approved": null` (the shared `BankDataInfo` type does not declare these nulls).
+function customerRow(overrides: Record<string, unknown> = {}): BankDataInfo {
+  const apiRow = {
     id: 7,
     iban: 'CH9300762011623852957',
     name: 'Test Person',
     type: 'User',
-    status: undefined,
-    approved: null as unknown as boolean,
+    status: null,
+    approved: null,
     active: true,
     created: '2026-12-01T10:00:00.000Z',
     ...overrides,
   };
+  return JSON.parse(JSON.stringify(apiRow)) as BankDataInfo;
 }
 
-function reviewRow(overrides: Partial<BankDataInfo> = {}): BankDataInfo {
+function reviewRow(overrides: Record<string, unknown> = {}): BankDataInfo {
   return customerRow({ id: 8, type: 'BankIn', status: 'ManualReview', ...overrides });
 }
 
@@ -75,23 +77,24 @@ function saveButton(): HTMLElement {
 }
 
 describe('bank data review rules', () => {
-  it.each<[string, Partial<BankDataInfo>, boolean, boolean]>([
-    ['an unchecked customer row', {}, true, true],
-    ['a customer row in ManualReview', { status: 'ManualReview' }, false, true],
-    ['a completed customer row', { status: 'Completed', approved: true }, false, false],
-    ['a rejected customer row', { status: 'Failed', approved: false }, false, false],
-    ['a customer row without status but approved', { approved: true }, false, false],
-    ['a customer row without status but rejected', { approved: false }, false, false],
-    ['a customer row with null status', { status: null as unknown as string }, true, true],
-    ['an Ident row in ManualReview', { type: 'Ident', status: 'ManualReview' }, false, false],
-    ['an Ident row without status', { type: 'Ident' }, false, false],
-    ['a BankIn row in ManualReview', { type: 'BankIn', status: 'ManualReview' }, false, true],
-    ['a BankIn row without status', { type: 'BankIn' }, false, false],
-    ['a BankIn row in InternalReview', { type: 'BankIn', status: 'InternalReview' }, false, false],
-    ['a row without type in ManualReview', { type: undefined, status: 'ManualReview' }, false, true],
-    ['a row without type and status', { type: undefined }, false, false],
-  ])('classifies %s', (_name, overrides, unchecked, reviewable) => {
-    const row = customerRow(overrides);
+  type DecisionState = Parameters<typeof isReviewableBankData>[0];
+
+  it.each<[string, DecisionState, boolean, boolean]>([
+    ['an unchecked customer row', { type: 'User', status: null, approved: null }, true, true],
+    ['a customer row without a status field', { type: 'User', approved: null }, true, true],
+    ['a customer row in ManualReview', { type: 'User', status: 'ManualReview', approved: null }, false, true],
+    ['a completed customer row', { type: 'User', status: 'Completed', approved: true }, false, false],
+    ['a rejected customer row', { type: 'User', status: 'Failed', approved: false }, false, false],
+    ['a customer row without status but approved', { type: 'User', status: null, approved: true }, false, false],
+    ['a customer row without status but rejected', { type: 'User', status: null, approved: false }, false, false],
+    ['an Ident row in ManualReview', { type: 'Ident', status: 'ManualReview', approved: null }, false, false],
+    ['an Ident row without status', { type: 'Ident', status: null, approved: null }, false, false],
+    ['a BankIn row in ManualReview', { type: 'BankIn', status: 'ManualReview', approved: null }, false, true],
+    ['a BankIn row without status', { type: 'BankIn', status: null, approved: null }, false, false],
+    ['a BankIn row in InternalReview', { type: 'BankIn', status: 'InternalReview', approved: null }, false, false],
+    ['a row without type in ManualReview', { status: 'ManualReview', approved: null }, false, true],
+    ['a row without type and status', { status: null, approved: null }, false, false],
+  ])('classifies %s', (_name, row, unchecked, reviewable) => {
     expect(isUncheckedCustomerBankData(row)).toBe(unchecked);
     expect(isReviewableBankData(row)).toBe(reviewable);
   });

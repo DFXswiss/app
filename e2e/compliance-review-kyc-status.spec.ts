@@ -108,6 +108,7 @@ interface BankDataFixture {
   approved: boolean | null;
   active: boolean;
   created: string;
+  alternatives?: { id: number; userDataId: number; name?: string; verifiedName?: string; type?: string }[];
 }
 
 // Fixtures may drop the account type, carry KYC steps, bank data or AML comments, which the base fixture does not
@@ -630,6 +631,10 @@ test.describe('Compliance review KYC and AML actions', () => {
           approved: null,
           active: true,
           created: '2026-11-20T09:15:00.000Z',
+          // Another account already holds this IBAN approved: the panel asks its two questions in a yellow box.
+          alternatives: [
+            { id: 81234, userDataId: 322191, name: 'T Customer', verifiedName: 'Tina Customer', type: 'User' },
+          ],
         },
       ],
     };
@@ -640,7 +645,11 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toBeVisible();
     await expect(page.getByText('Die Bank-Daten werden:')).toBeVisible();
-    await expect(page.getByText(/Handelt es sich bei "Test Customer" und "T Customer"/)).toBeVisible();
+    await expect(
+      page.getByText(/Handelt es sich bei "Test Customer" und "T Customer" um die selbe Person/),
+    ).toBeVisible();
+    await expect(page.getByText('Alternative bankData mit gleicher IBAN:')).toBeVisible();
+    await expect(page.getByText(/Handelt es sich bei "Test Customer" und "Tina Customer" wirklich/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
 
     await expect(page).toHaveScreenshot('compliance-review-bank-data-customer-unchecked.png', {

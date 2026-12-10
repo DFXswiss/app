@@ -564,7 +564,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `BankTxService.getUserDataForBankTx`, makes the owner of the sender IBAN see and assign the credit.
 - **The full-stack customer bank data decision specs SQL-write the starting row.**
   `e2e-stack/specs/compliance-cases.spec.ts` (`decides customer-entered bank data without status via UI: Akzeptiert`
-  and `…: Abgelehnt`) adds the bank account through `POST /v1/bankAccount`, then sets `bank_data.type = 'User'`,
+  and `…: Abgelehnt`) adds the bank account with its own fresh IBAN (`syntheticSwissIban()`) through
+  `POST /v1/bankAccount`, then sets `bank_data.type = 'User'`,
   `status`, `approved` and `manualApproved` to `NULL` and a bank data name that differs from the verified name, and
   writes `user_data.verifiedName`. The decision itself runs through the screen and `PUT /v1/bankData/:id`. A green run
   does **not** prove that the API leaves a customer-entered row in exactly that state, nor that an approved row then

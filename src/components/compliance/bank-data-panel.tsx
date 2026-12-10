@@ -19,17 +19,28 @@ type DecisionValue = '' | 'Akzeptiert' | 'Abgelehnt';
 type YesNo = '' | 'Ja' | 'Nein';
 
 /**
+ * The decision state of a bank data row as the API sends it: `status` and `approved` are JSON null for a row nobody
+ * has checked or decided. The shared `BankDataInfo` declares them as `status?: string` and `approved: boolean`, so a
+ * `BankDataInfo` fits here, and these checks do not rely on that narrower declaration.
+ */
+interface BankDataDecisionState {
+  type?: string;
+  status?: string | null;
+  approved: boolean | null;
+}
+
+/**
  * A bank data row the customer entered (type User) that was never checked or decided. The API's verification job
  * skips this type, so without a decision here it stays undecided for good. The API matches an unassigned bank
  * transfer to an account by the sender IBAN only through an approved row, so approving it here is what lets such a
  * payment be assigned when the sender name does not match the verified name strictly.
  */
-export function isUncheckedCustomerBankData(entry: BankDataInfo): boolean {
+export function isUncheckedCustomerBankData(entry: BankDataDecisionState): boolean {
   return entry.type === 'User' && entry.status == null && entry.approved == null;
 }
 
 /** Rows Compliance may approve or reject: the API's ManualReview rows (except Ident) and unchecked customer rows. */
-export function isReviewableBankData(entry: BankDataInfo): boolean {
+export function isReviewableBankData(entry: BankDataDecisionState): boolean {
   // Ident-type bank data is created from KYC ident results and not relevant for compliance review.
   if (entry.type === 'Ident') return false;
   return entry.status === 'ManualReview' || isUncheckedCustomerBankData(entry);
