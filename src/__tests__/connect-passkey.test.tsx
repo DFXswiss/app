@@ -377,7 +377,9 @@ describe('ConnectPasskey', () => {
     expect(getOpenPasskey()).toBe(opened);
     expect(screen.getByTestId('desk')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'desk-home' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/');
+    // The wallet's home is /wallet; the main app's / is never a target of the wallet.
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/');
   });
 
   it('hands a pending invitation link to the desk', () => {

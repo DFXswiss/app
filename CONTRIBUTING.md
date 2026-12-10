@@ -747,6 +747,17 @@ redirect target and keeps the session.
 - Test both: a launch after one with a target, and the return after the change
   that invalidates the session.
 
+## The wallet is a product of its own
+
+`/wallet` and every path below it lead nowhere into the main app (owner decision of 2026-12-10). On these paths the
+app shows no header, logo link or menu of the main app (`isWalletArea` in `passkey-wallet-routes.ts`, used by
+`src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel and Back start the
+passkey wallet over instead of showing the home grid, and the logo of the wallet card links to `/wallet`.
+`src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
+leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
+and `/sell`, which moves to own wallet pages in a task of its own, and the block explorer, another site. A new exit
+needs the owner's decision.
+
 ## Installable app
 
 The wallet is installable as an app (Add to Home Screen, Install app). `/wallet` and its subpages are served from

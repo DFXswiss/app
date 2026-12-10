@@ -8,7 +8,7 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts), which checks
  * that each of them opens the unlock form. This file covers what happens after the unlock.
  *
- * Covered: registration and login with the passkey, Receive (unconfirmed and confirmed, valued at the price
+ * Covered: registration and login with the passkey, no way into the main app before and after the unlock, Receive (unconfirmed and confirmed, valued at the price
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation), more than the balance, the passkey status and a diagnostic from Settings, the recovery phrase
  * checked against the shown address, the DFX Ultra explanation and setup choice opened from Settings (the stack
@@ -124,6 +124,41 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(await device.passkeys()).toHaveLength(1);
   });
 
+  // The wallet is a product of its own (owner decision of 2026-12-10): neither the unlock form nor the open wallet
+  // offers a link or a menu into the main app, and the logo of the wallet card stays in the wallet.
+  test('the wallet shows no way into the main app, before and after the unlock', async ({ page }) => {
+    test.setTimeout(180_000);
+    // Every link of the page into the app (this origin or an app host, which the header builds links on) that
+    // leaves /wallet.
+    const mainAppLinks = () =>
+      page.evaluate(() =>
+        Array.from(document.querySelectorAll('a[href]'))
+          .map((link) => new URL((link as HTMLAnchorElement).href, location.href))
+          .filter(
+            (url) =>
+              (url.origin === location.origin ||
+                /(^|[.-])app\.dfx\.swiss$|^localhost$|^127\.0\.0\.1$/.test(url.hostname)) &&
+              !/^\/wallet(\/|$)/i.test(url.pathname),
+          )
+          .map((url) => url.href),
+      );
+
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    expect(await mainAppLinks()).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0);
+
+    await registerWallet(page, 'E2E own product');
+    expect(await mainAppLinks()).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
+    const logo = page.getByRole('link', { name: 'Wallet home' });
+    await expect(logo).toHaveAttribute('href', '/wallet');
+    await logo.click();
+    await expect(page).toHaveURL(/\/wallet(\?|$)/);
+    await expectDesk(page);
+  });
+
   test('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
     // The failing price series waits for a run of the sync service's series jobs (every 10 minutes), the three
     // failures of the current price each for one of its price job (every 30 seconds).
@@ -136,11 +171,16 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const txid = await payTo(address, 100_000);
     const history = page.getByRole('region', { name: 'History' });
-    const received = history.getByRole('button').filter({ hasText: 'Received Bitcoin' }).filter({ hasText: '+0.001 BTC' });
+    const received = history
+      .getByRole('button')
+      .filter({ hasText: 'Received Bitcoin' })
+      .filter({ hasText: '+0.001 BTC' });
     await reloadUntilShown(page, received.filter({ hasText: 'Unconfirmed' }));
     // The total is valued at the price mock's BTC price: 100 000 sats at 72 514.31 CHF/BTC = 72.51 CHF, marked as
     // the test value of a regtest coin.
-    await expect(page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ }),
+    ).toBeVisible();
 
     await mineBlocks(1);
     await waitForChainTip(await blockCount());

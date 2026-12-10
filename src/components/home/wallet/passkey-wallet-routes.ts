@@ -71,6 +71,13 @@ export function isWalletPath(pathname: string): boolean {
   return findPage(trimSlash(pathname)) !== undefined || isWalletTxPath(pathname);
 }
 
+// Every path at or below /wallet, known route or not, matched like the router (case-insensitive). The wallet is a
+// product of its own: on these paths the app shows no way into the main app (header, menu, home grid, Support).
+export function isWalletArea(pathname: string): boolean {
+  const path = trimSlash(pathname.toLowerCase());
+  return path === WALLET_ROOT || path.startsWith(`${WALLET_ROOT}/`);
+}
+
 // The page a wallet path shows; a path this table does not know (a transaction page) is the wallet home.
 export function walletPage(pathname: string): WalletPage {
   return findPage(trimSlash(pathname)) ?? 'home';

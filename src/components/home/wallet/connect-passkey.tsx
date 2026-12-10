@@ -55,6 +55,7 @@ import {
 } from './passkey-host';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
+import { WALLET_ROOT } from './passkey-wallet-routes';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'password-set' | 'password-unlock';
 type WelcomeOrigin = 'choice' | 'unknown';
@@ -522,7 +523,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   if (open && txid) {
     return (
       <StyledVerticalStack gap={2} center full>
-        <PasskeyTxDetail txid={txid} onBack={() => navigate('/wallet')} />
+        <PasskeyTxDetail txid={txid} onBack={() => navigate(WALLET_ROOT)} />
       </StyledVerticalStack>
     );
   }
@@ -531,7 +532,8 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     return (
       <StyledVerticalStack gap={2} center full>
         <PasskeyDesk
-          onHome={() => navigate('/')}
+          // The logo of the wallet card leads to the wallet's own start, never to the main app.
+          onHome={() => navigate(WALLET_ROOT)}
           balance={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyBalance}
           assets={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyAssets}
           history={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyHistory}
