@@ -745,68 +745,104 @@ export const GATE_PIECES = [
   `export HEAD_SHA="$head_sha"`,
   `reviews=$(gh api --paginate "repos/\${REPO}/issues/\${PR}/comments?per_page=100" --jq "$review_filter")`,
 ];
-export const GATE_DISPATCH = `gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"`;
-// The fallback for a branch created before this rule: its pr.yml has no inputs pr, head and base, and GitHub answers
-// HTTP 422 "Unexpected inputs provided". Only then the gate dispatches once more without inputs (the old pr.yml runs its
-// jobs on workflow_dispatch) and logs a notice; every other failure fails the gate run.
-export const GATE_FALLBACK = `gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"`;
-export const GATE_DISPATCH_LOOP = [
+export const GATE_DISPATCH = `gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" "\${args[@]}"`;
+// Before each dispatch the gate reads the light workflow file at the head commit (as data) and passes only the inputs
+// that file declares: pr, head, base of today's pr.yml, or pr_number, base_ref of the pr.yml from before this rule. A
+// file without inputs is dispatched without inputs (notice); a missing file, one without workflow_dispatch, or one that
+// requires an input the gate cannot fill is skipped (notice); an API or dispatch failure fails the gate run.
+export const GATE_DISPATCH_PIECES = [
   'for workflow in $light_workflows; do',
-  `if err=$(${GATE_DISPATCH} 2>&1); then`,
-  'echo "Started ${workflow} on ${head_ref} for ${head_sha}."',
-  `elif grep -q 'HTTP 422' <<< "$err" && grep -qi 'Unexpected inputs' <<< "$err"; then`,
-  'echo "::notice::${workflow} on ${head_ref} predates the CI start rule (no inputs pr, head, base); started it once without inputs. Bring develop into the branch to get the head check."',
-  GATE_FALLBACK,
-  'echo "Started ${workflow} on ${head_ref} without inputs."',
-  'else',
-  'echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"',
-  'exit 1',
-  'fi',
-  'done',
-].join('\n');
+  `if ! file=$(gh api -H 'Accept: application/vnd.github.raw' "repos/\${REPO}/contents/.github/workflows/\${workflow}?ref=\${head_sha}" 2>&1); then`,
+  `if grep -q 'HTTP 404' <<< "$file"; then`,
+  `spec=$(yq -o=json '.' <<< "$file")`,
+  `dispatch=$(jq -r '.on | if type == "string" then . == "workflow_dispatch" elif type == "array" then index("workflow_dispatch") != null elif type == "object" then has("workflow_dispatch") else false end' <<< "$spec")`,
+  `inputs=$(jq -r '(.on | objects | .workflow_dispatch | objects | .inputs | objects) // {} | to_entries[] | "\\(.key) \\(.value.required // false)"' <<< "$spec")`,
+  'pr | pr_number) value="$PR" ;;',
+  'head) value="$head_sha" ;;',
+  'base | base_ref) value="$base_ref" ;;',
+  `if ! err=$(${GATE_DISPATCH} 2>&1); then`,
+];
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const squeeze = (s) => s.replace(/[ \t]+/g, ' ').replace(/\n /g, '\n').trim();
 // The gate's triggers, exactly: no `labeled` (it would take a runner when the label comes before Review 1) and no
 // schedule (it would run all day). A draft gets `ci` first, then Review 1 (CONTRIBUTING.md).
 export const GATE_TRIGGERS = ['issue_comment', 'workflow_dispatch'];
 
-// The dispatch loop of the gate, run in bash with a stub `gh` for each answer GitHub can give. Returns the problems.
+// The dispatch loop of the gate, run in bash with a stub `gh` (the workflow file the API answers, and the dispatch) and
+// the real yq and jq, which the GitHub-hosted runners carry. Returns the problems.
 const STUB_GH = `#!/usr/bin/env bash
+if [ "$1" = api ]; then
+  case "$GH_API" in
+    ok) cat "$GH_FILE" ;;
+    404) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+    *) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
+  esac
+  exit 0
+fi
 printf '%s\\n' "$*" >> "$GH_LOG"
-case "$GH_MODE" in
-  ok) exit 0 ;;
-  old|oldfail)
-    if [[ " $* " == *" -f "* ]]; then
-      echo 'could not create workflow dispatch event: HTTP 422: Unexpected inputs provided: ["base", "head", "pr"] (https://api.github.com/repos/o/r/actions/workflows/pr.yml/dispatches)' >&2
-      exit 1
-    fi
-    [ "$GH_MODE" = old ] && exit 0
-    echo 'HTTP 500: Server Error' >&2; exit 1 ;;
-  other422) echo 'could not create workflow dispatch event: HTTP 422: No ref found for: feature' >&2; exit 1 ;;
-  fail500) echo 'HTTP 500: Server Error' >&2; exit 1 ;;
-esac
+[ "$GH_RUN" = fail ] && { echo 'HTTP 500: Server Error' >&2; exit 1; }
+exit 0
 `;
-const WITH_INPUTS = 'workflow run pr.yml --repo o/r --ref feature -f pr=7 -f head=abc -f base=develop';
-const WITHOUT_INPUTS = 'workflow run pr.yml --repo o/r --ref feature';
+// The workflow_dispatch of pr.yml before this rule (develop before #1872): inputs pr_number and base_ref, both optional.
+export const OLD_PR_YML =
+  'name: PR CI\non:\n  pull_request:\n    branches: [main, develop, staging]\n    types: [opened, synchronize, reopened, labeled]\n  push:\n    branches: [develop, staging, main]\n  workflow_dispatch:\n    inputs:\n      pr_number:\n        description: PR number\n        required: false\n        type: string\n      base_ref:\n        description: PR base branch\n        required: false\n        type: string\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n';
+const RUN = 'workflow run pr.yml --repo o/r --ref feature';
 export const DISPATCH_CASES = [
-  { mode: 'ok', exit: 0, calls: [WITH_INPUTS], notice: false },
-  { mode: 'old', exit: 0, calls: [WITH_INPUTS, WITHOUT_INPUTS], notice: true },
-  { mode: 'oldfail', exit: 1, calls: [WITH_INPUTS, WITHOUT_INPUTS], notice: true },
-  { mode: 'other422', exit: 1, calls: [WITH_INPUTS], notice: false },
-  { mode: 'fail500', exit: 1, calls: [WITH_INPUTS], notice: false },
+  { name: "today's pr.yml", file: 'CURRENT', exit: 0, calls: [`${RUN} -f pr=7 -f head=abc -f base=develop`], notice: false },
+  { name: 'pr.yml before this rule', file: OLD_PR_YML, exit: 0, calls: [`${RUN} -f pr_number=7 -f base_ref=develop`], notice: true },
+  { name: 'dispatch without inputs', file: 'on:\n  push:\n  workflow_dispatch:\njobs: {}\n', exit: 0, calls: [RUN], notice: true },
+  { name: 'list form', file: 'on: [push, workflow_dispatch]\njobs: {}\n', exit: 0, calls: [RUN], notice: true },
+  { name: 'no workflow_dispatch', file: 'on:\n  push:\n    branches: [develop]\njobs: {}\n', exit: 0, calls: [], notice: true },
+  {
+    name: 'a required input the gate cannot fill',
+    file: 'on:\n  workflow_dispatch:\n    inputs:\n      pr:\n        type: string\n      target:\n        required: true\n        type: string\njobs: {}\n',
+    exit: 0,
+    calls: [],
+    notice: true,
+  },
+  {
+    name: 'an optional unknown input',
+    file: 'on:\n  workflow_dispatch:\n    inputs:\n      head:\n        required: true\n      note:\n        required: false\njobs: {}\n',
+    exit: 0,
+    calls: [`${RUN} -f head=abc`],
+    notice: false,
+  },
+  { name: 'file missing', api: '404', exit: 0, calls: [], notice: true },
+  { name: 'API failure', api: '500', exit: 1, calls: [], notice: false },
+  {
+    name: 'dispatch failure',
+    file: 'CURRENT',
+    run: 'fail',
+    exit: 1,
+    calls: [`${RUN} -f pr=7 -f head=abc -f base=develop`],
+    notice: false,
+  },
 ];
 export function dispatchProblems(run) {
-  const loop = /for workflow in \$light_workflows; do\n[\s\S]*?\n\s*done\b/.exec(run)?.[0];
+  const loop = /^for workflow in \$light_workflows; do$[\s\S]*?^done$/m.exec(run)?.[0];
   if (!loop) return ['the gate has no dispatch loop over $light_workflows'];
+  for (const tool of ['yq', 'jq']) {
+    if (spawnSync('bash', ['-c', `command -v ${tool}`]).status !== 0) {
+      return [`the dispatch check needs ${tool} (GitHub-hosted runners carry it)`];
+    }
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-'));
   try {
     fs.writeFileSync(path.join(dir, 'gh'), STUB_GH, { mode: 0o755 });
     const script = `set -euo pipefail\nREPO=o/r PR=7 head_ref=feature head_sha=abc base_ref=develop light_workflows='pr.yml'\n${loop}\n`;
     const found = [];
-    for (const { mode, exit, calls, notice } of DISPATCH_CASES) {
-      const log = path.join(dir, `${mode}.log`);
+    DISPATCH_CASES.forEach(({ name, file, api = 'ok', run: runMode = 'ok', exit, calls, notice }, index) => {
+      const log = path.join(dir, `${index}.log`);
+      const workflowFile = path.join(dir, `${index}.yml`);
+      fs.writeFileSync(workflowFile, file === 'CURRENT' ? readWorkflow('pr.yml') : (file ?? ''));
       const result = spawnSync('bash', ['-c', script], {
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GH_LOG: log, GH_MODE: mode },
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env.PATH}`,
+          GH_LOG: log,
+          GH_FILE: workflowFile,
+          GH_API: api,
+          GH_RUN: runMode,
+        },
         encoding: 'utf8',
       });
       const made = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [];
@@ -814,10 +850,10 @@ export function dispatchProblems(run) {
       const noticed = /::notice::/.test(result.stdout);
       if (exited !== exit || JSON.stringify(made) !== JSON.stringify(calls) || noticed !== notice) {
         found.push(
-          `dispatch on ${mode}: expected exit ${exit}, calls ${JSON.stringify(calls)}, notice ${notice}; got exit ${result.status}, calls ${JSON.stringify(made)}, notice ${noticed}`,
+          `dispatch with ${name}: expected exit ${exit}, calls ${JSON.stringify(calls)}, notice ${notice}; got exit ${result.status}, calls ${JSON.stringify(made)}, notice ${noticed} ${result.stderr.trim()}`,
         );
       }
-    }
+    });
     return found;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -832,8 +868,9 @@ export const DRAFT_ORDER_SENTENCES = [
 ];
 // The fallback for branches from before this rule, stated in CONTRIBUTING.md.
 export const OLD_BRANCH_SENTENCES = [
-  'A branch created before this rule carries the old `pr.yml`, whose `workflow_dispatch` has no inputs `pr`, `head` and `base`: GitHub answers the gate with HTTP 422 "Unexpected inputs provided".',
-  'The gate then starts that workflow once more without inputs and logs a notice; the old `pr.yml` runs its jobs on the tip of the branch, with the whole Jest suite and without the head check.',
+  'Before each dispatch the gate reads the light workflow file at the head commit and passes only the inputs that file declares.',
+  'A branch created before this rule carries the old `pr.yml`, whose `workflow_dispatch` declares `pr_number` and `base_ref` instead of `pr`, `head` and `base`: the gate passes those, logs a notice, and the old `pr.yml` runs its jobs on the tip of the branch, without the head check.',
+  'A file without inputs is started without inputs, with a notice; a missing file, one without `workflow_dispatch`, or one that requires an input the gate cannot fill is skipped with a notice.',
 ];
 export function docProblems(text) {
   const flat = text.replace(/\s+/g, ' ');
@@ -859,8 +896,9 @@ function gateProblems(job, fail) {
     fail('l', `the gate must dispatch exactly the light workflows ${light.join(', ')}`);
   }
   const dispatches = run.match(/gh\s+workflow\s+run/g) ?? [];
-  if (dispatches.length !== 2 || !squeeze(run).includes(squeeze(GATE_DISPATCH_LOOP))) {
-    fail('l', `the gate dispatches each light workflow exactly as:\n${GATE_DISPATCH_LOOP}`);
+  if (dispatches.length !== 1) fail('l', `the gate dispatches in exactly one place: ${GATE_DISPATCH}`);
+  for (const piece of GATE_DISPATCH_PIECES) {
+    if (!run.includes(piece)) fail('l', `the gate's dispatch loop lacks: ${piece}`);
   }
   for (const problem of dispatchProblems(run)) fail('l', problem);
   const dispatchAt = run.indexOf('gh workflow run');
@@ -1352,18 +1390,28 @@ test('the canceller enters exactly the light group of the pushed branch, and nev
 test('the gate step filter and dispatch are the pinned ones in the real workflow', () => {
   const run = parse(readWorkflow('ci-after-review-1.yml')).jobs.dispatch.steps[0].run;
   for (const piece of [...GATE_EXITS, ...GATE_FILTER, ...GATE_PIECES, GATE_DISPATCH]) assert.ok(run.includes(piece), piece);
-  assert.ok(squeeze(run).includes(squeeze(GATE_DISPATCH_LOOP)), 'the dispatch loop with its fallback');
+  for (const piece of GATE_DISPATCH_PIECES) assert.ok(run.includes(piece), piece);
 });
 
-test('the gate dispatches with inputs, falls back without inputs only on 422 Unexpected inputs, and fails otherwise', () => {
+test('the gate passes the inputs the workflow file at the head declares, skips what it cannot start, fails on errors', () => {
   const run = parse(readWorkflow('ci-after-review-1.yml')).jobs.dispatch.steps[0].run;
   assert.deepEqual(dispatchProblems(run), []);
-  // The stub itself tells the cases apart: a loop without fallback fails the old-branch case only.
-  const plain = `for workflow in $light_workflows; do\n  ${GATE_DISPATCH}\ndone`;
+  // The cases tell loops apart: a loop that always passes today's inputs passes today's pr.yml only.
+  const plain = `for workflow in $light_workflows; do\n  gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"\ndone`;
   const found = dispatchProblems(plain);
-  assert.ok(found.some((p) => p.startsWith('dispatch on old:')), found.join('\n'));
-  assert.ok(!found.some((p) => p.startsWith('dispatch on ok:')), found.join('\n'));
+  assert.ok(found.some((p) => p.startsWith('dispatch with pr.yml before this rule:')), found.join('\n'));
+  assert.ok(!found.some((p) => p.startsWith("dispatch with today's pr.yml:")), found.join('\n'));
   assert.deepEqual(dispatchProblems('echo nothing'), ['the gate has no dispatch loop over $light_workflows']);
+});
+
+test("the old pr.yml runs its jobs on a dispatch with its own inputs", () => {
+  // Its jobs carried the draft/label gate `github.event_name != 'pull_request' || ...`, true on workflow_dispatch, and
+  // its Unit tests read `inputs.base_ref` for the related-tests scope.
+  const oldGate =
+    "github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')";
+  assert.equal(jobRuns(oldGate, { ...dispatchContext(SHA), inputs: { pr_number: '7', base_ref: 'develop' } }), true);
+  assert.equal(evaluate('github.base_ref || inputs.base_ref', { github: { base_ref: '' }, inputs: { base_ref: 'develop' } }), 'develop');
+  assert.deepEqual(Object.keys(parse(OLD_PR_YML).on.workflow_dispatch.inputs), ['pr_number', 'base_ref']);
 });
 
 test('CONTRIBUTING.md states the binding draft order and the fallback for old branches', () => {
@@ -1428,7 +1476,7 @@ export const MUTATIONS = [
   ['M35b gate filter without the first-run lane check', 'ci-after-review-1.yml', GATE_FILTER[5], 'select(true)', ['l']],
   ['M23 gate always', 'ci-after-review-1.yml', "    if: github.event_name == 'workflow_dispatch' || ", "    if: true || github.event_name == 'workflow_dispatch' || ", ['j', 'k']],
   ['M24 gate dispatches on develop', 'ci-after-review-1.yml', '--ref "$head_ref"', '--ref develop', ['l']],
-  ['M25 gate dispatch without head', 'ci-after-review-1.yml', ' -f head="$head_sha"', '', ['l']],
+  ['M25 gate dispatch without head', 'ci-after-review-1.yml', `head) value="$head_sha" ;;`, `head) value='' ;;`, ['l']],
   ['M26 gate without the open check', 'ci-after-review-1.yml', `if [ "$state" != 'open' ]; then`, `if false; then`, ['l']],
   ['M27 gate without the same-repository check', 'ci-after-review-1.yml', `if [ "$head_repo" != "$REPO" ]; then`, `if [ -z "$head_repo" ]; then`, ['l']],
   ['M28 gate without the base check', 'ci-after-review-1.yml', `if [ "$base_ref" != 'develop' ]; then`, `if false; then`, ['l']],
@@ -1453,14 +1501,18 @@ export const MUTATIONS = [
   ['M46 gate on labeled', 'ci-after-review-1.yml', 'on:\n  issue_comment:', 'on:\n  pull_request:\n    types: [labeled]\n  issue_comment:', ['j', 'l']],
   ['M47 gate on a schedule', 'ci-after-review-1.yml', '  workflow_dispatch:\n    inputs:\n      pr:', "  schedule:\n    - cron: '*/10 * * * *'\n  workflow_dispatch:\n    inputs:\n      pr:", ['e', 'l']],
   ['M48 gate on edited comments', 'ci-after-review-1.yml', 'types: [created]', 'types: [created, edited]', ['l']],
-  // D2: the fallback for branches from before this rule.
-  ['M49 gate without the fallback', 'ci-after-review-1.yml', `            elif grep -q 'HTTP 422' <<< "$err" && grep -qi 'Unexpected inputs' <<< "$err"; then\n              echo "::notice::\${workflow} on \${head_ref} predates the CI start rule (no inputs pr, head, base); started it once without inputs. Bring develop into the branch to get the head check."\n              gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"\n              echo "Started \${workflow} on \${head_ref} without inputs."\n`, '', ['l']],
-  ['M50 fallback on every 422', 'ci-after-review-1.yml', ` && grep -qi 'Unexpected inputs' <<< "$err"`, '', ['l']],
-  ['M51 fallback on every failure', 'ci-after-review-1.yml', `elif grep -q 'HTTP 422' <<< "$err" && grep -qi 'Unexpected inputs' <<< "$err"; then`, 'elif true; then', ['l']],
-  ['M52 fallback keeps the inputs', 'ci-after-review-1.yml', `              gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"\n`, `              gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" -f pr="$PR"\n`, ['l']],
-  ['M53 fallback without notice', 'ci-after-review-1.yml', '              echo "::notice::${workflow} on ${head_ref} predates', '              echo "${workflow} on ${head_ref} predates', ['l']],
-  ['M54 other failures pass', 'ci-after-review-1.yml', '              echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              exit 1', '              echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              true', ['l']],
-  ['M55 fallback dispatched twice', 'ci-after-review-1.yml', '              echo "Started ${workflow} on ${head_ref} without inputs."', '              gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"\n              echo "Started ${workflow} on ${head_ref} without inputs."', ['l']],
+  // D2 (aligned with backend): the inputs come from the workflow file at the head.
+  ['M49 always today\'s inputs, no file read', 'ci-after-review-1.yml', '--ref "$head_ref" "${args[@]}"', '--ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"', ['l']],
+  ['M50 old input pr_number not filled', 'ci-after-review-1.yml', 'pr | pr_number) value="$PR" ;;', 'pr) value="$PR" ;;', ['l']],
+  ['M51 old input base_ref not filled', 'ci-after-review-1.yml', 'base | base_ref) value="$base_ref" ;;', 'base) value="$base_ref" ;;', ['l']],
+  ['M52 a missing file fails the gate', 'ci-after-review-1.yml', `if grep -q 'HTTP 404' <<< "$file"; then`, 'if false; then', ['l']],
+  ['M53 an API failure passes', 'ci-after-review-1.yml', 'echo "::error::Could not read ${workflow} at ${head_sha}: ${file}"\n              exit 1', 'echo "::error::Could not read ${workflow} at ${head_sha}: ${file}"\n              continue', ['l']],
+  ['M54 a dispatch failure passes', 'ci-after-review-1.yml', 'echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              exit 1', 'echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              true', ['l']],
+  ['M55 no workflow_dispatch fails instead of a skip', 'ci-after-review-1.yml', 'has no workflow_dispatch; skipped. Bring develop into the branch."\n              continue', 'has no workflow_dispatch; skipped. Bring develop into the branch."\n              exit 1', ['l']],
+  ['M56 a required unknown input is dispatched anyway', 'ci-after-review-1.yml', 'if [ -n "$missing" ]; then', 'if false; then', ['l']],
+  ['M57 no notice for an old file', 'ci-after-review-1.yml', `if ! grep -q '^head ' <<< "$inputs"; then`, 'if false; then', ['l']],
+  ['M58 the list form of on is not read', 'ci-after-review-1.yml', ' elif type == "array" then index("workflow_dispatch") != null', '', ['l']],
+  ['M59 dispatched twice', 'ci-after-review-1.yml', '            echo "Started ${workflow} on ${head_ref} for ${head_sha}', '            gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"\n            echo "Started ${workflow} on ${head_ref} for ${head_sha}', ['l']],
   ['M45 auto release starts a workflow', 'auto-release-pr.yaml', '          set -euo pipefail\n          failed=""', '          set -euo pipefail\n          gh workflow run pr.yml\n          failed=""', ['i']],
 ];
 

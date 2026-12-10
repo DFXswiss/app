@@ -350,11 +350,15 @@ comment. The gate acts only from the default branch: GitHub runs `issue_comment`
   that `head` is the tip of the branch; it is the way to start CI without Review 1, and only a person decides that.
   Without `base` the unit tests run the whole Jest suite.
 
-**Branches from before this rule:** A branch created before this rule carries the old `pr.yml`, whose
-`workflow_dispatch` has no inputs `pr`, `head` and `base`: GitHub answers the gate with HTTP 422 "Unexpected inputs
-provided". The gate then starts that workflow once more without inputs and logs a notice; the old `pr.yml` runs its
-jobs on the tip of the branch, with the whole Jest suite and without the head check. Any other failure of a dispatch
-fails the gate run. Bringing `develop` into such a branch gives it the new `pr.yml`.
+**Branches from before this rule:** Before each dispatch the gate reads the light workflow file at the head commit and
+passes only the inputs that file declares. It reads the file through the API as data (with `yq`); nothing of it runs in
+the gate. A branch created before this rule carries the old `pr.yml`, whose `workflow_dispatch` declares `pr_number`
+and `base_ref` instead of `pr`, `head` and `base`: the gate passes those, logs a notice, and the old `pr.yml` runs its
+jobs on the tip of the branch, without the head check. Its jobs carry the old draft/label gate, which is true on any
+`workflow_dispatch`, and `base_ref` keeps the related-tests scope of the unit tests. A file without inputs is started
+without inputs, with a notice; a missing file, one without `workflow_dispatch`, or one that requires an input the gate
+cannot fill is skipped with a notice. A failure to read the file or to dispatch fails the gate run. Bringing `develop`
+into such a branch gives it the new `pr.yml`.
 
 **Fork pull requests:** GitHub cannot dispatch a workflow on a branch of another repository, so the gate starts nothing
 for them and says so in its log. A person starts their CI, for example by pushing the reviewed head to a branch of this
@@ -443,9 +447,11 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
 - the gate does not dispatch exactly the light workflows, with `--ref` of the head branch and the inputs `pr`, `head`
   and `base`, or lacks its checks (open, same repository, base `develop`, draft label `ci`, marker, title prefix
   `First review with ` / `Erster Review mit ` with any reviewer, association, head, defects and first-run lanes), starts
-  on anything but a created comment and a dispatch by hand, does not fall back to one dispatch without inputs exactly
-  on HTTP 422 "Unexpected inputs" (checked by running its dispatch loop with a stub `gh` for each answer), or another
-  job starts a workflow;
+  on anything but a created comment and a dispatch by hand, does not pass exactly the inputs the workflow file at the
+  head declares, skip what it cannot start and fail on an API or dispatch error (checked by running its dispatch loop
+  with a stub `gh` and the real `yq` and `jq` for today's `pr.yml`, the `pr.yml` from before this rule, a file without
+  inputs, the list form of `on`, no `workflow_dispatch`, an unfillable required input, an optional unknown input, a
+  missing file, an API failure and a dispatch failure), or another job starts a workflow;
 - this file lacks the binding draft order (`ci` first, then Review 1, and the remedy) or the sentences on branches from
   before this rule;
 - a canceller's group is not exactly the light group of a pushed branch, it lacks `cancel-in-progress: true`, its job
