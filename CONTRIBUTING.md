@@ -471,7 +471,9 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   head declares, skip what it cannot start and fail on an API or dispatch error (checked by running its dispatch loop
   with a stub `gh` and the real `yq` and `jq` for today's `pr.yml`, the `pr.yml` from before this rule, a file without
   inputs, the list form of `on`, no `workflow_dispatch`, an unfillable required input, an optional unknown input, a
-  missing file, an API failure and a dispatch failure), or another job starts a workflow;
+  missing file, an API failure and a dispatch failure), its workflow grants more than `permissions: {}` or its job
+  other permissions than exactly `actions: write`, `contents: read`, `issues: read` and `pull-requests: read`, its run
+  script holds a `${{` expression (every value comes in through `env`), or another job starts a workflow;
 - this file lacks the binding draft order (`ci` first, then Review 1, and the remedy), the sentences on branches from
   before this rule and their remedy, on fork pull requests, or on the runs on trusted A38 comments;
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,

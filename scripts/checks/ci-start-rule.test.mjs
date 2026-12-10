@@ -766,6 +766,8 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // The gate's triggers, exactly: no `labeled` (it would take a runner when the label comes before Review 1) and no
 // schedule (it would run all day). A draft gets `ci` first, then Review 1 (CONTRIBUTING.md).
 export const GATE_TRIGGERS = ['issue_comment', 'workflow_dispatch'];
+// The gate job's permissions, exactly: dispatch (actions: write) and read the file, the pull request and its comments.
+export const GATE_JOB_PERMISSIONS = { actions: 'write', contents: 'read', issues: 'read', 'pull-requests': 'read' };
 
 // The complete trigger set of every workflow, (t): each event with the filters that decide when it starts (branches,
 // branches-ignore, paths, types, workflows, cron). `true` stands for workflow_dispatch and workflow_call, whose inputs
@@ -986,7 +988,12 @@ function gateProblems(job, fail) {
   const { run, env = {} } = steps[0];
   if (normalize(env.PR) !== 'github.event.issue.number || inputs.pr') fail('l', 'the gate reads PR from the comment or the input pr');
   if (normalize(env.GH_TOKEN) !== 'secrets.GITHUB_TOKEN') fail('l', 'the gate dispatches with secrets.GITHUB_TOKEN');
-  if (job.permissions?.actions !== 'write') fail('l', 'the gate job needs actions: write');
+  if (sortedJson(job.permissions) !== sortedJson(GATE_JOB_PERMISSIONS)) {
+    fail('l', `the gate job permissions must be exactly ${sortedJson(GATE_JOB_PERMISSIONS)}`);
+  }
+  // No expression inside the script: every value comes in through env, so no comment or branch text can become shell
+  // code.
+  if (run.includes('${{')) fail('l', 'the gate run script holds a ${{ expression; pass values through env');
   const listed = /light_workflows='([^']*)'/.exec(run)?.[1]?.split(/\s+/).filter(Boolean) ?? [];
   const light = Object.keys(LIGHT);
   if (listed.length !== light.length || !light.every((file) => listed.includes(file))) {
@@ -1304,6 +1311,10 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     fail('t', `a workflow outside the trigger allowlist starts on ${automatic.join(', ')}; it may start by hand only`);
   }
   for (const id of gate) gateProblems(workflow?.jobs?.[id], fail);
+  // The gate workflow grants nothing at workflow level; only its job gets the exact permissions it needs.
+  if (gate.length > 0 && sortedJson(workflow?.permissions) !== '{}') {
+    fail('l', 'the gate workflow must have exactly permissions: {}');
+  }
   if (gate.length > 0) {
     const types = on.issue_comment?.types;
     if (
@@ -1658,6 +1669,14 @@ export const MUTATIONS = [
   ['M66 PR CI on merge_group', 'pr.yml', '  push:\n    branches: [develop, staging, main]', '  merge_group:\n  push:\n    branches: [develop, staging, main]', ['f', 't']],
   ['M67 guard on workflow_run of another workflow', 'a38-guard.yml', '      - PR CI\n', '      - PR CI\n      - Visual regression\n', ['t']],
   ['M68 gate without the defects text', 'ci-after-review-1.yml', ` && contains(github.event.comment.body, '"defects":0')`, '', ['j']],
+  // Hardening of the gate (Review 1 pass 3).
+  ['X13 gate workflow grants permissions', 'ci-after-review-1.yml', 'permissions: {}\n', 'permissions:\n  contents: read\n', ['l']],
+  ['X14a gate job may write contents', 'ci-after-review-1.yml', '      contents: read\n      issues: read', '      contents: write\n      issues: read', ['l']],
+  ['X14b gate job gets pull-requests: write', 'ci-after-review-1.yml', '      pull-requests: read\n', '      pull-requests: write\n', ['l']],
+  ['X14c gate job gets an extra permission', 'ci-after-review-1.yml', '      actions: write\n', '      actions: write\n      statuses: write\n', ['l']],
+  ['X14d gate job without actions: write', 'ci-after-review-1.yml', '      actions: write\n', '', ['l']],
+  ['X16a expression in the gate script', 'ci-after-review-1.yml', `          light_workflows='pr.yml'\n`, `          light_workflows='pr.yml'\n          echo "\${{ github.event.comment.body }}"\n`, ['l']],
+  ['X16b head branch interpolated into the gate script', 'ci-after-review-1.yml', '--ref "$head_ref" "${args[@]}"', '--ref "${{ github.head_ref }}" "${args[@]}"', ['l']],
   ['M45 auto release starts a workflow', 'auto-release-pr.yaml', '          set -euo pipefail\n          failed=""', '          set -euo pipefail\n          gh workflow run pr.yml\n          failed=""', ['i']],
 ];
 
