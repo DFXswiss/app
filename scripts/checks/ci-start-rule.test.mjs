@@ -162,6 +162,10 @@ export const STALE_STEP_KEYS = ['name', 'if', 'env', 'run'];
 // BASHOPTS, BASH_FUNC_* or PATH would change what bash runs). The light jobs carry no `env` of their own.
 export const LIGHT_WORKFLOW_ENV = { 'pr.yml': { NODE_VERSION: '24.x' } };
 export const LIGHT_JOB_ENV = {};
+// The actions a light job may use, exactly with their refs. Any other action could run a `pre:` hook (JS `runs.pre`,
+// container `pre-entrypoint`) before the fail-closed first step and write BASH_ENV or PATH through $GITHUB_ENV or
+// $GITHUB_PATH, or start a container (`runs.using: docker`); local actions and `docker://` images included.
+export const LIGHT_ACTIONS = { 'pr.yml': ['actions/checkout@v4', 'actions/setup-node@v4'] };
 // A later step of a light job may not run after a failed step. The rule is syntactic, so it holds for every event and
 // value: after `${{ }}` is unwrapped and with function names in any case, an `if:` without a status function is allowed
 // (GitHub adds `success() &&`); one with a status function is allowed only when it is exactly `success()` or a
@@ -1323,6 +1327,9 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     if (typeof job.uses === 'string') fail('b', `light job ${id} calls the workflow ${job.uses}`);
     for (const step of job.steps ?? []) {
       const label = step.name ?? (typeof step.run === 'string' ? step.run.split('\n')[0] : step.uses);
+      if ('uses' in step && !(LIGHT_ACTIONS[name] ?? []).includes(step.uses)) {
+        fail('b', `light job ${id} uses ${step.uses}, which is not in its pinned action list (${(LIGHT_ACTIONS[name] ?? []).join(', ')})`);
+      }
       if (typeof step.uses === 'string' && DOCKER_ACTION.test(step.uses)) {
         fail('b', `light job ${id} uses the Docker action ${step.uses}`);
       }
@@ -2199,6 +2206,11 @@ export const MUTATIONS = [
   ['R21 a later step on " ${{ success() }}"', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: " ${{ success() }}"\n', ['c']],
   ['R22 a later step on a block scalar with a trailing newline', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: |\n          ${{ success() }}\n', ['c']],
   ['R23 a later step on unbalanced parentheses', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: success() && (true\n', ['c']],
+  // Actions in light jobs: only the pinned ones, exactly with their refs.
+  ['W01 a remote action in the lint job', 'pr.yml', '      - name: Run linter\n', '      - name: Annotate\n        uses: some-owner/some-action@v1\n\n      - name: Run linter\n', ['b']],
+  ['W02 a local action in the Unit tests job', 'pr.yml', '      - name: Run tests\n', '      - name: Prepare\n        uses: ./.github/actions/prepare\n\n      - name: Run tests\n', ['b']],
+  ['W03 a docker action in the Build widget job', 'pr.yml', '      - name: Build widget\n        run: npm run widget:dev', '      - name: Image\n        uses: docker://alpine:3\n      - name: Build widget\n        run: npm run widget:dev', ['b']],
+  ['W04 checkout at another ref', 'pr.yml', 'uses: actions/checkout@v4', 'uses: actions/checkout@main', ['b']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
