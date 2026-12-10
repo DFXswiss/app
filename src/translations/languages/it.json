@@ -1781,6 +1781,13 @@
     "The sign-in with your YubiKey did not go through": "L'accesso con la tua YubiKey non è riuscito",
     "The confirmation of your YubiKey could not be checked. Try again. If it happens again, please contact DFX IT.": "Non è stato possibile verificare la conferma della tua YubiKey. Riprova. Se succede di nuovo, contatta l'IT di DFX.",
     "The DFX YubiKey app refused the request": "L'app DFX YubiKey ha rifiutato la richiesta",
-    "The DFX YubiKey app on this computer did not accept the request of this page. Try again. If it happens again, please contact DFX IT.": "L'app DFX YubiKey di questo computer non ha accettato la richiesta di questa pagina. Riprova. Se succede di nuovo, contatta l'IT di DFX."
+    "The DFX YubiKey app on this computer did not accept the request of this page. Try again. If it happens again, please contact DFX IT.": "L'app DFX YubiKey di questo computer non ha accettato la richiesta di questa pagina. Riprova. Se succede di nuovo, contatta l'IT di DFX.",
+    "Your YubiKey is waiting for approval": "La tua YubiKey è in attesa di approvazione",
+    "You can already work with it. An administrator still has to confirm that it belongs to you. Read them the code below.": "Puoi già lavorare con essa. Un amministratore deve ancora confermare che ti appartiene. Leggigli il codice qui sotto.",
+    "Your account has no YubiKey yet. Register the YubiKey that is plugged in. You can work with it at once; an administrator then confirms that it is yours.": "Il tuo account non ha ancora una YubiKey. Registra la YubiKey inserita. Puoi lavorarci subito; poi un amministratore conferma che è tua.",
+    "Approved by": "Approvata da",
+    "Your own YubiKey: another administrator approves it.": "La tua YubiKey: la approva un altro amministratore.",
+    "You cannot approve your own YubiKey. Another administrator has to approve it.": "Non puoi approvare la tua YubiKey. Deve approvarla un altro amministratore.",
+    "Your own YubiKey is not approved yet. Only an administrator with an approved YubiKey can decide now.": "La tua YubiKey non è ancora approvata. Ora può decidere solo un amministratore con una YubiKey approvata."
   }
 }

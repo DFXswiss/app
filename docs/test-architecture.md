@@ -1972,14 +1972,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **The hardware-key unit tests replace the SDK, the API client and the helper.**
   `src/__tests__/hardware-key-gate.test.tsx` runs the real gate and its hook against a small React auth state, a
   stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
-  renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
-  renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
+  renewal. A green run proves which screen each answer leads to at each level the status names (stage 1: a key that
+  waits for the approval signs in and the open screen says so; stage 2 and off: it waits) and that the staff screen
+  stays mounted during a renewal. It does not prove the API's answers, the helper's behaviour or the browser's access
+  to the loopback port.
 - **The full-stack hardware-key cases replace the local signing helper and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
   Ed25519 key and real SSHSIG signatures, and plants that key in `hardware_key` (Pending, Active, Rejected or Revoked,
   placeholder attestation) as the starting state, one wallet per case. The staff sign-in and the admin approve, reject
-  and revoke in `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every position of the API's
-  `hardwareKeyLogin` switch. So do the guided states on the staff sign-in: the approval wait that signs in by itself
+  and revoke in `e2e-stack/specs/hardware-key.spec.ts` run the guided proof at every level of the API's hardware-key
+  login; the stack runs the loc level, stage 2, and the admin page there also shows the approving admin and refuses
+  the approval of a key of the own account. Stage 1 is a level of the API's environment file that the stack does not
+  run. The guided states on the staff sign-in run at every level as well: the approval wait that signs in by itself
   once another admin approved the key through the API, the rejected and the revoked key, another YubiKey followed by
   the registered one, a missing YubiKey and a helper that is not running until the case plugs in or starts the
   stand-in, a helper whose status route fails (asks to plug in the YubiKey, continues by itself), a helper that refuses

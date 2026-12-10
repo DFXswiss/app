@@ -4,7 +4,7 @@ import { expect, imagesLoaded, Page, Route, test } from './visual/fixtures';
  * Handbook baselines: the hardware-key gate in front of the staff areas and the admin page of the staff YubiKeys.
  *
  * Routes: /compliance (as the example of a staff area behind the gate), /sitemap (renewal over an open screen),
- * /admin/hardware-keys.
+ * /admin/hardware-keys. The API runs stage 2 (level Approved) unless a scenario names stage 1 (level Registered).
  *
  * Every API answer and the local signing helper (http://127.0.0.1:48217) are SYNTHETIC: the spec answers them with
  * page.route(...) only to bring each screen into the state it photographs. It proves nothing about the API; the real
@@ -19,12 +19,14 @@ const HELPER = 'http://127.0.0.1:48217';
 type KeyState = 'None' | 'Pending' | 'Active' | 'Rejected' | 'Revoked';
 
 interface Scenario {
+  level?: 'Off' | 'Registered' | 'Approved'; // level of the API's hardware-key login (default Approved, stage 2)
   keyState?: KeyState;
   helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'slow-attestation' | 'deny-sign';
   challenge?: number; // HTTP status of the login challenge
   enroll?: number; // HTTP status of the registration
   keyList?: number; // HTTP status of the admin key list
   approve?: number; // HTTP status of the approval
+  approveCode?: string; // code of a refused approval
   challengeCode?: string; // code of a refused login challenge
   enrollCode?: string; // code of a refused registration
   verifyCode?: string; // code of a refused verification (HTTP 401)
@@ -73,12 +75,39 @@ const staffKeys = {
       status: 'Active',
       created: '2026-11-20T09:00:00.000Z',
       lastUsed: '2026-12-06T07:45:00.000Z',
+      approval: {
+        userDataId: 4103,
+        name: 'Test Admin',
+        mail: 'admin@example.com',
+        date: '2026-11-20T10:30:00.000Z',
+      },
     },
   ],
 };
 
+// the lists with a pending key of the signed-in admin's own account
+const ownPendingKeys = {
+  ...staffKeys,
+  Pending: [
+    ...staffKeys.Pending,
+    { ...staffKeys.Pending[0], id: 12, userDataId: STAFF_ACCOUNT, name: 'Test Admin', mail: 'admin@example.com' },
+  ],
+};
+
+// whether the bearer token of a request carries a hardware-key proof
+function isProven(authorization: string | undefined): boolean {
+  const token = authorization?.replace(/^Bearer /, '');
+  if (!token) return false;
+  try {
+    return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).hardwareKey != null;
+  } catch {
+    return false;
+  }
+}
+
 async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffKeys): Promise<void> {
-  const keyState = scenario.keyState ?? 'Active';
+  let keyState = scenario.keyState ?? 'Active';
+  const level = scenario.level ?? 'Approved';
 
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
@@ -87,11 +116,14 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
     const method = request.method();
 
     if (method === 'GET' && path === '/v1/auth/hardwareKey/status') {
+      // at stage 1 a token proven with the pending key counts as proven
+      const proven = isProven(request.headers()['authorization']) && (keyState === 'Active' || level === 'Registered');
       return fulfillJson(route, {
-        required: true,
+        level,
+        required: level !== 'Off',
         keyState,
         fingerprint: keyState === 'None' ? undefined : FINGERPRINT,
-        proven: false,
+        proven,
       });
     }
     if (method === 'POST' && path === '/v1/auth/hardwareKey/challenge') {
@@ -125,6 +157,7 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
         const body = { statusCode: scenario.enroll, message: 'synthetic', code: scenario.enrollCode };
         return fulfillJson(route, body, scenario.enroll);
       }
+      keyState = 'Pending';
       return fulfillJson(route, { ...staffKeys.Pending[0], userDataId: STAFF_ACCOUNT });
     }
     if (method === 'GET' && path === '/v1/hardwareKey') {
@@ -133,7 +166,8 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
     }
     if (method === 'PUT' && /^\/v1\/hardwareKey\/\d+\/(approve|reject|revoke)$/.test(path)) {
       const status = scenario.approve ?? 200;
-      return fulfillJson(route, status === 200 ? {} : { statusCode: status, message: 'synthetic' }, status);
+      const refusal = { statusCode: status, message: 'synthetic', code: scenario.approveCode };
+      return fulfillJson(route, status === 200 ? {} : refusal, status);
     }
     if (
       method === 'GET' &&
@@ -349,6 +383,24 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-20-helper-denied.png');
   });
 
+  // stage 1 of the API: a key that waits for the approval opens the staff area, which says that the approval is open
+  test('21 stage 1: the registration of a new YubiKey', async ({ page }) => {
+    await openGate(page, { level: 'Registered', keyState: 'None' });
+    await confirm(page);
+    await expect(page.getByText('Du kannst sofort damit arbeiten', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-21-stage-one-register.png');
+  });
+
+  test('22 stage 1: signed in with the YubiKey that waits for approval', async ({ page }) => {
+    await openGate(page, { level: 'Registered', keyState: 'None' });
+    await confirm(page);
+    await page.getByRole('button', { name: 'Diesen YubiKey registrieren' }).click();
+    await expect(page.getByTestId('hardware-key-pending-notice')).toBeVisible();
+    await expect(page.getByText('Dein YubiKey wartet auf Freigabe')).toBeVisible();
+    await expect(page.getByText(FINGERPRINT)).toBeVisible();
+    await shot(page, 'hardware-key-22-stage-one-pending-notice.png');
+  });
+
   test('13 the proof runs out soon: the gate returns over the open screen', async ({ page }) => {
     await installSyntheticApi(page, {});
     await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
@@ -419,5 +471,20 @@ test.describe('Admin page of the staff YubiKeys', () => {
     await openAdmin(page, { Pending: [], Active: [] });
     await expect(page.getByText('Kein YubiKey wartet auf Freigabe.')).toBeVisible();
     await shot(page, 'hardware-keys-admin-05-empty.png');
+  });
+
+  test('09 the own YubiKey is approved by another administrator', async ({ page }) => {
+    await openAdmin(page, ownPendingKeys);
+    await expect(page.getByText('Dein eigener YubiKey: Ein anderer Administrator gibt ihn frei.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Freigeben', exact: true })).toHaveCount(1);
+    await shot(page, 'hardware-keys-admin-09-own-key.png');
+  });
+
+  test('10 an administrator whose own YubiKey is not approved yet cannot decide', async ({ page }) => {
+    await openAdmin(page, staffKeys, { approve: 403, approveCode: 'HardwareKeyProofRequired' });
+    await page.getByRole('button', { name: 'Freigeben', exact: true }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Freigeben', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Dein eigener YubiKey ist noch nicht freigegeben.');
+    await shot(page, 'hardware-keys-admin-10-proof-required.png');
   });
 });

@@ -5,6 +5,15 @@ import { useGuardedApi } from './guarded-api.hook';
 // Client of the hardware-key routes of the API (staff login with a YubiKey). The SDK has no hook family for
 // them, so they go through useApi / useGuardedApi like the other staff routes.
 
+// The level of the hardware-key login the API runs (its two service switches). Registered (stage 1): a key of the
+// account proves the session also while it waits for the approval of an administrator. Approved (stage 2): only an
+// approved key proves. The app has no switch of its own: it takes the level from the status.
+export enum HardwareKeyLevel {
+  OFF = 'Off',
+  REGISTERED = 'Registered',
+  APPROVED = 'Approved',
+}
+
 export enum HardwareKeyState {
   NONE = 'None',
   PENDING = 'Pending',
@@ -26,9 +35,13 @@ export enum HardwareKeyErrorCode {
   SIGNATURE_INVALID = 'HardwareKeySignatureInvalid',
   ALREADY_ACTIVE = 'HardwareKeyAlreadyActive',
   ALREADY_REGISTERED = 'HardwareKeyAlreadyRegistered',
+  PROOF_REQUIRED = 'HardwareKeyProofRequired', // the admin's own key may not decide (yet)
+  SELF_APPROVAL = 'HardwareKeySelfApproval', // the key belongs to the admin's own account
 }
 
 export interface HardwareKeyStatus {
+  // absent in an API from before the levels: it behaves as Approved there
+  level?: HardwareKeyLevel;
   required: boolean;
   keyState: HardwareKeyState;
   fingerprint?: string;
@@ -50,8 +63,18 @@ export interface HardwareKeyEnrollment {
   attestationIntermediate: string;
 }
 
-// One key as the admin list shows it. Person, serial and firmware come from the account and the attestation.
+// Who approved a key and when (the API's audit row of the approval).
+export interface StaffHardwareKeyApproval {
+  userDataId: number;
+  name?: string;
+  mail?: string;
+  date: string;
+}
+
+// One key as the admin list shows it. Person, serial and firmware come from the account and the attestation; an
+// approved key names the administrator who approved it.
 export interface StaffHardwareKey {
+  approval?: StaffHardwareKeyApproval;
   id: number;
   userDataId: number;
   name?: string;

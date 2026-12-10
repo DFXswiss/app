@@ -8,6 +8,7 @@ import {
 import { PropsWithChildren, ReactNode, useEffect, useRef } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { HardwareKeyGate as Gate, HardwareKeyGateStep, useHardwareKeyGate } from 'src/hooks/hardware-key-gate.hook';
+import { HardwareKeyLevel } from 'src/hooks/hardware-key.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { HardwareKeyIllustration } from './hardware-key-illustration';
 
@@ -25,6 +26,7 @@ export function HardwareKeyGate({ children, proofFor = [] }: PropsWithChildren<{
     <>
       {(isOpen || gate.renewal) && (
         <div style={{ display: isOpen ? 'contents' : 'none' }} data-testid="hardware-key-gate-content">
+          {isOpen && gate.keyPending && <PendingKeyNotice fingerprint={gate.fingerprint} />}
           {children}
         </div>
       )}
@@ -35,6 +37,29 @@ export function HardwareKeyGate({ children, proofFor = [] }: PropsWithChildren<{
         </>
       )}
     </>
+  );
+}
+
+// Stage 1: the session is proven with a key that still waits for the approval of an administrator. The staff screen
+// opens; this notice says that the approval is still open and gives the code the administrator compares.
+function PendingKeyNotice({ fingerprint }: { fingerprint?: string }): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t = (key: string) => translate(NS, key);
+
+  return (
+    <div
+      role="status"
+      className="w-full max-w-md mx-auto mb-4 flex flex-col gap-2 rounded bg-dfxGray-300 px-4 py-3 text-left"
+      data-testid="hardware-key-pending-notice"
+    >
+      <p className="text-sm font-semibold text-dfxBlue-800">{t('Your YubiKey is waiting for approval')}</p>
+      <p className="text-sm text-dfxBlue-800">
+        {t(
+          'You can already work with it. An administrator still has to confirm that it belongs to you. Read them the code below.',
+        )}
+      </p>
+      {fingerprint && <Fingerprint label={t('Code of your YubiKey')} value={fingerprint} />}
+    </div>
   );
 }
 
@@ -104,9 +129,14 @@ function useStepContent(gate: Gate): StepContent | undefined {
     case 'register':
       return {
         title: t('Register this YubiKey'),
-        text: t(
-          'Your account has no YubiKey yet. Register the YubiKey that is plugged in. An administrator then confirms that it is yours.',
-        ),
+        text:
+          gate.level === HardwareKeyLevel.REGISTERED
+            ? t(
+                'Your account has no YubiKey yet. Register the YubiKey that is plugged in. You can work with it at once; an administrator then confirms that it is yours.',
+              )
+            : t(
+                'Your account has no YubiKey yet. Register the YubiKey that is plugged in. An administrator then confirms that it is yours.',
+              ),
         plugged: true,
         primary: { label: t('Register this YubiKey'), onClick: gate.register },
       };

@@ -2,7 +2,7 @@
 // helper and a faked API. The auth context is a small real React state, so a new token re-renders the gate as the
 // SDK's context does.
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createContext, PropsWithChildren, useState } from 'react';
 
 interface FakeAuth {
@@ -194,10 +194,11 @@ describe('HardwareKeyGate', () => {
       expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
     });
 
-    it('shows the screen for a proven staff token', async () => {
+    it('shows the screen for a proven staff token and asks only in the background whether its key waits', async () => {
       renderGate(provenToken());
       expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
-      expect(mockApi.getStatus).not.toHaveBeenCalled();
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(1));
+      expect(screen.queryByTestId('hardware-key-pending-notice')).not.toBeInTheDocument();
     });
 
     it('shows the screen when the API needs no proof, and does not ask again for the same token', async () => {
@@ -465,6 +466,138 @@ describe('HardwareKeyGate', () => {
 
       expect(await screen.findByText(OTHER_FINGERPRINT)).toBeVisible();
       expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Stage 1 of the API (level Registered): a key that waits for the approval proves the session. The person works with
+  // it at once and still sees that the approval is open.
+  describe('stage 1: a registered key signs in before its approval', () => {
+    const stageOne = (keyState: string, proven = false) => ({
+      level: 'Registered',
+      required: true,
+      keyState,
+      fingerprint: FINGERPRINT,
+      proven,
+    });
+    const notice = () => screen.findByTestId('hardware-key-pending-notice');
+
+    it('signs in with the pending key and shows that it waits for the approval', async () => {
+      mockApi.getStatus.mockResolvedValue(stageOne('Pending'));
+      renderGate();
+      await confirm();
+
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+      expect(await notice()).toHaveTextContent('Your YubiKey is waiting for approval');
+      expect(screen.getByText(FINGERPRINT)).toBeVisible();
+      expect(screen.queryByRole('heading', { name: 'Waiting for approval' })).not.toBeInTheDocument();
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it('registers a key of an account without one and signs in with it at once', async () => {
+      mockApi.getStatus
+        .mockResolvedValueOnce(stageOne('None'))
+        .mockResolvedValueOnce(stageOne('None'))
+        .mockResolvedValue(stageOne('Pending'));
+      renderGate();
+      await confirm();
+
+      expect(await heading('Register this YubiKey')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Your account has no YubiKey yet. Register the YubiKey that is plugged in. You can work with it at once; an administrator then confirms that it is yours.',
+        ),
+      ).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Register this YubiKey' }));
+
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+      expect(await notice()).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows no notice once the key is approved', async () => {
+      mockApi.getStatus.mockResolvedValue(stageOne('Active'));
+      renderGate();
+      await confirm();
+
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+      expect(screen.queryByTestId('hardware-key-pending-notice')).not.toBeInTheDocument();
+    });
+
+    it('shows the notice again on the next screen of the same token without asking the API', async () => {
+      mockApi.getStatus.mockResolvedValue(stageOne('Pending'));
+      const { unmount } = renderGate();
+      await confirm();
+      expect(await notice()).toBeInTheDocument();
+      const token = mockSetToken.mock.calls[0][0] as string;
+      const calls = mockApi.getStatus.mock.calls.length;
+      unmount();
+
+      renderGate(token);
+      expect(await notice()).toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(calls);
+    });
+
+    it('asks the API for a proven token it does not know, for example after a reload', async () => {
+      mockApi.getStatus.mockResolvedValue(stageOne('Pending', true));
+      renderGate(provenToken());
+      expect(await notice()).toBeInTheDocument();
+    });
+
+    it('shows no notice when that question fails, or when the gate went away first', async () => {
+      mockApi.getStatus.mockRejectedValueOnce(apiError(500));
+      renderGate(provenToken());
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(1));
+      expect(screen.queryByTestId('hardware-key-pending-notice')).not.toBeInTheDocument();
+      cleanup();
+
+      let release: () => void = () => undefined;
+      mockApi.getStatus.mockReturnValueOnce(
+        new Promise((resolve) => (release = () => resolve(stageOne('Pending', true)))),
+      );
+      const { unmount } = renderGate(provenToken());
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(2));
+      unmount();
+      await act(async () => release());
+      expect(screen.queryByTestId('hardware-key-pending-notice')).not.toBeInTheDocument();
+    });
+
+    it('opens a session the API counts as proven with a pending key, with the notice', async () => {
+      mockApi.getStatus.mockResolvedValue(stageOne('Pending', true));
+      renderGate(jwt({ role: 'Admin', exp: inSeconds(3600) }));
+      expect(await notice()).toBeInTheDocument();
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+    });
+  });
+
+  // While the API does not require the proof (level Off), a screen that forces it still needs an approved key.
+  describe('level off', () => {
+    it('lets a pending key wait for the approval on a screen that needs the proof', async () => {
+      mockApi.getStatus.mockResolvedValue({
+        level: 'Off',
+        required: false,
+        keyState: 'Pending',
+        fingerprint: FINGERPRINT,
+        proven: false,
+      });
+      renderGate(jwt({ role: 'Admin', exp: inSeconds(3600) }), true, ['Admin']);
+      await confirm();
+
+      expect(await heading('Waiting for approval')).toBeInTheDocument();
+      expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+    });
+
+    it('keeps the stage 2 text for the registration', async () => {
+      mockApi.getStatus.mockResolvedValue({ level: 'Approved', required: true, keyState: 'None', proven: false });
+      renderGate();
+      await confirm();
+
+      expect(
+        await screen.findByText(
+          'Your account has no YubiKey yet. Register the YubiKey that is plugged in. An administrator then confirms that it is yours.',
+        ),
+      ).toBeVisible();
     });
   });
 
@@ -775,7 +908,8 @@ describe('HardwareKeyGate', () => {
         ),
       ).toBeVisible();
       expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'none' });
-      expect(mockApi.getStatus).not.toHaveBeenCalled();
+      // only the background question whether the key of the proven token waits for the approval
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(1);
       mockLayoutOptions.mockClear();
 
       await confirm();

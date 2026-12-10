@@ -1781,6 +1781,13 @@
     "The sign-in with your YubiKey did not go through": "La connexion avec votre YubiKey n'a pas abouti",
     "The confirmation of your YubiKey could not be checked. Try again. If it happens again, please contact DFX IT.": "La confirmation de votre YubiKey n'a pas pu être vérifiée. Réessayez. Si cela se reproduit, veuillez contacter l'informatique de DFX.",
     "The DFX YubiKey app refused the request": "L'application DFX YubiKey a refusé la demande",
-    "The DFX YubiKey app on this computer did not accept the request of this page. Try again. If it happens again, please contact DFX IT.": "L'application DFX YubiKey de cet ordinateur n'a pas accepté la demande de cette page. Réessayez. Si cela se reproduit, veuillez contacter l'informatique de DFX."
+    "The DFX YubiKey app on this computer did not accept the request of this page. Try again. If it happens again, please contact DFX IT.": "L'application DFX YubiKey de cet ordinateur n'a pas accepté la demande de cette page. Réessayez. Si cela se reproduit, veuillez contacter l'informatique de DFX.",
+    "Your YubiKey is waiting for approval": "Votre YubiKey attend la validation",
+    "You can already work with it. An administrator still has to confirm that it belongs to you. Read them the code below.": "Vous pouvez déjà travailler avec. Un administrateur doit encore confirmer qu'elle vous appartient. Lisez-lui le code ci-dessous.",
+    "Your account has no YubiKey yet. Register the YubiKey that is plugged in. You can work with it at once; an administrator then confirms that it is yours.": "Votre compte n'a pas encore de YubiKey. Enregistrez la YubiKey branchée. Vous pouvez travailler avec tout de suite ; un administrateur confirme ensuite qu'elle vous appartient.",
+    "Approved by": "Validée par",
+    "Your own YubiKey: another administrator approves it.": "Votre propre YubiKey : un autre administrateur la valide.",
+    "You cannot approve your own YubiKey. Another administrator has to approve it.": "Vous ne pouvez pas valider votre propre YubiKey. Un autre administrateur doit la valider.",
+    "Your own YubiKey is not approved yet. Only an administrator with an approved YubiKey can decide now.": "Votre propre YubiKey n'est pas encore validée. Seul un administrateur disposant d'une YubiKey validée peut décider maintenant."
   }
 }

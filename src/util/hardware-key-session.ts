@@ -1,14 +1,16 @@
 import { jwtDecode } from 'jwt-decode';
 
-// The roles whose tokens count only after a hardware-key proof. SuperAdmin and Debug are not session roles of
-// this app, but the API issues them, so their tokens are recognised here as well.
-export const HARDWARE_KEY_ROLES = ['Admin', 'SuperAdmin', 'Debug', 'Compliance', 'Support', 'RealUnit', 'Marketing'];
+// The roles whose tokens count only after a hardware-key proof: tier 1 of the API's login factor policy, every role
+// with more rights than Partner. SuperAdmin is not a session role of this app, but the API issues it, so its tokens are
+// recognised here as well. Debug is tier 2 and needs no hardware key.
+export const HARDWARE_KEY_ROLES = ['Admin', 'SuperAdmin', 'Compliance', 'Support', 'RealUnit', 'Marketing'];
 
 // Shown again this long before the proven token runs out, so the person renews it while the token still works.
 export const HARDWARE_KEY_RENEWAL_LEAD_MS = 10 * 60 * 1000;
 
 interface HardwareKeyClaims {
   role?: string;
+  account?: number;
   exp?: number;
   hardwareKey?: number;
   hardwareKeyUser?: number;
@@ -17,6 +19,8 @@ interface HardwareKeyClaims {
 export interface HardwareKeySession {
   // role of the token (Account for a pending token)
   role?: string;
+  // the account (user data) of the token
+  account?: number;
   // pending account token: the first factor of a staff account, waiting for the hardware-key proof
   pending: boolean;
   // the token carries a hardware-key proof
@@ -39,6 +43,7 @@ export function readHardwareKeySession(token?: string): HardwareKeySession | und
 
   return {
     role: claims.role,
+    account: claims.account,
     pending: claims.hardwareKeyUser != null,
     proven: claims.hardwareKey != null,
     coveredRole: claims.role != null && HARDWARE_KEY_ROLES.includes(claims.role),

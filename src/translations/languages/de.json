@@ -1781,6 +1781,13 @@
     "The sign-in with your YubiKey did not go through": "Die Anmeldung mit deinem YubiKey hat nicht geklappt",
     "The confirmation of your YubiKey could not be checked. Try again. If it happens again, please contact DFX IT.": "Die Bestätigung deines YubiKey konnte nicht geprüft werden. Versuche es erneut. Wenn es wieder passiert, wende dich bitte an die DFX-IT.",
     "The DFX YubiKey app refused the request": "Die DFX-YubiKey-App hat die Anfrage abgelehnt",
-    "The DFX YubiKey app on this computer did not accept the request of this page. Try again. If it happens again, please contact DFX IT.": "Die DFX-YubiKey-App auf diesem Computer hat die Anfrage dieser Seite nicht angenommen. Versuche es erneut. Wenn es wieder passiert, wende dich bitte an die DFX-IT."
+    "The DFX YubiKey app on this computer did not accept the request of this page. Try again. If it happens again, please contact DFX IT.": "Die DFX-YubiKey-App auf diesem Computer hat die Anfrage dieser Seite nicht angenommen. Versuche es erneut. Wenn es wieder passiert, wende dich bitte an die DFX-IT.",
+    "Your YubiKey is waiting for approval": "Dein YubiKey wartet auf Freigabe",
+    "You can already work with it. An administrator still has to confirm that it belongs to you. Read them the code below.": "Du kannst schon damit arbeiten. Ein Administrator muss noch bestätigen, dass er dir gehört. Lies ihm den Code unten vor.",
+    "Your account has no YubiKey yet. Register the YubiKey that is plugged in. You can work with it at once; an administrator then confirms that it is yours.": "Dein Konto hat noch keinen YubiKey. Registriere den eingesteckten YubiKey. Du kannst sofort damit arbeiten; danach bestätigt ein Administrator, dass er dir gehört.",
+    "Approved by": "Freigegeben von",
+    "Your own YubiKey: another administrator approves it.": "Dein eigener YubiKey: Ein anderer Administrator gibt ihn frei.",
+    "You cannot approve your own YubiKey. Another administrator has to approve it.": "Du kannst deinen eigenen YubiKey nicht freigeben. Ein anderer Administrator muss ihn freigeben.",
+    "Your own YubiKey is not approved yet. Only an administrator with an approved YubiKey can decide now.": "Dein eigener YubiKey ist noch nicht freigegeben. Jetzt kann nur ein Administrator mit einem freigegebenen YubiKey entscheiden."
   }
 }

@@ -7,15 +7,18 @@
  * starting state, because the helper cannot produce a Yubico attestation. Each case uses its own wallet: an account
  * holds at most one pending and one active key.
  *
- * The staff sign-in and the admin page ask for the proof in every position of the API's hardwareKeyLogin switch (the
- * API's key administration refuses a session without it). The gate of the other staff areas asks only while the API
- * requires the proof: its case skips while the switch is off, and the pass-through case skips while it is on (the
- * full stack runs with it on). See docs/test-architecture.md.
+ * The staff sign-in and the admin page ask for the proof at every level of the API's hardware-key login (the API's key
+ * administration refuses a session without it). The gate of the other staff areas asks only while the API requires
+ * the proof: its case skips while the level is off, and the pass-through case skips while it is not (the full stack
+ * runs the loc level, stage 2: only an approved key proves). Stage 1, where a key that waits for the approval proves,
+ * is a level of the API's environment file that this stack does not run; the backend's flow spec and the app's unit
+ * tests and visual spec cover it. See docs/test-architecture.md.
  */
 
 import type { Page } from '@playwright/test';
 import { apiGet, expect, gotoWithSession, normPath, openScreen, queryOne, test } from './fixtures';
 import { apiPut } from './fixtures/api-client';
+import { authToken } from './fixtures/auth';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import {
   createFakeHardwareKey,
@@ -493,12 +496,23 @@ test.describe('Staff hardware-key login', () => {
   });
 
   test.describe('admin page', () => {
-    async function openAsProvenAdmin(page: Page, walletIndex: HardwareKeyStaffWallet): Promise<void> {
+    /** Opens the key administration with a proven admin session; returns the admin's account. */
+    async function openAsProvenAdmin(page: Page, walletIndex: HardwareKeyStaffWallet): Promise<number> {
       const admin = await staffWithKey(page, walletIndex);
 
       await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
       await proveWithHardwareKey(page);
       await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible();
+      return admin.account;
+    }
+
+    /** The account the API recorded as the approving admin of a key (hardware_key_event). */
+    async function approverOf(keyId: number): Promise<number | undefined> {
+      const row = await queryOne<{ actorId: number }>(
+        `SELECT "actorId" FROM hardware_key_event WHERE "hardwareKeyId" = $1 AND action = 'Approved'`,
+        [keyId],
+      );
+      return row?.actorId;
     }
 
     async function plantStaffKey(
@@ -514,9 +528,9 @@ test.describe('Staff hardware-key login', () => {
       return page.getByRole('region', { name: list }).getByRole('row').filter({ hasText: fingerprint });
     }
 
-    test('approves a pending key after the confirmation', async ({ page }) => {
+    test('approves a pending key after the confirmation and names the approving admin', async ({ page }) => {
       const pending = await plantStaffKey(83, 'Pending');
-      await openAsProvenAdmin(page, 82);
+      const adminAccount = await openAsProvenAdmin(page, 82);
 
       await rowOf(page, 'Waiting for approval', pending.fingerprint).getByRole('button', { name: 'Approve' }).click();
       const dialog = page.getByRole('dialog', { name: 'Approve this YubiKey?' });
@@ -524,7 +538,34 @@ test.describe('Staff hardware-key login', () => {
       await dialog.getByRole('button', { name: 'Approve' }).click();
 
       await expect.poll(() => keyStatus(pending.id)).toBe('Active');
-      await expect(rowOf(page, 'Active keys', pending.fingerprint)).toHaveCount(1);
+      expect(await approverOf(pending.id)).toBe(adminAccount);
+      const row = rowOf(page, 'Active keys', pending.fingerprint);
+      await expect(row).toHaveCount(1);
+      // the column "Approved by" names the admin (verified name of the staff accounts of this stack) with the time
+      await expect(row.getByRole('cell').nth(6)).toContainText('E2E Test Staff');
+    });
+
+    test('never approves a key of the own account, neither on the page nor through the API', async ({ page }) => {
+      const adminAccount = await openAsProvenAdmin(page, 79);
+      const own = createFakeHardwareKey();
+      const ownId = await plantHardwareKey(adminAccount, own, 'Pending');
+      await page.reload();
+
+      const row = rowOf(page, 'Waiting for approval', own.fingerprint);
+      await expect(row).toContainText('Your own YubiKey: another administrator approves it.');
+      await expect(row.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+
+      // the proven session of the page
+      const proven = await authToken(page);
+      expect(tokenClaims(proven as string).account).toBe(adminAccount);
+      let status = 0;
+      await apiPut(`hardwareKey/${ownId}/approve`, undefined, {
+        jwt: proven as string,
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      }).catch(() => undefined);
+      expect(status).toBe(403);
+      expect(await keyStatus(ownId)).toBe('Pending');
     });
 
     test('rejects a pending key after the confirmation', async ({ page }) => {

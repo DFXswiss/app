@@ -6,7 +6,11 @@ const mockAdminGuard = jest.fn();
 const mockLayoutOptions = jest.fn();
 const mockAdmin = { getKeys: jest.fn(), approveKey: jest.fn(), rejectKey: jest.fn(), revokeKey: jest.fn() };
 
-jest.mock('@dfx.swiss/react', () => ({ useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn }) }));
+let mockToken: string | undefined;
+jest.mock('@dfx.swiss/react', () => ({
+  useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn }),
+  useAuthContext: () => ({ getAuthToken: () => mockToken }),
+}));
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'lg' },
   StyledButtonColor: { STURDY_WHITE: 'sturdy-white', RED: 'red', BLUE: 'blue' },
@@ -59,6 +63,7 @@ jest.mock('src/hooks/hardware-key.hook', () => ({
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StaffHardwareKey } from 'src/hooks/hardware-key.hook';
 import AdminHardwareKeysScreen from 'src/screens/admin-hardware-keys.screen';
+import { formatSwissDateTime } from 'src/util/utils';
 
 const pendingKey: StaffHardwareKey = {
   id: 1,
@@ -89,8 +94,23 @@ const activeKey: StaffHardwareKey = {
   fingerprint: 'SHA256:active',
   status: 'Active' as StaffHardwareKey['status'],
   lastUsed: '2026-12-05T08:30:00.000Z',
+  approval: { userDataId: 200, name: 'Ada Admin', mail: 'ada@example.com', date: '2026-12-04T09:15:00.000Z' },
 };
-const unusedKey: StaffHardwareKey = { ...activeKey, id: 4, fingerprint: 'SHA256:unused', lastUsed: undefined };
+const unusedKey: StaffHardwareKey = {
+  ...activeKey,
+  id: 4,
+  fingerprint: 'SHA256:unused',
+  lastUsed: undefined,
+  approval: undefined,
+};
+
+// a token of the signed-in admin, whose account is `account`
+function adminToken(account: number): string {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'HS256' })}.${encode({ role: 'Admin', account, hardwareKey: 9 })}.signature`;
+}
+
+const apiError = (code: string) => Object.assign(new Error('api'), { statusCode: 403, code });
 
 function answerLists(pending: StaffHardwareKey[], active: StaffHardwareKey[]): void {
   mockAdmin.getKeys.mockImplementation((status: string) => Promise.resolve(status === 'Pending' ? pending : active));
@@ -101,6 +121,7 @@ const section = (name: string) => screen.findByRole('region', { name });
 beforeEach(() => {
   jest.clearAllMocks();
   mockIsLoggedIn = true;
+  mockToken = adminToken(200);
   answerLists([pendingKey, mailOnlyKey], [activeKey, unusedKey]);
   mockAdmin.approveKey.mockResolvedValue({});
   mockAdmin.rejectKey.mockResolvedValue({});
@@ -139,18 +160,69 @@ describe('AdminHardwareKeysScreen', () => {
     expect(pending.getByText('Firmware: 5.7.1')).toBeInTheDocument();
     expect(pending.getByText('Serial: -')).toBeInTheDocument();
     expect(pending.getByText('Firmware: -')).toBeInTheDocument();
-    expect(pending.queryByText('Last used')).not.toBeInTheDocument();
+    // at stage 1 a pending key is already in use
+    expect(pending.getByText('Last used')).toBeInTheDocument();
+    expect(pending.queryByText('Approved by')).not.toBeInTheDocument();
     expect(mockAdmin.getKeys).toHaveBeenCalledWith('Pending');
     expect(mockAdmin.getKeys).toHaveBeenCalledWith('Active');
   });
 
-  it('lists the active keys with their last use', async () => {
+  it('lists the active keys with their last use and who approved them when', async () => {
     render(<AdminHardwareKeysScreen />);
     const active = within(await section('Active keys'));
 
     expect(active.getByText('Last used')).toBeInTheDocument();
+    expect(active.getByText('Approved by')).toBeInTheDocument();
     expect(active.getByText('SHA256:active')).toBeInTheDocument();
+    expect(active.getByText('Ada Admin')).toBeInTheDocument();
+    expect(active.getByText(formatSwissDateTime('2026-12-04T09:15:00.000Z'))).toBeInTheDocument();
     expect(active.getAllByText('-').length).toBeGreaterThan(0);
+  });
+
+  it('names an approving admin without a name by mail or account', async () => {
+    answerLists(
+      [],
+      [
+        { ...activeKey, approval: { userDataId: 201, mail: 'mail@example.com', date: '2026-12-04T09:15:00.000Z' } },
+        { ...unusedKey, approval: { userDataId: 202, date: '2026-12-04T09:15:00.000Z' } },
+      ],
+    );
+    render(<AdminHardwareKeysScreen />);
+    const active = within(await section('Active keys'));
+
+    expect(active.getByText('mail@example.com')).toBeInTheDocument();
+    expect(active.getByText('#202')).toBeInTheDocument();
+  });
+
+  it('offers no approval of a key of the own account', async () => {
+    mockToken = adminToken(101);
+    render(<AdminHardwareKeysScreen />);
+    const pending = within(await section('Waiting for approval'));
+
+    expect(pending.getByText('Your own YubiKey: another administrator approves it.')).toBeInTheDocument();
+    expect(pending.getAllByRole('button', { name: 'Approve' })).toHaveLength(1);
+    expect(pending.getAllByRole('button', { name: 'Reject' })).toHaveLength(2);
+  });
+
+  it('offers every approval to a session without a readable token', async () => {
+    mockToken = undefined;
+    render(<AdminHardwareKeysScreen />);
+    expect(within(await section('Waiting for approval')).getAllByRole('button', { name: 'Approve' })).toHaveLength(2);
+  });
+
+  it.each([
+    ['HardwareKeySelfApproval', 'You cannot approve your own YubiKey. Another administrator has to approve it.'],
+    [
+      'HardwareKeyProofRequired',
+      'Your own YubiKey is not approved yet. Only an administrator with an approved YubiKey can decide now.',
+    ],
+  ])('explains an approval the API refuses with %s', async (code, message) => {
+    mockAdmin.approveKey.mockRejectedValue(apiError(code));
+    render(<AdminHardwareKeysScreen />);
+    fireEvent.click(within(await section('Waiting for approval')).getAllByRole('button', { name: 'Approve' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm: Approve' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
   });
 
   it('says when a list is empty', async () => {

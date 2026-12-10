@@ -1,4 +1,4 @@
-import { useSessionContext } from '@dfx.swiss/react';
+import { ApiError, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import {
   SpinnerSize,
   StyledButton,
@@ -11,8 +11,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useAdminGuard } from 'src/hooks/guard.hook';
-import { HardwareKeyState, StaffHardwareKey, useHardwareKeyAdmin } from 'src/hooks/hardware-key.hook';
+import {
+  HardwareKeyErrorCode,
+  HardwareKeyState,
+  StaffHardwareKey,
+  StaffHardwareKeyApproval,
+  useHardwareKeyAdmin,
+} from 'src/hooks/hardware-key.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import { readHardwareKeySession } from 'src/util/hardware-key-session';
 import { formatSwissDateTime } from 'src/util/utils';
 
 const NS = 'screens/hardware-key';
@@ -24,12 +31,28 @@ interface PendingAction {
   key: StaffHardwareKey;
 }
 
-function personOf(key: StaffHardwareKey): string {
+function personOf(key: Pick<StaffHardwareKey, 'name' | 'mail' | 'userDataId'>): string {
   return key.name ?? key.mail ?? `#${key.userDataId}`;
 }
 
+// Why a change was refused, for the message above the lists: the API's code, or any other failure.
+type ActionFailure = 'self-approval' | 'proof' | 'other';
+
+function failureOf(error: unknown): ActionFailure {
+  switch ((error as Partial<ApiError> | undefined)?.code) {
+    case HardwareKeyErrorCode.SELF_APPROVAL:
+      return 'self-approval';
+    case HardwareKeyErrorCode.PROOF_REQUIRED:
+      return 'proof';
+    default:
+      return 'other';
+  }
+}
+
 // Administration of the staff YubiKeys: approve or reject the keys staff registered themselves, and revoke
-// active keys. The session itself carries a hardware-key proof (the route is behind the gate).
+// active keys. The session itself carries a hardware-key proof (the route is behind the gate). A key of the own
+// account is never approved here: another administrator approves it. For every approved key the list names who
+// approved it and when.
 export default function AdminHardwareKeysScreen(): JSX.Element {
   useAdminGuard();
   const { translate } = useSettingsContext();
@@ -37,12 +60,14 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
   useLayoutOptions({ title: t('Hardware keys'), backButton: true, noMaxWidth: true });
 
   const { isLoggedIn } = useSessionContext();
+  const { getAuthToken } = useAuthContext();
+  const ownAccount = readHardwareKeySession(getAuthToken())?.account;
   const { getKeys, approveKey, rejectKey, revokeKey } = useHardwareKeyAdmin();
 
   const [pendingKeys, setPendingKeys] = useState<StaffHardwareKey[]>();
   const [activeKeys, setActiveKeys] = useState<StaffHardwareKey[]>();
   const [loadFailed, setLoadFailed] = useState(false);
-  const [actionFailed, setActionFailed] = useState(false);
+  const [actionFailed, setActionFailed] = useState<ActionFailure>();
   const [dialog, setDialog] = useState<PendingAction>();
   const [isSaving, setIsSaving] = useState(false);
   // only the answer of the newest load may fill the lists
@@ -70,12 +95,12 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
     const call = { approve: approveKey, reject: rejectKey, revoke: revokeKey }[action];
 
     setIsSaving(true);
-    setActionFailed(false);
+    setActionFailed(undefined);
     try {
       await call(key.id);
       setDialog(undefined);
-    } catch {
-      setActionFailed(true);
+    } catch (e) {
+      setActionFailed(failureOf(e));
       setDialog(undefined);
     } finally {
       setIsSaving(false);
@@ -129,7 +154,15 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
     <StyledVerticalStack gap={6} full>
       {actionFailed && (
         <p role="alert" className="text-dfxRed-100 text-left">
-          {t('The change could not be saved. The lists show the current state; please try again.')}
+          {
+            {
+              'self-approval': t('You cannot approve your own YubiKey. Another administrator has to approve it.'),
+              proof: t(
+                'Your own YubiKey is not approved yet. Only an administrator with an approved YubiKey can decide now.',
+              ),
+              other: t('The change could not be saved. The lists show the current state; please try again.'),
+            }[actionFailed]
+          }
         </p>
       )}
 
@@ -137,14 +170,21 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
         title={t('Waiting for approval')}
         empty={t('No YubiKey is waiting for approval.')}
         keys={pendingKeys}
+        showLastUse
         actions={(key) => (
           <>
-            <StyledButton
-              label={t('Approve')}
-              onClick={() => setDialog({ action: 'approve', key })}
-              width={StyledButtonWidth.MIN}
-              color={StyledButtonColor.BLUE}
-            />
+            {key.userDataId === ownAccount ? (
+              <span className="text-sm text-dfxGray-800">
+                {t('Your own YubiKey: another administrator approves it.')}
+              </span>
+            ) : (
+              <StyledButton
+                label={t('Approve')}
+                onClick={() => setDialog({ action: 'approve', key })}
+                width={StyledButtonWidth.MIN}
+                color={StyledButtonColor.BLUE}
+              />
+            )}
             <StyledButton
               label={t('Reject')}
               onClick={() => setDialog({ action: 'reject', key })}
@@ -160,6 +200,7 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
         empty={t('No YubiKey is active.')}
         keys={activeKeys}
         showLastUse
+        showApproval
         actions={(key) => (
           <StyledButton
             className="dfx-wallet-danger"
@@ -190,10 +231,22 @@ interface KeyTableProps {
   empty: string;
   keys: StaffHardwareKey[];
   showLastUse?: boolean;
+  showApproval?: boolean;
   actions: (key: StaffHardwareKey) => JSX.Element;
 }
 
-function KeyTable({ title, empty, keys, showLastUse, actions }: KeyTableProps): JSX.Element {
+// who approved a key and when; a key without its approval row shows a dash
+function ApprovalCell({ approval }: { approval?: StaffHardwareKeyApproval }): JSX.Element {
+  if (!approval) return <>-</>;
+  return (
+    <>
+      <div>{personOf(approval)}</div>
+      <div className="text-dfxGray-800">{formatSwissDateTime(approval.date)}</div>
+    </>
+  );
+}
+
+function KeyTable({ title, empty, keys, showLastUse, showApproval, actions }: KeyTableProps): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate(NS, key);
   const th = 'px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800';
@@ -212,6 +265,7 @@ function KeyTable({ title, empty, keys, showLastUse, actions }: KeyTableProps): 
               <th className={th}>{t('YubiKey')}</th>
               <th className={th}>{t('Registered')}</th>
               {showLastUse && <th className={th}>{t('Last used')}</th>}
+              {showApproval && <th className={th}>{t('Approved by')}</th>}
               <th className={th}>
                 <span className="sr-only">{t('Actions')}</span>
               </th>
@@ -237,6 +291,11 @@ function KeyTable({ title, empty, keys, showLastUse, actions }: KeyTableProps): 
                   </td>
                   <td className={td}>{formatSwissDateTime(key.created)}</td>
                   {showLastUse && <td className={td}>{key.lastUsed ? formatSwissDateTime(key.lastUsed) : '-'}</td>}
+                  {showApproval && (
+                    <td className={td}>
+                      <ApprovalCell approval={key.approval} />
+                    </td>
+                  )}
                   <td className={td}>
                     <div className="flex gap-2 justify-end">{actions(key)}</div>
                   </td>
@@ -244,7 +303,10 @@ function KeyTable({ title, empty, keys, showLastUse, actions }: KeyTableProps): 
               ))
             ) : (
               <tr>
-                <td colSpan={showLastUse ? 7 : 6} className="px-4 py-3 text-center text-dfxGray-700">
+                <td
+                  colSpan={6 + Number(!!showLastUse) + Number(!!showApproval)}
+                  className="px-4 py-3 text-center text-dfxGray-700"
+                >
                   {empty}
                 </td>
               </tr>

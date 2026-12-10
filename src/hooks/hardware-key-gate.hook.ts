@@ -12,7 +12,13 @@ import {
   HardwareKeySession,
   readHardwareKeySession,
 } from 'src/util/hardware-key-session';
-import { HardwareKeyErrorCode, HardwareKeyState, useHardwareKeyAuth } from './hardware-key.hook';
+import {
+  HardwareKeyErrorCode,
+  HardwareKeyLevel,
+  HardwareKeyState,
+  HardwareKeyStatus,
+  useHardwareKeyAuth,
+} from './hardware-key.hook';
 import { useNavigation } from './navigation.hook';
 
 export type HardwareKeyGateStep =
@@ -24,7 +30,7 @@ export type HardwareKeyGateStep =
   | 'key-missing' // the helper runs, no YubiKey is plugged in
   | 'register' // the account has no key: offer to register the plugged-in one
   | 'registering' // self-registration running
-  | 'pending' // the key waits for the approval of an administrator
+  | 'pending' // the key waits for the approval of an administrator (stage 2, or the API does not require the proof)
   | 'rejected' // an administrator rejected the key
   | 'revoked' // the key was revoked
   | 'wrong-key' // another YubiKey than the registered one is plugged in
@@ -48,6 +54,26 @@ interface GateState {
   // fingerprint of the key plugged in, as the helper reports it
   helperFingerprint?: string;
   errorKind?: HardwareKeyGateErrorKind;
+  // the level of the API's hardware-key login, from the last status
+  level?: HardwareKeyLevel;
+  // the session is proven with a key that still waits for the approval of an administrator (stage 1)
+  keyPending: boolean;
+}
+
+// What the open gate shows about the key that proved a token: whether it waits for the approval, and its code.
+interface ProvenKey {
+  pending: boolean;
+  fingerprint?: string;
+}
+
+// An API without the level field behaves as stage 2: only an approved key proves.
+function levelOf(status: HardwareKeyStatus): HardwareKeyLevel {
+  return status.level ?? HardwareKeyLevel.APPROVED;
+}
+
+// the key of a proven session, from the status the API answered for it
+function provenKeyOf(status: HardwareKeyStatus): ProvenKey {
+  return { pending: status.proven && status.keyState === HardwareKeyState.PENDING, fingerprint: status.fingerprint };
 }
 
 // How often the gate looks again by itself while it waits for something outside the page.
@@ -73,8 +99,12 @@ const STALE = Symbol('stale');
 // Tokens for which the API said that no proof is needed; the gate of the next staff screen does not ask again.
 const openTokens = new Set<string>();
 
+// Proven tokens and their key, so the gate of the next staff screen shows a pending key without asking again.
+const provenKeys = new Map<string, ProvenKey>();
+
 export function forgetHardwareKeyStatus(): void {
   openTokens.clear();
+  provenKeys.clear();
 }
 
 // setTimeout takes at most 2^31-1 ms (about 24.8 days); a longer delay fires at once.
@@ -116,6 +146,8 @@ export interface HardwareKeyGate {
   fingerprint?: string;
   helperFingerprint?: string;
   errorKind?: HardwareKeyGateErrorKind;
+  level?: HardwareKeyLevel;
+  keyPending: boolean;
   confirm: () => void;
   register: () => void;
   retry: () => void;
@@ -136,16 +168,24 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const hardwareKeySession = useMemo(() => readHardwareKeySession(token), [token]);
 
   // a gate that can decide without the API opens at once, without a spinner in between
-  const [state, setState] = useState<GateState>(() => ({
-    step: stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn, proofFor) ?? 'checking',
-    renewal: false,
-  }));
+  const [state, setState] = useState<GateState>(() => {
+    // a gate without a token finds nothing here
+    const known = provenKeys.get(token as string);
+    return {
+      step: stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn, proofFor) ?? 'checking',
+      renewal: false,
+      keyPending: known?.pending ?? false,
+      fingerprint: known?.fingerprint,
+    };
+  });
   const attempt = useRef(0);
   const retryAction = useRef<RetryAction>('check');
   const renewalRef = useRef(false);
   renewalRef.current = state.renewal;
   const stepRef = useRef(state.step);
   stepRef.current = state.step;
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   const update = useCallback((patch: Partial<GateState>) => setState((prev) => ({ ...prev, ...patch })), []);
 
@@ -199,10 +239,11 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   );
 
   const finish = useCallback(
-    (accessToken: string) => {
+    (accessToken: string, key: ProvenKey) => {
       openTokens.add(accessToken);
+      provenKeys.set(accessToken, key);
       setAuthToken(accessToken);
-      update({ step: 'open', renewal: false });
+      update({ step: 'open', renewal: false, keyPending: key.pending });
     },
     [setAuthToken, update],
   );
@@ -238,13 +279,15 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         if (quiet && stepRef.current === 'wrong-key' && !helper.fingerprint) return;
 
         const status = await guard(api.getStatus());
-        update({ fingerprint: status.fingerprint, helperFingerprint: helper.fingerprint });
+        const level = levelOf(status);
+        const keyPending = status.keyState === HardwareKeyState.PENDING;
+        update({ fingerprint: status.fingerprint, helperFingerprint: helper.fingerprint, level });
 
+        // at stage 1 a key that waits for the approval proves the session: the sign-in goes on with it
+        if (keyPending && level !== HardwareKeyLevel.REGISTERED) return update({ step: 'pending' });
         switch (status.keyState) {
           case HardwareKeyState.NONE:
             return update({ step: 'register' });
-          case HardwareKeyState.PENDING:
-            return update({ step: 'pending' });
           case HardwareKeyState.REJECTED:
             return update({ step: 'rejected' });
           case HardwareKeyState.REVOKED:
@@ -265,7 +308,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
           try {
             const { accessToken } = await guard(api.verifyLogin(challenge.challenge, signature));
-            return finish(accessToken);
+            return finish(accessToken, { pending: keyPending, fingerprint: status.fingerprint });
           } catch (e) {
             const code = (e as Partial<ApiError>)?.code;
             if (retry === 0 && code === HardwareKeyErrorCode.CHALLENGE_INVALID) continue;
@@ -299,11 +342,13 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           attestationIntermediate: attestation.attestationIntermediate,
         }),
       );
+      // at stage 1 the registered key signs in at once; otherwise it waits for the approval
+      if (stateRef.current.level === HardwareKeyLevel.REGISTERED) return run(false);
       update({ step: 'pending', fingerprint: key.fingerprint });
     } catch (e) {
       fail(e, 'register');
     }
-  }, [api, fail, startAttempt, update]);
+  }, [api, fail, run, startAttempt, update]);
 
   // Does this session need the proof at all?
   const check = useCallback(async () => {
@@ -321,10 +366,12 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       const status = await guard(api.getStatus());
       const forced = proofFor.includes(hardwareKeySession?.role as string);
       if ((status.required || forced) && !status.proven) {
-        return update({ step: 'confirm', fingerprint: status.fingerprint });
+        return update({ step: 'confirm', fingerprint: status.fingerprint, level: levelOf(status) });
       }
       openTokens.add(sessionToken);
-      update({ step: 'open' });
+      const key = provenKeyOf(status);
+      if (status.proven) provenKeys.set(sessionToken, key);
+      update({ step: 'open', level: levelOf(status), keyPending: key.pending, fingerprint: status.fingerprint });
     } catch (e) {
       // an API without the hardware-key routes needs no proof; it enforces the roles itself
       if ((e as Partial<ApiError>)?.statusCode === 404) {
@@ -355,6 +402,24 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     if (state.step !== 'open' || !proven || expiresAt == null) return;
     return runAt(expiresAt - HARDWARE_KEY_RENEWAL_LEAD_MS, () => update({ step: 'confirm', renewal: true }));
   }, [state.step, proven, expiresAt, update]);
+
+  // A proven token the gate opened without the API (for example after a reload): it asks once whether the key that
+  // proved it still waits for the approval, so the open screen says so. A failed answer shows nothing.
+  useEffect(() => {
+    if (state.step !== 'open' || !proven || !token || provenKeys.has(token)) return;
+    let stopped = false;
+    api.getStatus().then(
+      (status) => {
+        const key = provenKeyOf(status);
+        provenKeys.set(token, key);
+        if (!stopped) update({ keyPending: key.pending, fingerprint: status.fingerprint, level: levelOf(status) });
+      },
+      () => undefined,
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [state.step, proven, token, api, update]);
 
   // A token that ran out cannot ask for a proof any more.
   useEffect(() => {
@@ -407,6 +472,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     fingerprint: state.fingerprint,
     helperFingerprint: state.helperFingerprint,
     errorKind: state.errorKind,
+    level: state.level,
+    keyPending: state.keyPending,
     confirm: () => run(false),
     register,
     retry,
