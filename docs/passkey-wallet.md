@@ -109,8 +109,9 @@ und eine spätere Anmeldung stellt sie nicht von selbst wieder her. Wiederherste
 bleiben auf dem Gerät. Danach steht über der Liste, dass das DFX-Konto verknüpft ist.
 
 Ausstehende, laufende und nicht zugeordnete Einträge sind gelb mit ihrem Zustand markiert; fehlgeschlagene und
-zurückerstattete Einträge nennen ihren Zustand rot. Sie zeigen den Betrag, der bezahlt wurde; was zurückkam, steht auf
-ihrer Seite unter **Returned to you**.
+zurückerstattete Einträge nennen ihren Zustand rot. Ein Kauf, Verkauf, Tausch oder eine Auszahlung, die fehlschlug oder
+zurückkam, zeigt den Betrag, der bezahlt wurde; was zurückkam, steht auf ihrer Seite unter **Returned to you**. Eine
+zurückerstattete Bankeinzahlung zeigt beide Beträge, die Einzahlung und die Rückzahlung an den Absender.
 
 Unter der Liste lädt **Export for CoinTracking (CSV)** alle abgeschlossenen Einträge als CSV-Datei für CoinTracking.
 **Export without the DFX account (CSV)** lässt die Käufe, Verkäufe, Tausche und Empfehlungsprämien weg, die der

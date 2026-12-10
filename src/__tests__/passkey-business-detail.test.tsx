@@ -241,6 +241,28 @@ describe('PasskeyBusinessDetail', () => {
     expect(screen.queryByRole('region', { name: 'Chain transactions' })).not.toBeInTheDocument();
   });
 
+  it('shows a returned bank deposit with both legs and nothing as returned to the user', async () => {
+    const deposit: BusinessDetail = {
+      id: 'd-T-9',
+      kind: 'deposit',
+      state: 'returned',
+      time: CREATED,
+      legs: [],
+      fiatLegs: [
+        { currency: 'EUR', amount: '100.00', direction: 'in' },
+        { currency: 'EUR', amount: '99.00', direction: 'out' },
+      ],
+      chainTxIds: [],
+      dfxReference: 'T-9',
+    };
+    mockUseWalletApi.mockReturnValue(client({ getHistoryEntry: jest.fn().mockResolvedValue(deposit) }));
+
+    await show('d-T-9');
+
+    expect(screen.getByText('+100.00 EUR / −99.00 EUR', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.queryByText('Returned to you', { selector: 'dt' })).not.toBeInTheDocument();
+  });
+
   it('shows no balance movements and nothing that came back for an entry without them', async () => {
     mockUseWalletApi.mockReturnValue(client());
     await show();

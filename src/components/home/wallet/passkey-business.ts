@@ -428,7 +428,10 @@ const ICONS: Record<BusinessKind, PasskeyTx['type']> = {
 
 // What an entry paid and, for a failed or returned entry, what came back: wallet-api answers such an entry with the
 // `out` legs that were paid and `in` legs of what was released or returned (wallet-api#120, README "Fiat balances").
-// Every other entry shows all its legs as paid.
+// An entry of an incoming kind is the other way round (a returned bank deposit: the deposit `in`, its chargeback to the
+// sender `out`), so it is never split and shows all its legs as before. Every other entry shows all its legs as paid.
+const INCOMING_KINDS: ReadonlySet<BusinessKind> = new Set<BusinessKind>(['deposit', 'receive', 'referral']);
+
 export interface EntryLegs {
   legs: BusinessLeg[];
   fiatLegs: BusinessFiatLeg[];
@@ -442,6 +445,7 @@ export function entryLegs(entry: BusinessEntry): EntryLegs {
   const all: { direction: BusinessDirection }[] = [...legs, ...fiatLegs];
   const cameBack =
     businessFailed(entry.state) &&
+    !INCOMING_KINDS.has(entry.kind) &&
     all.some((leg) => leg.direction === 'out') &&
     all.some((leg) => leg.direction === 'in');
   if (!cameBack) return { legs, fiatLegs, returnedLegs: [], returnedFiatLegs: [] };

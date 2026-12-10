@@ -274,6 +274,28 @@ describe('entryLegs', () => {
     expect(returnedText(split)).toBe('+0.009 BTC / +5.00 CHF');
   });
 
+  it('never splits a returned bank deposit: its out leg is the chargeback to the sender, not what came back', () => {
+    const deposit = entry({
+      kind: 'deposit',
+      state: 'returned',
+      legs: [],
+      fiatLegs: [
+        { currency: 'EUR', amount: '100.00', direction: 'in' },
+        { currency: 'EUR', amount: '99.00', direction: 'out' },
+      ],
+    });
+    const split = entryLegs(deposit);
+    expect(split.fiatLegs).toHaveLength(2);
+    expect(returnedText(split)).toBe('');
+    expect(businessRow(deposit, t, 'en-US')).toMatchObject({
+      amount: '+100.00 EUR / −99.00 EUR',
+      direction: 'out',
+      statusLabel: 'Returned',
+    });
+    expect(returnedText(entryLegs({ ...deposit, kind: 'receive' }))).toBe('');
+    expect(returnedText(entryLegs({ ...deposit, kind: 'referral' }))).toBe('');
+  });
+
   it('keeps every leg of a completed entry, and of a failed one that only paid or only received', () => {
     const completed = entryLegs(entry());
     expect(completed.legs).toHaveLength(2);
