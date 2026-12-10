@@ -271,7 +271,10 @@ describe('password wallet: wallet-api never receives the password, the words or 
     expect(leaks(api.requests, secrets)).toEqual([]);
     // Set-up, unlock and the words each derived the password key through the package's Argon2id.
     expect(mockKdf.calls).toBe(3);
-  }, 120000);
+    // Three real memory-hard derivations: about 40 s alone on 4 cores, but more than 120 s while the full Jest suite
+    // runs beside it on the GitHub runner (PR CI of DFXswiss/app#1864 and #1809, 2026-12-10). The limit leaves room
+    // for that load and stays within the time of the Unit tests job.
+  }, 300000);
 
   it('sends nothing but reads when the password is wrong, and nothing that names the password', async () => {
     const client = createWalletClient();
