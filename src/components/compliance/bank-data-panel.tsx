@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useState } from 'react';
 import { BankDataAlternative, BankDataInfo, UserDataDetail } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
@@ -16,6 +17,23 @@ interface BankDataReviewPanelProps {
 type DecisionValue = '' | 'Akzeptiert' | 'Abgelehnt';
 
 type YesNo = '' | 'Ja' | 'Nein';
+
+/**
+ * A bank data row the customer entered (type User) that was never checked or decided. The API's verification job
+ * skips this type, so without a decision here it stays undecided for good. The API matches an unassigned bank
+ * transfer to an account by the sender IBAN only through an approved row, so approving it here is what lets such a
+ * payment be assigned when the sender name does not match the verified name strictly.
+ */
+export function isUncheckedCustomerBankData(entry: BankDataInfo): boolean {
+  return entry.type === 'User' && entry.status == null && entry.approved == null;
+}
+
+/** Rows Compliance may approve or reject: the API's ManualReview rows (except Ident) and unchecked customer rows. */
+export function isReviewableBankData(entry: BankDataInfo): boolean {
+  // Ident-type bank data is created from KYC ident results and not relevant for compliance review.
+  if (entry.type === 'Ident') return false;
+  return entry.status === 'ManualReview' || isUncheckedCustomerBankData(entry);
+}
 
 function AlternativeRows({ alt, verifiedName }: { alt: BankDataAlternative; verifiedName: string }): JSX.Element {
   const [sameVerifiedNamePerson, setSameVerifiedNamePerson] = useState<YesNo>('');
@@ -36,7 +54,7 @@ function AlternativeRows({ alt, verifiedName }: { alt: BankDataAlternative; veri
         <Row label="type" value={alt.type ?? '-'} />
       </div>
 
-      <div className="mt-3 flex flex-col gap-2 bg-yellow-50 rounded px-3 py-2">
+      <div className="mt-3 flex flex-col gap-2 bg-dfxYellow-500/10 rounded px-3 py-2">
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm text-dfxBlue-800">
             Handelt es sich bei &quot;{currentVerifiedName}&quot; und &quot;{altVerifiedName}&quot; wirklich um die
@@ -93,25 +111,22 @@ function BankDataEntry({
   isSaving: boolean;
 }): JSX.Element {
   const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
-  const [decision, setDecision] = useState<DecisionValue>(
-    entry.status === 'Completed' ? 'Akzeptiert' : entry.status === 'Failed' ? 'Abgelehnt' : '',
-  );
+  // Only undecided rows reach this form (ManualReview or an unchecked customer row), so it starts without a decision.
+  const [decision, setDecision] = useState<DecisionValue>('');
   const [isProcessing, setIsProcessing] = useState(false);
   const nameMismatch = verifiedName && entry.name && verifiedName.toLowerCase() !== entry.name.toLowerCase();
 
-  async function handleSave(): Promise<void> {
-    if (!decision || !clerk) return;
+  async function runDecision(action: (id: number, clerk: string) => Promise<void>, editor: string): Promise<void> {
     setIsProcessing(true);
     try {
-      if (decision === 'Akzeptiert') {
-        await onApprove(entry.id, clerk);
-      } else {
-        await onReject(entry.id, clerk);
-      }
+      await action(entry.id, editor);
     } finally {
       setIsProcessing(false);
     }
   }
+
+  const action = decision === 'Akzeptiert' ? onApprove : decision === 'Abgelehnt' ? onReject : undefined;
+  const handleSave = action && clerk ? () => void runDecision(action, clerk) : undefined;
 
   return (
     <div className="flex flex-col gap-4">
@@ -121,6 +136,16 @@ function BankDataEntry({
         {statusBadge(entry.status ?? '-')}
         <span className="text-xs text-dfxGray-700">Eingangsdatum: {formatSwissDate(entry.created)}</span>
       </div>
+
+      {isUncheckedCustomerBankData(entry) && (
+        <div
+          data-testid="unchecked-customer-bank-data"
+          className="bg-dfxYellow-500/10 border border-dfxYellow-500 rounded-lg px-3 py-2 text-sm text-dfxBlue-800"
+        >
+          Vom Kunden erfasste IBAN ohne automatische Prüfung. Eine Freigabe ordnet eingehende Zahlungen von dieser IBAN
+          dem Kunden zu.
+        </div>
+      )}
 
       {/* Checks */}
       <div>
@@ -173,51 +198,42 @@ function BankDataEntry({
         </div>
       )}
 
-      {entry.status === 'ManualReview' ? (
-        <>
-          {/* Decision */}
-          <div className="bg-white rounded-lg shadow-sm px-3 py-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-dfxBlue-800 font-medium">Die Bank-Daten werden:</span>
-              <select
-                className={`ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded ${
-                  decision === 'Akzeptiert'
-                    ? 'bg-dfxGreen-100/20 text-dfxGreen-100'
-                    : decision === 'Abgelehnt'
-                      ? 'bg-dfxRed-100/20 text-dfxRed-100'
-                      : 'bg-white text-dfxBlue-800'
-                }`}
-                value={decision}
-                onChange={(e) => setDecision(e.target.value as DecisionValue)}
-              >
-                <option value="">—</option>
-                <option value="Akzeptiert">Akzeptiert</option>
-                <option value="Abgelehnt">Abgelehnt</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow-sm px-3 py-3">
-            <StaffIdentityBlock label="Editor:" />
-          </div>
-
-          {/* Save */}
-          <div>
-            <button
-              className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
-              onClick={handleSave}
-              disabled={isSaving || isProcessing || isLoadingClerk || !decision || !clerk}
-            >
-              {isProcessing ? 'Speichern...' : 'Speichern'}
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="bg-dfxGray-100 border border-dfxGray-300 rounded-lg px-3 py-2 text-sm text-dfxGray-700">
-          Diese Bank-Daten haben Status {entry.status ?? '-'} und können von Compliance nur im Status ManualReview
-          bearbeitet werden.
+      {/* Decision */}
+      <div className="bg-white rounded-lg shadow-sm px-3 py-3">
+        <div className="flex items-center justify-between">
+          <span className="text-sm text-dfxBlue-800 font-medium">Die Bank-Daten werden:</span>
+          <select
+            className={`ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded ${
+              decision === 'Akzeptiert'
+                ? 'bg-dfxGreen-100/20 text-dfxGreen-100'
+                : decision === 'Abgelehnt'
+                  ? 'bg-dfxRed-100/20 text-dfxRed-100'
+                  : 'bg-white text-dfxBlue-800'
+            }`}
+            value={decision}
+            onChange={(e) => setDecision(e.target.value as DecisionValue)}
+          >
+            <option value="">—</option>
+            <option value="Akzeptiert">Akzeptiert</option>
+            <option value="Abgelehnt">Abgelehnt</option>
+          </select>
         </div>
-      )}
+      </div>
+
+      <div className="bg-white rounded-lg shadow-sm px-3 py-3">
+        <StaffIdentityBlock label="Editor:" />
+      </div>
+
+      {/* Save */}
+      <div>
+        <button
+          className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
+          onClick={handleSave}
+          disabled={!handleSave || isSaving || isProcessing || isLoadingClerk}
+        >
+          {isProcessing ? 'Speichern...' : 'Speichern'}
+        </button>
+      </div>
     </div>
   );
 }
@@ -229,8 +245,7 @@ export function BankDataReviewPanel({
   onReject,
   isSaving,
 }: BankDataReviewPanelProps): JSX.Element {
-  // Ident-type bank data is created from KYC ident results and not relevant for compliance review.
-  const pendingEntries = bankDatas.filter((b) => b.type !== 'Ident' && b.status === 'ManualReview');
+  const pendingEntries = bankDatas.filter(isReviewableBankData);
   const verifiedName = String(userData.verifiedName ?? '');
 
   if (pendingEntries.length === 0) {

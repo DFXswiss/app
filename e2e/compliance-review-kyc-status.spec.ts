@@ -99,10 +99,22 @@ interface KycStepFixture {
   created: string;
 }
 
-// Fixtures may drop the account type, carry KYC steps or AML comments, which the base fixture does not
-type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' | 'transactions'> & {
+interface BankDataFixture {
+  id: number;
+  iban: string;
+  name: string;
+  type: string;
+  status: string | null;
+  approved: boolean | null;
+  active: boolean;
+  created: string;
+}
+
+// Fixtures may drop the account type, carry KYC steps, bank data or AML comments, which the base fixture does not
+type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' | 'transactions' | 'bankDatas'> & {
   userData: Omit<typeof complianceFixture.userData, 'accountType'> & { accountType?: string };
   kycSteps: KycStepFixture[];
+  bankDatas: BankDataFixture[];
   transactions: (Omit<
     (typeof complianceFixture.transactions)[number],
     | 'buyCryptoId'
@@ -594,6 +606,54 @@ test.describe('Compliance review KYC and AML actions', () => {
     await expect(page.getByText('Kommentar:')).toBeVisible();
 
     await expect(page).toHaveScreenshot('compliance-review-statutes-without-account-type.png', {
+      fullPage: true,
+    });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('shows the decision form for customer-entered bank data without status', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+
+    // The customer entered the IBAN; the API never checks type User, so the row has no status and no decision.
+    const bankDataFixture: ComplianceFixture = {
+      ...structuredClone(complianceFixture),
+      transactions: [],
+      kycSteps: [],
+      bankDatas: [
+        {
+          id: 92725,
+          iban: 'CH9300762011623852957',
+          name: 'T Customer',
+          type: 'User',
+          status: null,
+          approved: null,
+          active: true,
+          created: '2026-11-20T09:15:00.000Z',
+        },
+      ],
+    };
+
+    const { unexpectedRequests } = await installSyntheticApi(page, bankDataFixture);
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=bankDataReview`);
+
+    await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toBeVisible();
+    await expect(page.getByText('Die Bank-Daten werden:')).toBeVisible();
+    await expect(page.getByText(/Handelt es sich bei "Test Customer" und "T Customer"/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
+
+    await expect(page).toHaveScreenshot('compliance-review-bank-data-customer-unchecked.png', {
+      fullPage: true,
+    });
+
+    await page
+      .locator('select')
+      .filter({ has: page.locator('option[value="Akzeptiert"]') })
+      .selectOption('Akzeptiert');
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+
+    await expect(page).toHaveScreenshot('compliance-review-bank-data-customer-accept.png', {
       fullPage: true,
     });
 
