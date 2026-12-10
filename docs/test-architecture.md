@@ -272,12 +272,6 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   with an access key (Create Payment and the payment it drives) is not written yet and stays `test.fixme`, and the
   jobs that confirm and forward payments stay off. A green run proves nothing about a Lightning invoice, the POS flow
   with an access key or a settled payment.
-- **The mixed payment routes list case does not run until the screen handles a route without deposit.**
-  `GET /v1/route` sends a sell route without `deposit` while one of its chains is switched off at runtime, which
-  `src/screens/payment-routes.screen.tsx` reads unchecked and throws on. The mixed `/routes` case of
-  `e2e-stack/specs/payment-links.spec.ts` (buy, sell, payment link and pending payment) is marked `test.fixme` until
-  DFXswiss/app#1810 fixes the screen. A green run proves nothing about the payment routes list with a buy, a sell and a
-  payment-link route.
 - **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
   `api` service. The
   stack's network has no route out, so each lookup of an external host name fails only after about 5 s and holds a

@@ -1002,10 +1002,6 @@ test.describe('Payment links / routes / invoice', () => {
   test('/routes: buy, sell, payment link and pending payment appear; Create Payment Link stays hidden', async ({
     page,
   }) => {
-    // A sell route can come without `deposit` (a chain switched off at runtime), which payment-routes.screen.tsx on
-    // develop reads unchecked and throws on; DFXswiss/app#1810 fixes the screen and runs this case. Declared in
-    // docs/test-architecture.md (reality declaration, payment routes list).
-    test.fixme(true, 'the payment routes screen throws on a route without deposit until DFXswiss/app#1810');
     const user = await createUser({ tag: 'pl-routes-mixed', language: 'EN', kycLevel: 30, completePersonalData: true });
     const buy = await createBuy(user.jwt);
     const { sellId } = await createSell(user.jwt, { blockchain: 'Ethereum' });
