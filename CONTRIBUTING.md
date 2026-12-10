@@ -363,13 +363,14 @@ in that race; the new commit needs its own Review 1 comment. The gate acts only 
   Without `base` the unit tests run the whole Jest suite.
 
 **Branches from before this rule:** Before each dispatch the gate reads the light workflow file at the head commit and
-passes only the inputs that file declares. It reads the file through the API as data (with `yq`); nothing of it runs in
-the gate. A branch created before this rule carries the old `pr.yml`, whose `workflow_dispatch` declares `pr_number`
-and `base_ref` instead of `pr`, `head` and `base`: the gate passes those, logs a notice, and the old `pr.yml` runs its
-jobs on the tip of the branch, without the head check. Its jobs carry the old draft/label gate, which is true on any
-`workflow_dispatch`, and `base_ref` keeps the related-tests scope of the unit tests. A file without inputs is started
-without inputs, with a notice; a missing file, one without `workflow_dispatch`, or one that requires an input the gate
-cannot fill is skipped with a notice. A failure to read the file or to dispatch fails the gate run. When the gate skips
+starts it only when that file declares the input `head`. It reads the file through the API as data (with `yq`);
+nothing of it runs in the gate, and it passes only the inputs `pr`, `head` and `base` the file declares. A branch
+created before this rule carries the old `pr.yml`, whose `workflow_dispatch` declares `pr_number` and `base_ref` but no
+`head`: the gate does not start it, because it would run without the head check, in a group no canceller reaches, with
+the whole Jest suite. The same holds for a file without inputs, without `workflow_dispatch`, or a missing one; each gets
+a notice with the remedy: take `develop` into the branch once, then post Review 1 for the new head. A file that
+declares `head` but requires an input the gate cannot fill is skipped with a notice. A failure to read the file or to
+dispatch fails the gate run. When the gate skips
 `pr.yml` on an old branch, the required checks `Lint and Markdown format` and `Build and test` never run on that head
 and the pull request cannot become Ready or be merged. The remedy, by the owner's order for such branches, is to merge
 `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new

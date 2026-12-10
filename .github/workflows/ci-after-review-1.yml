@@ -29,11 +29,13 @@
 # Then it dispatches every light workflow on the head branch. A light job fails a dispatch in its first
 # step when `inputs.head` is no longer the tip of the branch.
 # Before each dispatch it reads that workflow file at the head commit through the API (as data, with
-# yq; nothing of it runs here) and passes only the inputs the file declares: pr, head, base of today's
-# pr.yml, or pr_number, base_ref of the pr.yml from before this rule (whose jobs run on any
-# workflow_dispatch; base_ref keeps the related-tests scope). A file without inputs is dispatched
-# without inputs, with a notice. A file that is missing, has no workflow_dispatch or requires an input
-# the gate cannot fill is skipped with a notice. An API or dispatch failure fails the gate run.
+# yq; nothing of it runs here) and dispatches it only when the file declares the input head, passing
+# the inputs pr, head and base it declares. Any other file (the pr.yml from before this rule with
+# pr_number/base_ref, a file without inputs, without workflow_dispatch, or missing) is not started: it
+# would run without the head check, in a group no canceller reaches, with the whole Jest suite. Its
+# notice names the remedy: take develop into the branch once, then post Review 1 for the new head. A
+# file that requires an input the gate cannot fill is skipped with a notice. An API or dispatch failure
+# fails the gate run.
 #
 # By hand (a person, for example on a draft that got `ci` after its Review 1):
 #   gh workflow run ci-after-review-1.yml --repo DFXswiss/app --ref develop -f pr=<number>
@@ -156,7 +158,7 @@ jobs:
           for workflow in $light_workflows; do
             if ! file=$(gh api -H 'Accept: application/vnd.github.raw' "repos/${REPO}/contents/.github/workflows/${workflow}?ref=${head_sha}" 2>&1); then
               if grep -q 'HTTP 404' <<< "$file"; then
-                echo "::notice::${head_ref} has no .github/workflows/${workflow}; skipped."
+                echo "::notice::${head_ref} has no .github/workflows/${workflow}; not started. Take develop into the branch once, then post Review 1 for the new head."
                 continue
               fi
               echo "::error::Could not read ${workflow} at ${head_sha}: ${file}"
@@ -165,18 +167,25 @@ jobs:
             spec=$(yq -o=json '.' <<< "$file")
             dispatch=$(jq -r '.on | if type == "string" then . == "workflow_dispatch" elif type == "array" then index("workflow_dispatch") != null elif type == "object" then has("workflow_dispatch") else false end' <<< "$spec")
             if [ "$dispatch" != 'true' ]; then
-              echo "::notice::${workflow} on ${head_ref} has no workflow_dispatch; skipped. Bring develop into the branch."
+              echo "::notice::${workflow} on ${head_ref} has no workflow_dispatch; not started. Take develop into the branch once, then post Review 1 for the new head."
               continue
             fi
             inputs=$(jq -r '(.on | objects | .workflow_dispatch | objects | .inputs | objects) // {} | to_entries[] | "\(.key) \(.value.required // false)"' <<< "$spec")
+            # Only a file that declares the input head is started: its jobs fail a dispatch whose branch moved. A file
+            # from before this rule (inputs pr_number/base_ref, or none) would run without that check, in an old group
+            # no canceller reaches, with the whole Jest suite.
+            if ! grep -q '^head ' <<< "$inputs"; then
+              echo "::notice::${workflow} on ${head_ref} predates the CI start rule (no input head); not started. Take develop into the branch once, then post Review 1 for the new head."
+              continue
+            fi
             args=()
             missing=''
             while read -r name required; do
               [ -n "$name" ] || continue
               case "$name" in
-                pr | pr_number) value="$PR" ;;
+                pr) value="$PR" ;;
                 head) value="$head_sha" ;;
-                base | base_ref) value="$base_ref" ;;
+                base) value="$base_ref" ;;
                 *) value='' ;;
               esac
               if [ -n "$value" ]; then
@@ -188,9 +197,6 @@ jobs:
             if [ -n "$missing" ]; then
               echo "::notice::${workflow} on ${head_ref} requires inputs the gate cannot fill (${missing# }); skipped. A person starts it by hand."
               continue
-            fi
-            if ! grep -q '^head ' <<< "$inputs"; then
-              echo "::notice::${workflow} on ${head_ref} predates the CI start rule (no input head); started it with the inputs it declares (${args[*]:-none}), without the head check. Bring develop into the branch."
             fi
             if ! err=$(gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" "${args[@]}" 2>&1); then
               echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"

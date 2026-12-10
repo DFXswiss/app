@@ -956,9 +956,10 @@ export const GATE_DISPATCH_PIECES = [
   `spec=$(yq -o=json '.' <<< "$file")`,
   `dispatch=$(jq -r '.on | if type == "string" then . == "workflow_dispatch" elif type == "array" then index("workflow_dispatch") != null elif type == "object" then has("workflow_dispatch") else false end' <<< "$spec")`,
   `inputs=$(jq -r '(.on | objects | .workflow_dispatch | objects | .inputs | objects) // {} | to_entries[] | "\\(.key) \\(.value.required // false)"' <<< "$spec")`,
-  'pr | pr_number) value="$PR" ;;',
+  'pr) value="$PR" ;;',
   'head) value="$head_sha" ;;',
-  'base | base_ref) value="$base_ref" ;;',
+  'base) value="$base_ref" ;;',
+  `if ! grep -q '^head ' <<< "$inputs"; then`,
   `if ! err=$(${GATE_DISPATCH} 2>&1); then`,
 ];
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1102,9 +1103,17 @@ export const OLD_PR_YML =
 const RUN = 'workflow run pr.yml --repo o/r --ref feature';
 export const DISPATCH_CASES = [
   { name: "today's pr.yml", file: 'CURRENT', exit: 0, calls: [`${RUN} -f pr=7 -f head=abc -f base=develop`], notice: false },
-  { name: 'pr.yml before this rule', file: OLD_PR_YML, exit: 0, calls: [`${RUN} -f pr_number=7 -f base_ref=develop`], notice: true },
-  { name: 'dispatch without inputs', file: 'on:\n  push:\n  workflow_dispatch:\njobs: {}\n', exit: 0, calls: [RUN], notice: true },
-  { name: 'list form', file: 'on: [push, workflow_dispatch]\njobs: {}\n', exit: 0, calls: [RUN], notice: true },
+  // Only a file that declares the input head is started; the old pr.yml and a file without inputs are not.
+  { name: 'pr.yml before this rule', file: OLD_PR_YML, exit: 0, calls: [], notice: true },
+  { name: 'dispatch without inputs', file: 'on:\n  push:\n  workflow_dispatch:\njobs: {}\n', exit: 0, calls: [], notice: true },
+  { name: 'list form', file: 'on: [push, workflow_dispatch]\njobs: {}\n', exit: 0, calls: [], notice: true },
+  {
+    name: 'head and a required input the gate cannot fill',
+    file: 'on:\n  workflow_dispatch:\n    inputs:\n      head:\n        required: true\n      target:\n        required: true\njobs: {}\n',
+    exit: 0,
+    calls: [],
+    notice: true,
+  },
   { name: 'no workflow_dispatch', file: 'on:\n  push:\n    branches: [develop]\njobs: {}\n', exit: 0, calls: [], notice: true },
   {
     name: 'a required input the gate cannot fill',
@@ -1233,9 +1242,9 @@ export const DRAFT_ORDER_SENTENCES = [
 ];
 // The fallback for branches from before this rule, stated in CONTRIBUTING.md.
 export const OLD_BRANCH_SENTENCES = [
-  'Before each dispatch the gate reads the light workflow file at the head commit and passes only the inputs that file declares.',
-  'A branch created before this rule carries the old `pr.yml`, whose `workflow_dispatch` declares `pr_number` and `base_ref` instead of `pr`, `head` and `base`: the gate passes those, logs a notice, and the old `pr.yml` runs its jobs on the tip of the branch, without the head check.',
-  'A file without inputs is started without inputs, with a notice; a missing file, one without `workflow_dispatch`, or one that requires an input the gate cannot fill is skipped with a notice.',
+  'Before each dispatch the gate reads the light workflow file at the head commit and starts it only when that file declares the input `head`.',
+  'A branch created before this rule carries the old `pr.yml`, whose `workflow_dispatch` declares `pr_number` and `base_ref` but no `head`: the gate does not start it, because it would run without the head check, in a group no canceller reaches, with the whole Jest suite.',
+  'The same holds for a file without inputs, without `workflow_dispatch`, or a missing one; each gets a notice with the remedy: take `develop` into the branch once, then post Review 1 for the new head.',
 ];
 // The remedy for an old branch whose required checks never run, the safe way for a fork, and what runs on comments.
 export const FORK_AND_REMEDY_SENTENCES = [
@@ -2003,19 +2012,13 @@ test('the gate passes the inputs the workflow file at the head declares, skips w
   const plain = `for workflow in $light_workflows; do\n  gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"\ndone`;
   const found = dispatchProblems(plain);
   assert.ok(found.some((p) => p.startsWith('dispatch with pr.yml before this rule:')), found.join('\n'));
+  // The notice of a skipped old file names the remedy.
+  const run2 = parse(readWorkflow('ci-after-review-1.yml')).jobs.dispatch.steps[0].run;
+  assert.ok(run2.includes('predates the CI start rule (no input head); not started. Take develop into the branch once, then post Review 1 for the new head.'));
   assert.ok(!found.some((p) => p.startsWith("dispatch with today's pr.yml:")), found.join('\n'));
   assert.deepEqual(dispatchProblems('echo nothing'), ['the gate has no dispatch loop over $light_workflows']);
 });
 
-test("the old pr.yml runs its jobs on a dispatch with its own inputs", () => {
-  // Its jobs carried the draft/label gate `github.event_name != 'pull_request' || ...`, true on workflow_dispatch, and
-  // its Unit tests read `inputs.base_ref` for the related-tests scope.
-  const oldGate =
-    "github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')";
-  assert.equal(jobRuns(oldGate, { ...dispatchContext(SHA), inputs: { pr_number: '7', base_ref: 'develop' } }), true);
-  assert.equal(evaluate('github.base_ref || inputs.base_ref', { github: { base_ref: '' }, inputs: { base_ref: 'develop' } }), 'develop');
-  assert.deepEqual(Object.keys(parse(OLD_PR_YML).on.workflow_dispatch.inputs), ['pr_number', 'base_ref']);
-});
 
 test('(r) Release source branch is no required check of the guard or A38, so its skip passes nothing', () => {
   const prGuard = fs.readFileSync(new URL('.github/pr-guard.json', root), 'utf8');
@@ -2237,14 +2240,15 @@ export const MUTATIONS = [
   ['M48 gate on edited comments', 'ci-after-review-1.yml', 'types: [created]', 'types: [created, edited]', ['l']],
   // D2 (aligned with backend): the inputs come from the workflow file at the head.
   ['M49 always today\'s inputs, no file read', 'ci-after-review-1.yml', '--ref "$head_ref" "${args[@]}"', '--ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"', ['l']],
-  ['M50 old input pr_number not filled', 'ci-after-review-1.yml', 'pr | pr_number) value="$PR" ;;', 'pr) value="$PR" ;;', ['l']],
-  ['M51 old input base_ref not filled', 'ci-after-review-1.yml', 'base | base_ref) value="$base_ref" ;;', 'base) value="$base_ref" ;;', ['l']],
+  ['M50 the old input pr_number mapped again', 'ci-after-review-1.yml', 'pr) value="$PR" ;;', 'pr | pr_number) value="$PR" ;;', ['l']],
+  ['M51 the old input base_ref mapped again', 'ci-after-review-1.yml', 'base) value="$base_ref" ;;', 'base | base_ref) value="$base_ref" ;;', ['l']],
   ['M52 a missing file fails the gate', 'ci-after-review-1.yml', `if grep -q 'HTTP 404' <<< "$file"; then`, 'if false; then', ['l']],
   ['M53 an API failure passes', 'ci-after-review-1.yml', 'echo "::error::Could not read ${workflow} at ${head_sha}: ${file}"\n              exit 1', 'echo "::error::Could not read ${workflow} at ${head_sha}: ${file}"\n              continue', ['l']],
   ['M54 a dispatch failure passes', 'ci-after-review-1.yml', 'echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              exit 1', 'echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              true', ['l']],
-  ['M55 no workflow_dispatch fails instead of a skip', 'ci-after-review-1.yml', 'has no workflow_dispatch; skipped. Bring develop into the branch."\n              continue', 'has no workflow_dispatch; skipped. Bring develop into the branch."\n              exit 1', ['l']],
+  ['M55 no workflow_dispatch fails instead of a skip', 'ci-after-review-1.yml', 'has no workflow_dispatch; not started. Take develop into the branch once, then post Review 1 for the new head."\n              continue', 'has no workflow_dispatch; not started. Take develop into the branch once, then post Review 1 for the new head."\n              exit 1', ['l']],
   ['M56 a required unknown input is dispatched anyway', 'ci-after-review-1.yml', 'if [ -n "$missing" ]; then', 'if false; then', ['l']],
-  ['M57 no notice for an old file', 'ci-after-review-1.yml', `if ! grep -q '^head ' <<< "$inputs"; then`, 'if false; then', ['l']],
+  ['M57 an old file is started without the head check', 'ci-after-review-1.yml', `if ! grep -q '^head ' <<< "$inputs"; then`, 'if false; then', ['l']],
+  ['M69 an old file is started after its notice', 'ci-after-review-1.yml', 'then post Review 1 for the new head."\n              continue\n            fi\n            args=()', 'then post Review 1 for the new head."\n            fi\n            args=()', ['l']],
   ['M58 the list form of on is not read', 'ci-after-review-1.yml', ' elif type == "array" then index("workflow_dispatch") != null', '', ['l']],
   ['M59 dispatched twice', 'ci-after-review-1.yml', '            echo "Started ${workflow} on ${head_ref} for ${head_sha}', '            gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"\n            echo "Started ${workflow} on ${head_ref} for ${head_sha}', ['l']],
   // (d) of backend#6829: the complete trigger set of every workflow.
