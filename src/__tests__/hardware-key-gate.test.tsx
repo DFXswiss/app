@@ -466,24 +466,21 @@ describe('HardwareKeyGate', () => {
         },
       ],
       ['revoked', () => mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyRevoked'))],
-    ])(
-      'never switches to WebAuthn while the helper answers with a YubiKey %s',
-      async (_case, refuse) => {
-        mockApi.getStatus.mockResolvedValue(bothPaths);
-        const helper = { version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT };
-        mockHelper.getHelperStatus.mockResolvedValue(helper);
-        refuse();
-        renderGate();
+    ])('never switches to WebAuthn while the helper answers with a YubiKey %s', async (_case, refuse) => {
+      mockApi.getStatus.mockResolvedValue(bothPaths);
+      const helper = { version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT };
+      mockHelper.getHelperStatus.mockResolvedValue(helper);
+      refuse();
+      renderGate();
 
-        expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Confirm with YubiKey' })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
-        expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
-        expect(mockApi.createWebAuthnRegistrationOptions).not.toHaveBeenCalled();
-        expect(mockWebAuthn.get).not.toHaveBeenCalled();
-        expect(mockWebAuthn.create).not.toHaveBeenCalled();
-      },
-    );
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Confirm with YubiKey' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
+      expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+      expect(mockApi.createWebAuthnRegistrationOptions).not.toHaveBeenCalled();
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
+    });
 
     it('explains a registration the API refuses and runs it again on request', async () => {
       mockApi.getStatus.mockResolvedValue(noKey);

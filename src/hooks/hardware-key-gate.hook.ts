@@ -54,13 +54,7 @@ export type HardwareKeyGateStep =
 // synced passkey); already-registered: the key belongs to a registration already; blocked: the account may not use
 // the staff area; signature: the API refused the answer; helper-denied: the local helper refused to sign
 export type HardwareKeyGateErrorKind =
-  | 'network'
-  | 'registration'
-  | 'not-yubikey'
-  | 'already-registered'
-  | 'blocked'
-  | 'signature'
-  | 'helper-denied';
+  'network' | 'registration' | 'not-yubikey' | 'already-registered' | 'blocked' | 'signature' | 'helper-denied';
 
 // which path the gate took: the helper, or the WebAuthn fallback
 export type HardwareKeyGateMode = 'helper' | 'webauthn';
