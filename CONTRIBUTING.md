@@ -450,7 +450,14 @@ both of its triggers) and takes no runner, and its name `cancel older run` is no
 required check counts as passing). The deploy workflows keep their own serialized groups. A commit message with
 `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or a `skip-checks: true` trailer starts no `push`
 workflow, so the cancellers do not fire and the older run of that branch keeps running; such markers must not be used
-in this repository.
+in this repository. Closing a pull request that has a merge conflict starts no `pull_request` run at all, so its close
+cancels nothing; a later push of the branch or a newer run by hand in the same group still cancels the older run.
+
+No group key can collide with a branch: the keys of a pull request are `pr:<number>` (`light-pr-ci-pr:<number>`,
+`heavy:<suite>:pr:<number>`), and a git branch name can never contain `:`, so no push or dispatch on a branch enters
+such a group. The heavy groups separate the suite and the branch with `:` for the same reason. The one input-based key
+is the full-stack E2E's (`inputs.app`, else `inputs.branch`): a run for a pull request number such as `1872` shares the
+group of a branch named `1872`.
 
 **What still runs before Review 1:** no check, build, test or signal run of a pull request. Two runs belong to the
 review process itself and run only on A38 comments of the authors listed below (the gate then checks the poster's write permission, the guard judges the author itself), each without a checkout and without code of the pull
