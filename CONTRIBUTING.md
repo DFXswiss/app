@@ -345,7 +345,8 @@ that is neither deploy nor serialized control, control workflows included, lacks
 `${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}` (push-only:
 `${{ github.workflow }}-${{ github.ref }}`) with `cancel-in-progress: true`; a workflow outside the control list has
 `schedule` or `workflow_run`; a condition reacts to a label other than `ci`; a light workflow lacks
-`workflow_dispatch` or a `push` of `develop`, `staging` or `main`, or starts on anything but those, the gated
+`workflow_dispatch` or a `push` whose `branches` are exactly `develop`, `staging` and `main` (a missing or an extra
+branch fails; path filters may stay), or starts on anything but those, the gated
 `pull_request` and `workflow_call` (`pull_request_target` runs outside the control list nowhere); a deploy or
 serialized control workflow changes its pinned group or `cancel-in-progress` (deploys `deploy-dev`, `deploy-stg`,
 `deploy-prd`, `handbook-deploy` with `true`; `auto-release-pr` and the job group of `dfx pr guard` with `false`); a

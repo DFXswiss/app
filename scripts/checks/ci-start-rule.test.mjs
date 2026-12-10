@@ -78,7 +78,7 @@ export const PINNED_CONCURRENCY = {
   },
 };
 
-// The only triggers of a light workflow, and the branches its push may name.
+// The only triggers of a light workflow, and the branches its push must name: exactly these three, as a set.
 export const LIGHT_EVENTS = ['pull_request', 'push', 'workflow_dispatch', 'workflow_call'];
 export const PUSH_BRANCHES = ['develop', 'staging', 'main'];
 
@@ -292,9 +292,13 @@ export function problems(name, text) {
     if ('push' in on) {
       const push = on.push;
       const branches = push?.branches;
-      if (!Array.isArray(branches) || branches.length === 0 || !branches.every((b) => PUSH_BRANCHES.includes(b))) {
-        fail('f', `push must list branches out of ${PUSH_BRANCHES.join(', ')}`);
-      }
+      const listed = new Set(Array.isArray(branches) ? branches : []);
+      const exact =
+        Array.isArray(branches) &&
+        branches.length === listed.size &&
+        listed.size === PUSH_BRANCHES.length &&
+        PUSH_BRANCHES.every((b) => listed.has(b));
+      if (!exact) fail('f', `push must list exactly the branches ${PUSH_BRANCHES.join(', ')}`);
       for (const key of Object.keys(push ?? {})) {
         if (!['branches', 'paths', 'paths-ignore'].includes(key)) fail('f', `push has ${key}`);
       }
@@ -631,14 +635,39 @@ test('(f) a light workflow starts only on gated pull_request, push of develop/st
   );
   assert.match(
     light(good.replace('  push:\n    branches: [develop, staging, main]', '  push:')).join('\n'),
-    /\(f\) push must list branches/,
+    /\(f\) push must list exactly the branches/,
   );
   assert.match(
     light(good.replace('branches: [develop, staging, main]', 'branches: [develop, feature]')).join('\n'),
-    /\(f\) push must list branches/,
+    /\(f\) push must list exactly the branches/,
+  );
+  for (const branches of [
+    '[main]',
+    '[develop]',
+    '[develop, staging]',
+    '[develop, staging, main, feature]',
+    '[develop, develop, main]',
+  ]) {
+    assert.match(
+      light(good.replace('branches: [develop, staging, main]', `branches: ${branches}`)).join('\n'),
+      /\(f\) push must list exactly the branches/,
+      branches,
+    );
+  }
+  assert.deepEqual(light(good.replace('branches: [develop, staging, main]', 'branches: [main, develop, staging]')), []);
+  assert.deepEqual(
+    light(
+      good.replace(
+        'branches: [develop, staging, main]',
+        "branches: [develop, staging, main]\n    paths-ignore: ['**.md']",
+      ),
+    ),
+    [],
   );
   assert.match(
-    light(good.replace('branches: [develop, staging, main]', 'branches: [develop]\n    tags: [v*]')).join('\n'),
+    light(
+      good.replace('branches: [develop, staging, main]', 'branches: [develop, staging, main]\n    tags: [v*]'),
+    ).join('\n'),
     /\(f\) push has tags/,
   );
   assert.match(
