@@ -58,7 +58,7 @@ jobs:
             fi
             # also with a release pull request already open: a push to its head updates it
             if ! bash scripts/release-ancestry.sh "$base" "origin/$base" "origin/$head"; then
-              echo "::error::$head -> $base: the ancestry check failed; the release pull request is not opened, and an open one stays conflicting until the history is repaired (see above)."
+              echo "::error::$head -> $base: the ancestry check failed; the release pull request is not opened; an open one stays blocked (conflicting on GitHub, or failing Release source branch) until the history is repaired (see above)."
               failed="$failed $head->$base"
               continue
             fi
