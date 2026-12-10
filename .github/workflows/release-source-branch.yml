@@ -25,6 +25,12 @@ on:
 permissions:
   contents: read
 
+# A newer event of the same pull request cancels the older run; the newer run
+# checks the same head, so the check of the head is never left cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   release-source:
     name: Release source branch
