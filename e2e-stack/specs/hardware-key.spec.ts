@@ -22,6 +22,7 @@ import type { Page } from '@playwright/test';
 import { apiGet, expect, gotoWithSession, normPath, openScreen, queryOne, test } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import {
+  createFakeCredentialId,
   createFakeHardwareKey,
   FakeHelperState,
   loginStaff,
@@ -294,6 +295,31 @@ test.describe('Staff hardware-key login', () => {
       expect((await options).status()).toBe(503);
       await expect(page.getByRole('heading', { name: 'This browser cannot use your YubiKey' })).toBeVisible();
       expect(await keyCount(account)).toBe(0);
+    });
+
+    // adding a further YubiKey is always free: the confirm screen of an account with a WebAuthn credential offers it
+    test('without the helper, an account with a WebAuthn key may add another YubiKey from the confirm screen', async ({
+      page,
+    }) => {
+      const { jwt, account } = await loginStaff(90);
+      const webAuthnKeyId = await plantHardwareKey(account, createFakeHardwareKey(), 'Active', {
+        credentialId: createFakeCredentialId(),
+      });
+      await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
+
+      await gotoWithSession(page, '/hardware-key', jwt);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toBeVisible();
+      const options = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/registration/options'));
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+      // the first factor may add a key to an account that has one; this stack's app origin is no WebAuthn origin of
+      // the API (http on a host other than localhost), so the API answers WebAuthnUnavailable
+      expect((await options).status()).toBe(503);
+      await expect(page.getByRole('heading', { name: 'This browser cannot use your YubiKey' })).toBeVisible();
+      expect(await keyCount(account)).toBe(1);
+      expect(await keyStatus(webAuthnKeyId)).toBe('Active');
+      expect(await loginRecorded(webAuthnKeyId)).toBe(false);
     });
 
     test('a status error of the DFX YubiKey app asks to plug in the YubiKey and continues by itself', async ({

@@ -10,6 +10,7 @@ import { FakeHardwareKey, tokenClaims } from './hardware-key-proof';
 import { HARDWARE_KEY_STAFF_WALLETS, HardwareKeyStaffWallet } from './test-data';
 
 export {
+  createFakeCredentialId,
   createFakeHardwareKey,
   deterministicHardwareKey,
   plantHardwareKey,
