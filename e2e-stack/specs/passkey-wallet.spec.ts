@@ -12,12 +12,15 @@
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation), more than the balance, the passkey status and a diagnostic from Settings, the recovery phrase
  * checked against the shown address, the DFX Ultra explanation and setup choice opened from Settings (the stack
- * builds with loc.json, where the switch `ultra` is on), blocking the passkey, wallet-api unreachable at login, a
+ * builds with loc.json, where the switch `ultra` is on), a reload and a new tab keeping the open wallet without a
+ * passkey sign-in (only encrypted under a non-extractable key in the browser), "Use another passkey" ending that, a
+ * session wallet-api ended not being opened by a reload, blocking the passkey, wallet-api unreachable at login, a
  * passkey wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and
  * an invitation the server already has signing in no more on its own while a new invitation link does again, also
  * over an open DFX session of another account.
  *
- * What the tests plant: in wallet-api only a gap in the EUR price series (the failing price source); the invitation cases add referrers and their invitation wallets to the
+ * What the tests plant: in wallet-api a gap in the EUR price series (the failing price source) and the end of one
+ * wallet session (`wallet_session.expires_at`, as after its 12 hours); the invitation cases add referrers and their invitation wallets to the
  * DFX database (fixtures/invitation.ts). The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
@@ -44,14 +47,17 @@ import {
 import { cleanupCreatedData } from './fixtures/factories';
 import {
   backToDesk,
+  countPasskeySignIns,
   expectDesk,
   installPrfAuthenticator,
   loginWallet,
+  openKeptWallet,
   openReceiveAddress,
   openSendAmount,
   openWallet,
   registerWallet,
   reloadUntilShown,
+  signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
 import { regtestReceiveAddress } from './fixtures/bip84';
@@ -115,13 +121,112 @@ test.describe('Passkey wallet with wallet-api', () => {
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
 
-    // A reload ends the session (the keys live in the tab only). The same passkey opens the same wallet: the
-    // seed comes from the passkey's PRF output, so the address is the same.
+    // After "Use another passkey" a reload asks for the passkey. The same passkey opens the same wallet: the seed
+    // comes from the passkey's PRF output, so the address is the same.
+    await signOutWallet(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await loginWallet(page);
     expect(await openReceiveAddress(page)).toBe(address);
     expect(await device.passkeys()).toHaveLength(1);
+  });
+
+  test('a reload and a new tab keep the open wallet without a passkey sign-in; signing out ends that', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E reload wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+
+    // The reload opens the same wallet again, with no passkey sign-in and its keys: the same receive address.
+    const signIns = countPasskeySignIns(page);
+    await page.reload();
+    await expectDesk(page);
+    expect(await openReceiveAddress(page)).toBe(address);
+    await backToDesk(page, 'Receive');
+    expect(signIns()).toBe(0);
+
+    // A new tab of the same browser opens it as well.
+    const tab = await page.context().newPage();
+    const tabSignIns = countPasskeySignIns(tab);
+    await tab.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
+    await expectDesk(tab);
+    expect(await openReceiveAddress(tab)).toBe(address);
+    expect(tabSignIns()).toBe(0);
+    await tab.close();
+
+    // What the browser keeps holds the words only encrypted, under a key no script can read.
+    const kept = await page.evaluate(
+      () =>
+        new Promise<{ keys: string[]; extractable: unknown; algorithm: unknown; words: boolean }>((resolve, reject) => {
+          const open = indexedDB.open('dfx-wallet');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const store = db.transaction(db.objectStoreNames[0], 'readonly').objectStore(db.objectStoreNames[0]);
+            const all = store.getAll();
+            all.onerror = () => reject(all.error);
+            all.onsuccess = () => {
+              const rows = all.result as unknown[];
+              const text = JSON.stringify(rows);
+              const found = rows
+                .map((row) => (row as { value?: unknown }).value ?? row)
+                .find((value) => typeof (value as { token?: unknown })?.token === 'string') as
+                { seed: { key: CryptoKey }; [key: string]: unknown } | undefined;
+              if (!found) return reject(new Error('no kept session'));
+              resolve({
+                keys: Object.keys(found).sort(),
+                extractable: found.seed.key.extractable,
+                algorithm: (found.seed.key.algorithm as { name: string }).name,
+                words: /\b(?:[a-z]{3,8} ){11}[a-z]{3,8}\b/.test(text),
+              });
+            };
+          };
+        }),
+    );
+    expect(kept).toEqual({
+      keys: ['accountId', 'credentialId', 'expiresAt', 'seed', 'token', 'v'],
+      extractable: false,
+      algorithm: 'AES-GCM',
+      words: false,
+    });
+
+    // "Use another passkey" ends it for every later load as well.
+    await signOutWallet(page);
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    await loginWallet(page);
+    expect(await openReceiveAddress(page)).toBe(address);
+  });
+
+  test('a session wallet-api ended is not opened by a reload: the login form shows, and the passkey opens the wallet', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E ended session wallet');
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+
+    // The starting state of the case: wallet-api's clock has passed the end of the session (its 12 hours).
+    await walletDb(`UPDATE wallet_session SET expires_at = now() WHERE wallet_account_id = $1`, [
+      account!.wallet_account_id,
+    ]);
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+
+    // The refused session is gone: a second reload does not try it again, and the passkey opens a new one.
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await loginWallet(page);
+    await page.reload();
+    await expectDesk(page);
   });
 
   test('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
@@ -136,11 +241,16 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const txid = await payTo(address, 100_000);
     const history = page.getByRole('region', { name: 'History' });
-    const received = history.getByRole('button').filter({ hasText: 'Received Bitcoin' }).filter({ hasText: '+0.001 BTC' });
+    const received = history
+      .getByRole('button')
+      .filter({ hasText: 'Received Bitcoin' })
+      .filter({ hasText: '+0.001 BTC' });
     await reloadUntilShown(page, received.filter({ hasText: 'Unconfirmed' }));
     // The total is valued at the price mock's BTC price: 100 000 sats at 72 514.31 CHF/BTC = 72.51 CHF, marked as
     // the test value of a regtest coin.
-    await expect(page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ }),
+    ).toBeVisible();
 
     await mineBlocks(1);
     await waitForChainTip(await blockCount());
@@ -311,6 +421,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E outage wallet');
+    await signOutWallet(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 
@@ -487,6 +598,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       ...registered,
       credentialId: Buffer.from(`unknown-${Date.now()}`).toString('base64'),
     });
+    await signOutWallet(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
@@ -555,11 +667,11 @@ test.describe('Passkey wallet through an invitation link', () => {
     );
     trackRow('user_data', user.userDataId);
 
-    // Without a DFX session, the same link opens the wallet again: the invitation reached the server, so the open
-    // wallet no longer signs in on its own (a sign-in for Buy or Sell still would).
+    // Without a DFX session, the same link opens the wallet again (the session this browser kept, no passkey sign-in):
+    // the invitation reached the server, so the open wallet no longer signs in on its own (a sign-in for Buy or Sell
+    // still would).
     await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
-    await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
-    await loginWallet(page);
+    await openKeptWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
     // The desk signs in for a pending invitation at its first idle moment, before a visitor can use Settings: once a
     // reload of the data has finished, the desk has been idle, and a sign-in it would start has been sent.
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -570,8 +682,7 @@ test.describe('Passkey wallet through an invitation link', () => {
 
     // a link with another invitation is not delivered yet: the open wallet signs in for it
     await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
-    await openWallet(page, `/wallet?invite=${encodeURIComponent(nextWalletName)}`);
-    await loginWallet(page);
+    await openKeptWallet(page, `/wallet?invite=${encodeURIComponent(nextWalletName)}`);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(2);
     expect(signIns[1].wallet).toBe(nextWalletName);
   });

@@ -33,7 +33,10 @@ const mockNetwork = jest.fn((_env: unknown) => 'regtest');
 const mockWalletEnvForHost = jest.fn((_hostname: unknown) => 'stg');
 const mockRpIdFor = jest.fn((_env: unknown, _hostname: unknown) => 'stg-app.dfx.swiss');
 
+const mockFromMnemonic = jest.fn();
+
 jest.mock('@dfx.swiss/wallet', () => ({
+  KeyRing: { fromMnemonic: (words: unknown, options: unknown) => mockFromMnemonic(words, options) },
   RP_IDS: { stg: 'stg-app.dfx.swiss', prd: 'app.dfx.swiss', loc: 'localhost' },
   rpIdFor: (env: unknown, hostname: unknown) => mockRpIdFor(env, hostname),
   CredentialCache: function CredentialCache(storage: unknown, key: unknown, rpId: unknown) {
@@ -619,5 +622,20 @@ describe('createWalletClient', () => {
       keys,
       token: 'wallet-token',
     });
+  });
+
+  // passkey-reload.ts keeps the open session in the device store and derives the ring of its words again.
+  it('hands the reload the one device store of this tab and derives its ring as the sign-in does', () => {
+    const client = createWalletClient();
+    const before = mockStoresCreated;
+    const store = client.reloadStore();
+    expect(client.reloadStore()).toBe(store);
+    expect(createWalletClient().reloadStore()).toBe(store);
+    expect(mockStoresCreated - before).toBeLessThanOrEqual(1);
+
+    const ring = { ring: true };
+    mockFromMnemonic.mockReturnValue(ring);
+    expect(client.keysFromWords('abandon ability')).toBe(ring);
+    expect(mockFromMnemonic).toHaveBeenCalledWith('abandon ability', { bitcoinNetwork: 'regtest', env: 'stg' });
   });
 });

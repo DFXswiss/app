@@ -53,6 +53,7 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
+import { restoreOpenPasskey } from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 
@@ -436,6 +437,23 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     }
   }
 
+  // A reload, or a new tab of this browser, opens the wallet the last load kept (passkey-reload.ts) without a passkey
+  // prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
+  // entry the screen shows Log in, as before. A password wallet comes back locked and goes on like after its passkey
+  // sign-in: the data key this device kept, otherwise the password step.
+  function startRestore(): void {
+    void run('login', async (initialSession, step) => {
+      const restored = await restoreOpenPasskey();
+      if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
+      return remember(restored, initialSession, step);
+    });
+  }
+
+  // Once, when the screen mounts without an open wallet.
+  useEffect(() => {
+    if (!getOpenPasskey()) startRestore();
+  }, []);
+
   function startLogin(): void {
     void run('login', async (initialSession, step) =>
       remember(await createWalletClient().login(), initialSession, step),
@@ -518,7 +536,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     );
   }
 
-  // /wallet/tx/:txid: after a reload the login above runs first, then the same URL shows the entry.
+  // /wallet/tx/:txid: after a reload the kept session (or the login above) opens first, then the same URL shows the entry.
   if (open && txid) {
     return (
       <StyledVerticalStack gap={2} center full>

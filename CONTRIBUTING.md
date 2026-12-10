@@ -634,7 +634,8 @@ the review. It allows the wallet files only a fixed list of named imports from `
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
-`walletApiBitcoinNetwork`), the device store of a password wallet (`createDefaultKeyValueStore`), and
+`walletApiBitcoinNetwork`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the
+words a reload kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
 `useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
@@ -1214,6 +1215,29 @@ decision of the product owner:
    about 1000 EUR.
 2. DFX delivers bought coins to a passkey wallet above an amount X only when the
    receiving wallet has a sufficient backup.
+
+## Reload of the passkey wallet
+
+A page reload of `/wallet`, or a new tab of the same browser, keeps the open passkey wallet while its wallet-api
+session is valid, without a passkey prompt (owner directive of 2026-12-10). `src/components/home/wallet/passkey-reload.ts`
+keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyValueStore`, database `dfx-wallet`):
+
+- the wallet-api session token with the passkey id and the account id, and when the entry ends: the `exp` of the token,
+  at most 12 hours after the sign-in (wallet-api's session lifetime);
+- for a wallet whose seed comes from the passkey (PRF): its words, encrypted with AES-256-GCM under a key made for this
+  session only and kept as a non-extractable `CryptoKey` (no script can read its bytes);
+- for a password wallet: nothing of its seed. Its reload goes on as after its passkey sign-in: the data key the device
+  kept ("Keep the wallet unlocked"), otherwise the password step.
+
+Never stored: the words or the seed in plaintext, a private key, the password, the PRF output. A reload opens the entry
+only after wallet-api accepted its token (`GET wallet/credentials`); an entry that ended, does not open, or whose token
+wallet-api refuses with a 4xx is removed and the sign-in shows. When wallet-api cannot be reached the entry stays and
+the sign-in shows. Every lock removes the entry: "Use another passkey", Block passkey, a DFX logout (`lockOpenPasskey`),
+also on a page that never opened the wallet, and a newer sign-in replaces it.
+
+What remains: a person or program with access to the browser profile on the device, while an entry is valid, can open
+the wallet with that browser, as the open tab could. A change that keeps the words in plaintext, makes the key
+extractable, lets the entry outlive the wallet-api session, or keeps it after a lock breaks this rule.
 
 ## Handbook
 

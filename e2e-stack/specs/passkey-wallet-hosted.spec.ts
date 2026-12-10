@@ -40,6 +40,7 @@ import {
   loginWallet,
   openReceiveAddress,
   registerWallet,
+  signOutWallet,
 } from './fixtures/passkey-wallet';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -75,7 +76,8 @@ async function registerAndLogInAgain(page: Page, env: HostedEnv, origin: string,
   const address = await openReceiveAddress(page);
   await backToDesk(page, 'Receive');
 
-  // A reload ends the session; the same passkey opens the same wallet.
+  // After "Use another passkey" a reload asks for the passkey; the same passkey opens the same wallet.
+  await signOutWallet(page);
   await page.reload();
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
   await loginWallet(page);

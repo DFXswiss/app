@@ -3,13 +3,13 @@ import {
   BitcoinSend,
   createDefaultKeyValueStore,
   CredentialCache,
+  KeyRing,
   PasskeyCeremonies,
   PasswordWallet,
   RP_IDS,
   WalletApiAuth,
   rpIdFor,
   walletApiBitcoinNetwork,
-  type KeyRing,
   type KeyValueStore,
 } from '@dfx.swiss/wallet';
 import { Api } from '../../../config/api';
@@ -51,7 +51,9 @@ const CREDENTIAL_CACHE_PREFIX = 'dfx.wallet.credentials.v1';
 
 // Where a password wallet stays unlocked on this device: the package's IndexedDB store (an in-memory store where the
 // browser has no IndexedDB). It holds the non-extractable data key of the wallet seed with its expiry, never the
-// password, the password key, the seed or key bytes. One store per tab, made on first use.
+// password, the password key, the seed or key bytes. One store per tab, made on first use. The same store keeps the
+// open session for a reload (passkey-reload.ts): its token and, for a PRF wallet, its words encrypted under a
+// non-extractable key of that session.
 let deviceStore: KeyValueStore | undefined;
 
 function passwordDeviceStore(): KeyValueStore {
@@ -181,6 +183,10 @@ export function createWalletClient() {
 
   return {
     bitcoinNetwork,
+    // The device store where a reload finds the open session (passkey-reload.ts).
+    reloadStore: passwordDeviceStore,
+    // The key ring of the words a reload kept, derived as WalletApiAuth derives the ring of a PRF login.
+    keysFromWords: (words: string): KeyRing => KeyRing.fromMnemonic(words, { bitcoinNetwork, env }),
     login: async (): Promise<OpenPasskey> => open(await auth.login()),
     // The welcome step hands over the wallet name the customer chose; the SDK sets it as the WebAuthn user
     // name and display name of the new passkey. An invalid name throws a WalletError before the ceremony.

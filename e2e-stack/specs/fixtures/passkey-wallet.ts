@@ -92,6 +92,16 @@ export async function openWallet(page: Page, path = '/wallet'): Promise<void> {
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 }
 
+/**
+ * Opens `/wallet` (or a wallet subpage) in a browser that has an open wallet already: the session it kept opens again
+ * without a passkey sign-in, and the desk shows.
+ */
+export async function openKeptWallet(page: Page, path = '/wallet'): Promise<void> {
+  await ensurePasskeyPage();
+  await page.goto(`${PASSKEY_PAGE_ORIGIN}${path}${path.includes('?') ? '&' : '?'}lang=en`);
+  await expectDesk(page);
+}
+
 /** The unlocked wallet desk: Settings, Receive and Send. */
 export async function expectDesk(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
@@ -118,6 +128,28 @@ export async function registerWallet(page: Page, walletName?: string): Promise<v
 export async function loginWallet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
   await expectDesk(page);
+}
+
+/**
+ * Settings › Use another passkey: ends the open wallet in this browser, also for the next load (the session a reload
+ * would open is removed), and the login form shows.
+ */
+export async function signOutWallet(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Use another passkey' }).click();
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * Counts the passkey sign-ins the page starts from now on: each one asks wallet-api for its challenge
+ * (`authenticate/begin`) before the browser's passkey prompt.
+ */
+export function countPasskeySignIns(page: Page): () => number {
+  let signIns = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/wallet/authenticate/begin')) signIns += 1;
+  });
+  return () => signIns;
 }
 
 /**
