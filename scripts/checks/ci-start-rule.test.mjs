@@ -4012,7 +4012,7 @@ export const MUTATIONS = [
     ['e', 'l'],
   ],
   ['M48 gate on edited comments', 'ci-after-review-1.yml', 'types: [created]', 'types: [created, edited]', ['l']],
-  // D2 (aligned with backend): the inputs come from the workflow file at the head.
+  // D2 (as in the other repositories of the rule): the inputs come from the workflow file at the head.
   [
     "M49 always today's inputs, no file read",
     'ci-after-review-1.yml',
@@ -4097,7 +4097,7 @@ export const MUTATIONS = [
     '            gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"\n            echo "Started ${workflow} on ${head_ref} for ${head_sha}',
     ['l'],
   ],
-  // (d) of backend#6829: the complete trigger set of every workflow.
+  // The complete trigger set of every workflow.
   [
     'M60 CodeQL on push of every branch',
     'codeql.yml',
