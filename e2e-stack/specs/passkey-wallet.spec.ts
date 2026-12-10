@@ -72,6 +72,7 @@ import {
   whilePriceSource,
   whileWalletApiUnreachable,
   waitForSyncJobError,
+  waitForSyncJobSuccess,
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
@@ -125,9 +126,10 @@ test.describe('Passkey wallet with wallet-api', () => {
   });
 
   test('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
-    // The failing price series waits for a run of the sync service's series jobs (every 10 minutes), the three
-    // failures of the current price each for one of its price job (every 30 seconds).
-    test.setTimeout(1_500_000);
+    // The failing price series waits for a run of the sync service's series jobs (every 10 minutes), and in another
+    // run of this case on the same stack for one more before it; the three failures of the current price each wait
+    // for a run of its price job (every 30 seconds).
+    test.setTimeout(2_200_000);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E receive wallet');
@@ -169,6 +171,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       { period: '1w', days: '7', mode: 'malformed', gap: ['4 days', '3 days'], kept: ['2 days', '6 hours'] },
       { period: '1m', days: '30', mode: 'rate-limited', gap: ['18 days', '12 days'], kept: ['10 days', '2 days'] },
     ] as const;
+    // An error stays with a job until its next success: without one left over, the errors below are of this run.
+    await Promise.all(failingSeries.map(({ period }) => waitForSyncJobSuccess(`price-history-${period}`, 660_000)));
     const now = new Date();
     const eurPoints = (period: string, [from, to]: readonly [string, string]): Promise<unknown[]> =>
       walletDb(
