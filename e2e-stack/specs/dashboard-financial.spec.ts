@@ -1,12 +1,14 @@
 /**
  * Financial dashboard screens (useAdminGuard: Admin only).
  *
- * Cron-fed financial_log data is empty under DISABLED_PROCESSES=* — empty charts/summary
+ * Cron-fed financial_log data is empty because those processes are listed in DISABLED_PROCESSES — empty charts/summary
  * cards are the expected normal state, not a bug. history / history/expenses lack .catch on
  * Promise.all; overview / live / liquidity catch load errors and degrade cleanly.
  */
 
 import type { Locator, Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   apiGet,
   expect,
@@ -15,10 +17,16 @@ import {
   normPath,
   openScreen,
   queryOne,
+  queryRows,
+  required,
   settleFinancialHubDestination,
   test,
   waitForFinancialDestinationRequests,
 } from './fixtures';
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 /** Routes owned by this lane's dashboard half (10 paths). */
 const DASHBOARD_ROUTES = [
@@ -331,6 +339,45 @@ test.describe('Financial dashboard', () => {
     await expect(page.getByLabel('Jahr')).toBeVisible();
 
     assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // Every bank row with an IBAN and a currency becomes a sheet of the extract, titled with the bank's name.
+  // The CSV export must write a formula-like title as text: a leading = becomes '=, embedded quotes are
+  // doubled, and the amounts stay plain numbers.
+  test('/dashboard/financial/kundengelder: CSV export writes a formula-like account name as text', async ({ page }) => {
+    const { jwt } = await loginAs('Admin');
+
+    const tag = randomUUID().slice(0, 8);
+    const bankName = `=HYPERLINK("http://example.com","e2e-kg-${tag}")`;
+    const iban = `CH00E2EKG${tag.toUpperCase()}`;
+    // Inert: the bank neither receives nor sends, so no route or payout picks it.
+    const [bank] = await queryRows<{ id: number }>(
+      `INSERT INTO bank (name, iban, bic, currency, receive, send, "amlEnabled")
+       VALUES ($1, $2, 'E2EKGXXX', 'CHF', false, false, false) RETURNING id`,
+      [bankName, iban],
+    );
+    try {
+      await openScreen(page, '/dashboard/financial/kundengelder', jwt);
+      await expect(page.getByRole('heading', { name: 'Kundengelder' })).toBeVisible();
+      const exportButton = page.getByRole('button', { name: 'Export CSV' });
+      await expect(exportButton).toBeEnabled({ timeout: 20000 });
+
+      const download = page.waitForEvent('download', { timeout: 30000 });
+      await exportButton.click();
+      const csv = readFileSync(required(await (await download).path(), 'CSV download must be saved'), 'utf8');
+
+      const title = `${bankName} CHF`;
+      const escaped = `"'${title.replace(/"/g, '""')}"`;
+      const lines = csv.split('\n');
+      const sheetRows = lines.filter((line) => line.includes(`e2e-kg-${tag}`));
+      expect(sheetRows.length, 'the export lists the seeded sheet').toBeGreaterThan(0);
+      for (const row of sheetRows) expect(row.startsWith(`${escaped};`), row).toBe(true);
+      expect(lines, 'the sheet sum row keeps its amount numeric').toContainEqual(
+        expect.stringMatching(new RegExp(`^${escapeRegExp(escaped)};;Soll;;Summe;-?\\d+\\.\\d{2};CHF;$`)),
+      );
+    } finally {
+      await queryRows(`DELETE FROM bank WHERE id = $1`, [bank.id]);
+    }
   });
 
   test('/dashboard/financial/kundengelder/lines opens the bookings page', async ({ page }) => {

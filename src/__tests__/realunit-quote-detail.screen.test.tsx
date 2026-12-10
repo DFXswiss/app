@@ -201,15 +201,16 @@ describe('RealunitQuoteDetailScreen', () => {
     expect(screen.getByRole('button', { name: 'Confirm Payment Received' })).toBeInTheDocument();
   });
 
-  it('shows Confirm Payment for REALUNIT and COMPLIANCE', () => {
-    mockRole = 'RealUnit';
+  // The payment confirmation follows REALUNIT_DASHBOARD_ROLES: RealUnit's own role is not among them.
+  it('shows Confirm Payment for COMPLIANCE and hides it for REALUNIT', () => {
+    mockRole = 'Compliance';
     const { unmount } = render(<RealunitQuoteDetailScreen />);
     expect(screen.getByRole('button', { name: 'Confirm Payment Received' })).toBeInTheDocument();
     unmount();
 
-    mockRole = 'Compliance';
+    mockRole = 'RealUnit';
     render(<RealunitQuoteDetailScreen />);
-    expect(screen.getByRole('button', { name: 'Confirm Payment Received' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm Payment Received' })).not.toBeInTheDocument();
   });
 
   it('hides Confirm Payment for SUPPORT even when WaitingForPayment and not deactivated', () => {

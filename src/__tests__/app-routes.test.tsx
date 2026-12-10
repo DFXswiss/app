@@ -8,6 +8,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { PropsWithChildren } from 'react';
 import { LoaderFunctionArgs, RouteObject } from 'react-router-dom';
+import { WALLET_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
 
 type AppModule = typeof import('../App');
 
@@ -57,6 +58,9 @@ jest.mock('../components/deleted-address-notice', () => ({
 jest.mock('../components/layout-wrapper', () => ({
   LayoutWrapper: ({ children }: PropsWithChildren) => children,
 }));
+jest.mock('../components/hardware-key/hardware-key-gate', () => ({
+  HardwareKeyGate: ({ children }: PropsWithChildren) => children,
+}));
 jest.mock('../components/realunit/workspace', () => ({
   RealunitWorkspace: ({ children }: PropsWithChildren) => children,
 }));
@@ -85,7 +89,9 @@ for (const { path } of lazyScreenLoads) {
 
 // App is required after the screen stubs above are registered.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Routes, lazyScreenImports } = require('../App') as AppModule;
+const { Routes, lazyScreenImports, featureRoute } = require('../App') as AppModule;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { FeatureFlags } = require('../config/feature-flags') as typeof import('../config/feature-flags');
 
 function searchRoute(routes: RouteObject[], path: string): RouteObject | undefined {
   for (const route of routes) {
@@ -99,6 +105,13 @@ function findRoute(routes: RouteObject[], path: string): RouteObject {
   const route = searchRoute(routes, path);
   if (!route) throw new Error(`Route ${path} not found`);
   return route;
+}
+
+function collectPaths(routes: RouteObject[]): string[] {
+  return routes.flatMap((route) => [
+    ...(route.path === undefined ? [] : [route.path]),
+    ...(route.children ? collectPaths(route.children) : []),
+  ]);
 }
 
 async function load(path: string, url: string): Promise<Response> {
@@ -145,6 +158,133 @@ describe('App routes', () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get('Location')).toBe('/account?code=xyz');
+  });
+
+  it('opens a passkey transaction page on the same home screen as /wallet', () => {
+    const wallet = findRoute(Routes as RouteObject[], 'wallet');
+    const transaction = findRoute(Routes as RouteObject[], 'wallet/tx/:txid');
+
+    expect((transaction.element as JSX.Element).type).toBe((wallet.element as JSX.Element).type);
+  });
+
+  it('declares exactly the passkey wallet routes that getMode treats as the wallet', () => {
+    const declared = collectPaths(Routes as RouteObject[]).filter(
+      (path) => path === 'wallet' || path.startsWith('wallet/'),
+    );
+    const wallet = findRoute(Routes as RouteObject[], 'wallet');
+
+    expect([...declared].sort()).toEqual(WALLET_ROUTES.map((route) => route.slice(1)).sort());
+    for (const path of declared) {
+      expect((findRoute(Routes as RouteObject[], path).element as JSX.Element).type).toBe(
+        (wallet.element as JSX.Element).type,
+      );
+    }
+    expect(searchRoute(Routes as RouteObject[], `wallet/${String.fromCharCode(112, 97, 121)}`)).toBeUndefined();
+  });
+
+  describe('hardware-key gate', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { HardwareKeyGate } = require('../components/hardware-key/hardware-key-gate');
+
+    function isGated(element: unknown): boolean {
+      if (!element || typeof element !== 'object') return false;
+      const node = element as { type?: unknown; props?: { children?: unknown } };
+      if (node.type === HardwareKeyGate) return true;
+      const children = node.props?.children;
+      return Array.isArray(children) ? children.some(isGated) : isGated(children);
+    }
+
+    function gatedPaths(routes: RouteObject[], parent = '', parentGated = false): string[] {
+      return routes.flatMap((route) => {
+        const path = route.path === undefined ? parent : [parent, route.path].filter(Boolean).join('/');
+        const gated = parentGated || isGated(route.element);
+        return [
+          ...(route.path !== undefined && gated ? [path] : []),
+          ...(route.children ? gatedPaths(route.children, path, gated) : []),
+        ];
+      });
+    }
+
+    const gated = gatedPaths(Routes as RouteObject[]).map((path) => path.replace(/^\/+/, ''));
+
+    it.each([
+      'compliance',
+      'compliance/user/:id',
+      'compliance/*',
+      'support/user/:id',
+      'support/dashboard',
+      'support/dashboard/issue/:id',
+      'notes',
+      'templates',
+      'realunit',
+      'realunit/treasury',
+      'dashboard',
+      'dashboard/financial/kundengelder/lines',
+      'sitemap',
+      'sepa',
+      'sepa/manual',
+      'blockchain/tx',
+      'buyCrypto/update',
+      'kyc/log',
+      'file/download',
+      'admin/hardware-keys',
+      'support/debug',
+    ])('puts the staff route %s behind the gate', (path) => {
+      expect(gated).toContain(path);
+    });
+
+    it.each(['buy', 'sell', 'kyc', 'account', 'support', 'support/chat', 'tx/:id', 'partner/onboarding-fee'])(
+      'leaves the customer route %s without the gate',
+      (path) => {
+        expect(gated).not.toContain(path);
+      },
+    );
+
+    it('serves the staff sign-in screen itself without a second gate', () => {
+      expect(gated).not.toContain('hardware-key');
+    });
+  });
+
+  describe('switch debugQuery', () => {
+    const original = FeatureFlags.debugQuery;
+
+    afterEach(() => {
+      FeatureFlags.debugQuery = original;
+    });
+
+    function loadDebugRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'support/debug').loader as (
+        args: LoaderFunctionArgs,
+      ) => unknown;
+      return loader({ request: new Request('https://app.example/support/debug'), params: {} });
+    }
+
+    it('opens /support/debug while the switch is on', () => {
+      FeatureFlags.debugQuery = true;
+
+      expect(loadDebugRoute()).toBeNull();
+    });
+
+    it('answers /support/debug like an unknown path while the switch is off', () => {
+      FeatureFlags.debugQuery = false;
+
+      let thrown: unknown;
+      try {
+        loadDebugRoute();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+
+    it('lets featureRoute pass a switch that is on and refuse one that is off', () => {
+      FeatureFlags.debugQuery = true;
+      expect(featureRoute('debugQuery')).toBeNull();
+
+      FeatureFlags.debugQuery = false;
+      expect(() => featureRoute('debugQuery')).toThrow(Response);
+    });
   });
 
   it('shows the loading spinner while a lazy screen is loading', () => {

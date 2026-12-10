@@ -8,7 +8,14 @@
 
 import type { Page } from '@playwright/test';
 import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, required, test, waitForRow } from './fixtures';
-import { cleanupCreatedData, createPaymentLink, createUser, e2eMail, TEST_IBAN } from './fixtures/factories';
+import {
+  cleanupCreatedData,
+  createPaymentLink,
+  createUser,
+  e2eMail,
+  TEST_COUNTERPARTY_IBAN,
+  TEST_IBAN,
+} from './fixtures/factories';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
 // in-process counter starting at FACTORY_WALLET_INDEX_BASE (100) unless `walletIndex` is
@@ -258,7 +265,7 @@ test.describe('SEPA + misc e2e', () => {
       accountOwner: 'DFX AG',
       accountBank: 'Raiffeisenbank',
       counterpartyName: 'E2E Sender',
-      counterpartyIban: 'CH3908704016075473007',
+      counterpartyIban: TEST_COUNTERPARTY_IBAN,
       remittanceInfo: remittance,
     });
 
@@ -350,8 +357,7 @@ test.describe('SEPA + misc e2e', () => {
     const remittanceTag = e2eMail('manual').split('@')[0];
     await fillSepaManualRequiredFields(page, {
       accountIban: TEST_IBAN,
-      // Second known-valid CH IBAN (checksum-verified) for the counterparty field.
-      counterpartyIban: 'CH3908704016075473007',
+      counterpartyIban: TEST_COUNTERPARTY_IBAN,
     });
     // Overwrite remittance with a unique marker for DB lookup.
     const remittanceInput = page.getByPlaceholder('XXXX-XXXX-XXXX');
@@ -425,7 +431,37 @@ test.describe('SEPA + misc e2e', () => {
     await expect(page.getByRole('button', { name: 'Download' })).toBeDisabled();
   });
 
+  // A shared /stickers?route=… link puts the route into the hint. Tags in it must stay text.
+  test('/stickers unknown route with markup from the link is shown as text', async ({ page }) => {
+    const route = '<link>Pay here</link> <strong>now</strong>';
+    await page.goto(`/stickers?route=${encodeURIComponent(route)}`);
+
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
+    const name = page.getByText(route, { exact: true });
+    await expect(name).toBeVisible();
+    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
+    await expect(page.getByRole('link', { name: 'Pay here' })).toHaveCount(0);
+  });
+
+  // i18next placeholders and nesting in the route must not be resolved by the hint's translation.
+  test('/stickers unknown route with i18next placeholders from the link is shown verbatim', async ({ page }) => {
+    const route = '{{supportLink}} $t(general/errors.invoice)';
+    await page.goto(`/stickers?route=${encodeURIComponent(route)}`);
+
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
+    const name = page.getByText(route, { exact: true });
+    await expect(name).toBeVisible();
+    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
+  });
+
   test('/stickers valid Lightning payment route validates and enables Download', async ({ page }) => {
+    // The e2e API (ENVIRONMENT=loc) has the product switches paymentLinks and lightning off on develop, so the
+    // payment-link routes are unmounted; DFXswiss/backend#6730 switches them on as in production and
+    // DFXswiss/app#1809 removes this mark. Declared in docs/test-architecture.md (reality declaration, payment links).
+    test.fixme(
+      true,
+      'payment links and Lightning are off in the e2e API (loc) until DFXswiss/backend#6730; DFXswiss/app#1809 runs this case',
+    );
     // createPaymentLink inserts a Lightning deposit_route + payment_link (SQL factory).
     const user = await createUser({
       walletIndex: nextWalletIndex(),

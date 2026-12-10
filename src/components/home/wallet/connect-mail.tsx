@@ -7,7 +7,7 @@ import {
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation } from 'react-router-dom';
 import { useAppParams } from 'src/hooks/app-params.hook';
@@ -16,7 +16,8 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { useWalletContext } from '../../../contexts/wallet.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { appOrigin } from '../../../util/app-origin';
-import { loginRedirectParams, loginTarget } from '../../../util/login-redirect';
+import { walletParam } from '../../../util/app-param-names';
+import { loginCallbackPath, loginRedirectParams, loginTarget } from '../../../util/login-redirect';
 import { relativeUrl } from '../../../util/utils';
 import { ConnectError, ConnectProps } from '../connect-shared';
 import ConnectMailCode from './connect-mail-code';
@@ -42,7 +43,9 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
   const { navigate } = useNavigation();
   const { redirectPath, isWidget, widgetPersonalIban } = useAppHandlingContext();
   const { search, pathname } = useLocation();
-  const { wallet, recommendationCode } = useAppParams();
+  const appParams = useAppParams();
+  const { recommendationCode } = appParams;
+  const wallet = walletParam(appParams);
 
   const [isLoading, setIsLoading] = useState(false);
   const [mailSent, setMailSent] = useState(false);
@@ -55,13 +58,10 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
   // Merge redirectPath with personal-iban from the widget attribute when embedded, otherwise from the page query.
   // Do not copy the entire live search — that would forward user=/arbitrary= into the magic link.
   // The origin is the app's own, not the embedding page's (the API only accepts the app's origins as login redirect).
-  const target = loginTarget(redirectPath, pathname);
-  const redirectUri =
-    target &&
-    `${appOrigin()}${relativeUrl({
-      path: target,
-      params: loginRedirectParams({ isWidget, widgetPersonalIban }, win.location.search),
-    })}`;
+  // Without a login target the callback goes to `/account` only when it has to carry the partner `redirect-uri`.
+  const callbackParams = loginRedirectParams({ isWidget, widgetPersonalIban }, win.location.search);
+  const callbackPath = loginCallbackPath(loginTarget(redirectPath, pathname), callbackParams);
+  const redirectUri = callbackPath && `${appOrigin()}${relativeUrl({ path: callbackPath, params: callbackParams })}`;
 
   const {
     control,
@@ -158,7 +158,7 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
               label={translate('general/actions', 'Next')}
               onClick={handleSubmit(submit)}
               width={StyledButtonWidth.MIN}
-              className="self-center"
+              className="self-center dfx-wallet-primary-action"
               isLoading={isLoading}
             />
 

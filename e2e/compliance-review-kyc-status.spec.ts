@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const USER_DATA_ID = 322190;
 
@@ -82,6 +82,7 @@ function jwt(): string {
     account: 1,
     user: 1,
     role: 'Admin',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
 }
@@ -102,7 +103,20 @@ interface KycStepFixture {
 type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' | 'transactions'> & {
   userData: Omit<typeof complianceFixture.userData, 'accountType'> & { accountType?: string };
   kycSteps: KycStepFixture[];
-  transactions: ((typeof complianceFixture.transactions)[number] & { comment?: string })[];
+  transactions: (Omit<
+    (typeof complianceFixture.transactions)[number],
+    | 'buyCryptoId'
+    | 'buyCryptoIsComplete'
+    | 'buyCryptoStatus'
+    | 'buyCryptoHasBatch'
+    | 'buyCryptoHasChargeback'
+    | 'buyCryptoReviewResetBlocked'
+  > &
+    Partial<(typeof complianceFixture.transactions)[number]> & {
+      comment?: string;
+      buyFiatId?: number;
+      buyFiatReviewResetBlocked?: boolean;
+    })[];
 };
 
 async function installSyntheticApi(
@@ -196,6 +210,40 @@ async function installSyntheticApi(
 }
 
 test.describe('Compliance review KYC and AML actions', () => {
+  test('shows the BuyFiat AML reset for a failed sell', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    const fixture: ComplianceFixture = structuredClone(complianceFixture);
+    fixture.transactions = [
+      {
+        id: 326400,
+        uid: 'transaction-326400',
+        buyFiatId: 90001,
+        type: 'Sell',
+        sourceType: 'CryptoInput',
+        inputAmount: 0.5,
+        inputAsset: 'ETH',
+        outputAsset: 'EUR',
+        amountInChf: 1500,
+        amlCheck: 'Fail',
+        amlReason: 'HighRiskKycNeeded',
+        isCompleted: false,
+        buyFiatReviewResetBlocked: false,
+        created: '2026-08-01T00:00:00.000Z',
+      },
+    ];
+    const { unexpectedRequests } = await installSyntheticApi(page, fixture);
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
+    await expect(page.getByRole('heading', { name: 'BuyFiat 90001' })).toBeVisible();
+    await expect(page.getByText('Transaction 326400 · AML Fail · HighRiskKycNeeded')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled();
+    await expect(page).toHaveScreenshot('compliance-review-aml-pending-buy-fiat-reset.png', {
+      fullPage: true,
+    });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
   test('shows the KYC Check transition and BuyCrypto AML reset', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1200 });
     const { unexpectedRequests, mutations } = await installSyntheticApi(page);
@@ -212,7 +260,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-kyc-status-and-aml-reset.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     page.once('dialog', async (dialog) => {
@@ -279,7 +326,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-fail.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     await page.locator('select').first().selectOption('Reset');
@@ -293,7 +339,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-reset-hint.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -340,7 +385,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-scorechain.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     await page.locator('select').first().selectOption('Reset');
@@ -353,7 +397,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-scorechain-reset-hint.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -362,7 +405,7 @@ test.describe('Compliance review KYC and AML actions', () => {
   test('shows the monthly-limit acknowledgement row and the Reset warning', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1200 });
 
-    const pendingFixture = structuredClone(complianceFixture);
+    const pendingFixture: ComplianceFixture = structuredClone(complianceFixture);
     pendingFixture.transactions = [
       {
         id: 336963,
@@ -401,7 +444,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-monthly-limit.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     await page.locator('select').first().selectOption('Reset');
@@ -416,7 +458,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-monthly-limit-reset-hint.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -465,7 +506,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-scorechain-unavailable.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -514,7 +554,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-name-check-unavailable.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -556,7 +595,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-statutes-without-account-type.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);

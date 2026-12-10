@@ -6,9 +6,11 @@ const mockCanSendTransaction = jest.fn();
 const mockGetBalances = jest.fn();
 const mockNavigate = jest.fn();
 const mockLogout = jest.fn();
+const mockHandOff = jest.fn();
 const mockCloseServices = jest.fn();
 const mockSwitchBlockchain = jest.fn();
 const mockLayoutOptions = jest.fn();
+const mockQuoteErrorProps = jest.fn();
 
 const eth = {
   id: 1,
@@ -36,11 +38,12 @@ const usdtPrivate = {
 };
 
 let mockAssets = [eth, btc];
-let mockSession: { address: string; blockchains: string[] } | undefined;
+let mockSession: { address: string; blockchains: string[]; account?: number } | undefined;
 let mockActiveWallet: string | undefined;
 let mockFlags: string | undefined;
 let mockHideTarget = true;
 let mockWalletBlockchain: string | undefined = 'Ethereum';
+let mockIsHandingOff = false;
 const mockGetAsset = (list: any[], name?: string) =>
   name ? (list ?? []).find((a: any) => a.name === name || a.uniqueName === name) : undefined;
 const mockGetAssets = () => mockAssets;
@@ -49,6 +52,9 @@ const mockTranslate = (_ns: string, key: string) => key;
 const mockTranslateError = (key: string) => key;
 const sessionAddress = { address: '0xabc', blockchains: ['Ethereum', 'Bitcoin'] };
 let mockUserAddresses: { address: string; blockchains: string[] }[] = [];
+let mockUser: { accountId?: number; kyc: { level: number } } | undefined;
+let mockIsLoggedIn = false;
+let mockIsUserLoading = false;
 const mockAssetsMap = () =>
   new Map([
     ['Ethereum', mockAssets.filter((a) => a.blockchain === 'Ethereum')],
@@ -57,11 +63,12 @@ const mockAssetsMap = () =>
 const mockTxHelper = {
   getBalances: (...args: unknown[]) => mockGetBalances(...args),
   sendTransaction: (...args: unknown[]) => mockSendTransaction(...args),
-  canSendTransaction: () => mockCanSendTransaction(),
+  canSendTransaction: (...args: unknown[]) => mockCanSendTransaction(...args),
 };
 
 jest.mock('@dfx.swiss/react', () => ({
   AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
+  KycLevel: { Completed: 50 },
   TransactionError: {
     AMOUNT_TOO_LOW: 'AmountTooLow',
     AMOUNT_TOO_HIGH: 'AmountTooHigh',
@@ -83,9 +90,9 @@ jest.mock('@dfx.swiss/react', () => ({
   Utils: {
     formatAmount: (n: number) => String(n),
     formatAmountCrypto: (n: number) => String(n),
-    createRules: () => ({}),
+    createRules: (rules: Record<string, unknown>) => rules,
   },
-  Validations: { Required: undefined },
+  Validations: { Required: { required: { value: true, message: 'required' } } },
   useAsset: () => ({
     getAsset: mockGetAsset,
     isSameAsset: mockIsSameAsset,
@@ -94,9 +101,9 @@ jest.mock('@dfx.swiss/react', () => ({
     assets: mockAssetsMap(),
     getAssets: mockGetAssets,
   }),
-  useAuthContext: () => ({ session: mockSession }),
+  useAuthContext: () => ({ session: mockSession, isLoggedIn: mockIsLoggedIn }),
   useSessionContext: () => ({ logout: mockLogout }),
-  useUserContext: () => ({ userAddresses: mockUserAddresses, user: { kyc: { level: 0 } }, isUserLoading: false }),
+  useUserContext: () => ({ userAddresses: mockUserAddresses, user: mockUser, isUserLoading: mockIsUserLoading }),
   useSwap: () => ({ receiveFor: (...args: unknown[]) => mockReceiveFor(...args) }),
 }));
 
@@ -106,22 +113,34 @@ jest.mock('@dfx.swiss/react-components', () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { Controller } = require('react-hook-form');
 
-  function enrich(elements: any, control: any): any {
+  function enrich(elements: any, control: any, rules: any, errors: any): any {
     if (!elements) return elements;
     return React.Children.map(elements, (element: any) => {
       if (!React.isValidElement(element)) return element;
       const props: any = element.props;
-      const newChildren = enrich(props.children, control);
-      if (props.name) return React.cloneElement(element, { control, children: newChildren });
+      const newChildren = enrich(props.children, control, rules, errors);
+      if (props.name) {
+        return React.cloneElement(element, {
+          control,
+          rules: rules?.[props.name],
+          error: errors?.[props.name],
+          children: newChildren,
+        });
+      }
       return React.cloneElement(element, { children: newChildren });
     });
   }
 
   return {
     AssetIconVariant: {},
-    Form: ({ children, control, onSubmit }: any) => (
+    CopyButton: () => null,
+    DfxIcon: () => null,
+    IconColor: {},
+    IconSize: {},
+    IconVariant: {},
+    Form: ({ children, control, errors, onSubmit, rules }: any) => (
       <div>
-        {enrich(children, control)}
+        {enrich(children, control, rules, errors)}
         <button
           type="button"
           data-testid="form-submit"
@@ -132,17 +151,18 @@ jest.mock('@dfx.swiss/react-components', () => {
       </div>
     ),
     SpinnerSize: { SM: 'sm', LG: 'lg' },
-    StyledButton: ({ label, onClick }: any) => (
-      <button type="button" onClick={onClick}>
+    StyledButton: ({ label, onClick, isLoading, color }: any) => (
+      <button type="button" onClick={onClick} aria-busy={isLoading} data-color={color}>
         {label}
       </button>
     ),
-    StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
+    StyledButtonColor: { BLUE: 'blue', STURDY_WHITE: 'sturdy-white' },
     StyledButtonWidth: { MIN: 'min', FULL: 'full' },
-    StyledDropdown: ({ name, items, labelFunc, descriptionFunc, control }: any) => (
+    StyledDropdown: ({ name, items, labelFunc, descriptionFunc, control, rules }: any) => (
       <Controller
         name={name}
         control={control}
+        rules={rules}
         render={({ field }: any) => (
           <div data-testid={`dropdown-${name}`}>
             {(items ?? []).map((item: any, index: number) => (
@@ -161,11 +181,22 @@ jest.mock('@dfx.swiss/react-components', () => {
       />
     ),
     StyledHorizontalStack: ({ children }: any) => <div>{children}</div>,
-    StyledInput: ({ name, control, buttonLabel, buttonClick, forceErrorMessage, loading, disabled }: any) =>
+    StyledInput: ({
+      name,
+      control,
+      rules,
+      error,
+      buttonLabel,
+      buttonClick,
+      forceErrorMessage,
+      loading,
+      disabled,
+    }: any) =>
       name ? (
         <Controller
           name={name}
           control={control}
+          rules={rules}
           render={({ field }: any) => (
             <>
               <input
@@ -174,6 +205,7 @@ jest.mock('@dfx.swiss/react-components', () => {
                 disabled={Boolean(loading || disabled)}
                 onChange={(e: any) => field.onChange(e.target.value)}
               />
+              {error && <div data-testid={`field-error-${name}`}>{error.message}</div>}
               {buttonLabel && (
                 <button type="button" data-testid={`input-${name}-max`} onClick={buttonClick}>
                   {buttonLabel}
@@ -191,6 +223,7 @@ jest.mock('@dfx.swiss/react-components', () => {
       items,
       labelFunc,
       control,
+      rules,
       filterFunc,
       balanceFunc,
       descriptionFunc,
@@ -199,6 +232,7 @@ jest.mock('@dfx.swiss/react-components', () => {
       <Controller
         name={name}
         control={control}
+        rules={rules}
         render={({ field }: any) => (
           <div data-testid={`dropdown-${name}`}>
             {filterFunc?.(items?.[0], undefined)}
@@ -225,7 +259,10 @@ jest.mock('@dfx.swiss/react-components', () => {
 });
 
 jest.mock('../components/error-hint', () => ({ ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div> }));
-jest.mock('../components/exchange-rate', () => ({ ExchangeRate: () => <div data-testid="exchange-rate" /> }));
+jest.mock('../components/exchange-rate', () => ({
+  ExchangeRate: () => <div data-testid="exchange-rate" />,
+  UnavailableFeeDisclosure: () => null,
+}));
 jest.mock('../components/payment/address-switch', () => ({
   AddressSwitch: ({ onClose }: any) => (
     <div data-testid="address-switch">
@@ -239,22 +276,48 @@ jest.mock('../components/payment/address-switch', () => ({
   ),
 }));
 jest.mock('../components/payment/payment-info-sell', () => ({
-  PaymentInformationContent: ({ info }: any) => <div data-testid="payment-info">{info.amount}</div>,
+  PaymentInformationContent: ({ info, order }: any) => (
+    <div data-testid="payment-info" data-order={order}>
+      {info.amount}
+    </div>
+  ),
 }));
-jest.mock('../components/payment/swap-completion', () => ({
-  SwapCompletion: () => <div data-testid="swap-completion" />,
-}));
+jest.mock('../components/payment/swap-completion', () => {
+  const { SwapCompletion } = jest.requireActual('../components/payment/swap-completion');
+  return {
+    SwapCompletion: (props: any) => (
+      <div data-testid="swap-completion">
+        <SwapCompletion {...props} />
+      </div>
+    ),
+  };
+});
 jest.mock('../components/private-asset-hint', () => ({
   PrivateAssetHint: () => <div data-testid="private-asset-hint" />,
 }));
 jest.mock('../components/quote-error-hint', () => ({
-  QuoteErrorHint: ({ error }: any) => <div data-testid="quote-error">{error}</div>,
+  QuoteErrorHint: (props: any) => {
+    mockQuoteErrorProps(props);
+    return (
+      <div data-testid="quote-error">
+        {props.error}
+        {props.showAlreadyVerifiedLink && props.alreadyVerifiedKycLevel === 0 && (
+          <span>I am already verified with DFX</span>
+        )}
+      </div>
+    );
+  },
 }));
 jest.mock('../components/sanction-hint', () => ({ SanctionHint: () => <div data-testid="sanction-hint" /> }));
 jest.mock('../config/labels', () => ({ addressLabel: (wallet: any) => wallet?.address ?? '' }));
 jest.mock('../contexts/app-handling.context', () => ({
   CloseType: { SWAP: 'Swap' },
-  useAppHandlingContext: () => ({ isInitialized: true, closeServices: mockCloseServices }),
+  useAppHandlingContext: () => ({
+    isInitialized: true,
+    handOff: mockHandOff,
+    closeServices: mockCloseServices,
+    isHandingOff: mockIsHandingOff,
+  }),
 }));
 jest.mock('../contexts/layout.context', () => ({
   useLayoutContext: () => ({ scrollToTop: jest.fn(), rootRef: { current: null } }),
@@ -295,6 +358,7 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 }));
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import SwapScreen from 'src/screens/swap.screen';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
@@ -350,10 +414,14 @@ describe('SwapScreen', () => {
     mockAssets = [eth, btc];
     mockSession = sessionAddress;
     mockUserAddresses = [];
+    mockUser = undefined;
+    mockIsLoggedIn = false;
+    mockIsUserLoading = false;
     mockActiveWallet = undefined;
     mockFlags = undefined;
     mockHideTarget = true;
     mockWalletBlockchain = 'Ethereum';
+    mockIsHandingOff = false;
     mockCanSendTransaction.mockReturnValue(false);
     mockGetBalances.mockResolvedValue([
       { asset: eth, amount: 10 },
@@ -372,6 +440,23 @@ describe('SwapScreen', () => {
     cleanup();
     jest.clearAllTimers();
     jest.useRealTimers();
+  });
+
+  it('keeps the standalone quote disclosure inside the amount card', async () => {
+    const { container } = render(
+      <WalletDesignProvider enabled>
+        <SwapScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(container.querySelector('.dfx-wallet-amount-card')).toContainElement(
+      screen.getByTestId('exchange-rate'),
+    );
+    expect(screen.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveAttribute(
+      'data-color',
+      'blue',
+    );
   });
 
   it('does not write exact-price into a spend field cleared while a spend-side quote is in flight', async () => {
@@ -616,6 +701,8 @@ describe('SwapScreen', () => {
     await flushQuote();
     expect(screen.getByTestId('input-amount')).toHaveValue('0.1');
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    // The payment block is asked for a swap, so a wallet that pays no swap (passkey) keeps the QR code.
+    expect(screen.getByTestId('payment-info')).toHaveAttribute('data-order', 'swap');
 
     const callsBeforeClear = mockReceiveFor.mock.calls.length;
     await act(async () => {
@@ -698,6 +785,79 @@ describe('SwapScreen', () => {
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
   });
 
+  it('does not show the existing-customer action for the standalone swap customer at KYC level 20', async () => {
+    mockSession = { ...sessionAddress, account: 7 };
+    mockIsLoggedIn = true;
+    mockUser = { accountId: 7, kyc: { level: 20 } };
+    mockReceiveFor.mockImplementation((req: any) =>
+      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
+    );
+
+    render(
+      <WalletDesignProvider enabled>
+        <SwapScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        error: 'KycRequired',
+        showAlreadyVerifiedLink: false,
+        alreadyVerifiedKycLevel: 20,
+      }),
+    );
+    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+  });
+
+  it('shows the existing-customer action for the standalone swap customer at KYC level 0', async () => {
+    mockSession = { ...sessionAddress, account: 7 };
+    mockIsLoggedIn = true;
+    mockUser = { accountId: 7, kyc: { level: 0 } };
+    mockReceiveFor.mockImplementation((req: any) =>
+      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
+    );
+
+    render(
+      <WalletDesignProvider enabled>
+        <SwapScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        error: 'KycRequired',
+        showAlreadyVerifiedLink: true,
+        alreadyVerifiedKycLevel: 0,
+      }),
+    );
+    expect(screen.getByText('I am already verified with DFX')).toBeInTheDocument();
+  });
+
+  it('does not offer standalone swap account switching for a user from another session identity', async () => {
+    mockSession = { ...sessionAddress, account: 7 };
+    mockIsLoggedIn = true;
+    mockUser = { accountId: 8, kyc: { level: 30 } };
+    mockReceiveFor.mockImplementation((req: any) =>
+      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
+    );
+
+    render(
+      <WalletDesignProvider enabled>
+        <SwapScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        showAlreadyVerifiedLink: false,
+        alreadyVerifiedKycLevel: undefined,
+      }),
+    );
+  });
+
   it('shows a balance error when the quote exceeds the wallet balance', async () => {
     mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
     render(<SwapScreen />);
@@ -777,7 +937,7 @@ describe('SwapScreen', () => {
     expect(screen.queryByTestId('select-sourceAsset-BTC')).not.toBeInTheDocument();
   });
 
-  it('closes services when the wallet can send but is not connected', async () => {
+  it('hands off to the integrator when the wallet can send but is not connected', async () => {
     mockCanSendTransaction.mockReturnValue(true);
     mockActiveWallet = undefined;
     render(<SwapScreen />);
@@ -785,7 +945,50 @@ describe('SwapScreen', () => {
     await act(async () => {
       screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
     });
-    expect(mockCloseServices).toHaveBeenCalled();
+    expect(mockHandOff).toHaveBeenCalledTimes(1);
+    expect(mockHandOff).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'Swap', isComplete: false, swap: expect.anything() }),
+    );
+    // The swap screen always asks for a swap, so a wallet that pays no swap (passkey) is not offered.
+    expect(mockCanSendTransaction).toHaveBeenCalled();
+    expect(mockCanSendTransaction.mock.calls.every((call) => call.length === 1 && call[0] === 'swap')).toBe(true);
+  });
+
+  it('keeps the confirm button busy during a hand-off', async () => {
+    mockCanSendTransaction.mockReturnValue(true);
+    mockIsHandingOff = true;
+    render(<SwapScreen />);
+    await flushQuote();
+    expect(screen.getByRole('button', { name: 'Complete transaction in your wallet' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+  });
+
+  it('ignores a click during a hand-off', async () => {
+    mockCanSendTransaction.mockReturnValue(true);
+    mockActiveWallet = undefined;
+    mockIsHandingOff = true;
+    render(<SwapScreen />);
+    await flushQuote();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await Promise.resolve();
+    });
+    expect(mockHandOff).not.toHaveBeenCalled();
+  });
+
+  it('ignores a form submit during a hand-off', async () => {
+    mockCanSendTransaction.mockReturnValue(true);
+    mockActiveWallet = undefined;
+    mockIsHandingOff = true;
+    render(<SwapScreen />);
+    await flushQuote();
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('form-submit').closest('form') as HTMLFormElement);
+      await Promise.resolve();
+    });
+    expect(mockHandOff).not.toHaveBeenCalled();
   });
 
   it('completes after a successful wallet send', async () => {
@@ -799,6 +1002,47 @@ describe('SwapScreen', () => {
       await Promise.resolve();
     });
     expect(screen.getByTestId('swap-completion')).toBeInTheDocument();
+  });
+
+  it('closes with the confirmed order when the amount changes while the wallet send is pending', async () => {
+    let resolveSend: (value: unknown) => void = () => undefined;
+    mockCanSendTransaction.mockReturnValue(true);
+    mockActiveWallet = 'mm';
+    mockSendTransaction.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve;
+        }),
+    );
+    mockReceiveFor.mockImplementation((req: any) => {
+      const quote = quoteFor(req);
+      return Promise.resolve({ ...quote, uid: `uid-${quote.amount}` });
+    });
+    render(<SwapScreen />);
+    await flushQuote();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await Promise.resolve();
+    });
+    expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ uid: 'uid-0.1' }));
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '0.2' } });
+    });
+    await flushQuote();
+    expect(screen.getByTestId('payment-info')).toHaveTextContent('0.2');
+    await act(async () => {
+      resolveSend('0xtx');
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('swap-completion')).toBeInTheDocument();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Close' }).click();
+    });
+    expect(mockCloseServices).toHaveBeenCalledTimes(1);
+    expect(mockCloseServices).toHaveBeenCalledWith(
+      { type: 'Swap', isComplete: true, swap: expect.objectContaining({ uid: 'uid-0.1', amount: 0.1 }) },
+      true,
+    );
   });
 
   it('swallows a wallet rejection (4001)', async () => {
@@ -885,6 +1129,28 @@ describe('SwapScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/connect', { setRedirect: true });
   });
 
+  // SEC-074: an embedding partner may hide the address selection, but never the address that receives the asset
+  it('shows the receiving address read-only when the address selection is hidden', async () => {
+    mockSession = { address: '0xabc0000000000000000000000000000000000def', blockchains: ['Ethereum', 'Bitcoin'] };
+    mockUseAppParams.mockReturnValue(baseAppParams({ hideTargetSelection: 'true' }));
+    render(<SwapScreen />);
+    await flushQuote();
+    expect(screen.queryByTestId('dropdown-address')).not.toBeInTheDocument();
+    const receivingAddress = screen.getByTestId('receiving-address');
+    expect(receivingAddress).toHaveTextContent('Receiving address');
+    expect(receivingAddress).toHaveTextContent('0xabc0000000000000000000000000000000000def');
+    expect(receivingAddress).toHaveTextContent('Ethereum');
+  });
+
+  it('shows no receiving address while no address of the customer is known', async () => {
+    mockSession = undefined;
+    mockUseAppParams.mockReturnValue(baseAppParams({ hideTargetSelection: 'true' }));
+    render(<SwapScreen />);
+    await flushQuote();
+    expect(screen.queryByTestId('receiving-address')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dropdown-address')).not.toBeInTheDocument();
+  });
+
   it('does not complete from form submit after the spend amount changes before the new quote', async () => {
     mockCanSendTransaction.mockReturnValue(false);
     render(<SwapScreen />);
@@ -938,6 +1204,7 @@ describe('SwapScreen', () => {
     });
     expect(screen.queryByTestId('swap-completion')).not.toBeInTheDocument();
     expect(screen.getByTestId('input-amount')).toHaveValue('');
+    expect(screen.getByTestId('field-error-amount')).toHaveTextContent('required');
   });
 
   it('does not complete from form submit after target is cleared', async () => {
@@ -952,6 +1219,7 @@ describe('SwapScreen', () => {
       await Promise.resolve();
     });
     expect(screen.queryByTestId('swap-completion')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('field-error-targetAmount')).not.toBeInTheDocument();
   });
 
   it('does not complete from form submit on a private asset', async () => {

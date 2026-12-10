@@ -1,8 +1,14 @@
 const mockClearParams = jest.fn();
-const mockAppParams: { borderless?: boolean } = {};
+const mockNavigate = jest.fn();
+const mockSetAppParams = jest.fn();
+const mockAppParams: Record<string, string | boolean | undefined> = {};
 let mockAttachNavRef = true;
 let mockWebComponent = false;
+let mockIsEmbedded = false;
+let mockCanClose = false;
 
+jest.mock('@dfx.swiss/react', () => ({ Blockchain: {} }));
+jest.mock('src/contexts/wallet.context', () => ({ WalletType: {} }));
 jest.mock('../App', () => ({
   __esModule: true,
   Routes: [
@@ -13,11 +19,22 @@ jest.mock('../App', () => ({
 }));
 
 jest.mock('src/hooks/navigation.hook', () => ({
-  useNavigation: () => ({ clearParams: mockClearParams }),
+  useNavigation: () => ({ clearParams: mockClearParams, navigate: mockNavigate }),
+}));
+
+jest.mock('src/contexts/settings.context', () => ({
+  useSettingsContext: () => ({ translate: (_namespace: string, label: string) => label }),
 }));
 
 jest.mock('src/hooks/app-params.hook', () => ({
-  useAppParams: () => mockAppParams,
+  useAppParams: () => ({ ...mockAppParams, setParams: mockSetAppParams }),
+}));
+
+jest.mock('src/contexts/app-handling.context', () => ({
+  useAppHandlingContext: () => ({
+    isEmbedded: mockIsEmbedded,
+    canClose: mockCanClose,
+  }),
 }));
 
 jest.mock('src/util/web-component-mode', () => ({
@@ -34,6 +51,16 @@ jest.mock('src/components/info-banner', () => ({
   InfoBannerComponent: () => <div data-testid="info-banner" />,
 }));
 
+jest.mock('src/components/service-notice-banner', () => ({
+  ServiceNoticeBanner: () => <div data-testid="service-notice-banner" />,
+}));
+
+// renders only for a signed-in customer with a special code in the link; off unless a test switches it on
+let mockShowSpecialCode = false;
+jest.mock('src/components/special-code-confirmation', () => ({
+  SpecialCodeConfirmation: () => (mockShowSpecialCode ? <div data-testid="special-code-confirmation" /> : null),
+}));
+
 jest.mock('src/components/navigation', () => {
   const { forwardRef } = jest.requireActual('react') as typeof import('react');
 
@@ -47,8 +74,9 @@ jest.mock('src/components/navigation', () => {
         isOpen: boolean;
         setIsOpen: (value: boolean) => void;
         small?: boolean;
+        walletDesign?: boolean;
       }
-    >(function NavigationMock({ title, backButton, onBack, isOpen, setIsOpen, small }, ref) {
+    >(function NavigationMock({ title, backButton, onBack, isOpen, setIsOpen, small, walletDesign }, ref) {
       return (
         <div
           ref={mockAttachNavRef ? ref : undefined}
@@ -56,8 +84,9 @@ jest.mock('src/components/navigation', () => {
           data-small={small ? 'true' : 'false'}
           data-open={isOpen ? 'true' : 'false'}
           data-back-button={backButton ? 'true' : 'false'}
+          data-wallet-design={walletDesign ? 'true' : 'false'}
         >
-          {title ? <span data-testid="nav-title">{title}</span> : null}
+          {title && !walletDesign ? <span data-testid="nav-title">{title}</span> : null}
           {onBack ? (
             <button type="button" data-testid="nav-back" onClick={onBack}>
               back
@@ -72,12 +101,14 @@ jest.mock('src/components/navigation', () => {
   };
 });
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { MutableRefObject, ReactNode, useLayoutEffect } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Layout } from 'src/components/layout';
 import { LayoutConfig, LayoutConfigProvider, useLayoutConfigContext } from 'src/contexts/layout-config.context';
 import { LayoutContextProvider } from 'src/contexts/layout.context';
+import { useWalletDesign } from 'src/contexts/wallet-design.context';
+import { TRADE_RESET } from 'src/util/app-param-names';
 import { Routes } from '../App';
 
 const defaultRouteChildren = [{ path: 'kyc', isKycScreen: true }, { path: 'account' }];
@@ -88,6 +119,14 @@ function ApplyLayoutConfig({ config }: { config: LayoutConfig }): null {
     setConfig(config);
   }, [config, setConfig]);
   return null;
+}
+
+function WalletDesignProbe(): JSX.Element {
+  return (
+    <div data-testid="page-content" data-wallet-design-context={useWalletDesign() ? 'enabled' : 'disabled'}>
+      page
+    </div>
+  );
 }
 
 function contentColumn(): HTMLElement {
@@ -137,9 +176,13 @@ function renderLayout({
 describe('Layout', () => {
   beforeEach(() => {
     mockClearParams.mockReset();
-    mockAppParams.borderless = undefined;
+    mockNavigate.mockReset();
+    mockSetAppParams.mockReset();
+    Object.keys(mockAppParams).forEach((key) => delete mockAppParams[key]);
     mockAttachNavRef = true;
     mockWebComponent = false;
+    mockIsEmbedded = false;
+    mockCanClose = false;
     mockIsNode.mockReset();
     mockIsNode.mockImplementation((e: EventTarget | null) => e != null && 'nodeType' in e);
     Routes[0].children = [...defaultRouteChildren];
@@ -157,8 +200,10 @@ describe('Layout', () => {
     const column = contentColumn();
 
     expect(root.firstElementChild).toBe(nav);
-    expect(column.firstElementChild).toBe(banner);
-    expect(column.children[1]).toBe(page);
+    expect(column.firstElementChild).toBe(screen.getByTestId('service-notice-banner'));
+    expect(column.children[1]).toBe(screen.getByRole('heading', { name: 'Support tickets' }));
+    expect(column.children[2]).toBe(banner);
+    expect(column.children[3]).toBe(page);
     expect(banner.parentElement).toBe(column);
     expect(nav.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
@@ -170,7 +215,8 @@ describe('Layout', () => {
     expect(modalRootRef.current).toBe(scrollRef.current);
     expect(modalRootRef.current?.className.split(/\s+/)).toContain('overflow-auto');
     expect(modalRootRef.current?.contains(banner)).toBe(true);
-    expect(screen.getByTestId('nav-title')).toHaveTextContent('Support tickets');
+    expect(screen.queryByTestId('nav-title')).not.toBeInTheDocument();
+    expect(nav).toHaveAttribute('data-wallet-design', 'true');
     expect(nav).toHaveAttribute('data-small', 'false');
   });
 
@@ -181,7 +227,36 @@ describe('Layout', () => {
 
     renderLayout({ path: '/account' });
     expect(screen.queryByTestId('info-banner')).not.toBeInTheDocument();
-    expect(contentColumn().firstElementChild).toBe(screen.getByTestId('page-content'));
+    expect(contentColumn().children[1]).toBe(screen.getByTestId('page-content'));
+  });
+
+  it.each(['/', '/account', '/sell', '/swap', '/kyc'])(
+    'mounts the service notice once, above the page content, on %s',
+    (path) => {
+      renderLayout({ path });
+
+      const notices = screen.getAllByTestId('service-notice-banner');
+      expect(notices).toHaveLength(1);
+      expect(contentColumn().firstElementChild).toBe(notices[0]);
+      expect(
+        notices[0].compareDocumentPosition(screen.getByTestId('page-content')) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    },
+  );
+
+  // SEC-082: the special code of a link waits for the customer's confirmation on every screen
+  it('shows the special-code confirmation after the service notice, above the page content', () => {
+    mockShowSpecialCode = true;
+    try {
+      renderLayout({ path: '/account' });
+
+      const column = contentColumn();
+      expect(column.children[0]).toBe(screen.getByTestId('service-notice-banner'));
+      expect(column.children[1]).toBe(screen.getByTestId('special-code-confirmation'));
+      expect(column.children[2]).toBe(screen.getByTestId('page-content'));
+    } finally {
+      mockShowSpecialCode = false;
+    }
   });
 
   it('does not show the banner on a KYC route', () => {
@@ -239,6 +314,7 @@ describe('Layout', () => {
     mockWebComponent = true;
     renderLayout();
     expect(appRoot().className.split(/\s+/)).toContain('relative');
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
     expect(appRoot().querySelector('.absolute.inset-0')).toBeNull();
 
     fireEvent.click(screen.getByTestId('open-nav'));
@@ -286,6 +362,8 @@ describe('Layout', () => {
     expect(classes).not.toContain('text-center');
     expect(classes).not.toContain('max-w-screen-md');
     expect(classes).not.toContain('p-5');
+    expect(contentColumn()).toHaveAttribute('data-dfx-width', 'wide');
+    expect(contentColumn()).toHaveAttribute('data-dfx-padding', 'none');
     expect(screen.getByTestId('navigation')).toHaveAttribute('data-small', 'true');
 
     fireEvent.click(screen.getByTestId('nav-back'));
@@ -296,6 +374,241 @@ describe('Layout', () => {
     mockAppParams.borderless = true;
     renderLayout();
     expect(contentColumn().className.split(/\s+/)).not.toContain('p-5');
+  });
+
+  it('scopes the wallet design only to standalone first-party DFX routes', () => {
+    const { unmount } = renderLayout({ path: '/buy', children: <WalletDesignProbe /> });
+    expect(appRoot()).toHaveAttribute('data-dfx-wallet', 'standalone');
+    expect(screen.getByTestId('page-content')).toHaveAttribute('data-wallet-design-context', 'enabled');
+    expect(appRoot()).not.toHaveAttribute('data-dfx-route');
+    expect(appRoot().className.split(/\s+/)).toContain('dfx-wallet-shell');
+    expect(contentColumn()).toHaveAttribute('data-dfx-width', 'default');
+    expect(contentColumn()).toHaveAttribute('data-dfx-padding', 'default');
+    unmount();
+
+    for (const mode of ['home', 'buy', 'sell', 'login']) {
+      mockAppParams.mode = mode;
+      const { unmount: unmountNamedDfxMode } = renderLayout({ path: '/buy' });
+      expect(appRoot()).toHaveAttribute('data-dfx-wallet', 'standalone');
+      unmountNamedDfxMode();
+    }
+
+    mockAppParams.mode = undefined;
+    mockIsEmbedded = true;
+    renderLayout({ path: '/buy', children: <WalletDesignProbe /> });
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+    expect(screen.getByTestId('page-content')).toHaveAttribute('data-wallet-design-context', 'disabled');
+  });
+
+  it.each([
+    ['/RealUnit/quotes/7', {}],
+    ['/partner', {}],
+    ['/partner/onboarding-fee', {}],
+    ['/buy', { mode: 'partner' }],
+    ['/buy', { mode: 'bitcoinonly' }],
+    ['/buy', { mode: 'kevinsoell' }],
+    ['/buy', { mode: 'realunit' }],
+    ['/kyc', { wallet: 'RealUnit' }],
+    ['/buy', { mode: 'Home' }],
+    ['/buy', { headless: 'true' }],
+    ['/buy', { borderless: true }],
+    ['/pl?merchant=SPAR', {}],
+    ['/pl/offers?merchant=SPAR', {}],
+  ])('does not scope the wallet design on excluded route %s', (path, params) => {
+    Object.assign(mockAppParams, params);
+    renderLayout({ path });
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+  });
+
+  it.each(['/pl', '/pl?merchant=', '/plausible?merchant=SPAR', '/account?merchant=SPAR'])(
+    'keeps wallet design for non-merchant payment-link lookalike %s',
+    (path) => {
+      renderLayout({ path });
+      expect(appRoot()).toHaveAttribute('data-dfx-wallet', 'standalone');
+    },
+  );
+
+  it('keeps a partner redirect launch out of the standalone shell and trade navigation', () => {
+    mockCanClose = true;
+    renderLayout({
+      path: '/sell?amount-in=300&redirect-uri=https%3A%2F%2Fpartner.example%2Fdone',
+      config: { title: 'Sell' },
+      children: <WalletDesignProbe />,
+    });
+
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+    expect(screen.getByTestId('page-content')).toHaveAttribute('data-wallet-design-context', 'disabled');
+    expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
+  });
+
+  it('clears trade URL and stored AppParams on a tab change while preserving app context', () => {
+    Object.assign(mockAppParams, {
+      amountIn: '300',
+      amountOut: '0.1',
+      assets: 'BTC,ETH',
+      assetIn: 'CHF',
+      assetOut: 'BTC',
+      blockchain: 'Bitcoin',
+      paymentMethod: 'Card',
+      bankAccount: 'stored-account',
+      externalTransactionId: 'old-order',
+      personalIban: 'yapeal',
+      lang: 'de',
+      session: 'stored-session',
+      refcode: 'stored-ref',
+    });
+    const path =
+      '/sell?' +
+      [
+        'amount=300',
+        'amount-in=300',
+        'amount-out=0.1',
+        'asset=BTC',
+        'assets=BTC%2CETH',
+        'asset-in=CHF',
+        'asset-out=BTC',
+        'currency=CHF',
+        'blockchain=Bitcoin',
+        'payment-method=Card',
+        'bank-account=url-account',
+        'external-transaction-id=old-order',
+        'personal-iban=yapeal',
+        'lightning=invoice',
+        'key=secret',
+        'lang=de',
+        'session=jwt',
+        'address=0xabc',
+        'signature=customer-signature',
+        'mail=customer%40example.com',
+        'balances=1%40ETH',
+        'feature=trade',
+        'scope=orders',
+        'ref=campaign',
+        'client=Aktionariat',
+      ].join('&');
+    const { unmount } = renderLayout({ path, config: { title: 'Sell' } });
+    const tradeNavigation = screen.getByRole('navigation', { name: 'Buy, Sell, Swap' });
+    expect(tradeNavigation).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sell' })).toHaveAttribute('aria-current', 'page');
+
+    const buy = screen.getByRole('link', { name: 'Buy' });
+    const target = new URL(buy.getAttribute('href') as string, 'https://app.dfx.swiss');
+    expect(target.pathname).toBe('/buy');
+    expect(Array.from(target.searchParams.entries())).toEqual([
+      ['lang', 'de'],
+      ['feature', 'trade'],
+      ['scope', 'orders'],
+      ['ref', 'campaign'],
+      ['client', 'Aktionariat'],
+      [TRADE_RESET.queryParam, TRADE_RESET.queryValue],
+    ]);
+
+    fireEvent.click(buy);
+    expect(mockSetAppParams).toHaveBeenCalledWith({
+      blockchain: undefined,
+      amountIn: undefined,
+      amountOut: undefined,
+      assets: undefined,
+      assetIn: undefined,
+      assetOut: undefined,
+      paymentMethod: undefined,
+      bankAccount: undefined,
+      externalTransactionId: undefined,
+      personalIban: undefined,
+    });
+    expect(mockNavigate).toHaveBeenCalledWith(
+      { pathname: '/buy' },
+      { clearParams: TRADE_RESET.urlParams },
+    );
+    unmount();
+
+    renderLayout({ path: '/buy/info', config: { title: 'Buy' } });
+    expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the active tab untouched and leaves modified or middle tab changes to the browser', () => {
+    renderLayout({ path: '/sell?amount-in=300&lang=de', config: { title: 'Sell' } });
+
+    const active = screen.getByRole('link', { name: 'Sell' });
+    const activeClick = createEvent.click(active, { cancelable: true });
+    fireEvent(active, activeClick);
+    expect(activeClick.defaultPrevented).toBe(true);
+
+    const activeMetaClick = createEvent.click(active, { cancelable: true, metaKey: true });
+    fireEvent(active, activeMetaClick);
+    expect(activeMetaClick.defaultPrevented).toBe(false);
+    expect(mockSetAppParams).not.toHaveBeenCalled();
+    expect(active).toHaveAttribute('href', '/sell?amount-in=300&lang=de');
+
+    const buy = screen.getByRole('link', { name: 'Buy' });
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }]) {
+      const event = createEvent.click(buy, { cancelable: true, ...modifier });
+      fireEvent(buy, event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    const middleClick = createEvent.click(buy, { button: 1, cancelable: true });
+    fireEvent(buy, middleClick);
+    expect(middleClick.defaultPrevented).toBe(false);
+    fireEvent(screen.getByRole('link', { name: 'Swap' }), new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+
+    expect(mockSetAppParams).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'Buy' })).toHaveAttribute(
+      'href',
+      `/buy?lang=de&${TRADE_RESET.queryParam}=${TRADE_RESET.queryValue}`,
+    );
+  });
+
+  it.each([
+    ['/buy/', 'Buy'],
+    ['/BUY', 'Buy'],
+    ['/Sell/', 'Sell'],
+  ])('keeps route-equivalent trade tab %s active without resetting the form', (pathname, title) => {
+    const path = `${pathname}?amount-in=300&lang=de`;
+    renderLayout({ path, config: { title } });
+
+    expect(screen.getByRole('navigation', { name: 'Buy, Sell, Swap' })).toBeInTheDocument();
+    const active = screen.getByRole('link', { name: title });
+    expect(active).toHaveAttribute('aria-current', 'page');
+    expect(active).toHaveAttribute('href', path);
+
+    fireEvent.click(active);
+
+    expect(mockSetAppParams).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('uses the screen heading when standalone content already provides one', () => {
+    renderLayout({
+      path: '/dashboard/financial/kundengelder',
+      config: { title: 'Kundengelder', hasPageHeading: true },
+      children: <h1>Kundengelder</h1>,
+    });
+
+    expect(screen.getAllByRole('heading', { name: 'Kundengelder', exact: true })).toHaveLength(1);
+  });
+
+  it('does not render trade links without the matching trade title', () => {
+    const { unmount } = renderLayout({ path: '/account' });
+    expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
+    unmount();
+
+    renderLayout({ path: '/sell', config: { title: 'Buy' } });
+    expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
+  });
+
+  it('builds marker-only trade links when there are no other query parameters', () => {
+    renderLayout({ path: '/sell', config: { title: 'Sell' } });
+    expect(screen.getByRole('link', { name: 'Buy' })).toHaveAttribute(
+      'href',
+      `/buy?${TRADE_RESET.queryParam}=${TRADE_RESET.queryValue}`,
+    );
+  });
+
+  it('never exposes a dynamic route path on the layout root', () => {
+    renderLayout({ path: '/tx/transaction-id/transaction-secret' });
+    expect(appRoot()).not.toHaveAttribute('data-dfx-route');
+    expect(appRoot().outerHTML).not.toContain('transaction-secret');
   });
 
   it('leaves the scroll ref unchanged on unmount', () => {
@@ -324,7 +637,35 @@ describe('Layout', () => {
     expect(classes).not.toContain('text-center');
     unmountNested();
 
+    const { unmount: unmountCaseInsensitive } = renderLayout({ path: '/RealUnit/quotes/7' });
+    classes = contentColumn().className.split(/\s+/);
+    expect(classes).toContain('text-start');
+    expect(classes).not.toContain('max-w-screen-md');
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+    unmountCaseInsensitive();
+
     renderLayout({ path: '/account' });
     expect(contentColumn().className.split(/\s+/)).toContain('max-w-screen-md');
   });
+});
+
+it('hides the navigation when noHeader is set', () => {
+  renderLayout({ config: { noHeader: true } });
+  expect(screen.queryByTestId('navigation')).not.toBeInTheDocument();
+});
+
+it('closes the navigation overlay when the header is hidden', () => {
+  mockWebComponent = true;
+  let hideHeader: () => void = () => undefined;
+  function HideHeader(): JSX.Element {
+    const { setConfig } = useLayoutConfigContext();
+    hideHeader = () => setConfig({ noHeader: true });
+    return <div>page</div>;
+  }
+  renderLayout({ children: <HideHeader /> });
+  fireEvent.click(screen.getByTestId('open-nav'));
+  expect(appRoot().querySelector('.absolute.inset-0.z-40')).not.toBeNull();
+  act(() => hideHeader());
+  expect(screen.queryByTestId('navigation')).not.toBeInTheDocument();
+  expect(appRoot().querySelector('.absolute.inset-0.z-40')).toBeNull();
 });

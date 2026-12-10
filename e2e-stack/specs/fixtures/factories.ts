@@ -6,7 +6,7 @@
  * or staff-only fields such as arbitrary kycLevel / role).
  *
  * Wallet index range: factory wallets use indices starting at FACTORY_WALLET_INDEX_BASE (100)
- * plus an in-process counter. Sibling auth.ts reserves indices 0–6 for loginAs / default
+ * plus an in-process counter. Sibling auth.ts reserves indices 0–7 for loginAs / default
  * testWallet usage; starting at 100 avoids collisions under workers: 1.
  */
 
@@ -14,13 +14,15 @@ import { randomBytes } from 'node:crypto';
 import { apiPost, apiPut } from './api-client';
 import { queryOne, queryRows, withDb } from './db';
 import { signatureLogin, testWallet, type TestRole, type TestWallet } from './auth';
+import { proveStaffSession } from './hardware-key-proof';
+import { swapCall } from './paused';
 import { TEST_IBAN } from './test-data';
 
 // ---------------------------------------------------------------------------
 // Counters & cleanup registry
 // ---------------------------------------------------------------------------
 
-/** Sibling auth reserves 0–6 for staff/role wallets; factories start well above that. */
+/** Sibling auth reserves 0–7 for staff/role wallets; factories start well above that. */
 const FACTORY_WALLET_INDEX_BASE = 100;
 
 /**
@@ -185,10 +187,10 @@ async function ensureFactoryTagCounterSeeded(): Promise<void> {
 // uniqueTag()/e2eMail() remain synchronous public exports and cannot await themselves.
 void ensureFactoryTagCounterSeeded().catch(() => {});
 
-// TEST_IBAN lives in ./test-data — the single place for shared constants. Re-exported here so
-// callers can keep importing it alongside the factories, but not redeclared: two `export const`s
+// Test IBANs live in ./test-data — the single place for shared constants. Re-exported here so
+// callers can keep importing them alongside the factories, but not redeclared: two `export const`s
 // of the same name would make `export *` from the barrel drop the name as ambiguous.
-export { TEST_IBAN } from './test-data';
+export { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './test-data';
 
 interface CreatedRef {
   table: string;
@@ -342,12 +344,7 @@ export interface CreateSwapResult {
 }
 
 export type TransactionState =
-  | 'completed_buy'
-  | 'pending_buy'
-  | 'waiting_for_payment_buy'
-  | 'completed_sell'
-  | 'pending_sell'
-  | 'bank_tx_only';
+  'completed_buy' | 'pending_buy' | 'waiting_for_payment_buy' | 'completed_sell' | 'pending_sell' | 'bank_tx_only';
 
 export interface CreateTransactionOptions {
   tag?: string;
@@ -804,8 +801,9 @@ export async function createUser(options: CreateUserOptions = {}): Promise<Creat
   if (options.role) {
     // Role elevation is admin/support only; SQL for e2e staff-like users without staff login.
     await updateById('user', userRow.id, { role: options.role });
-    // Re-login so the returned JWT carries the elevated role claim (tokens bake role at mint time).
-    jwt = await signatureLogin(wallet);
+    // Re-login so the returned JWT carries the elevated role claim (tokens bake role at mint time). While the API
+    // requires the hardware-key proof, a staff role gets a pending token first; it is proven as the starting session.
+    jwt = await proveStaffSession(await signatureLogin(wallet));
   }
 
   // Sell routes require isDataComplete; also fill when caller asks or KYC ≥ 30.
@@ -938,13 +936,16 @@ export async function createSwap(jwt: string, options: CreateSwapOptions = {}): 
   await updateById('user_data', userRow.userDataId, { kycLevel: 30 });
 
   // POST /swap (CreateSwapDto) — route only; paymentInfos needs pricing.
-  const res = await apiPost<{ id: number }>(
-    'swap',
-    {
-      blockchain,
-      targetAsset: { id: asset.id },
-    },
-    { jwt },
+  // With the swap routes unmounted (404) or swap paused (503 TRANSACTIONS_PAUSED) this throws SwapUnavailableError.
+  const res = await swapCall(
+    apiPost<{ id: number }>(
+      'swap',
+      {
+        blockchain,
+        targetAsset: { id: asset.id },
+      },
+      { jwt },
+    ),
   );
   const swapId = requireId(res.id, 'createSwap', 'id');
   track('deposit_route', swapId);
@@ -981,7 +982,7 @@ async function userFromJwt(jwt: string): Promise<{ id: number; userDataId: numbe
 /**
  * Writes transaction (+ buy_crypto / buy_fiat / bank_tx / crypto_input) rows that the disabled
  * bank-tx / pay-in cron jobs would normally create. There is no public API to insert a completed
- * buy_crypto or buy_fiat under DISABLED_PROCESSES=*. `waiting_for_payment_buy` is the exception:
+ * buy_crypto or buy_fiat while those processes stay in DISABLED_PROCESSES. `waiting_for_payment_buy` is the exception:
  * that state is a confirmed TransactionRequest and is created through PUT /buy/paymentInfos plus
  * confirm, not SQL.
  */

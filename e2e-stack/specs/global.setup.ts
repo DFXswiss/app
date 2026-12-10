@@ -8,7 +8,8 @@ import { test as setup } from '@playwright/test';
 import { ethers } from 'ethers';
 import { Client } from 'pg';
 import type { ClientConfig } from 'pg';
-import { loginAs } from './fixtures/auth';
+import { loginAs, signatureLogin, testWallet } from './fixtures/auth';
+import { HARDWARE_KEY_STAFF_WALLETS } from './fixtures/test-data';
 import { queryOne, withDb } from './fixtures/db';
 
 const EVM_BLOCKCHAINS = 'Ethereum;Sepolia;BinanceSmartChain;Arbitrum;Optimism;Polygon;Base;Gnosis;Haqq';
@@ -98,7 +99,8 @@ async function seedDepositAddresses(): Promise<void> {
 }
 
 /**
- * Staff KYC clearance for all six harness roles.
+ * Staff KYC clearance is seeded for the seven harness roles listed below and for the staff wallets of
+ * hardware-key.spec.ts (HARDWARE_KEY_STAFF_WALLETS). The Partner routes do not require it.
  *
  * Elevated endpoints (Admin/Compliance/Support/RealUnit/Debug) require both a non-empty
  * user_data.verifiedName (set by loginAs) AND the account's user_data.id in the in-memory
@@ -108,7 +110,7 @@ async function seedDepositAddresses(): Promise<void> {
  * poll GET /v1/userData until the Admin JWT no longer gets STAFF_KYC_REQUIRED.
  */
 async function seedStaffKycClearance(): Promise<void> {
-  const roles = ['User', 'Admin', 'Compliance', 'Support', 'Marketing', 'RealUnit'] as const;
+  const roles = ['User', 'Admin', 'Compliance', 'Support', 'Marketing', 'RealUnit', 'Debug'] as const;
   const userDataIds = new Set<number>();
   let adminJwt: string | undefined;
 
@@ -129,6 +131,29 @@ async function seedStaffKycClearance(): Promise<void> {
 
   if (!adminJwt) {
     throw new Error('seedStaffKycClearance: Admin JWT missing after loginAs loop');
+  }
+
+  // hardware-key.spec.ts gives each case its own staff wallet (an account holds one pending and one active key);
+  // those accounts need the clearance as well. They get their staff role and a verified name here, because the
+  // API's clearance job rebuilds the list every minute from exactly those accounts.
+  for (const [index, role] of Object.entries(HARDWARE_KEY_STAFF_WALLETS)) {
+    const wallet = testWallet(Number(index));
+    await signatureLogin(wallet);
+    await withDb(async (client) => {
+      await client.query('UPDATE "user" SET role = $1 WHERE address = $2', [role, wallet.address]);
+      await client.query(
+        `UPDATE user_data SET "verifiedName" = $1 WHERE id = (SELECT "userDataId" FROM "user" WHERE address = $2)`,
+        ['E2E Test Staff', wallet.address],
+      );
+    });
+    const row = await queryOne<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [wallet.address],
+    );
+    if (!row?.userDataId) {
+      throw new Error(`seedStaffKycClearance: no userDataId for hardware-key wallet ${index} after its login`);
+    }
+    userDataIds.add(row.userDataId);
   }
 
   const clearanceValue = JSON.stringify([...userDataIds]);

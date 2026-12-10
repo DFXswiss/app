@@ -1,9 +1,10 @@
-import { useAuthContext, UserRole } from '@dfx.swiss/react';
+import { useAuthContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
+import { REALUNIT_DASHBOARD_ROLES } from 'src/config/realunit-dashboard-roles';
 import { useRealunitContext } from 'src/contexts/realunit.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useRealunitQuotesGuard } from 'src/hooks/guard.hook';
@@ -12,7 +13,8 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { quoteIsDeactivated } from 'src/dto/realunit.dto';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
-const CONFIRM_PAYMENT_ROLES = [UserRole.ADMIN, UserRole.REALUNIT, UserRole.COMPLIANCE];
+// The dashboard roles (Support sees the quote, but not the payment confirmation).
+const CONFIRM_PAYMENT_ROLES = REALUNIT_DASHBOARD_ROLES;
 
 type QuoteAction = 'confirmPayment' | 'deactivate';
 

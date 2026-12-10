@@ -1,5 +1,8 @@
 const mockReportClientError = jest.fn();
 
+const mockFeatureFlags = { walletInvitation: true };
+jest.mock('../config/feature-flags', () => ({ FeatureFlags: mockFeatureFlags }));
+
 jest.mock('../util/client-error', () => ({
   reportClientError: (...args: unknown[]) => mockReportClientError(...args),
 }));
@@ -364,6 +367,7 @@ describe('safe-storage', () => {
     local.setItem('dfx.authenticationToken', 'tok');
     local.setItem('dfx.srv.activeWallet', 'MetaMask');
     local.setItem('dfx.srv.queryParams', '{}');
+    local.setItem('dfx.srv.redirectUri', 'https://partner.test/return/');
     local.setItem('dfx.srv.language', 'de');
     session.setItem('other', '1');
 
@@ -373,12 +377,52 @@ describe('safe-storage', () => {
     expect(local.getItem('dfx.authenticationToken')).toBeNull();
     expect(local.getItem('dfx.srv.activeWallet')).toBeNull();
     expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+    expect(local.getItem('dfx.srv.redirectUri')).toBeNull();
     expect(local.getItem('dfx.srv.language')).toBe('de');
     expect(session.getItem('other')).toBeNull();
 
     installThrowingStorage();
     expect(() => clearLoginSessionStorage()).not.toThrow();
   });
+
+  it('clearLoginSessionStorage keeps only a stored invitation of the stored parameters', () => {
+    const { local } = installWorkingStorage();
+    local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner', wallet: 'Other', refcode: 'R1' }));
+
+    const { clearLoginSessionStorage } = loadSafeStorage();
+    clearLoginSessionStorage();
+
+    expect(JSON.parse(local.getItem('dfx.srv.queryParams') ?? 'null')).toEqual({ invite: 'Partner' });
+
+    local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 42 }));
+    clearLoginSessionStorage();
+    expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+
+    // an empty invitation is no invitation
+    for (const empty of ['', '  ']) {
+      local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: empty }));
+      clearLoginSessionStorage();
+      expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+    }
+  });
+
+  it.each([JSON.stringify({ invite: 'Partner' }), '{bad'])(
+    'clearLoginSessionStorage neither reads nor keeps %s while walletInvitation is off',
+    (stored) => {
+      const { local } = installWorkingStorage();
+      local.setItem('dfx.srv.queryParams', stored);
+      mockFeatureFlags.walletInvitation = false;
+
+      try {
+        loadSafeStorage().clearLoginSessionStorage();
+      } finally {
+        mockFeatureFlags.walletInvitation = true;
+      }
+
+      expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+      expect(mockReportClientError).not.toHaveBeenCalled();
+    },
+  );
 
   it('resetDfxStorageAndReload removes dfx. keys, leaves others, and reloads', () => {
     const { local, session } = installWorkingStorage();

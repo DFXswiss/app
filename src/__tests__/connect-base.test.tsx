@@ -28,7 +28,7 @@ jest.mock('../contexts/wallet.context', () => {
   const WalletBlockchains: Record<string, string[] | undefined> = { MetaMask: ['Ethereum', 'Polygon'] };
 
   return {
-    WalletType: { META_MASK: 'MetaMask', ALBY: 'Alby', WALLET_CONNECT: 'WalletConnect', MAIL: 'Mail' },
+    WalletType: { META_MASK: 'MetaMask', WALLET_CONNECT: 'WalletConnect', MAIL: 'Mail' },
     WalletBlockchains,
     supportsBlockchain: (wallet: string, blockchain: string) => {
       const chains = WalletBlockchains[wallet];
@@ -327,14 +327,14 @@ describe('ConnectBase connect', () => {
   // assertions below record what the code does today, not what it should do.
   it('switches the wallet and requests the account there on a wallet switch error', async () => {
     mockGetAccount
-      .mockRejectedValueOnce(new WalletSwitchError(WalletType.ALBY))
+      .mockRejectedValueOnce(new WalletSwitchError(WalletType.WALLET_CONNECT))
       .mockResolvedValueOnce({ address: 'x' });
     await renderReady();
 
     await act(() => content().connect());
 
-    expect(mockOnSwitch).toHaveBeenCalledWith(WalletType.ALBY);
-    expect(mockGetAccount).toHaveBeenLastCalledWith(WalletType.ALBY, Blockchain.ETHEREUM, false);
+    expect(mockOnSwitch).toHaveBeenCalledWith(WalletType.WALLET_CONNECT);
+    expect(mockGetAccount).toHaveBeenLastCalledWith(WalletType.WALLET_CONNECT, Blockchain.ETHEREUM, false);
     expect(mockOnLogin).not.toHaveBeenCalled();
   });
 
@@ -380,7 +380,7 @@ describe('ConnectBase login', () => {
   });
 
   it.each([
-    ['another wallet is active', WalletType.ALBY, { address: '0xabc' }],
+    ['another wallet is active', WalletType.WALLET_CONNECT, { address: '0xabc' }],
     ['the address differs from the session', WalletType.META_MASK, { address: '0xdef' }],
     ['the session has no address', WalletType.META_MASK, {}],
     ['there is no session', WalletType.META_MASK, undefined],
@@ -398,6 +398,7 @@ describe('ConnectBase login', () => {
       '0xabc',
       Blockchain.ETHEREUM,
       expect.any(Function),
+      undefined,
       undefined,
     );
     expect(mockOnLogin).toHaveBeenCalled();
@@ -419,6 +420,7 @@ describe('ConnectBase login', () => {
       Blockchain.ETHEREUM,
       expect.any(Function),
       'public-key',
+      undefined,
     );
   });
 
@@ -445,6 +447,24 @@ describe('ConnectBase login', () => {
 
     await expect(mockLogin.mock.results[0].value).resolves.toBe('existing-signature');
     expect(mockSignMessage).not.toHaveBeenCalled();
+  });
+
+  // SEC-084: a signature made before the login (the command line) belongs to the sign info it was made for.
+  it('passes the sign info of the signature the account already carries to the login', async () => {
+    const signInfo = { message: 'sign this', challenge: 'sign this_Nonce:_abc' };
+    mockGetAccount.mockResolvedValue({ address: '0xabc', signature: 'existing-signature', signInfo });
+    await renderReady();
+
+    await act(() => content().connect());
+
+    expect(mockLogin).toHaveBeenCalledWith(
+      WalletType.META_MASK,
+      '0xabc',
+      Blockchain.ETHEREUM,
+      expect.any(Function),
+      undefined,
+      signInfo,
+    );
   });
 
   it('asks the wallet to sign and shows the sign hint while it does', async () => {

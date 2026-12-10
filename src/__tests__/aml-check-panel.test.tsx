@@ -101,6 +101,21 @@ const buyCrypto: TransactionInfo = {
   created: '2026-08-01T00:00:00.000Z',
 };
 
+const failedBuyFiat: TransactionInfo = {
+  id: 326400,
+  uid: 'transaction-326400',
+  buyFiatId: 90001,
+  type: 'Sell',
+  sourceType: 'CryptoInput',
+  inputAmount: 0.5,
+  inputAsset: 'ETH',
+  amlCheck: 'Fail',
+  amlReason: 'HighRiskKycNeeded',
+  buyFiatReviewResetBlocked: false,
+  isCompleted: false,
+  created: '2026-08-01T00:00:00.000Z',
+};
+
 const data = {
   userData: { id: 322190, kycStatus: 'Check', kycLevel: 50 },
   kycSteps: [],
@@ -679,6 +694,98 @@ describe('AmlCheckPendingPanel pending decision form', () => {
     });
 
     expect(screen.getByText('Weitere AML-Prüfungen über Call-Queue')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Speichern' })).toBeInTheDocument();
+  });
+});
+
+describe('AmlCheckPendingPanel BuyFiat reset entry', () => {
+  beforeEach(() => {
+    mockStaffName.name = 'Alice';
+    mockStaffName.isLoading = false;
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('confirms the reset and signs it with the visible editor', async () => {
+    let resolveReset: () => void = () => undefined;
+    const onReset = jest.fn().mockImplementation(() => new Promise<void>((resolve) => (resolveReset = resolve)));
+    const onReviewReset = jest.fn();
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPanel({ transactions: [failedBuyFiat] }, { onReset, onReviewReset });
+
+    expect(screen.getByRole('heading', { name: 'BuyFiat 90001' })).toBeInTheDocument();
+    expect(screen.getByText('Transaction 326400 · AML Fail · HighRiskKycNeeded')).toBeInTheDocument();
+    expect(screen.getByText('Editor:')).toBeInTheDocument();
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'AML-Check zurücksetzen' }));
+
+    expect(window.confirm).toHaveBeenCalledWith(
+      'AML-Check für BuyFiat 90001 wirklich zurücksetzen?\n\nDer Status Fail wird entfernt und die Transaktion erneut durch den AML-Check verarbeitet.',
+    );
+    expect(onReset).toHaveBeenCalledWith(failedBuyFiat, 'Alice');
+    expect(screen.getByRole('button', { name: 'Wird zurückgesetzt...' })).toBeDisabled();
+    resolveReset();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled());
+    expect(onReviewReset).not.toHaveBeenCalled();
+  });
+
+  it('does not reset when confirmation is declined and omits a missing reason', () => {
+    const onReset = jest.fn();
+    jest.spyOn(window, 'confirm').mockReturnValue(false);
+    renderPanel({ transactions: [{ ...failedBuyFiat, amlReason: undefined }] }, { onReset });
+
+    expect(screen.getByText('Transaction 326400 · AML Fail')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'AML-Check zurücksetzen' }));
+    expect(onReset).not.toHaveBeenCalled();
+  });
+
+  it.each(['saving', 'loading', 'missing clerk'])('disables the reset while %s', (state) => {
+    mockStaffName.isLoading = state === 'loading';
+    mockStaffName.name = state === 'missing clerk' ? undefined : 'Alice';
+    renderPanel({ transactions: [failedBuyFiat] }, { isSaving: state === 'saving' });
+
+    expect(screen.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeDisabled();
+  });
+
+  it.each<Partial<TransactionInfo>>([
+    { buyFiatReviewResetBlocked: true },
+    { buyFiatReviewResetBlocked: undefined },
+    { amlCheck: 'Pass' },
+    { amlCheck: 'Pending', amlReason: 'NA' },
+    { isCompleted: true },
+    { type: undefined },
+  ])('hides an ineligible BuyFiat: %o', (overrides) => {
+    renderPanel({ transactions: [{ ...failedBuyFiat, ...overrides }] });
+
+    expect(screen.queryByText('BuyFiat 90001')).not.toBeInTheDocument();
+    expect(screen.getByText('Keine pendenten AML-Prüfungen vorhanden.')).toBeInTheDocument();
+  });
+
+  it('keeps a pending ManualCheck in the pending form', () => {
+    renderPanel({ transactions: [{ ...failedBuyFiat, amlCheck: 'Pending', amlReason: 'ManualCheck' }] });
+
+    expect(screen.queryByRole('heading', { name: 'BuyFiat 90001' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Speichern' })).toBeInTheDocument();
+  });
+
+  it('lists BuyCrypto before BuyFiat in the same reset section', () => {
+    renderPanel({ transactions: [failedBuyFiat, buyCrypto] });
+
+    const buyCryptoHeading = screen.getByRole('heading', { name: 'BuyCrypto 130504' });
+    const buyFiatHeading = screen.getByRole('heading', { name: 'BuyFiat 90001' });
+    expect(buyCryptoHeading.compareDocumentPosition(buyFiatHeading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(buyCryptoHeading.parentElement?.parentElement?.parentElement?.parentElement).toBe(
+      buyFiatHeading.parentElement?.parentElement?.parentElement?.parentElement,
+    );
+    expect(screen.getAllByText('Bestehenden AML-Check zurücksetzen')).toHaveLength(1);
+  });
+
+  it('does not offer a reset for an id already handled by the pending form', () => {
+    renderPanel({
+      transactions: [{ ...failedBuyFiat, amlCheck: 'Pending', amlReason: 'ManualCheck' }, failedBuyFiat],
+    });
+
+    expect(screen.queryByRole('heading', { name: 'BuyFiat 90001' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Speichern' })).toBeInTheDocument();
   });
 });

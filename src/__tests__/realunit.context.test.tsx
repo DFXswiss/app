@@ -125,7 +125,7 @@ describe('RealunitContextProvider', () => {
     });
   });
 
-  it('fetchAccountHistory sets history from the API response', async () => {
+  it('fetchAccountHistory sets history from the API response and clears it on catch', async () => {
     const history = {
       address: '0x1',
       addressType: 1,
@@ -144,6 +144,14 @@ describe('RealunitContextProvider', () => {
       expect(result.current.history).toEqual(history);
     });
     expect(mockGetAccountHistory).toHaveBeenCalledWith('0x1', 'c1', PaginationDirection.NEXT);
+
+    mockGetAccountHistory.mockRejectedValueOnce(new Error('Not found'));
+    act(() => {
+      result.current.fetchAccountHistory('0x2');
+    });
+    await waitFor(() => {
+      expect(result.current.history).toBeUndefined();
+    });
   });
 
   it('fetchHolders loads the first page, early-returns when already loaded without cursor, and paginates with cursor', async () => {
@@ -238,6 +246,43 @@ describe('RealunitContextProvider', () => {
     await waitFor(() => {
       expect(result.current.tokenInfo).toEqual(tokenInfo);
       expect(result.current.tokenPrice).toEqual(tokenPrice);
+    });
+    expect(result.current.tokenInfoError).toBe(false);
+  });
+
+  // The public holder list and token info answer 404 while the API has realUnit off: the context flags them instead
+  // of leaving an unhandled rejection, and a later successful call clears the flag.
+  it('fetchHolders and fetchTokenInfo flag a failed request and clear the flag on the next call', async () => {
+    mockGetHolders.mockRejectedValueOnce(new Error('404'));
+    mockGetTokenInfo.mockRejectedValueOnce(new Error('404'));
+
+    const { result } = renderHook(() => useRealunitContext(), { wrapper });
+    expect(result.current.holdersError).toBe(false);
+    expect(result.current.tokenInfoError).toBe(false);
+
+    act(() => {
+      result.current.fetchHolders();
+      result.current.fetchTokenInfo();
+    });
+    await waitFor(() => {
+      expect(result.current.holdersError).toBe(true);
+      expect(result.current.tokenInfoError).toBe(true);
+    });
+    expect(result.current.holders).toEqual([]);
+    expect(result.current.tokenInfo).toBeUndefined();
+
+    mockGetHolders.mockResolvedValueOnce({ holders: [], pageInfo: EMPTY_PAGE, totalCount: 0 });
+    mockGetTokenInfo.mockResolvedValueOnce({
+      totalShares: { total: '1', timestamp: 't', txHash: '0x' },
+      totalSupply: { value: '1', timestamp: 't' },
+    });
+    act(() => {
+      result.current.fetchHolders();
+      result.current.fetchTokenInfo();
+    });
+    await waitFor(() => {
+      expect(result.current.holdersError).toBe(false);
+      expect(result.current.tokenInfoError).toBe(false);
     });
   });
 

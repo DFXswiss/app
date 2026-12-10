@@ -26,9 +26,47 @@ describe('useStore', () => {
   beforeEach(() => {
     Object.defineProperty(window, 'localStorage', { value: localStorageMock, configurable: true });
     localStorageMock.clear();
+    sessionStorage.clear();
   });
 
   describe('redirectUri', () => {
+    it('keeps the redirectUri in sessionStorage, not in localStorage', () => {
+      const { result } = renderHook(() => useStore());
+
+      act(() => {
+        result.current.redirectUri.set('https://example.com/redirect');
+      });
+
+      expect(sessionStorage.getItem('dfx.srv.redirectUri')).toBe('https://example.com/redirect');
+      expect(localStorageMock.getItem('dfx.srv.redirectUri')).toBeNull();
+
+      act(() => {
+        result.current.redirectUri.remove();
+      });
+
+      expect(sessionStorage.getItem('dfx.srv.redirectUri')).toBeNull();
+    });
+
+    it('does not read a redirectUri an older version left in localStorage', () => {
+      localStorageMock.setItem('dfx.srv.redirectUri', 'https://example.com/old');
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.redirectUri.get()).toBeUndefined();
+    });
+
+    it('removes the redirectUri an older version left in localStorage', () => {
+      localStorageMock.setItem('dfx.srv.redirectUri', 'https://example.com/old');
+      sessionStorage.setItem('dfx.srv.redirectUri', 'https://example.com/current');
+      const { result } = renderHook(() => useStore());
+
+      act(() => {
+        result.current.redirectUri.removeLegacy();
+      });
+
+      expect(localStorageMock.getItem('dfx.srv.redirectUri')).toBeNull();
+      expect(result.current.redirectUri.get()).toBe('https://example.com/current');
+    });
+
     it('should set and get redirectUri', () => {
       const { result } = renderHook(() => useStore());
       
@@ -198,6 +236,28 @@ describe('useStore', () => {
       expect(result.current.queryParams.get()).toEqual(params);
     });
 
+    it('does not return a bank-account parameter an older version stored (SEC-077)', () => {
+      localStorageMock.setItem(
+        'dfx.srv.queryParams',
+        JSON.stringify({ mode: 'sell', bankAccount: 'DE89370400440532013000' }),
+      );
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toEqual({ mode: 'sell' });
+      expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ mode: 'sell' });
+    });
+
+    it('drops a stored bank-account and hideTargetSelection together (SEC-077, SEC-074)', () => {
+      localStorageMock.setItem(
+        'dfx.srv.queryParams',
+        JSON.stringify({ wallet: 'Stored', bankAccount: 'DE89370400440532013000', hideTargetSelection: 'true' }),
+      );
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toEqual({ wallet: 'Stored' });
+      expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ wallet: 'Stored' });
+    });
+
     it('should remove queryParams', () => {
       const { result } = renderHook(() => useStore());
 
@@ -207,6 +267,42 @@ describe('useStore', () => {
       });
 
       expect(result.current.queryParams.get()).toBeUndefined();
+    });
+
+    // SEC-074: hiding the receiving address is accepted for the current page only and never stored
+    it('never stores hideTargetSelection', () => {
+      const { result } = renderHook(() => useStore());
+
+      act(() => {
+        result.current.queryParams.set({ wallet: 'Partner', hideTargetSelection: 'true' });
+      });
+
+      expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ wallet: 'Partner' });
+      expect(result.current.queryParams.get()).toEqual({ wallet: 'Partner' });
+    });
+
+    it('drops a hideTargetSelection an older version stored, when it is read', () => {
+      localStorageMock.setItem('dfx.srv.queryParams', JSON.stringify({ wallet: 'Stored', hideTargetSelection: 'true' }));
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toEqual({ wallet: 'Stored' });
+      expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ wallet: 'Stored' });
+    });
+
+    it('drops an empty hideTargetSelection an older version stored as well', () => {
+      localStorageMock.setItem('dfx.srv.queryParams', JSON.stringify({ hideTargetSelection: '' }));
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toEqual({});
+      expect(localStorageMock.getItem('dfx.srv.queryParams')).toBe('{}');
+    });
+
+    it('returns a stored null as it is', () => {
+      localStorageMock.setItem('dfx.srv.queryParams', 'null');
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toBeNull();
+      expect(localStorageMock.getItem('dfx.srv.queryParams')).toBe('null');
     });
   });
 
@@ -235,9 +331,46 @@ describe('useStore', () => {
 
       expect(() => renderHook(() => useStore())).not.toThrow();
       const { result } = renderHook(() => useStore());
-      expect(result.current.redirectUri.get()).toBeUndefined();
-      expect(() => result.current.redirectUri.set('x')).not.toThrow();
-      expect(() => result.current.redirectUri.remove()).not.toThrow();
+      expect(result.current.balances.get()).toBeUndefined();
+      expect(() => result.current.balances.set('x')).not.toThrow();
+      expect(() => result.current.balances.remove()).not.toThrow();
+      expect(() => result.current.redirectUri.removeLegacy()).not.toThrow();
+    });
+
+    it('redirectUri does not throw when window.sessionStorage is blocked', () => {
+      const original = window.sessionStorage;
+      const quota = new DOMException('Quota exceeded', 'QuotaExceededError');
+      try {
+        Object.defineProperty(window, 'sessionStorage', {
+          get() {
+            throw new DOMException('Denied', 'SecurityError');
+          },
+          configurable: true,
+        });
+
+        const { result } = renderHook(() => useStore());
+        expect(result.current.redirectUri.get()).toBeUndefined();
+        expect(() => result.current.redirectUri.set('https://example.com')).not.toThrow();
+        expect(() => result.current.redirectUri.remove()).not.toThrow();
+
+        Object.defineProperty(window, 'sessionStorage', {
+          value: {
+            getItem: () => null,
+            setItem: () => {
+              throw quota;
+            },
+            removeItem: () => undefined,
+            clear: () => undefined,
+          },
+          configurable: true,
+        });
+
+        expect(() => result.current.redirectUri.set('https://example.com')).not.toThrow();
+        expect(result.current.redirectUri.get()).toBeUndefined();
+        expect(() => result.current.redirectUri.remove()).not.toThrow();
+      } finally {
+        Object.defineProperty(window, 'sessionStorage', { configurable: true, value: original });
+      }
     });
 
     it.each(['undefined', '<!doctype html>', '{kaputt'])(
@@ -266,7 +399,7 @@ describe('useStore', () => {
       });
 
       const { result } = renderHook(() => useStore());
-      expect(() => result.current.redirectUri.set('x')).not.toThrow();
+      expect(() => result.current.balances.set('x')).not.toThrow();
       expect(() => result.current.queryParams.set({ mode: 'buy' } as any)).not.toThrow();
     });
 
