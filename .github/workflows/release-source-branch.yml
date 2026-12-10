@@ -5,7 +5,11 @@
 # The head must also have exactly one merge base with the base branch, and a
 # release into main fails when main has a commit outside the staging head that
 # is no release merge of staging (scripts/release-ancestry.sh, "Require one
-# merge base with the base branch" below).
+# merge base with the base branch" below). GitHub starts no pull_request run
+# while it reports the pull request as conflicting, which two merge bases
+# often cause: then this check has no run (a missing required check blocks the
+# merge; it does not pass), and the failing run of auto-release-pr.yaml, which
+# runs the same script on every push to develop or staging, is the signal.
 # GitHub has no native source-branch restriction; this job is the gate.
 # Do not add a job-level `if:` that skips on the wrong head: a skipped
 # required check counts as passing.
