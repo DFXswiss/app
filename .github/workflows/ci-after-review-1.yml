@@ -13,14 +13,20 @@
 # - the pull request is open, its head branch is in this repository (no dispatch for a fork) and its
 #   base is develop;
 # - a draft carries the label `ci` (any case): on a draft without it nothing starts, and setting the
-#   label later starts nothing by itself (set `ci` before posting Review 1, or a person runs this
-#   workflow by hand afterwards);
+#   label later starts nothing by itself. Binding order: set `ci` on a draft, then post Review 1. If
+#   reversed, a person runs this workflow by hand or posts the Review 1 comment again. There is on
+#   purpose no `labeled` trigger (it would take a runner when the label comes before Review 1) and no
+#   schedule (it would run all day);
 # - a comment by OWNER, MEMBER or COLLABORATOR holds the marker, the first-review title, and in its
 #   JSON `"head":"<sha>"` equal to the current head and `"defects":0` (every `head` and every
 #   `defects` value of the comment), and whose lanes, where its JSON names them, are those of the
 #   first run (`conformity-a`, `logic-a`; the guard reads `conformity-b`/`logic-b` as the second run).
 # Then it dispatches every light workflow on the head branch with the inputs pr, head and base. A
 # light job runs a dispatch only while `inputs.head` is still the tip of the branch.
+# A branch created before this rule carries the old pr.yml without those inputs: GitHub answers
+# HTTP 422 "Unexpected inputs provided". Then the gate dispatches that workflow once more without
+# inputs (the old version runs its jobs on workflow_dispatch, on the tip of the branch, whole Jest
+# suite) and logs a notice. Every other failure fails the gate run.
 #
 # By hand (a person, for example on a draft that got `ci` after its Review 1):
 #   gh workflow run ci-after-review-1.yml --repo DFXswiss/app --ref develop -f pr=<number>
@@ -112,6 +118,14 @@ jobs:
           fi
           echo "Review 1 comment(s) for ${head_sha}: $(tr '\n' ' ' <<< "$reviews")"
           for workflow in $light_workflows; do
-            gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"
-            echo "Started ${workflow} on ${head_ref} for ${head_sha}."
+            if err=$(gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref" 2>&1); then
+              echo "Started ${workflow} on ${head_ref} for ${head_sha}."
+            elif grep -q 'HTTP 422' <<< "$err" && grep -qi 'Unexpected inputs' <<< "$err"; then
+              echo "::notice::${workflow} on ${head_ref} predates the CI start rule (no inputs pr, head, base); started it once without inputs. Bring develop into the branch to get the head check."
+              gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"
+              echo "Started ${workflow} on ${head_ref} without inputs."
+            else
+              echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"
+              exit 1
+            fi
           done

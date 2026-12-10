@@ -20,7 +20,10 @@
 // A new light, control, gate, canceller or deploy job must be added to its allowlist here, with the reason in
 // CONTRIBUTING.md.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
 
@@ -743,7 +746,101 @@ export const GATE_PIECES = [
   `reviews=$(gh api --paginate "repos/\${REPO}/issues/\${PR}/comments?per_page=100" --jq "$review_filter")`,
 ];
 export const GATE_DISPATCH = `gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" -f pr="$PR" -f head="$head_sha" -f base="$base_ref"`;
+// The fallback for a branch created before this rule: its pr.yml has no inputs pr, head and base, and GitHub answers
+// HTTP 422 "Unexpected inputs provided". Only then the gate dispatches once more without inputs (the old pr.yml runs its
+// jobs on workflow_dispatch) and logs a notice; every other failure fails the gate run.
+export const GATE_FALLBACK = `gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"`;
+export const GATE_DISPATCH_LOOP = [
+  'for workflow in $light_workflows; do',
+  `if err=$(${GATE_DISPATCH} 2>&1); then`,
+  'echo "Started ${workflow} on ${head_ref} for ${head_sha}."',
+  `elif grep -q 'HTTP 422' <<< "$err" && grep -qi 'Unexpected inputs' <<< "$err"; then`,
+  'echo "::notice::${workflow} on ${head_ref} predates the CI start rule (no inputs pr, head, base); started it once without inputs. Bring develop into the branch to get the head check."',
+  GATE_FALLBACK,
+  'echo "Started ${workflow} on ${head_ref} without inputs."',
+  'else',
+  'echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"',
+  'exit 1',
+  'fi',
+  'done',
+].join('\n');
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const squeeze = (s) => s.replace(/[ \t]+/g, ' ').replace(/\n /g, '\n').trim();
+// The gate's triggers, exactly: no `labeled` (it would take a runner when the label comes before Review 1) and no
+// schedule (it would run all day). A draft gets `ci` first, then Review 1 (CONTRIBUTING.md).
+export const GATE_TRIGGERS = ['issue_comment', 'workflow_dispatch'];
+
+// The dispatch loop of the gate, run in bash with a stub `gh` for each answer GitHub can give. Returns the problems.
+const STUB_GH = `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$GH_LOG"
+case "$GH_MODE" in
+  ok) exit 0 ;;
+  old|oldfail)
+    if [[ " $* " == *" -f "* ]]; then
+      echo 'could not create workflow dispatch event: HTTP 422: Unexpected inputs provided: ["base", "head", "pr"] (https://api.github.com/repos/o/r/actions/workflows/pr.yml/dispatches)' >&2
+      exit 1
+    fi
+    [ "$GH_MODE" = old ] && exit 0
+    echo 'HTTP 500: Server Error' >&2; exit 1 ;;
+  other422) echo 'could not create workflow dispatch event: HTTP 422: No ref found for: feature' >&2; exit 1 ;;
+  fail500) echo 'HTTP 500: Server Error' >&2; exit 1 ;;
+esac
+`;
+const WITH_INPUTS = 'workflow run pr.yml --repo o/r --ref feature -f pr=7 -f head=abc -f base=develop';
+const WITHOUT_INPUTS = 'workflow run pr.yml --repo o/r --ref feature';
+export const DISPATCH_CASES = [
+  { mode: 'ok', exit: 0, calls: [WITH_INPUTS], notice: false },
+  { mode: 'old', exit: 0, calls: [WITH_INPUTS, WITHOUT_INPUTS], notice: true },
+  { mode: 'oldfail', exit: 1, calls: [WITH_INPUTS, WITHOUT_INPUTS], notice: true },
+  { mode: 'other422', exit: 1, calls: [WITH_INPUTS], notice: false },
+  { mode: 'fail500', exit: 1, calls: [WITH_INPUTS], notice: false },
+];
+export function dispatchProblems(run) {
+  const loop = /for workflow in \$light_workflows; do\n[\s\S]*?\n\s*done\b/.exec(run)?.[0];
+  if (!loop) return ['the gate has no dispatch loop over $light_workflows'];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'gh'), STUB_GH, { mode: 0o755 });
+    const script = `set -euo pipefail\nREPO=o/r PR=7 head_ref=feature head_sha=abc base_ref=develop light_workflows='pr.yml'\n${loop}\n`;
+    const found = [];
+    for (const { mode, exit, calls, notice } of DISPATCH_CASES) {
+      const log = path.join(dir, `${mode}.log`);
+      const result = spawnSync('bash', ['-c', script], {
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GH_LOG: log, GH_MODE: mode },
+        encoding: 'utf8',
+      });
+      const made = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [];
+      const exited = result.status === 0 ? 0 : 1;
+      const noticed = /::notice::/.test(result.stdout);
+      if (exited !== exit || JSON.stringify(made) !== JSON.stringify(calls) || noticed !== notice) {
+        found.push(
+          `dispatch on ${mode}: expected exit ${exit}, calls ${JSON.stringify(calls)}, notice ${notice}; got exit ${result.status}, calls ${JSON.stringify(made)}, notice ${noticed}`,
+        );
+      }
+    }
+    return found;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The binding order on a draft, stated in CONTRIBUTING.md (compared after whitespace normalisation).
+export const DRAFT_ORDER_SENTENCES = [
+  'On a draft, set the label `ci` first and post the Review 1 comment after it: this order is binding.',
+  'The label alone starts nothing, and a Review 1 comment posted before the label starts nothing either.',
+  'If the order was reversed, a person runs the gate by hand (`gh workflow run ci-after-review-1.yml --repo DFXswiss/app --ref develop -f pr=<number>`) or posts the Review 1 comment again.',
+];
+// The fallback for branches from before this rule, stated in CONTRIBUTING.md.
+export const OLD_BRANCH_SENTENCES = [
+  'A branch created before this rule carries the old `pr.yml`, whose `workflow_dispatch` has no inputs `pr`, `head` and `base`: GitHub answers the gate with HTTP 422 "Unexpected inputs provided".',
+  'The gate then starts that workflow once more without inputs and logs a notice; the old `pr.yml` runs its jobs on the tip of the branch, with the whole Jest suite and without the head check.',
+];
+export function docProblems(text) {
+  const flat = text.replace(/\s+/g, ' ');
+  return [...DRAFT_ORDER_SENTENCES, ...OLD_BRANCH_SENTENCES]
+    .filter((sentence) => !flat.includes(sentence))
+    .map((sentence) => `CONTRIBUTING.md: (m) lacks the sentence: ${sentence}`);
+}
 
 // The gate's checks and dispatch, (l).
 function gateProblems(job, fail) {
@@ -762,9 +859,10 @@ function gateProblems(job, fail) {
     fail('l', `the gate must dispatch exactly the light workflows ${light.join(', ')}`);
   }
   const dispatches = run.match(/gh\s+workflow\s+run/g) ?? [];
-  if (dispatches.length !== 1 || !new RegExp(`for workflow in \\$light_workflows; do\\s*${escapeRe(GATE_DISPATCH)}`).test(run)) {
-    fail('l', `the gate dispatches each light workflow exactly as: ${GATE_DISPATCH}`);
+  if (dispatches.length !== 2 || !squeeze(run).includes(squeeze(GATE_DISPATCH_LOOP))) {
+    fail('l', `the gate dispatches each light workflow exactly as:\n${GATE_DISPATCH_LOOP}`);
   }
+  for (const problem of dispatchProblems(run)) fail('l', problem);
   const dispatchAt = run.indexOf('gh workflow run');
   for (const exit of GATE_EXITS) {
     const at = run.indexOf(exit);
@@ -1059,6 +1157,18 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   // (l) The gate checks and dispatches as the rule says, and no job that is always skipped carries a required check
   // name (a skipped required check counts as passed).
   for (const id of gate) gateProblems(workflow?.jobs?.[id], fail);
+  if (gate.length > 0) {
+    const types = on.issue_comment?.types;
+    if (
+      events.length !== GATE_TRIGGERS.length ||
+      !GATE_TRIGGERS.every((event) => event in on) ||
+      !Array.isArray(types) ||
+      types.length !== 1 ||
+      types[0] !== 'created'
+    ) {
+      fail('l', `the gate starts only on ${GATE_TRIGGERS.join(' and ')} (issue_comment types [created]); no labeled, no schedule`);
+    }
+  }
   for (const [id, job] of jobs) {
     const checkName = job.name ?? id;
     if ((job.if === false || cancellerJobs.includes(id)) && REQUIRED_CHECK_NAMES.includes(checkName)) {
@@ -1242,6 +1352,41 @@ test('the canceller enters exactly the light group of the pushed branch, and nev
 test('the gate step filter and dispatch are the pinned ones in the real workflow', () => {
   const run = parse(readWorkflow('ci-after-review-1.yml')).jobs.dispatch.steps[0].run;
   for (const piece of [...GATE_EXITS, ...GATE_FILTER, ...GATE_PIECES, GATE_DISPATCH]) assert.ok(run.includes(piece), piece);
+  assert.ok(squeeze(run).includes(squeeze(GATE_DISPATCH_LOOP)), 'the dispatch loop with its fallback');
+});
+
+test('the gate dispatches with inputs, falls back without inputs only on 422 Unexpected inputs, and fails otherwise', () => {
+  const run = parse(readWorkflow('ci-after-review-1.yml')).jobs.dispatch.steps[0].run;
+  assert.deepEqual(dispatchProblems(run), []);
+  // The stub itself tells the cases apart: a loop without fallback fails the old-branch case only.
+  const plain = `for workflow in $light_workflows; do\n  ${GATE_DISPATCH}\ndone`;
+  const found = dispatchProblems(plain);
+  assert.ok(found.some((p) => p.startsWith('dispatch on old:')), found.join('\n'));
+  assert.ok(!found.some((p) => p.startsWith('dispatch on ok:')), found.join('\n'));
+  assert.deepEqual(dispatchProblems('echo nothing'), ['the gate has no dispatch loop over $light_workflows']);
+});
+
+test('CONTRIBUTING.md states the binding draft order and the fallback for old branches', () => {
+  const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
+  assert.deepEqual(docProblems(text), []);
+});
+
+// Each pinned sentence removed or changed alone fails the doc test.
+for (const sentence of [...DRAFT_ORDER_SENTENCES, ...OLD_BRANCH_SENTENCES]) {
+  test(`doc mutation: CONTRIBUTING.md without "${sentence.slice(0, 50)}..." fails (m)`, () => {
+    const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8').replace(/\s+/g, ' ');
+    assert.ok(text.includes(sentence));
+    assert.equal(docProblems(text.replace(sentence, '')).length, 1);
+  });
+}
+test('doc mutation: the reversed order (Review 1 first, then ci) fails (m)', () => {
+  const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8').replace(/\s+/g, ' ');
+  const reversed = text.replace(
+    'set the label `ci` first and post the Review 1 comment after it',
+    'post the Review 1 comment first and set the label `ci` after it',
+  );
+  assert.notEqual(reversed, text);
+  assert.equal(docProblems(reversed).length, 1);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1304,6 +1449,18 @@ export const MUTATIONS = [
   ['M42 canceller job with a required check name', 'light-cancel-pr-ci.yml', 'name: cancel older light run', 'name: Build and test', ['l']],
   ['M43 canceller also on develop', 'light-cancel-pr-ci.yml', 'branches-ignore: [develop, staging, main]', 'branches-ignore: [staging, main]', ['d']],
   ['M44 CodeQL on pull requests', 'codeql.yml', 'on:\n  workflow_dispatch:', 'on:\n  pull_request:\n  workflow_dispatch:', ['a', 'j', 'k']],
+  // D1: no new trigger for a draft that gets `ci` after Review 1.
+  ['M46 gate on labeled', 'ci-after-review-1.yml', 'on:\n  issue_comment:', 'on:\n  pull_request:\n    types: [labeled]\n  issue_comment:', ['j', 'l']],
+  ['M47 gate on a schedule', 'ci-after-review-1.yml', '  workflow_dispatch:\n    inputs:\n      pr:', "  schedule:\n    - cron: '*/10 * * * *'\n  workflow_dispatch:\n    inputs:\n      pr:", ['e', 'l']],
+  ['M48 gate on edited comments', 'ci-after-review-1.yml', 'types: [created]', 'types: [created, edited]', ['l']],
+  // D2: the fallback for branches from before this rule.
+  ['M49 gate without the fallback', 'ci-after-review-1.yml', `            elif grep -q 'HTTP 422' <<< "$err" && grep -qi 'Unexpected inputs' <<< "$err"; then\n              echo "::notice::\${workflow} on \${head_ref} predates the CI start rule (no inputs pr, head, base); started it once without inputs. Bring develop into the branch to get the head check."\n              gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"\n              echo "Started \${workflow} on \${head_ref} without inputs."\n`, '', ['l']],
+  ['M50 fallback on every 422', 'ci-after-review-1.yml', ` && grep -qi 'Unexpected inputs' <<< "$err"`, '', ['l']],
+  ['M51 fallback on every failure', 'ci-after-review-1.yml', `elif grep -q 'HTTP 422' <<< "$err" && grep -qi 'Unexpected inputs' <<< "$err"; then`, 'elif true; then', ['l']],
+  ['M52 fallback keeps the inputs', 'ci-after-review-1.yml', `              gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"\n`, `              gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" -f pr="$PR"\n`, ['l']],
+  ['M53 fallback without notice', 'ci-after-review-1.yml', '              echo "::notice::${workflow} on ${head_ref} predates', '              echo "${workflow} on ${head_ref} predates', ['l']],
+  ['M54 other failures pass', 'ci-after-review-1.yml', '              echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              exit 1', '              echo "::error::Could not start ${workflow} on ${head_ref}: ${err}"\n              true', ['l']],
+  ['M55 fallback dispatched twice', 'ci-after-review-1.yml', '              echo "Started ${workflow} on ${head_ref} without inputs."', '              gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref"\n              echo "Started ${workflow} on ${head_ref} without inputs."', ['l']],
   ['M45 auto release starts a workflow', 'auto-release-pr.yaml', '          set -euo pipefail\n          failed=""', '          set -euo pipefail\n          gh workflow run pr.yml\n          failed=""', ['i']],
 ];
 

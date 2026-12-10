@@ -333,8 +333,12 @@ comment. The gate acts only from the default branch: GitHub runs `issue_comment`
 **How to start CI on a pull request:**
 
 - Post the Review 1 comment for the head. That starts the light checks.
-- On a draft, set the label `ci` **before** posting Review 1. The label alone starts nothing. If Review 1 is already
-  there, set `ci` and let a person run the gate by hand.
+- On a draft, set the label `ci` first and post the Review 1 comment after it: this order is binding. The label alone
+  starts nothing, and a Review 1 comment posted before the label starts nothing either. If the order was reversed, a
+  person runs the gate by hand
+  (`gh workflow run ci-after-review-1.yml --repo DFXswiss/app --ref develop -f pr=<number>`) or posts the Review 1
+  comment again. There is on purpose no other trigger: a `labeled` trigger would take a runner whenever the label comes
+  before Review 1, and a schedule would run all day.
 - A person (anyone with write access) can run the gate or a light workflow by hand:
 
   ```sh
@@ -345,6 +349,12 @@ comment. The gate acts only from the default branch: GitHub runs `issue_comment`
   The gate run by hand checks the same conditions as on a comment. A light workflow run by hand checks nothing but
   that `head` is the tip of the branch; it is the way to start CI without Review 1, and only a person decides that.
   Without `base` the unit tests run the whole Jest suite.
+
+**Branches from before this rule:** A branch created before this rule carries the old `pr.yml`, whose
+`workflow_dispatch` has no inputs `pr`, `head` and `base`: GitHub answers the gate with HTTP 422 "Unexpected inputs
+provided". The gate then starts that workflow once more without inputs and logs a notice; the old `pr.yml` runs its
+jobs on the tip of the branch, with the whole Jest suite and without the head check. Any other failure of a dispatch
+fails the gate run. Bringing `develop` into such a branch gives it the new `pr.yml`.
 
 **Fork pull requests:** GitHub cannot dispatch a workflow on a branch of another repository, so the gate starts nothing
 for them and says so in its log. A person starts their CI, for example by pushing the reviewed head to a branch of this
@@ -432,8 +442,12 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `!cancelled() && (light gate)`);
 - the gate does not dispatch exactly the light workflows, with `--ref` of the head branch and the inputs `pr`, `head`
   and `base`, or lacks its checks (open, same repository, base `develop`, draft label `ci`, marker, title prefix
-  `First review with ` / `Erster Review mit ` with any reviewer, association, head, defects and first-run lanes), or
-  another job starts a workflow;
+  `First review with ` / `Erster Review mit ` with any reviewer, association, head, defects and first-run lanes), starts
+  on anything but a created comment and a dispatch by hand, does not fall back to one dispatch without inputs exactly
+  on HTTP 422 "Unexpected inputs" (checked by running its dispatch loop with a stub `gh` for each answer), or another
+  job starts a workflow;
+- this file lacks the binding draft order (`ci` first, then Review 1, and the remedy) or the sentences on branches from
+  before this rule;
 - a canceller's group is not exactly the light group of a pushed branch, it lacks `cancel-in-progress: true`, its job
   is not skipped by exactly that condition (or `if: false`), or a job of a canceller or any job with `if: false`
   carries a required check name;
