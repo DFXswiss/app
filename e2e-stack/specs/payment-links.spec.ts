@@ -1030,11 +1030,11 @@ test.describe('Payment links / routes / invoice', () => {
     await routeVisibleInSection(page, 'Sell', `Route ${sellId}`);
     // The Ethereum sell route has its deposit, so its card names the deposit blockchain.
     await expect(sellCard(page, `Route ${sellId}`)).toContainText('Ethereum');
-    // Payment link's own Lightning sell route is also a sell card (same section). The Lightning process is on in the
-    // stack, so the API sends this route with its Lightning deposit and the card names it.
+    // The payment link's own Lightning route is no sell card: the API's loc configuration keeps Lightning out of its
+    // sell chains (`sellBlockchains`), so GET /v1/route lists it only under the payment links below.
     if (pl.routeId) {
-      await routeVisibleInSection(page, 'Sell', `Route ${pl.routeId}`);
-      await expect(sellCard(page, `Route ${pl.routeId}`)).toContainText('Lightning');
+      const sellSection = page.locator('h2', { hasText: 'Sell' }).locator('xpath=following-sibling::div');
+      await expect(sellSection.getByText(`Route ${pl.routeId}`, { exact: true })).toHaveCount(0);
     }
 
     // Payment Links section + card content unique to this screen.

@@ -34,9 +34,8 @@ Mocking happens on two levels at once:
 
 A test therefore cannot structurally reach any real payment provider or other external service, even if application code tried to.
 Scorechain is mocked this way: see `SCORECHAIN_LOC_MOCK` in `env/api.env`.
-Payment links run only with a backend that turns the API's `paymentLinks` and `lightning` switches on in `loc`, as
-DFXswiss/backend#6735 does; backend develop keeps them off (see the entry "Eight payment-link cases do not run until
-the e2e API switches payment links on" under "Reality declaration — entries" in `docs/test-architecture.md`). Alchemy, which
+Payment links run because the API's `loc` configuration turns its `paymentLinks` and `lightning` switches on
+(DFXswiss/backend#6735, on backend develop). Alchemy, which
 watches the per-quote EVM payment addresses, is a stand-in of the API's `loc` mode that counts every
 address as watched, and the EVM chain nodes answer from the API's in-process JSON-RPC stand-in, so an
 EVM quote gets its own address and its minimum fee here. A pay-in to that address is not simulated: the
@@ -285,8 +284,9 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
 
 ### Payment links on
 
-The API's `loc` configuration switches `paymentLinks`, `lightning` and the Lightning sell chain on, as production
-does (DFXswiss/backend#6735), and `compose.yml` opens the payment-link payment gate (`!PaymentLinkPayment` in the
+The API's `loc` configuration switches `paymentLinks` and `lightning` on, as production does (DFXswiss/backend#6735;
+Lightning stays off in its `sellBlockchains`, so `GET /v1/route` lists a payment link's Lightning route only under
+its payment links, not as a sell route), and `compose.yml` opens the payment-link payment gate (`!PaymentLinkPayment` in the
 `DISABLED_PROCESSES` of the api service), so a payment-link case fails on HTTP 404 (routes unmounted) or 503 `TRANSACTIONS_PAUSED`
 instead of passing on it. The `Lightning` process is on as well, so a quote has the Lightning method every quote
 needs and `/pl` shows the pending payment with its quote; `PaymentAddressPool` fills the pool of per-quote EVM
