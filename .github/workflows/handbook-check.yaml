@@ -1,32 +1,21 @@
-# PR check: build handbook image (no push) and run container smoke tests.
-# Drafts run this job when the path filter matches. GitHub may hold fork
-# runs as action_required; dfx pr guard approves them after an A38 enforce
-# pass. Ready does not start CI.
+# Build the handbook image (no push) and run its container smoke tests.
+# A heavy suite under the CI start rule (CONTRIBUTING.md, "When CI starts"): a Docker image build
+# with a running container, so it starts only by hand, never on a pull request, push, label or ready
+# for review. Start it on the branch to check:
+# `gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <branch>`.
+# The handbook deep-link unit tests below also run in the light checks (pr.yml, lint job).
 
 name: Handbook Build Check
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - 'e2e/screenshots/**'
-      - 'scripts/handbook/**'
-      - 'tailwind.config.js'
-      - 'src/static/assets/**'
-      - 'public/logo.png'
-      - 'docs/**'
-      - 'README.md'
-      - 'CONTRIBUTING.md'
-      - 'Dockerfile.handbook'
-      - 'handbook.nginx.conf'
-      - '.github/workflows/handbook-deploy.yaml'
-      - '.github/workflows/handbook-check.yaml'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# One run per branch; a newer manual run replaces the older one.
 concurrency:
-  group: handbook-check-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
