@@ -2,5 +2,7 @@
   "serviceNotice": true,
   "passwordWallet": true,
   "debugQuery": true,
-  "walletInvitation": true
+  "walletInvitation": true,
+  "pwaAppShell": true,
+  "ultra": true
 }

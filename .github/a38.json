@@ -117,7 +117,7 @@
     {
       "workflow": ".github/workflows/ci-on-ready.yaml",
       "job": "ensure-ci-label",
-      "reason": "Ready is not a CI switch. The job is a no-op notice. Not a code test."
+      "reason": "Ready notice: under the CI start rule ready for review starts no CI run (the light checks of a draft come from the label ci); this job only prints a notice. Not a code test."
     },
     {
       "workflow": ".github/workflows/release-source-branch.yml",

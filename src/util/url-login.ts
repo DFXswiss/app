@@ -1,6 +1,5 @@
 import { jwtDecode } from 'jwt-decode';
 import { clearLoginSessionStorage, storageGet } from './safe-storage';
-import { headerList, isAuthorization, isSameAddress, requestUrl } from './session-renewal';
 
 // The SDK keeps the session it sends as the Bearer token under this key; the app keeps the active wallet next to it.
 const SESSION_KEY = 'dfx.authenticationToken';
@@ -9,6 +8,35 @@ const ACTIVE_WALLET_KEY = 'dfx.srv.activeWallet';
 // A confirmed switch to another account loads the link without hiding where a purchase is paid out. This is only the
 // switch: SEC-074 (the flag on a launch without a session, and its storage) stays open and is fixed separately.
 const PARAMS_DROPPED_ON_SWITCH = ['hide-target-selection'];
+
+// Request helpers of the link-session check (they came from session-renewal.ts, removed by SEC-084).
+export function headerList(headers: HeadersInit = []): [string, string][] {
+  if (Array.isArray(headers)) return headers as [string, string][];
+  if (typeof (headers as Headers).entries === 'function') return Array.from((headers as Headers).entries());
+  return Object.entries(headers);
+}
+
+export function isAuthorization([name]: [string, string]): boolean {
+  return name.toLowerCase() === 'authorization';
+}
+
+export function requestUrl(input: RequestInfo | URL): string {
+  return typeof input === 'object' && 'url' in input ? input.url : String(input);
+}
+
+const HEX_ADDRESS = /^0x[0-9a-f]+$/i;
+
+// A hex (EVM) address is case-insensitive: a link carries the checksummed form, the session may carry another case.
+// Base58 addresses (Bitcoin legacy, Solana, Tron, Monero) are case-sensitive and must match exactly.
+export function isSameAddress(sessionAddress: string | undefined, launchAddress: string): boolean {
+  return (
+    sessionAddress === launchAddress ||
+    (sessionAddress !== undefined &&
+      HEX_ADDRESS.test(sessionAddress) &&
+      HEX_ADDRESS.test(launchAddress) &&
+      sessionAddress.toLowerCase() === launchAddress.toLowerCase())
+  );
+}
 
 /** The account a session belongs to, as far as the browser can tell from the token or the link. */
 export interface LoginIdentity {
