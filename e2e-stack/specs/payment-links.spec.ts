@@ -55,10 +55,8 @@ interface PaymentLinkDto {
 
 // ---------------------------------------------------------------------------
 // Minimal bech32 encoder (BIP-173), matching src/util/lnurl.ts's `Lnurl.encode` exactly
-// (HRP "LNURL", uppercased output). Used only to build an lnurl for a URL this harness's
-// browser can actually reach (http://api:3000/...) -- see the "self-built lnurl" tests below
-// for why the API's own lnurl (built from Config.url(), http://localhost:<port> under
-// ENVIRONMENT=loc) is not usable from inside the `tests` container.
+// (HRP "LNURL", uppercased output). Used to build an lnurl for a link whose row a test inserts
+// itself (/pl/assign) and for links to a foreign host (SEC-080).
 // ---------------------------------------------------------------------------
 
 const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
@@ -119,6 +117,22 @@ function lnurlEncode(url: string): string {
   let ret = 'lnurl1';
   for (const d of combined) ret += BECH32_CHARSET[d];
   return ret.toUpperCase();
+}
+
+/** A host outside DFX that a link sender controls (SEC-080). Nothing in the harness serves it. */
+const FOREIGN_ORIGIN = 'https://attacker.example';
+
+/**
+ * Records every request the page makes to FOREIGN_ORIGIN and aborts it, so the list is the proof
+ * that the page never asked that host; nothing is answered in place of the API.
+ */
+async function recordForeignRequests(page: Page): Promise<string[]> {
+  const seen: string[] = [];
+  await page.route(`${FOREIGN_ORIGIN}/**`, (route) => {
+    seen.push(route.request().url());
+    return route.abort();
+  });
+  return seen;
 }
 
 /** Wait until the app has left a loading spinner (best-effort) and pathname is stable. */
@@ -401,6 +415,37 @@ test.describe('Payment links / routes / invoice', () => {
     }
   });
 
+  // SEC-080: whoever sends a ?lightning= link chooses the address it decodes to. The page loads a
+  // pay request only from the origin of the API it is built against, never from another one.
+  test('/pl: a lightning= link to a foreign host is refused without a request to that host', async ({ page }) => {
+    const foreignRequests = await recordForeignRequests(page);
+
+    await page.goto(`/pl?lightning=${encodeURIComponent(lnurlEncode(`${FOREIGN_ORIGIN}/pay`))}`);
+    await waitForPublicPath(page, '/pl');
+
+    await expect(page.getByText('Invalid payment link', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Example Merchant AG', { exact: false })).toHaveCount(0);
+    expect(foreignRequests).toEqual([]);
+    expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.paymentLinkApiUrl'))).toBeNull();
+  });
+
+  test('/pl: a foreign address restored from the session is refused without a request to that host', async ({
+    page,
+  }) => {
+    const foreignRequests = await recordForeignRequests(page);
+    await page.addInitScript(
+      (value) => window.sessionStorage.setItem('dfx.paymentLinkApiUrl', value),
+      `${FOREIGN_ORIGIN}/pay`,
+    );
+
+    await page.goto('/pl');
+    await waitForPublicPath(page, '/pl');
+
+    await expect(page.getByText('Invalid payment link', { exact: true })).toBeVisible({ timeout: 20000 });
+    expect(foreignRequests).toEqual([]);
+    expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.paymentLinkApiUrl'))).toBeNull();
+  });
+
   // The place API and the merchant info are stubbed. A green run does not prove that the place API
   // returns this shop, or that the API answers the merchant info for SPAR.
   test('/pl: merchant SPAR shows the location list from the place API', async ({ page }) => {
@@ -493,149 +538,177 @@ test.describe('Payment links / routes / invoice', () => {
       .toBe('/');
   });
 
-  test('/pl/assign: unassigned Lightning link form creates payment_link by externalId', async ({ page }) => {
-    test.fixme(true, PAYMENT_LINKS_PENDING);
-    // The "not assigned" -> /pl/assign redirect requires a payment_link whose status is
-    // PaymentLinkStatus.UNASSIGNED (api/src/subdomains/core/payment-link/services/
-    // payment-link.service.ts handleNoPendingPayment) with no pending payment. No application
-    // API ever creates a link in that status (grepped the whole payment-link service: UNASSIGNED
-    // is only ever read/checked, never written) -- these are pre-provisioned out-of-band (e.g.
-    // printed terminal QR codes), so the row is built directly with raw SQL here, mirroring the
-    // shape createPaymentLink's factory already uses for its synthetic Lightning deposit.
-    //
-    // Two more real preconditions were found empirically (both reproduced directly against the
-    // API with curl, independent of Playwright):
-    // - The Sell route's optional `Route.label` relation (Sell.route, nullable: true in
-    //   sell.entity.ts) must be a real row: PaymentLinkService.createDefaultErrorResponse reads
-    //   `paymentLink.route.route.label` with no null guard, so any Sell route without one --
-    //   which includes every route the createSell/createPaymentLink factories produce, since
-    //   neither sets it -- crashes any payment-link error response (not assigned / payment
-    //   complete / no pending payment) with `500 Cannot read properties of null (reading
-    //   'label')` instead of the intended 4xx. That looks like a genuine null-safety gap in the
-    //   application, not a harness limitation; a base `route` row is inserted here purely to
-    //   route around it and reach the intended 400.
-    // - assignPaymentLink does not reuse the link's current route: it looks up
-    //   `getPaymentRoutesForPublicName(dto.publicName)` (deposit-route.service.ts), which matches
-    //   `user.userData.paymentLinksName === publicName` -- an account-level "public name"
-    //   configured separately from anything the assign form itself submits. The test user's
-    //   `paymentLinksName` is set to the same value the form will submit so the lookup finds
-    //   this test's own route.
-    //
-    // Reaching the screen needs a `lightning=` URL reachable from this harness's browser (the
-    // API's own lnurl embeds Config.url() = http://localhost:<port> under ENVIRONMENT=loc,
-    // unreachable from the separate `tests` container -- see the /pl fixme test above). Since
-    // this row is inserted directly, its uniqueId is fully controlled, so it is given the `pl_`
-    // prefix the GET /v1/lnurlp/:id forwarder requires (LnUrlForwardService.PAYMENT_LINK_PREFIX)
-    // and bech32-encoded against http://api:3000, which the tests container can reach.
-    const user = await createUser({ tag: 'pl-assign', language: 'EN', kycLevel: 30, completePersonalData: true });
+  // SEC-068 (DFXswiss/backend#6701): the anonymous PUT /v1/paymentLink/assign identifies the blank by the
+  // random uniqueId of its QR code in the body ({ uniqueId, publicName }); the query's externalLinkId only
+  // narrows the lookup. A blank printed without an externalId (NULL) is therefore assignable too: its
+  // "not assigned" answer carries `"externalId": null`, and the app must then send no externalLinkId at
+  // all (a literal `externalLinkId=null` would narrow to no link and answer 404).
+  for (const withExternalId of [true, false]) {
+    test(
+      withExternalId
+        ? '/pl/assign: blank Lightning link with externalId is assigned by its uniqueId, narrowed by externalId'
+        : '/pl/assign: blank Lightning link without externalId (NULL) is assigned by its uniqueId alone',
+      async ({ page }) => {
+        test.fixme(true, PAYMENT_LINKS_PENDING);
+        // The "not assigned" -> /pl/assign redirect requires a payment_link whose status is
+        // PaymentLinkStatus.UNASSIGNED (api/src/subdomains/core/payment-link/services/
+        // payment-link.service.ts handleNoPendingPayment) with no pending payment. No application
+        // API ever creates a link in that status (grepped the whole payment-link service: UNASSIGNED
+        // is only ever read/checked, never written) -- these are pre-provisioned out-of-band (e.g.
+        // printed terminal QR codes), so the row is built directly with raw SQL here, mirroring the
+        // shape createPaymentLink's factory already uses for its synthetic Lightning deposit.
+        //
+        // Two more real preconditions were found empirically (both reproduced directly against the
+        // API with curl, independent of Playwright):
+        // - The Sell route's optional `Route.label` relation (Sell.route, nullable: true in
+        //   sell.entity.ts) must be a real row: PaymentLinkService.createDefaultErrorResponse reads
+        //   `paymentLink.route.route.label` with no null guard, so any Sell route without one --
+        //   which includes every route the createSell/createPaymentLink factories produce, since
+        //   neither sets it -- crashes any payment-link error response (not assigned / payment
+        //   complete / no pending payment) with `500 Cannot read properties of null (reading
+        //   'label')` instead of the intended 4xx. That looks like a genuine null-safety gap in the
+        //   application, not a harness limitation; a base `route` row is inserted here purely to
+        //   route around it and reach the intended 400.
+        // - assignPaymentLink does not reuse the link's current route: it looks up
+        //   `getPaymentRoutesForPublicName(dto.publicName)` (deposit-route.service.ts), which matches
+        //   `user.userData.paymentLinksName === publicName` -- an account-level "public name"
+        //   configured separately from anything the assign form itself submits. The test user's
+        //   `paymentLinksName` is set to the same value the form will submit so the lookup finds
+        //   this test's own route.
+        //
+        // Reaching the screen needs a `lightning=` URL on the API origin the bundle is built against.
+        // Since this row is inserted directly, its uniqueId is fully controlled, so it is given the
+        // `pl_` prefix the GET /v1/lnurlp/:id forwarder requires (LnUrlForwardService.PAYMENT_LINK_PREFIX)
+        // and bech32-encoded against http://localhost:3000 (see below).
+        const user = await createUser({ tag: 'pl-assign', language: 'EN', kycLevel: 30, completePersonalData: true });
 
-    const tag = `pl-assign-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const fiat = await queryOne<{ id: number }>(`SELECT id FROM fiat WHERE name = 'CHF' LIMIT 1`);
-    if (!fiat) throw new Error('CHF fiat not seeded');
+        const tag = `pl-assign-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+        const fiat = await queryOne<{ id: number }>(`SELECT id FROM fiat WHERE name = 'CHF' LIMIT 1`);
+        if (!fiat) throw new Error('CHF fiat not seeded');
 
-    const baseRoute = await queryOne<{ id: number }>(`INSERT INTO route (label) VALUES ($1) RETURNING id`, [
-      `e2e-pl-assign-route-${tag}`,
-    ]);
-    if (!baseRoute) throw new Error('failed to insert base route (label)');
+        const baseRoute = await queryOne<{ id: number }>(`INSERT INTO route (label) VALUES ($1) RETURNING id`, [
+          `e2e-pl-assign-route-${tag}`,
+        ]);
+        if (!baseRoute) throw new Error('failed to insert base route (label)');
 
-    const deposit = await queryOne<{ id: number }>(
-      `INSERT INTO deposit (address, blockchains, "accountIndex") VALUES ($1, 'Lightning', $2) RETURNING id`,
-      [`e2e-ln-${tag}`, 900000 + Math.floor(Math.random() * 90000)],
-    );
-    if (!deposit) throw new Error('failed to insert synthetic Lightning deposit');
+        const deposit = await queryOne<{ id: number }>(
+          `INSERT INTO deposit (address, blockchains, "accountIndex") VALUES ($1, 'Lightning', $2) RETURNING id`,
+          [`e2e-ln-${tag}`, 900000 + Math.floor(Math.random() * 90000)],
+        );
+        if (!deposit) throw new Error('failed to insert synthetic Lightning deposit');
 
-    const bankData = await queryOne<{ id: number }>(
-      `INSERT INTO bank_data (iban, type, active, "default", "userDataId", label)
+        const bankData = await queryOne<{ id: number }>(
+          `INSERT INTO bank_data (iban, type, active, "default", "userDataId", label)
        VALUES ($1, 'User', true, false, $2, $3) RETURNING id`,
-      [`${TEST_IBAN};${tag}`, user.userDataId, `e2e-pl-assign-ba-${tag}`],
-    );
-    if (!bankData) throw new Error('failed to insert bank_data');
+          [`${TEST_IBAN};${tag}`, user.userDataId, `e2e-pl-assign-ba-${tag}`],
+        );
+        if (!bankData) throw new Error('failed to insert bank_data');
 
-    const route = await queryOne<{ id: number }>(
-      `INSERT INTO deposit_route
+        const route = await queryOne<{ id: number }>(
+          `INSERT INTO deposit_route
          (type, active, volume, "depositId", "userId", iban, "fiatId", "bankDataId", "annualVolume", "monthlyVolume", "routeId")
        VALUES ('Sell', true, 0, $1, $2, $3, $4, $5, 0, 0, $6) RETURNING id`,
-      [deposit.id, user.userId, TEST_IBAN, fiat.id, bankData.id, baseRoute.id],
-    );
-    if (!route) throw new Error('failed to insert Lightning deposit_route for the unassigned link');
+          [deposit.id, user.userId, TEST_IBAN, fiat.id, bankData.id, baseRoute.id],
+        );
+        if (!route) throw new Error('failed to insert Lightning deposit_route for the unassigned link');
 
-    const externalId = `e2e-assign-${tag}`;
-    const publicName = `E2EAssignOrg${tag}`.replace(/[^a-zA-Z0-9]/g, '');
-    const uniqueId = `pl_${tag}`.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 32);
+        const externalId = withExternalId ? `e2e-assign-${tag}` : null;
+        const publicName = `E2EAssignOrg${tag}`.replace(/[^a-zA-Z0-9]/g, '');
+        const uniqueId = `pl_${tag}`.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 32);
 
-    await queryRows(`UPDATE user_data SET "paymentLinksName" = $1 WHERE id = $2`, [publicName, user.userDataId]);
+        await queryRows(`UPDATE user_data SET "paymentLinksName" = $1 WHERE id = $2`, [publicName, user.userDataId]);
 
-    const link = await queryOne<{ id: number }>(
-      `INSERT INTO payment_link ("routeId", "uniqueId", status, mode, "webhookFailCount", label, "externalId")
+        const link = await queryOne<{ id: number }>(
+          `INSERT INTO payment_link ("routeId", "uniqueId", status, mode, "webhookFailCount", label, "externalId")
        VALUES ($1, $2, 'Unassigned', 'Multiple', 0, $3, $4) RETURNING id`,
-      [route.id, uniqueId, `e2e-pl-assign-${tag}`, externalId],
-    );
-    if (!link) throw new Error('failed to insert Unassigned payment_link');
+          [route.id, uniqueId, `e2e-pl-assign-${tag}`, externalId],
+        );
+        if (!link) throw new Error('failed to insert Unassigned payment_link');
 
-    const lightningParam = lnurlEncode(`http://api:3000/v1/lnurlp/${uniqueId}`);
+        // The page loads a pay request only from the API it is built against (SEC-080), here
+        // http://localhost:3000, which the tests-container forwarder relays to the api service.
+        const lightningParam = lnurlEncode(`http://localhost:3000/v1/lnurlp/${uniqueId}`);
 
-    try {
-      // Real "not assigned" path: GET /v1/lnurlp/:id -> createPayRequest -> no pending payment
-      // -> handleNoPendingPayment -> status Unassigned -> 400 "Payment link not assigned" ->
-      // PaymentLinkProvider navigates to /pl/assign.
-      await page.goto(`/pl?lightning=${encodeURIComponent(lightningParam)}`);
-      await page.waitForLoadState('networkidle');
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: 'an Unassigned link with no pending payment should land on /pl/assign',
-          timeout: 20000,
-        })
-        .toBe('/pl/assign');
+        try {
+          // Real "not assigned" path: GET /v1/lnurlp/:id -> createPayRequest -> no pending payment
+          // -> handleNoPendingPayment -> status Unassigned -> 400 "Payment link not assigned" ->
+          // PaymentLinkProvider navigates to /pl/assign.
+          await page.goto(`/pl?lightning=${encodeURIComponent(lightningParam)}`);
+          await page.waitForLoadState('networkidle');
+          await expect
+            .poll(() => normPath(new URL(page.url()).pathname), {
+              message: 'an Unassigned link with no pending payment should land on /pl/assign',
+              timeout: 20000,
+            })
+            .toBe('/pl/assign');
 
-      // Screen-specific content: heading includes the externalId.
-      await expect(page.getByText(externalId, { exact: false })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeVisible();
+          // Screen-specific content: the heading names the externalId, or no id at all for a NULL one.
+          await expect(
+            page.getByRole('heading', {
+              name: externalId ? `Assign payment link '${externalId}'` : 'Assign payment link',
+              exact: true,
+            }),
+          ).toBeVisible();
+          await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeVisible();
 
-      const publicNameInput = page.getByRole('textbox', { name: 'My organization' });
-      await publicNameInput.fill(publicName);
-      await publicNameInput.blur();
-      await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeEnabled({ timeout: 5000 });
-      await page.getByRole('button', { name: 'Assign', exact: true }).click();
+          const publicNameInput = page.getByRole('textbox', { name: 'My organization' });
+          await publicNameInput.fill(publicName);
+          await publicNameInput.blur();
+          await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeEnabled({ timeout: 5000 });
+          const assignRequest = page.waitForRequest(
+            (request) => request.method() === 'PUT' && new URL(request.url()).pathname.endsWith('/paymentLink/assign'),
+          );
+          await page.getByRole('button', { name: 'Assign', exact: true }).click();
 
-      const updated = await waitForRow<{ id: number; externalId: string; routeId: number; status: string }>(
-        `SELECT id, "externalId" AS "externalId", "routeId" AS "routeId", status
+          // The request the backend authenticates: the blank's uniqueId in the body, the externalId only
+          // as narrowing in the query -- absent (not "null") for a blank without one.
+          const request = await assignRequest;
+          expect(request.postDataJSON()).toEqual({ uniqueId, publicName });
+          expect(new URL(request.url()).searchParams.get('externalLinkId')).toBe(externalId);
+          const response = await request.response();
+          expect(response?.status()).toBe(200);
+
+          const updated = await waitForRow<{ id: number; externalId: string | null; routeId: number; status: string }>(
+            `SELECT id, "externalId" AS "externalId", "routeId" AS "routeId", status
          FROM payment_link
          WHERE id = $1 AND status = 'Active'`,
-        [link.id],
-        20000,
-      );
-      expect(updated.id).toBe(link.id);
-      expect(Number(updated.routeId)).toBe(route.id);
-      expect(updated.externalId).toBe(externalId);
-      expect(updated.status).toBe('Active');
-    } finally {
-      // Manual cleanup: these rows were inserted with raw SQL or transitioned by the real assign
-      // action, not through a tracked factory. Clear payment_link_payment child tables first
-      // (quote / activation / crypto_input all FK to payment_link_payment.id), matching whatever
-      // the real navigation and assign flow may have created against this link/route.
-      const paymentIds = await queryRows<{ id: number }>(
-        `SELECT plp.id FROM payment_link_payment plp
+            [link.id],
+            20000,
+          );
+          expect(updated.id).toBe(link.id);
+          expect(Number(updated.routeId)).toBe(route.id);
+          expect(updated.externalId).toBe(externalId);
+          expect(updated.status).toBe('Active');
+        } finally {
+          // Manual cleanup: these rows were inserted with raw SQL or transitioned by the real assign
+          // action, not through a tracked factory. Clear payment_link_payment child tables first
+          // (quote / activation / crypto_input all FK to payment_link_payment.id), matching whatever
+          // the real navigation and assign flow may have created against this link/route.
+          const paymentIds = await queryRows<{ id: number }>(
+            `SELECT plp.id FROM payment_link_payment plp
          JOIN payment_link pl ON pl.id = plp."linkId"
          WHERE pl."routeId" = $1`,
-        [route.id],
-      );
-      const ids = paymentIds.map((p) => p.id);
-      if (ids.length) {
-        await queryRows(`DELETE FROM payment_quote WHERE "paymentId" = ANY($1)`, [ids]);
-        await queryRows(`DELETE FROM payment_activation WHERE "paymentId" = ANY($1)`, [ids]);
-        await queryRows(`DELETE FROM crypto_input WHERE "paymentLinkPaymentId" = ANY($1)`, [ids]);
-      }
-      await queryRows(
-        `DELETE FROM payment_link_payment WHERE "linkId" IN (SELECT id FROM payment_link WHERE "routeId" = $1)`,
-        [route.id],
-      );
-      await queryRows(`DELETE FROM payment_link WHERE "routeId" = $1`, [route.id]);
-      await queryRows(`DELETE FROM deposit_route WHERE id = $1`, [route.id]);
-      await queryRows(`DELETE FROM bank_data WHERE id = $1`, [bankData.id]);
-      await queryRows(`DELETE FROM deposit WHERE id = $1`, [deposit.id]);
-      await queryRows(`DELETE FROM route WHERE id = $1`, [baseRoute.id]);
-    }
-  });
+            [route.id],
+          );
+          const ids = paymentIds.map((p) => p.id);
+          if (ids.length) {
+            await queryRows(`DELETE FROM payment_quote WHERE "paymentId" = ANY($1)`, [ids]);
+            await queryRows(`DELETE FROM payment_activation WHERE "paymentId" = ANY($1)`, [ids]);
+            await queryRows(`DELETE FROM crypto_input WHERE "paymentLinkPaymentId" = ANY($1)`, [ids]);
+          }
+          await queryRows(
+            `DELETE FROM payment_link_payment WHERE "linkId" IN (SELECT id FROM payment_link WHERE "routeId" = $1)`,
+            [route.id],
+          );
+          await queryRows(`DELETE FROM payment_link WHERE "routeId" = $1`, [route.id]);
+          await queryRows(`DELETE FROM deposit_route WHERE id = $1`, [route.id]);
+          await queryRows(`DELETE FROM bank_data WHERE id = $1`, [bankData.id]);
+          await queryRows(`DELETE FROM deposit WHERE id = $1`, [deposit.id]);
+          await queryRows(`DELETE FROM route WHERE id = $1`, [baseRoute.id]);
+        }
+      },
+    );
+  }
 
   // =========================================================================
   // /pl/pos
@@ -670,6 +743,17 @@ test.describe('Payment links / routes / invoice', () => {
     await waitForPublicPath(page, '/pl/pos');
     await expect(page.getByText('Failed to fetch', { exact: false })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Authenticate', exact: true })).toBeVisible({ timeout: 20000 });
+  });
+
+  test('/pl/pos: a lightning= link to a foreign host is refused without a request to that host', async ({ page }) => {
+    const foreignRequests = await recordForeignRequests(page);
+
+    await page.goto(`/pl/pos?lightning=${encodeURIComponent(lnurlEncode(`${FOREIGN_ORIGIN}/pay`))}&key=any`);
+    await waitForPublicPath(page, '/pl/pos');
+
+    await expect(page.getByText('Invalid payment link', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Authenticate', exact: true })).toHaveCount(0);
+    expect(foreignRequests).toEqual([]);
   });
 
   test.fixme('/pl/pos: with a real access key shows Create Payment and proves a UI-driven payment', async () => {

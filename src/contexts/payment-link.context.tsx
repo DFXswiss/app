@@ -37,11 +37,18 @@ import { usePolling } from 'src/hooks/polling';
 import { useSessionStore } from 'src/hooks/session-store.hook';
 import { Evm } from 'src/util/evm';
 import { Lnurl } from 'src/util/lnurl';
+import { InvalidPaymentLink, isDfxPaymentUrl } from 'src/util/payment-link-origin';
 import { fetchJson, url } from 'src/util/utils';
 import { useAppParams } from '../hooks/app-params.hook';
 import { Timer, useCountdown } from '../hooks/countdown.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useMetaMask, WalletType } from '../hooks/wallets/metamask.hook';
+
+// The body of `PUT /paymentLink/assign` as the backend requires it (SEC-068): the published
+// `AssignPaymentLink` type of @dfx.swiss/react does not carry `uniqueId` yet, so it is added here.
+type AssignPaymentLinkBody = Parameters<ReturnType<typeof usePaymentRoutes>['assignPaymentLink']>[0] & {
+  uniqueId: string;
+};
 
 async function fetchPaymentStandards(): Promise<PaymentStandard[]> {
   const apiUrl = url({
@@ -84,7 +91,7 @@ interface PaymentLinkInterface {
     selectedAsset?: string,
   ) => Promise<void>;
   payWithMetaMask: () => Promise<void>;
-  assignLink: (externalId: string, publicName: string) => Promise<void>;
+  assignLink: (uniqueId: string, externalId: string | null | undefined, publicName: string) => Promise<void>;
 }
 
 const PaymentLinkContext = createContext<PaymentLinkInterface>(undefined as any);
@@ -150,6 +157,18 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     sessionApiUrl.current = newUrl || '';
     newUrl ? paymentLinkApiUrlStore.set(newUrl) : paymentLinkApiUrlStore.remove();
   };
+
+  // a link or callback outside DFX is neither fetched nor polled, and nothing of it stays stored
+  const rejectPaymentLink = () => {
+    setSessionApiUrl(undefined);
+    stopPaymentPolling();
+    stopWaitPolling();
+    setPayRequest(undefined);
+    setError(InvalidPaymentLink);
+  };
+
+  const hasDfxCallback = (request: PaymentLinkPayTerminal | PaymentLinkPayRequest) =>
+    !hasQuote(request) || isDfxPaymentUrl(request.callback);
 
   const isPaymentInvoiceRequest = (params: URLSearchParams) => {
     const routeId = params.get('routeId') || params.get('route') || params.get('r');
@@ -242,10 +261,14 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   async function fetchPayRequest(url: string): Promise<void> {
     setError(undefined);
 
+    // also guards the URL restored from the session store and every reload of it
+    if (!isDfxPaymentUrl(url)) return rejectPaymentLink();
+
     try {
       const urlObj = new URL(url);
       urlObj.searchParams.set('timeout', '0');
       const payRequest = await fetchJson<PaymentLinkPayRequest>(urlObj);
+      if (!hasDfxCallback(payRequest)) return rejectPaymentLink();
 
       if (payRequest.statusCode === 400 && payRequest.message?.includes('not assigned')) {
         setPayRequest(payRequest);
@@ -264,6 +287,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
 
       urlObj.searchParams.set('timeout', '10');
       initPaymentPolling(urlObj, (response) => {
+        if (!hasDfxCallback(response)) return rejectPaymentLink();
         setPayRequest(response);
 
         const status = getStatusFromPayRequest(response);
@@ -349,6 +373,10 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   };
 
   async function invokeCallback(_callbackUrl: string): Promise<string | undefined> {
+    if (!isDfxPaymentUrl(_callbackUrl)) {
+      rejectPaymentLink();
+      return;
+    }
     if (callbackUrl.current === _callbackUrl) return;
     callbackUrl.current = _callbackUrl;
 
@@ -526,8 +554,17 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     }
   }
 
-  async function assignLink(externalId: string, publicName: string): Promise<void> {
-    await assignPaymentLink({ publicName }, undefined, externalId);
+  // The backend authenticates the anonymous assignment by the blank's random uniqueId (the `id` of the
+  // "not assigned" answer, taken from its QR code); the externalId only narrows the lookup. That answer
+  // carries `"externalId": null` for a blank without one, and the query builder drops only `undefined`,
+  // so a null is sent as no narrowing instead of `externalLinkId=null`.
+  async function assignLink(
+    uniqueId: string,
+    externalId: string | null | undefined,
+    publicName: string,
+  ): Promise<void> {
+    const body: AssignPaymentLinkBody = { uniqueId, publicName };
+    await assignPaymentLink(body, undefined, externalId ?? undefined);
     await fetchPayRequest(sessionApiUrl.current);
   }
 
