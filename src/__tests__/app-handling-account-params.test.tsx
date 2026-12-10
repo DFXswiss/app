@@ -108,6 +108,15 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
       expect(storedQueryParams()).toBeUndefined();
     });
 
+    it('stores nothing when the account changes and the store is empty', async () => {
+      const result = await renderProvider();
+
+      await setAuth(result, { isInitialized: true, session: { account: 2 } });
+
+      expect(storedQueryParams()).toBeUndefined();
+      expect(ctx.params).toEqual({});
+    });
+
     it('does not store account-changing parameters set later in the visit', async () => {
       await renderProvider();
 
