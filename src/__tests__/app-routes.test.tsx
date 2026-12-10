@@ -6,7 +6,7 @@
 import { render, screen } from '@testing-library/react';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { PropsWithChildren } from 'react';
+import { PropsWithChildren, type JSX } from 'react';
 import { LoaderFunctionArgs, RouteObject } from 'react-router-dom';
 import { WALLET_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
 
@@ -232,6 +232,38 @@ describe('App routes', () => {
       } finally {
         FeatureFlags.serviceNotice = serviceNotice;
       }
+    });
+  });
+
+  describe('DFX Ultra route', () => {
+    const original = FeatureFlags.ultra;
+
+    afterEach(() => {
+      FeatureFlags.ultra = original;
+    });
+
+    function loadUltraRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/ultra').loader as (args: LoaderFunctionArgs) => unknown;
+      return loader({ request: new Request('https://app.example/wallet/ultra'), params: {} });
+    }
+
+    it('opens /wallet/ultra while the switch is on', () => {
+      FeatureFlags.ultra = true;
+
+      expect(loadUltraRoute()).toBeNull();
+    });
+
+    it('answers /wallet/ultra like an unknown path while the switch is off', () => {
+      FeatureFlags.ultra = false;
+      let thrown: unknown;
+      try {
+        loadUltraRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
     });
   });
 
