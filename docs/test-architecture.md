@@ -2033,6 +2033,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     app's unit tests cover the ceremony);
   - that a real YubiKey's attestation chains to a Yubico root, or a FIDO attestation of a real YubiKey;
   - the helper program, Chrome's access to the loopback port, or a YubiKey itself.
+
 - **`loginAs` proves the staff sessions of the other full-stack suites itself.** While the API requires the
   hardware-key proof, a staff login gives a pending token; `e2e-stack/specs/fixtures/hardware-key-proof.ts` plants a
   deterministic key per wallet (Active, placeholder attestation) and turns the token into the proven role token
