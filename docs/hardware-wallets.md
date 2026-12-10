@@ -79,9 +79,11 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
   signers (`LedgerSigner`, `LedgerBleSigner`, `TrezorSigner`, `BitBox02Signer`) open the device themselves (`connect`,
   `showAddress`, `signPsbt(psbt, context)`, `disconnect`).
 - DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`
-  `1.12.0-beta.5`, which the app pins with its `@dfx.swiss/core`. wallet-api answers them once wallet-api#93 is
-  merged; until then the page says that the accounts could not be loaded.
-- wallet-api#93: xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs wallet-api#95.
+  `1.12.0-beta.5`, which the app pins with its `@dfx.swiss/core`. wallet-api answers them where its switch
+  `walletManagement` is on (its `dev` environment); where it is off (`loc`, `stg`, `prd`) it refuses them with 403
+  `WalletFeatureDisabled` and the page says that the accounts could not be loaded.
+- wallet-api#93 (merged): xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs
+  wallet-api#95.
 - wallet-api#117 (merged): `POST wallet/wallets/xpub` answers the existing `xpub` wallet (200, with its `id`) for an
   account key the account holds as one with the same descriptor, so a device registered before connects again and its
   address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the passkey wallet,
@@ -89,9 +91,9 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
   wallet." and closes the device. The app looks nothing up itself.
 - wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
 - The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
-  open wallet there today; its cases for adding a device account and paying from it are pending (`test.fixme`) until
-  wallet-api#93 is merged and in the wallet-api commit the run selects (the head of its branch, or
-  `-f wallet_api=<ref>`; with wallet-api#95), and the harness has a device emulator for the signer.
+  open wallet there today and, since the harness runs wallet-api in its `loc` environment with `walletManagement` off,
+  sees the load error; its cases for adding a device account and paying from it are pending (`test.fixme`) until
+  `walletManagement` is on in the wallet-api the harness runs and the harness has a device emulator for the signer.
 
 ## Required API work
 

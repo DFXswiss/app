@@ -1131,11 +1131,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The hardware wallet full-stack case has no device.** `e2e-stack/specs/hardware-wallet.spec.ts` opens
   `/wallet/hardware` from the settings of a real passkey wallet in the same harness. It plants nothing and answers no
   request. A green run proves only the page of an open wallet with the pinned wallet management client: the connect
-  buttons this Chromium offers, only `GET wallet/wallets` asked, and the load error while the wallet-api commit the run
-  selects (the head of its branch, or `-f wallet_api=<ref>`) has no wallet management (wallet-api#93). It does not
-  prove connecting a Ledger, Trezor or BitBox02, registering an account key, the address check on the device or a
-  payment from it; those cases are `test.fixme` until wallet-api#93 (with the merged wallet-api#95) is in the wallet-api
-  commit the run selects and a device emulator is there.
+  buttons this Chromium offers, only `GET wallet/wallets` asked, and the load error, because the harness runs
+  wallet-api in its local environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub
+  wallets of wallet-api#93 are merged). It does not prove connecting a Ledger, Trezor or BitBox02, registering an
+  account key, the address check on the device or a payment from it; those cases are `test.fixme` until
+  `walletManagement` is on in the wallet-api the harness runs and a device emulator is there.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with
