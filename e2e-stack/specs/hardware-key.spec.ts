@@ -529,13 +529,11 @@ test.describe('Staff hardware-key login', () => {
       await apiPut(`hardwareKey/${staff.keyId}/approve`, undefined, { jwt: adminJwt });
       expect(await keyStatus(staff.keyId)).toBe('Active');
 
-      // the next staff screen of the same session, an in-app navigation without a reload: the gate asks the API again
+      // the next staff screen of the same session: the quick link of the dashboard, an in-app navigation without a
+      // reload; the gate asks the API again
       const statusRead = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/status') && r.ok());
-      await page.evaluate(() => {
-        window.history.pushState({}, '', '/compliance/bank-tx/unassigned');
-        window.dispatchEvent(new PopStateEvent('popstate'));
-      });
-      await waitForPath(page, '/compliance/bank-tx/unassigned', 'the in-app navigation opens the next staff screen');
+      await page.getByText('Unzugeordnete Bankeingänge', { exact: true }).click();
+      await waitForPath(page, '/compliance/bank-tx/unassigned', 'the quick link opens the next staff screen');
       await statusRead;
       await expect(page.getByTestId('hardware-key-pending-notice')).toHaveCount(0, { timeout: 15000 });
       await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
