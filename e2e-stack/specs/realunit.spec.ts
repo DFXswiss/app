@@ -249,8 +249,8 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  // The staff referral and stats controllers are mounted: the promo list and the redemption table load (the e2e
-  // database holds no promo code and no relation). GET /v1/realunit/admin/stats/holders needs the RealUnit graph,
+  // The staff referral and stats controllers are mounted: the promo list and the redemption table load (empty, or with
+  // the relation the detail case below seeds). GET /v1/realunit/admin/stats/holders needs the RealUnit graph,
   // which the e2e API has no URL for, so it answers 503 and Insights shows its holder-count hint.
   test('Compliance opens treasury, promo codes, referrals and insights from the section nav', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
@@ -301,6 +301,124 @@ test.describe('RealUnit area', () => {
     expect(holderStats503, 'GET admin/stats/holders answered 503').toBeGreaterThan(0);
 
     assertNoErrors(pageErrors, withoutCounted503(consoleErrors, holderStats503));
+  });
+
+  /**
+   * SQL seed of a credited promo redemption of a RealUnit customer, with the completed REALU buy whose Aktionariat
+   * payment reference the relation detail shows: the starting state of the relation detail case. The tenant marker,
+   * the promo code, the binding and the buy are written directly, not created through the RealUnit app and a
+   * settlement run (see e2e-stack/docs/test-data.md).
+   */
+  async function seedCreditedPromoRelation(reference: string, guestName: string): Promise<number> {
+    const guest = await createUser({ tag: 'ru-relation' });
+    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit', "verifiedName" = $1 WHERE id = $2`, [
+      guestName,
+      guest.userDataId,
+    ]);
+    // Must match RealUnitService.getRealuAsset() in loc (Sepolia + Token), the asset the qualifying buy targets.
+    const realu = await queryOne<{ id: number }>(
+      `SELECT id FROM asset WHERE name = 'REALU' AND blockchain = 'Sepolia' AND type = 'Token' ORDER BY id ASC LIMIT 1`,
+    );
+    const realuId = required(realu?.id, 'seedCreditedPromoRelation: no loc REALU token on Sepolia in seed data');
+
+    const suffix = `${Date.now().toString(36)}${guest.userId}`.toUpperCase();
+    const promo = await queryOne<{ id: number }>(
+      `INSERT INTO real_unit_promo_code (code, "minBuyRealu", "redemptionCap", "redemptionCount", "validFrom", "validUntil")
+       VALUES ($1, 1, 1, 1, now() - interval '1 day', now() + interval '1 day')
+       RETURNING id`,
+      [`E2E${suffix}`.slice(0, 40)],
+    );
+    const promoId = required(promo?.id, 'seeded real_unit_promo_code must return an id');
+    trackRow('real_unit_promo_code', promoId);
+
+    const binding = await queryOne<{ id: number }>(
+      `INSERT INTO real_unit_code_binding ("userId", kind, "promoCodeId", "consumedAt", credited)
+       VALUES ($1, 'Promo', $2, now(), true)
+       RETURNING id`,
+      [guest.userId, promoId],
+    );
+    const bindingId = required(binding?.id, 'seeded real_unit_code_binding must return an id');
+    trackRow('real_unit_code_binding', bindingId);
+
+    const buy = await queryOne<{ id: number }>(
+      `INSERT INTO transaction_request
+         (type, "isComplete", "targetId", status, amount, "estimatedAmount", uid, "userId",
+          "routeId", "sourceId", "sourcePaymentMethod", "targetPaymentMethod", "exchangeRate", rate, "isValid",
+          "aktionariatResponse")
+       VALUES ('Buy', true, $1, 'Completed', 100, 10, $2, $3,
+               0, 0, 'Bank', 'Crypto', 1, 1, true, $4)
+       RETURNING id`,
+      [realuId, `RR${suffix}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 20), guest.userId, JSON.stringify({ reference })],
+    );
+    trackRow('transaction_request', required(buy?.id, 'seeded transaction_request must return an id'));
+
+    return bindingId;
+  }
+
+  // GET /v1/realunit/referral/admin/relations/:id answers Compliance with one relation and its payment reference, and
+  // refuses the RealUnit role and a plain User. The redemption list does not carry the reference: opening the row shows
+  // it on the detail, and searching the list for it finds nothing. An id that names no relation shows "Relation not
+  // found". This proves the read and the screens against the real API; the relation itself is seeded (see above).
+  test('Compliance opens a credited promo redemption from the list and sees its payment reference only on the detail', async ({
+    page,
+  }) => {
+    const reference = `REALU-E2E-${Date.now().toString(36).toUpperCase()}`;
+    const guestName = `E2E Relation Guest ${Date.now().toString(36)}`;
+    const relationId = await seedCreditedPromoRelation(reference, guestName);
+
+    const jwts = {
+      User: (await loginAs('User')).jwt,
+      RealUnit: (await loginAs('RealUnit')).jwt,
+      Compliance: (await loginAs('Compliance')).jwt,
+    };
+    for (const [role, expected] of [
+      ['User', 403],
+      ['RealUnit', 403],
+      ['Compliance', 200],
+    ] as const) {
+      let status: number | undefined;
+      await apiGet(`realunit/referral/admin/relations/${relationId}`, {
+        jwt: jwts[role],
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      expect(status, `GET /v1/realunit/referral/admin/relations/:id as ${role}`).toBe(expected);
+    }
+    const detail = await apiGet<{ id: number; qualifyingBuyReference?: string }>(
+      `realunit/referral/admin/relations/${relationId}`,
+      { jwt: jwts.Compliance },
+    );
+    expect(detail).toMatchObject({ id: relationId, qualifyingBuyReference: reference });
+    const list = await apiGet<{ id: number }[]>('realunit/referral/admin/relations', { jwt: jwts.Compliance });
+    const listed = list.find((relation) => relation.id === relationId);
+    expect(listed, 'the seeded relation is in the staff list').toBeDefined();
+    expect(listed).not.toHaveProperty('qualifyingBuyReference');
+
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const detailReads: string[] = [];
+    page.on('response', (response) => {
+      const { pathname } = new URL(response.url());
+      if (pathname.startsWith('/v1/realunit/referral/admin/relations/')) detailReads.push(pathname);
+    });
+
+    await openScreen(page, '/realunit/promo', jwts.Compliance);
+    await expect(tableHeader(page, 'Remittance info')).toHaveCount(0);
+    const search = page.getByPlaceholder('Search name or guest account');
+    await search.fill(reference);
+    await expect(page.getByText('No entries found')).toBeVisible();
+    await search.fill(guestName);
+    await page.getByText(guestName, { exact: true }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/realunit/promo/${relationId}(\\?|$)`));
+    const remittanceRow = page.getByRole('row').filter({ hasText: 'Remittance info' });
+    await expect(remittanceRow).toContainText(reference);
+    expect(detailReads).toEqual([`/v1/realunit/referral/admin/relations/${relationId}`]);
+
+    await openScreen(page, `/realunit/promo/${IMPLAUSIBLE_ID}`, jwts.Compliance);
+    await expect(page.getByText('Relation not found')).toBeVisible();
+    await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
   });
 
   // The API serves GET /v1/realunit/referral/admin/payouts to Compliance. The payouts panel loads the list from it;

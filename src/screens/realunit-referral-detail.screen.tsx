@@ -1,6 +1,7 @@
 import { ApiError } from '@dfx.swiss/react';
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import type { JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
@@ -34,6 +35,9 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
   const [pendingAction, setPendingAction] = useState<ReferralAction | undefined>();
   const [actionInFlight, setActionInFlight] = useState(false);
   const [reason, setReason] = useState('');
+  // Raised on every id the screen opens; an action answer that arrives under another attempt belongs to a record
+  // the screen has left and is dropped.
+  const attempt = useRef(0);
 
   // The route decides the context (promo or referral), so title and back target are right before the
   // relation has loaded.
@@ -43,9 +47,13 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
   useLayoutOptions({ title: detailTitle, backButton: true });
 
   useEffect(() => {
+    attempt.current += 1;
     setError(undefined);
     setNotFound(false);
     setRelation(undefined); // drop any stale record so the loading/not-found guards work on an id change
+    // A dialog opened for the previous record must not act on this one.
+    setPendingAction(undefined);
+    setReason('');
 
     // A path id that is no relation id cannot name a relation, so it is not sent to the API.
     const relationId = Number(id);
@@ -171,6 +179,7 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
   const runAction = async (action: ReferralAction): Promise<void> => {
     const trimmed = reason.trim();
     if (!trimmed) throw new Error(translate('screens/referral', 'Enter a reason'));
+    const actionAttempt = attempt.current;
     setActionInFlight(true);
     try {
       const updated =
@@ -179,6 +188,8 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
           : action === 'reject'
             ? await rejectRelation(relation.id, trimmed)
             : await createManualPrize(relation.id, trimmed);
+      // The screen moved to another id (A → B, or A → B → A) while the action ran: its answer is not shown.
+      if (attempt.current !== actionAttempt) return;
       setRelation(updated);
       setPendingAction(undefined);
       setReason('');

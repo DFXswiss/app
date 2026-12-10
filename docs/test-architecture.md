@@ -248,8 +248,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `Failed to load holder count.`. A green run proves only those states, not that the holders list or the holder count
   loads data. The quotes list proves the `200` of `GET /v1/realunit/admin/quotes` and a loaded list (empty or with a
   seeded quote). The Promo codes part of that case proves the `200` of `GET /v1/realunit/referral/promo` and
-  `GET /v1/realunit/referral/admin/relations` and the redemption table's empty hint for a search without a match, but
-  no promo code or relation row, because the e2e database holds none. The other RealUnit staff screens of that spec
+  `GET /v1/realunit/referral/admin/relations` and the redemption table's empty hint for a search without a match.
+  `Compliance opens a credited promo redemption from the list and sees its payment reference only on the detail`
+  seeds by SQL a RealUnit customer (the `serviceProviders` marker), a promo code, a credited binding and a completed
+  REALU buy with an Aktionariat payment reference, and proves against the real API that
+  `GET /v1/realunit/referral/admin/relations/:id` answers Compliance with that reference and the RealUnit role and a
+  plain User with `403`, that the list answers the row without it, that the redemption table shows no remittance
+  column and does not find the reference, that opening the row reads only that one relation and shows the reference,
+  and that an id that names no relation shows `Relation not found`. A green run does not prove that a settlement run
+  credits a relation or that Aktionariat answers with such a reference. The other RealUnit staff screens of that spec
   (transactions, support, referrals, and the quote detail and compliance dossier with an implausible id) accept an
   empty state or an error hint and prove no more than that the screen does not crash.
 - **The custody dashboard `/safe` has no full-stack case with data.** The e2e API runs `ENVIRONMENT=loc`, where the

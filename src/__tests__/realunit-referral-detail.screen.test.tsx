@@ -4,6 +4,8 @@
 // and late answers after an id change. ConfirmationOverlay and StyledButton are replaced with minimal
 // test doubles so the screen's own action logic can be driven directly.
 
+import type { JSX } from 'react';
+
 let mockId = '1';
 let mockPathname = '/realunit/referral/1';
 jest.mock('react-router-dom', () => ({
@@ -416,6 +418,123 @@ describe('RealunitReferralDetailScreen', () => {
     await act(async () => first.reject({ statusCode: 404, message: 'Relation not found' }));
     expect(screen.queryByText('Relation not found')).not.toBeInTheDocument();
     expect(screen.getByText('Award manual prize')).toBeInTheDocument();
+  });
+
+  it('shows the current answer after A → B → A and ignores the late answers of both earlier reads', async () => {
+    const firstA = deferred<RealUnitReferralRelationDetail>();
+    const b = deferred<RealUnitReferralRelationDetail>();
+    const secondA = deferred<RealUnitReferralRelationDetail>();
+    mockGetRelation
+      .mockReturnValueOnce(firstA.promise)
+      .mockReturnValueOnce(b.promise)
+      .mockReturnValueOnce(secondA.promise);
+    const { rerender } = render(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(mockGetRelation).toHaveBeenCalledTimes(1));
+
+    mockId = '2';
+    rerender(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(mockGetRelation).toHaveBeenCalledTimes(2));
+    mockId = '1';
+    rerender(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(mockGetRelation).toHaveBeenCalledTimes(3));
+
+    await act(async () => secondA.resolve({ ...PENDING, qualifyingBuyReference: 'REALU-CURRENT' }));
+    expect(screen.getByText('REALU-CURRENT')).toBeInTheDocument();
+
+    await act(async () => b.resolve(APPROVED));
+    await act(async () => firstA.resolve({ ...PENDING, qualifyingBuyReference: 'REALU-STALE' }));
+    expect(screen.getByText('REALU-CURRENT')).toBeInTheDocument();
+    expect(screen.queryByText('REALU-STALE')).not.toBeInTheDocument();
+    expect(screen.queryByText('Award manual prize')).not.toBeInTheDocument();
+  });
+
+  it('drops the answer of an action on A once the screen moved to B', async () => {
+    const approve = deferred<RealUnitReferralRelationDetail>();
+    const B: RealUnitReferralRelationDetail = { ...PENDING, id: 4, code: 'CODE-B' };
+    mockGetRelation.mockResolvedValueOnce(PENDING).mockResolvedValueOnce(B);
+    mockApprove.mockReturnValue(approve.promise);
+    const { rerender } = render(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(screen.getByText('Approve')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('Approve'));
+    fireEvent.change(screen.getByPlaceholderText('Enter a reason'), { target: { value: 'reason for A' } });
+    fireEvent.click(screen.getByText('confirm:Approve'));
+    await waitFor(() => expect(mockApprove).toHaveBeenCalledWith(1, 'reason for A'));
+
+    mockId = '4';
+    mockPathname = '/realunit/referral/4';
+    rerender(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(screen.getByText('CODE-B')).toBeInTheDocument());
+
+    // The answer for A arrives on B's screen: B stays shown and nothing navigates.
+    await act(async () =>
+      approve.resolve({
+        ...PROMO,
+        id: 1,
+        reviewStatus: RealUnitManualReviewStatus.APPROVED,
+        qualifyingBuyReference: 'REALU-STALE',
+      }),
+    );
+    expect(screen.getByText('CODE-B')).toBeInTheDocument();
+    expect(screen.queryByText('REALU-STALE')).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText('Approve')).not.toBeDisabled();
+  });
+
+  it('drops the answer of an action on A after A → B → A, and shows the fresh read of A', async () => {
+    const approve = deferred<RealUnitReferralRelationDetail>();
+    const B: RealUnitReferralRelationDetail = { ...PENDING, id: 4, code: 'CODE-B' };
+    mockGetRelation
+      .mockResolvedValueOnce(PENDING)
+      .mockResolvedValueOnce(B)
+      .mockResolvedValueOnce({ ...PENDING, qualifyingBuyReference: 'REALU-FRESH' });
+    mockApprove.mockReturnValue(approve.promise);
+    const { rerender } = render(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(screen.getByText('Approve')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('Approve'));
+    fireEvent.change(screen.getByPlaceholderText('Enter a reason'), { target: { value: 'reason for A' } });
+    fireEvent.click(screen.getByText('confirm:Approve'));
+    await waitFor(() => expect(mockApprove).toHaveBeenCalledWith(1, 'reason for A'));
+
+    mockId = '4';
+    rerender(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(screen.getByText('CODE-B')).toBeInTheDocument());
+    mockId = '1';
+    rerender(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(screen.getByText('REALU-FRESH')).toBeInTheDocument());
+
+    await act(async () =>
+      approve.resolve({
+        ...PENDING,
+        reviewStatus: RealUnitManualReviewStatus.APPROVED,
+        qualifyingBuyReference: 'REALU-STALE',
+      }),
+    );
+    expect(screen.getByText('REALU-FRESH')).toBeInTheDocument();
+    expect(screen.queryByText('REALU-STALE')).not.toBeInTheDocument();
+  });
+
+  it('closes a dialog opened for A and clears its reason when the screen moves to B', async () => {
+    const B: RealUnitReferralRelationDetail = { ...PENDING, id: 4, code: 'CODE-B' };
+    mockGetRelation.mockResolvedValueOnce(PENDING).mockResolvedValueOnce(B);
+    const { rerender } = render(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(screen.getByText('Approve')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('Reject'));
+    fireEvent.change(screen.getByPlaceholderText('Enter a reason'), { target: { value: 'reason for A' } });
+
+    mockId = '4';
+    rerender(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(screen.getByText('CODE-B')).toBeInTheDocument());
+
+    expect(screen.queryByText('confirm:Reject')).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue('reason for A')).not.toBeInTheDocument();
+
+    // A new dialog on B starts with an empty reason.
+    fireEvent.click(screen.getByText('Reject'));
+    expect(screen.getByPlaceholderText('Enter a reason')).toHaveValue('');
+    expect(mockReject).not.toHaveBeenCalled();
   });
 
   it('keeps the overlay open when cancel is pressed while the action is still running', async () => {

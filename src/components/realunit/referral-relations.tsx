@@ -1,4 +1,5 @@
 import { SpinnerSize, StyledLoadingSpinner, StyledSearchInput } from '@dfx.swiss/react-components';
+import type { JSX } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { RealUnitCodeKind, RealUnitManualReviewStatus, RealUnitReferralRelation } from 'src/dto/realunit-referral.dto';
