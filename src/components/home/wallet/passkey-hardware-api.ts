@@ -1,9 +1,10 @@
 import type { PasskeyBitcoinBlockchain } from './passkey-bitcoin';
 
 // The wallet-api calls the hardware wallet screens use: getWallets and createXpubWallet of useWalletApi
-// (@dfx.swiss/react 1.12.0-beta.5, DFXswiss/packages#310; wallet-api#93, `wallet/wallets`), the fields these screens
-// read. The screens take these calls from useWalletApi only, and say that hardware wallets are not available in this
-// version when a client lacks them; nothing is called another way.
+// (@dfx.swiss/react, DFXswiss/packages#310; wallet-api#93, `wallet/wallets`), the fields these screens read, and the
+// list filter by `kind` and `blockchain` (wallet-api#117, sent by getWallets since DFXswiss/packages#322,
+// @dfx.swiss/react 1.12.0-beta.9). The screens take these calls from useWalletApi only, and say that hardware wallets
+// are not available in this version when a client lacks them; nothing is called another way.
 
 /** One address of a wallet (`GET wallet/wallets`); `chain` and `index` for an xpub wallet. */
 export interface HardwareWalletAddress {
@@ -34,8 +35,14 @@ export interface HardwareXpubRequest {
   scriptType?: 'wpkh';
 }
 
+/** The filter of `GET wallet/wallets?kind=&blockchain=` (`WalletListQuery`): wallet-api answers only those wallets. */
+export interface HardwareWalletQuery {
+  kind: 'xpub';
+  blockchain: PasskeyBitcoinBlockchain;
+}
+
 export interface HardwareWalletBackend {
-  getWallets: () => Promise<{ items: HardwareWalletEntry[] }>;
+  getWallets: (query: HardwareWalletQuery) => Promise<{ items: HardwareWalletEntry[] }>;
   createXpubWallet: (request: HardwareXpubRequest) => Promise<HardwareWalletEntry>;
 }
 
@@ -48,17 +55,9 @@ export function hardwareBackend(walletApi: object): HardwareWalletBackend | unde
   return { getWallets: api.getWallets, createXpubWallet: api.createXpubWallet };
 }
 
-/**
- * The entries of `GET wallet/wallets` this screen shows: the xpub wallets of the open blockchain. This only selects what
- * to display from wallet-api's answer, by two fields it returns; it computes nothing. wallet-api takes the filter
- * (`kind`, `blockchain`, wallet-api#117), but `getWallets` of the released client sends no query yet
- * (docs/hardware-wallets.md, "Required API work"); once it does, the screen asks for these entries instead.
- */
-export function deviceAccounts(
-  entries: HardwareWalletEntry[],
-  blockchain: PasskeyBitcoinBlockchain,
-): HardwareWalletEntry[] {
-  return entries.filter((entry) => entry.kind === 'xpub' && entry.blockchains.includes(blockchain));
+/** The device accounts of the open blockchain: wallet-api answers only its xpub wallets of that blockchain. */
+export function deviceAccountQuery(blockchain: PasskeyBitcoinBlockchain): HardwareWalletQuery {
+  return { kind: 'xpub', blockchain };
 }
 
 // wallet-api's refusal of `POST wallet/wallets/xpub` for an account key this wallet account holds in another form

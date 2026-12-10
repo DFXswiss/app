@@ -182,18 +182,16 @@ describe('PasskeyHardwarePage', () => {
     expect(mockOpenDevice).not.toHaveBeenCalled();
   });
 
-  it('lists the device accounts wallet-api holds, with their state', async () => {
+  it('lists the device accounts wallet-api answers for the open network, with their state', async () => {
     getWallets.mockResolvedValue({
-      items: [
-        wallet({ id: 'passkey', kind: 'passkey' }),
-        wallet(),
-        wallet({ id: 'w2', descriptor: null, syncState: 'syncing', addresses: [] }),
-      ],
+      items: [wallet(), wallet({ id: 'w2', descriptor: null, syncState: 'syncing', addresses: [] })],
     });
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
 
     const accounts = await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
+    // wallet-api filters the list: only the xpub wallets of the open network are asked for, and shown as answered.
+    expect(getWallets).toHaveBeenCalledWith({ kind: 'xpub', blockchain: 'Bitcoin' });
     expect(within(accounts).getAllByRole('listitem')).toHaveLength(2);
     expect(within(accounts).getByText('Bitcoin account f23a9c01')).toBeInTheDocument();
     expect(within(accounts).getByText('Up to date')).toBeInTheDocument();
@@ -338,6 +336,7 @@ describe('PasskeyHardwarePage', () => {
     expect(within(trezor).getByRole('alert')).toHaveTextContent('This account is already in your wallet.');
     expect(mockCloseDevice).toHaveBeenCalledWith(opened);
     expect(getWallets).toHaveBeenCalledTimes(1);
+    expect(getWallets).toHaveBeenCalledWith({ kind: 'xpub', blockchain: 'BitcoinTestnet4' });
   });
 
   // A device registered before (another visit, a reload): wallet-api answers its existing xpub wallet (200,
@@ -714,10 +713,11 @@ describe('PasskeyHardwarePage', () => {
   );
 
   it('registers the account again on another test network than the one it is registered on', async () => {
-    getWallets.mockResolvedValue({ items: [wallet({ blockchains: ['BitcoinRegtest'] })] });
+    // The account is registered on regtest only, so wallet-api answers no device account for testnet4.
+    getWallets.mockResolvedValue({ items: [] });
     setOpenPasskey(session('testnet4'));
     render(<PasskeyHardwarePage platform={CHROME} />);
-    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+    await waitFor(() => expect(getWallets).toHaveBeenCalledWith({ kind: 'xpub', blockchain: 'BitcoinTestnet4' }));
 
     await connectLedger();
 

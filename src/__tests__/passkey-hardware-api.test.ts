@@ -2,7 +2,7 @@ import {
   HARDWARE_ACCOUNT_REFUSED,
   HARDWARE_ACCOUNT_REGISTERED,
   descriptorFingerprint,
-  deviceAccounts,
+  deviceAccountQuery,
   hardwareBackend,
   registrationErrorText,
   type HardwareWalletEntry,
@@ -29,7 +29,7 @@ describe('hardware wallet calls of wallet-api', () => {
     const backend = hardwareBackend({ getWallets, createXpubWallet, getConfig: jest.fn() });
 
     expect(backend).toEqual({ getWallets, createXpubWallet });
-    await expect(backend?.getWallets()).resolves.toEqual({ items: [] });
+    await expect(backend?.getWallets({ kind: 'xpub', blockchain: 'Bitcoin' })).resolves.toEqual({ items: [] });
   });
 
   it('has none while the installed client lacks them', () => {
@@ -38,16 +38,15 @@ describe('hardware wallet calls of wallet-api', () => {
     expect(hardwareBackend({ getWallets: 'x', createXpubWallet: jest.fn() })).toBeUndefined();
   });
 
-  it('lists the xpub wallets of the blockchain as device accounts', () => {
-    const wallets = [
-      entry({ id: 'passkey', kind: 'passkey' }),
-      entry({ id: 'a' }),
-      entry({ id: 'b', blockchains: ['BitcoinTestnet4'] }),
-      entry({ id: 'c', kind: 'address' }),
-    ];
+  it('asks wallet-api for the xpub wallets of the open blockchain as device accounts', async () => {
+    expect(deviceAccountQuery('Bitcoin')).toEqual({ kind: 'xpub', blockchain: 'Bitcoin' });
+    expect(deviceAccountQuery('BitcoinTestnet4')).toEqual({ kind: 'xpub', blockchain: 'BitcoinTestnet4' });
 
-    expect(deviceAccounts(wallets, 'Bitcoin').map((wallet) => wallet.id)).toEqual(['a']);
-    expect(deviceAccounts(wallets, 'BitcoinTestnet4').map((wallet) => wallet.id)).toEqual(['b']);
+    const items = [entry({ id: 'a' })];
+    const getWallets = jest.fn().mockResolvedValue({ items });
+    const backend = hardwareBackend({ getWallets, createXpubWallet: jest.fn() });
+    await expect(backend?.getWallets(deviceAccountQuery('BitcoinRegtest'))).resolves.toEqual({ items });
+    expect(getWallets).toHaveBeenCalledWith({ kind: 'xpub', blockchain: 'BitcoinRegtest' });
   });
 
   it('shows wallet-api refusing an account key the wallet account holds already by its code', () => {

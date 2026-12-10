@@ -488,13 +488,14 @@ test.describe('Passkey transaction page', () => {
   });
 });
 
-// A device account as `GET wallet/wallets` answers it (an xpub wallet on regtest with its account descriptor), next to
-// the passkey wallet, which the page does not list. A fixture: no device and no wallet-api derived it.
+// A device account as `GET wallet/wallets?kind=xpub&blockchain=BitcoinRegtest` answers it (wallet-api filters: only
+// the xpub wallets of the open network), with its account descriptor. A fixture: no device and no wallet-api derived it.
+// The page sends the filter as a query, so the route takes the path with or without one.
+const HARDWARE_WALLETS_ROUTE = /\/v1\/wallet\/wallets(\?.*)?$/;
 const HARDWARE_TPUB =
   'tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M';
 const HARDWARE_WALLETS = {
   items: [
-    { id: 'passkey', kind: 'passkey', blockchains: ['BitcoinRegtest'], addresses: [], descriptor: null },
     {
       id: '0b7c2d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d',
       kind: 'xpub',
@@ -538,7 +539,7 @@ test.describe('Hardware wallets', () => {
 
   test('opens the hardware wallets of an open wallet from the settings, with its device accounts', async ({ page }) => {
     await openLoadedWallet(page);
-    await page.route('**/v1/wallet/wallets', (route) => fulfillJson(route, HARDWARE_WALLETS));
+    await page.route(HARDWARE_WALLETS_ROUTE, (route) => fulfillJson(route, HARDWARE_WALLETS));
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: /Hardware wallets/ }).click();
     await expect(page.getByRole('region', { name: 'Your hardware wallet accounts' })).toBeVisible();
@@ -556,7 +557,7 @@ test.describe('Hardware wallets', () => {
 
   test('says when the device accounts cannot be loaded', async ({ page }) => {
     await openLoadedWallet(page);
-    await page.route('**/v1/wallet/wallets', (route) =>
+    await page.route(HARDWARE_WALLETS_ROUTE, (route) =>
       fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Failed' }, 500),
     );
     await page.getByRole('button', { name: 'Settings' }).click();

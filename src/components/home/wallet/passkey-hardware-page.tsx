@@ -25,7 +25,7 @@ import { bitcoinBlockchain } from './passkey-bitcoin';
 import {
   HARDWARE_BACKEND_MISSING,
   descriptorFingerprint,
-  deviceAccounts,
+  deviceAccountQuery,
   hardwareBackend,
   registrationErrorText,
   type HardwareWalletBackend,
@@ -104,12 +104,13 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     };
   }, [sessionKey]);
 
-  // Shows the device accounts of wallet-api; an answer for a session that is no longer open is dropped.
+  // Shows the device accounts wallet-api answers for the open blockchain (it filters by kind and blockchain); an answer
+  // for a session that is no longer open is dropped.
   async function load(api: HardwareWalletBackend, session: OpenPasskey): Promise<void> {
     try {
-      const { items } = await api.getWallets();
+      const { items } = await api.getWallets(deviceAccountQuery(bitcoinBlockchain(session.bitcoinNetwork)));
       if (!sameSession(getOpenPasskey(), session)) return;
-      setAccounts(deviceAccounts(items, bitcoinBlockchain(session.bitcoinNetwork)));
+      setAccounts(items);
       setLoadFailed(false);
     } catch {
       if (sameSession(getOpenPasskey(), session)) setLoadFailed(true);
