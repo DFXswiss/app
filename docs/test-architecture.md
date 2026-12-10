@@ -12,12 +12,12 @@ built yet; nothing here may describe a capability as existing when it does not.
 
 | Layer              | Location                                          | What it proves                                                                                                  | What it cannot prove                                                                                                                                                                                                                  | Runs in CI                                                                                                                                                                    |
 | ------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit               | `src/`                                            | the logic of a component, hook or utility, with its surroundings replaced                                       | that any two parts fit together                                                                                                                                                                                                       | `pr.yml` on a pull request that is not a draft or carries the label `ci`, and on pushes; suite full / related / none                                                          |
+| Unit               | `src/`                                            | the logic of a component, hook or utility, with its surroundings replaced                                       | that any two parts fit together                                                                                                                                                                                                       | `pr.yml` after the Review 1 comment of a pull request's head (a draft also with the label `ci`), and on pushes; suite full / related / none                                   |
 | Handbook deep-link | `scripts/handbook/deep-link.js`                   | `?shot=` / `?group=` / hash isolate one handbook card in a fake document                                        | the browser after Basic Auth, or that nginx serves the query                                                                                                                                                                          | `pr.yml` lint job (light checks); also in `handbook-check.yaml` before the image build, on demand only (workflow_dispatch)                                                    |
-| Handbook metadata  | `scripts/handbook/metadata-check.js`, `groups.js` | every screenshot group and screenshot spec has a `metadata.json` entry, and every entry has committed baselines | that a changed screen got a new baseline, or that its entry describes it                                                                                                                                                              | `pr.yml` lint job with the light checks (not a draft or label `ci`, and pushes): `node --test` with 100 % lines/branches/functions, then the check                            |
-| Translations       | `scripts/checks/translation-catalogs.mjs`         | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                     | `pr.yml` lint job with the light checks (not a draft or label `ci`, and pushes): `node --test` with 100 % lines/branches/functions, then the check                            |
+| Handbook metadata  | `scripts/handbook/metadata-check.js`, `groups.js` | every screenshot group and screenshot spec has a `metadata.json` entry, and every entry has committed baselines | that a changed screen got a new baseline, or that its entry describes it                                                                                                                                                              | `pr.yml` lint job with the light checks (after Review 1, and pushes): `node --test` with 100 % lines/branches/functions, then the check                                       |
+| Translations       | `scripts/checks/translation-catalogs.mjs`         | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                     | `pr.yml` lint job with the light checks (after Review 1, and pushes): `node --test` with 100 % lines/branches/functions, then the check                                       |
 | Full-stack E2E     | `e2e-stack/`                                      | the seam between frontend, front-api, API, wallet-api and their databases: screens, contracts, persistence      | any money movement — every process-gated job except Scorechain is off during the run; the Buy and Sell request gates are open; any swap function, because the API's `loc` feature flag `swap: false` leaves the swap routes unmounted | on demand only: `full-stack-e2e.yml` (workflow_dispatch, branch and per-repository overrides), shards on GitHub-hosted runners                                                |
-| Route ownership    | `e2e-stack/specs/route-coverage.spec.ts`          | every route in `src/App.tsx` has exactly one registry claim, naming an existing suite                           | that the claiming suite opened the route (checked on full runs only)                                                                                                                                                                  | `pr.yml` lint job with the light checks (not a draft or label `ci`, and pushes): `npx playwright test --project=coverage-gate --no-deps`                                      |
+| Route ownership    | `e2e-stack/specs/route-coverage.spec.ts`          | every route in `src/App.tsx` has exactly one registry claim, naming an existing suite                           | that the claiming suite opened the route (checked on full runs only)                                                                                                                                                                  | `pr.yml` lint job with the light checks (after Review 1, and pushes): `npx playwright test --project=coverage-gate --no-deps`                                                 |
 | Visual regression  | `e2e/`                                            | appearance against committed screenshot baselines                                                               | function                                                                                                                                                                                                                              | on demand only: `visual.yml` (workflow_dispatch), ten shards in the pinned Playwright image on `ubuntu-24.04-arm`; specs in `e2e/visual/live-backend-specs.json` only by hand |
 
 The full stack runs on demand, with the current heads of one branch in all four repositories or a
@@ -1093,12 +1093,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The shots render the idle, preparing, choice, welcome, creating, invalid-name welcome, unknown, in-app, iPhone in-app, old-system, blocked, error and PRF cards and the desk against fixtures; a green run does not prove a real API.
 - **The `/wallet/*` full-stack cases stop at the unlock form.**
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
-  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`) signed out with the
+  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`, `/wallet/ultra`) signed out with the
   virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
   and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run of these
   cases does not prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX
-  hand-off; the unlocked desk, Receive and Send against the real wallet-api are in
-  `e2e-stack/specs/passkey-wallet.spec.ts`.
+  hand-off; the unlocked desk, Receive, Send and DFX Ultra (explanation, setup choice and summary, opened
+  from Settings) against the real wallet-api are in `e2e-stack/specs/passkey-wallet.spec.ts`. No full-stack
+  case proves that `/wallet/ultra` answers 404 and Settings shows no DFX Ultra entry with the switch `ultra`
+  off: the stack builds with `loc.json`, where it is on.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome and creating shots.**
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**
@@ -1113,7 +1115,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
   Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
-  from the wallet) is not exercised by these cases yet. The wallet-api outage case switches wallet-link
+  from the wallet) is not exercised by these cases yet. The case with a failing price source
+  deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
+  does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
   to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
@@ -1169,10 +1173,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   In `e2e-stack/specs/auth.spec.ts`, `the framed wallet's own tab keeps the invitation of the link the frame came with`
   frames `/wallet?invite=…` in the same kind of `127.0.0.1` embedder page, and `isolateContextFromExternalHosts`
   (`e2e-stack/specs/fixtures/index.ts`) answers every outside host with an empty 200 on every page of the browser
-  context, the tab the link opens included. A top-level probe page checks that the frame's storage is kept apart
-  before the link is clicked. A green run proves that the link carries the invitation into a tab that does not see
-  the frame's storage, in the harness's Chromium against a loopback embedder; it does not prove that for a real
-  cross-site embedder or for the storage partitioning of other browsers.
+  context, the tab the link opens included. Playwright switches the storage partitioning of Chromium off, so a
+  top-level probe page removes the parameters the frame stored before the link is clicked. A green run proves that
+  the link carries the invitation into a tab that finds none stored; it does not prove that a browser keeps the
+  frame's storage apart, or the same for a real cross-site embedder.
 - **The embedded unit cases replace the embedding flag.**
   `src/__tests__/wallet-entry.test.tsx`, `connect-wrapper.test.tsx`, `navigation.test.tsx` and
   `settings-framed-destructive-actions.test.tsx` set `isEmbedded` of the replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
@@ -1910,8 +1914,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
 - **The account-changing link parameter cases write their starting state and log in through the injected
-  MetaMask.** `e2e-stack/specs/url-params-account.spec.ts` (SEC-082, SEC-075) clears `user_data.mail` with SQL
-  for the two mail cases, inserts a `Discount` fee row with a `specialCode` for the special-code case, writes the
+  MetaMask.** `e2e-stack/specs/url-params-account.spec.ts` (SEC-082, SEC-075) clears `user_data.mail` and sets the
+  account's `ContactData` row of `kyc_step` back to `InProgress` without a result, with SQL, for the two mail cases,
+  inserts a `Discount` fee row with a `specialCode` for the special-code case, writes the
   parameters an older app version stored into `localStorage` `dfx.srv.queryParams` with `page.evaluate`, and
   replaces the first account's login token with an expired, unsigned JWT-shaped token carrying its claims before
   the second account logs in through the injected MetaMask (`e2e-stack/specs/fixtures/injected-wallet.ts`). The
@@ -1920,7 +1925,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `PUT /v2/user/mail`, `POST /v1/user/data` or `PUT /v1/user/specialCodes` without the customer's action, the
   pre-filled KYC and mail forms, the mail, names and fee the customer's submit writes, the stored parameters - comes
   from the real frontend, API and Postgres. A green run does not prove that a browser keeps an expired token exactly
-  that way, that an older app version stored exactly that shape, how the special code changes a later quote, or
+  that way, that an older app version stored exactly that shape, that the API opens the contact step of an account
+  without a mail, how the special code changes a later quote, or
   that a bank-transfer purchase reaches the same mail form.
 - **The account-changing link parameter unit tests replace the SDK and the app contexts.**
   `src/__tests__/app-handling-account-params.test.tsx`, `mail-parameter-retry.test.tsx`,
@@ -1976,32 +1982,58 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
 - **The full-stack hardware-key cases replace the local signing helper and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
-  Ed25519 key and real SSHSIG signatures, and plants that key in `hardware_key` (Pending, Active, Rejected or Revoked,
-  placeholder attestation) as the starting state, one wallet per case. The staff sign-in and the admin approve, reject
-  and revoke in `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every position of the API's
-  `hardwareKeyLogin` switch. So do the guided states on the staff sign-in: the approval wait that signs in by itself
-  once another admin approved the key through the API, the rejected and the revoked key, another YubiKey followed by
-  the registered one, a missing YubiKey and a helper that is not running until the case plugs in or starts the
-  stand-in, a helper whose status route fails (asks to plug in the YubiKey, continues by itself), a helper that refuses
-  the signature with an error status (its own screen, asked again only with "Try again"), the end of the sign-in
-  token with "Sign in again", and the renewal shortly before the proof runs out. The self-registration runs for real:
-  every `scripts/up.sh` generates a fresh PIV attestation test chain in memory (`scripts/piv-test-chain.mjs`, never
-  committed) and passes its root certificate to the API, whose local environment alone trusts it, and its f9
-  certificate and key to the tests. The stand-in's `/attestation` then answers a slot certificate signed with that f9
-  key (`specs/fixtures/hardware-key-attestation.ts`), the API checks it and stores the key as Pending, another admin
-  approves it through the API, and the waiting screen signs in with it; "Register the plugged-in YubiKey instead" on
-  the waiting screen stores the other key as Pending and the API revokes the one it replaces. With placeholder certificates the API refuses
-  the registration with `HardwareKeyAttestationInvalid` and writes no key, also after "Register another YubiKey". A
-  green run does not prove that a real YubiKey's attestation chains to a Yubico root. The menu entries "Staff sign-in" (pending session)
-  and "Hardware keys" (proven admin) are clicked, not opened by URL. The
-  last two move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not
-  prove that the API refuses a token that ran out. The admin role check runs in every position: while the API
-  requires the proof it runs the guided proof first, otherwise the page's role check refuses at once. The gate of
-  another staff area is covered only while the switch is on, the pass-through of a staff area only while it is off.
-  The full stack runs the backend's local
-  environment with the switch on, so a green full-stack run does not prove the pass-through. All of them need an API that
-  serves the hardware-key routes. A green run does not prove the helper program, Chrome's access to the loopback
-  port, a YubiKey or its Yubico attestation.
+  Ed25519 key and real SSHSIG signatures, and plants keys in `hardware_key` as the starting state, one wallet per case
+  (`plantHardwareKey`, `specs/fixtures/hardware-key-proof.ts`). It plants two kinds of row:
+  - a helper key (method `PivSshSignature`, Pending, Active or Revoked, firmware `5.7.4`, a fixed serial, placeholder
+    attestation and intermediate);
+  - a WebAuthn credential (`{ credentialId }`): method `WebAuthn`, a random base64url `credentialId`, `signCount` 0,
+    `aaguid`, `firmware` and `serial` NULL, as migration `AddHardwareKeyWebAuthn1797060000000` stores one. Its public
+    key is the stand-in's Ed25519 SSH key, not a COSE key of an authenticator, and its attestation and intermediate are
+    placeholders. Nothing checks them, because no case completes a WebAuthn ceremony with that row.
+
+  The staff sign-in and the admin page of `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every
+  position of the API's `hardwareKeyLogin` switch. Stage 1 has no approval for a self-registered key, and the spec has
+  no approval-wait case. Covered on the staff sign-in:
+  - Self-registration through the helper for real. Every `scripts/up.sh` generates a fresh PIV attestation test chain
+    in memory (`scripts/piv-test-chain.mjs`, never committed). It passes the root certificate to the API, whose local
+    environment alone trusts it, and the f9 certificate and key to the tests. The stand-in's `/attestation` answers a
+    slot certificate signed with that f9 key (`specs/fixtures/hardware-key-attestation.ts`). The API checks it, stores
+    the key Active without an approval, and the gate signs in with it at once (enrollment, then login signature).
+  - A revoked key: the person adds a new YubiKey through the helper as the first key again; the revoked row stays.
+  - A key registered Pending before stage 1: the plugged-in YubiKey replaces it. The API revokes the Pending row and
+    stores the new key Active, again without an approval.
+  - Another YubiKey than the registered one: with placeholder certificates the API refuses it as not genuine; the
+    registered one then signs in with "Try again".
+  - A registration the API refuses with `HardwareKeyAttestationInvalid` (placeholder certificates), which writes no
+    key.
+  - A missing YubiKey, and a helper whose status route fails: both ask to plug in the YubiKey and continue by
+    themselves.
+  - A helper that refuses the signature with an error status: its own screen, asked again only with "Try again".
+  - The end of the sign-in token with "Sign in again", and the renewal shortly before the proof runs out. These two
+    move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not prove
+    that the API refuses a token that ran out.
+  - The WebAuthn fallback (helper not running): a helper key with no WebAuthn credential, an account without a key,
+    and an account with the planted WebAuthn credential that adds another YubiKey from the confirm screen ("Add this
+    YubiKey"). The browser offers WebAuthn only in a secure context, and the stack's app host
+    (`http://frontend.e2e.test`) is none. So these cases, and the end of the sign-in token, open the staff sign-in
+    through the loopback forwarder (`ensurePasskeyPage()`, `PASSKEY_PAGE_ORIGIN` = `http://localhost:3001`). The API
+    takes its WebAuthn origin from `SERVICES_URL` (`http://frontend.e2e.test`), so it has none and answers the
+    registration options with `HardwareKeyWebAuthnUnavailable` (503). The cases check that the gate then ends on an
+    explanation and writes no key.
+
+  The menu entries "Staff sign-in" (pending session) and "Hardware keys" (proven admin) are clicked, not opened by URL.
+  The admin page approves and rejects a key registered Pending before stage 1 and revokes an active key. The admin
+  role check runs in every position: while the API requires the proof it runs the guided proof first, otherwise the
+  page's role check refuses at once. The gate of another staff area is covered only while the switch is on, the
+  pass-through of a staff area only while it is off. The full stack runs the backend's local environment with the
+  switch on, so a green full-stack run does not prove the pass-through. All of them need an API that serves the
+  hardware-key routes. A green run does not prove:
+  - a WebAuthn ceremony: the stack's API has no WebAuthn origin, so no case registers or verifies a WebAuthn
+    credential, and the planted credential is never checked (the API's flow spec with a virtual authenticator and the
+    app's unit tests cover the ceremony);
+  - that a real YubiKey's attestation chains to a Yubico root, or a FIDO attestation of a real YubiKey;
+  - the helper program, Chrome's access to the loopback port, or a YubiKey itself.
+
 - **`loginAs` proves the staff sessions of the other full-stack suites itself.** While the API requires the
   hardware-key proof, a staff login gives a pending token; `e2e-stack/specs/fixtures/hardware-key-proof.ts` plants a
   deterministic key per wallet (Active, placeholder attestation) and turns the token into the proven role token
@@ -2016,7 +2048,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
   gate.
 - **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
-  `context.setOffline(true)` instead of losing a real connection. A green run does not prove how a phone that loses its
+  `context.setOffline(true)`, which the harness applies to the worker too
+  (`PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS` in `e2e-stack/compose.tests.yml`), instead of losing a real
+  connection. A green run does not prove how a phone that loses its
   network behaves.
 - **`e2e-stack/specs/pwa-shell.spec.ts` starts the app offline only from files it loaded under the worker before.** The
   worker keeps the main script and style on install and the other files of the build only once a page loads them
@@ -2037,7 +2071,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 
 - **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
   `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts`,
-  `passkey-wallet.spec.ts` and the invitation merge case of `sell-swap.spec.ts`) sets the referrer's `user.ref`, sets the referrer's `user_data.tradeApprovalDate` and
+  `passkey-wallet.spec.ts` and the invitation merge case of `sell-swap.spec.ts`) sets the referrer's `user.ref`, sets the referrer's `user_data.tradeApprovalDate` and `user_data.buyVolume`, and
   inserts a `wallet` row with `usedRef` set to that ref and `autoTradeApproval` false. The case of an existing
   customer with another referrer in `auth.spec.ts` also sets that other referrer's `user.ref` and the customer's
   `user.usedRef`, and the case of an existing customer with trades sets the customer's `user_data.buyVolume`. A
