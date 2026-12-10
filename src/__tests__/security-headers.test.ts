@@ -14,8 +14,10 @@ import { WALLET_ROUTES as WALLET_ROUTE_TEMPLATES } from '../components/home/wall
 // connections from many origins, so a framing restriction or a fetch directive in the enforced
 // policy would break those integrations without any test noticing. The passkey wallet under /wallet
 // is the exception: it signs payments and is not part of the iframe integration, so its pages refuse
-// framing. mergeHeaders() combines the matching rules for a path as Pages does, which pins that a
-// wallet page gets exactly one enforced policy.
+// framing. /settings offers irreversible account actions but stays embeddable on purpose: a framed app that
+// navigated there reloads /settings as a document, so a framing rule would break the frame; the app refuses
+// those actions in a frame instead (SEC-090). mergeHeaders() combines the matching rules for a path as Pages
+// does, which pins that a wallet page gets exactly one enforced policy.
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -229,8 +231,21 @@ describe('public/_headers security headers', () => {
     expect(header('/*', 'referrer-policy')).toBe('strict-origin-when-cross-origin');
   });
 
-  it('keeps the app outside the wallet embeddable on third-party sites', () => {
-    for (const path of ['/', '/buy', '/sell', '/login', '/login/wallet', '/widget/v1.0', '/walletconnect']) {
+  it('keeps the app outside the wallet embeddable on third-party sites, the settings included', () => {
+    // A framed app on /settings (reached by in-app navigation) reloads it as a document; a framing rule there
+    // would end the frame on a browser error page. The app refuses the destructive settings actions instead.
+    for (const path of [
+      '/',
+      '/buy',
+      '/sell',
+      '/login',
+      '/login/wallet',
+      '/widget/v1.0',
+      '/walletconnect',
+      '/account',
+      '/settings',
+      '/settings/',
+    ]) {
       const headers = effectiveHeaders(path);
       expect({ path, frameOptions: headers.get('x-frame-options') }).toEqual({ path, frameOptions: undefined });
       expect(cspDirectives(headers.get('content-security-policy') ?? '')).not.toHaveProperty('frame-ancestors');
@@ -268,8 +283,8 @@ describe('public/_headers security headers', () => {
   });
 
   it('sets every security header in the /* rule once and nowhere else, so the edge never joins two values', () => {
-    // Pages joins the values of a header set by several matching rules with commas. The wallet rules
-    // set Content-Security-Policy again only after detaching the one of /*.
+    // Pages joins the values of a header set by several matching rules with commas. The wallet rules set
+    // Content-Security-Policy again only after detaching the one of /*.
     for (const name of SECURITY_HEADERS) {
       const sources = RULES.flatMap((rule) => rule.headers.filter(([key]) => key === name).map(() => rule.pattern));
       const expected = name === 'content-security-policy' ? ['/*', ...WALLET_PATTERNS] : ['/*'];
@@ -284,7 +299,7 @@ describe('public/_headers security headers', () => {
       expect.objectContaining({ pattern: '/wallet/*', detached: ['content-security-policy'] }),
       expect.objectContaining({ pattern: '/widget/*', detached: ['x-content-type-options'] }),
     ]);
-    // The wallet rules come after /*, so their detachment removes its policy (Pages applies rules in order).
+    // These rules come after /*, so their detachment removes its policy (Pages applies rules in order).
     const position = (pattern: string) => RULES.findIndex((rule) => rule.pattern === pattern);
     for (const pattern of WALLET_PATTERNS) expect(position(pattern)).toBeGreaterThan(position('/*'));
   });

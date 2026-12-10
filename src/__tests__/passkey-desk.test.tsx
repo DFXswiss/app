@@ -7,6 +7,7 @@ const mockGetPriceHistory = jest.fn();
 const mockUseWalletApi = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
+let mockInvitationPending = false;
 const mockPasskeySend = jest.fn();
 const mockPasskeyResubmit = jest.fn();
 // BitcoinSend.receiveAccount() derives the wallet's 50 receive addresses and posts them as receiveAddresses; the test
@@ -24,6 +25,10 @@ const mockClient = {
   credentials: jest.fn(),
   exportMnemonic: jest.fn(),
   diagnostics: jest.fn(),
+  changePassword: jest.fn(),
+  deviceUnlockUntil: jest.fn(),
+  forgetOnDevice: jest.fn(),
+  passwordWords: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
 const mockSendPanel = jest.fn();
@@ -44,6 +49,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
   checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
   passkeyDiagnostic: (input: Record<string, unknown>) => ({ ...input, recorded: true }),
+  PASSWORD_MIN_LENGTH: 10,
+  checkNewPassword: (password: string) => {
+    if (password.length < 10) throw Object.assign(new Error('weak'), { code: 'weak-password' });
+  },
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -56,8 +65,12 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
+const mockDfxAccountInvitation = jest.fn();
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
-  usePasskeyDfxAccount: () => ({ connect: mockConnect, disconnect: mockDisconnect }),
+  usePasskeyDfxAccount: (invitation?: boolean) => {
+    mockDfxAccountInvitation(invitation);
+    return { connect: mockConnect, disconnect: mockDisconnect, invitationPending: mockInvitationPending };
+  },
 }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
   PASSKEY_LOCKED: 'Open your passkey wallet first.',
@@ -130,6 +143,7 @@ import {
   type NavigateOptions,
 } from 'react-router-dom';
 import { MAX_ADDRESSES } from '../components/home/wallet/passkey-bitcoin';
+import { FeatureFlags } from '../config/feature-flags';
 import {
   CHART_CACHE_PREFIX,
   chartCacheKey,
@@ -376,8 +390,12 @@ describe('PasskeyDesk', () => {
         mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
     }));
     mockClient.syncAddresses.mockResolvedValue(undefined);
+    mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
+    mockClient.forgetOnDevice.mockReset();
+    mockClient.forgetOnDevice.mockResolvedValue(undefined);
     mockConnect.mockResolvedValue(undefined);
     mockDisconnect.mockResolvedValue(undefined);
+    mockInvitationPending = false;
     mockNavigate.mockImplementation((to: string | number, options?: NavigateOptions) => {
       if (typeof to === 'number') routerNavigate(to);
       else routerNavigate(to, options);
@@ -820,6 +838,60 @@ describe('PasskeyDesk', () => {
     expect(page('Send')).toBeInTheDocument();
     expect(pathname()).toBe('/wallet/send');
     expect(mockConnect).not.toHaveBeenCalled();
+  });
+
+  describe('DFX Ultra', () => {
+    const original = FeatureFlags.ultra;
+
+    afterEach(() => {
+      FeatureFlags.ultra = original;
+    });
+
+    it('opens DFX Ultra from the settings while the switch is on, and Back returns to the wallet', async () => {
+      FeatureFlags.ultra = true;
+      open();
+      await renderDesk();
+      await click('Settings');
+      await click('DFX Ultra', screen.getByRole('dialog', { name: 'Settings' }));
+
+      expect(pathname()).toBe('/wallet/ultra');
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/ultra', { state: { walletParent: '/wallet' } });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      const ultra = page('DFX Ultra');
+      expect(screen.getByRole('heading', { level: 1, name: 'DFX Ultra' })).toHaveFocus();
+      expect(document.title).toBe('DFX Ultra · DFX Wallet');
+      expect(within(ultra).getByTestId('passkey-ultra-intro')).toBeInTheDocument();
+      expect(screen.queryByRole('navigation', { name: 'Actions' })).not.toBeInTheDocument();
+
+      await click('Back', ultra);
+      expect(mockNavigate).toHaveBeenLastCalledWith(-1);
+      expect(pathname()).toBe('/wallet');
+      // Settings opened DFX Ultra, so it takes the focus again.
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+    });
+
+    it('opens DFX Ultra reached by a deep link and returns it to the wallet in place', async () => {
+      FeatureFlags.ultra = true;
+      open();
+      await renderDesk({}, '/wallet/ultra');
+      expect(screen.getByTestId('passkey-ultra-intro')).toBeInTheDocument();
+
+      await click('Back', page('DFX Ultra'));
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
+      expect(pathname()).toBe('/wallet');
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+    });
+
+    it('shows no DFX Ultra entry in the settings while the switch is off', async () => {
+      FeatureFlags.ultra = false;
+      open();
+      await renderDesk();
+      await click('Settings');
+
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).queryByRole('button', { name: 'DFX Ultra' })).not.toBeInTheDocument();
+      expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
+    });
   });
 
   it('returns a page reached without its parent (reload, deep link) to the parent in place', async () => {
@@ -2341,6 +2413,96 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
   });
 
+  it('offers the password change only for a password wallet and runs it for the open session', async () => {
+    open();
+    const view = await renderDesk();
+    await click('Settings');
+    expect(screen.queryByRole('button', { name: 'Change password' })).not.toBeInTheDocument();
+    view.unmount();
+
+    const lock = jest.fn();
+    const session = open(ring(), {
+      accountId: 'account-1',
+      password: { lock } as unknown as NonNullable<OpenPasskey['password']>,
+    });
+    mockClient.changePassword.mockResolvedValue(undefined);
+    const until = new Date('2026-12-15T10:00:00Z');
+    mockClient.deviceUnlockUntil.mockResolvedValue(until);
+    mockClient.forgetOnDevice.mockResolvedValue(undefined);
+    await renderDesk();
+    await click('Settings');
+    await click('Change password');
+    const dialog = screen.getByRole('dialog', { name: 'Change password' });
+    // The sheet reads and ends the device unlock of the open session.
+    expect(mockClient.deviceUnlockUntil).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, password: session.password }),
+    );
+    expect(await within(dialog).findByTestId('passkey-password-device')).toBeInTheDocument();
+    await click('Ask for the password on this device', dialog);
+    expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, password: session.password }),
+    );
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'old password 1' } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'correct horse battery' } });
+    fireEvent.change(within(dialog).getByLabelText('Confirm password'), { target: { value: 'correct horse battery' } });
+    await click('Change password', dialog);
+    // The open session as the desk keeps it (discovery adds its receive index), with its password wallet.
+    expect(mockClient.changePassword).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, accountId: 'account-1', password: session.password }),
+      'old password 1',
+      'correct horse battery',
+    );
+    expect(within(dialog).getByText('The password was changed.')).toBeInTheDocument();
+    expect(within(dialog).getByText('This device now asks for the password at the next sign-in.')).toBeInTheDocument();
+
+    // The button under the form; the header button closes the same way.
+    await act(async () => {
+      fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
+    });
+    expect(screen.queryByRole('dialog', { name: 'Change password' })).not.toBeInTheDocument();
+
+    // "Use another passkey" drops the data key of the password wallet with the ring.
+    await click('Settings');
+    await click('Use another passkey');
+    expect(lock).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the words of a password wallet with its password, and names a wrong one', async () => {
+    const session = open(ring(), {
+      accountId: 'account-1',
+      password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+    });
+    mockClient.passwordWords
+      .mockRejectedValueOnce({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(['alpha', 'beta']);
+    await renderDesk();
+    await click('Settings');
+    await click(/Export recovery phrase/);
+    const dialog = wordsDialog();
+    within(dialog)
+      .getAllByRole('checkbox')
+      .forEach((box) => fireEvent.click(box));
+    const reveal = async () => {
+      fireEvent.change(within(dialog).getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      await click('Show recovery phrase', dialog);
+    };
+
+    await reveal();
+    expect(mockClient.passwordWords).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, password: session.password }),
+      'correct horse battery',
+    );
+    expect(mockClient.exportMnemonic).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This password is not correct.');
+
+    await reveal();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+
+    await reveal();
+    expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
+  });
+
   it('asks the passkey for the words only after every warning is confirmed', async () => {
     mockClient.exportMnemonic.mockResolvedValue(['alpha', 'beta']);
     open();
@@ -2501,6 +2663,25 @@ describe('PasskeyDesk', () => {
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
     expect(mockClient.revoke).toHaveBeenCalledWith(session);
+    // A revoked passkey's wallet does not stay unlocked on this device.
+    expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(session);
+    expect(keys.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(onRevoked).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a revoked wallet also when this device cannot drop its key', async () => {
+    const keys = ring();
+    open(keys);
+    onRevoked.mockClear();
+    mockClient.revoke.mockResolvedValue(undefined);
+    mockClient.forgetOnDevice.mockRejectedValueOnce(new Error('blocked'));
+    await renderDesk();
+    await click('Settings');
+    await click('Block passkey');
+    fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+    await click('Block');
+    expect(mockClient.forgetOnDevice).toHaveBeenCalledTimes(1);
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);
@@ -2934,5 +3115,169 @@ describe('PasskeyDesk', () => {
     await waitFor(() => expect(keys.wipe).toHaveBeenCalledTimes(1));
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);
+  });
+
+  describe('invitation link', () => {
+    it('signs in to DFX once as soon as the passkey is open, without leaving the wallet', async () => {
+      mockInvitationPending = true;
+      const session = open();
+      await renderDesk();
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledWith(session.keys));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Receive' })).toBeEnabled());
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(pathname()).toBe('/wallet');
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('does not sign in without an invitation or without unlocked keys', async () => {
+      open();
+      const first = await renderDesk();
+      await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
+      expect(mockConnect).not.toHaveBeenCalled();
+      first.unmount();
+
+      mockInvitationPending = true;
+      open(undefined, { keys: undefined });
+      await renderDesk();
+      await waitFor(() => expect(mockGetConfig).toHaveBeenCalledTimes(2));
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('shows a failed invitation sign-in and leaves the next try to buy or sell', async () => {
+      mockInvitationPending = true;
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      const session = open();
+      await renderDesk();
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Signature rejected'));
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(mockConnect).toHaveBeenLastCalledWith(session.keys);
+      expect(pathname()).toBe('/buy');
+    });
+
+    it('hands the invitation link it was given to the DFX account', async () => {
+      await renderDesk({ invitation: true });
+      expect(mockDfxAccountInvitation).toHaveBeenLastCalledWith(true);
+    });
+
+    it('signs another passkey in for the invitation after a busy run whose sign-in failed', async () => {
+      mockInvitationPending = true;
+      let fail: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () => new Promise<void>((_, reject) => (fail = () => reject(new Error('down')))),
+      );
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+
+      // another passkey opens while the first one's sign-in is still running: its invitation waits for that run
+      let next: OpenPasskey | undefined;
+      act(() => {
+        next = open(ring(), { token: 'next-token' });
+      });
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+
+      // the first sign-in failed: the invitation is still due, so the other passkey signs in for it
+      await act(async () => fail());
+
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(2));
+      expect(mockConnect).toHaveBeenLastCalledWith(next?.keys);
+    });
+
+    it('signs no other passkey in once a sign-in carried the invitation', async () => {
+      mockInvitationPending = true;
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              // the hook reports the invitation carried once its sign-in succeeded
+              mockInvitationPending = false;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+      act(() => {
+        open(ring(), { token: 'next-token' });
+      });
+
+      await act(async () => finish());
+
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    // The wallet load runs in an effect before the invitation's: a passkey opened there replaces the one of the render.
+    function replaceOpenPasskeyBeforeTheInvitationRun(next: () => OpenPasskey): void {
+      mockGetConfig.mockImplementationOnce(() => {
+        next();
+        return new Promise(() => undefined);
+      });
+    }
+
+    it('signs in the passkey open when the invitation run starts, once, not the one of the render', async () => {
+      mockInvitationPending = true;
+      const first = open();
+      let replaced: OpenPasskey | undefined;
+      replaceOpenPasskeyBeforeTheInvitationRun(() => (replaced = open(ring(), { token: 'replaced-token' })));
+
+      await renderDesk();
+
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(mockConnect).toHaveBeenCalledWith(replaced?.keys);
+      expect(mockConnect).not.toHaveBeenCalledWith(first.keys);
+    });
+
+    it('signs in no passkey that the invitation run finds open without keys', async () => {
+      mockInvitationPending = true;
+      open();
+      replaceOpenPasskeyBeforeTheInvitationRun(() => open(undefined, { keys: undefined, token: 'keyless-token' }));
+
+      await renderDesk();
+
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('counts the sign-in of an old bank address as the invitation sign-in', async () => {
+      mockInvitationPending = true;
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+      open();
+      await renderDesk({}, '/wallet/buy');
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+
+      await act(async () => finish());
+
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('signs in only once and keeps the error note when the sign-in of an old bank address fails', async () => {
+      mockInvitationPending = true;
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      open();
+      await renderDesk({}, '/wallet/buy');
+
+      await waitFor(() =>
+        expect(within(page('Receive')).getByRole('alert')).toHaveTextContent('DFX could not be reached'),
+      );
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not report a failed invitation sign-in of a passkey that was closed meanwhile', async () => {
+      mockInvitationPending = true;
+      let fail: (error: Error) => void = () => undefined;
+      mockConnect.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+      act(() => setOpenPasskey(undefined));
+      await act(async () => fail(new Error('Signature rejected')));
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
   });
 });

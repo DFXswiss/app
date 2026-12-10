@@ -1,5 +1,5 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useClipboard } from '../../../hooks/clipboard.hook';
 import { QrBasic } from '../../payment/qr-code';
@@ -399,7 +399,7 @@ function SendStageFrame({
   className: string;
   testId?: string;
   children: ReactNode;
-  scrollRef?: RefObject<HTMLDivElement>;
+  scrollRef?: RefObject<HTMLDivElement | null>;
 }): JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null);
   const barHidden = useSendPageStep()?.barHidden;
@@ -452,7 +452,7 @@ function CameraSurface({
   scrollRef,
 }: {
   children: ReactNode;
-  scrollRef?: RefObject<HTMLDivElement>;
+  scrollRef?: RefObject<HTMLDivElement | null>;
 }): JSX.Element {
   const panelRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => bindCameraSurface(scrollRef?.current, panelRef.current), [scrollRef]);
@@ -478,7 +478,7 @@ export function PasskeyReceivePanel({
   buyDisabled = false,
   dfxUnreachable = false,
 }: {
-  scrollRef?: RefObject<HTMLDivElement>;
+  scrollRef?: RefObject<HTMLDivElement | null>;
   // Only the families GET /v1/wallet/config enables.
   families: ReceiveFamily[];
   bitcoinLabel: string;
@@ -758,7 +758,7 @@ export function PasskeySendPanel({
   availableSats,
   dfxUnreachable = false,
 }: {
-  scrollRef?: RefObject<HTMLDivElement>;
+  scrollRef?: RefObject<HTMLDivElement | null>;
   loadFees: () => Promise<SendFees>;
   send: SendPayment;
   resubmit?: ResubmitPayment;
@@ -807,7 +807,7 @@ export function PasskeySendPanel({
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraState, setCameraState] = useState<CameraState>('live');
   const [refreshingReview, setRefreshingReview] = useState(false);
-  const decideRef = useRef<(accepted: boolean) => void>();
+  const decideRef = useRef<((accepted: boolean) => void) | undefined>(undefined);
   const confirmedRef = useRef(false);
   const sendGenerationRef = useRef(0);
   const amountInputRef = useRef<HTMLInputElement>(null);
@@ -1040,8 +1040,8 @@ export function PasskeySendPanel({
   }
 
   const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream>();
-  const frameIdRef = useRef<number>();
+  const streamRef = useRef<MediaStream | undefined>(undefined);
+  const frameIdRef = useRef<number | undefined>(undefined);
   const cancelledRef = useRef(true);
   const scanGenRef = useRef(0);
   const pasteGenRef = useRef(0);

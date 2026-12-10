@@ -285,9 +285,23 @@ jest.mock('@dfx.swiss/react-components', () => {
     });
   }
 
-  function StyledButton({ label, onClick, disabled, isLoading, type, hidden }: any) {
+  type MockStyledButtonProps = {
+    label: string;
+    onClick?: () => void;
+    disabled?: boolean;
+    isLoading?: boolean;
+    type?: 'button' | 'submit';
+    hidden?: boolean;
+    className?: string;
+  };
+
+  function StyledButton({ label, onClick, disabled, isLoading, type, hidden, className }: MockStyledButtonProps) {
     if (hidden) return null;
-    return React.createElement('button', { type: type ?? 'button', onClick, disabled: disabled || isLoading }, label);
+    return React.createElement(
+      'button',
+      { type: type ?? 'button', onClick, disabled: disabled || isLoading, className },
+      label,
+    );
   }
 
   return {
@@ -476,7 +490,7 @@ function renderRefund(path = GUEST_REFUND_PATH, state?: Record<string, unknown>)
       initialEntries: state ? [{ pathname: path, state }] : [path],
     },
   );
-  return render(<RouterProvider router={router} />);
+  return { ...render(<RouterProvider router={router} />), router };
 }
 
 async function waitForRefundFormLoaded() {
@@ -1245,14 +1259,14 @@ describe('TransactionRefund rendered view', () => {
     mockGetTransactionByUid.mockResolvedValue(makeTx({ state: 'Failed', inputPaymentMethod: 'Card' }));
     renderRefund();
     await waitForRefundFormLoaded();
-    expect(screen.getByRole('button', { name: 'Confirm refund' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm refund' })).toHaveClass('dfx-wallet-danger');
   });
 
   it('labels the submit button Request refund when state is not Failed', async () => {
     mockGetTransactionByUid.mockResolvedValue(makeTx({ state: 'Unassigned', inputPaymentMethod: 'Card' }));
     renderRefund();
     await waitForRefundFormLoaded();
-    expect(screen.getByRole('button', { name: 'Request refund' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Request refund' })).toHaveClass('dfx-wallet-danger');
   });
 
   it('hides the IBAN dropdown when bankAccounts is empty/falsy for bank buy', async () => {
@@ -1457,5 +1471,32 @@ describe('TransactionRefund guest uid path', () => {
       expect(mockSetGuestRefund).toHaveBeenCalled();
     });
     expect(mockSetTransactionRefundTarget).not.toHaveBeenCalled();
+  });
+
+  it('refuses to submit without an action secret after the logged-in session ends', async () => {
+    mockIsLoggedIn = true;
+    mockGetTransactionByUid.mockResolvedValue(
+      makeTx({ id: 42, uid: 'T123', type: 'Buy', inputPaymentMethod: 'Card', state: 'Failed' }),
+    );
+    let resolveRefund: ((value: ReturnType<typeof makeRefund>) => void) | undefined;
+    mockGetTransactionRefund.mockImplementation(
+      () =>
+        new Promise<ReturnType<typeof makeRefund>>((resolve) => {
+          resolveRefund = resolve;
+        }),
+    );
+
+    renderRefund('/tx/T123/refund');
+    await waitFor(() => expect(mockGetTransactionRefund).toHaveBeenCalledWith(42));
+
+    mockIsLoggedIn = false;
+    await act(async () => resolveRefund?.(makeRefund()));
+    await waitForRefundFormLoaded();
+    await waitForSubmitEnabled('Confirm refund');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
+
+    expect(mockSetTransactionRefundTarget).not.toHaveBeenCalled();
+    expect(mockSetGuestRefund).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/tx/T123');
   });
 });

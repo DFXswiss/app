@@ -73,11 +73,16 @@ describe('RealunitSectionNav', () => {
     expect(screen.queryByRole('link', { name: 'Overview' })).not.toBeInTheDocument();
   });
 
-  it('hides every link for a role that cannot open RealUnit', () => {
-    mockAuth.role = 'User';
+  it.each(['User', 'RealUnit'])('hides every link for the %s role, which cannot open RealUnit', (role) => {
+    mockAuth.role = role;
     renderAt('/realunit');
-    expect(screen.queryByRole('link', { name: 'Pending Transactions' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Overview' })).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('shows Compliance every section link', () => {
+    mockAuth.role = 'Compliance';
+    renderAt('/realunit');
+    expect(screen.getAllByRole('link')).toHaveLength(10);
   });
 
   it('marks Promo codes, not Referrals, current on a promo redemption detail', () => {

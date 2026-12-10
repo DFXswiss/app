@@ -1,4 +1,4 @@
-import type { KeyRing } from '@dfx.swiss/wallet';
+import type { KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 
 // The open passkey stays in this tab. It is not written to localStorage, sessionStorage or a cookie.
@@ -9,7 +9,12 @@ export interface OpenPasskey {
   // Base64url id of the passkey that opened the session, when wallet-api names it. wallet-api's
   // register/finish and authenticate/finish do not, so it is usually undefined.
   credentialId?: string;
+  // wallet-api account of the session; the password wallet binds its ciphertext to it.
+  accountId?: string;
   keys?: KeyRing;
+  // The password wallet of an account whose passkey has no PRF (wallet-api seedProtection "password"). It holds the
+  // unlocked data key only as a non-extractable CryptoKey in memory; lockOpenPasskey() drops it.
+  password?: PasswordWallet;
   bitcoinNetwork: PasskeyBitcoinNetwork;
   // BIP-84 receive index wallet-api answered last (its receive scan), checked on this device.
   receiveIndex?: number;

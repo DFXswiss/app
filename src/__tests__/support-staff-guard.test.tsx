@@ -1,5 +1,6 @@
 // Unit tests for every exported guard in guard.hook.ts: allowed roles stay put, foreign roles
-// and logged-out sessions navigate to the redirect path. useSupportStaffGuard is pinned against
+// and logged-out sessions navigate to the redirect path. useDebugQueryGuard is pinned against the API's
+// RoleGuard(UserRole.DEBUG) hierarchy (Debug, Support, Compliance, Admin, SuperAdmin). useSupportStaffGuard is pinned against
 // SUPPORT_DASHBOARD_ROLES by asserting MARKETING is rejected while ADMIN/COMPLIANCE/SUPPORT pass.
 
 let mockIsLoggedIn = true;
@@ -36,9 +37,11 @@ jest.mock('src/hooks/navigation.hook', () => ({
 import { renderHook } from '@testing-library/react';
 import { UserRole } from '@dfx.swiss/react';
 import {
+  DEBUG_QUERY_ROLES,
   useAddressGuard,
   useAdminGuard,
   useComplianceGuard,
+  useDebugQueryGuard,
   useKycLevelGuard,
   usePartnerGuard,
   useRealunitGuard,
@@ -115,29 +118,36 @@ describe('guard.hook', () => {
     });
   });
 
+  // The RealUnit dashboard is for DFX internal staff only: RealUnit's own role is sent away like any foreign role.
   describe('useRealunitGuard', () => {
-    it('does not navigate for REALUNIT', () => {
-      mockSession = { role: UserRole.REALUNIT, address: '0x1' };
+    it.each([[UserRole.ADMIN], [UserRole.COMPLIANCE]])('does not navigate for %s', (role) => {
+      mockSession = { role, address: '0x1' };
       renderHook(() => useRealunitGuard());
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('navigates for a foreign role', () => {
-      mockSession = { role: UserRole.MARKETING, address: '0x1' };
-      renderHook(() => useRealunitGuard('/home'));
-      expect(mockNavigate).toHaveBeenCalledWith('/home', { setRedirect: true });
-    });
+    it.each([[UserRole.REALUNIT], [UserRole.SUPPORT], [UserRole.USER], [UserRole.MARKETING]])(
+      'navigates for %s',
+      (role) => {
+        mockSession = { role, address: '0x1' };
+        renderHook(() => useRealunitGuard('/home'));
+        expect(mockNavigate).toHaveBeenCalledWith('/home', { setRedirect: true });
+      },
+    );
   });
 
   describe('useRealunitQuotesGuard', () => {
-    it.each([[UserRole.ADMIN], [UserRole.REALUNIT], [UserRole.COMPLIANCE], [UserRole.SUPPORT]])(
-      'does not navigate for %s',
-      (role) => {
-        mockSession = { role, address: '0x1' };
-        renderHook(() => useRealunitQuotesGuard());
-        expect(mockNavigate).not.toHaveBeenCalled();
-      },
-    );
+    it.each([[UserRole.ADMIN], [UserRole.COMPLIANCE], [UserRole.SUPPORT]])('does not navigate for %s', (role) => {
+      mockSession = { role, address: '0x1' };
+      renderHook(() => useRealunitQuotesGuard());
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('navigates for REALUNIT', () => {
+      mockSession = { role: UserRole.REALUNIT, address: '0x1' };
+      renderHook(() => useRealunitQuotesGuard('/denied'));
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+    });
 
     it('navigates for MARKETING', () => {
       mockSession = { role: UserRole.MARKETING, address: '0x1' };
@@ -203,6 +213,36 @@ describe('guard.hook', () => {
       mockIsLoggedIn = false;
       renderHook(() => useSupportStaffGuard());
       expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
+    });
+  });
+
+  describe('useDebugQueryGuard', () => {
+    it('admits exactly the roles of the API guard on POST support/debug', () => {
+      expect(DEBUG_QUERY_ROLES).toEqual(['Debug', 'Support', 'Compliance', 'Admin', 'SuperAdmin']);
+    });
+
+    it.each([['Debug'], ['Support'], ['Compliance'], ['Admin'], ['SuperAdmin']])('does not navigate for %s', (role) => {
+      mockSession = { role, address: '0x1' };
+      renderHook(() => useDebugQueryGuard());
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it.each([['RealUnit'], ['Marketing'], ['Partner'], ['User']])('navigates for %s', (role) => {
+      mockSession = { role, address: '0x1' };
+      renderHook(() => useDebugQueryGuard('/denied'));
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+    });
+
+    it('navigates to the home page when not logged in', () => {
+      mockIsLoggedIn = false;
+      renderHook(() => useDebugQueryGuard());
+      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
+    });
+
+    it('does not navigate while it is inactive', () => {
+      mockSession = { role: 'User', address: '0x1' };
+      renderHook(() => useDebugQueryGuard('/', false));
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
   });
 

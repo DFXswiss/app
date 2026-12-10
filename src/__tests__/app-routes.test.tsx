@@ -6,7 +6,7 @@
 import { render, screen } from '@testing-library/react';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { PropsWithChildren } from 'react';
+import { PropsWithChildren, type JSX } from 'react';
 import { LoaderFunctionArgs, RouteObject } from 'react-router-dom';
 import { WALLET_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
 
@@ -89,7 +89,9 @@ for (const { path } of lazyScreenLoads) {
 
 // App is required after the screen stubs above are registered.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Routes, lazyScreenImports } = require('../App') as AppModule;
+const { Routes, lazyScreenImports, featureRoute } = require('../App') as AppModule;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { FeatureFlags } = require('../config/feature-flags') as typeof import('../config/feature-flags');
 
 function searchRoute(routes: RouteObject[], path: string): RouteObject | undefined {
   for (const route of routes) {
@@ -180,6 +182,38 @@ describe('App routes', () => {
     expect(searchRoute(Routes as RouteObject[], `wallet/${String.fromCharCode(112, 97, 121)}`)).toBeUndefined();
   });
 
+  describe('DFX Ultra route', () => {
+    const original = FeatureFlags.ultra;
+
+    afterEach(() => {
+      FeatureFlags.ultra = original;
+    });
+
+    function loadUltraRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/ultra').loader as (args: LoaderFunctionArgs) => unknown;
+      return loader({ request: new Request('https://app.example/wallet/ultra'), params: {} });
+    }
+
+    it('opens /wallet/ultra while the switch is on', () => {
+      FeatureFlags.ultra = true;
+
+      expect(loadUltraRoute()).toBeNull();
+    });
+
+    it('answers /wallet/ultra like an unknown path while the switch is off', () => {
+      FeatureFlags.ultra = false;
+      let thrown: unknown;
+      try {
+        loadUltraRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('hardware-key gate', () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { HardwareKeyGate } = require('../components/hardware-key/hardware-key-gate');
@@ -226,6 +260,7 @@ describe('App routes', () => {
       'kyc/log',
       'file/download',
       'admin/hardware-keys',
+      'support/debug',
     ])('puts the staff route %s behind the gate', (path) => {
       expect(gated).toContain(path);
     });
@@ -239,6 +274,48 @@ describe('App routes', () => {
 
     it('serves the staff sign-in screen itself without a second gate', () => {
       expect(gated).not.toContain('hardware-key');
+    });
+  });
+
+  describe('switch debugQuery', () => {
+    const original = FeatureFlags.debugQuery;
+
+    afterEach(() => {
+      FeatureFlags.debugQuery = original;
+    });
+
+    function loadDebugRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'support/debug').loader as (
+        args: LoaderFunctionArgs,
+      ) => unknown;
+      return loader({ request: new Request('https://app.example/support/debug'), params: {} });
+    }
+
+    it('opens /support/debug while the switch is on', () => {
+      FeatureFlags.debugQuery = true;
+
+      expect(loadDebugRoute()).toBeNull();
+    });
+
+    it('answers /support/debug like an unknown path while the switch is off', () => {
+      FeatureFlags.debugQuery = false;
+
+      let thrown: unknown;
+      try {
+        loadDebugRoute();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+
+    it('lets featureRoute pass a switch that is on and refuse one that is off', () => {
+      FeatureFlags.debugQuery = true;
+      expect(featureRoute('debugQuery')).toBeNull();
+
+      FeatureFlags.debugQuery = false;
+      expect(() => featureRoute('debugQuery')).toThrow(Response);
     });
   });
 

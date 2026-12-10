@@ -89,12 +89,19 @@ export default function TransactionScreen(): JSX.Element {
   const [isCsvLoading, setIsCsvLoading] = useState<ExportType>();
   const [error, setError] = useState<string>();
 
-  const isTransaction = id && (id.startsWith('T') || id.startsWith('Q'));
-  const hasActionSecret = !!secret && /^[0-9a-f]{64}$/.test(secret);
+  const transactionId = id && (id.startsWith('T') || id.startsWith('Q')) ? id : undefined;
+  const actionSecret = secret && /^[0-9a-f]{64}$/.test(secret) ? secret : undefined;
+  const isTransaction = transactionId != null;
   // Logged-in list refund opens /tx/:uid/refund without a mail secret; guest mail stays secret-only.
-  const isRefund = isTransaction && pathname.includes('/refund') && (hasActionSecret || isLoggedIn);
+  const refundRoute =
+    transactionId && pathname.includes('/refund') && (actionSecret || isLoggedIn)
+      ? { id: transactionId, secret: actionSecret }
+      : undefined;
   // isAssign stays secret-only (list assign already uses /tx/:numericId/assign)
-  const isAssign = isTransaction && hasActionSecret && pathname.includes('/assign');
+  const assignRoute =
+    transactionId && actionSecret && pathname.includes('/assign')
+      ? { id: transactionId, secret: actionSecret }
+      : undefined;
 
   async function exportCsv(type: ExportType) {
     if (!user) return;
@@ -125,9 +132,9 @@ export default function TransactionScreen(): JSX.Element {
     }
   }
 
-  const title = isRefund
+  const title = refundRoute
     ? translate('screens/payment', 'Transaction refund')
-    : isAssign
+    : assignRoute
       ? translate('screens/payment', 'Assign transaction')
       : isTransaction
         ? translate('screens/payment', 'Transaction status')
@@ -136,10 +143,10 @@ export default function TransactionScreen(): JSX.Element {
           : translate('screens/payment', 'Transactions');
 
   const onBack =
-    isAssign || isRefund
+    assignRoute || refundRoute
       ? () => {
           setError(undefined);
-          navigate(`/tx/${id}`);
+          navigate(`/tx/${transactionId}`);
         }
       : isTransaction || error
         ? () => {
@@ -156,10 +163,10 @@ export default function TransactionScreen(): JSX.Element {
     <>
       {error ? (
         <ErrorHint message={error} />
-      ) : isRefund ? (
-        <TransactionRefund setError={setError} />
-      ) : isAssign ? (
-        <TransactionAssign setError={setError} />
+      ) : refundRoute ? (
+        <TransactionRefund id={refundRoute.id} secret={refundRoute.secret} setError={setError} />
+      ) : assignRoute ? (
+        <TransactionAssign id={assignRoute.id} secret={assignRoute.secret} setError={setError} />
       ) : isTransaction ? (
         <TransactionStatus setError={setError} />
       ) : showCoinTracking ? (
@@ -277,6 +284,7 @@ function TransactionStatus({ setError }: TransactionStatusProps): JSX.Element {
             <>
               {hasActionSecret && (
                 <StyledButton
+                  className="dfx-wallet-danger"
                   label={translate(
                     'general/actions',
                     transaction.state === TransactionState.FAILED ? 'Confirm refund' : 'Request refund',
@@ -316,12 +324,12 @@ interface FormData {
 }
 
 interface TransactionRefundProps {
+  id: string;
+  secret?: string;
   setError: (error: string) => void;
 }
 
-function TransactionRefund({ setError }: TransactionRefundProps): JSX.Element {
-  const { id, secret } = useParams();
-
+function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JSX.Element {
   const { state } = useLocation();
   const { navigate } = useNavigation();
   const { translate, allowedCountries } = useSettingsContext();
@@ -340,8 +348,6 @@ function TransactionRefund({ setError }: TransactionRefundProps): JSX.Element {
   useReportDisplayedError(rejectionMessage, KnownRejectionType);
 
   const isBuy = transaction?.type === TransactionType.BUY;
-  const hasActionSecret = !!secret && /^[0-9a-f]{64}$/.test(secret);
-
   const {
     control,
     handleSubmit,
@@ -349,7 +355,7 @@ function TransactionRefund({ setError }: TransactionRefundProps): JSX.Element {
   } = useForm<FormData>({ mode: 'onTouched', defaultValues: { iban: state?.newIban } });
 
   useEffect(() => {
-    if (id && !transaction) {
+    if (!transaction) {
       getTransactionByUid(id)
         .then(setTransaction)
         .catch((error: ApiError) => setError(error.message ?? 'Unknown error'));
@@ -357,15 +363,13 @@ function TransactionRefund({ setError }: TransactionRefundProps): JSX.Element {
   }, [id, transaction]);
 
   useEffect(() => {
-    async function fetchRefund() {
-      if (!id || !transaction) return;
-
+    async function fetchRefund(refundId: string, tx: Transaction) {
       // Guest money APIs require a valid action secret; do not fall through without one.
       const loadRefund =
-        hasActionSecret && secret
-          ? getRefund(id, secret)
-          : isLoggedIn && typeof transaction.id === 'number'
-            ? getTransactionRefund(transaction.id)
+        secret
+          ? getRefund(refundId, secret)
+          : isLoggedIn && typeof tx.id === 'number'
+            ? getTransactionRefund(tx.id)
             : undefined;
 
       if (!loadRefund) return;
@@ -376,18 +380,18 @@ function TransactionRefund({ setError }: TransactionRefundProps): JSX.Element {
           if (response.expiryDate) {
             const timeout = new Date(response.expiryDate).getTime() - Date.now();
             if (refetchTimeout.current) clearTimeout(refetchTimeout.current);
-            refetchTimeout.current = setTimeout(() => fetchRefund(), timeout > 0 ? timeout : 0);
+            refetchTimeout.current = setTimeout(() => fetchRefund(refundId, tx), timeout > 0 ? timeout : 0);
           }
         })
         .catch((error: ApiError) => setError(error.message ?? 'Unknown error'));
     }
 
-    if (transaction && id) fetchRefund();
+    if (transaction) fetchRefund(id, transaction);
 
     return () => {
       if (refetchTimeout.current) clearTimeout(refetchTimeout.current);
     };
-  }, [transaction, id, secret, hasActionSecret, isLoggedIn]);
+  }, [transaction, id, secret, isLoggedIn]);
 
   // Bank refund = BUY transaction with non-card payment method
   const isBankRefund = isBuy && transaction?.inputPaymentMethod !== FiatPaymentMethod.CARD;
@@ -434,8 +438,7 @@ function TransactionRefund({ setError }: TransactionRefundProps): JSX.Element {
           : undefined,
       };
 
-      if (hasActionSecret) {
-        if (!id || !secret) return;
+      if (secret) {
         await setRefund(id, secret, payload);
       } else if (isLoggedIn && typeof transaction?.id === 'number') {
         await setTransactionRefundTarget(transaction.id, payload);
@@ -613,6 +616,7 @@ function TransactionRefund({ setError }: TransactionRefundProps): JSX.Element {
           )}
           {localError && <p className="text-dfxRed-100 text-center">{localError}</p>}
           <StyledButton
+            className="dfx-wallet-danger"
             type="submit"
             label={translate(
               'general/actions',
@@ -631,8 +635,12 @@ function TransactionRefund({ setError }: TransactionRefundProps): JSX.Element {
   );
 }
 
-function TransactionAssign({ setError }: TransactionStatusProps): JSX.Element {
-  const { id, secret } = useParams();
+interface TransactionAssignProps extends TransactionStatusProps {
+  id: string;
+  secret: string;
+}
+
+function TransactionAssign({ id, secret, setError }: TransactionAssignProps): JSX.Element {
   const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
   const { rootRef } = useLayoutContext();
@@ -655,8 +663,6 @@ function TransactionAssign({ setError }: TransactionStatusProps): JSX.Element {
   });
 
   useEffect(() => {
-    if (!id || !secret) return;
-
     getTargets(id, secret)
       .then((list) => {
         setTargets(list);
@@ -666,8 +672,6 @@ function TransactionAssign({ setError }: TransactionStatusProps): JSX.Element {
   }, [id, secret]);
 
   async function onSubmit({ target }: { target: TransactionTarget }) {
-    if (!id || !secret) return;
-
     setIsSubmitting(true);
     try {
       await setTarget(id, secret, target.id);
@@ -827,6 +831,7 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
   return (
     <StyledVerticalStack gap={4} full center>
       <StyledButton
+        className="dfx-wallet-danger"
         label={translate('screens/payment', 'My transaction is missing')}
         onClick={() =>
           navigate(
@@ -834,7 +839,6 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
           )
         }
         width={StyledButtonWidth.FULL}
-        color={StyledButtonColor.BLUE}
       />
       <StyledVerticalStack full center className="pt-2.5">
         <div className="relative w-full">
@@ -975,33 +979,34 @@ export function TransactionList({ isSupport, setError, onSelectTransaction }: Tr
                               color={StyledButtonColor.STURDY_WHITE}
                               hidden={isSupport || !canOpenInvoice(tx)}
                             />
-                            <StyledButton
-                              label={translate('general/actions', 'Open receipt')}
-                              onClick={() => {
-                                if (!tx.id) return;
-                                const preview = window.open('about:blank');
-                                setIsReceiptLoading(tx.id);
-                                setDocumentError(undefined);
-                                getTransactionReceipt(tx.id)
-                                  .then((response: PdfDocument) => {
-                                    revealInvoicePdf(response.pdfData, preview);
-                                  })
-                                  .catch((error: ApiError) => {
-                                    preview?.close();
-                                    const storedDetailErrorText = getStoredPaymentDetailErrorMessage(error.message);
-                                    setDocumentError({
-                                      key: String(tx.id),
-                                      message: storedDetailErrorText
-                                        ? translate('screens/payment', storedDetailErrorText)
-                                        : error.message,
-                                    });
-                                  })
-                                  .finally(() => setIsReceiptLoading(undefined));
-                              }}
-                              hidden={isSupport || tx.state !== TransactionState.COMPLETED}
-                              isLoading={isReceiptLoading === tx.id}
-                              color={StyledButtonColor.STURDY_WHITE}
-                            />
+                            {typeof txId === 'number' && (
+                              <StyledButton
+                                label={translate('general/actions', 'Open receipt')}
+                                onClick={() => {
+                                  const preview = window.open('about:blank');
+                                  setIsReceiptLoading(txId);
+                                  setDocumentError(undefined);
+                                  getTransactionReceipt(txId)
+                                    .then((response: PdfDocument) => {
+                                      revealInvoicePdf(response.pdfData, preview);
+                                    })
+                                    .catch((error: ApiError) => {
+                                      preview?.close();
+                                      const storedDetailErrorText = getStoredPaymentDetailErrorMessage(error.message);
+                                      setDocumentError({
+                                        key: String(txId),
+                                        message: storedDetailErrorText
+                                          ? translate('screens/payment', storedDetailErrorText)
+                                          : error.message,
+                                      });
+                                    })
+                                    .finally(() => setIsReceiptLoading(undefined));
+                                }}
+                                hidden={isSupport || tx.state !== TransactionState.COMPLETED}
+                                isLoading={isReceiptLoading === tx.id}
+                                color={StyledButtonColor.STURDY_WHITE}
+                              />
+                            )}
                             {documentError && (documentError.key === tx.uid || documentError.key === String(tx.id)) && (
                               <ErrorHint message={documentError.message} />
                             )}
