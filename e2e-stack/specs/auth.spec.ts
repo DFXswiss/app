@@ -1653,9 +1653,8 @@ test.describe('Auth area e2e', () => {
 
     const email = testEmail('auth-invite');
     await page.goto(`/login/mail?invite=${encodeURIComponent(walletName)}`);
-    await page.waitForLoadState('networkidle');
-    expect(new URL(page.url()).searchParams.get('invite')).toBeNull();
     await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => new URL(page.url()).searchParams.get('invite')).toBeNull();
     await page.getByPlaceholder('example@mail.com').fill(email);
 
     const mailPost = page.waitForResponse((response) => {
