@@ -6,9 +6,10 @@
 //      keep the light checks (and their two control workflows) automatically;
 //   4. heavy suites start only by hand (workflow_dispatch, or workflow_call from such a run);
 //   5. a newer commit, or closing the pull request, cancels the CI run of the older one at once (a canceller per light
-//      workflow and per heavy suite, without a runner), within GitHub's limits that CONTRIBUTING.md lists: skip
-//      markers, the close of a conflicted pull request, and a release pull request that a newer commit leaves
-//      conflicted (GitHub starts no pull_request run then, so its older run goes on);
+//      workflow and per heavy suite, without a runner), within the limits that CONTRIBUTING.md lists: skip
+//      instructions in a commit message (the trailer skip-checks: true included), the close of a conflicted pull
+//      request, a release pull request that a newer commit leaves conflicted (GitHub starts no pull_request run then,
+//      so its older run goes on), and a branch from before this rule until develop is merged into it;
 //      deploy workflows keep their serialization.
 // Each workflow is parsed with a YAML parser. The rules (a) to (m), (q), (r), (t), (u) and (z) below fail the light
 // checks when a change breaks the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
@@ -1632,7 +1633,7 @@ export const RULE_ITEM_SENTENCES = [
   'A draft additionally needs the label `ci` at that moment.',
   "Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), or by an agent on a person's explicit order.",
   'A newer commit cancels everything of the older one at once.',
-  "GitHub's limits on this (skip markers, the close of a conflicted pull request, a release pull request that a newer commit leaves conflicted) are listed under [What runs where](#what-runs-where).",
+  'The limits of this (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
   'By the rule of this repository they get no review comments, so they keep the light checks automatically (and `Release source branch` and `a38 pr event`), and nothing else.',
   'The association branch therefore counts only for a poster that is no bot, and no bot but `dfx-agent[bot]` starts the gate or the guard.',

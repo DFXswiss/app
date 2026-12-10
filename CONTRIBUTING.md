@@ -300,9 +300,10 @@ Review 1 comment:
    additionally needs the label `ci` at that moment.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), or by an agent on a
    person's explicit order. No suite is deleted.
-4. A newer commit cancels everything of the older one at once. GitHub's limits on this (skip markers, the close of a
-   conflicted pull request, a release pull request that a newer commit leaves conflicted) are listed under
-   [What runs where](#what-runs-where).
+4. A newer commit cancels everything of the older one at once. The limits of this (skip instructions in a commit
+   message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request
+   that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all
+   listed under [The gate](#the-gate) and [What runs where](#what-runs-where).
 5. The deploy workflows keep their serialization.
 
 The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
@@ -459,8 +460,10 @@ GitHub would treat it as the release branch in every expression. No two branches
 `fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy
 groups, and a push of one would cancel the runs of the other.
 
-**A newer commit, or closing the pull request, cancels the older run,** within the limits listed below (skip
-markers, the close of a conflicted pull request, a release pull request that a newer commit leaves conflicted). The
+**A newer commit, or closing the pull request, cancels the older run,** within its limits: skip
+instructions in a commit message (the trailer `skip-checks: true` included), the close of a conflicted pull request
+and a release pull request that a newer commit leaves conflicted (all below), and a branch from before this rule until
+`develop` is merged into it (**Where the workflows run from** above). The
 light runs share one concurrency group per
 head branch,
 `light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}`
