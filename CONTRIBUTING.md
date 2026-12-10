@@ -562,7 +562,10 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   turns `"${{ … }} "`, `" ${{ … }}"` or a block scalar with a trailing newline into a string that is always true);
 - this file lacks the binding draft order (`ci` first, then Review 1, and the remedy), the sentences on branches from
   before this rule and their remedy, on fork pull requests, on the runs on A38 comments before Review 1, on the compact
-  Review 1 JSON, or on the heavy groups and their cancellers;
+  Review 1 JSON, on the heavy groups and their cancellers, on the two exceptions (the review process and the release
+  pull requests), on where the workflows run from, on the cost of the dispatch race, on branch names that differ only
+  in case, on the keying of a closed pull request, on skip markers or on the close of a conflicted pull request, or this
+  section or the baseline update names a decision date;
 - the gate workflow has a workflow-level concurrency group (a skipped run of another comment would enter it);
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,
   types, workflows and cron; a new or widened trigger such as `push` of every branch fails), a workflow outside the list
@@ -1348,8 +1351,7 @@ commit in your pull request:
 
 - Run `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`
   (the branch must be in this repository). It is a heavy suite and starts only
-  by hand: no label, no ready for review and no comment starts it (owner
-  decision of 2026-12-09).
+  by hand: no label, no ready for review and no comment starts it.
 - `.github/workflows/visual-update.yml` renders every gate screenshot of the
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate

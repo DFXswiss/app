@@ -1514,11 +1514,52 @@ export const FORK_AND_REMEDY_SENTENCES = [
   'The JSON of the Review 1 comment must be compact, as the review tools write it: `"defects":0`. A spaced form such as `"defects": 0` does not start the gate; a person then runs the gate by hand.',
   'Every heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch or closing its pull request cancels the running heavy run of that branch.',
 ];
+// The exceptions, where the workflows run from, the race cost and the known limits of the cancellers, stated in
+// CONTRIBUTING.md.
+export const RULE_DOC_SENTENCES = [
+  'The only exception belongs to the review process itself: `dfx pr guard` and the gate run on A38 comments (review declarations, local CI reports, Review 1) of the authors named under [What still runs before Review 1](#what-runs-where), without a checkout and without code of the pull request.',
+  "The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that `auto-release-pr.yaml` opens from this repository's own branches.",
+  '**Where the workflows run from.** The gate (`issue_comment`) and `dfx pr guard` (`issue_comment`, `schedule`, `workflow_run`) run from the default branch, so a change to them acts only after its merge; a run of the gate by hand uses the ref it names (`--ref develop`).',
+  "The light runs the gate dispatches run from the head branch's files, and the cancellers (`push`, and `pull_request` `closed`) run from the files of the event's commit (the pushed commit, or the closed pull request's last merge commit), not from the default branch; a branch from before this rule therefore has no cancellers of its own.",
+  'The accepted cost of that race is a runner for seconds, and the failed dispatched run then also starts one `dfx pr guard` job for the unreviewed head (its `workflow_run` conclusion is `failure`, not `cancelled`); the new commit needs its own Review 1 comment.',
+  'No branch may be named like `develop`, `staging` or `main` in another case (`Develop`, `MAIN`, ...): GitHub would treat it as the release branch in every expression.',
+  "No two branches may differ only in case (`fix/A` and `fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy groups, and a push of one would cancel the runs of the other.",
+  'Only a closed pull request into `develop` from another branch of this repository is keyed by its head branch (the gate dispatches only for those).',
+  'A commit message with `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or a `skip-checks: true` trailer starts no `push` workflow, so the cancellers do not fire and the older run of that branch keeps running; such markers must not be used in this repository.',
+  'Closing a pull request that has a merge conflict starts no `pull_request` run at all, so its close cancels nothing; a later push of the branch or a newer run by hand in the same group still cancels the older run.',
+];
+export const DOC_SENTENCES = [
+  ...DRAFT_ORDER_SENTENCES,
+  ...OLD_BRANCH_SENTENCES,
+  ...FORK_AND_REMEDY_SENTENCES,
+  ...RULE_DOC_SENTENCES,
+];
+// The rule is stated without decision dates: the parts of CONTRIBUTING.md about it, each from its heading to the next
+// one named here, hold no date and no "decided by the owner on" / "owner decision of".
+export const RULE_DOC_SECTIONS = [
+  ['### CI start rule', '### Every pull request is self-contained'],
+  ['#### Updating baselines', '#### Passkey wallet coverage'],
+];
+export const DECISION_DATE = /\b\d{4}-\d{2}-\d{2}\b|decided by the owner on|owner decision of/i;
+export function docDateProblems(text) {
+  const problems = [];
+  for (const [start, end] of RULE_DOC_SECTIONS) {
+    const from = text.indexOf(`\n${start}\n`);
+    const to = text.indexOf(`\n${end}\n`, from + 1);
+    if (from < 0 || to < 0) {
+      problems.push(`CONTRIBUTING.md: (m) lacks the section ${start} before ${end}`);
+      continue;
+    }
+    const match = DECISION_DATE.exec(text.slice(from, to));
+    if (match) problems.push(`CONTRIBUTING.md: (m) ${start} names a decision date (${match[0]}); state the rule only`);
+  }
+  return problems;
+}
 export function docProblems(text) {
   const flat = text.replace(/\s+/g, ' ');
-  return [...DRAFT_ORDER_SENTENCES, ...OLD_BRANCH_SENTENCES, ...FORK_AND_REMEDY_SENTENCES]
-    .filter((sentence) => !flat.includes(sentence))
-    .map((sentence) => `CONTRIBUTING.md: (m) lacks the sentence: ${sentence}`);
+  return DOC_SENTENCES.filter((sentence) => !flat.includes(sentence))
+    .map((sentence) => `CONTRIBUTING.md: (m) lacks the sentence: ${sentence}`)
+    .concat(docDateProblems(text));
 }
 
 // The gate's checks and dispatch, (l).
@@ -2570,15 +2611,34 @@ test('CONTRIBUTING.md states the binding draft order and the fallback for old br
 });
 
 // Each pinned sentence removed or changed alone fails the doc test.
-for (const sentence of [...DRAFT_ORDER_SENTENCES, ...OLD_BRANCH_SENTENCES, ...FORK_AND_REMEDY_SENTENCES]) {
+for (const sentence of DOC_SENTENCES) {
   test(`doc mutation: CONTRIBUTING.md without "${sentence.slice(0, 50)}..." fails (m)`, () => {
-    const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8').replace(/\s+/g, ' ');
+    const raw = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
+    const text = raw.replace(/\s+/g, ' ');
     assert.ok(text.includes(sentence));
-    assert.equal(docProblems(text.replace(sentence, '')).length, 1);
+    // Flattened text has no headings of their own line, so only the sentence check counts here.
+    assert.equal(docProblems(text.replace(sentence, '')).filter((p) => p.includes('lacks the sentence')).length, 1);
   });
 }
+// A decision date in the rule's sections, each alone, fails the doc test.
+for (const [label, date] of [
+  ['an ISO date', ' (2026-12-10)'],
+  ['decided by the owner on', ' This was decided by the owner on the tenth.'],
+  ['owner decision of', ' (owner decision of the tenth)'],
+]) {
+  for (const [start] of RULE_DOC_SECTIONS) {
+    test(`doc mutation: ${start} with ${label} fails (m)`, () => {
+      const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
+      assert.deepEqual(docDateProblems(text), []);
+      const mutated = text.replace(`\n${start}\n\n`, `\n${start}\n\nThe rule.${date}\n\n`);
+      assert.notEqual(mutated, text);
+      assert.equal(docDateProblems(mutated).length, 1);
+      assert.equal(docProblems(mutated).length, 1);
+    });
+  }
+}
 test('doc mutation: the reversed order (Review 1 first, then ci) fails (m)', () => {
-  const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8').replace(/\s+/g, ' ');
+  const text = fs.readFileSync(new URL('CONTRIBUTING.md', root), 'utf8');
   const reversed = text.replace(
     'set the label `ci` first and post the Review 1 comment after it',
     'post the Review 1 comment first and set the label `ci` after it',
