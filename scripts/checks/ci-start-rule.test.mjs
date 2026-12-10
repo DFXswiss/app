@@ -1,12 +1,13 @@
 // The CI start rule (CONTRIBUTING.md, "When CI starts"), checked on every workflow under .github/workflows:
 //   1. a draft pull request without the label `ci` starts no CI job;
 //   2. the label `ci` starts only the light checks; no label starts a heavy suite;
-//   3. a pull request that is not a draft starts only the light checks, also on ready for review;
+//   3. a pull request that is not a draft starts only the light checks; ready for review starts no light run (the A38
+//      guard sets Ready, and a run started by that event made it return the pull request to draft in a loop);
 //   4. heavy suites start only by hand (workflow_dispatch, or workflow_call from such a run);
 //   5. a newer commit cancels the CI run of the older one at once.
 // Each workflow is parsed with a YAML parser. The rules (a) to (i) below fail the light checks when a change breaks
 // the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the
-// draft/label gate and exactly five pull_request types, (d) exactly one cancelling group per pull request (or per ref
+// draft/label gate and exactly four pull_request types, (d) exactly one cancelling group per pull request (or per ref
 // when push-only) for every workflow that is neither deploy nor serialized control, (e) no schedule or workflow_run
 // outside control and no label but `ci`, (f) the required and allowed triggers of a light workflow, (g) the pinned
 // concurrency of deploy and serialized control workflows, (h) control jobs do control work only, (i) no automatically
@@ -52,7 +53,8 @@ export const SERIALIZED_CONTROL = {
 // clause on the label of a `labeled` event on purpose: GitHub's required checks count only the newest run of a
 // workflow on a commit, and a job skipped by `if:` reports success. A `labeled` event therefore re-runs the light
 // checks of a pull request that is not a draft (or carries `ci`) instead of adding a skipped run that would hide a red
-// one. A skipped run arises only on a draft without `ci`, which cannot be merged; leaving draft starts a real run.
+// one. A skipped run arises only on a draft without `ci`, which cannot be merged; it proves nothing, and the guard,
+// which accepts only success, keeps such a pull request in draft until `ci` is set or a commit is pushed.
 export const GATE =
   "github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')";
 
@@ -82,7 +84,10 @@ export const PINNED_CONCURRENCY = {
 export const LIGHT_EVENTS = ['pull_request', 'push', 'workflow_dispatch', 'workflow_call'];
 export const PUSH_BRANCHES = ['develop', 'staging', 'main'];
 
-export const PR_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled'];
+// The pull_request types of a light workflow, exactly. No `ready_for_review`: the A38 guard sets Ready with its App
+// token, and a run started by that event made the guard see a queued required run, return the pull request to draft
+// and set Ready again once green, in a loop. The control workflows keep `ready_for_review`.
+export const PR_TYPES = ['opened', 'synchronize', 'reopened', 'labeled'];
 const MANUAL = new Set(['workflow_dispatch', 'workflow_call']);
 const PR_EVENTS = ['pull_request', 'pull_request_target'];
 
@@ -149,15 +154,31 @@ export function isOwnershipGate(command) {
   return projects.length === 1 && projects[0] === 'coverage-gate' && /(?:^|\s)--no-deps(?:\s|$)/.test(command);
 }
 
-// A browser: installing one, Puppeteer, or any `playwright test` command but the route ownership gate. A `run` is split
-// into commands at `&&`, `||`, `;`, `|` and new lines (a line continuation joins its lines first).
-export function runsBrowser(run) {
-  if (/playwright\s+install|puppeteer/i.test(run)) return true;
-  return run
+// The scripts of the root package.json: a browser installed through a package script (`npm run synpress:setup`) is
+// still a browser.
+const PACKAGE_SCRIPTS = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8')).scripts ?? {};
+
+// The package scripts a command calls: `npm run <name>`, `npm <name>` (`npm test`), `yarn <name>`, `pnpm <name>`.
+function scriptNames(command) {
+  return [...command.matchAll(/\b(?:npm|pnpm|yarn)\s+(?:run(?:-script)?\s+)?([\w:.-]+)/g)].map((match) => match[1]);
+}
+
+// A browser: installing one, Puppeteer, Synpress, any `playwright test` command but the route ownership gate, or a
+// package script that does one of these (followed through `npm run`, up to five levels). A `run` is split into commands
+// at `&&`, `||`, `;`, `|` and new lines (a line continuation joins its lines first).
+export function runsBrowser(run, scripts = PACKAGE_SCRIPTS, depth = 0) {
+  if (/playwright\s+install|puppeteer|synpress/i.test(run)) return true;
+  const commands = run
     .replace(/\\\r?\n/g, ' ')
     .split(/&&|\|\||;|\||\n/)
-    .map((command) => command.trim())
-    .some((command) => /playwright\s+test\b/i.test(command) && !isOwnershipGate(command));
+    .map((command) => command.trim());
+  return commands.some((command) => {
+    if (/playwright\s+test\b/i.test(command) && !isOwnershipGate(command)) return true;
+    if (depth >= 5) return false;
+    return scriptNames(command).some(
+      (name) => typeof scripts[name] === 'string' && runsBrowser(scripts[name], scripts, depth + 1),
+    );
+  });
 }
 
 // A heavy command or the start of another workflow, which no automatically started job may run.
@@ -397,7 +418,7 @@ const gatedJob = (id, extra = '') =>
 const good = [
   'on:',
   '  pull_request:',
-  '    types: [opened, synchronize, reopened, ready_for_review, labeled]',
+  '    types: [opened, synchronize, reopened, labeled]',
   '  push:',
   '    branches: [develop, staging, main]',
   '  workflow_dispatch:',
@@ -472,8 +493,32 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
     'npx playwright test --project=chromium',
     'npx playwright test',
     'node scripts/puppeteer-shot.js',
+    // A browser installed or started through a package script of package.json.
+    'npm run synpress:setup',
+    'npm run synpress:install-chrome',
+    'npm run test:e2e:local',
+    'npm ci && npm run test:e2e:metamask',
   ]) {
     assert.match(light(good.replace('npm test', run)).join('\n'), /\(b\) light job lint runs a browser/, run);
+  }
+  // Package scripts are followed through `npm run`, `yarn` and `pnpm`; scripts without a browser pass.
+  const scripts = {
+    e2e: 'npm run prepare-e2e && echo done',
+    'prepare-e2e': 'yarn browsers',
+    browsers: 'npx playwright install chromium',
+    lint: 'eslint .',
+  };
+  assert.equal(runsBrowser('npm run e2e', scripts), true);
+  assert.equal(runsBrowser('pnpm browsers', scripts), true);
+  assert.equal(runsBrowser('npm run lint && npm test', scripts), false);
+  for (const run of [
+    'npm run lint',
+    'npm test',
+    'npm run format:md:check',
+    'npm run build:dev',
+    'npm run widget:dev',
+  ]) {
+    assert.equal(runsBrowser(run), false, run);
   }
   assert.match(
     light(good.replace('      - run: npm test', '      - uses: browser-actions/setup-chrome@v1')).join('\n'),
@@ -575,12 +620,17 @@ test('(c) a missing or changed gate and other pull_request types fail', () => {
     /\(c\) job lint lacks/,
   );
   assert.match(
-    light(good.replace('ready_for_review, labeled]', 'ready_for_review, labeled, unlabeled]')).join('\n'),
+    light(good.replace('reopened, labeled]', 'reopened, labeled, unlabeled]')).join('\n'),
     /\(c\) pull_request types/,
   );
-  assert.match(light(good.replace(', ready_for_review', '')).join('\n'), /\(c\) pull_request types/);
+  // `ready_for_review` re-added (the Ready/draft loop with the A38 guard) and `labeled` dropped both fail.
   assert.match(
-    light(good.replace('    types: [opened, synchronize, reopened, ready_for_review, labeled]\n', '')).join('\n'),
+    light(good.replace('reopened, labeled]', 'reopened, ready_for_review, labeled]')).join('\n'),
+    /\(c\) pull_request types/,
+  );
+  assert.match(light(good.replace('reopened, labeled]', 'reopened]')).join('\n'), /\(c\) pull_request types/);
+  assert.match(
+    light(good.replace('    types: [opened, synchronize, reopened, labeled]\n', '')).join('\n'),
     /\(c\) pull_request lists no types/,
   );
   assert.match(

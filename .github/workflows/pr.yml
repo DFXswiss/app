@@ -3,12 +3,18 @@
 #
 # CI start rule (CONTRIBUTING.md, "When CI starts"):
 # - a draft without the label `ci` starts nothing: every job below is skipped by its `if:`;
-# - a pull request that is not a draft, or carries the label `ci`, runs these light checks;
-#   `ready_for_review` and the label `ci` start them. Any `labeled` event re-runs them on such a
-#   pull request and never skips them there: GitHub counts only the newest run of a workflow on a
+# - a pull request that is not a draft, or carries the label `ci`, runs these light checks on
+#   opened, synchronize, reopened and labeled. Any `labeled` event re-runs them on such a pull
+#   request and never skips them there: GitHub counts only the newest run of a workflow on a
 #   commit, and a skipped job reports success, so a skipped run must never follow a red one on a
-#   pull request that can be merged. A skipped run arises only on a draft without `ci`, which
-#   cannot be merged, and leaving draft starts a new real run;
+#   pull request that can be merged;
+# - `ready_for_review` starts nothing here (no such type below): the A38 guard sets Ready with its
+#   App token, and a run started by that event made the guard see a queued required run, return
+#   the pull request to draft and set Ready again once green, in a loop. The light checks of a
+#   draft come from the label `ci`: Review 1, label `ci`, light checks, the guard sets Ready. A
+#   draft without `ci` that a person marks Ready gets no run; its newest run is the skipped draft
+#   run, which proves nothing and which the guard never accepts (only success), so it returns to
+#   draft until `ci` is set or a commit is pushed;
 # - a push to develop, staging or main runs them for that commit. The release pull requests
 #   develop -> staging and staging -> main are opened by auto-release-pr.yaml with the workflow
 #   token; GitHub creates their pull_request runs but holds them as "Action required" until a
@@ -16,7 +22,7 @@
 #   no draft, so an approved run runs the jobs. Until then the head of a release pull request is
 #   the tip of develop or staging, and the push run of that branch puts the checks on that commit.
 #   A release pull request turned into a draft without `ci` gets a skipped run that counts and
-#   proves nothing; a person marks it ready or sets `ci`;
+#   proves nothing; marking it ready starts no run, so a person sets `ci` or pushes a commit;
 # - a newer commit cancels the run of the older one at once (concurrency below).
 # Heavy suites (full-stack E2E, visual regression, CodeQL, review bot, handbook image) never start
 # here; they start only by hand (workflow_dispatch).
@@ -44,7 +50,7 @@ on:
       - develop
       # The release pull request develop -> staging gets PR CI; A38 excludes staging (pr-guard.json).
       - staging
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [develop, staging, main]
   workflow_dispatch:
@@ -94,8 +100,9 @@ jobs:
       - name: Run linter
         run: npm run lint
 
-      # Every catalog carries the same texts with the same placeholders. Runs on every pull
-      # request: a text added in one language only is a mistake whichever file triggers it.
+      # Every catalog carries the same texts with the same placeholders. Runs whenever the light
+      # checks run, for every changed file: a text added in one language only is a mistake whichever
+      # file triggers it.
       - name: Check translation catalogs
         run: |
           node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/translation-catalogs.mjs' scripts/checks/translation-catalogs.test.mjs
@@ -130,8 +137,8 @@ jobs:
 
       # The ownership half of the route-coverage gate (e2e-stack/specs/route-coverage.spec.ts):
       # every route in src/App.tsx is claimed by exactly one entry in e2e-stack/specs/registry/
-      # and every claim names an existing suite. It needs no stack and no browser, so it runs on
-      # every pull request; a full-stack run adds the check that each claimed route was opened.
+      # and every claim names an existing suite. It needs no stack and no browser, so it runs with
+      # the light checks (CI start rule); a full-stack run adds the check that each claimed route was opened.
       - name: Check route ownership
         working-directory: e2e-stack
         env:
