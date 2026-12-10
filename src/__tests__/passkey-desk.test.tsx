@@ -135,7 +135,6 @@ import {
 } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { MAX_ADDRESSES } from '../components/home/wallet/passkey-bitcoin';
-import { FeatureFlags } from '../config/feature-flags';
 import {
   CHART_CACHE_PREFIX,
   chartCacheKey,
