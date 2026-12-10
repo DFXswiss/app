@@ -4,7 +4,7 @@
 # exists. This workflow starts the light checks then: on a new comment its single job runs only when
 # the comment is on a pull request, holds `<!-- A38-REVIEW:v1 -->` and a first-review title
 # (`First review with ` or `Erster Review mit `, followed by any reviewer: `Review session <ID>` of
-# the platform, or the reviewer a local review run names), and comes from an OWNER, MEMBER or
+# the platform, or the reviewer a local review run names) and the text `"defects":0`, and comes from an OWNER, MEMBER or
 # COLLABORATOR (author_association). It accepts every Review 1 comment the A38 guard counts. Every
 # other comment gives a run whose job is skipped (no runner).
 #
@@ -52,7 +52,7 @@ permissions: {}
 jobs:
   dispatch:
     name: ci after review 1
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit ')) && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit ')) && contains(github.event.comment.body, '"defects":0') && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))
     runs-on: ubuntu-latest
     # Two API reads and one dispatch per light workflow: seconds.
     timeout-minutes: 3
