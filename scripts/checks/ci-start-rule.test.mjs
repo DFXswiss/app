@@ -153,7 +153,10 @@ export const isStaleStep = (step) =>
   normalize(step.if) === normalize(STALE_STEP.if) &&
   sortedJson(step.env) === sortedJson(STALE_STEP.env) &&
   String(step.run ?? '').trim() === STALE_STEP.run &&
-  step.uses === undefined;
+  // Exactly these keys: continue-on-error (also as an expression), shell (`true {0}`), timeout-minutes or
+  // working-directory would let a moved branch pass.
+  sortedJson(Object.keys(step)) === sortedJson(STALE_STEP_KEYS);
+export const STALE_STEP_KEYS = ['name', 'if', 'env', 'run'];
 // The gate every job of a light workflow carries (compared after whitespace normalisation).
 export const LIGHT_GATE = `(${PUSH_CLAUSE}) || (${RELEASE_PR}) || (${DISPATCH_CLAUSE})`;
 
@@ -1221,6 +1224,9 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
           fail('c', `summary job ${id} must have exactly the condition !cancelled() && (light gate of the CI start rule)`);
         }
       }
+      if ('continue-on-error' in job) {
+        fail('c', `light job ${id} has continue-on-error; a failed light job must fail its run`);
+      }
       if (!isStaleStep((job.steps ?? [])[0])) {
         fail('c', `job ${id} must start with exactly the step "${STALE_STEP.name}", before any checkout`);
       }
@@ -1888,6 +1894,15 @@ export const MUTATIONS = [
   ['H10 light canceller not on close', 'light-cancel-pr-ci.yml', '  pull_request:\n    types: [closed]\n', '', ['d', 't']],
   ['H11 light canceller on every pull request event', 'light-cancel-pr-ci.yml', '    types: [closed]', '    types: [opened, closed]', ['d', 't']],
   ['H12 closing a release pull request cancels the develop push run', 'light-cancel-pr-ci.yml', " && github.head_ref != 'develop' && github.head_ref != 'staging' && github.head_ref != 'main'", '', ['d']],
+  // Bypasses of the fail-closed first step.
+  ['B01 stale step with continue-on-error', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', '      - name: Stop when the branch moved after the gate\n        continue-on-error: true\n', ['c']],
+  ['B02 stale step with continue-on-error as an expression', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', "      - name: Stop when the branch moved after the gate\n        continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}\n", ['c']],
+  ['B03 stale step with shell true', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', "      - name: Stop when the branch moved after the gate\n        shell: 'true {0}'\n", ['c']],
+  ['B04 stale step with timeout-minutes', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', '      - name: Stop when the branch moved after the gate\n        timeout-minutes: 0\n', ['c']],
+  ['B05 stale step with working-directory', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', '      - name: Stop when the branch moved after the gate\n        working-directory: /nonexistent\n', ['c']],
+  ['B06 summary stale step with continue-on-error', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, `${STALE_YAML.replace('      - name: Stop when the branch moved after the gate\n', '      - name: Stop when the branch moved after the gate\n        continue-on-error: true\n')}      - name: Every part passed`, ['c']],
+  ['B07 Unit tests job with continue-on-error', 'pr.yml', '  test:\n    name: Unit tests\n', '  test:\n    name: Unit tests\n    continue-on-error: true\n', ['c']],
+  ['B08 summary job with continue-on-error', 'pr.yml', '  build:\n    name: Build and test\n', "  build:\n    name: Build and test\n    continue-on-error: ${{ true }}\n", ['c']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],

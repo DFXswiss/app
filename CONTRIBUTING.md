@@ -482,8 +482,9 @@ Review 1 comment for that head (and `ci` on a draft) or a light run a person sta
   condition alone for `a38 pr event` and `Release source branch`), or `if: false`;
 - a light workflow has another trigger than `pull_request` with `branches: [staging, main]` and `types: [opened,
 synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and `workflow_dispatch` with the inputs
-  `pr`, `head` and `base`, or a light job lacks exactly the light gate or does not start with exactly the step that
-  fails a dispatch whose branch moved (the summary job `Build and test`: exactly
+  `pr`, `head` and `base`, or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
+  exactly the step that fails a dispatch whose branch moved (exactly the keys `name`, `if`, `env` and `run`: no
+  `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass) (the summary job `Build and test`: exactly
   `!cancelled() && (light gate)`);
 - the gate does not dispatch exactly the light workflows, with `--ref` of the head branch and the inputs `pr`, `head`
   and `base`, or lacks its checks (open, same repository, base `develop`, draft label `ci`, marker, title prefix
