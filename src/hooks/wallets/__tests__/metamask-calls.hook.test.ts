@@ -37,6 +37,8 @@ import { Asset, AssetType, Blockchain } from '@dfx.swiss/react';
 import { renderHook } from '@testing-library/react';
 import BigNumber from 'bignumber.js';
 import { AbortError } from '../../../util/abort-error';
+import { TranslatedError } from '../../../util/translated-error';
+import { UserRejectedError } from '../../../util/user-rejection';
 import { Eip7702AuthorizationData, useMetaMask } from '../metamask.hook';
 
 const ADDRESS = '0x52908400098527886E0F7030069857D2E4169EE7';
@@ -628,7 +630,19 @@ describe('sendTransaction', () => {
   it('turns a cancel in the wallet into a rejection with the cancel code', async () => {
     answers.eth_sendTransaction = () => Promise.reject({ code: 4001, message: 'User denied transaction signature.' });
 
-    await expect(setup().sendTransaction(transaction)).rejects.toMatchObject({ code: 4001 });
+    const sending = setup().sendTransaction(transaction);
+    await expect(sending).rejects.toBeInstanceOf(UserRejectedError);
+    await expect(sending).rejects.toMatchObject({ code: 4001 });
+  });
+
+  it('turns a request that is already pending in the wallet into the hint to confirm it', async () => {
+    answers.eth_sendTransaction = () => Promise.reject({ code: -32002, message: 'Request already pending.' });
+
+    const sending = setup().sendTransaction(transaction);
+    await expect(sending).rejects.toBeInstanceOf(TranslatedError);
+    await expect(sending).rejects.toThrow(
+      'There is already a request pending. Please confirm it in your MetaMask and retry.',
+    );
   });
 
   it('passes on another wallet error as the wallet gave it', async () => {

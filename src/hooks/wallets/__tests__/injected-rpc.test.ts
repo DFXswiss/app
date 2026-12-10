@@ -265,6 +265,15 @@ describe('a wallet from before EIP-1193', () => {
     await expect(getChainId(wallet)).resolves.toBe(1);
   });
 
+  it('prefers sendAsync over send when the wallet has both', async () => {
+    const { wallet, send: sendAsync } = legacy(({ id }) => [null, { jsonrpc: '2.0', id, result: '0x1' }]);
+    const send = jest.fn((_payload: unknown, callback: (e: unknown) => void) => callback(new Error('send used')));
+
+    await expect(getChainId({ ...wallet, send })).resolves.toBe(1);
+    expect(sendAsync).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('fails on the answer to another request', async () => {
     const { wallet } = legacy(({ id }) => [null, { jsonrpc: '2.0', id: id + 1, result: [] }]);
 
