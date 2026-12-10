@@ -43,8 +43,8 @@ export interface TrezorInterface {
   signMessage: (
     msg: string,
     wallet: TrezorWallet,
-    addressIndex: number,
     accountIndex: number,
+    addressIndex: number,
     addressType: BitcoinAddressType,
   ) => Promise<string>;
 }

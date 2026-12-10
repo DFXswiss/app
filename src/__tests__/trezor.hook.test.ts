@@ -61,9 +61,17 @@ async function isSupported(): Promise<boolean> {
   return supported;
 }
 
+const publicUrl = process.env.REACT_APP_PUBLIC_URL;
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockGet.mockReturnValue(undefined);
+  // the app origin is the page origin unless the build names it (a local .env may set it)
+  delete process.env.REACT_APP_PUBLIC_URL;
+});
+
+afterAll(() => {
+  if (publicUrl !== undefined) process.env.REACT_APP_PUBLIC_URL = publicUrl;
 });
 
 describe('isUserCancel', () => {
@@ -127,11 +135,7 @@ describe('useTrezor', () => {
       process.env.REACT_APP_PUBLIC_URL = 'https://app.dfx.swiss/';
       mockInit.mockResolvedValue(undefined);
 
-      try {
-        await isSupported();
-      } finally {
-        delete process.env.REACT_APP_PUBLIC_URL;
-      }
+      await isSupported();
 
       expect(mockInit.mock.calls[0][0].manifest).toEqual({
         ...manifest,

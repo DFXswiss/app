@@ -56,7 +56,7 @@ export default function ConnectTrezor(props: Props): JSX.Element {
     setAddresses(undefined);
   }
 
-  // A failed load ends the spinner: a cancel in Trezor Suite keeps the list as it is, any other error is shown.
+  // A failed load ends the spinner: a cancel in Trezor Suite shows nothing, any other error is shown.
   async function onLoadAddresses(accountIndex: number, type: BitcoinAddressType) {
     setAddressLoading(true);
     setLoadError(undefined);
