@@ -11,8 +11,11 @@
 #   cannot be merged, and leaving draft starts a new real run;
 # - a push to develop, staging or main runs them for that commit. The release pull requests
 #   develop -> staging and staging -> main are opened by auto-release-pr.yaml with the workflow
-#   token, which starts no pull_request run; their head is the tip of develop or staging, so the
-#   push run of that branch gives them their checks;
+#   token; GitHub creates their pull_request runs but holds them as "Action required" until a
+#   maintainer approves them (for example run 48527734209 of #1863). Once a run is approved, its
+#   jobs run, because a release pull request is no draft. Until then the head of a release pull
+#   request is the tip of develop or staging, and the push run of that branch puts the checks on
+#   that commit;
 # - a newer commit cancels the run of the older one at once (concurrency below).
 # Heavy suites (full-stack E2E, visual regression, CodeQL, review bot, handbook image) never start
 # here; they start only by hand (workflow_dispatch).

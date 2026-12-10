@@ -111,7 +111,9 @@ condition of this repository is met on the final head of that pull request. `dev
 that release pull request, which only the release automation opens; the agent never opens it itself, and a direct push
 or a local merge into `staging` is not allowed. The conditions are:
 
-- every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green;
+- every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green, and a
+  skipped check is no green evidence (a skipped light check on a draft without `ci` is the expected skip of the
+  [CI start rule](#when-ci-starts));
 - for a pull request into `develop`: the first and the second review comment (see [A38](#a38)) name exactly that head
   and report no defect; an agent's merge needs both, also for an author in `one_review_authors`, for whom the guard
   sets Ready after one. The release pull request into `staging` carries only commits that passed this in their own pull
@@ -300,10 +302,18 @@ They run on `opened`, `synchronize`, `reopened`, `ready_for_review` and `labeled
 them there. GitHub's required checks count only the newest run of a workflow on a commit, and a job skipped by its
 `if:` reports success, so a skipped run after a red one would hide the red one. A skipped run arises only on a draft
 without `ci`: a draft cannot be merged, and leaving draft (`ready_for_review`) starts a new real run that becomes the
-newest. One concurrency group per pull request (`${{ github.workflow }}-${{ github.event.pull_request.number ||
-github.ref }}`) cancels the older run of the same pull request. The release pull requests are opened with the workflow token, which starts no `pull_request`
-run; their head is the tip of `develop` or `staging`, so the push run of that branch gives them their checks. On a
-draft, the order is: Review 1, then the label `ci`, then the light checks, then the A38 guard sets Ready.
+newest. A skipped light check on a draft without `ci` is the expected skip and no green evidence. One concurrency
+group per pull request (`${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}`) cancels the
+older run of the same pull request. On a draft, the order is: Review 1, then the label `ci`, then the light checks,
+then the A38 guard sets Ready.
+
+The release pull requests are opened by `auto-release-pr.yaml` with the workflow token. GitHub creates their
+`pull_request` runs, but holds them as "Action required" until a maintainer approves them (all five runs of the
+opening of #1863: PR CI 48527734209, Release source branch 48527734385, a38 pr event 48527734324, PR Review Bot
+48527734437, Handbook Build Check 48527734425). Once approved, the light jobs run if the release pull request is not a
+draft (as the automation opens it) or is a draft with `ci`; on a draft without `ci` they are skipped, and
+`ready_for_review` starts a real run. Until a real pull-request run exists, the checks of the head commit come from the
+push run of PR CI on the head branch (`develop` or `staging`), which ran for that same commit.
 
 **Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand) for how to start each): full-stack E2E
 (`full-stack-e2e.yml`), visual regression (`visual.yml`), visual baselines update (`visual-update.yml`), CodeQL
@@ -324,9 +334,14 @@ older deploy never goes live after a newer one); they are not keyed by pull requ
 `scripts/checks/ci-start-rule.test.mjs` enforces the rule in the lint job: it parses every workflow and fails when a
 job outside its light, control or deploy allowlist can start on an automatic trigger, a light job uses a service,
 container or Docker, a pull-request job lacks the draft/label gate, the `pull_request` types are other than the five
-above, a pull-request or push workflow lacks its cancelling concurrency group, a workflow outside the control list has
-`schedule` or `workflow_run`, or a condition reacts to a label other than `ci`. A new light, control or deploy job goes
-into that allowlist and into this section in the same pull request.
+above (an extra or a missing one), a pull-request or push workflow lacks its cancelling concurrency group (for a light
+workflow exactly the group above), a workflow outside the control list has `schedule` or `workflow_run`, a condition
+reacts to a label other than `ci`, a light workflow starts on anything but the gated `pull_request`, a `push` with
+`branches` out of `develop`, `staging` and `main`, `workflow_dispatch` or `workflow_call` (`pull_request_target` runs
+outside the control list nowhere), or a deploy or serialized control workflow changes its pinned group or
+`cancel-in-progress` (deploys `deploy-dev`, `deploy-stg`, `deploy-prd`, `handbook-deploy` with `true`;
+`auto-release-pr` and the job group of `dfx pr guard` with `false`). A new light, control or deploy job goes into that
+allowlist and into this section in the same pull request.
 
 ### Every pull request is self-contained
 

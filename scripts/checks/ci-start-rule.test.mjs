@@ -4,8 +4,11 @@
 //   3. a pull request that is not a draft starts only the light checks, also on ready for review;
 //   4. heavy suites start only by hand (workflow_dispatch, or workflow_call from such a run);
 //   5. a newer commit cancels the CI run of the older one at once.
-// Each workflow is parsed with a YAML parser. The rules (a) to (e) below fail the light checks when a change breaks
-// the rule. A new light, control or deploy job must be added to its allowlist here, with the reason in CONTRIBUTING.md.
+// Each workflow is parsed with a YAML parser. The rules (a) to (g) below fail the light checks when a change breaks
+// the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers or Docker, (c) the draft/label
+// gate and exactly five pull_request types, (d) a cancelling group per pull request and ref, (e) no schedule or
+// workflow_run outside control and no label but `ci`, (f) the triggers of a light workflow, (g) the pinned concurrency
+// of deploy and serialized control workflows. A new light, control or deploy job must be added to its allowlist here, with the reason in CONTRIBUTING.md.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -54,6 +57,28 @@ export const GATE =
 // The concurrency group of a light workflow on pull_request: one group per pull request or pushed ref, nothing else
 // (a per-event or per-run suffix would let an older run of the same pull request keep running).
 export const GROUP = '${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}';
+
+// Today's concurrency of the deploy and serialized control workflows, pinned: a change of group or of
+// cancel-in-progress is a decision of its own. The deploys of this repository cancel the run of an older push of their
+// branch (newest push wins: an older deploy never goes live after a newer one); auto-release-pr and the A38 guard keep
+// one run at a time and never cancel. `job` names a job-level group.
+export const PINNED_CONCURRENCY = {
+  'dev.yml': { group: 'deploy-dev', cancel: true },
+  'stg.yml': { group: 'deploy-stg', cancel: true },
+  'prd.yml': { group: 'deploy-prd', cancel: true },
+  'handbook-deploy.yaml': { group: 'handbook-deploy', cancel: true },
+  'auto-release-pr.yaml': { group: 'auto-release-pr', cancel: false },
+  'a38-guard.yml': {
+    job: 'guard',
+    group:
+      "${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && format('a38-pr-guard-sweep-{0}', github.repository) || format('a38-pr-guard-event-{0}-{1}', github.repository, github.event.workflow_run.head_sha || github.event.issue.number || inputs.pr_number || github.run_id) }}",
+    cancel: false,
+  },
+};
+
+// The only triggers of a light workflow, and the branches its push may name.
+export const LIGHT_EVENTS = ['pull_request', 'push', 'workflow_dispatch', 'workflow_call'];
+export const PUSH_BRANCHES = ['develop', 'staging', 'main'];
 
 export const PR_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled'];
 const MANUAL = new Set(['workflow_dispatch', 'workflow_call']);
@@ -177,8 +202,19 @@ export function problems(name, text) {
     }
     if (cancel !== true) fail('d', 'concurrency has no cancel-in-progress: true');
   }
-  if (name in DEPLOY && typeof (workflow.concurrency?.group ?? workflow.concurrency) !== 'string') {
-    fail('d', 'a deploy workflow keeps its serializing concurrency group');
+  // (g) Deploy and serialized control workflows keep today's group and cancel-in-progress.
+  const pinned = PINNED_CONCURRENCY[name];
+  if (name in DEPLOY || name in SERIALIZED_CONTROL || pinned) {
+    if (!pinned) {
+      fail('g', 'a deploy or serialized control workflow without a pinned concurrency');
+    } else {
+      const holder = pinned.job ? workflow?.jobs?.[pinned.job] : workflow;
+      const concurrency = holder?.concurrency;
+      const group = typeof concurrency === 'object' ? concurrency?.group : concurrency;
+      const cancel = typeof concurrency === 'object' ? (concurrency?.['cancel-in-progress'] ?? false) : false;
+      if (normalize(group) !== normalize(pinned.group)) fail('g', `the concurrency group is not ${pinned.group}`);
+      if (cancel !== pinned.cancel) fail('g', `cancel-in-progress must stay ${pinned.cancel}`);
+    }
   }
 
   // (e) No schedule and no workflow_run outside control, and no label but `ci` in a condition.
@@ -197,6 +233,29 @@ export function problems(name, text) {
   text.split('\n').forEach((line, index) => {
     if (!/^\s*#/.test(line) && /ci:full/i.test(line)) fail('e', `line ${index + 1} names the label ci:full`);
   });
+
+  // (f) A light workflow starts only on pull_request (behind the gate), on a push of develop, staging or main, or by
+  // hand; pull_request_target runs outside the control allowlist nowhere.
+  if (light.length > 0) {
+    for (const event of events) {
+      if (!LIGHT_EVENTS.includes(event)) {
+        fail('f', `light workflow starts on ${event}; only ${LIGHT_EVENTS.join(', ')}`);
+      }
+    }
+    if ('push' in on) {
+      const push = on.push;
+      const branches = push?.branches;
+      if (!Array.isArray(branches) || branches.length === 0 || !branches.every((b) => PUSH_BRANCHES.includes(b))) {
+        fail('f', `push must list branches out of ${PUSH_BRANCHES.join(', ')}`);
+      }
+      for (const key of Object.keys(push ?? {})) {
+        if (!['branches', 'paths', 'paths-ignore'].includes(key)) fail('f', `push has ${key}`);
+      }
+    }
+  }
+  if ('pull_request_target' in on && control.length === 0) {
+    fail('f', 'pull_request_target outside the control allowlist');
+  }
 
   return found;
 }
@@ -387,5 +446,48 @@ test('(e) schedule or workflow_run outside control, and labels other than ci, fa
     /\(e\) line \d+ names the label ci:full/,
   );
   assert.deepEqual(labelNames(GATE.replace(/'ci'/g, "'CI'")), ['CI']);
+});
+
+test('(f) a light workflow starts only on gated pull_request, push of develop/staging/main and by hand', () => {
+  assert.deepEqual(light(good.replace('  push:\n', '  workflow_dispatch:\n  workflow_call:\n  push:\n')), []);
+  assert.match(
+    light(good.replace('  push:\n    branches: [develop, staging, main]', '  push:')).join('\n'),
+    /\(f\) push must list branches/,
+  );
+  assert.match(
+    light(good.replace('branches: [develop, staging, main]', 'branches: [develop, feature]')).join('\n'),
+    /\(f\) push must list branches/,
+  );
+  assert.match(
+    light(good.replace('branches: [develop, staging, main]', 'branches: [develop]\n    tags: [v*]')).join('\n'),
+    /\(f\) push has tags/,
+  );
+  assert.match(
+    light(good.replace('  push:\n', '  issue_comment:\n    types: [created]\n  push:\n')).join('\n'),
+    /\(f\) light workflow starts on issue_comment/,
+  );
+  assert.match(
+    light(good.replace('  pull_request:', '  pull_request_target:')).join('\n'),
+    /\(f\) light workflow starts on pull_request_target/,
+  );
+  assert.match(
+    problems('other.yml', 'on:\n  pull_request_target:\n    types: [opened]\njobs: {}\n').join('\n'),
+    /\(f\) pull_request_target outside the control allowlist/,
+  );
+});
+
+test('(g) deploy and serialized control workflows keep their pinned concurrency', () => {
+  const deploy = (group, cancel) =>
+    `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: ${group}\n  cancel-in-progress: ${cancel}\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
+  assert.deepEqual(
+    problems('dev.yml', deploy('deploy-dev', true)).filter((p) => p.includes('(g)')),
+    [],
+  );
+  assert.match(problems('dev.yml', deploy('deploy-dev', false)).join('\n'), /\(g\) cancel-in-progress must stay true/);
+  assert.match(problems('dev.yml', deploy('deploy-dev-${{ github.ref }}', true)).join('\n'), /\(g\) the concurrency group/);
+  const release = (cancel) =>
+    `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: auto-release-pr\n  cancel-in-progress: ${cancel}\njobs:\n  create-release-pr:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
+  assert.deepEqual(problems('auto-release-pr.yaml', release(false)), []);
+  assert.match(problems('auto-release-pr.yaml', release(true)).join('\n'), /\(g\) cancel-in-progress must stay false/);
   assert.deepEqual(labelNames("github.event.label.name == 'ci' && 'e2e' != github.event.label.name"), ['ci', 'e2e']);
 });
