@@ -10,8 +10,9 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the test plants: the funding payment to the wallet's receive address (fixtures/regtest.ts), as in
- * passkey-wallet.spec.ts. The outcome is checked on the screen first (the scanned address on the amount and review
- * pages, then Payment sent), then where it lands: wallet-api's outbox and the node's mempool.
+ * passkey-wallet.spec.ts. The outcome is checked on the screen first (the scanned address on the amount page, then
+ * Payment sent), then where it lands: wallet-api's outbox with the scanned address as destination,
+ * and the node's mempool.
  */
 
 import { expect, test } from './fixtures';
@@ -23,7 +24,6 @@ import {
   openWallet,
   registerWallet,
   reloadUntilShown,
-  walletPage,
 } from './fixtures/passkey-wallet';
 import { blockCount, mempoolTxids, mineBlocks, payTo } from './fixtures/regtest';
 import {
@@ -71,9 +71,8 @@ test.describe('Passkey wallet: send to a scanned QR code', () => {
     await waitForAccountSynced(account!.wallet_account_id);
 
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    const send = walletPage(page, 'Send');
-    await expect(send.getByText('QR scanning is not available in this browser.')).toHaveCount(0);
-    // The camera reads the code on its own; no button, no typing.
+    // The camera reads the code on its own: no button, no typing. Before the reader of this page, this browser showed
+    // "QR scanning is not available in this browser." and never reached the amount page this way.
     const amount = page.getByTestId('passkey-send-amount');
     await expect(amount).toBeVisible({ timeout: 30_000 });
     // The amount page shows the address shortened in the middle.

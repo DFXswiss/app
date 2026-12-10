@@ -133,6 +133,16 @@ describe('jsqrDecoder', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('reads as soon as the video has its current frame (HAVE_CURRENT_DATA)', async () => {
+    const { data, side } = qrPixels(URI);
+    await expect(
+      jsqrDecoder(
+        () => canvasWith(data).canvas,
+        () => 0,
+      )(video(side, side, 2)),
+    ).resolves.toBe(URI);
+  });
+
   it('finds nothing when the canvas has no 2D context', async () => {
     const { canvas, options } = canvasWith(undefined);
     await expect(
