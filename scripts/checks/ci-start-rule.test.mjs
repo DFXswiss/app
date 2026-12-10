@@ -68,7 +68,7 @@ export const HEAVY = {
 // triggers. A pull request whose head is develop, staging, main or a fork's branch is keyed by its number, so closing
 // it cancels no run of a branch of this repository (a release pull request's own light run has that key).
 export const CANCEL_KEY =
-  "github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != 'develop' && github.head_ref != 'staging' && github.head_ref != 'main' && github.head_ref || format('pr:{0}', github.event.pull_request.number)) || github.ref_name";
+  "github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'develop' && github.head_ref != 'develop' && github.head_ref != 'staging' && github.head_ref != 'main' && github.head_ref || format('pr:{0}', github.event.pull_request.number)) || github.ref_name";
 export const CANCEL_IF = "github.event_name != 'push' && github.event_name != 'pull_request'";
 export const CANCELLERS = {
   'light-cancel-pr-ci.yml': { target: 'pr.yml', jobs: ['cancel'] },
@@ -1674,6 +1674,14 @@ test('every canceller enters exactly the group of its target for a pushed branch
       assert.ok(key.endsWith('pr:7'), `${file} closed ${head} -> ${base}: ${key}`);
       assert.notEqual(key, runOn(head));
     }
+    // Closing any pull request into staging or main is keyed by its number, also from a branch of this repository: its
+    // own runs use that key, and the runs of its head branch (which belong to the pull requests into develop) stay.
+    for (const [head, base] of [['feature/x', 'main'], ['feature/x', 'staging'], ['develop', 'staging'], ['staging', 'main']]) {
+      const key = interpolate(canceller.concurrency.group, closed(head, base));
+      assert.ok(key.endsWith(':pr:7') || key.endsWith('-pr:7'), `${file} closed ${head} -> ${base}: ${key}`);
+      assert.notEqual(key, runOn(head), `${file} closed ${head} -> ${base} cancels a run of ${head}`);
+      assert.notEqual(key, interpolate(targetWorkflow.concurrency.group, pushContext(head)), `${file} closed ${head} -> ${base} cancels a push run of ${head}`);
+    }
     // Its job never takes a runner on its triggers.
     for (const job of Object.values(canceller.jobs)) {
       assert.equal(jobRuns(job.if, pushContext('feature/x')), false);
@@ -1687,6 +1695,13 @@ test('every canceller enters exactly the group of its target for a pushed branch
   const release = prContext('pull_request', { action: 'opened', base: 'staging', head: 'develop', draft: false, labels: [], fork: false });
   assert.equal(interpolate(light.concurrency.group, release), 'light-pr-ci-pr:7');
   assert.equal(interpolate(lightCanceller.concurrency.group, closed('develop', 'staging')), 'light-pr-ci-pr:7');
+  const releaseMain = prContext('pull_request', { action: 'opened', base: 'main', head: 'staging', draft: false, labels: [], fork: false });
+  assert.equal(interpolate(light.concurrency.group, releaseMain), 'light-pr-ci-pr:7');
+  assert.equal(interpolate(lightCanceller.concurrency.group, closed('staging', 'main')), 'light-pr-ci-pr:7');
+  // Any other pull request into staging or main: its (skipped) pull_request run and its close share the number key.
+  const intoMain = prContext('pull_request', { action: 'opened', base: 'main', head: 'feature/x', draft: false, labels: [], fork: false });
+  assert.equal(interpolate(light.concurrency.group, intoMain), 'light-pr-ci-pr:7');
+  assert.equal(interpolate(lightCanceller.concurrency.group, closed('feature/x', 'main')), 'light-pr-ci-pr:7');
   for (const branch of PUSH_BRANCHES) assert.equal(interpolate(light.concurrency.group, pushContext(branch)), `light-pr-ci-${branch}`);
   assert.deepEqual(triggers(lightCanceller).push['branches-ignore'], PUSH_BRANCHES);
 });
@@ -1836,6 +1851,8 @@ export const MUTATIONS = [
   ['H10 light canceller not on close', 'light-cancel-pr-ci.yml', '  pull_request:\n    types: [closed]\n', '', ['d', 't']],
   ['H11 light canceller on every pull request event', 'light-cancel-pr-ci.yml', '    types: [closed]', '    types: [opened, closed]', ['d', 't']],
   ['H12 closing a release pull request cancels the develop push run', 'light-cancel-pr-ci.yml', " && github.head_ref != 'develop' && github.head_ref != 'staging' && github.head_ref != 'main'", '', ['d']],
+  ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
+  ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H13 closing a fork pull request cancels the branch of the same name', 'heavy-cancel-visual-update.yml', 'github.event.pull_request.head.repo.full_name == github.repository && ', '', ['d']],
   // The gate keeps no workflow-level concurrency group: a skipped run of another comment would enter it.
   ['G01 gate with a workflow concurrency group', 'ci-after-review-1.yml', 'permissions: {}\n\njobs:', 'permissions: {}\n\nconcurrency:\n  group: gate\n  cancel-in-progress: true\n\njobs:', ['l']],

@@ -424,9 +424,13 @@ that a newer commit cancels it; a run for a pull request number, a tag or a SHA 
 
 A canceller (`light-cancel-pr-ci.yml` for the light checks, `heavy-cancel-<suite>.yml` for each heavy suite) runs on a
 push (light: of every branch but `develop`, `staging` and `main`, whose push runs share the group) and on a closed pull
-request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. A closed pull request
-whose head is `develop`, `staging`, `main` or a fork's branch is keyed by its number (`pr:<number>`), so closing it
-never cancels a run of a branch of this repository; closing a release pull request cancels its own light run. The
+request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. Only a closed pull
+request into `develop` from another branch of this repository is keyed by its head branch (the gate dispatches only for
+those). Every other closed pull request (into `staging` or `main`, a release pull request, a head `develop`, `staging`
+or `main`, a fork) is keyed by its number (`pr:<number>`): closing it cancels its own runs, which use that key (a
+release pull request's light run), and never a run of a branch of this repository, so never a push run of `develop`,
+`staging` or `main`. The two control runs of a release pull request (`a38 pr event`, `Release source branch`) take
+seconds and are not cancelled by its close; a newer event of the same pull request cancels them. The
 canceller's only job is skipped by `if: github.event_name != 'push' && github.event_name != 'pull_request'` (false on
 both of its triggers) and takes no runner, and its name `cancel older run` is no required check name (a skipped
 required check counts as passing). The deploy workflows keep their own serialized groups.
