@@ -48,7 +48,7 @@ const originalCredential = window.PublicKeyCredential;
 beforeEach(() => {
   mockCreate.mockReset();
   mockGet.mockReset();
-  Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: function PublicKeyCredential() {} });
+  Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: jest.fn() });
   Object.defineProperty(navigator, 'credentials', {
     configurable: true,
     value: { create: mockCreate, get: mockGet },
