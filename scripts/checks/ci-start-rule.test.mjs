@@ -157,27 +157,57 @@ export const isStaleStep = (step) =>
   // working-directory would let a moved branch pass.
   sortedJson(Object.keys(step)) === sortedJson(STALE_STEP_KEYS);
 export const STALE_STEP_KEYS = ['name', 'if', 'env', 'run'];
-// A later step of a light job may not run after a failed step. Its `if:` is evaluated as after a failed first step:
-// success() false, failure() true, always() true, cancelled() false, function names in any case. Without a status
-// function GitHub adds `success() &&`; with one (`!success()`, `success() || true`, `Always()`) it does not. Every step
-// whose condition can be true there is refused; a plain `if: success()` stays allowed. A cleanup step that needs it and
-// checks out nothing of the moved head would be listed here as `<file>:<job>:<step name>`; there is none.
+// A later step of a light job may not run after a failed step. The rule is syntactic, so it holds for every event and
+// value: after `${{ }}` is unwrapped and with function names in any case, an `if:` without a status function is allowed
+// (GitHub adds `success() &&`); one with a status function is allowed only when it is exactly `success()`, exactly
+// `cancelled()`, or a top-level conjunction whose first operand is exactly `success()` (`success() && x`, also
+// `success() && (...)`, also in outer parentheses). Everything else is refused (`always() == 1`, `!success()`,
+// `success() || x`, `always() && x`). A cleanup step that needs more and checks out nothing of the moved head would be
+// listed here as `<file>:<job>:<step name>`; there is none.
 export const STATUS_FUNCTION = /\b(?:success|failure|always|cancelled)\s*\(/i;
 export const ALLOWED_STATUS_STEPS = [];
-// The contexts a later step is judged in: a dispatch on a moved branch and on the tip, a push, a release pull request.
-const failedContexts = () =>
-  [
-    dispatchContext(OTHER_SHA),
-    dispatchContext(SHA),
-    pushContext('develop'),
-    prContext('pull_request', { action: 'opened', base: 'staging', head: 'develop', draft: false, labels: [], fork: false }),
-  ].map((context) => ({ ...context, __failed: true, __cancelled: false }));
-// Whether a later step's `if:` can be true after a failed step; throws when the evaluator cannot read it.
-export function runsAfterFailure(condition) {
-  if (condition === undefined || condition === null) return false;
+// The top-level operands of `op` in a token list, or null when parentheses do not balance.
+function splitTop(tokens, op) {
+  const parts = [[]];
+  let depth = 0;
+  for (const token of tokens) {
+    if (token.t === 'op' && (token.v === '(' || token.v === '[')) depth += 1;
+    if (token.t === 'op' && (token.v === ')' || token.v === ']')) depth -= 1;
+    if (depth < 0) return null;
+    if (depth === 0 && token.t === 'op' && token.v === op) parts.push([]);
+    else parts[parts.length - 1].push(token);
+  }
+  return depth === 0 ? parts : null;
+}
+// Strip parentheses that enclose the whole token list.
+function unwrap(tokens) {
+  let list = tokens;
+  while (list.length >= 2 && list[0].v === '(' && list[list.length - 1].v === ')') {
+    const inner = list.slice(1, -1);
+    const parts = splitTop(inner, '||');
+    if (parts === null) break;
+    list = inner;
+  }
+  return list;
+}
+const isCall = (tokens, name) =>
+  tokens.length === 3 &&
+  tokens[0].t === 'id' &&
+  tokens[0].v.toLowerCase() === name &&
+  tokens[1].t === 'op' &&
+  tokens[1].v === '(' &&
+  tokens[2].t === 'op' &&
+  tokens[2].v === ')';
+// Whether a later step's `if:` is allowed; throws when it cannot be tokenized (the caller refuses it).
+export function laterStepAllowed(condition) {
+  if (condition === undefined || condition === null) return true;
   const text = normalize(String(condition));
-  const expression = STATUS_FUNCTION.test(text) ? text : `success() && (${text})`;
-  return failedContexts().some((context) => truthy(compile(expression)(context)));
+  if (!STATUS_FUNCTION.test(text)) return true;
+  const tokens = unwrap(tokenize(text));
+  if (isCall(tokens, 'success') || isCall(tokens, 'cancelled')) return true;
+  if ((splitTop(tokens, '||') ?? []).length !== 1) return false;
+  const conjuncts = splitTop(tokens, '&&');
+  return conjuncts !== null && conjuncts.length >= 2 && isCall(unwrap(conjuncts[0]), 'success');
 }
 // The gate every job of a light workflow carries (compared after whitespace normalisation).
 export const LIGHT_GATE = `(${PUSH_CLAUSE}) || (${RELEASE_PR}) || (${DISPATCH_CLAUSE})`;
@@ -1296,15 +1326,15 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       }
       (job.steps ?? []).slice(1).forEach((step, index) => {
         if (ALLOWED_STATUS_STEPS.includes(`${name}:${id}:${step.name}`)) return;
-        let runs;
+        let allowed;
         try {
-          runs = runsAfterFailure(step.if);
+          allowed = laterStepAllowed(step.if);
         } catch (error) {
           fail('c', `light job ${id} step ${index + 2} "${step.name ?? ''}": ${error.message}`);
           return;
         }
-        if (runs) {
-          fail('c', `light job ${id} step ${index + 2} "${step.name ?? ''}" can run after a failed step; after the fail-closed first step nothing may run on a moved head`);
+        if (!allowed) {
+          fail('c', `light job ${id} step ${index + 2} "${step.name ?? ''}" can run after a failed step; with a status function only success(), cancelled() or success() && ... are allowed`);
         }
       });
       if (!isStaleStep((job.steps ?? [])[0])) {
@@ -1833,22 +1863,46 @@ export const COERCION_CONDITIONS = [
   "always() && format('{{0}}', 'x') == '{0}'",
 ];
 
-test('a later light step is judged as after a failed step: only conditions that stay false there pass', () => {
-  for (const condition of [undefined, 'success()', '${{ success() }}', "github.event_name == 'push'", 'true', "success() && github.ref == 'refs/heads/develop'", 'SUCCESS()', '!always()', 'cancelled()']) {
-    assert.equal(runsAfterFailure(condition), false, String(condition));
+test('a later light step is allowed only without a status function or as success(), cancelled() or success() && ...', () => {
+  for (const condition of [
+    undefined,
+    "github.event_name == 'push'",
+    'true',
+    'success()',
+    '${{ success() }}',
+    'SUCCESS()',
+    'Cancelled()',
+    "success() && github.ref == 'refs/heads/develop'",
+    'success() && (always() || failure())',
+    "(success() && github.event_name == 'push')",
+    'success() && always() && true',
+  ]) {
+    assert.equal(laterStepAllowed(condition), true, String(condition));
   }
-  for (const condition of ['always()', 'Always()', 'ALWAYS()', 'failure()', 'Failure()', '!cancelled()', '${{ !success() }}', 'success() || true', "failure() || github.event_name == 'push'", '!Success()']) {
-    assert.equal(runsAfterFailure(condition), true, condition);
+  for (const condition of [
+    ...COERCION_CONDITIONS,
+    'always()',
+    'Always()',
+    'failure()',
+    '!cancelled()',
+    '${{ !success() }}',
+    'success() || true',
+    'always() == 1',
+    "failure() == '1'",
+    'success() == 0',
+    "always() && github.ref == 'refs/heads/main'",
+    'success() && false || always()',
+    '(success()) || always()',
+    'true && success()',
+    'success()&&x || failure()',
+  ]) {
+    assert.equal(laterStepAllowed(condition), false, String(condition));
   }
-  assert.throws(() => runsAfterFailure('hashFiles(x)'), /unknown function/);
-  // GitHub's coercion: mixed types compare as numbers, format() reads `{{` as a literal brace. GitHub runs all of these.
-  for (const condition of COERCION_CONDITIONS) assert.equal(runsAfterFailure(condition), true, condition);
+  assert.throws(() => laterStepAllowed("always() && 'x"), /unterminated/);
   assert.equal(formatLikeGitHub('{{0}}', ['x']), '{0}');
   assert.equal(formatLikeGitHub('pr:{0}-{{x}}', [7]), 'pr:7-{x}');
-  assert.equal(formatLikeGitHub('{0}{1}', ['a', 'b']), 'ab');
   assert.throws(() => formatLikeGitHub('{1}', ['x']), /invalid placeholder/);
   assert.throws(() => formatLikeGitHub('a}b', []), /unmatched/);
-  assert.throws(() => runsAfterFailure("always() && format('{', 'x') == ''"), /invalid placeholder/);
 });
 
 test('the gate step filter and dispatch are the pinned ones in the real workflow', () => {
@@ -2045,6 +2099,11 @@ export const MUTATIONS = [
   ["R08 a later step on always() && fromJSON('true') == 1", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && fromJSON('true') == 1\n", ['c']],
   ["R09 a later step on always() && contains(fromJSON('[1]'), '1')", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && contains(fromJSON('[1]'), '1')\n", ['c']],
   ["R10 a later step on always() && format('{{0}}', 'x') == '{0}'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: ${{ always() && format('{{0}}', 'x') == '{0}' }}\n", ['c']],
+  // Event-independent rule: mixed-type comparisons and conditions on event values are refused as such.
+  ['R11 a later step on always() == 1', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: always() == 1\n', ['c']],
+  ["R12 a later step on failure() == '1'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: failure() == '1'\n", ['c']],
+  ['R13 a later step on success() == 0', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: success() == 0\n', ['c']],
+  ["R14 a later step on always() && github.ref == 'refs/heads/main'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && github.ref == 'refs/heads/main'\n", ['c']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
