@@ -5,7 +5,8 @@
 //   3. the release pull requests develop -> staging and staging -> main of this repository are the only exception: they
 //      keep the light checks (and their two control workflows) automatically;
 //   4. heavy suites start only by hand (workflow_dispatch, or workflow_call from such a run);
-//   5. a newer commit cancels the CI run of the older one at once (a canceller per light workflow, without a runner);
+//   5. a newer commit, or closing the pull request, cancels the CI run of the older one at once (a canceller per light
+//      workflow and per heavy suite, without a runner);
 //      deploy workflows keep their serialization.
 // Each workflow is parsed with a YAML parser. The rules (a) to (l) below fail the light checks when a change breaks the
 // rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
@@ -51,10 +52,44 @@ export const RELEASE_ONLY_CONTROL = ['a38-pr-event.yml', 'release-source-branch.
 // The gate: after a Review 1 comment for the current head it dispatches the light workflows.
 export const GATE_WORKFLOW = { 'ci-after-review-1.yml': ['dispatch'] };
 
-// The cancellers: on a push of another branch, each enters the concurrency group of its light workflow and cancels
-// the older run; its only job is skipped by CANCEL_IF, which is false on push, the canceller's only trigger.
-export const CANCELLERS = { 'light-cancel-pr-ci.yml': { light: 'pr.yml', jobs: ['cancel'] } };
-export const CANCEL_IF = "github.event_name != 'push'";
+// Heavy suites, started by hand only. Each has one concurrency group per branch (`heavy:<name>:<branch>`; full-stack
+// E2E per app target, the input app or else the input branch) and a canceller.
+export const HEAVY = {
+  'codeql.yml': 'heavy:codeql:${{ github.ref_name }}',
+  'pr-review-bot.yml': 'heavy:pr-review-bot:${{ github.ref_name }}',
+  'visual.yml': 'heavy:visual:${{ github.ref_name }}',
+  'visual-update.yml': 'heavy:visual-update:${{ github.ref_name }}',
+  'handbook-check.yaml': 'heavy:handbook-check:${{ github.ref_name }}',
+  'full-stack-e2e.yml': 'heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}',
+};
+
+// The cancellers: on a push of a branch and when a pull request is closed, each enters the concurrency group of its
+// target workflow for that branch and cancels the older run; its only job is skipped by CANCEL_IF, false on both of its
+// triggers. A pull request whose head is develop, staging, main or a fork's branch is keyed by its number, so closing
+// it cancels no run of a branch of this repository (a release pull request's own light run has that key).
+export const CANCEL_KEY =
+  "github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != 'develop' && github.head_ref != 'staging' && github.head_ref != 'main' && github.head_ref || format('pr:{0}', github.event.pull_request.number)) || github.ref_name";
+export const CANCEL_IF = "github.event_name != 'push' && github.event_name != 'pull_request'";
+export const CANCELLERS = {
+  'light-cancel-pr-ci.yml': { target: 'pr.yml', jobs: ['cancel'] },
+  'heavy-cancel-codeql.yml': { target: 'codeql.yml', jobs: ['cancel'] },
+  'heavy-cancel-pr-review-bot.yml': { target: 'pr-review-bot.yml', jobs: ['cancel'] },
+  'heavy-cancel-visual.yml': { target: 'visual.yml', jobs: ['cancel'] },
+  'heavy-cancel-visual-update.yml': { target: 'visual-update.yml', jobs: ['cancel'] },
+  'heavy-cancel-handbook-check.yml': { target: 'handbook-check.yaml', jobs: ['cancel'] },
+  'heavy-cancel-full-stack-e2e.yml': { target: 'full-stack-e2e.yml', jobs: ['cancel'] },
+};
+// The group a canceller of a target must have.
+export const cancelGroupOf = (target) =>
+  target in LIGHT_PREFIX
+    ? `${LIGHT_PREFIX[target]}-\${{ ${CANCEL_KEY} }}`
+    : `${HEAVY[target].replace(/\$\{\{.*\}\}$/, '')}\${{ ${CANCEL_KEY} }}`;
+// The triggers of a canceller: a push (of every branch but develop, staging and main for the light checks, whose push
+// runs share the group; of every branch for a heavy suite) and a closed pull request.
+export const cancelTriggers = (target) => ({
+  push: target in LIGHT_PREFIX ? { 'branches-ignore': ['develop', 'staging', 'main'] } : {},
+  pull_request: { types: ['closed'] },
+});
 
 // Deploy: build and publish an environment on a push of its branch; they keep their own serialization.
 export const DEPLOY = {
@@ -111,7 +146,6 @@ export const GUARD_IF = `github.event_name == 'schedule' || github.event_name ==
 export const LIGHT_PREFIX = { 'pr.yml': 'light-pr-ci' };
 const PR_KEY = "github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number)";
 export const lightGroup = (prefix) => `${prefix}-\${{ ${PR_KEY} || github.ref_name }}`;
-export const cancelGroup = (prefix) => `${prefix}-\${{ github.ref_name }}`;
 
 // The concurrency group of a control workflow on pull_request: one group per pull request.
 export const GROUP = '${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}';
@@ -808,7 +842,16 @@ export const ALLOWED_TRIGGERS = {
     },
     workflow_dispatch: true,
   },
-  'light-cancel-pr-ci.yml': { push: { 'branches-ignore': ['develop', 'staging', 'main'] } },
+  'light-cancel-pr-ci.yml': {
+    push: { 'branches-ignore': ['develop', 'staging', 'main'] },
+    pull_request: { types: ['closed'] },
+  },
+  'heavy-cancel-codeql.yml': { push: {}, pull_request: { types: ['closed'] } },
+  'heavy-cancel-pr-review-bot.yml': { push: {}, pull_request: { types: ['closed'] } },
+  'heavy-cancel-visual.yml': { push: {}, pull_request: { types: ['closed'] } },
+  'heavy-cancel-visual-update.yml': { push: {}, pull_request: { types: ['closed'] } },
+  'heavy-cancel-handbook-check.yml': { push: {}, pull_request: { types: ['closed'] } },
+  'heavy-cancel-full-stack-e2e.yml': { push: {}, pull_request: { types: ['closed'] } },
   'pr.yml': {
     pull_request: { branches: ['staging', 'main'], types: ['opened', 'synchronize', 'reopened'] },
     push: { branches: ['develop', 'staging', 'main'] },
@@ -970,6 +1013,8 @@ export const FORK_AND_REMEDY_SENTENCES = [
   "Never push a fork's head to a branch of this repository and dispatch it: that would run the fork's workflows and scripts with this repository's secrets.",
   'A person with write access takes the change into a branch of this repository by a new commit, and only after a review confirmed that no `.github/` change and no workflow or script change of the fork is taken over unreviewed.',
   'Two runs belong to the review process itself and run on trusted A38 comments only, each without a checkout and without code of the pull request:',
+  'The JSON of the Review 1 comment must be compact, as the review tools write it: `"defects":0`. A spaced form such as `"defects": 0` does not start the gate; a person then runs the gate by hand.',
+  'Every heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch or closing its pull request cancels the running heavy run of that branch.',
 ];
 export function docProblems(text) {
   const flat = text.replace(/\s+/g, ' ');
@@ -1098,27 +1143,32 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     if (cancel !== true) fail('d', 'concurrency has no cancel-in-progress: true');
   } else if (canceller) {
     const { group, cancel } = concurrencyOf(workflow);
-    const expected = cancelGroup(LIGHT_PREFIX[canceller.light]);
+    const expected = cancelGroupOf(canceller.target);
     if (typeof group !== 'string' || normalize(group) !== normalize(expected)) {
-      fail('d', `the canceller group must be exactly ${expected}, the light group of a pushed branch`);
+      fail('d', `the canceller group must be exactly ${expected}, the group of ${canceller.target} for that branch`);
     }
     if (cancel !== true) fail('d', 'the canceller has no cancel-in-progress: true');
-    const ignored = on.push?.['branches-ignore'];
-    if (
-      events.length !== 1 ||
-      !pushed ||
-      !Array.isArray(ignored) ||
-      ignored.length !== PUSH_BRANCHES.length ||
-      !PUSH_BRANCHES.every((b) => ignored.includes(b)) ||
-      Object.keys(on.push ?? {}).length !== 1
-    ) {
-      fail('d', `the canceller starts only on push with branches-ignore exactly ${PUSH_BRANCHES.join(', ')}`);
+    if (sortedJson(triggerSet(on)) !== sortedJson(cancelTriggers(canceller.target))) {
+      fail('d', `the canceller starts exactly on ${sortedJson(cancelTriggers(canceller.target))}`);
     }
     for (const [id, job] of jobs) {
       if (job.if !== false && normalize(job.if) !== normalize(CANCEL_IF)) {
         fail('d', `canceller job ${id} must be skipped by if: ${CANCEL_IF} (or false)`);
       }
     }
+  } else if (
+    !(name in HEAVY) &&
+    automatic.length === 0 &&
+    jobs.some(([id]) => ![...light, ...control, ...deploy, ...gate].includes(id))
+  ) {
+    fail('d', 'a heavy suite outside the HEAVY list: give it a group per branch and a canceller');
+  } else if (name in HEAVY) {
+    // A heavy suite: one group per branch with cancel-in-progress, and a canceller.
+    const { group, cancel } = concurrencyOf(workflow);
+    if (typeof group !== 'string' || normalize(group) !== normalize(HEAVY[name])) {
+      fail('d', `the concurrency group must be exactly ${HEAVY[name]}`);
+    }
+    if (cancel !== true) fail('d', 'concurrency has no cancel-in-progress: true');
   } else if ((prTriggered || pushed) && !(name in DEPLOY) && !(name in SERIALIZED_CONTROL)) {
     const { group, cancel } = concurrencyOf(workflow);
     const expected = prTriggered ? GROUP : PUSH_GROUP;
@@ -1259,7 +1309,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
         (gate.includes(id) && condition === normalize(GATE_IF)) ||
         (name === 'a38-guard.yml' && id === 'guard' && condition === normalize(GUARD_IF)) ||
         (light.includes(id) && (hasGate(job.if) || ((SUMMARY_JOBS[name] ?? []).includes(id) && hasGate(job.if, true)))) ||
-        (RELEASE_ONLY_CONTROL.includes(name) && condition === normalize(RELEASE_PR));
+        (RELEASE_ONLY_CONTROL.includes(name) && condition === normalize(RELEASE_PR)) ||
+        (cancellerJobs.includes(id) && condition === normalize(CANCEL_IF));
       if (!ok) {
         fail('j', `job ${id} can take a runner on ${prEvents.join(', ')} of an ordinary pull request before Review 1`);
       }
@@ -1275,7 +1326,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       ) {
         fail('j', `${event} must be filtered to exactly the branches ${RELEASE_BASES.join(', ')} (release pull requests)`);
       }
-      if (!releaseOnly && jobs.some(([, job]) => job.if !== false)) {
+      // A canceller's jobs are pinned to CANCEL_IF above and (d); its pull_request is `closed` only.
+      if (!releaseOnly && !canceller && jobs.some(([, job]) => job.if !== false)) {
         fail('j', `${event} starts a job that is not release-pull-request-only`);
       }
     }
@@ -1311,6 +1363,11 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     fail('t', `a workflow outside the trigger allowlist starts on ${automatic.join(', ')}; it may start by hand only`);
   }
   for (const id of gate) gateProblems(workflow?.jobs?.[id], fail);
+  // The gate workflow has no workflow-level concurrency group: every other comment gives a skipped run, which would
+  // enter it and cancel or hold a real gate run. Its job carries the pinned job-level group.
+  if (gate.length > 0 && workflow?.concurrency !== undefined) {
+    fail('l', 'the gate workflow must have no workflow-level concurrency group');
+  }
   // The gate workflow grants nothing at workflow level; only its job gets the exact permissions it needs.
   if (gate.length > 0 && sortedJson(workflow?.permissions) !== '{}') {
     fail('l', 'the gate workflow must have exactly permissions: {}');
@@ -1368,11 +1425,16 @@ test('the allowlists name only existing workflows and jobs', () => {
   for (const [file, ids] of Object.entries(SUMMARY_JOBS)) {
     for (const id of ids) assert.ok(LIGHT[file]?.includes(id), `${file} summary job ${id} is a light job`);
   }
+  // Every heavy suite exists and has its canceller.
+  for (const file of Object.keys(HEAVY)) {
+    assert.ok(files.has(file), `${file} exists`);
+    assert.ok(Object.values(CANCELLERS).some((c) => c.target === file), `${file} has a canceller`);
+  }
   // Every light workflow has its canceller and its group prefix; every job name of a light workflow is a required name.
   for (const file of Object.keys(LIGHT)) {
     assert.ok(LIGHT_PREFIX[file], `${file} has a group prefix`);
     assert.ok(
-      Object.values(CANCELLERS).some((c) => c.light === file),
+      Object.values(CANCELLERS).some((c) => c.target === file),
       `${file} has a canceller`,
     );
     for (const job of Object.values(parse(readWorkflow(file)).jobs ?? {})) {
@@ -1444,6 +1506,10 @@ test('the gate job runs for a Review 1 comment of OWNER, MEMBER or COLLABORATOR 
     );
     // A Review 1 comment with defects starts no gate job.
     assert.equal(jobRuns(GATE_IF, commentContext({ body: review1(SHA, 1), association })), false);
+    // The JSON must be compact: a spaced `"defects": 0` skips the gate job (a person then runs the gate by hand).
+    const spaced = review1().replace('"defects":0', '"defects": 0');
+    assert.notEqual(spaced, review1());
+    assert.equal(jobRuns(GATE_IF, commentContext({ body: spaced, association })), false);
     // A local review run names its own reviewer after the same prefix; the guard counts it, so the gate does too.
     for (const title of ['First review with local-reviewer-7', 'Erster Review mit local-reviewer-7']) {
       const body = review1().replace('First review with Review session x', title);
@@ -1488,25 +1554,47 @@ test('the guard runs for its marker comments, dispatched and release light runs,
   assert.equal(jobRuns(GUARD_IF, { github: { event_name: 'schedule' }, inputs: {} }), true);
 });
 
-test('the canceller enters exactly the light group of the pushed branch, and never a release or protected group', () => {
-  for (const [file, { light }] of Object.entries(CANCELLERS)) {
-    const lightWorkflow = parse(readWorkflow(light));
+test('every canceller enters exactly the group of its target for a pushed branch and a closed pull request', () => {
+  const closed = (head, base = 'develop', fork = false) =>
+    prContext('pull_request', { action: 'closed', base, head, draft: false, labels: [], fork });
+  for (const [file, { target }] of Object.entries(CANCELLERS)) {
+    const targetWorkflow = parse(readWorkflow(target));
     const canceller = parse(readWorkflow(file));
+    // A run of the target on a branch: a dispatch on that branch (full-stack E2E: the branch as input app).
+    const runOn = (branch) =>
+      interpolate(targetWorkflow.concurrency.group, {
+        ...dispatchContext(SHA, branch),
+        inputs: target === 'full-stack-e2e.yml' ? { app: branch, branch: 'develop' } : { pr: '7', head: SHA, base: 'develop' },
+      });
     for (const branch of ['feature/x', '01a25f9c-ci-after-review-1', 'fix_1.2']) {
-      const pushed = interpolate(canceller.concurrency.group, pushContext(branch, OTHER_SHA));
-      assert.equal(pushed, interpolate(lightWorkflow.concurrency.group, dispatchContext(SHA, branch)), branch);
-      assert.equal(pushed, `${LIGHT_PREFIX[light]}-${branch}`);
+      const run = runOn(branch);
+      assert.equal(interpolate(canceller.concurrency.group, pushContext(branch, OTHER_SHA)), run, `${file} push ${branch}`);
+      assert.equal(interpolate(canceller.concurrency.group, closed(branch)), run, `${file} closed ${branch}`);
+      // A fork's pull request with the same branch name is keyed by its number and cancels nothing of this repository.
+      assert.equal(interpolate(canceller.concurrency.group, closed(branch, 'develop', true)).endsWith(':7') || interpolate(canceller.concurrency.group, closed(branch, 'develop', true)).endsWith('pr:7'), true);
+      assert.notEqual(interpolate(canceller.concurrency.group, closed(branch, 'develop', true)), run);
     }
-    // The release pull request run has a group no branch can have; develop, staging and main have their push groups.
-    const release = prContext('pull_request', { action: 'opened', base: 'staging', head: 'develop', draft: false, labels: [], fork: false });
-    assert.equal(interpolate(lightWorkflow.concurrency.group, release), `${LIGHT_PREFIX[light]}-pr:7`);
-    for (const branch of PUSH_BRANCHES) {
-      assert.equal(interpolate(lightWorkflow.concurrency.group, pushContext(branch)), `${LIGHT_PREFIX[light]}-${branch}`);
+    // Closing a pull request from develop, staging or main never cancels a run of that branch.
+    for (const [head, base] of [['develop', 'staging'], ['staging', 'main'], ['develop', 'main'], ['main', 'develop']]) {
+      const key = interpolate(canceller.concurrency.group, closed(head, base));
+      assert.ok(key.endsWith('pr:7'), `${file} closed ${head} -> ${base}: ${key}`);
+      assert.notEqual(key, runOn(head));
     }
-    assert.deepEqual(triggers(canceller).push['branches-ignore'], PUSH_BRANCHES);
-    // Its job never takes a runner on its only trigger.
-    for (const job of Object.values(canceller.jobs)) assert.equal(jobRuns(job.if, pushContext('feature/x')), false);
+    // Its job never takes a runner on its triggers.
+    for (const job of Object.values(canceller.jobs)) {
+      assert.equal(jobRuns(job.if, pushContext('feature/x')), false);
+      assert.equal(jobRuns(job.if, closed('feature/x')), false);
+    }
   }
+  // The light checks: closing a release pull request cancels its own run (keyed by its number); develop, staging and
+  // main keep their push groups, and their pushes start no light canceller.
+  const light = parse(readWorkflow('pr.yml'));
+  const lightCanceller = parse(readWorkflow('light-cancel-pr-ci.yml'));
+  const release = prContext('pull_request', { action: 'opened', base: 'staging', head: 'develop', draft: false, labels: [], fork: false });
+  assert.equal(interpolate(light.concurrency.group, release), 'light-pr-ci-pr:7');
+  assert.equal(interpolate(lightCanceller.concurrency.group, closed('develop', 'staging')), 'light-pr-ci-pr:7');
+  for (const branch of PUSH_BRANCHES) assert.equal(interpolate(light.concurrency.group, pushContext(branch)), `light-pr-ci-${branch}`);
+  assert.deepEqual(triggers(lightCanceller).push['branches-ignore'], PUSH_BRANCHES);
 });
 
 test('the gate step filter and dispatch are the pinned ones in the real workflow', () => {
@@ -1636,11 +1724,27 @@ export const MUTATIONS = [
   ['M36 gate starts nothing', 'ci-after-review-1.yml', "light_workflows='pr.yml'", "light_workflows=''", ['l']],
   ['M37 gate dispatch before its checks', 'ci-after-review-1.yml', `          if [ "$state" != 'open' ]; then`, `          gh workflow run pr.yml --repo "$REPO" --ref "$head_ref"\n          if [ "$state" != 'open' ]; then`, ['l']],
   ['M38 gate check without exit', 'ci-after-review-1.yml', `rule\\")."\n            exit 0\n          fi\n          export HEAD_SHA`, `rule\\")."\n          fi\n          export HEAD_SHA`, ['l']],
-  ['M39 canceller in another group', 'light-cancel-pr-ci.yml', 'group: light-pr-ci-${{ github.ref_name }}', 'group: light-pr-ci-${{ github.ref }}', ['d']],
+  ['M39 canceller in another group', 'light-cancel-pr-ci.yml', '|| github.ref_name }}\n  cancel-in-progress', '|| github.ref }}\n  cancel-in-progress', ['d']],
   ['M40 canceller without cancel-in-progress', 'light-cancel-pr-ci.yml', 'cancel-in-progress: true', 'cancel-in-progress: false', ['d']],
   ['M41 canceller job runs', 'light-cancel-pr-ci.yml', `    if: ${CANCEL_IF}\n`, '', ['d']],
   ['M41b canceller job runs on push', 'light-cancel-pr-ci.yml', `    if: ${CANCEL_IF}\n`, "    if: github.event_name == 'push'\n", ['d']],
-  ['M42 canceller job with a required check name', 'light-cancel-pr-ci.yml', 'name: cancel older light run', 'name: Build and test', ['l']],
+  ['M42 canceller job with a required check name', 'light-cancel-pr-ci.yml', 'name: cancel older run', 'name: Build and test', ['l']],
+  // Heavy suites: group per branch, canceller on push and close; light runs are cancelled on close too.
+  ['H01 CodeQL group per ref, not per branch name', 'codeql.yml', 'group: heavy:codeql:${{ github.ref_name }}', 'group: codeql-${{ github.ref }}', ['d']],
+  ['H02 Visual regression without cancel-in-progress', 'visual.yml', 'cancel-in-progress: true', 'cancel-in-progress: false', ['d']],
+  ['H03 full-stack E2E group per input set', 'full-stack-e2e.yml', 'group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}', 'group: full-stack-e2e-${{ inputs.branch }}-${{ inputs.app }}', ['d']],
+  ['H04 PR review bot group per pull request number', 'pr-review-bot.yml', 'group: heavy:pr-review-bot:${{ github.ref_name }}', 'group: heavy:pr-review-bot:${{ inputs.pr_number }}', ['d']],
+  ['H05 heavy canceller in another group', 'heavy-cancel-visual.yml', 'group: heavy:visual:', 'group: heavy:visual-x:', ['d']],
+  ['H06 heavy canceller not on close', 'heavy-cancel-codeql.yml', '  pull_request:\n    types: [closed]\n', '', ['d', 't']],
+  ['H07 heavy canceller only on some branches', 'heavy-cancel-handbook-check.yml', '  push:\n  pull_request:', '  push:\n    branches: [develop]\n  pull_request:', ['d', 't']],
+  ['H08 heavy canceller job runs on close', 'heavy-cancel-full-stack-e2e.yml', `    if: ${CANCEL_IF}\n`, "    if: github.event_name != 'push'\n", ['d', 'j', 'k']],
+  ['H09 heavy canceller with a required check name', 'heavy-cancel-pr-review-bot.yml', 'name: cancel older run', 'name: Lint and Markdown format', ['l']],
+  ['H10 light canceller not on close', 'light-cancel-pr-ci.yml', '  pull_request:\n    types: [closed]\n', '', ['d', 't']],
+  ['H11 light canceller on every pull request event', 'light-cancel-pr-ci.yml', '    types: [closed]', '    types: [opened, closed]', ['d', 't']],
+  ['H12 closing a release pull request cancels the develop push run', 'light-cancel-pr-ci.yml', " && github.head_ref != 'develop' && github.head_ref != 'staging' && github.head_ref != 'main'", '', ['d']],
+  ['H13 closing a fork pull request cancels the branch of the same name', 'heavy-cancel-visual-update.yml', 'github.event.pull_request.head.repo.full_name == github.repository && ', '', ['d']],
+  // The gate keeps no workflow-level concurrency group: a skipped run of another comment would enter it.
+  ['G01 gate with a workflow concurrency group', 'ci-after-review-1.yml', 'permissions: {}\n\njobs:', 'permissions: {}\n\nconcurrency:\n  group: gate\n  cancel-in-progress: true\n\njobs:', ['l']],
   ['M43 canceller also on develop', 'light-cancel-pr-ci.yml', 'branches-ignore: [develop, staging, main]', 'branches-ignore: [staging, main]', ['d']],
   ['M44 CodeQL on pull requests', 'codeql.yml', 'on:\n  workflow_dispatch:', 'on:\n  pull_request:\n  workflow_dispatch:', ['a', 'j', 'k']],
   // D1: no new trigger for a draft that gets `ci` after Review 1.
@@ -1744,9 +1848,10 @@ test('(a) a heavy job on an automatic trigger fails; on workflow_dispatch it pas
   const heavy =
     'on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: x-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx playwright test\n';
   assert.match(problems('e2e.yml', heavy).join('\n'), /\(a\) job e2e/);
+  // By hand it passes (a); as a heavy suite outside the HEAVY list it still lacks its group and canceller (d).
   assert.deepEqual(
-    problems('e2e.yml', heavy.replace('on:\n  push:\n    branches: [develop]', 'on:\n  workflow_dispatch:')),
-    [],
+    rulesOf(problems('e2e.yml', heavy.replace('on:\n  push:\n    branches: [develop]', 'on:\n  workflow_dispatch:'))),
+    ['d'],
   );
   assert.match(
     problems('e2e.yml', heavy.replace('on:\n  push:\n    branches: [develop]', 'on: [workflow_dispatch, schedule]')).join('\n'),

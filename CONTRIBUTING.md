@@ -313,7 +313,8 @@ title that starts with `First review with ` (or `Erster Review mit `) followed b
 the comment). Where its JSON names lanes, they are those of the first run (`conformity-a`, `logic-a`; the A38 guard
 reads `conformity-b` and `logic-b` as the second run). The gate accepts every Review 1 comment the guard counts: the
 platform titles it `First review with Review session <ID>`, a local review run names its own reviewer (see
-[A38](#a38)).
+[A38](#a38)). The JSON of the Review 1 comment must be compact, as the review tools write it: `"defects":0`. A spaced
+form such as `"defects": 0` does not start the gate; a person then runs the gate by hand.
 
 #### The gate
 
@@ -380,7 +381,8 @@ other.
 | ----------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the gate after Review 1; `pull_request` only for the release pull requests                                                                                        |
 | `ci-after-review-1.yml` (`ci after review 1`)                                                                     | gate      | `issue_comment`; the job only for a Review 1 comment as above (no checkout, seconds)                                                                                            |
-| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch; cancels the older light run, its job is always skipped (no runner)                                                                                  |
+| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                               |
+| `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                                                     |
 | `a38-pr-event.yml` (`a38 pr event`)                                                                               | control   | only the release pull requests                                                                                                                                                  |
 | `a38-guard.yml` (`dfx pr guard`)                                                                                  | control   | comments with `<!-- A38-REVIEW:v1 -->` or `<!-- DFX-LOCAL-CI:v1 -->` by `OWNER`/`MEMBER`/`COLLABORATOR`; completed light runs (dispatched, or of a release pull request); sweep |
 | `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                  |
@@ -407,14 +409,23 @@ request, and on every push to `develop`, `staging` and `main`. `labeled` and `re
 `pull_request` run of any other pull request into `staging` or `main` has all jobs skipped (no runner); such a pull
 request is not allowed, and the gate starts nothing for it.
 
-**A newer commit cancels the older one.** The light runs share one concurrency group per head branch,
+**A newer commit, or closing the pull request, cancels the older run.** The light runs share one concurrency group per
+head branch,
 `light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}`
-(a release pull request run is keyed by its number, so it never cancels the push run of `develop` or `staging`).
-`light-cancel-pr-ci.yml` runs on every push of a branch other than `develop`, `staging` and `main` in exactly the group
-`light-pr-ci-${{ github.ref_name }}` with `cancel-in-progress: true`, so it cancels the running or waiting light run of
-the older commit; its only job is skipped by `if: github.event_name != 'push'` (always false on its only trigger) and
-takes no runner, and its name `cancel older light run` is
-no required check name (a skipped required check counts as passing). The deploy workflows keep their own groups.
+(a release pull request run is keyed by its number, so it never cancels the push run of `develop` or `staging`). Every
+heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch or closing
+its pull request cancels the running heavy run of that branch. Its group is `heavy:<suite>:${{ github.ref_name }}`, for
+the full-stack E2E `heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}` (start it with the branch name as `app` so
+that a newer commit cancels it; a run for a pull request number, a tag or a SHA is not cancelled by a push).
+
+A canceller (`light-cancel-pr-ci.yml` for the light checks, `heavy-cancel-<suite>.yml` for each heavy suite) runs on a
+push (light: of every branch but `develop`, `staging` and `main`, whose push runs share the group) and on a closed pull
+request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. A closed pull request
+whose head is `develop`, `staging`, `main` or a fork's branch is keyed by its number (`pr:<number>`), so closing it
+never cancels a run of a branch of this repository; closing a release pull request cancels its own light run. The
+canceller's only job is skipped by `if: github.event_name != 'push' && github.event_name != 'pull_request'` (false on
+both of its triggers) and takes no runner, and its name `cancel older run` is no required check name (a skipped
+required check counts as passing). The deploy workflows keep their own serialized groups.
 
 **What still runs before Review 1:** no check, build, test or signal run of a pull request. Two runs belong to the
 review process itself and run on trusted A38 comments only, each without a checkout and without code of the pull
@@ -434,7 +445,7 @@ The runs that are no pull-request runs go on:
   changes of `develop`, about 1 to 2 minutes plus a smoke of at most 4 minutes) and, for `develop` and `staging`,
   `auto-release-pr.yaml` (under 30 seconds);
 - the sweep of `dfx pr guard` twice an hour (`17,47 * * * *`; under 2 minutes per open pull request, limit 45 minutes);
-- a push of any other branch starts `cancel light PR CI`, which takes no runner.
+- a push of a branch and a closed pull request start the cancellers, which take no runner.
 
 **Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand)): full-stack E2E (`full-stack-e2e.yml`),
 visual regression (`visual.yml`), visual baselines update (`visual-update.yml`), CodeQL (`codeql.yml`), PR Review Bot
@@ -475,15 +486,20 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   other permissions than exactly `actions: write`, `contents: read`, `issues: read` and `pull-requests: read`, its run
   script holds a `${{` expression (every value comes in through `env`), or another job starts a workflow;
 - this file lacks the binding draft order (`ci` first, then Review 1, and the remedy), the sentences on branches from
-  before this rule and their remedy, on fork pull requests, or on the runs on trusted A38 comments;
+  before this rule and their remedy, on fork pull requests, on the runs on trusted A38 comments, on the compact
+  Review 1 JSON, or on the heavy groups and their cancellers;
+- the gate workflow has a workflow-level concurrency group (a skipped run of another comment would enter it);
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,
   types, workflows and cron; a new or widened trigger such as `push` of every branch fails), a workflow outside the list
   starts on anything but `workflow_dispatch` or `workflow_call`, or any workflow starts on `status`, `check_suite`,
   `check_run` or `merge_group`;
 - `.github/pr-guard.json` or `.github/a38.json` makes `Release source branch` a required check;
-- a canceller's group is not exactly the light group of a pushed branch, it lacks `cancel-in-progress: true`, its job
-  is not skipped by exactly that condition (or `if: false`), or a job of a canceller or any job with `if: false`
-  carries a required check name;
+- a heavy suite lacks exactly its group per branch with `cancel-in-progress: true` or its canceller, or a workflow by
+  hand outside the heavy list builds or tests;
+- a canceller's group is not exactly the group of its target for a pushed branch and a closed pull request (checked by
+  evaluating both for branches, forks and release pull requests), it lacks `cancel-in-progress: true`, its triggers are
+  not exactly a push and `pull_request` `closed`, its job is not skipped by exactly that condition (or `if: false`), or
+  a job of a canceller or any job with `if: false` carries a required check name;
 - a heavy job can start automatically; a light job uses a service container, a job container, Docker (also a
   `docker://<image>` step), a service started on the runner or a browser (any `playwright test` command but the route
   ownership gate `--project=coverage-gate --no-deps` alone); a workflow outside the control list has `schedule` or

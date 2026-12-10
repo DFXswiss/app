@@ -122,7 +122,37 @@
     {
       "workflow": ".github/workflows/light-cancel-pr-ci.yml",
       "job": "cancel",
-      "reason": "Canceller of the CI start rule: its run enters the concurrency group of the light checks of a pushed branch and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+      "reason": "Canceller of the CI start rule: its run enters the concurrency group of the light checks of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-codeql.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for CodeQL: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-pr-review-bot.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for the PR review bot: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-visual.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for visual regression: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-visual-update.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for the visual baselines update: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-handbook-check.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for the handbook image check: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/heavy-cancel-full-stack-e2e.yml",
+      "job": "cancel",
+      "reason": "Canceller of the CI start rule for the full-stack E2E: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
     },
     {
       "workflow": ".github/workflows/release-source-branch.yml",

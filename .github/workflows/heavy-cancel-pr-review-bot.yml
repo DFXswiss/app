@@ -1,0 +1,33 @@
+# Canceller of the CI start rule (CONTRIBUTING.md, "CI start rule"): a new commit, or closing the pull request,
+# cancels the PR Review Bot run of the branch at once, without a runner.
+#
+# Its workflow-level concurrency group is exactly the group a PR Review Bot (pr-review-bot.yml) run of that branch has, with
+# cancel-in-progress, so it cancels the running or waiting run. A pull request whose head is develop, staging, main or
+# a fork's branch is keyed by its number instead, so closing it never cancels a run of a branch of this repository
+# (a release pull request's own light run is keyed the same way). Its only job is skipped by its `if:` (false on both
+# triggers) and takes no runner; its name is no required check name (a skipped required check counts as passed).
+
+name: cancel PR Review Bot
+
+on:
+  push:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+concurrency:
+  group: heavy:pr-review-bot:${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref != 'develop' && github.head_ref != 'staging' && github.head_ref != 'main' && github.head_ref || format('pr:{0}', github.event.pull_request.number)) || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  cancel:
+    name: cancel older run
+    # Always false: this workflow starts only on push and on a closed pull request. Written as an expression, not
+    # `false`, so that actionlint accepts it.
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Nothing to run
+        run: echo "The concurrency group of this run cancels the older run."

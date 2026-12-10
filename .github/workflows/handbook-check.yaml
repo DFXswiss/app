@@ -13,9 +13,11 @@ on:
 permissions:
   contents: read
 
-# One run per branch; a newer manual run replaces the older one.
+# One run per branch: a newer run of the same branch cancels the older one, and heavy-cancel-handbook-check.yml
+# cancels it without a runner on a push of that branch or when its pull request is closed
+# (CONTRIBUTING.md, "CI start rule").
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: heavy:handbook-check:${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
