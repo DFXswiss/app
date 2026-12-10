@@ -348,7 +348,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   campaign code on the landing-link, QR-dialog and inline-edit variants, plus one deactivated
   code on the activate and no-match variants, five codes covering every derived status on the overview, expired-hidden and
   deactivated-this-visit variants, two promo redemptions of one code (one credited with a
-  guest name and a remittance reference, one not credited without a guest name) for the
+  guest name, whose remittance reference only the single-relation read answers, one not credited without a guest name) for the
   redemption search, the credited filter and the incomplete rows hidden by default, and one
   invite with a guest name per review status (Open, Approved, Rejected) on the referral list. It also answers the deactivate call
   (`PUT /v1/realunit/referral/promo/:id/deactivate`) with an empty success, plus a synthetic

@@ -39,7 +39,7 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
   // the screen has left and is dropped.
   const attempt = useRef(0);
   // The path id the screen shows now; a late action answer compares its relation with it.
-  const shownId = useRef<string>();
+  const shownId = useRef<string | undefined>(undefined);
   // Raised to read the shown relation again after a late action on it succeeded (A → B → A).
   const [reload, setReload] = useState(0);
 

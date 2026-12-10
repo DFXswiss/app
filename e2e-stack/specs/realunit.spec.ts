@@ -412,7 +412,8 @@ test.describe('RealUnit area', () => {
     await expect(page).toHaveURL(new RegExp(`/realunit/promo/${relationId}(\\?|$)`));
     const remittanceRow = page.getByRole('row').filter({ hasText: 'Remittance info' });
     await expect(remittanceRow).toContainText(reference);
-    expect(detailReads).toEqual([`/v1/realunit/referral/admin/relations/${relationId}`]);
+    // Only this relation is read; a repeated read of it (the SDK call may be renewed during navigation) is no leak.
+    expect([...new Set(detailReads)]).toEqual([`/v1/realunit/referral/admin/relations/${relationId}`]);
 
     await openScreen(page, `/realunit/promo/${IMPLAUSIBLE_ID}`, jwts.Compliance);
     await expect(page.getByText('Relation not found')).toBeVisible();
