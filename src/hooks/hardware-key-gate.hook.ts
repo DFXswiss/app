@@ -126,6 +126,23 @@ function runAt(time: number, fn: () => void): () => void {
   return () => clearTimeout(timer);
 }
 
+type HardwareKeyApi = ReturnType<typeof useHardwareKeyAuth>;
+
+// A stable API object that calls the API of the latest render
+function forwardTo(ref: { readonly current: HardwareKeyApi }): HardwareKeyApi {
+  return {
+    getStatus: () => ref.current.getStatus(),
+    createLoginChallenge: () => ref.current.createLoginChallenge(),
+    verifyLogin: (challenge, signature) => ref.current.verifyLogin(challenge, signature),
+    createEnrollmentChallenge: () => ref.current.createEnrollmentChallenge(),
+    enroll: (dto) => ref.current.enroll(dto),
+    createWebAuthnRegistrationOptions: () => ref.current.createWebAuthnRegistrationOptions(),
+    registerWebAuthn: (dto) => ref.current.registerWebAuthn(dto),
+    createWebAuthnLoginOptions: () => ref.current.createWebAuthnLoginOptions(),
+    verifyWebAuthnLogin: (dto) => ref.current.verifyWebAuthnLogin(dto),
+  };
+}
+
 // The status of an API before stage 1 names no paths and no next step: an active key there is a helper (PIV) key.
 function stageOneStatus(status: HardwareKeyStatus): Required<Pick<HardwareKeyStatus, 'paths' | 'nextStep'>> {
   const active = status.keyState === HardwareKeyState.ACTIVE;
@@ -186,7 +203,16 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const { isLoggedIn, logout } = useSessionContext();
   const { isInitialized } = useWalletContext();
   const { navigate } = useNavigation();
-  const api = useHardwareKeyAuth();
+
+  // The functions of the contexts and of the API may be new in every render. The gate holds them in refs and hands
+  // stable callbacks to its effects: otherwise every render would start the check again, whose state update renders
+  // again - an endless loop of renders and effects.
+  const setAuthTokenRef = useRef(setAuthToken);
+  setAuthTokenRef.current = setAuthToken;
+  const currentApi = useHardwareKeyAuth();
+  const apiRef = useRef(currentApi);
+  apiRef.current = currentApi;
+  const api = useMemo(() => forwardTo(apiRef), []);
 
   // a new token changes the session state of the auth context, so every render reads the current token
   const token = getAuthToken();
@@ -208,7 +234,16 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // the fingerprint of the helper's YubiKey that the API refused: a re-check signs again only for another one
   const refusedFingerprint = useRef<string | undefined>();
 
-  const update = useCallback((patch: Partial<GateState>) => setState((prev) => ({ ...prev, ...patch })), []);
+  // a patch that changes nothing keeps the state object, so it causes no render
+  const update = useCallback(
+    (patch: Partial<GateState>) =>
+      setState((prev) =>
+        (Object.keys(patch) as (keyof GateState)[]).some((name) => prev[name] !== patch[name])
+          ? { ...prev, ...patch }
+          : prev,
+      ),
+    [],
+  );
 
   const fail = useCallback(
     (error: unknown, action: RetryAction) => {
@@ -290,10 +325,10 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const finish = useCallback(
     (accessToken: string) => {
       openTokens.add(accessToken);
-      setAuthToken(accessToken);
+      setAuthTokenRef.current(accessToken);
       update({ step: 'open', renewal: false });
     },
-    [setAuthToken, update],
+    [update],
   );
 
   // Starts a new attempt and returns its guard: a promise passed through the guard fails with STALE once a newer
