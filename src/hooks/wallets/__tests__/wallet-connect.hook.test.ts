@@ -591,8 +591,9 @@ describe('the session account across a chain switch of the app', () => {
 });
 
 // Owner decision: a chain change the user starts in the wallet, to a chain the session lists no account for (one the
-// app does not cover, such as Gnosis 100), keeps the connection and its account as with @wagmi/connectors 5; the app
-// switches the wallet back to the asset's chain before its next send, without a new connect.
+// app does not cover, such as Gnosis 100), keeps the connection and its account as with @wagmi/connectors 5; the app's
+// next send runs on the asset's chain without a new connect. For a chain the session has approved the provider only
+// sets its default chain and sends nothing to the wallet, so the wallet's display may stay on the uncovered chain.
 describe('a chain change the user starts in the wallet', () => {
   const ONLY_MAINNET = [`eip155:1:${ADDRESS}`];
   const GNOSIS = 100;
@@ -676,6 +677,20 @@ describe('a chain change the user starts in the wallet', () => {
     walletSwitches(GNOSIS);
 
     expect(signerEvents.emit).not.toBe(EventEmitter.prototype.emit);
+    expect(state).toEqual({ chainId: GNOSIS, accounts: [ADDRESS], connected: true });
+  });
+
+  it('puts the filter on the emitter of a provider that was not there on mount when the app switches the chain', async () => {
+    const { state, signerEvents, walletSwitches } = walletConnectSession([...ONLY_MAINNET], { exposeSigner: false });
+    const { result } = await setup();
+    await waitFor(() => expect(mockGetConnection).toHaveBeenCalled());
+    walletProvider.signer = { events: signerEvents };
+    runTimersAtOnce();
+
+    await result.current.requestChangeToBlockchain(Blockchain.POLYGON);
+
+    expect(signerEvents.emit).not.toBe(EventEmitter.prototype.emit);
+    walletSwitches(GNOSIS);
     expect(state).toEqual({ chainId: GNOSIS, accounts: [ADDRESS], connected: true });
   });
 
