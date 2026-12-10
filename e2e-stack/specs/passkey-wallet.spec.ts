@@ -11,18 +11,20 @@
  * Covered: registration and login with the passkey, Receive (unconfirmed and confirmed, valued at the price
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation), more than the balance, an address of another network, the passkey status and a diagnostic from
- * Settings, the recovery phrase checked against the shown address, blocking the passkey, wallet-api unreachable at
- * login, a passkey wallet-api never registered, a new wallet opened through an invitation link signing in to DFX
- * at once, and an invitation the server already has signing in no more on its own while a new invitation link
- * does again, also over an open DFX session of another account. The texts are those of M-14: the entry wording of
- * the choice, and for wallet-api's answers the sentence of their code (unreachable, blocked passkey, unknown
+ * Settings, the recovery phrase checked against the shown address, the DFX Ultra explanation and setup choice opened
+ * from Settings (the stack builds with loc.json, where the switch `ultra` is on), blocking the passkey, wallet-api
+ * unreachable at login, a passkey wallet-api never registered, a new wallet opened through an invitation link signing
+ * in to DFX at once, and an invitation the server already has signing in no more on its own while a new invitation
+ * link does again, also over an open DFX session of another account. The texts are those of M-14: the entry wording
+ * of the choice, and for wallet-api's answers the sentence of their code (unreachable, blocked passkey, unknown
  * passkey, another network, a failure without a sentence of its own), never the raw message, and the code of such
  * a failure in the next diagnostic.
  *
- * What the tests plant: nothing in wallet-api; one test lets wallet-api's diagnostic table refuse new rows for a
- * moment (a constraint it drops again) to get a real 500 from wallet-api; the invitation cases add referrers and
- * their invitation wallets to the DFX database (fixtures/invitation.ts). The starting state of a payment test is a
- * payment from the funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
+ * What the tests plant: in wallet-api only a gap in the EUR price series (the failing price source), and one test
+ * lets wallet-api's diagnostic table refuse new rows for a moment (a constraint it drops again) to get a real 500;
+ * the invitation cases add referrers and their invitation wallets to the DFX database (fixtures/invitation.ts). The
+ * starting state of a payment test is a payment from the funding wallet of the regtest chain to the address the
+ * wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
  * chain.
  *
@@ -55,6 +57,7 @@ import {
   openWallet,
   registerWallet,
   reloadUntilShown,
+  walletPage,
 } from './fixtures/passkey-wallet';
 import { regtestReceiveAddress } from './fixtures/bip84';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
@@ -66,28 +69,31 @@ import {
   waitForChainTip,
   walletAccountOfCredential,
   walletApiGet,
+  resetPriceSeries,
   setPriceMockMode,
   setWalletApiReachable,
   walletDb,
+  whilePriceSeries,
   whilePriceSource,
   whileWalletApiUnreachable,
   waitForSyncJobError,
-  waitForSyncJobSuccess,
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 test.describe('Passkey wallet with wallet-api', () => {
-  // A test that timed out inside whileWalletApiUnreachable or whilePriceSource may not have reached its finally;
-  // every test starts with wallet-api reachable and the price source answering.
+  // A test that timed out inside whileWalletApiUnreachable, whilePriceSource or whilePriceSeries may not have reached
+  // its finally; every test starts with wallet-api reachable and the price source answering.
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
     await setPriceMockMode('ok');
+    await resetPriceSeries();
   });
 
   test('wallet-api runs in the stack and offers Bitcoin only', async () => {
     const config = await walletApiGet('/v1/wallet/config');
-    expect(config).toEqual({ status: 200, body: { families: { bitcoin: true, spark: false, evm: false } } });
+    expect(config.status).toBe(200);
+    expect((config.body as { families: unknown }).families).toEqual({ bitcoin: true, spark: false, evm: false });
   });
 
   test('a new wallet is registered with a PRF passkey and keeps its address after a new login', async ({ page }) => {
@@ -124,8 +130,9 @@ test.describe('Passkey wallet with wallet-api', () => {
   });
 
   test('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
-    // Three price-source failures, each waiting for a run of the 2-minute 1D price series job.
-    test.setTimeout(900_000);
+    // The failing price series waits for a run of the sync service's series jobs (every 10 minutes), the three
+    // failures of the current price each for one of its price job (every 30 seconds).
+    test.setTimeout(1_500_000);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E receive wallet');
@@ -157,23 +164,71 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
 
     // The total is the last point of wallet-api's balance history of the chart period, valued with the price
-    // series the sync service keeps per period. The visitor shows the chart and picks 1D, whose series the sync
-    // service renews every 2 minutes (the default 1W only every 5).
+    // series the sync service keeps per period. The visitor shows the chart and picks 1D.
     await page.getByRole('button', { name: 'Show wallet' }).click();
     await page.getByRole('button', { name: '1D', exact: true }).click();
     await expect(page.getByRole('button', { name: '1D', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
 
-    // The price source fails in each known way (HTTP 500, a malformed answer, CoinGecko's rate limit) for both the
-    // current price and the series: wallet-api keeps what it stored, so a reload still values the wallet, and
-    // its price route still answers the stored price.
-    await waitForSyncJobSuccess('price-history-1d');
+    // The price source fails in each known way (HTTP 500, a malformed answer, CoinGecko's rate limit) for the price
+    // series: the sync service stores nothing and keeps the points it has, so a reload still values the wallet. It
+    // asks for a series only while that lacks points, so each EUR series gets a gap first. All series jobs run
+    // together, every 10 minutes; each gets another failure.
+    const failingSeries = [
+      { period: '1d', days: '1', mode: 'error', gap: ['14 hours', '10 hours'], kept: ['9 hours', '1 hour'] },
+      { period: '1w', days: '7', mode: 'malformed', gap: ['4 days', '3 days'], kept: ['2 days', '6 hours'] },
+      { period: '1m', days: '30', mode: 'rate-limited', gap: ['18 days', '12 days'], kept: ['10 days', '2 days'] },
+    ] as const;
+    const now = new Date();
+    const eurPoints = (period: string, [from, to]: readonly [string, string]): Promise<unknown[]> =>
+      walletDb(
+        `SELECT "time", price FROM price_point WHERE currency = 'eur' AND resolution = $1
+           AND "time" BETWEEN $2::timestamptz - $3::interval AND $2::timestamptz - $4::interval ORDER BY "time"`,
+        [period, now, from, to],
+      );
+    const keptBefore = await Promise.all(failingSeries.map(({ period, kept }) => eurPoints(period, kept)));
+    for (const points of keptBefore) expect(points.length).toBeGreaterThan(0);
+    const removed: Record<string, unknown>[] = [];
+    try {
+      await whilePriceSeries(Object.fromEntries(failingSeries.map(({ days, mode }) => [days, mode])), async () => {
+        for (const { period, gap } of failingSeries) {
+          const points = await walletDb(
+            `DELETE FROM price_point WHERE currency = 'eur' AND resolution = $1
+               AND "time" BETWEEN $2::timestamptz - $3::interval AND $2::timestamptz - $4::interval RETURNING *`,
+            [period, now, ...gap],
+          );
+          removed.push(...points);
+          expect(points.length).toBeGreaterThan(0);
+        }
+        const [error, malformed, rateLimited] = await Promise.all(
+          failingSeries.map(({ period }) => waitForSyncJobError(`price-history-${period}`, null, 660_000)),
+        );
+        expect(error).toContain('eur: price-mock answered 500');
+        expect(malformed).toContain('eur: ');
+        expect(malformed).not.toContain('answered');
+        expect(rateLimited).toContain('eur: price-mock answered 429');
+        for (const [index, { period, gap, kept }] of failingSeries.entries()) {
+          expect(await eurPoints(period, gap)).toEqual([]);
+          expect(await eurPoints(period, kept)).toEqual(keptBefore[index]);
+        }
+        await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
+      });
+    } finally {
+      // The next run of the jobs, up to 10 minutes away, would fill the gaps; another run of this case needs the
+      // points at once.
+      await walletDb(
+        `INSERT INTO price_point SELECT * FROM json_populate_recordset(NULL::price_point, $1::json)
+           ON CONFLICT DO NOTHING`,
+        [JSON.stringify(removed)],
+      );
+    }
+
+    // The same failures for the current price: wallet-api keeps what it stored, so a reload still values the wallet,
+    // and its price route still answers the stored price.
     await whilePriceSource('error', async () => {
-      let historyError: string | null = null;
       let quoteError: string | null = null;
       for (const mode of ['error', 'malformed', 'rate-limited'] as const) {
         await setPriceMockMode(mode);
-        historyError = await waitForSyncJobError('price-history-1d', historyError);
         quoteError = await waitForSyncJobError('price-quotes', quoteError);
         await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
         const prices = await walletApiGet('/v1/wallet/prices');
@@ -418,6 +473,90 @@ test.describe('Passkey wallet with wallet-api', () => {
     const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
     // Computed here from the words alone: the first receive address of BIP-84 account 0 on regtest.
     expect(regtestReceiveAddress(mnemonic, 0)).toBe(address);
+  });
+
+  test('DFX Ultra opens from Settings of the unlocked wallet: explanation, both setups and the summary', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E ultra wallet');
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'DFX Ultra' }).click();
+    await expect(page).toHaveURL(/\/wallet\/ultra(\?|$)/);
+    const ultra = walletPage(page, 'DFX Ultra');
+    await expect(page.getByRole('heading', { level: 1, name: 'DFX Ultra' })).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // The explanation: the 2-of-3 model and who signs what.
+    const intro = ultra.getByTestId('passkey-ultra-intro');
+    await expect(intro.getByRole('heading', { name: 'A separate high-security wallet' })).toBeVisible();
+    await expect(intro.getByRole('list', { name: 'The three keys' }).getByRole('listitem')).toHaveText([
+      'Your key 1',
+      'Your key 2',
+      'DFX key',
+    ]);
+    await expect(intro.getByText('Both of your own keys sign. DFX does not sign transfers.')).toBeVisible();
+    await expect(
+      intro.getByText(
+        'One of your keys signs together with DFX. DFX co-signs only a sale paid out to your own bank account.',
+      ),
+    ).toBeVisible();
+
+    // The setup choice: nothing chosen, Continue disabled; the recommended setup first.
+    await ultra.getByRole('button', { name: 'Choose your setup' }).click();
+    await expect(ultra.getByRole('heading', { name: 'Choose your setup' })).toBeFocused();
+    const setups = ultra.getByRole('group', { name: 'Choose your setup' }).getByRole('button');
+    await expect(setups).toHaveCount(2);
+    await expect(setups.nth(0)).toContainText('DFX key + two hardware wallets');
+    await expect(setups.nth(0)).toContainText('Recommended');
+    await expect(setups.nth(1)).toContainText('DFX key + one hardware wallet + your passkey wallet');
+    await expect(setups.nth(1)).toContainText('This setup does not meet the recommended maximum security standard.');
+    await expect(ultra.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+
+    // The recommended setup: its three keys, no warning, activation not available yet.
+    await setups.nth(0).click();
+    await expect(setups.nth(0)).toHaveAttribute('aria-pressed', 'true');
+    await ultra.getByRole('button', { name: 'Continue', exact: true }).click();
+    let summary = ultra.getByTestId('passkey-ultra-summary');
+    await expect(summary.getByRole('heading', { name: 'Your setup' })).toBeFocused();
+    await expect(summary.getByRole('listitem')).toHaveText([
+      'Hardware wallet 1 (Ledger, Trezor or BitBox)',
+      'Hardware wallet 2 (Ledger, Trezor or BitBox)',
+      'DFX key',
+    ]);
+    await expect(summary.getByRole('note')).toHaveCount(0);
+    await expect(summary.getByText('Activating DFX Ultra is not available yet.')).toBeVisible();
+    await expect(summary.getByRole('button', { name: 'Activate DFX Ultra' })).toBeDisabled();
+
+    // Change setup keeps the choice; the passkey setup carries its warning into the summary.
+    await summary.getByRole('button', { name: 'Change setup' }).click();
+    await expect(setups.nth(0)).toHaveAttribute('aria-pressed', 'true');
+    await setups.nth(1).click();
+    await ultra.getByRole('button', { name: 'Continue', exact: true }).click();
+    summary = ultra.getByTestId('passkey-ultra-summary');
+    await expect(summary.getByRole('listitem')).toHaveText([
+      'Hardware wallet (Ledger, Trezor or BitBox)',
+      'Your passkey wallet',
+      'DFX key',
+    ]);
+    await expect(summary.getByRole('note')).toHaveText(
+      'This setup does not meet the recommended maximum security standard.',
+    );
+    await expect(summary.getByRole('button', { name: 'Activate DFX Ultra' })).toBeDisabled();
+
+    // Back walks through the steps and leaves DFX Ultra only from the explanation; Settings takes the focus again.
+    await ultra.getByRole('button', { name: 'Back' }).click();
+    await expect(ultra.getByRole('heading', { name: 'Choose your setup' })).toBeFocused();
+    await expect(setups.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await ultra.getByRole('button', { name: 'Back' }).click();
+    await expect(ultra.getByTestId('passkey-ultra-intro')).toBeVisible();
+    await ultra.getByRole('button', { name: 'Back' }).click();
+    await expectDesk(page);
+    await expect(page).toHaveURL(/\/wallet(\?|$)/);
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
   });
 
   test('a blocked passkey ends the wallet session and opens the wallet no more', async ({ page }) => {

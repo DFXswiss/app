@@ -34,6 +34,14 @@ Mocking happens on two levels at once:
 
 A test therefore cannot structurally reach any real payment provider or other external service, even if application code tried to.
 Scorechain is mocked this way: see `SCORECHAIN_LOC_MOCK` in `env/api.env`.
+Payment links run only with a backend that turns the API's `paymentLinks` and `lightning` switches on in `loc`, as
+DFXswiss/backend#6735 does; backend develop keeps them off (see the entry "Eight payment-link cases do not run until
+the e2e API switches payment links on" under "Reality declaration — entries" in `docs/test-architecture.md`). Alchemy, which
+watches the per-quote EVM payment addresses, is a stand-in of the API's `loc` mode that counts every
+address as watched, and the EVM chain nodes answer from the API's in-process JSON-RPC stand-in, so an
+EVM quote gets its own address and its minimum fee here. A pay-in to that address is not simulated: the
+payment-link cases end at the reported transaction, which the API cannot find on its chain and records
+unproven (it answers Sent for it and checks it again later).
 
 A provider that is only switched off here — for example through
 `DISABLED_PROCESSES=*` — is not mocked, and the functions that depend on it are
@@ -204,13 +212,14 @@ from the checkout every time; there is no prebuilt image of them.
 - `fixtures/regtest.ts`: `payTo(address, sats)` pays from the funding wallet `e2e-funding` (up.sh mines its
   first 101 blocks), `mineBlocks(n)` confirms, `receiverAddress()` and `receivedSats(address)` give an
   address outside the wallet and what arrived there.
-- `fixtures/wallet-api.ts`: reads wallet-api's database (`walletDb`, `walletAccountOfCredential`,
+- `fixtures/wallet-api.ts`: queries wallet-api's database (`walletDb`, `walletAccountOfCredential`,
   `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
   `waitForAccountSynced`, `waitForSyncJobError`), and switches the outside world:
   `whileWalletApiUnreachable(run)` makes front-api's connection to wallet-api fail for the duration of
   `run` (the browser gets front-api's 503 `wallet-api unavailable`), and
   `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
-  (`setPriceMockMode` sets it without a callback). Switch back in a `finally`; the helpers that take a
+  (`setPriceMockMode` sets it without a callback; `whilePriceSeries({ 1: 'error' }, run)` changes only that of the
+  price series of some lengths in days). Switch back in a `finally`; the helpers that take a
   callback do it themselves.
 - `fixtures/bip84.ts`: `regtestReceiveAddress(mnemonic, index)` computes a regtest receive address from
   recovery words without the app or `@dfx.swiss/wallet`, so a test can check exported words against the
@@ -223,10 +232,11 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. One exception: the case of a failure without a sentence
-of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic` for a moment and drops it again,
-so wallet-api's write fails with 500 (see the reality declaration "wallet-api in the harness" in
-`docs/test-architecture.md`).
+starting state; it does not write wallet-api's tables. Two exceptions: the case with a failing price source deletes
+points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
+case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
+for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
+the harness" in `docs/test-architecture.md`).
 
 ## Frontend widget service
 
@@ -289,8 +299,10 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
   risk-status route answers 404 while `UserDataRiskStatus` is off (#1684), the `Buy` and `Sell`
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
-  `env/api.env` as a whole, so it carries the full list (the platform that opens agent pull requests cannot
-  commit `env/api.env`, which holds a throwaway test key). When you change it, update in the same pull request every
+  `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
+  `PaymentAddressPool` for the payment links (the comment there names each with its reason; the platform that
+  opens agent pull requests cannot commit `env/api.env`, which holds a throwaway test key). When you change it,
+  update in the same pull request every
   place that names the enabled processes: its comment there, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
   `DISABLED_PROCESSES` and the process names). A stale list there claims a coverage the run does

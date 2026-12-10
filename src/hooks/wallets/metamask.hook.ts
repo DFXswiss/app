@@ -40,6 +40,15 @@ export interface SignedEip7702Authorization {
   yParity: number;
 }
 
+// a transaction built by the API, handed to the wallet unchanged (hex quantities); the wallet sets the fee
+export interface WalletTransaction {
+  chainId: string;
+  from: string;
+  to: string;
+  data: string;
+  value: string;
+}
+
 export interface MetaMaskInterface {
   isInstalled: () => boolean;
   getWalletType: () => WalletType | undefined;
@@ -47,9 +56,11 @@ export interface MetaMaskInterface {
     onAccountChanged: (account?: string) => void,
     onBlockchainChanged: (blockchain?: Blockchain) => void,
   ) => void;
+  onWalletChange: (listener: () => void) => () => void;
   getAccount: () => Promise<string | undefined>;
   requestAccount: () => Promise<string | undefined>;
   requestBlockchain: () => Promise<Blockchain | undefined>;
+  requestChainId: () => Promise<number>;
   requestChangeToBlockchain: (blockchain?: Blockchain) => Promise<void>;
   requestBalance: (account: string) => Promise<string | undefined>;
   sign: (address: string, message: string) => Promise<string>;
@@ -62,6 +73,7 @@ export interface MetaMaskInterface {
     to: string,
     config?: { isWeiAmount?: boolean; gasPrice?: number },
   ) => Promise<string>;
+  sendTransaction: (transaction: WalletTransaction) => Promise<string>;
   sendCallsWithPaymaster: (calls: Eip5792Call[], paymasterUrl: string, chainId: number) => Promise<string>;
   supportsEip5792Paymaster: (chainId: number) => Promise<boolean>;
   signEip7702Authorization: (authData: Eip7702AuthorizationData) => Promise<SignedEip7702Authorization>;
@@ -139,6 +151,18 @@ export function useMetaMask(): MetaMaskInterface {
     });
   }
 
+  // calls the listener whenever the wallet switches its account or its network; returns the unsubscribe
+  function onWalletChange(listener: () => void): () => void {
+    const eth = ethereum();
+    eth?.on('accountsChanged', listener);
+    eth?.on('chainChanged', listener);
+
+    return () => {
+      eth?.removeListener('accountsChanged', listener);
+      eth?.removeListener('chainChanged', listener);
+    };
+  }
+
   async function getAccount(): Promise<string | undefined> {
     return verifyAccount(await web3.eth.getAccounts());
   }
@@ -160,6 +184,10 @@ export function useMetaMask(): MetaMaskInterface {
 
   async function requestBlockchain(): Promise<Blockchain | undefined> {
     return toBlockchain(await web3.eth.getChainId());
+  }
+
+  async function requestChainId(): Promise<number> {
+    return web3.eth.getChainId();
   }
 
   async function requestChangeToBlockchain(blockchain?: Blockchain): Promise<void> {
@@ -296,6 +324,14 @@ export function useMetaMask(): MetaMaskInterface {
         .send({ from, maxPriorityFeePerGas: null, maxFeePerGas: null, gasPrice: config?.gasPrice })
         .then((value: any) => value.transactionHash);
     }
+  }
+
+  // hands the transaction to the wallet as it is and returns its hash as soon as the wallet answers, without waiting
+  // for it to be mined; the wallet refuses a transaction for another network than its current one
+  async function sendTransaction(transaction: WalletTransaction): Promise<string> {
+    return ethereum()
+      .request({ method: 'eth_sendTransaction', params: [transaction] })
+      .catch(handleError);
   }
 
   function createContract(chainId?: string): Contract {
@@ -445,15 +481,18 @@ export function useMetaMask(): MetaMaskInterface {
       isInstalled,
       getWalletType,
       register,
+      onWalletChange,
       getAccount,
       requestAccount,
       requestBlockchain,
+      requestChainId,
       requestChangeToBlockchain,
       requestBalance,
       sign,
       addContract,
       readBalance,
       createTransaction,
+      sendTransaction,
       sendCallsWithPaymaster,
       supportsEip5792Paymaster,
       signEip7702Authorization,
