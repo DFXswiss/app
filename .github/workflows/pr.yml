@@ -1,27 +1,51 @@
-# PR CI: lint, format, tests, and builds.
+# PR CI: the light checks of this repository - lint, format, type and catalog checks, Jest unit
+# tests (no service, database or browser) and the two builds.
 #
-# This is a public repository. GitHub-hosted runners execute the heavy suite
-# (Jest, build:dev, widget:dev). A38 locally measures only Lint and Markdown
-# format. Drafts run these jobs. GitHub may hold fork runs as
-# `action_required`. Ready does not start CI. After a fresh A38 enforce
-# pass, `dfx pr guard` approves those waiting initial runs. The merger does
-# not click Approve and run workflows. Never listen to `ready_for_review`
-# here.
+# CI start rule (CONTRIBUTING.md, "When CI starts"):
+# - a draft without the label `ci` starts nothing: every job below is skipped by its `if:`;
+# - a pull request that is not a draft, or carries the label `ci`, runs these light checks on
+#   opened, synchronize, reopened and labeled. Any `labeled` event re-runs them on such a pull
+#   request and never skips them there: GitHub counts only the newest run of a workflow on a
+#   commit, and a skipped job reports success, so a labeled event never adds a skipped run after a
+#   red one;
+# - `ready_for_review` starts nothing here (no such type below): the shared CI start rule of the
+#   five repositories leaves it out, because leaving draft must not start CI and the light checks
+#   of a draft come from the label `ci`. Where a guard acts with an App token, a run started by its
+#   own Ready would also make it return Triage or fork pull requests to draft without end; this
+#   repository's guard (a38-guard.yml) acts with secrets.GITHUB_TOKEN and no actor_app_slug, so its
+#   Ready starts no run here. Order on a draft: Review 1, label `ci`, light checks, the guard sets
+#   Ready. A draft without `ci` that a person marks Ready gets no run; its newest run is the
+#   skipped draft run, which proves nothing. The guard holds a Ready set by hand by a write
+#   collaborator (or on a pull request of a write author) even then, so that pull request can be
+#   merged on the skipped run, which GitHub counts as passing: before merging, someone sets `ci`
+#   (or pushes a commit while it is not a draft) so the light checks end with success. Without that
+#   hold the guard returns it to draft, where a pushed commit only adds another skipped run: only
+#   the label `ci` gets it out;
+# - a push to develop, staging or main runs them for that commit. The release pull requests
+#   develop -> staging and staging -> main are opened by auto-release-pr.yaml with the workflow
+#   token; GitHub creates their pull_request runs but holds them as "Action required" until a
+#   maintainer approves them (for example run 48527734209 of #1863). The automation opens them as
+#   no draft, so an approved run runs the jobs. Until then the head of a release pull request is
+#   the tip of develop or staging, and the push run of that branch puts the checks on that commit.
+#   A release pull request turned into a draft without `ci` gets a skipped run that counts and
+#   proves nothing; marking it ready starts no run, so it gets the label `ci` instead;
+# - a newer commit cancels the run of the older one at once (concurrency below).
+# Heavy suites (full-stack E2E, visual regression, CodeQL, review bot, handbook image) never start
+# here; they start only by hand (workflow_dispatch).
 #
 # Build and test is three jobs that run side by side, each on its own runner:
 # Unit tests (Jest), Build app (build:dev) and Build widget (widget:dev). The
 # required check `Build and test` is the summary job after them: it passes
-# only when all three succeeded. The full-stack E2E and the visual regression run
-# only on demand (CONTRIBUTING.md, "Tests on demand").
+# only when all three succeeded.
 #
-# In Unit tests, develop PRs without the `ci:full` label run only
-# Jest `--findRelatedTests` on changed files under `src/**` and `functions/**`.
-# The full suite runs for PRs into main, a bare workflow_dispatch (empty
-# base_ref), the `ci:full` label, test/build infrastructure changes, unsafe
-# path characters, and any deleted (or renamed-as-deleted) source file under
-# `src/` or `functions/`. A workflow_dispatch with base_ref follows
-# pull-request scope. Lint, Markdown format check, `build:dev`, and
-# `widget:dev` always run in full.
+# In Unit tests, develop PRs run only Jest `--findRelatedTests` on changed files
+# under `src/**` and `functions/**`. The whole Jest suite (Unit tests 4m31s in
+# run 48532946977, Jest 2m33s of it, and 4m29s in run 48525661446) runs for pushes, PRs into main, a bare workflow_dispatch (empty
+# base_ref), test/build infrastructure changes, unsafe path characters, and any
+# deleted (or renamed-as-deleted) source file under `src/` or `functions/`. A
+# workflow_dispatch with base_ref follows pull-request scope. No label changes
+# the scope. Lint, Markdown format check, `build:dev`, and `widget:dev` always
+# run in full.
 
 name: PR CI
 
@@ -32,12 +56,9 @@ on:
       - develop
       # The release pull request develop -> staging gets PR CI; A38 excludes staging (pr-guard.json).
       - staging
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - labeled
-      - unlabeled
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [develop, staging, main]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -55,14 +76,16 @@ permissions:
 env:
   NODE_VERSION: '24.x'
 
-# A new push must cancel the previous run of this PR.
 concurrency:
-  group: pr-ci-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  # One group per pull request (or pushed ref): a newer commit cancels the run of the older one at once.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   lint:
     name: Lint and Markdown format
+    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
     runs-on: ubuntu-latest
     # Guard, not a target: the job takes about 2 minutes on a 4-vCPU GitHub-hosted runner. No run
     # started by a pull request may take 10 minutes or more.
@@ -83,8 +106,9 @@ jobs:
       - name: Run linter
         run: npm run lint
 
-      # Every catalog carries the same texts with the same placeholders. Runs on every pull
-      # request: a text added in one language only is a mistake whichever file triggers it.
+      # Every catalog carries the same texts with the same placeholders. Runs whenever the light
+      # checks run, for every changed file: a text added in one language only is a mistake whichever
+      # file triggers it.
       - name: Check translation catalogs
         run: |
           node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/translation-catalogs.mjs' scripts/checks/translation-catalogs.test.mjs
@@ -106,6 +130,10 @@ jobs:
       - name: Test the PRD deploy by hand
         run: bash scripts/deploy-prd-by-hand.test.sh
 
+      # The ancestry check of the release path (release-source-branch.yml, auto-release-pr.yaml).
+      - name: Test the release ancestry check
+        run: bash scripts/release-ancestry.test.sh
+
       # Every handbook screenshot group and screenshot spec has its metadata.json entry, and no
       # entry is orphaned. Here and not in handbook-check.yaml: that workflow does not run for a
       # pull request that only adds a spec under e2e/.
@@ -119,8 +147,8 @@ jobs:
 
       # The ownership half of the route-coverage gate (e2e-stack/specs/route-coverage.spec.ts):
       # every route in src/App.tsx is claimed by exactly one entry in e2e-stack/specs/registry/
-      # and every claim names an existing suite. It needs no stack and no browser, so it runs on
-      # every pull request; a full-stack run adds the check that each claimed route was opened.
+      # and every claim names an existing suite. It needs no stack and no browser, so it runs with
+      # the light checks (CI start rule); a full-stack run adds the check that each claimed route was opened.
       - name: Check route ownership
         working-directory: e2e-stack
         env:
@@ -130,14 +158,26 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright test --project=coverage-gate --no-deps --reporter=list
 
+      # The unit tests of the handbook deep links; they ran in handbook-check.yaml, which is a heavy
+      # suite (Docker image build) and starts only by hand now.
+      - name: Handbook deep-link unit tests
+        run: node --test scripts/handbook/deep-link.node-test.cjs
+
+      # The CI start rule (CONTRIBUTING.md, "When CI starts"): every workflow under .github/workflows
+      # is parsed and checked, so a heavy suite on an automatic trigger or a missing draft gate fails here.
+      - name: Check the CI start rule
+        run: node --test scripts/checks/ci-start-rule.test.mjs
+
   # The three parts of Build and test run side by side. Their limit is a guard, not a target.
-  # Measured on 4-vCPU GitHub-hosted runners, whose speed varies by a factor of two: checkout and
-  # Node setup 0:10-0:20, npm ci 0:35-2:05 (with the npm cache of setup-node), the Jest run
-  # 0:35-1:30, build:dev 1:35-2:50, widget:dev 1:10-2:15. That makes Unit tests 1.5 to 4 minutes,
-  # Build app 2.5 to 5.25 and Build widget 2 to 4.75. The summary job (1 minute) starts after the
-  # slowest part, so Build and test ends within 8 minutes.
+  # Measured on 4-vCPU GitHub-hosted runners (runs 48532946977 and 48525661446, both with the whole
+  # Jest suite): Unit tests 4m31s (npm ci 1m34s, Jest 2m33s) and 4m29s, Build app 3m4s and 3m9s,
+  # Build widget 2m18s and 2m12s. Unit tests is the slowest part, close to the 5-minute line of a
+  # light check. The summary job (1 minute) starts after the slowest part, so Build and test ends
+  # within 8 minutes.
   test:
     name: Unit tests
+    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -183,20 +223,6 @@ jobs:
 
           if [[ "$BASE" == 'main' ]]; then
             echo 'Full run: pull request targets main (release PR - the backstop for indirect regressions).'
-            finish_scope full
-          fi
-
-          # Exact `.name == "ci:full"` via jq: GitHub's `contains()` on label arrays is
-          # not case-sensitive. grep/jq exit 1 (no match) must not be conflated with
-          # >=2 (failure) - a failed jq must fail the step, not silently shrink the gate.
-          rc=0
-          jq -e 'any(.pull_request.labels[]?; .name == "ci:full")' "$GITHUB_EVENT_PATH" >/dev/null || rc=$?
-          if (( rc >= 2 )); then
-            echo "::error::jq failed while checking for the ci:full label (exit $rc)."
-            exit 1
-          fi
-          if (( rc == 0 )); then
-            echo 'Full run: the PR has the ci:full label.'
             finish_scope full
           fi
 
@@ -290,7 +316,7 @@ jobs:
         run: npm ci
 
       # One step for all three scope modes: the step always runs so the check cannot be
-      # defeated by a skip. Full suite for main/dispatch/ci:full/infra/unsafe/deleted;
+      # defeated by a skip. Full suite for push/main/dispatch/infra/unsafe/deleted;
       # related tests for develop PRs with changed src/ or functions/ files; none when
       # there is nothing under those trees to hand to Jest.
       - name: Run tests
@@ -318,6 +344,8 @@ jobs:
 
   build-app:
     name: Build app
+    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -342,6 +370,8 @@ jobs:
 
   build-widget:
     name: Build widget
+    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -364,11 +394,12 @@ jobs:
   # The required check. A skipped job counts as passed on GitHub, so this job runs always, also
   # after a failed or cancelled part, and passes only when every part ended with `success`. Its
   # job ID stays `build` and its name `Build and test`: .github/pr-guard.json requires the check
-  # by that name.
+  # by that name. Its condition is `always()` together with the gate of the CI start rule, so an
+  # unlabelled draft starts no runner here either.
   build:
     name: Build and test
     needs: [test, build-app, build-widget]
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci'))
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
