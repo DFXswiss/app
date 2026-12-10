@@ -207,14 +207,14 @@ test.describe('/wallet passkey entry', () => {
     await page.goto('/wallet?lang=en');
 
     const notice = page.getByText('This browser has no passkey support');
-    const close = page.getByRole('button', { name: 'Close' });
     await expect(notice).toBeVisible();
-    await expect(close).toBeVisible();
+    // On a wallet page Close would only start the wallet over on this same notice, so it is not offered.
+    await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Passkey' })).toHaveCount(0);
     await expect(page.getByText('Passkey login arrives with the wallet beta')).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expectWalletAddress(page);
-    await shoot(page, 'wallet-entry-blocked.png', [notice, close]);
+    await shoot(page, 'wallet-entry-blocked.png', [notice]);
   });
 
   test('opens the passkey form without leaving /wallet', async ({ page }) => {

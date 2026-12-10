@@ -35,9 +35,18 @@ function isLiteral(node: ts.Node): node is ts.StringLiteral | ts.NoSubstitutionT
   return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
 }
 
-// A literal target stays in the wallet, or leaves the app altogether (another site, a fragment of the page).
+// The hosts of the app itself (PRD, DEV, STG and local runs): an absolute link to one of them is a link into the app.
+const APP_HOST = /(^|\.)app\.dfx\.swiss$|^(dev|stg)-app\.dfx\.swiss$|^localhost$|^127\.0\.0\.1$/;
+
+// A literal target stays in the wallet, or leaves the app altogether (another site, a fragment of the page). An
+// absolute URL on an app host counts like the path it names (the owner's report was such a link).
 function literalAllowed(value: string): boolean {
-  return isWalletArea(value.split(/[?#]/)[0]) || /^https?:\/\//.test(value) || value.startsWith('#');
+  if (value.startsWith('#')) return true;
+  if (/^https?:\/\//i.test(value)) {
+    const url = new URL(value);
+    return !APP_HOST.test(url.hostname) || isWalletArea(url.pathname);
+  }
+  return isWalletArea(value.split(/[?#]/)[0]);
 }
 
 function targetAllowed(node: ts.Expression, source: ts.SourceFile): boolean {
@@ -47,7 +56,9 @@ function targetAllowed(node: ts.Expression, source: ts.SourceFile): boolean {
 }
 
 const NAVIGATE = /^(navigate|router\.navigate|window\.open|(window\.)?location\.(assign|replace))$/;
-const LOCATION = /^(window\.)?location(\.href)?$/;
+// history.pushState/replaceState(state, title, url): the target is the third argument.
+const HISTORY = /^(window\.)?history\.(pushState|replaceState)$/;
+const LOCATION = /^(window\.)?location(\.href|\.pathname)?$/;
 
 export function findExits(name: string, text: string): string[] {
   const source = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -85,6 +96,10 @@ export function findExits(name: string, text: string): string[] {
     } else if (ts.isCallExpression(node) && NAVIGATE.test(node.expression.getText(source))) {
       const [target] = node.arguments;
       report(node, target != null && targetAllowed(target, source));
+    } else if (ts.isCallExpression(node) && HISTORY.test(node.expression.getText(source))) {
+      const target = node.arguments[2];
+      // Without a URL the page stays where it is.
+      report(node, target == null || targetAllowed(target, source));
     } else if (
       ts.isBinaryExpression(node) &&
       node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
@@ -133,6 +148,13 @@ describe('the passkey wallet has no way into the main app', () => {
     ['a location change', "window.location.href = '/'"],
     ['a location assign', "location.assign('/login')"],
     ['a new window of the main app', "window.open('/buy')"],
+    ['an absolute link to the main page', '<a href="https://app.dfx.swiss/">DFX</a>'],
+    ['an absolute navigation into the DEV app', "navigate('https://dev-app.dfx.swiss/account')"],
+    ['an absolute new window of the main app', "window.open('https://app.dfx.swiss/buy')"],
+    ['an absolute link on a local run', '<a href="http://localhost:3001/kyc">KYC</a>'],
+    ['a path change', "window.location.pathname = '/'"],
+    ['a history push', "history.pushState(null, '', '/')"],
+    ['a history replace', "window.history.replaceState({}, '', '/account')"],
     ['a router link', '<Link to="/">DFX</Link>'],
     ['a router redirect', '<Navigate to="/account" />'],
     ['navigate handed on as a value', 'const go = navigate'],
@@ -151,6 +173,9 @@ describe('the passkey wallet has no way into the main app', () => {
     ['a literal wallet page with a query', "navigate('/wallet/send?x=1')"],
     ['a history step', 'navigate(-1)'],
     ['the navigation hook', 'const { navigate } = useNavigation()'],
+    ['an absolute link into the wallet', '<a href="https://app.dfx.swiss/wallet/receive">Receive</a>'],
+    ['a history entry inside the wallet', "history.replaceState(null, '', WALLET_PATHS.send)"],
+    ['a history state without a URL', 'history.replaceState({ open: true }, "")'],
     ['a router link inside the wallet', '<Link to={WALLET_PATHS.send}>Send</Link>'],
     ['another site', "<a href='https://mempool.space/tx/1'>tx</a>"],
   ])('accepts %s', (_name, code) => {

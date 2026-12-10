@@ -752,7 +752,8 @@ redirect target and keeps the session.
 `/wallet` and every path below it lead nowhere into the main app (owner decision of 2026-12-10). On these paths the
 app shows no header, logo link or menu of the main app (`isWalletArea` in `passkey-wallet-routes.ts`, used by
 `src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel and Back start the
-passkey wallet over instead of showing the home grid, and the logo of the wallet card links to `/wallet`.
+passkey wallet over instead of showing the home grid (so Close shows there only while a passkey ceremony runs, not
+on a screen that would only show itself again), and the logo of the wallet card links to `/wallet`.
 `src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
 and `/sell`, which moves to own wallet pages in a task of its own, and the block explorer, another site. A new exit

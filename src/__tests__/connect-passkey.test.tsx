@@ -18,9 +18,12 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
 let mockParams: { txid?: string } = {};
+// The page the form shows on: /login by default; the wallet-page cases set a /wallet path.
+let mockPathname = '/login';
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: () => mockParams,
+  useLocation: () => ({ pathname: mockPathname }),
 }));
 
 jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
@@ -226,6 +229,47 @@ describe('ConnectPasskey', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(mockOnCancel).toHaveBeenCalledTimes(1);
     expect(mockCheckPasskeyPlatform).toHaveBeenCalledWith('loc');
+  });
+
+  // On a wallet page Close starts the wallet over, so it shows only where a ceremony can be given up.
+  describe('on a wallet page', () => {
+    beforeEach(() => {
+      mockPathname = '/wallet';
+    });
+    afterEach(() => {
+      mockPathname = '/login';
+    });
+
+    it('shows no Close while the platform check is open', () => {
+      renderPasskey();
+      expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['an old OS', { available: false, reason: 'os-too-old', prf: 'unknown', os: '16.0' }],
+      ['a blocked platform', { available: false, prf: 'unknown' }],
+      ['a wrong host', { available: false, reason: 'wrong-origin', prf: 'unknown' }],
+    ])('shows no Close on the screen for %s', async (_name, report) => {
+      await renderReady(report);
+      expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'start');
+      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    });
+
+    it('keeps Close while a login runs, and it gives the login up', async () => {
+      mockLogin.mockReturnValue(new Promise(() => undefined));
+      await renderReady();
+      await click('Log in');
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the Close of the non-wallet pages on the same screens', async () => {
+      mockPathname = '/login';
+      await renderReady({ available: false, prf: 'unknown' });
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('ignores a platform report that arrives after unmount', async () => {
