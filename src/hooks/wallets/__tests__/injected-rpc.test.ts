@@ -10,6 +10,7 @@ jest.mock('viem', () => {
 
 import {
   callToken,
+  checkAddress,
   encodeTransfer,
   getAccounts,
   getBalance,
@@ -153,6 +154,13 @@ describe('balance and signature', () => {
       `Provided address ${address} is invalid, the capitalization checksum test failed, or it's an indirect IBAN address which can't be converted.`,
     );
     expect(wallet.request).not.toHaveBeenCalled();
+  });
+
+  it('throws the same error for a wrong address at once when only checking it', () => {
+    expect(() => checkAddress('0xbad')).toThrow(
+      "Provided address 0xbad is invalid, the capitalization checksum test failed, or it's an indirect IBAN address which can't be converted.",
+    );
+    expect(() => checkAddress(ADDRESS)).not.toThrow();
   });
 
   it('signs a text as hex with the lower-case address and an empty password', async () => {

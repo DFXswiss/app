@@ -149,6 +149,11 @@ function inputAddress(address: string): string {
   );
 }
 
+/** Throws web3's error for an address no request takes, at once, as web3 threw it before it returned a promise. */
+export function checkAddress(address: string): void {
+  inputAddress(address);
+}
+
 function hexToNumber(value: any): any {
   if (!value) return value;
   if (typeof value === 'string' && !HEX.test(value))

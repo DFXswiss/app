@@ -416,6 +416,39 @@ describe('readBalance', () => {
 
     await expect(setup().readBalance(token, ADDRESS, true)).rejects.toThrow('Execution reverted');
   });
+
+  // web3 threw a wrong address at once, inside the try
+  it('reads zero for a wrong coin address without asking the wallet', async () => {
+    await expect(setup().readBalance(coin, '0xbad')).resolves.toEqual({ asset: coin, amount: 0 });
+    expect(ethereum.request).not.toHaveBeenCalled();
+  });
+
+  it('fails for a wrong coin address when asked to', async () => {
+    await expect(setup().readBalance(coin, '0xbad', true)).rejects.toThrow(
+      "Provided address 0xbad is invalid, the capitalization checksum test failed, or it's an indirect IBAN address which can't be converted.",
+    );
+    expect(ethereum.request).not.toHaveBeenCalled();
+  });
+
+  // web3's promise was returned without waiting for it, so a failure of the wallet passed the catch
+  it.each([
+    ['an error', () => new Error('Wallet failed')],
+    ['an error object', () => ({ code: -32603, message: 'Internal error' })],
+  ])('passes on %s of the wallet for the coin balance even when not asked to', async (_case, value) => {
+    const failure = value();
+    answers.eth_getBalance = () => Promise.reject(failure);
+
+    await expect(setup().readBalance(coin, ADDRESS)).rejects.toBe(failure);
+    await expect(setup().readBalance(coin, ADDRESS, true)).rejects.toBe(failure);
+  });
+
+  it('passes on a user rejection of the coin balance with its code even when not asked to', async () => {
+    answers.eth_getBalance = () => Promise.reject({ code: 4001, message: 'User rejected' });
+
+    const reading = setup().readBalance(coin, ADDRESS);
+    await expect(reading).rejects.toBeInstanceOf(Error);
+    await expect(reading).rejects.toMatchObject({ code: 4001, message: 'User rejected' });
+  });
 });
 
 describe('createTransaction', () => {

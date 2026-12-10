@@ -10,6 +10,7 @@ import { timeout } from '../../util/utils';
 import { useWeb3 } from '../web3.hook';
 import {
   callToken,
+  checkAddress,
   encodeTransfer,
   getAccounts,
   getBalance,
@@ -274,6 +275,8 @@ export function useMetaMask(): MetaMaskInterface {
 
     try {
       if (asset.type === AssetType.COIN) {
+        // web3 threw a wrong address at once, into the catch below; a failure of the wallet passes on unchanged
+        checkAddress(address);
         return getBalance(ethereum(), address).then((balance) => ({
           asset,
           amount: toUsableNumber(balance).toNumber(),
