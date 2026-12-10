@@ -56,9 +56,18 @@ async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(1500);
 }
 
-/** createUser always sets a mail; an account without one is the case the backend sets a new mail at once for. */
+/**
+ * createUser always sets a mail; an account without one is the case the backend sets a new mail at once for. Setting
+ * the mail completed the account's contact step, which an account without a mail still has open.
+ */
 async function clearMail(userDataId: number): Promise<void> {
-  await withDb((client) => client.query(`UPDATE user_data SET mail = NULL WHERE id = $1`, [userDataId]));
+  await withDb(async (client) => {
+    await client.query(`UPDATE user_data SET mail = NULL WHERE id = $1`, [userDataId]);
+    await client.query(
+      `UPDATE kyc_step SET status = 'InProgress', result = NULL WHERE "userDataId" = $1 AND name = 'ContactData'`,
+      [userDataId],
+    );
+  });
 }
 
 async function mailOf(userDataId: number): Promise<string | null | undefined> {
@@ -328,8 +337,8 @@ test.describe('Account-changing link parameters (SEC-082, SEC-075)', () => {
     await page.evaluate((token) => window.localStorage.setItem('dfx.authenticationToken', token), expired);
     await page.goto('/login');
     await page.waitForLoadState('networkidle');
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="metamask"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="metamask"]').click();
 
     await expect
       .poll(
