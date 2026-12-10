@@ -487,7 +487,10 @@ Review 1 comment for that head (and `ci` on a draft) or a light run a person sta
 synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and `workflow_dispatch` with the inputs
   `pr`, `head` and `base`, or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
   exactly the step that fails a dispatch whose branch moved (exactly the keys `name`, `if`, `env` and `run`: no
-  `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass), or has a later step
+  `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass), or when the light
+  workflow or a light job has `defaults` (a `shell: 'true {0}'` there would neutralise that step), or the workflow `env`
+  is not exactly `NODE_VERSION: '24.x'`, or a light job has an `env` of its own (an inherited `BASH_ENV`, `ENV`,
+  `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*` or `PATH` would change what bash runs), or has a later step
   whose `if:` could run after a failed first step. The rule is syntactic and holds for every event: after one `${{ }}`
   around the whole value is unwrapped, any `${{` or `}}` left is refused (GitHub splits every embedded template out of
   a raw value, quotes or not, so `success() && '${{ always() }}'` would run); then, with function names in any case, an `if:` without a status function (`success()`, `failure()`,

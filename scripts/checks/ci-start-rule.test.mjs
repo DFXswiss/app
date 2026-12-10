@@ -157,6 +157,11 @@ export const isStaleStep = (step) =>
   // working-directory would let a moved branch pass.
   sortedJson(Object.keys(step)) === sortedJson(STALE_STEP_KEYS);
 export const STALE_STEP_KEYS = ['name', 'if', 'env', 'run'];
+// Nothing around the first step may change how it runs: no `defaults` (a `shell: 'true {0}'` would neutralise it) at
+// workflow or job level, and the inherited `env` is exactly this map, names and values (BASH_ENV, ENV, SHELLOPTS,
+// BASHOPTS, BASH_FUNC_* or PATH would change what bash runs). The light jobs carry no `env` of their own.
+export const LIGHT_WORKFLOW_ENV = { 'pr.yml': { NODE_VERSION: '24.x' } };
+export const LIGHT_JOB_ENV = {};
 // A later step of a light job may not run after a failed step. The rule is syntactic, so it holds for every event and
 // value: after `${{ }}` is unwrapped and with function names in any case, an `if:` without a status function is allowed
 // (GitHub adds `success() &&`); one with a status function is allowed only when it is exactly `success()` or a
@@ -1324,6 +1329,16 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
 
   // (c) Every job of a light workflow carries exactly the light gate (the summary job `!cancelled() && (gate)`).
   if (light.length > 0) {
+    if ('defaults' in (workflow ?? {})) fail('c', 'a light workflow has defaults; they could change how the fail-closed first step runs');
+    if (sortedJson(workflow?.env ?? {}) !== sortedJson(LIGHT_WORKFLOW_ENV[name] ?? {})) {
+      fail('c', `the workflow env must be exactly ${sortedJson(LIGHT_WORKFLOW_ENV[name] ?? {})}`);
+    }
+    for (const [id, job] of jobs) {
+      if ('defaults' in job) fail('c', `light job ${id} has defaults; they could change how the fail-closed first step runs`);
+      if (sortedJson(job.env ?? {}) !== sortedJson(LIGHT_JOB_ENV)) {
+        fail('c', `light job ${id} env must be exactly ${sortedJson(LIGHT_JOB_ENV)}`);
+      }
+    }
     const summaries = SUMMARY_JOBS[name] ?? [];
     for (const [id, job] of jobs) {
       if (summaries.includes(id)) {
@@ -2143,6 +2158,15 @@ export const MUTATIONS = [
   // Review 2: a cancelled dispatched run starts no guard run; cancelled() is no allowed later-step form.
   ['D01 guard on a cancelled dispatched PR CI run', 'a38-guard.yml', " && github.event.workflow_run.conclusion != 'cancelled'", '', ['j', 'k']],
   ['R19 a later step on cancelled()', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: cancelled()\n', ['c']],
+  // Neutralising the first step from outside: defaults and inherited env.
+  ['V01 workflow defaults with shell true', 'pr.yml', "env:\n  NODE_VERSION: '24.x'\n", "env:\n  NODE_VERSION: '24.x'\n\ndefaults:\n  run:\n    shell: 'true {0}'\n", ['c']],
+  ['V02 lint job defaults with shell true', 'pr.yml', '    name: Lint and Markdown format\n', "    name: Lint and Markdown format\n    defaults:\n      run:\n        shell: 'true {0}'\n", ['c']],
+  ['V03 summary job defaults', 'pr.yml', '    name: Build and test\n', '    name: Build and test\n    defaults:\n      run:\n        working-directory: /tmp\n', ['c']],
+  ['V04 workflow env BASH_ENV', 'pr.yml', "env:\n  NODE_VERSION: '24.x'\n", "env:\n  NODE_VERSION: '24.x'\n  BASH_ENV: /tmp/x\n", ['c']],
+  ['V05 Unit tests job env PATH', 'pr.yml', '    name: Unit tests\n', '    name: Unit tests\n    env:\n      PATH: /tmp\n', ['c']],
+  ['V06 extra workflow env name', 'pr.yml', "env:\n  NODE_VERSION: '24.x'\n", "env:\n  NODE_VERSION: '24.x'\n  EXTRA: '1'\n", ['c']],
+  ['V07 workflow env value changed', 'pr.yml', "env:\n  NODE_VERSION: '24.x'\n", "env:\n  NODE_VERSION: '22.x'\n", ['c']],
+  ['V08 Build widget job env BASH_FUNC', 'pr.yml', '    name: Build widget\n', "    name: Build widget\n    env:\n      BASH_FUNC_exit%%: '() { :; }'\n", ['c']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
@@ -2258,6 +2282,8 @@ const lightGood = [
   '        type: string',
   '      base:',
   '        type: string',
+  'env:',
+  "  NODE_VERSION: '24.x'",
   'concurrency:',
   `  group: ${lightGroup('light-pr-ci')}`,
   '  cancel-in-progress: true',
