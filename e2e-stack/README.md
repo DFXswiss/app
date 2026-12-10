@@ -212,13 +212,14 @@ from the checkout every time; there is no prebuilt image of them.
 - `fixtures/regtest.ts`: `payTo(address, sats)` pays from the funding wallet `e2e-funding` (up.sh mines its
   first 101 blocks), `mineBlocks(n)` confirms, `receiverAddress()` and `receivedSats(address)` give an
   address outside the wallet and what arrived there.
-- `fixtures/wallet-api.ts`: reads wallet-api's database (`walletDb`, `walletAccountOfCredential`,
+- `fixtures/wallet-api.ts`: queries wallet-api's database (`walletDb`, `walletAccountOfCredential`,
   `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
   `waitForAccountSynced`, `waitForSyncJobError`), and switches the outside world:
   `whileWalletApiUnreachable(run)` makes front-api's connection to wallet-api fail for the duration of
   `run` (the browser gets front-api's 503 `wallet-api unavailable`), and
   `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
-  (`setPriceMockMode` sets it without a callback). Switch back in a `finally`; the helpers that take a
+  (`setPriceMockMode` sets it without a callback; `whilePriceSeries({ 1: 'error' }, run)` changes only that of the
+  price series of some lengths in days). Switch back in a `finally`; the helpers that take a
   callback do it themselves.
 - `fixtures/bip84.ts`: `regtestReceiveAddress(mnemonic, index)` computes a regtest receive address from
   recovery words without the app or `@dfx.swiss/wallet`, so a test can check exported words against the
@@ -231,7 +232,8 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables.
+starting state; it does not write wallet-api's tables. The one exception is the case with a failing price
+source, which deletes points of the EUR price series so that the sync service asks for the series again.
 
 ## Frontend widget service
 

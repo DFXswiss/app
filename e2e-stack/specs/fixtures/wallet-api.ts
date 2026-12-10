@@ -168,6 +168,23 @@ export async function whilePriceSource<T>(mode: Exclude<PriceMockMode, 'ok'>, ru
   }
 }
 
+/**
+ * Runs `run` while the price source answers requests for the price series of the given lengths in days (as the sync
+ * service asks for them: 1, 7, 30, 365) with a failure each, and always restores valid answers. Current prices stay
+ * valid.
+ */
+export async function whilePriceSeries<T>(
+  modes: Record<string, Exclude<PriceMockMode, 'ok'>>,
+  run: () => Promise<T>,
+): Promise<T> {
+  await control(`${PRICE_MOCK_CONTROL_URL}/history-modes`, modes);
+  try {
+    return await run();
+  } finally {
+    await control(`${PRICE_MOCK_CONTROL_URL}/history-modes`, {});
+  }
+}
+
 /** The account wallet-api keeps for a passkey credential (base64url credential id). */
 export async function walletAccountOfCredential(credentialId: string): Promise<
   | {

@@ -1114,7 +1114,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
   from the wallet) is not exercised by these cases yet. The case with a failing price source
-  covers the current price only; it does not prove that a failing price series keeps its stored points. The wallet-api outage case switches wallet-link
+  deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
+  does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
   to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`

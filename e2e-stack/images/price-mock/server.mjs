@@ -7,7 +7,7 @@
 // Nothing else is served. The answers are fixed and deterministic, so a test can assert the fiat values the
 // wallet shows. The control port (not the price port) switches the answer between every response form the
 // sync service handles: a valid answer, a malformed one (it stores nothing), an HTTP error and a rate limit
-// (CoinGecko's 429). Requests carry no customer data; this server keeps only counters.
+// (CoinGecko's 429), for every request or only for the price series of some lengths. Requests carry no customer data; this server keeps only counters.
 import http from 'node:http';
 
 const PRICE_PORT = Number(process.env.PRICE_MOCK_PORT ?? 8080);
@@ -18,6 +18,8 @@ export const PRICES = Object.freeze({ chf: 72514.31, eur: 77810.2, usd: 90233.5 
 
 const MODES = ['ok', 'malformed', 'error', 'rate-limited'];
 let mode = 'ok';
+// The answer of `market_chart` per `days` value, where it differs from `mode`.
+let historyModes = {};
 const counts = { quote: 0, history: 0, other: 0 };
 
 function json(res, status, body) {
@@ -26,7 +28,7 @@ function json(res, status, body) {
   res.end(text);
 }
 
-function failByMode(res) {
+function failByMode(res, mode) {
   if (mode === 'error') {
     json(res, 500, { error: 'internal error' });
     return true;
@@ -40,7 +42,7 @@ function failByMode(res) {
 
 function quote(url, res) {
   counts.quote += 1;
-  if (failByMode(res)) return;
+  if (failByMode(res, mode)) return;
   if (mode === 'malformed') return json(res, 200, { bitcoin: { chf: 'not a number' } });
   if (url.searchParams.get('ids') !== 'bitcoin') return json(res, 200, {});
   const currencies = (url.searchParams.get('vs_currencies') ?? '').split(',').filter((c) => c in PRICES);
@@ -68,10 +70,11 @@ function series(currency, days) {
 
 function history(url, res) {
   counts.history += 1;
-  if (failByMode(res)) return;
-  if (mode === 'malformed') return json(res, 200, { prices: [['x', 1]] });
   const currency = url.searchParams.get('vs_currency');
   const days = url.searchParams.get('days') ?? '';
+  const historyMode = historyModes[days] ?? mode;
+  if (failByMode(res, historyMode)) return;
+  if (historyMode === 'malformed') return json(res, 200, { prices: [['x', 1]] });
   if (!(currency in PRICES) || !/^(?:max|[1-9][0-9]{0,4})$/.test(days)) {
     return json(res, 400, { error: 'invalid vs_currency or days' });
   }
@@ -104,12 +107,13 @@ function readBody(req) {
   });
 }
 
-// Control: GET /health, GET /state, PUT /mode {"mode": "ok" | "malformed" | "error" | "rate-limited"}.
+// Control: GET /health, GET /state, PUT /mode {"mode": "ok" | "malformed" | "error" | "rate-limited"},
+// PUT /history-modes {"<days>": <mode>, ...} (replaces the earlier ones; {} removes them).
 http
   .createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://price-mock');
     if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { status: 'ok' });
-    if (req.method === 'GET' && url.pathname === '/state') return json(res, 200, { mode, counts, prices: PRICES });
+    if (req.method === 'GET' && url.pathname === '/state') return json(res, 200, { mode, historyModes, counts, prices: PRICES });
     if (req.method === 'PUT' && url.pathname === '/mode') {
       let next;
       try {
@@ -120,6 +124,19 @@ http
       if (!MODES.includes(next)) return json(res, 400, { error: `mode must be one of ${MODES.join(', ')}` });
       mode = next;
       return json(res, 200, { mode });
+    }
+    if (req.method === 'PUT' && url.pathname === '/history-modes') {
+      let next;
+      try {
+        next = Object.entries(JSON.parse(await readBody(req)));
+      } catch {
+        return json(res, 400, { error: 'body must be a JSON object' });
+      }
+      if (!next.every(([, value]) => MODES.includes(value))) {
+        return json(res, 400, { error: `mode must be one of ${MODES.join(', ')}` });
+      }
+      historyModes = Object.fromEntries(next);
+      return json(res, 200, { historyModes });
     }
     json(res, 404, { error: 'not found' });
   })

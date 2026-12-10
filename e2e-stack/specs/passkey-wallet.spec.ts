@@ -16,7 +16,7 @@
  * invitation the server already has signing in no more on its own while a new invitation link does again, also over
  * an open DFX session of another account.
  *
- * What the tests plant: nothing in wallet-api; the invitation cases add referrers and their invitation wallets to the
+ * What the tests plant: in wallet-api only a gap in the EUR price series (the failing price source); the invitation cases add referrers and their invitation wallets to the
  * DFX database (fixtures/invitation.ts). The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
@@ -65,6 +65,7 @@ import {
   setPriceMockMode,
   setWalletApiReachable,
   walletDb,
+  whilePriceSeries,
   whilePriceSource,
   whileWalletApiUnreachable,
   waitForSyncJobError,
@@ -120,8 +121,9 @@ test.describe('Passkey wallet with wallet-api', () => {
   });
 
   test('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
-    // Three price-source failures, each waiting for a run of the sync service's price job (every 30 seconds).
-    test.setTimeout(900_000);
+    // The failing price series waits for a run of the sync service's series jobs (every 10 minutes), the three
+    // failures of the current price each for one of its price job (every 30 seconds).
+    test.setTimeout(1_500_000);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E receive wallet');
@@ -154,10 +156,49 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByRole('button', { name: '1D', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
 
-    // The price source fails in each known way (HTTP 500, a malformed answer, CoinGecko's rate limit) for the
-    // current price: wallet-api keeps what it stored, so a reload still values the wallet, and its price route
-    // still answers the stored price. A failing series is not driven: its job runs every 10 minutes and asks the
-    // source only for a series that lacks points.
+    // The price source fails in each known way (HTTP 500, a malformed answer, CoinGecko's rate limit) for the price
+    // series: the sync service stores nothing and keeps the points it has, so a reload still values the wallet. It
+    // asks for a series only while that lacks points, so each EUR series gets a gap first. All series jobs run
+    // together, every 10 minutes; each gets another failure.
+    const failingSeries = [
+      { period: '1d', days: '1', mode: 'error', gap: ['14 hours', '10 hours'], kept: ['9 hours', '1 hour'] },
+      { period: '1w', days: '7', mode: 'malformed', gap: ['4 days', '3 days'], kept: ['2 days', '6 hours'] },
+      { period: '1m', days: '30', mode: 'rate-limited', gap: ['18 days', '12 days'], kept: ['10 days', '2 days'] },
+    ] as const;
+    const now = new Date();
+    const eurPoints = (period: string, [from, to]: readonly [string, string]): Promise<unknown[]> =>
+      walletDb(
+        `SELECT "time", price FROM price_point WHERE currency = 'eur' AND resolution = $1
+           AND "time" BETWEEN $2::timestamptz - $3::interval AND $2::timestamptz - $4::interval ORDER BY "time"`,
+        [period, now, from, to],
+      );
+    const keptBefore = await Promise.all(failingSeries.map(({ period, kept }) => eurPoints(period, kept)));
+    for (const points of keptBefore) expect(points.length).toBeGreaterThan(0);
+    await whilePriceSeries(Object.fromEntries(failingSeries.map(({ days, mode }) => [days, mode])), async () => {
+      for (const { period, gap } of failingSeries) {
+        expect((await eurPoints(period, gap)).length).toBeGreaterThan(0);
+        await walletDb(
+          `DELETE FROM price_point WHERE currency = 'eur' AND resolution = $1
+             AND "time" BETWEEN $2::timestamptz - $3::interval AND $2::timestamptz - $4::interval`,
+          [period, now, ...gap],
+        );
+      }
+      const [error, malformed, rateLimited] = await Promise.all(
+        failingSeries.map(({ period }) => waitForSyncJobError(`price-history-${period}`, null, 660_000)),
+      );
+      expect(error).toContain('eur: price-mock answered 500');
+      expect(malformed).toContain('eur: ');
+      expect(malformed).not.toContain('answered');
+      expect(rateLimited).toContain('eur: price-mock answered 429');
+      for (const [index, { period, gap, kept }] of failingSeries.entries()) {
+        expect(await eurPoints(period, gap)).toEqual([]);
+        expect(await eurPoints(period, kept)).toEqual(keptBefore[index]);
+      }
+      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
+    });
+
+    // The same failures for the current price: wallet-api keeps what it stored, so a reload still values the wallet,
+    // and its price route still answers the stored price.
     await whilePriceSource('error', async () => {
       let quoteError: string | null = null;
       for (const mode of ['error', 'malformed', 'rate-limited'] as const) {
