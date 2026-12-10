@@ -1122,6 +1122,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   account (it lasts until the next run of the `portfolio` job, so a screen check would race the job), a stale answer
   (it needs the job or the chain tip to stop for two minutes), or Ethereum and Spark assets (their families are off
   in wallet-api's `loc` environment); a green run proves none of them, and its values come from the price mock.
+  The EUR and CHF balances of a linked DFX account (assets `fiat:EUR` and `fiat:CHF` of the source `fiat`,
+  wallet-api#119) have no real case either: one needs wallet-api's switches `fiatBalances` and `dfxHistory` on in
+  `loc` and a linked DFX account with fiat balances in the harness's API, which the harness cannot produce; only the
+  unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` check those rows, against fixtures.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
   and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on

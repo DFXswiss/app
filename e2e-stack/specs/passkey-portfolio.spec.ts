@@ -22,6 +22,12 @@
  * 30 seconds, so a screen check of it would race the job), a stale answer (it needs the job or the chain tip to stop
  * for two minutes), and Ethereum or Spark assets (their families are off in wallet-api's loc environment). The unit
  * tests and the visual gate show these states with answers of the contract.
+ *
+ * Not covered either, and no case is written for it yet: the EUR and CHF balances of a linked DFX account (assets
+ * fiat:EUR and fiat:CHF of the source fiat, DFXswiss/wallet-api#119). Such a case needs wallet-api's switches
+ * fiatBalances and dfxHistory on in its loc environment and a linked DFX account with fiat balances in the harness's
+ * API, which the harness cannot produce today; only the unit tests passkey-portfolio.test.ts and
+ * passkey-asset-list.test.tsx check those rows, against fixtures.
  */
 
 import type { Page } from '@playwright/test';
