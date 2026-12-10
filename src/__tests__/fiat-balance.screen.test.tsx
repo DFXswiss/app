@@ -82,6 +82,7 @@ jest.mock('../hooks/fiat-balance.hook', () => ({
 }));
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { webcrypto } from 'crypto';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import FiatBalanceScreen, {
   fiatErrorCode,
@@ -133,6 +134,12 @@ const SELL = {
   estimatedAmount: 80.12,
   isValid: true,
 };
+
+// jsdom has no Web Crypto; the browser's random source of the order keys is Node's here.
+Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
+
+// An Idempotency-Key the DFX API accepts: 16 to 64 letters, digits, - or _.
+const KEY = /^[A-Za-z0-9_-]{16,64}$/;
 
 function apiError(code: string, message = 'refused'): Error {
   return Object.assign(new Error(message), { code });
@@ -423,7 +430,7 @@ describe('FiatBalanceScreen', () => {
       expect(button).toBeEnabled();
 
       await press('Buy');
-      expect(mockBuy).toHaveBeenCalledWith({ currency: 'EUR', amount: 25.5, assetId: 1 });
+      expect(mockBuy).toHaveBeenCalledWith({ currency: 'EUR', amount: 25.5, assetId: 1 }, expect.stringMatching(KEY));
       expect(screen.getByRole('status')).toHaveTextContent('Your order was placed.');
       expect(screen.getByTestId('fiat-order')).toHaveTextContent(fiat(25.5, 'EUR'));
       expect(screen.getByTestId('fiat-order')).toHaveTextContent('Reserved');
@@ -459,8 +466,62 @@ describe('FiatBalanceScreen', () => {
       type('Amount in CHF', input);
 
       await press('Buy');
-      expect(mockBuy).toHaveBeenCalledWith({ currency: 'CHF', amount: 1234.5, assetId: 1 });
+      expect(mockBuy).toHaveBeenCalledWith({ currency: 'CHF', amount: 1234.5, assetId: 1 }, expect.stringMatching(KEY));
     });
+
+    it('sends a retry of the same buy with its key and a changed buy with a new one', async () => {
+      mockBuy.mockRejectedValueOnce(new Error('Network error: Failed to fetch'));
+      mockBuy.mockRejectedValueOnce(apiError('INSUFFICIENT_BALANCE'));
+      mockBuy.mockRejectedValueOnce(apiError('INSUFFICIENT_BALANCE'));
+      mockBuy.mockResolvedValueOnce(ORDER);
+      renderAt('?action=buy&currency=EUR');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount in EUR', '25.50');
+
+      await press('Buy');
+      await press('Buy');
+      type('Amount in EUR', '20');
+      await press('Buy');
+      type('Amount in EUR', '25.5');
+      await press('Buy');
+
+      const [first, retry, changed, back] = mockBuy.mock.calls;
+      expect(first).toEqual([{ currency: 'EUR', amount: 25.5, assetId: 1 }, expect.stringMatching(KEY)]);
+      expect(retry).toEqual(first);
+      expect(changed[0]).toEqual({ currency: 'EUR', amount: 20, assetId: 1 });
+      expect(changed[1]).not.toBe(first[1]);
+      // The same request again is the same order for the API: it answers the first one instead of placing a second.
+      expect(back).toEqual(first);
+      expect(screen.getByRole('status')).toHaveTextContent('Your order was placed.');
+    });
+
+    it('starts a new order with a new key on the next visit of the page', async () => {
+      mockBuy.mockRejectedValue(apiError('INSUFFICIENT_BALANCE'));
+      for (let visit = 0; visit < 2; visit++) {
+        const view = renderAt('?action=buy&currency=EUR');
+        fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+        type('Amount in EUR', '10');
+        await press('Buy');
+        view.unmount();
+      }
+
+      const [first, second] = mockBuy.mock.calls;
+      expect(second[0]).toEqual(first[0]);
+      expect(second[1]).not.toBe(first[1]);
+    });
+
+    it.each(['IDEMPOTENCY_KEY_INVALID', 'IDEMPOTENCY_KEY_REUSED'])(
+      'shows the general failure text for the refusal %s',
+      async (code) => {
+        mockBuy.mockRejectedValue(apiError(code, 'Idempotency-Key refused'));
+        renderAt('?action=buy&currency=EUR');
+        fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+        type('Amount in EUR', '10');
+
+        await press('Buy');
+        expect(screen.getByTestId('error-hint')).toHaveTextContent('Something went wrong. Please try again.');
+      },
+    );
 
     it('offers no asset without a session', () => {
       mockSession = undefined;
@@ -734,8 +795,32 @@ describe('FiatBalanceScreen', () => {
       type('Amount in CHF', '40');
 
       await press('Pay out');
-      expect(mockPayout).toHaveBeenCalledWith({ currency: 'CHF', amount: 40, bankAccountId: 3 });
+      expect(mockPayout).toHaveBeenCalledWith(
+        { currency: 'CHF', amount: 40, bankAccountId: 3 },
+        expect.stringMatching(KEY),
+      );
       expect(screen.getByTestId('fiat-order')).toHaveTextContent('Processing');
+    });
+
+    it('sends a retry of the same payout with its key and a payout to another account with a new one', async () => {
+      mockPayout.mockRejectedValueOnce(new Error('Network error: Failed to fetch'));
+      mockPayout.mockRejectedValueOnce(apiError('BANK_ACCOUNT_NOT_VERIFIED'));
+      mockPayout.mockRejectedValueOnce(apiError('BANK_ACCOUNT_NOT_VERIFIED'));
+      renderAt('?action=payout&currency=CHF');
+      fireEvent.change(screen.getByLabelText('Bank account'), { target: { value: '3' } });
+      type('Amount in CHF', '40');
+
+      await press('Pay out');
+      await press('Pay out');
+      fireEvent.change(screen.getByLabelText('Bank account'), { target: { value: '4' } });
+      await press('Pay out');
+
+      const [first, retry, other] = mockPayout.mock.calls;
+      expect(first).toEqual([{ currency: 'CHF', amount: 40, bankAccountId: 3 }, expect.stringMatching(KEY)]);
+      expect(retry).toEqual(first);
+      expect(other[0]).toEqual({ currency: 'CHF', amount: 40, bankAccountId: 4 });
+      expect(other[1]).toMatch(KEY);
+      expect(other[1]).not.toBe(first[1]);
     });
 
     it('waits for the bank accounts', () => {

@@ -7,7 +7,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
 import { resubmitSellPayment } from '../components/home/wallet/passkey-payment';
@@ -25,6 +25,7 @@ import {
   FiatBalanceDeposit,
   FiatBalanceOrder,
   FiatBalanceSell,
+  newIdempotencyKey,
   useFiatBalance,
 } from '../hooks/fiat-balance.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
@@ -62,6 +63,10 @@ const ERROR_TEXTS: Record<string, string> = {
   BANK_ACCOUNT_NOT_VERIFIED: 'This bank account is not verified yet.',
   INSUFFICIENT_BALANCE: 'Your available balance is too low for this amount.',
   TRANSACTIONS_PAUSED: 'This function is paused at the moment. Please try again later.',
+  // The page sends a valid key and one request per key (useOrderKey), so the API's two key refusals mean a fault, not
+  // something the customer can change.
+  IDEMPOTENCY_KEY_INVALID: 'Something went wrong. Please try again.',
+  IDEMPOTENCY_KEY_REUSED: 'Something went wrong. Please try again.',
 };
 
 // A refused sale (`isValid: false`) names a quote error of the DFX API (`QuoteError`, `AmountTooLow`, …), not one of the
@@ -451,6 +456,22 @@ function useOrder<T>(): {
   return { busy, failure, result, submit, reset };
 }
 
+// The Idempotency-Key of each buy or payout of a panel, as the fiat balance routes ask the client to send it: a request
+// the panel sends again unchanged (after a lost answer, an error or a refusal) keeps its key, so the API places that
+// order at most once and answers the first one; a changed request is another order and gets a new key. The keys live as
+// long as the panel, so the next visit of the page starts new orders.
+function useOrderKey(): (request: object) => string {
+  const keys = useRef(new Map<string, string>());
+  return (request) => {
+    const body = JSON.stringify(request);
+    const known = keys.current.get(body);
+    if (known !== undefined) return known;
+    const key = newIdempotencyKey();
+    keys.current.set(body, key);
+    return key;
+  };
+}
+
 function OrderDone({ order }: { order: FiatBalanceOrder }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   return (
@@ -474,6 +495,7 @@ function BuyPanel({ currency }: PanelProps): JSX.Element {
   const [amount, setAmount] = useState('');
   const [assetId, setAssetId] = useState('');
   const order = useOrder<FiatBalanceOrder>();
+  const orderKey = useOrderKey();
   const parsed = parseFiatAmount(amount, locale);
 
   if (order.result) return <OrderDone order={order.result} />;
@@ -495,7 +517,10 @@ function BuyPanel({ currency }: PanelProps): JSX.Element {
         label={translate(SCREEN, 'Buy')}
         isLoading={order.busy}
         disabled={parsed === undefined || !assetId}
-        onClick={() => void order.submit(() => buy({ currency, amount: parsed as number, assetId: Number(assetId) }))}
+        onClick={() => {
+          const request = { currency, amount: parsed as number, assetId: Number(assetId) };
+          void order.submit(() => buy(request, orderKey(request)));
+        }}
       />
     </StyledVerticalStack>
   );
@@ -632,6 +657,7 @@ function PayoutPanel({ currency }: PanelProps): JSX.Element {
   const [amount, setAmount] = useState('');
   const [accountId, setAccountId] = useState('');
   const order = useOrder<FiatBalanceOrder>();
+  const orderKey = useOrderKey();
   const parsed = parseFiatAmount(amount, locale);
   const accounts = (bankAccounts ?? []).filter((account) => account.active);
 
@@ -670,9 +696,10 @@ function PayoutPanel({ currency }: PanelProps): JSX.Element {
         label={translate(SCREEN, 'Pay out')}
         isLoading={order.busy}
         disabled={parsed === undefined || !accountId}
-        onClick={() =>
-          void order.submit(() => payout({ currency, amount: parsed as number, bankAccountId: Number(accountId) }))
-        }
+        onClick={() => {
+          const request = { currency, amount: parsed as number, bankAccountId: Number(accountId) };
+          void order.submit(() => payout(request, orderKey(request)));
+        }}
       />
     </StyledVerticalStack>
   );

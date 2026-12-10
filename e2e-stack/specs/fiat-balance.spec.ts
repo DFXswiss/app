@@ -11,6 +11,7 @@
  * here.
  */
 
+import type { Page } from '@playwright/test';
 import { apiGet, expect, gotoWithSession, normPath, test } from './fixtures';
 import { cleanupCreatedData, createBankAccount, createUser, TEST_IBAN } from './fixtures/factories';
 
@@ -30,6 +31,20 @@ let walletIndex = 9100;
 function nextWalletIndex(): number {
   walletIndex += 1;
   return walletIndex;
+}
+
+// The Idempotency-Key format the DFX API accepts on a buy and a payout of the balance.
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,64}$/;
+
+// The Idempotency-Key header of every POST the page sends to a route, in order; the request itself is not touched.
+function idempotencyKeys(page: Page, path: string): (string | undefined)[] {
+  const keys: (string | undefined)[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith(path)) {
+      keys.push(request.headers()['idempotency-key']);
+    }
+  });
+  return keys;
 }
 
 async function verifiedUser(tag: string) {
@@ -71,9 +86,19 @@ test.describe('Fiat balance orders', () => {
     await expect(asset.locator('option')).not.toHaveCount(1, { timeout: 15000 });
     await asset.selectOption({ index: 1 });
     await page.getByLabel('Amount in CHF').fill('25');
-    await page.getByRole('button', { name: 'Buy', exact: true }).click();
+    const keys = idempotencyKeys(page, '/v1/fiatBalance/buy');
+    const button = page.getByRole('button', { name: 'Buy', exact: true });
+    await button.click();
 
-    await expect(page.getByText('Your available balance is too low for this amount.')).toBeVisible({ timeout: 15000 });
+    // The API accepted the key (a missing or malformed one is refused before the balance is read).
+    const refusal = page.getByText('Your available balance is too low for this amount.');
+    await expect(refusal).toBeVisible({ timeout: 15000 });
+    // A second try of the same buy is the same order for the API: it carries the key of the first.
+    await button.click();
+    await expect.poll(() => keys.length, { timeout: 15000 }).toBe(2);
+    await expect(refusal).toBeVisible();
+    expect(keys[0]).toMatch(IDEMPOTENCY_KEY);
+    expect(keys[1]).toBe(keys[0]);
     const orders = await apiGet<Order[]>('fiatBalance/orders', { jwt: user.jwt });
     expect(orders.filter((order) => order.type === 'Buy')).toEqual([]);
   });
@@ -87,9 +112,20 @@ test.describe('Fiat balance orders', () => {
     await expect(account.locator('option')).toHaveCount(2, { timeout: 15000 });
     await account.selectOption({ index: 1 });
     await page.getByLabel('Amount in CHF').fill('10');
-    await page.getByRole('button', { name: 'Pay out', exact: true }).click();
+    const keys = idempotencyKeys(page, '/v1/fiatBalance/payout');
+    const button = page.getByRole('button', { name: 'Pay out', exact: true });
+    await button.click();
 
-    await expect(page.getByText('Your available balance is too low for this amount.')).toBeVisible({ timeout: 15000 });
+    const refusal = page.getByText('Your available balance is too low for this amount.');
+    await expect(refusal).toBeVisible({ timeout: 15000 });
+    // Another amount is another order: it gets a new key.
+    await page.getByLabel('Amount in CHF').fill('12');
+    await button.click();
+    await expect.poll(() => keys.length, { timeout: 15000 }).toBe(2);
+    await expect(refusal).toBeVisible();
+    expect(keys[0]).toMatch(IDEMPOTENCY_KEY);
+    expect(keys[1]).toMatch(IDEMPOTENCY_KEY);
+    expect(keys[1]).not.toBe(keys[0]);
     const orders = await apiGet<Order[]>('fiatBalance/orders', { jwt: user.jwt });
     expect(orders.filter((order) => order.type === 'Payout')).toEqual([]);
   });

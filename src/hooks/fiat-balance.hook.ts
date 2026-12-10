@@ -89,11 +89,25 @@ export interface FiatBalancePayoutRequest {
   bankAccountId: number;
 }
 
+// `POST fiatBalance/buy` and `POST fiatBalance/payout` require this header: 16 to 64 characters of letters, digits, `-`
+// and `_`. The API places one order per key and account: the same key with the same body answers the order the first
+// request placed (201), the same key with another body is refused (422 `IDEMPOTENCY_KEY_REUSED`), a missing or
+// malformed key too (400 `IDEMPOTENCY_KEY_INVALID`), and a refused request stores nothing. `PUT fiatBalance/sell`
+// places no order and takes no key.
+export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
+
+// A new key for a new order: 32 hexadecimal characters from the browser's random source.
+export function newIdempotencyKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export interface FiatBalanceApi {
   getDeposit: (currency: FiatBalanceCurrency) => Promise<FiatBalanceDeposit>;
-  buy: (request: FiatBalanceBuyRequest) => Promise<FiatBalanceOrder>;
+  /** `idempotencyKey`: new for every new order, the same for every retry of it with the same request. */
+  buy: (request: FiatBalanceBuyRequest, idempotencyKey: string) => Promise<FiatBalanceOrder>;
   sell: (request: FiatBalanceSellRequest) => Promise<FiatBalanceSell>;
-  payout: (request: FiatBalancePayoutRequest) => Promise<FiatBalanceOrder>;
+  /** `idempotencyKey`: new for every new order, the same for every retry of it with the same request. */
+  payout: (request: FiatBalancePayoutRequest, idempotencyKey: string) => Promise<FiatBalanceOrder>;
 }
 
 export function useFiatBalance(): FiatBalanceApi {
@@ -103,9 +117,21 @@ export function useFiatBalance(): FiatBalanceApi {
     () => ({
       getDeposit: (currency) =>
         call<FiatBalanceDeposit>({ url: `fiatBalance/deposit?currency=${currency}`, method: 'GET' }),
-      buy: (data) => call<FiatBalanceOrder>({ url: 'fiatBalance/buy', method: 'POST', data }),
+      buy: (data, idempotencyKey) =>
+        call<FiatBalanceOrder>({
+          url: 'fiatBalance/buy',
+          method: 'POST',
+          data,
+          headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+        }),
       sell: (data) => call<FiatBalanceSell>({ url: 'fiatBalance/sell', method: 'PUT', data }),
-      payout: (data) => call<FiatBalanceOrder>({ url: 'fiatBalance/payout', method: 'POST', data }),
+      payout: (data, idempotencyKey) =>
+        call<FiatBalanceOrder>({
+          url: 'fiatBalance/payout',
+          method: 'POST',
+          data,
+          headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+        }),
     }),
     [call],
   );
