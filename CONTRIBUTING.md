@@ -944,8 +944,10 @@ without an arm64 build, and the dev server needs none of their install scripts.
 colour scheme, disabled animations and a hidden caret (a spec that needs
 `prefers-reduced-motion` sets it itself; the gate does not force it). The gate
 reaches no deployed environment: the API address of the dev server is a closed
-local port (`http://127.0.0.1:9`), every request to another host fails at once,
-and each spec answers the API calls it needs with `page.route`. Gate specs import
+local port (`http://127.0.0.1:9`), its own address (`REACT_APP_PUBLIC_URL`, on
+which the app builds its links) is the dev server (`http://localhost:3001`),
+every request to another host fails at once, and each spec answers the API calls
+it needs with `page.route`. Gate specs import
 `test` and `expect` from `e2e/visual/fixtures.ts`: it answers pictures of other
 hosts (the DFX logo, the wallet card background, tiles, partner logos) from the
 copies in `e2e/fixtures/external/<host>/<path>`. A picture without a copy fails

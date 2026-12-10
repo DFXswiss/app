@@ -25,10 +25,13 @@ The `/wallet` unlock-form cases and the payment simulation cases open `http://lo
 
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
-The api service in `compose.yml` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`
-(it overrides the older value in `env/api.env`). `Scorechain`,
-`UserDataRiskStatus`, `Buy`, `Sell` and `SupportDebug` are request-path gates, not jobs, so still no cron runs. Swap stays off through the
-API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
+The api service in `compose.yml` sets
+`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool`
+(it overrides the older value in `env/api.env`). `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
+`SupportDebug` and `PaymentLinkPayment` are request-path gates, not jobs. `Lightning` opens the Lightning request
+gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` is the
+one job that runs: every minute it fills the pool of per-quote EVM payment addresses. No job of the processing chain
+runs. Swap stays off through the API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
 
@@ -255,6 +258,7 @@ The self-reference check is deliberately conservative for a key spanning several
 | Full **Sumsub / IdNow** KYC completion                           | External ident providers mocked; use `createKycStep` + SQL `kycLevel`                                                                                                                                                                                                   |
 | Mail **verification codes** after first mail                     | Mail sending disabled; first `PUT /v2/user/mail` applies immediately when mail was null                                                                                                                                                                                 |
 | Real **Lightning** payment-link API path                         | No Lightning deposits from EVM seed; factory uses SQL synthetic Lightning deposit                                                                                                                                                                                       |
+| EVM payment-link **pay-in**                                      | The API assigns the quote its own address and prices it, but no chain node or Alchemy webhook reports a transfer to it; a reported transaction is recorded unproven, never proven                                                                                       |
 | Direct **call_queue** row                                        | Derived view only — set phone status / AML reason                                                                                                                                                                                                                       |
 | Mail-login + **TOTP** second factor                              | Staff/mail login with TOTP is not automated here. Elevated (KYC-gated) access via `loginAs` for Admin/Compliance/Support/RealUnit **is** reliable after global.setup seeds staff KYC clearance — only the mail+TOTP path remains unautomated.                           |
 | Payout / batch **Complete** with on-chain `txId` from real chain | No blockchain nodes; factory sets placeholder `txId` / amounts for UI only                                                                                                                                                                                              |
