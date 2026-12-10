@@ -18,7 +18,26 @@ export interface TrezorError {
 // (`Method_Interrupted`, text "Popup closed"), refused the permission in Suite, cancelled in Suite or cancelled on the
 // device. Texts differ between Suite desktop and Suite Web, so the code decides; the text checks cover answers
 // without a code.
+//
+// A Suite Web popup that the browser blocks, or whose hidden bootstrap frame or handshake fails, answers the call that
+// opened it with `Handshake_Error` (or the failure's own text without a cancel code), so it stays an error. Connect 10
+// (popup/abstract.js `handleOpenFailure`, and `reset` when a new call finds the popup busy) also answers every *other*
+// call still pending with `Method_Interrupted` and the text "Popup closed", the same answer as a closed popup. That is
+// why the hook never lets two Connect calls overlap (`serialized`): then `Method_Interrupted` only reaches a call when
+// the user closed the popup or Suite.
 const CANCEL_CODES = ['Method_Interrupted', 'Method_PermissionsNotGranted', 'Method_Cancel', 'Failure_ActionCancelled'];
+
+let pendingCall: Promise<unknown> = Promise.resolve();
+
+// Runs one Trezor Connect call after the one before has ended, whatever its outcome.
+function serialized<T>(call: () => Promise<T>): Promise<T> {
+  const result = pendingCall.then(call);
+  pendingCall = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
 
 export function isUserCancel({ message, code }: TrezorError): boolean {
   return (
@@ -86,13 +105,14 @@ export function useTrezor(): TrezorInterface {
   }
 
   async function connect(wallet: TrezorWallet, addressType: BitcoinAddressType): Promise<string> {
-    const result =
+    const result = await serialized(() =>
       wallet === WalletType.TREZOR_BTC
-        ? await TrezorConnect.getAddress({
+        ? TrezorConnect.getAddress({
             path: KeyPath.BTC(0, addressType).address(0),
             showOnTrezor: false,
           })
-        : await TrezorConnect.ethereumGetAddress({ path: KeyPath.ETH(0).address(0), showOnTrezor: false });
+        : TrezorConnect.ethereumGetAddress({ path: KeyPath.ETH(0).address(0), showOnTrezor: false }),
+    );
 
     if (result.success) {
       return result.payload.address;
@@ -108,7 +128,7 @@ export function useTrezor(): TrezorInterface {
     accountIndex: number,
     addressType: BitcoinAddressType,
   ): Promise<string[]> {
-    const addressBundle = [];
+    const addressBundle: { path: string; showOnTrezor: boolean }[] = [];
 
     for (let i = startIndex; i < startIndex + count; i++) {
       addressBundle.push({
@@ -120,10 +140,11 @@ export function useTrezor(): TrezorInterface {
       });
     }
 
-    const result =
+    const result = await serialized(() =>
       wallet === WalletType.TREZOR_BTC
-        ? await TrezorConnect.getAddress({ bundle: addressBundle })
-        : await TrezorConnect.ethereumGetAddress({ bundle: addressBundle });
+        ? TrezorConnect.getAddress({ bundle: addressBundle })
+        : TrezorConnect.ethereumGetAddress({ bundle: addressBundle }),
+    );
 
     if (result.success) {
       return result.payload.map((p) => p.address);
@@ -139,17 +160,18 @@ export function useTrezor(): TrezorInterface {
     addressIndex: number,
     addressType: BitcoinAddressType,
   ): Promise<string> {
-    const result =
+    const result = await serialized(() =>
       wallet === WalletType.TREZOR_BTC
-        ? await TrezorConnect.signMessage({
+        ? TrezorConnect.signMessage({
             path: KeyPath.BTC(accountIndex, addressType).address(addressIndex),
             message: msg,
             coin: 'btc',
           })
-        : await TrezorConnect.ethereumSignMessage({
+        : TrezorConnect.ethereumSignMessage({
             path: KeyPath.ETH(accountIndex).address(addressIndex),
             message: msg,
-          });
+          }),
+    );
 
     if (result.success) {
       return result.payload.signature;

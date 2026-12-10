@@ -214,6 +214,38 @@ describe('useTrezor', () => {
     });
   });
 
+  describe('one call at a time', () => {
+    it('starts a call only after the one before has ended', async () => {
+      let answerFirst: (value: unknown) => void = () => undefined;
+      mockGetAddress.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)));
+      mockSignMessage.mockResolvedValue({ success: true, payload: { signature: 'btc-signature' } });
+      const hook = trezor();
+
+      const first = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
+      const second = hook.signMessage('message', WalletType.TREZOR_BTC, 0, 0, BitcoinAddressType.NATIVE_SEGWIT);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(mockSignMessage).not.toHaveBeenCalled();
+
+      answerFirst({ success: true, payload: { address: 'bc1q-first' } });
+
+      await expect(first).resolves.toBe('bc1q-first');
+      await expect(second).resolves.toBe('btc-signature');
+    });
+
+    it('runs the next call also after a call that threw', async () => {
+      mockGetAddress
+        .mockRejectedValueOnce(new Error('Connect failed'))
+        .mockResolvedValueOnce({ success: true, payload: { address: 'bc1q-first' } });
+      const hook = trezor();
+
+      const first = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
+      const second = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
+
+      await expect(first).rejects.toThrow('Connect failed');
+      await expect(second).resolves.toBe('bc1q-first');
+    });
+  });
+
   describe('fetchAddresses', () => {
     it('loads a bundle of Bitcoin addresses from the start index', async () => {
       mockGetAddress.mockResolvedValue({ success: true, payload: [{ address: 'bc1-a' }, { address: 'bc1-b' }] });
