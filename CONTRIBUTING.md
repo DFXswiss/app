@@ -300,7 +300,9 @@ Review 1 comment:
    additionally needs the label `ci` at that moment.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), or by an agent on a
    person's explicit order. No suite is deleted.
-4. A newer commit cancels everything of the older one at once.
+4. A newer commit cancels everything of the older one at once. GitHub's limits on this (skip markers, the close of a
+   conflicted pull request, a release pull request that a newer commit leaves conflicted) are listed under
+   [What runs where](#what-runs-where).
 5. The deploy workflows keep their serialization.
 
 The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
@@ -455,7 +457,9 @@ GitHub would treat it as the release branch in every expression. No two branches
 `fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy
 groups, and a push of one would cancel the runs of the other.
 
-**A newer commit, or closing the pull request, cancels the older run.** The light runs share one concurrency group per
+**A newer commit, or closing the pull request, cancels the older run,** within the limits listed below (skip
+markers, the close of a conflicted pull request, a release pull request that a newer commit leaves conflicted). The
+light runs share one concurrency group per
 head branch,
 `light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}`
 (a release pull request run is keyed by its number, so it never cancels the push run of `develop` or `staging`). Every
@@ -472,7 +476,8 @@ those). Every other closed pull request (into `staging` or `main`, a release pul
 or `main`, a fork) is keyed by its number (`pr:<number>`): closing it cancels its own runs, which use that key (a
 release pull request's light run), and never a run of a branch of this repository, so never a push run of `develop`,
 `staging` or `main`. The two control runs of a release pull request (`a38 pr event`, `Release source branch`) take
-seconds and are not cancelled by its close; a newer event of the same pull request cancels them. The
+seconds and are not cancelled by its close; a newer event of the same pull request cancels them, unless the pull
+request is conflicted (below). The
 canceller's only job is skipped by `if: github.event_name != 'push' && github.event_name != 'pull_request'` (false on
 both of its triggers) and takes no runner, and its name `cancel older run` is no required check name (a skipped
 required check counts as passing). The deploy workflows keep their own serialized groups. A commit message with
@@ -480,6 +485,11 @@ required check counts as passing). The deploy workflows keep their own serialize
 workflow, so the cancellers do not fire and the older run of that branch keeps running; such markers must not be used
 in this repository. Closing a pull request that has a merge conflict starts no `pull_request` run at all, so its close
 cancels nothing; a later push of the branch or a newer run by hand in the same group still cancels the older run.
+GitHub also starts no `pull_request` run while a pull request has a merge conflict: when a newer commit on `develop` or
+`staging` leaves a release pull request conflicted, no `synchronize` run joins its groups (PR CI
+`light-pr-ci-pr:<number>`, `a38 pr event`, `Release source branch`), so the older run goes on to its end and its check
+runs stay on the old head. No workflow cancels it: a push canceller on those groups would race the new `pull_request`
+run once the conflict is resolved.
 
 No group key can collide with a branch: the keys of a pull request are `pr:<number>` (`light-pr-ci-pr:<number>`,
 `heavy:<suite>:pr:<number>`), and a git branch name can never contain `:`, so no push or dispatch on a branch enters
@@ -586,8 +596,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   from before this rule and their remedy, on fork pull requests, on the runs on A38 comments before Review 1, on the
   compact Review 1 JSON, on the heavy groups and their cancellers, on the two exceptions (the review process and the
   release pull requests), on where the workflows run from, on the cost of the dispatch race, on branch names that
-  differ only in case, on the keying of a closed pull request, on skip markers, on the close of a conflicted pull
-  request, on back-merges, on the pull request's own workflow changes, on the cost of a case-variant release head or
+  differ only in case, on the keying of a closed pull request, on skip markers, on conflicted pull requests (their
+  close, and a release pull request that a newer commit leaves conflicted), on back-merges, on the pull request's own workflow changes, on the cost of a case-variant release head or
   on which runs count for a head; or this section or the baseline update names a decision date; or this list omits
   one of these topics;
 - the gate workflow has a workflow-level concurrency group (a skipped run of another comment would enter it);

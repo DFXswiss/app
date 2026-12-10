@@ -6,7 +6,9 @@
 //      keep the light checks (and their two control workflows) automatically;
 //   4. heavy suites start only by hand (workflow_dispatch, or workflow_call from such a run);
 //   5. a newer commit, or closing the pull request, cancels the CI run of the older one at once (a canceller per light
-//      workflow and per heavy suite, without a runner);
+//      workflow and per heavy suite, without a runner), within GitHub's limits that CONTRIBUTING.md lists: skip
+//      markers, the close of a conflicted pull request, and a release pull request that a newer commit leaves
+//      conflicted (GitHub starts no pull_request run then, so its older run goes on);
 //      deploy workflows keep their serialization.
 // Each workflow is parsed with a YAML parser. The rules (a) to (m), (q), (r), (t), (u) and (z) below fail the light
 // checks when a change breaks the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
@@ -1612,6 +1614,8 @@ export const RULE_DOC_SENTENCES = [
   'A case-variant head therefore costs only the seconds of the failing first steps.',
   'Check runs belong to the commit, not to the pull request: a run of the same commit from elsewhere (a push of `develop`, another pull request) can show on it.',
   'For this rule only a run dispatched by the gate or started by a person for that head counts.',
+  'GitHub also starts no `pull_request` run while a pull request has a merge conflict: when a newer commit on `develop` or `staging` leaves a release pull request conflicted, no `synchronize` run joins its groups (PR CI `light-pr-ci-pr:<number>`, `a38 pr event`, `Release source branch`), so the older run goes on to its end and its check runs stay on the old head.',
+  'No workflow cancels it: a push canceller on those groups would race the new `pull_request` run once the conflict is resolved.',
 ];
 // The rule itself (items 1 to 5 and the release exception) and who counts as a poster, stated in CONTRIBUTING.md.
 export const RULE_ITEM_SENTENCES = [
@@ -1622,6 +1626,7 @@ export const RULE_ITEM_SENTENCES = [
   'A draft additionally needs the label `ci` at that moment.',
   "Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), or by an agent on a person's explicit order.",
   'A newer commit cancels everything of the older one at once.',
+  "GitHub's limits on this (skip markers, the close of a conflicted pull request, a release pull request that a newer commit leaves conflicted) are listed under [What runs where](#what-runs-where).",
   'The deploy workflows keep their serialization.',
   'By the rule of this repository they get no review comments, so they keep the light checks automatically (and `Release source branch` and `a38 pr event`), and nothing else.',
   'The association branch therefore counts only for a poster that is no bot, and no bot but `dfx-agent[bot]` starts the gate or the guard.',
@@ -1636,9 +1641,9 @@ export const DOC_SENTENCES = [
 // The topics of the pinned sentences, each with its sentences. The bullet of CONTRIBUTING.md that lists what this test
 // fails on names every topic; every pinned sentence belongs to exactly one topic, so a new one needs its topic there.
 export const DOC_TOPICS = [
-  ['the rule items 1 to 5', RULE_ITEM_SENTENCES.slice(0, 8)],
-  ['the release exception', RULE_ITEM_SENTENCES.slice(8, 9)],
-  ['the bot rule', RULE_ITEM_SENTENCES.slice(9, 10)],
+  ['the rule items 1 to 5', RULE_ITEM_SENTENCES.slice(0, 9)],
+  ['the release exception', RULE_ITEM_SENTENCES.slice(9, 10)],
+  ['the bot rule', RULE_ITEM_SENTENCES.slice(10, 11)],
   ['the binding draft order', DRAFT_ORDER_SENTENCES],
   ['branches from before this rule', [...OLD_BRANCH_SENTENCES, FORK_AND_REMEDY_SENTENCES[0]]],
   ['fork pull requests', FORK_AND_REMEDY_SENTENCES.slice(1, 3)],
@@ -1651,7 +1656,10 @@ export const DOC_TOPICS = [
   ['branch names that differ only in case', RULE_DOC_SENTENCES.slice(5, 7)],
   ['the keying of a closed pull request', RULE_DOC_SENTENCES.slice(7, 8)],
   ['skip markers', RULE_DOC_SENTENCES.slice(8, 9)],
-  ['the close of a conflicted pull request', RULE_DOC_SENTENCES.slice(9, 10)],
+  [
+    'conflicted pull requests (their close, and a release pull request that a newer commit leaves conflicted)',
+    [...RULE_DOC_SENTENCES.slice(9, 10), ...RULE_DOC_SENTENCES.slice(19, 21)],
+  ],
   ['back-merges', RULE_DOC_SENTENCES.slice(10, 11)],
   ["the pull request's own workflow changes", RULE_DOC_SENTENCES.slice(11, 15)],
   ['the cost of a case-variant release head', RULE_DOC_SENTENCES.slice(15, 17)],
@@ -1842,7 +1850,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     }
   }
 
-  // (d) A newer commit cancels the run of the older one.
+  // (d) A newer commit cancels the run of the older one (a run GitHub starts for it; it starts none for skip markers or
+  // while a pull request is conflicted, see CONTRIBUTING.md).
   const pushed = 'push' in on;
   if (light.length > 0) {
     const { group, cancel } = concurrencyOf(workflow);
