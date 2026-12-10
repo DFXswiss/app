@@ -836,6 +836,9 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // The gate's triggers, exactly: no `labeled` (it would take a runner when the label comes before Review 1) and no
 // schedule (it would run all day). A draft gets `ci` first, then Review 1 (CONTRIBUTING.md).
 export const GATE_TRIGGERS = ['issue_comment', 'workflow_dispatch'];
+// The gate header's sentence on which Review 1 comments start it (a spaced JSON form skips the job).
+export const GATE_HEADER_SENTENCE =
+  '# It accepts every Review 1 comment the A38 guard counts whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.';
 // The gate job's permissions, exactly: dispatch (actions: write) and read the file, the pull request and its comments.
 export const GATE_JOB_PERMISSIONS = { actions: 'write', contents: 'read', issues: 'read', 'pull-requests': 'read' };
 
@@ -934,6 +937,17 @@ export function configProblems(prGuardText, a38Text) {
   const a38 = JSON.parse(a38Text);
   if ((a38.jobs ?? []).some((job) => job.workflow === '.github/workflows/release-source-branch.yml')) {
     found.push('a38.json: (r) Release source branch is a required A38 job, but its job is skipped on non-release pull requests');
+  }
+  // (u) Every canceller is an ignored workflow of the guard's lifecycle and an A38 exclusion of each of its jobs.
+  const ignored = prGuard.lifecycle?.ignored_workflows ?? [];
+  for (const [file, { jobs }] of Object.entries(CANCELLERS)) {
+    const workflow = `.github/workflows/${file}`;
+    if (!ignored.includes(workflow)) found.push(`pr-guard.json: (u) lifecycle.ignored_workflows lacks the canceller ${workflow}`);
+    for (const job of jobs) {
+      if (!(a38.exclusions ?? []).some((entry) => entry.workflow === workflow && entry.job === job)) {
+        found.push(`a38.json: (u) exclusions lack the canceller job ${workflow} ${job}`);
+      }
+    }
   }
   return found;
 }
@@ -1449,6 +1463,13 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     fail('t', `a workflow outside the trigger allowlist starts on ${automatic.join(', ')}; it may start by hand only`);
   }
   for (const id of gate) gateProblems(workflow?.jobs?.[id], fail);
+  // The gate's header states the compact-JSON qualification exactly, and not the bare sentence.
+  if (gate.length > 0) {
+    if (!text.includes(GATE_HEADER_SENTENCE)) fail('l', `the gate header lacks: ${GATE_HEADER_SENTENCE}`);
+    if (text.includes('It accepts every Review 1 comment the A38 guard counts.')) {
+      fail('l', 'the gate header claims every Review 1 comment the guard counts without the compact-JSON qualification');
+    }
+  }
   // The gate workflow has no workflow-level concurrency group: every other comment gives a skipped run, which would
   // enter it and cancel or hold a real gate run. Its job carries the pinned job-level group.
   if (gate.length > 0 && workflow?.concurrency !== undefined) {
@@ -1749,6 +1770,22 @@ test('(r) Release source branch is no required check of the guard or A38, so its
   assert.equal(configProblems(prGuard, JSON.stringify(policy)).length, 1);
 });
 
+test('(u) pr-guard.json ignores and a38.json excludes every canceller', () => {
+  const prGuard = fs.readFileSync(new URL('.github/pr-guard.json', root), 'utf8');
+  const a38 = fs.readFileSync(new URL('.github/a38.json', root), 'utf8');
+  for (const file of Object.keys(CANCELLERS)) {
+    const workflow = `.github/workflows/${file}`;
+    // U11: one canceller missing in lifecycle.ignored_workflows.
+    const guard = JSON.parse(prGuard);
+    guard.lifecycle.ignored_workflows = guard.lifecycle.ignored_workflows.filter((path) => path !== workflow);
+    assert.match(configProblems(JSON.stringify(guard), a38).join('\n'), /\(u\) lifecycle.ignored_workflows lacks/, `U11 ${file}`);
+    // U12: one canceller job missing in the A38 exclusions.
+    const policy = JSON.parse(a38);
+    policy.exclusions = policy.exclusions.filter((entry) => entry.workflow !== workflow);
+    assert.match(configProblems(prGuard, JSON.stringify(policy)).join('\n'), /\(u\) exclusions lack the canceller job/, `U12 ${file}`);
+  }
+});
+
 test('(t) every workflow has exactly its allowlisted triggers', () => {
   for (const file of Object.keys(ALLOWED_TRIGGERS)) assert.ok(workflowFiles().includes(file), `${file} exists`);
   assert.deepEqual(triggerSet({ push: { branches: ['x'], 'branches-ignore': undefined }, workflow_dispatch: null }), {
@@ -1851,6 +1888,7 @@ export const MUTATIONS = [
   ['H10 light canceller not on close', 'light-cancel-pr-ci.yml', '  pull_request:\n    types: [closed]\n', '', ['d', 't']],
   ['H11 light canceller on every pull request event', 'light-cancel-pr-ci.yml', '    types: [closed]', '    types: [opened, closed]', ['d', 't']],
   ['H12 closing a release pull request cancels the develop push run', 'light-cancel-pr-ci.yml', " && github.head_ref != 'develop' && github.head_ref != 'staging' && github.head_ref != 'main'", '', ['d']],
+  ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H13 closing a fork pull request cancels the branch of the same name', 'heavy-cancel-visual-update.yml', 'github.event.pull_request.head.repo.full_name == github.repository && ', '', ['d']],

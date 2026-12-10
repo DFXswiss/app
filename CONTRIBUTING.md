@@ -505,7 +505,9 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   types, workflows and cron; a new or widened trigger such as `push` of every branch fails), a workflow outside the list
   starts on anything but `workflow_dispatch` or `workflow_call`, or any workflow starts on `status`, `check_suite`,
   `check_run` or `merge_group`;
-- `.github/pr-guard.json` or `.github/a38.json` makes `Release source branch` a required check;
+- `.github/pr-guard.json` or `.github/a38.json` makes `Release source branch` a required check, or a canceller is
+  missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`;
+- the gate's header lacks the sentence that it accepts every Review 1 comment the guard counts whose JSON is compact;
 - a heavy suite lacks exactly its group per branch with `cancel-in-progress: true` or its canceller, or a workflow by
   hand outside the heavy list builds or tests;
 - a canceller's group is not exactly the group of its target for a pushed branch and a closed pull request (checked by

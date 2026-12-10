@@ -6,8 +6,9 @@
 # (`First review with ` or `Erster Review mit `, followed by any reviewer: `Review session <ID>` of
 # the platform, or the reviewer a local review run names) and the text `"defects":0`, and comes from an OWNER, MEMBER,
 # COLLABORATOR or CONTRIBUTOR (author_association; a member with private membership appears as
-# CONTRIBUTOR). It accepts every Review 1 comment the A38 guard counts. Every other comment gives a
-# run whose job is skipped (no runner). The job then requires that the poster of a qualifying comment
+# CONTRIBUTOR).
+# It accepts every Review 1 comment the A38 guard counts whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.
+# Every other comment gives a run whose job is skipped (no runner). The job then requires that the poster of a qualifying comment
 # has write, maintain or admin permission on this repository (collaborators/<login>/permission);
 # otherwise it stops with a notice.
 #
