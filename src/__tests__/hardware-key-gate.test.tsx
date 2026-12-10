@@ -543,6 +543,33 @@ describe('HardwareKeyGate', () => {
       expect(await notice()).toBeInTheDocument();
     });
 
+    it('asks again on the next screen when the router keeps the gate, and drops the notice once approved', async () => {
+      mockApi.getStatus.mockResolvedValue(stageOne('Pending'));
+      const view = renderGate();
+      await confirm();
+      expect(await notice()).toBeInTheDocument();
+      const calls = mockApi.getStatus.mock.calls.length;
+
+      // an in-app navigation to the next staff screen: the same gate renders again with the screen of the new path
+      mockApi.getStatus.mockResolvedValue(stageOne('Active', true));
+      try {
+        window.history.pushState({}, '', '/compliance/next-screen');
+        view.rerender(
+          <Harness>
+            <HardwareKeyGate>
+              <Tool key="next-screen" />
+            </HardwareKeyGate>
+          </Harness>,
+        );
+
+        await waitFor(() => expect(screen.queryByTestId('hardware-key-pending-notice')).not.toBeInTheDocument());
+        expect(mockApi.getStatus).toHaveBeenCalledTimes(calls + 1);
+        expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      } finally {
+        window.history.pushState({}, '', '/');
+      }
+    });
+
     it('removes the notice on the next screen once an admin approved the key, and then stops asking', async () => {
       mockApi.getStatus.mockResolvedValue(stageOne('Pending'));
       const first = renderGate();

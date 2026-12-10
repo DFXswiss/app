@@ -12,7 +12,8 @@
  * the proof: its case skips while the level is off, and the pass-through case skips while it is not (the full stack
  * runs the loc level, stage 2: only an approved key proves). The cases tagged [stage 1] and [level off] run in the
  * level passes of full-stack-e2e.yml, which bring the stack up with the API's level lowered (E2E_HARDWARE_KEY_LEVEL,
- * the API's loc-only LOC_HARDWARE_KEY_LEVEL); at any other level they skip. See docs/test-architecture.md.
+ * the API's loc-only LOC_HARDWARE_KEY_LEVEL); there they fail unless the API reports that level, and in the shards
+ * they skip (requireLevel). See docs/test-architecture.md.
  */
 
 import type { Page } from '@playwright/test';
@@ -48,6 +49,21 @@ async function proofRequired(jwt: string): Promise<boolean> {
 /** The level of the API's hardware-key login, from its status (Off, Registered or Approved). */
 async function apiLevel(jwt: string): Promise<string | undefined> {
   return (await apiGet<{ level?: string }>('auth/hardwareKey/status', { jwt })).level;
+}
+
+/**
+ * The guard of a case tagged for a lowered level. In a level pass of full-stack-e2e.yml (E2E_HARDWARE_KEY_LEVEL set)
+ * the API must report that level, else the case fails: a pass whose API ignored the level would otherwise skip every
+ * case and stay green. Elsewhere (the shards, at the loc level) the case skips unless the API runs that level.
+ */
+async function requireLevel(jwt: string, level: 'Registered' | 'Off', where: string): Promise<void> {
+  const reported = await apiLevel(jwt);
+  if (process.env.E2E_HARDWARE_KEY_LEVEL) {
+    expect(process.env.E2E_HARDWARE_KEY_LEVEL, 'the pass runs the cases of its own level only').toBe(level);
+    expect(reported, 'the level the API reports in this pass').toBe(level);
+    return;
+  }
+  test.skip(reported !== level, `runs in the ${where} pass of full-stack-e2e.yml`);
 }
 
 async function waitForPath(page: Page, expected: string, message: string): Promise<void> {
@@ -453,11 +469,10 @@ test.describe('Staff hardware-key login', () => {
   });
 
   // The cases of a lowered level of the API: the stage 1 and Off passes of full-stack-e2e.yml run them (--grep on the
-  // tag in the title) against an API whose loc level LOC_HARDWARE_KEY_LEVEL lowered; at any other level they skip.
+  // tag in the title) against an API whose loc level LOC_HARDWARE_KEY_LEVEL lowered, and fail there unless the API
+  // reports that level; in the shards they skip (requireLevel).
   test.describe('stage 1 of the API: a registered key works before its approval', () => {
-    async function skipUnlessStageOne(jwt: string): Promise<void> {
-      test.skip((await apiLevel(jwt)) !== 'Registered', 'runs in the stage 1 pass of full-stack-e2e.yml');
-    }
+    const skipUnlessStageOne = (jwt: string): Promise<void> => requireLevel(jwt, 'Registered', 'stage 1');
 
     test('[stage 1] a staff member without a key registers it on the staff sign-in and works with it at once', async ({
       page,
@@ -500,6 +515,34 @@ test.describe('Staff hardware-key login', () => {
       expect(staff.signed).toEqual(['login@api.dfx.swiss']);
     });
 
+    test('[stage 1] the next staff screen drops the notice once another admin approved the key', async ({ page }) => {
+      const staff = await staffWithHelper(page, 65, 'Pending');
+      await skipUnlessStageOne(staff.jwt);
+      // the actor of the approval is an admin of another account, with a proven session of their own
+      const admin = await loginStaff(69);
+      const adminJwt = await proveAnyStaffSession(admin.jwt);
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+      await expectComplianceDashboard(page);
+      await expect(page.getByTestId('hardware-key-pending-notice')).toContainText(staff.key.fingerprint);
+
+      await apiPut(`hardwareKey/${staff.keyId}/approve`, undefined, { jwt: adminJwt });
+      expect(await keyStatus(staff.keyId)).toBe('Active');
+
+      // the next staff screen of the same session, an in-app navigation without a reload: the gate asks the API again
+      const statusRead = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/status') && r.ok());
+      await page.evaluate(() => {
+        window.history.pushState({}, '', '/compliance/bank-tx/unassigned');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await waitForPath(page, '/compliance/bank-tx/unassigned', 'the in-app navigation opens the next staff screen');
+      await statusRead;
+      await expect(page.getByTestId('hardware-key-pending-notice')).toHaveCount(0, { timeout: 15000 });
+      await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
+      // the same proven session: no second confirmation with the YubiKey
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+    });
+
     test('[stage 1] the first factor alone does not replace a waiting key', async ({ page }) => {
       const staff = await staffWithHelper(page, 66, 'Pending');
       await skipUnlessStageOne(staff.jwt);
@@ -518,7 +561,7 @@ test.describe('Staff hardware-key login', () => {
   test.describe('level off of the API', () => {
     test('[level off] the staff sign-in keeps a key waiting for the approval', async ({ page }) => {
       const staff = await staffWithHelper(page, 64, 'Pending');
-      test.skip((await apiLevel(staff.jwt)) !== 'Off', 'runs in the Off pass of full-stack-e2e.yml');
+      await requireLevel(staff.jwt, 'Off', 'Off');
 
       await confirmOnStaffSignIn(page, staff.jwt);
       await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible({ timeout: 15000 });
@@ -529,7 +572,8 @@ test.describe('Staff hardware-key login', () => {
 
   test('[level off] a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
     const { jwt } = await loginStaff(88);
-    test.skip(await proofRequired(jwt), 'the API of this stack requires the proof; the case above covers it');
+    if (process.env.E2E_HARDWARE_KEY_LEVEL) await requireLevel(jwt, 'Off', 'Off');
+    else test.skip(await proofRequired(jwt), 'the API of this stack requires the proof; the case above covers it');
 
     await openScreen(page, '/support/dashboard', jwt);
 

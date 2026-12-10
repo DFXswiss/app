@@ -187,7 +187,10 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   stepRef.current = state.step;
   const stateRef = useRef(state);
   stateRef.current = state;
-  // the token whose key status this gate (this staff screen) asked or learnt already
+  // The staff screen on display: every staff route renders its gate at the same place, so React may keep one gate
+  // across an in-app navigation; the route change renders it again (its screen changes), and this reads the new path.
+  const screen = window.location.pathname;
+  // the token and screen for which this gate asked or learnt the key status already ("<token> <path>")
   const statusAskedFor = useRef<string>();
 
   const update = useCallback((patch: Partial<GateState>) => setState((prev) => ({ ...prev, ...patch })), []);
@@ -245,7 +248,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     (accessToken: string, key: ProvenKey) => {
       openTokens.add(accessToken);
       provenKeys.set(accessToken, key);
-      statusAskedFor.current = accessToken;
+      statusAskedFor.current = `${accessToken} ${window.location.pathname}`;
       setAuthToken(accessToken);
       update({ step: 'open', renewal: false, keyPending: key.pending });
     },
@@ -376,7 +379,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       const key = provenKeyOf(status);
       if (status.proven) {
         provenKeys.set(sessionToken, key);
-        statusAskedFor.current = sessionToken;
+        statusAskedFor.current = `${sessionToken} ${window.location.pathname}`;
       }
       update({ step: 'open', level: levelOf(status), keyPending: key.pending, fingerprint: status.fingerprint });
     } catch (e) {
@@ -411,13 +414,14 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   }, [state.step, proven, expiresAt, update]);
 
   // A proven token the gate opened without the API (for example after a reload), or one whose key waited for the
-  // approval when it was last asked: the gate asks once per staff screen whether the key that proved it still waits,
-  // so the open screen says so, and stops saying so once an admin approved the key. A token known to need no notice is
-  // not asked again. Only that answer changes the screen; a failed answer shows nothing.
+  // approval when it was last asked: the gate asks once per staff screen (path) whether the key that proved it still
+  // waits, so the open screen says so, and stops saying so once an admin approved the key. A token known to need no
+  // notice is not asked again. Only that answer changes the screen; a failed answer shows nothing.
   useEffect(() => {
     if (state.step !== 'open' || !proven || !token) return;
-    if (provenKeys.get(token)?.pending === false || statusAskedFor.current === token) return;
-    statusAskedFor.current = token;
+    const asked = `${token} ${screen}`;
+    if (provenKeys.get(token)?.pending === false || statusAskedFor.current === asked) return;
+    statusAskedFor.current = asked;
     let stopped = false;
     api.getStatus().then(
       (status) => {
@@ -432,7 +436,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     return () => {
       stopped = true;
     };
-  }, [state.step, proven, token, api, update]);
+  }, [state.step, proven, token, screen, api, update]);
 
   // A token that ran out cannot ask for a proof any more.
   useEffect(() => {

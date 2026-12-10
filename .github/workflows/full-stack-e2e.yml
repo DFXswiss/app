@@ -511,7 +511,9 @@ jobs:
       - name: Bring the stack up
         run: bash e2e-stack/scripts/up.sh
 
-      # The API of this pass names the lowered level in its status; a pass that still ran stage 2 would skip every case.
+      # The API container of this pass carries the lowered level. The level it really runs is checked by every case of
+      # the pass (requireLevel in hardware-key.spec.ts, E2E_HARDWARE_KEY_LEVEL reaches the tests container): a case
+      # fails, not skips, when the API's status names another level.
       - name: Check the level of the API
         run: |
           set -euo pipefail

@@ -84,6 +84,9 @@ services:
       # the stand-in YubiKey of hardware-key.spec.ts signs its attestation with them. Generated per run, never committed.
       E2E_PIV_TEST_F9_CERT: ${E2E_PIV_TEST_F9_CERT:-}
       E2E_PIV_TEST_F9_KEY: ${E2E_PIV_TEST_F9_KEY:-}
+      # The lowered hardware-key level of a level pass of full-stack-e2e.yml (empty in the shards): the cases of that
+      # level assert that the API reports it, so a pass against an API that ignores the level fails instead of skipping.
+      E2E_HARDWARE_KEY_LEVEL: ${E2E_HARDWARE_KEY_LEVEL:-}
     volumes:
       - e2e-test-results:/work/test-results
       - e2e-playwright-report:/work/playwright-report

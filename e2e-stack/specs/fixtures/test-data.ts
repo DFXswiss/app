@@ -63,9 +63,11 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   79: 'Admin',
   // the cases of a lowered level of the API (stage 1 and Off passes of full-stack-e2e.yml)
   64: 'Compliance',
+  65: 'Compliance',
   66: 'Compliance',
   67: 'Compliance',
   68: 'Compliance',
+  69: 'Admin',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

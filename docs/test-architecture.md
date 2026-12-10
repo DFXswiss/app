@@ -1985,8 +1985,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the approval of a key of the own account. The job `hardware-key-levels` of `full-stack-e2e.yml` brings the stack up
   again with the API's level lowered to stage 1 and to Off (`E2E_HARDWARE_KEY_LEVEL`, which the API honours only in
   loc and only to lower the level) and runs the cases tagged `[stage 1]` and `[level off]`: registration and work with
-  a key that waits for the approval, the pending notice also after a reload, the refused replacement by the first
-  factor, the waiting key at Off and the staff area without the gate. The guided states on the staff sign-in run at
+  a key that waits for the approval, the pending notice also after a reload, the notice gone on the next staff screen
+  once another admin approved the key, the refused replacement by the first factor, the waiting key at Off and the
+  staff area without the gate. The level reaches the tests container as well (`compose.tests.yml`): in a level pass
+  each tagged case fails unless the API reports that level, so a pass against an API that ignores the variable cannot
+  skip its cases and stay green; in the shards the tagged cases skip. The guided states on the staff sign-in run at
   every level as well: the approval wait that signs in by itself
   once another admin approved the key through the API, the rejected and the revoked key, another YubiKey followed by
   the registered one, a missing YubiKey and a helper that is not running until the case plugs in or starts the
