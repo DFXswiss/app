@@ -559,6 +559,12 @@ test.describe('Passkey wallet through an invitation link', () => {
     );
     trackRow('user_data', user.userDataId);
 
+    // The API writes the account before it answers: only the answer marks the invitation as delivered in the app. A page
+    // left before it signs in again, as it should.
+    await expect
+      .poll(() => page.evaluate(() => window.localStorage.getItem('dfx.srv.deliveredInvite')), { timeout: 30_000 })
+      .toContain(walletName);
+
     // Without a DFX session, the same link opens the wallet again: the invitation reached the server, so the open
     // wallet no longer signs in on its own (a sign-in for Buy or Sell still would).
     await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
