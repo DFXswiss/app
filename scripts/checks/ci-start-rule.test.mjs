@@ -1,8 +1,8 @@
 // The CI start rule (CONTRIBUTING.md, "When CI starts"), checked on every workflow under .github/workflows:
 //   1. a draft pull request without the label `ci` starts no CI job;
 //   2. the label `ci` starts only the light checks; no label starts a heavy suite;
-//   3. a pull request that is not a draft starts only the light checks; ready for review starts no light run (the A38
-//      guard sets Ready, and a run started by that event made it return the pull request to draft in a loop);
+//   3. a pull request that is not a draft starts only the light checks; ready for review starts no light run (leaving
+//      draft must not start CI; the light checks of a draft come from the label `ci`);
 //   4. heavy suites start only by hand (workflow_dispatch, or workflow_call from such a run);
 //   5. a newer commit cancels the CI run of the older one at once.
 // Each workflow is parsed with a YAML parser. The rules (a) to (i) below fail the light checks when a change breaks
@@ -85,9 +85,11 @@ export const PINNED_CONCURRENCY = {
 export const LIGHT_EVENTS = ['pull_request', 'push', 'workflow_dispatch', 'workflow_call'];
 export const PUSH_BRANCHES = ['develop', 'staging', 'main'];
 
-// The pull_request types of a light workflow, exactly. No `ready_for_review`: the A38 guard sets Ready with its App
-// token, and a run started by that event made the guard see a queued required run, return the pull request to draft
-// and set Ready again once green, in a loop. The control workflows keep `ready_for_review`.
+// The pull_request types of a light workflow, exactly. No `ready_for_review`: the shared CI start rule of the five
+// repositories leaves it out (leaving draft must not start CI; the light checks of a draft come from the label `ci`).
+// Where a guard acts with an App token, a run started by its own Ready would also make it return Triage or fork pull
+// requests to draft without end; this repository's guard acts with secrets.GITHUB_TOKEN, whose Ready starts no run.
+// The control workflows keep `ready_for_review`.
 export const PR_TYPES = ['opened', 'synchronize', 'reopened', 'labeled'];
 const MANUAL = new Set(['workflow_dispatch', 'workflow_call']);
 const PR_EVENTS = ['pull_request', 'pull_request_target'];
@@ -624,7 +626,7 @@ test('(c) a missing or changed gate and other pull_request types fail', () => {
     light(good.replace('reopened, labeled]', 'reopened, labeled, unlabeled]')).join('\n'),
     /\(c\) pull_request types/,
   );
-  // `ready_for_review` re-added (the Ready/draft loop with the A38 guard) and `labeled` dropped both fail.
+  // `ready_for_review` re-added (leaving draft would start CI) and `labeled` dropped both fail.
   assert.match(
     light(good.replace('reopened, labeled]', 'reopened, ready_for_review, labeled]')).join('\n'),
     /\(c\) pull_request types/,

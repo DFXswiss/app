@@ -8,15 +8,19 @@
 #   request and never skips them there: GitHub counts only the newest run of a workflow on a
 #   commit, and a skipped job reports success, so a labeled event never adds a skipped run after a
 #   red one;
-# - `ready_for_review` starts nothing here (no such type below): the A38 guard sets Ready with its
-#   App token, and a run started by that event made the guard see a queued required run, return
-#   the pull request to draft and set Ready again once green, in a loop. The light checks of a
-#   draft come from the label `ci`: Review 1, label `ci`, light checks, the guard sets Ready. A
-#   draft without `ci` that a person marks Ready gets no run; its newest run is the skipped draft
-#   run, which proves nothing. The guard holds a Ready set by hand by a write collaborator (or on a
-#   pull request of a write author) even then, so that pull request can be merged on the skipped
-#   run, which GitHub counts as passing: before merging, someone sets `ci` (or pushes a commit) so
-#   the light checks end with success. Without that hold the guard returns it to draft;
+# - `ready_for_review` starts nothing here (no such type below): the shared CI start rule of the
+#   five repositories leaves it out, because leaving draft must not start CI and the light checks
+#   of a draft come from the label `ci`. Where a guard acts with an App token, a run started by its
+#   own Ready would also make it return Triage or fork pull requests to draft without end; this
+#   repository's guard (a38-guard.yml) acts with secrets.GITHUB_TOKEN and no actor_app_slug, so its
+#   Ready starts no run here. Order on a draft: Review 1, label `ci`, light checks, the guard sets
+#   Ready. A draft without `ci` that a person marks Ready gets no run; its newest run is the
+#   skipped draft run, which proves nothing. The guard holds a Ready set by hand by a write
+#   collaborator (or on a pull request of a write author) even then, so that pull request can be
+#   merged on the skipped run, which GitHub counts as passing: before merging, someone sets `ci`
+#   (or pushes a commit while it is not a draft) so the light checks end with success. Without that
+#   hold the guard returns it to draft, where a pushed commit only adds another skipped run: only
+#   the label `ci` gets it out;
 # - a push to develop, staging or main runs them for that commit. The release pull requests
 #   develop -> staging and staging -> main are opened by auto-release-pr.yaml with the workflow
 #   token; GitHub creates their pull_request runs but holds them as "Action required" until a

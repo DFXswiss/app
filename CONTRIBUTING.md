@@ -309,11 +309,13 @@ light check is the expected skip and no green evidence. One concurrency group pe
 (`${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}`) cancels the older run of the same
 pull request.
 
-Ready for review (`ready_for_review`) starts no light run. The A38 guard sets Ready with its App token; when that event
-started a run, the guard's next pass saw the newest required run queued or in progress, returned the pull request to
-draft and set Ready again once it was green, in a loop. The light checks of a draft therefore come from the label
-`ci`: Review 1, then the label `ci`, then the light checks, then the A38 guard sets Ready, and the pull request stays
-Ready.
+Ready for review (`ready_for_review`) starts no light run. The shared CI start rule of the five repositories (app,
+backend, front-api, wallet-api, agent) leaves it out: leaving draft must not start CI, and the light checks of a draft
+come from the label `ci`. Where a guard acts with an App token, a run started by its own Ready would also make it see
+the newest required run queued or in progress and return a Triage or fork pull request to draft, without end. This
+repository's guard (`.github/workflows/a38-guard.yml`) acts with `secrets.GITHUB_TOKEN` and no `actor_app_slug`, so
+GitHub starts no workflow run for its Ready here. The order on a draft is: Review 1, then the label `ci`, then the light
+checks, then the A38 guard sets Ready, and the pull request stays Ready.
 
 A person who marks a draft without `ci` Ready by hand starts no run: the newest light run stays the skipped draft run.
 What happens then depends on who it is. The A38 guard holds a Ready that a write collaborator set by hand, and the
@@ -322,8 +324,9 @@ sends it back to draft. Such a pull request is not a draft, can be merged, and i
 draft run, which GitHub counts as passing. So a skipped run **can** be the deciding check of a pull request that is
 about to be merged. Before such a pull request is merged, someone sets the label `ci` (or pushes a commit while it is
 not a draft) so that the light checks run and end with `success`. Without the write hold (for example a Triage or fork
-author), the guard accepts only `success` and returns the pull request to draft until `ci` is set or a commit is
-pushed.
+author), the guard accepts only `success` and returns the pull request to draft. Back in draft, a pushed commit only
+adds another skipped run, so only the label `ci` gets it out: the light checks run, end with `success`, and the guard
+sets Ready.
 
 The release pull requests are opened by `auto-release-pr.yaml` with the workflow token. GitHub creates their
 `pull_request` runs, but holds them as "Action required" until a maintainer approves them (all five runs of the

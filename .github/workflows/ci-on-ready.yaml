@@ -1,7 +1,7 @@
 # Control workflow of the CI start rule (CONTRIBUTING.md, "When CI starts"): a notice only. Ready
-# for review starts no CI run: pr.yml does not listen to `ready_for_review`, because the A38 guard
-# sets Ready with its App token and a run started by that event made it return the pull request
-# to draft and set Ready again in a loop. The light checks of a draft come from the label `ci`.
+# for review starts no CI run: pr.yml does not listen to `ready_for_review`, because the shared CI
+# start rule says leaving draft must not start CI. The light checks of a draft come from the label
+# `ci`.
 # This workflow must not dispatch suites, add labels, or convert the pull request back to draft.
 
 name: Ready notice
@@ -27,4 +27,4 @@ jobs:
       - name: Ready starts no CI run
         run: |
           echo "Ready for review starts no CI run. The light checks of a draft come from the label ci."
-          echo "A draft without ci marked Ready keeps its skipped run; set ci or push a commit. See CONTRIBUTING.md, \"When CI starts\"."
+          echo "A draft without ci marked Ready keeps its skipped run, which proves nothing; set the label ci. See CONTRIBUTING.md, \"When CI starts\"."
