@@ -205,6 +205,9 @@ sets them), and point 5 as follows:
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
   `src/__tests__/app-shell-worker.test.ts` test both positions.
+- `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
+  wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
+  `src/__tests__/passkey-desk.test.tsx` test both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

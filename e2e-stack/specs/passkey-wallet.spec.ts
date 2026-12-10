@@ -11,10 +11,11 @@
  * Covered: registration and login with the passkey, Receive (unconfirmed and confirmed, valued at the price
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation), more than the balance, the passkey status and a diagnostic from Settings, the recovery phrase
- * checked against the shown address, blocking the passkey, wallet-api unreachable at login, a passkey
- * wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and an
- * invitation the server already has signing in no more on its own while a new invitation link does again, also over
- * an open DFX session of another account.
+ * checked against the shown address, the DFX Ultra explanation and setup choice opened from Settings (the stack
+ * builds with loc.json, where the switch `ultra` is on), blocking the passkey, wallet-api unreachable at login, a
+ * passkey wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and
+ * an invitation the server already has signing in no more on its own while a new invitation link does again, also
+ * over an open DFX session of another account.
  *
  * What the tests plant: nothing in wallet-api; the invitation cases add referrers and their invitation wallets to the
  * DFX database (fixtures/invitation.ts). The starting state of a payment test is a payment from the
@@ -51,6 +52,7 @@ import {
   openWallet,
   registerWallet,
   reloadUntilShown,
+  walletPage,
 } from './fixtures/passkey-wallet';
 import { regtestReceiveAddress } from './fixtures/bip84';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
@@ -313,6 +315,90 @@ test.describe('Passkey wallet with wallet-api', () => {
     const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
     // Computed here from the words alone: the first receive address of BIP-84 account 0 on regtest.
     expect(regtestReceiveAddress(mnemonic, 0)).toBe(address);
+  });
+
+  test('DFX Ultra opens from Settings of the unlocked wallet: explanation, both setups and the summary', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E ultra wallet');
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'DFX Ultra' }).click();
+    await expect(page).toHaveURL(/\/wallet\/ultra(\?|$)/);
+    const ultra = walletPage(page, 'DFX Ultra');
+    await expect(page.getByRole('heading', { level: 1, name: 'DFX Ultra' })).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // The explanation: the 2-of-3 model and who signs what.
+    const intro = ultra.getByTestId('passkey-ultra-intro');
+    await expect(intro.getByRole('heading', { name: 'A separate high-security wallet' })).toBeVisible();
+    await expect(intro.getByRole('list', { name: 'The three keys' }).getByRole('listitem')).toHaveText([
+      'Your key 1',
+      'Your key 2',
+      'DFX key',
+    ]);
+    await expect(intro.getByText('Both of your own keys sign. DFX does not sign transfers.')).toBeVisible();
+    await expect(
+      intro.getByText(
+        'One of your keys signs together with DFX. DFX co-signs only a sale paid out to your own bank account.',
+      ),
+    ).toBeVisible();
+
+    // The setup choice: nothing chosen, Continue disabled; the recommended setup first.
+    await ultra.getByRole('button', { name: 'Choose your setup' }).click();
+    await expect(ultra.getByRole('heading', { name: 'Choose your setup' })).toBeFocused();
+    const setups = ultra.getByRole('group', { name: 'Choose your setup' }).getByRole('button');
+    await expect(setups).toHaveCount(2);
+    await expect(setups.nth(0)).toContainText('DFX key + two hardware wallets');
+    await expect(setups.nth(0)).toContainText('Recommended');
+    await expect(setups.nth(1)).toContainText('DFX key + one hardware wallet + your passkey wallet');
+    await expect(setups.nth(1)).toContainText('This setup does not meet the recommended maximum security standard.');
+    await expect(ultra.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+
+    // The recommended setup: its three keys, no warning, activation not available yet.
+    await setups.nth(0).click();
+    await expect(setups.nth(0)).toHaveAttribute('aria-pressed', 'true');
+    await ultra.getByRole('button', { name: 'Continue', exact: true }).click();
+    let summary = ultra.getByTestId('passkey-ultra-summary');
+    await expect(summary.getByRole('heading', { name: 'Your setup' })).toBeFocused();
+    await expect(summary.getByRole('listitem')).toHaveText([
+      'Hardware wallet 1 (Ledger, Trezor or BitBox)',
+      'Hardware wallet 2 (Ledger, Trezor or BitBox)',
+      'DFX key',
+    ]);
+    await expect(summary.getByRole('note')).toHaveCount(0);
+    await expect(summary.getByText('Activating DFX Ultra is not available yet.')).toBeVisible();
+    await expect(summary.getByRole('button', { name: 'Activate DFX Ultra' })).toBeDisabled();
+
+    // Change setup keeps the choice; the passkey setup carries its warning into the summary.
+    await summary.getByRole('button', { name: 'Change setup' }).click();
+    await expect(setups.nth(0)).toHaveAttribute('aria-pressed', 'true');
+    await setups.nth(1).click();
+    await ultra.getByRole('button', { name: 'Continue', exact: true }).click();
+    summary = ultra.getByTestId('passkey-ultra-summary');
+    await expect(summary.getByRole('listitem')).toHaveText([
+      'Hardware wallet (Ledger, Trezor or BitBox)',
+      'Your passkey wallet',
+      'DFX key',
+    ]);
+    await expect(summary.getByRole('note')).toHaveText(
+      'This setup does not meet the recommended maximum security standard.',
+    );
+    await expect(summary.getByRole('button', { name: 'Activate DFX Ultra' })).toBeDisabled();
+
+    // Back walks through the steps and leaves DFX Ultra only from the explanation; Settings takes the focus again.
+    await ultra.getByRole('button', { name: 'Back' }).click();
+    await expect(ultra.getByRole('heading', { name: 'Choose your setup' })).toBeFocused();
+    await expect(setups.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await ultra.getByRole('button', { name: 'Back' }).click();
+    await expect(ultra.getByTestId('passkey-ultra-intro')).toBeVisible();
+    await ultra.getByRole('button', { name: 'Back' }).click();
+    await expectDesk(page);
+    await expect(page).toHaveURL(/\/wallet(\?|$)/);
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
   });
 
   test('a blocked passkey ends the wallet session and opens the wallet no more', async ({ page }) => {
