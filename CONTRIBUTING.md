@@ -294,9 +294,14 @@ database, browser or Docker):
 | `Build widget`             | `widget:dev` (2 to 4.75 minutes)                                                                                                                                                                            |
 | `Build and test`           | summary of the three parts above (the required check)                                                                                                                                                       |
 
-They run on `opened`, `synchronize`, `reopened`, `ready_for_review` and `labeled` (label `ci` only) of a pull request
-into `develop`, `staging` or `main` that is not a draft or carries the label `ci`, and on every push to `develop`,
-`staging` and `main`. The release pull requests are opened with the workflow token, which starts no `pull_request`
+They run on `opened`, `synchronize`, `reopened`, `ready_for_review` and `labeled` of a pull request into `develop`,
+`staging` or `main` that is not a draft or carries the label `ci`, and on every push to `develop`, `staging` and
+`main`. Every `labeled` event, whatever the label, re-runs the light checks of such a pull request; it never skips
+them there. GitHub's required checks count only the newest run of a workflow on a commit, and a job skipped by its
+`if:` reports success, so a skipped run after a red one would hide the red one. A skipped run arises only on a draft
+without `ci`: a draft cannot be merged, and leaving draft (`ready_for_review`) starts a new real run that becomes the
+newest. One concurrency group per pull request (`${{ github.workflow }}-${{ github.event.pull_request.number ||
+github.ref }}`) cancels the older run of the same pull request. The release pull requests are opened with the workflow token, which starts no `pull_request`
 run; their head is the tip of `develop` or `staging`, so the push run of that branch gives them their checks. On a
 draft, the order is: Review 1, then the label `ci`, then the light checks, then the A38 guard sets Ready.
 

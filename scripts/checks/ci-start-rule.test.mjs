@@ -43,9 +43,17 @@ export const SERIALIZED_CONTROL = {
   'auto-release-pr.yaml': 'one run at a time, so two pushes can never open two release pull requests',
 };
 
-// The gate every job of a light workflow on pull_request carries (compared after whitespace normalisation).
+// The gate every job of a light workflow on pull_request carries (compared after whitespace normalisation). It has no
+// clause on the label of a `labeled` event on purpose: GitHub's required checks count only the newest run of a
+// workflow on a commit, and a job skipped by `if:` reports success. A `labeled` event therefore re-runs the light
+// checks of a pull request that is not a draft (or carries `ci`) instead of adding a skipped run that would hide a red
+// one. A skipped run arises only on a draft without `ci`, which cannot be merged; leaving draft starts a real run.
 export const GATE =
-  "github.event_name != 'pull_request' || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci'))";
+  "github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')";
+
+// The concurrency group of a light workflow on pull_request: one group per pull request or pushed ref, nothing else
+// (a per-event or per-run suffix would let an older run of the same pull request keep running).
+export const GROUP = '${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}';
 
 export const PR_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled'];
 const MANUAL = new Set(['workflow_dispatch', 'workflow_call']);
@@ -163,6 +171,9 @@ export function problems(name, text) {
         fail('d', 'the concurrency group is not keyed by github.event.pull_request.number');
       }
       if (!group.includes('github.ref')) fail('d', 'the concurrency group does not contain github.ref');
+      if (prTriggered && gated.length > 0 && normalize(group) !== normalize(GROUP)) {
+        fail('d', `the concurrency group of a light workflow must be exactly ${GROUP}`);
+      }
     }
     if (cancel !== true) fail('d', 'concurrency has no cancel-in-progress: true');
   }
@@ -235,7 +246,7 @@ const good = [
   '  push:',
   '    branches: [develop, staging, main]',
   'concurrency:',
-  '  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}',
+  `  group: ${GROUP}`,
   '  cancel-in-progress: true',
   'jobs:',
   gatedJob('lint'),
@@ -297,6 +308,17 @@ test('(c) a missing or changed gate and other pull_request types fail', () => {
     light(good.replace("labels.*.name, 'ci')", "labels.*.name, 'ci') || true")).join('\n'),
     /\(c\) job lint lacks/,
   );
+  // The former clause that skipped the light checks on a `labeled` event for another label fails: such a skipped run
+  // would be the newest suite of the commit and hide a red one.
+  assert.match(
+    light(
+      good.replace(
+        `if: ${GATE}`,
+        "if: github.event_name != 'pull_request' || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci'))",
+      ),
+    ).join('\n'),
+    /\(c\) job lint lacks/,
+  );
   assert.match(
     light(good.replace('ready_for_review, labeled]', 'ready_for_review, labeled, unlabeled]')).join('\n'),
     /\(c\) pull_request types/,
@@ -324,6 +346,15 @@ test('(d) a workflow without a cancelling group per pull request and ref fails',
     /\(d\) .*pull_request.number/,
   );
   assert.match(light(good.replace(' || github.ref', '')).join('\n'), /\(d\) .*github.ref/);
+  assert.match(
+    light(
+      good.replace(
+        GROUP,
+        `${GROUP}\${{ github.event.action == 'labeled' && github.event.label.name != 'ci' && format('-label-{0}', github.run_id) || '' }}`,
+      ),
+    ).join('\n'),
+    /\(d\) the concurrency group of a light workflow must be exactly/,
+  );
   assert.match(
     light(good.replace(/concurrency:\n.*\n.*\n/, '')).join('\n'),
     /\(d\) no workflow-level concurrency group/,
@@ -355,5 +386,6 @@ test('(e) schedule or workflow_run outside control, and labels other than ci, fa
     light(good.replace('      - run: npm test', '      - run: jq \'.name == "ci:full"\'')).join('\n'),
     /\(e\) line \d+ names the label ci:full/,
   );
-  assert.deepEqual(labelNames(GATE.replace(/'ci'/g, "'CI'")), ['CI', 'CI']);
+  assert.deepEqual(labelNames(GATE.replace(/'ci'/g, "'CI'")), ['CI']);
+  assert.deepEqual(labelNames("github.event.label.name == 'ci' && 'e2e' != github.event.label.name"), ['ci', 'e2e']);
 });

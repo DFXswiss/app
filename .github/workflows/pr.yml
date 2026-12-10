@@ -4,7 +4,11 @@
 # CI start rule (CONTRIBUTING.md, "When CI starts"):
 # - a draft without the label `ci` starts nothing: every job below is skipped by its `if:`;
 # - a pull request that is not a draft, or carries the label `ci`, runs these light checks;
-#   `ready_for_review` and the label `ci` start them, no other label does;
+#   `ready_for_review` and the label `ci` start them. Any `labeled` event re-runs them on such a
+#   pull request and never skips them there: GitHub counts only the newest run of a workflow on a
+#   commit, and a skipped job reports success, so a skipped run must never follow a red one on a
+#   pull request that can be merged. A skipped run arises only on a draft without `ci`, which
+#   cannot be merged, and leaving draft starts a new real run;
 # - a push to develop, staging or main runs them for that commit. The release pull requests
 #   develop -> staging and staging -> main are opened by auto-release-pr.yaml with the workflow
 #   token, which starts no pull_request run; their head is the tip of develop or staging, so the
@@ -58,16 +62,14 @@ env:
 
 concurrency:
   # One group per pull request (or pushed ref): a newer commit cancels the run of the older one at once.
-  # A `labeled` event for another label gets a group of its own, so it cancels nothing.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ci' && format('-label-{0}', github.run_id) || '' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   lint:
     name: Lint and Markdown format
-    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`;
-    # a `labeled` event only for the label `ci`.
-    if: github.event_name != 'pull_request' || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci'))
+    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
     runs-on: ubuntu-latest
     # Guard, not a target: the job takes about 2 minutes on a 4-vCPU GitHub-hosted runner. No run
     # started by a pull request may take 10 minutes or more.
@@ -153,9 +155,8 @@ jobs:
   # slowest part, so Build and test ends within 8 minutes.
   test:
     name: Unit tests
-    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`;
-    # a `labeled` event only for the label `ci`.
-    if: github.event_name != 'pull_request' || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci'))
+    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -322,9 +323,8 @@ jobs:
 
   build-app:
     name: Build app
-    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`;
-    # a `labeled` event only for the label `ci`.
-    if: github.event_name != 'pull_request' || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci'))
+    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -349,9 +349,8 @@ jobs:
 
   build-widget:
     name: Build widget
-    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`;
-    # a `labeled` event only for the label `ci`.
-    if: github.event_name != 'pull_request' || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci'))
+    # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -379,7 +378,7 @@ jobs:
   build:
     name: Build and test
     needs: [test, build-app, build-widget]
-    if: always() && (github.event_name != 'pull_request' || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci')))
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci'))
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
