@@ -4,6 +4,7 @@ import {
   isReviewableBankData,
   isUncheckedCustomerBankData,
 } from 'src/components/compliance/bank-data-panel';
+import { FeatureFlags } from 'src/config/feature-flags';
 import type { BankDataInfo, UserDataDetail } from 'src/hooks/compliance.hook';
 
 const mockStaff: { name?: string; isLoading: boolean; error?: string } = { name: 'Ada Lovelace', isLoading: false };
@@ -15,6 +16,15 @@ jest.mock('src/hooks/staff-verified-name.hook', () => ({
 jest.mock('src/components/error-hint', () => ({
   ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
 }));
+
+// The tests outside 'switch complianceCustomerBankData' run with the switch on, as in loc and dev.
+const switchedOn = FeatureFlags.complianceCustomerBankData;
+beforeEach(() => {
+  FeatureFlags.complianceCustomerBankData = true;
+});
+afterAll(() => {
+  FeatureFlags.complianceCustomerBankData = switchedOn;
+});
 
 const UNCHECKED_LABEL = /Vom Kunden erfasste IBAN ohne automatische Prüfung/;
 const EMPTY_TEXT = 'Keine Bank-Daten zur Prüfung vorhanden.';
@@ -97,6 +107,42 @@ describe('bank data review rules', () => {
   ])('classifies %s', (_name, row, unchecked, reviewable) => {
     expect(isUncheckedCustomerBankData(row)).toBe(unchecked);
     expect(isReviewableBankData(row)).toBe(reviewable);
+  });
+});
+
+describe('switch complianceCustomerBankData', () => {
+  const original = FeatureFlags.complianceCustomerBankData;
+
+  afterEach(() => {
+    FeatureFlags.complianceCustomerBankData = original;
+  });
+
+  it('offers unchecked customer rows only while it is on', () => {
+    FeatureFlags.complianceCustomerBankData = true;
+    expect(isReviewableBankData({ type: 'User', status: null, approved: null })).toBe(true);
+
+    FeatureFlags.complianceCustomerBankData = false;
+    expect(isReviewableBankData({ type: 'User', status: null, approved: null })).toBe(false);
+    // ManualReview rows and Ident rows behave as before in both positions.
+    expect(isReviewableBankData({ type: 'User', status: 'ManualReview', approved: null })).toBe(true);
+    expect(isReviewableBankData({ type: 'Ident', status: 'ManualReview', approved: null })).toBe(false);
+  });
+
+  it('lists only the ManualReview row while it is off', () => {
+    FeatureFlags.complianceCustomerBankData = false;
+    renderPanel([
+      customerRow({ id: 1, iban: 'CH0000000000000000001' }),
+      reviewRow({ id: 2, iban: 'CH0000000000000000002' }),
+    ]);
+    expect(screen.queryByText('CH0000000000000000001')).not.toBeInTheDocument();
+    expect(screen.getByText('CH0000000000000000002')).toBeInTheDocument();
+    expect(screen.queryByTestId('unchecked-customer-bank-data')).not.toBeInTheDocument();
+  });
+
+  it('shows the empty state for only unchecked customer rows while it is off', () => {
+    FeatureFlags.complianceCustomerBankData = false;
+    renderPanel([customerRow()]);
+    expect(screen.getByText(EMPTY_TEXT)).toBeInTheDocument();
   });
 });
 

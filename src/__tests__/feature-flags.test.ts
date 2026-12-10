@@ -112,6 +112,7 @@ describe('exactFeatureFlags', () => {
       debugQuery: false,
       walletInvitation: true,
       pwaAppShell: false,
+      complianceCustomerBankData: true,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -126,6 +127,7 @@ describe('checkedFeatureFlags', () => {
       debugQuery: false,
       walletInvitation: false,
       pwaAppShell: true,
+      complianceCustomerBankData: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -135,6 +137,7 @@ describe('checkedFeatureFlags', () => {
       debugQuery: false,
       walletInvitation: false,
       pwaAppShell: true,
+      complianceCustomerBankData: false,
     });
     expect(flags).not.toBe(config);
   });
@@ -162,6 +165,11 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set pwaAppShell to true or false',
     ],
     [
+      'a missing sixth switch',
+      { serviceNotice: true, passwordWallet: true, debugQuery: true, walletInvitation: true, pwaAppShell: true },
+      'Feature configuration of test does not set complianceCustomerBankData to true or false',
+    ],
+    [
       'a switch that is not true or false',
       { serviceNotice: 'true', passwordWallet: true, debugQuery: true, walletInvitation: true, pwaAppShell: true },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -179,6 +187,7 @@ describe('checkedFeatureFlags', () => {
         debugQuery: true,
         walletInvitation: true,
         pwaAppShell: true,
+        complianceCustomerBankData: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',

@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { BankDataAlternative, BankDataInfo, UserDataDetail } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { statusBadge } from 'src/util/compliance-helpers';
@@ -39,11 +40,15 @@ export function isUncheckedCustomerBankData(entry: BankDataDecisionState): boole
   return entry.type === 'User' && entry.status == null && entry.approved == null;
 }
 
-/** Rows Compliance may approve or reject: the API's ManualReview rows (except Ident) and unchecked customer rows. */
+/**
+ * Rows Compliance may approve or reject: the API's ManualReview rows (except Ident) and, while the switch
+ * complianceCustomerBankData is on, unchecked customer rows. With the switch off the panel lists what it listed before.
+ */
 export function isReviewableBankData(entry: BankDataDecisionState): boolean {
   // Ident-type bank data is created from KYC ident results and not relevant for compliance review.
   if (entry.type === 'Ident') return false;
-  return entry.status === 'ManualReview' || isUncheckedCustomerBankData(entry);
+  if (entry.status === 'ManualReview') return true;
+  return FeatureFlags.complianceCustomerBankData && isUncheckedCustomerBankData(entry);
 }
 
 function AlternativeRows({ alt, verifiedName }: { alt: BankDataAlternative; verifiedName: string }): JSX.Element {
