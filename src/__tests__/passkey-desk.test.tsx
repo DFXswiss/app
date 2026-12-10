@@ -134,6 +134,7 @@ import {
   type NavigateOptions,
 } from 'react-router-dom';
 import { MAX_ADDRESSES } from '../components/home/wallet/passkey-bitcoin';
+import { FeatureFlags } from '../config/feature-flags';
 import {
   CHART_CACHE_PREFIX,
   chartCacheKey,
@@ -696,6 +697,60 @@ describe('PasskeyDesk', () => {
     expect(page('Send')).toBeInTheDocument();
     expect(pathname()).toBe('/wallet/send');
     expect(mockConnect).not.toHaveBeenCalled();
+  });
+
+  describe('DFX Ultra', () => {
+    const original = FeatureFlags.ultra;
+
+    afterEach(() => {
+      FeatureFlags.ultra = original;
+    });
+
+    it('opens DFX Ultra from the settings while the switch is on, and Back returns to the wallet', async () => {
+      FeatureFlags.ultra = true;
+      open();
+      await renderDesk();
+      await click('Settings');
+      await click('DFX Ultra', screen.getByRole('dialog', { name: 'Settings' }));
+
+      expect(pathname()).toBe('/wallet/ultra');
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/ultra', { state: { walletParent: '/wallet' } });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      const ultra = page('DFX Ultra');
+      expect(screen.getByRole('heading', { level: 1, name: 'DFX Ultra' })).toHaveFocus();
+      expect(document.title).toBe('DFX Ultra · DFX Wallet');
+      expect(within(ultra).getByTestId('passkey-ultra-intro')).toBeInTheDocument();
+      expect(screen.queryByRole('navigation', { name: 'Actions' })).not.toBeInTheDocument();
+
+      await click('Back', ultra);
+      expect(mockNavigate).toHaveBeenLastCalledWith(-1);
+      expect(pathname()).toBe('/wallet');
+      // Settings opened DFX Ultra, so it takes the focus again.
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+    });
+
+    it('opens DFX Ultra reached by a deep link and returns it to the wallet in place', async () => {
+      FeatureFlags.ultra = true;
+      open();
+      await renderDesk({}, '/wallet/ultra');
+      expect(screen.getByTestId('passkey-ultra-intro')).toBeInTheDocument();
+
+      await click('Back', page('DFX Ultra'));
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
+      expect(pathname()).toBe('/wallet');
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+    });
+
+    it('shows no DFX Ultra entry in the settings while the switch is off', async () => {
+      FeatureFlags.ultra = false;
+      open();
+      await renderDesk();
+      await click('Settings');
+
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).queryByRole('button', { name: 'DFX Ultra' })).not.toBeInTheDocument();
+      expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
+    });
   });
 
   it('returns a page reached without its parent (reload, deep link) to the parent in place', async () => {

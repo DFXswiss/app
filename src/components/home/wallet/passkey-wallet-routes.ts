@@ -1,7 +1,7 @@
 // The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
 // route, so browser back/forward and a reload land on the same page. Further wallet pages join
 // WALLET_ROUTES below and App.tsx the same way.
-export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'sell';
+export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'sell' | 'ultra';
 
 export type WalletSubpage = Exclude<WalletPage, 'home'>;
 
@@ -15,6 +15,8 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   send: `${WALLET_ROOT}/send`,
   'send-address': `${WALLET_ROOT}/send/address`,
   sell: `${WALLET_ROOT}/sell`,
+  // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
+  ultra: `${WALLET_ROOT}/ultra`,
 };
 
 // Back on a page returns to this one: the QR or camera page for an address or old bank URL, /wallet for those pages.
@@ -25,6 +27,7 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   send: 'home',
   'send-address': 'send',
   sell: 'send',
+  ultra: 'home',
 };
 
 // The visible heading and the document title of each page (English source, translated on screen).
@@ -35,6 +38,7 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   send: 'Send',
   'send-address': 'Send Bitcoin to an address',
   sell: 'Send',
+  ultra: 'DFX Ultra',
 };
 
 // One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.

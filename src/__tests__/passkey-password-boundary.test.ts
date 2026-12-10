@@ -3,7 +3,11 @@
  * `@dfx.swiss/wallet` and `@dfx.swiss/core` (Argon2id, AES-GCM, the envelope, the HTTP client), and an in-memory
  * wallet-api behind `fetch` that records every request. Nothing of the password wallet is mocked except the memory-hard
  * work of Argon2id itself: one test derives with the real function, the others with a fast stand-in of the same shape
- * (deterministic, bound to the password and the salt), so the suite stays within the time of the CI job. The tests prove
+ * (deterministic, bound to the password and the salt), so the suite stays within the time of the CI job. The real test
+ * computes each distinct derivation once at the package's own cost (64 MiB, 3 passes) and hands the same real result to
+ * a repeated derivation of the same password, salt and parameters: Argon2id is deterministic, so this is exactly what a
+ * second run would return, at a third of the time (three full derivations took 151 s under the load of the full CI run,
+ * beyond the test's 120 s). The tests prove
  * that wallet-api never receives the personal password, the recovery words, the seed or an extended private key: not
  * when the wallet is set up, unlocked, opened from this device or its password changed, and not when an unlock fails.
  */
@@ -14,8 +18,15 @@ import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 
 // The package's Argon2id (`argon2idAsync` of the @noble/hashes the wallet package itself loads, which may be a copy of
 // its own below its folder): the real one while `realArgon2id` is set, otherwise SHA-256 of password, a separator and
-// salt (32 bytes, as the real one gives with dkLen 32). Registered before the client is loaded (below).
-const mockKdf = { realArgon2id: false, calls: 0 };
+// salt (32 bytes, as the real one gives with dkLen 32). Registered before the client is loaded (below). A real result is
+// kept per password, salt and options, so a repeated derivation of the same input gets the bytes the real function
+// gave, and `realRuns` counts the derivations the real function actually ran, with the options it ran them with.
+const mockKdf = {
+  realArgon2id: false,
+  calls: 0,
+  realRuns: [] as Record<string, unknown>[],
+  realResults: new Map<string, Uint8Array>(),
+};
 const walletDir = dirname(require.resolve('@dfx.swiss/wallet/package.json'));
 const walletArgon2 = require.resolve('@noble/hashes/argon2', { paths: [walletDir] });
 const walletSha2 = require.resolve('@noble/hashes/sha2', { paths: [walletDir] });
@@ -26,7 +37,19 @@ jest.doMock(walletArgon2, () => {
     ...actual,
     argon2idAsync: async (password: Uint8Array, salt: Uint8Array, options: Record<string, unknown>) => {
       mockKdf.calls += 1;
-      if (mockKdf.realArgon2id) return actual.argon2idAsync(password, salt, options);
+      if (mockKdf.realArgon2id) {
+        const key = [
+          Buffer.from(password).toString('hex'),
+          Buffer.from(salt).toString('hex'),
+          JSON.stringify(options, Object.keys(options).sort()),
+        ].join('|');
+        const known = mockKdf.realResults.get(key);
+        if (known) return known.slice();
+        mockKdf.realRuns.push({ ...options });
+        const derived: Uint8Array = await actual.argon2idAsync(password, salt, options);
+        mockKdf.realResults.set(key, derived.slice());
+        return derived;
+      }
       const joined = new Uint8Array(password.length + 1 + salt.length);
       joined.set(password, 0);
       joined.set(salt, password.length + 1);
@@ -210,6 +233,8 @@ describe('password wallet: wallet-api never receives the password, the words or 
   beforeEach(() => {
     mockKdf.realArgon2id = false;
     mockKdf.calls = 0;
+    mockKdf.realRuns = [];
+    mockKdf.realResults.clear();
     api = new FakeWalletApi();
     Object.defineProperty(globalThis, 'fetch', {
       value: (input: unknown, init?: Record<string, unknown>) => api.fetch(input, init as never),
@@ -240,7 +265,7 @@ describe('password wallet: wallet-api never receives the password, the words or 
     expect(storedBody.slots).toHaveLength(1);
     expect(storedBody.slots[0]).toMatchObject({
       kind: 'passphrase',
-      kdf: expect.objectContaining({ name: 'argon2id' }),
+      kdf: expect.objectContaining({ name: 'argon2id', version: 19, memoryKiB: 65536, iterations: 3, parallelism: 1 }),
     });
     // Only public addresses of that seed were registered.
     expect(api.addresses.length).toBeGreaterThan(0);
@@ -269,12 +294,11 @@ describe('password wallet: wallet-api never receives the password, the words or 
 
     expect(api.requests.length).toBeGreaterThan(5);
     expect(leaks(api.requests, secrets)).toEqual([]);
-    // Set-up, unlock and the words each derived the password key through the package's Argon2id.
+    // Set-up, unlock and the words each derived the password key through the package's Argon2id; the real function ran
+    // once, at the cost the slot records (RFC 9106's 64 MiB, 3 passes, 1 lane), and the other two got its result.
     expect(mockKdf.calls).toBe(3);
-    // Three real memory-hard derivations: about 40 s alone on 4 cores, but more than 120 s while the full Jest suite
-    // runs beside it on the GitHub runner (PR CI of DFXswiss/app#1864 and #1809, 2026-12-10). The limit leaves room
-    // for that load and stays within the time of the Unit tests job.
-  }, 300000);
+    expect(mockKdf.realRuns).toEqual([expect.objectContaining({ t: 3, m: 65536, p: 1, dkLen: 32 })]);
+  }, 120000);
 
   it('sends nothing but reads when the password is wrong, and nothing that names the password', async () => {
     const client = createWalletClient();

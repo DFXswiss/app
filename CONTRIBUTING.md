@@ -205,6 +205,9 @@ sets them), and point 5 as follows:
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
   `src/__tests__/app-shell-worker.test.ts` test both positions.
+- `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
+  wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
+  `src/__tests__/passkey-desk.test.tsx` test both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
@@ -375,7 +378,8 @@ container, a job container, Docker (also a `docker://<image>` step), a service s
 start`, `service <name> start`, `pg_ctl`) or a browser (`playwright install`, a browser installed through a package
 script such as `npm run synpress:setup`, Puppeteer, a `browser-actions/` action,
 or any `playwright test` command other than the route ownership gate `--project=coverage-gate --no-deps` alone,
-checked command by command at `&&`, `||`, `;`, `|` and line breaks); a pull-request job lacks the draft/label gate; the
+checked command by command at `&&`, `||`, `;`, `|` and line breaks); a pull-request job lacks the draft/label gate
+(exactly the gate, or for the summary job `Build and test` exactly `!cancelled() && (gate)`; `always()` is refused); the
 `pull_request` types are other than the four above (an extra one such as `ready_for_review`, or a missing one); a workflow on `pull_request` or `push`
 that is neither deploy nor serialized control, control workflows included, lacks exactly the group
 `${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}` (push-only:
@@ -997,7 +1001,12 @@ starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
 and test is three jobs that run side by side, each on its own runner: Unit
 tests, Build app and Build widget (7 each). The required check
 `Build and test` is the summary job after them (1); it passes only when all
-three succeeded, so a failed, cancelled or skipped part fails it. The heavy
+three succeeded, so a failed, cancelled or skipped part fails it. Its condition is
+`!cancelled()` together with the gate of the CI start rule: it runs after a
+failed part (and fails), but when the run itself is cancelled, for example by a
+newer commit, it ends cancelled instead of leaving a red check (`always()` did
+that, run 48552670124); `scripts/checks/ci-start-rule.test.mjs` requires exactly
+this condition. The heavy
 suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploys that a push starts are
 built the same way: lint and test, the app build and the widget build run side
 by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and

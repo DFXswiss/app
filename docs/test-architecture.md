@@ -1095,12 +1095,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The shots render the idle, preparing, choice, welcome, creating, invalid-name welcome, unknown, in-app, iPhone in-app, old-system, blocked, error and PRF cards and the desk against fixtures; a green run does not prove a real API.
 - **The `/wallet/*` full-stack cases stop at the unlock form.**
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
-  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`) signed out with the
+  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`, `/wallet/ultra`) signed out with the
   virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
   and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run of these
   cases does not prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX
-  hand-off; the unlocked desk, Receive and Send against the real wallet-api are in
-  `e2e-stack/specs/passkey-wallet.spec.ts`.
+  hand-off; the unlocked desk, Receive, Send and DFX Ultra (explanation, setup choice and summary, opened
+  from Settings) against the real wallet-api are in `e2e-stack/specs/passkey-wallet.spec.ts`. No full-stack
+  case proves that `/wallet/ultra` answers 404 and Settings shows no DFX Ultra entry with the switch `ultra`
+  off: the stack builds with `loc.json`, where it is on.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome and creating shots.**
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**
@@ -1115,7 +1117,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
   Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
-  from the wallet) is not exercised by these cases yet. The wallet-api outage case switches wallet-link
+  from the wallet) is not exercised by these cases yet. The case with a failing price source
+  deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
+  does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
   to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
@@ -1171,10 +1175,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   In `e2e-stack/specs/auth.spec.ts`, `the framed wallet's own tab keeps the invitation of the link the frame came with`
   frames `/wallet?invite=…` in the same kind of `127.0.0.1` embedder page, and `isolateContextFromExternalHosts`
   (`e2e-stack/specs/fixtures/index.ts`) answers every outside host with an empty 200 on every page of the browser
-  context, the tab the link opens included. A top-level probe page checks that the frame's storage is kept apart
-  before the link is clicked. A green run proves that the link carries the invitation into a tab that does not see
-  the frame's storage, in the harness's Chromium against a loopback embedder; it does not prove that for a real
-  cross-site embedder or for the storage partitioning of other browsers.
+  context, the tab the link opens included. Playwright switches the storage partitioning of Chromium off, so a
+  top-level probe page removes the parameters the frame stored before the link is clicked. A green run proves that
+  the link carries the invitation into a tab that finds none stored; it does not prove that a browser keeps the
+  frame's storage apart, or the same for a real cross-site embedder.
 - **The embedded unit cases replace the embedding flag.**
   `src/__tests__/wallet-entry.test.tsx`, `connect-wrapper.test.tsx`, `navigation.test.tsx` and
   `settings-framed-destructive-actions.test.tsx` set `isEmbedded` of the replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
@@ -1913,8 +1917,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
 - **The account-changing link parameter cases write their starting state and log in through the injected
-  MetaMask.** `e2e-stack/specs/url-params-account.spec.ts` (SEC-082, SEC-075) clears `user_data.mail` with SQL
-  for the two mail cases, inserts a `Discount` fee row with a `specialCode` for the special-code case, writes the
+  MetaMask.** `e2e-stack/specs/url-params-account.spec.ts` (SEC-082, SEC-075) clears `user_data.mail` and sets the
+  account's `ContactData` row of `kyc_step` back to `InProgress` without a result, with SQL, for the two mail cases,
+  inserts a `Discount` fee row with a `specialCode` for the special-code case, writes the
   parameters an older app version stored into `localStorage` `dfx.srv.queryParams` with `page.evaluate`, and
   replaces the first account's login token with an expired, unsigned JWT-shaped token carrying its claims before
   the second account logs in through the injected MetaMask (`e2e-stack/specs/fixtures/injected-wallet.ts`). The
@@ -1923,7 +1928,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `PUT /v2/user/mail`, `POST /v1/user/data` or `PUT /v1/user/specialCodes` without the customer's action, the
   pre-filled KYC and mail forms, the mail, names and fee the customer's submit writes, the stored parameters - comes
   from the real frontend, API and Postgres. A green run does not prove that a browser keeps an expired token exactly
-  that way, that an older app version stored exactly that shape, how the special code changes a later quote, or
+  that way, that an older app version stored exactly that shape, that the API opens the contact step of an account
+  without a mail, how the special code changes a later quote, or
   that a bank-transfer purchase reaches the same mail form.
 - **The account-changing link parameter unit tests replace the SDK and the app contexts.**
   `src/__tests__/app-handling-account-params.test.tsx`, `mail-parameter-retry.test.tsx`,
@@ -2019,7 +2025,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
   gate.
 - **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
-  `context.setOffline(true)` instead of losing a real connection. A green run does not prove how a phone that loses its
+  `context.setOffline(true)`, which the harness applies to the worker too
+  (`PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS` in `e2e-stack/compose.tests.yml`), instead of losing a real
+  connection. A green run does not prove how a phone that loses its
   network behaves.
 - **`e2e-stack/specs/pwa-shell.spec.ts` starts the app offline only from files it loaded under the worker before.** The
   worker keeps the main script and style on install and the other files of the build only once a page loads them
@@ -2040,7 +2048,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 
 - **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
   `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts`,
-  `passkey-wallet.spec.ts` and the invitation merge case of `sell-swap.spec.ts`) sets the referrer's `user.ref`, sets the referrer's `user_data.tradeApprovalDate` and
+  `passkey-wallet.spec.ts` and the invitation merge case of `sell-swap.spec.ts`) sets the referrer's `user.ref`, sets the referrer's `user_data.tradeApprovalDate` and `user_data.buyVolume`, and
   inserts a `wallet` row with `usedRef` set to that ref and `autoTradeApproval` false. The case of an existing
   customer with another referrer in `auth.spec.ts` also sets that other referrer's `user.ref` and the customer's
   `user.usedRef`, and the case of an existing customer with trades sets the customer's `user_data.buyVolume`. A
