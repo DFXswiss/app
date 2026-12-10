@@ -5,8 +5,9 @@
 //
 // It pins which answer of Connect 10 is a user cancel: a closed popup answers `Method_Interrupted`, while a blocked
 // popup or a failed bootstrap frame or handshake answers the call that opened it with `Handshake_Error`. Connect 10 also
-// answers *other* pending calls with `Method_Interrupted` when an open fails or a new call takes over the popup, which is
-// why the hook runs one call at a time.
+// answers *other* pending calls with `Method_Interrupted` when an open fails or a new call takes over the popup, and it
+// never times out a call Suite does not answer. That is why a newer hook call supersedes a pending one: the pending call
+// ends as a cancel, and its late answer is ignored.
 
 // the real Trezor Connect, which needs the encoders and the UUIDs jsdom does not provide
 jest.mock('@trezor/connect-web', () => {
@@ -26,12 +27,11 @@ jest.mock('../contexts/wallet.context', () => ({
   WalletType: { TREZOR_BTC: 'TrezorBtc', TREZOR_ETH: 'TrezorEth' },
 }));
 
-import { renderHook } from '@testing-library/react';
 import TrezorConnect, { CORE_CALL, ERRORS, POPUP } from '@trezor/connect-web';
 import { BitcoinAddressType } from '../config/key-path';
 import { WalletType } from '../contexts/wallet.context';
-import { isUserCancel, TrezorError, useTrezor } from '../hooks/wallets/trezor.hook';
-import { AbortError } from '../util/abort-error';
+import { isUserCancel, TrezorError, TrezorInterface } from '../hooks/wallets/trezor.hook';
+import type { AbortError as AbortErrorType } from '../util/abort-error';
 
 type Connect = typeof TrezorConnect;
 type Answer = { success: boolean; payload?: { address: string }; error?: TrezorError };
@@ -116,6 +116,12 @@ async function freshConnect(): Promise<Connect> {
 
 const getAddress = (connect: Connect) => connect.getAddress({ path, showOnTrezor: false }) as Promise<Answer>;
 
+// waits until Suite Web has received `count` calls
+async function waitForCalls(calls: () => number, count: number) {
+  for (let i = 0; i < 100 && calls() < count; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(calls()).toBe(count);
+}
+
 let stopSuiteWeb: (() => void) | undefined;
 
 function play(suite: SuiteWeb) {
@@ -169,7 +175,7 @@ describe('Trezor Connect 10 on Suite Web', () => {
   });
 
   it('answers a pending call with Method_Interrupted when an overlapping call cannot open the popup', async () => {
-    // Why the hook runs one call at a time: this answer looks like a closed popup, although nobody closed anything.
+    // Why the hook ignores a superseded call: this answer looks like a closed popup, although nobody closed anything.
     const { open } = play({});
     const connect = await freshConnect();
 
@@ -203,32 +209,66 @@ describe('Trezor Connect 10 on Suite Web', () => {
 });
 
 describe('the Trezor hook on Connect 10', () => {
-  afterEach(() => TrezorConnect.dispose());
+  // A fresh Connect 10 with the hook and the React it renders with, loaded together, so no popup state of an earlier
+  // case leaks in.
+  async function freshHook() {
+    jest.resetModules();
+    /* eslint-disable @typescript-eslint/no-var-requires */
+    const connect: Connect = require('@trezor/connect-web').default;
+    const { renderHook } = require('@testing-library/react/pure');
+    const { useTrezor } = require('../hooks/wallets/trezor.hook');
+    const { AbortError } = require('../util/abort-error');
+    /* eslint-enable @typescript-eslint/no-var-requires */
+    await connect.init({ manifest, coreMode: 'suite-web' });
+    const hook: TrezorInterface = renderHook(() => useTrezor()).result.current;
+    return { hook, AbortError: AbortError as typeof AbortErrorType };
+  }
+
+  const btc = (hook: TrezorInterface) => hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
 
   it('shows a blocked popup as an error, not as a cancel', async () => {
     play({ blocked: true });
-    await TrezorConnect.init({ manifest, coreMode: 'suite-web' });
-    const { result: hook } = renderHook(() => useTrezor());
+    const { hook, AbortError } = await freshHook();
 
-    const error = await hook.current.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT).catch((e) => e);
+    const error = await btc(hook).catch((e) => e);
 
     expect(error).not.toBeInstanceOf(AbortError);
     expect(error.message).toBe('Trezor not connected: popup-blocked');
   });
 
-  it('runs overlapping calls one after another, so one call never interrupts the other', async () => {
-    let answered = 0;
-    play({
-      onCall: (reply) =>
-        setTimeout(() => reply({ payload: { success: true, payload: { signature: `signature-${++answered}` } } }), 30),
+  it('a retry behind a call Suite never answers opens a new popup and succeeds; the first call ends as a cancel', async () => {
+    // Suite leaves the first call unanswered (the user left the Suite tab open) and answers the retry
+    let calls = 0;
+    const { open } = play({
+      onCall: (reply) => {
+        calls += 1;
+        if (calls > 1) reply({ payload: { success: true, payload: { address: 'bc1q-retry' } } });
+      },
     });
-    await TrezorConnect.init({ manifest, coreMode: 'suite-web' });
-    const { result: hook } = renderHook(() => useTrezor());
+    const { hook, AbortError } = await freshHook();
 
-    const first = hook.current.signMessage('one', WalletType.TREZOR_BTC, 0, 0, BitcoinAddressType.NATIVE_SEGWIT);
-    const second = hook.current.signMessage('two', WalletType.TREZOR_BTC, 0, 1, BitcoinAddressType.NATIVE_SEGWIT);
+    const first = btc(hook);
+    await waitForCalls(() => calls, 1);
+    const retry = btc(hook);
 
-    await expect(first).resolves.toBe('signature-1');
-    await expect(second).resolves.toBe('signature-2');
+    await expect(first).rejects.toBeInstanceOf(AbortError);
+    await expect(retry).resolves.toBe('bc1q-retry');
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('a blocked popup on the retry is still shown as an error; the first call ends as a cancel', async () => {
+    let calls = 0;
+    const { open } = play({ onCall: () => (calls += 1) });
+    const { hook, AbortError } = await freshHook();
+
+    const first = btc(hook);
+    await waitForCalls(() => calls, 1);
+    open.mockReturnValue(null);
+    const retry = btc(hook);
+
+    await expect(first).rejects.toBeInstanceOf(AbortError);
+    const error = await retry.catch((e) => e);
+    expect(error).not.toBeInstanceOf(AbortError);
+    expect(error.message).toBe('Trezor not connected: popup-blocked');
   });
 });

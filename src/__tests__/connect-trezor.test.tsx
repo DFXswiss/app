@@ -21,6 +21,7 @@ jest.mock('@trezor/connect-web', () => ({
   __esModule: true,
   default: {
     init: () => Promise.resolve(),
+    cancel: () => undefined,
     getAddress: (...args: unknown[]) => mockGetAddress(...args),
     ethereumGetAddress: (...args: unknown[]) => mockEthereumGetAddress(...args),
     signMessage: (...args: unknown[]) => mockSignMessage(...args),

@@ -21,22 +21,44 @@ export interface TrezorError {
 //
 // A Suite Web popup that the browser blocks, or whose hidden bootstrap frame or handshake fails, answers the call that
 // opened it with `Handshake_Error` (or the failure's own text without a cancel code), so it stays an error. Connect 10
-// (popup/abstract.js `handleOpenFailure`, and `reset` when a new call finds the popup busy) also answers every *other*
-// call still pending with `Method_Interrupted` and the text "Popup closed", the same answer as a closed popup. That is
-// why the hook never lets two Connect calls overlap (`serialized`): then `Method_Interrupted` only reaches a call when
-// the user closed the popup or Suite.
+// (popup/abstract.js `handleOpenFailure`, and `reset` when a new call finds the popup busy) may also answer an *older*
+// call still pending with `Method_Interrupted` and the text "Popup closed", the same answer as a closed popup. The hook
+// therefore keeps one call alive at a time (`latest`): a newer call ends the pending one at once as a cancel, asks
+// Connect to cancel it and ignores whatever it answers later. Then `Method_Interrupted` only reaches a call that is
+// still the latest, which means the user closed the popup or Suite.
 const CANCEL_CODES = ['Method_Interrupted', 'Method_PermissionsNotGranted', 'Method_Cancel', 'Failure_ActionCancelled'];
 
-let pendingCall: Promise<unknown> = Promise.resolve();
+// Ends the pending call as a cancel; undefined while no call is pending.
+let supersedePending: (() => void) | undefined;
 
-// Runs one Trezor Connect call after the one before has ended, whatever its outcome.
-function serialized<T>(call: () => Promise<T>): Promise<T> {
-  const result = pendingCall.then(call);
-  pendingCall = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  return result;
+// Runs a Trezor Connect call as the latest one. Connect 10 does not time out a call that Suite never answers, so a call
+// that waits for an older one could wait forever: the newer call starts at once instead and supersedes the older.
+function latest<T>(call: () => Promise<T>): Promise<T> {
+  if (supersedePending) {
+    supersedePending();
+    TrezorConnect.cancel('superseded');
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    let current = true;
+    const supersede = () => {
+      current = false;
+      supersedePending = undefined;
+      reject(new AbortError('User cancelled'));
+    };
+    supersedePending = supersede;
+
+    const settle = (done: () => void) => {
+      if (!current) return;
+      supersedePending = undefined;
+      done();
+    };
+
+    call().then(
+      (result) => settle(() => resolve(result)),
+      (error) => settle(() => reject(error)),
+    );
+  });
 }
 
 export function isUserCancel({ message, code }: TrezorError): boolean {
@@ -105,7 +127,7 @@ export function useTrezor(): TrezorInterface {
   }
 
   async function connect(wallet: TrezorWallet, addressType: BitcoinAddressType): Promise<string> {
-    const result = await serialized(() =>
+    const result = await latest(() =>
       wallet === WalletType.TREZOR_BTC
         ? TrezorConnect.getAddress({
             path: KeyPath.BTC(0, addressType).address(0),
@@ -140,7 +162,7 @@ export function useTrezor(): TrezorInterface {
       });
     }
 
-    const result = await serialized(() =>
+    const result = await latest(() =>
       wallet === WalletType.TREZOR_BTC
         ? TrezorConnect.getAddress({ bundle: addressBundle })
         : TrezorConnect.ethereumGetAddress({ bundle: addressBundle }),
@@ -160,7 +182,7 @@ export function useTrezor(): TrezorInterface {
     addressIndex: number,
     addressType: BitcoinAddressType,
   ): Promise<string> {
-    const result = await serialized(() =>
+    const result = await latest(() =>
       wallet === WalletType.TREZOR_BTC
         ? TrezorConnect.signMessage({
             path: KeyPath.BTC(accountIndex, addressType).address(addressIndex),

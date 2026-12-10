@@ -3,6 +3,7 @@
 // answers `{ success: false, error: { message, code } }` without `payload`, the shapes below.
 
 const mockInit = jest.fn();
+const mockCancel = jest.fn();
 const mockGetAddress = jest.fn();
 const mockEthereumGetAddress = jest.fn();
 const mockSignMessage = jest.fn();
@@ -14,6 +15,7 @@ jest.mock('@trezor/connect-web', () => ({
   __esModule: true,
   default: {
     init: (...args: unknown[]) => mockInit(...args),
+    cancel: (...args: unknown[]) => mockCancel(...args),
     getAddress: (...args: unknown[]) => mockGetAddress(...args),
     ethereumGetAddress: (...args: unknown[]) => mockEthereumGetAddress(...args),
     signMessage: (...args: unknown[]) => mockSignMessage(...args),
@@ -214,35 +216,79 @@ describe('useTrezor', () => {
     });
   });
 
-  describe('one call at a time', () => {
-    it('starts a call only after the one before has ended', async () => {
-      let answerFirst: (value: unknown) => void = () => undefined;
-      mockGetAddress.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)));
+  describe('a newer call supersedes a pending one', () => {
+    // a call Suite does not answer (yet); Connect 10 never times it out
+    function unanswered() {
+      let answer: (value: unknown) => void = () => undefined;
+      let fail: (error: unknown) => void = () => undefined;
+      const promise = new Promise((resolve, reject) => {
+        answer = resolve;
+        fail = reject;
+      });
+      return { promise, answer, fail };
+    }
+
+    it('ends the pending call at once as a cancel, cancels it in Connect and runs the newer call directly', async () => {
+      const first = unanswered();
+      mockGetAddress.mockReturnValueOnce(first.promise).mockResolvedValueOnce({
+        success: true,
+        payload: { address: 'bc1q-retry' },
+      });
+      const hook = trezor();
+
+      const pending = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
+      const retry = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
+
+      const error = await pending.catch((e) => e);
+      expect(error).toBeInstanceOf(AbortError);
+      expect(error.message).toBe('User cancelled');
+      expect(mockCancel).toHaveBeenCalledTimes(1);
+      expect(mockCancel).toHaveBeenCalledWith('superseded');
+      await expect(retry).resolves.toBe('bc1q-retry');
+      expect(mockGetAddress).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      [
+        'an address',
+        (call: ReturnType<typeof unanswered>) => call.answer({ success: true, payload: { address: 'x' } }),
+      ],
+      ['a closed popup', (call: ReturnType<typeof unanswered>) => call.answer(popupClosed)],
+      ['a thrown error', (call: ReturnType<typeof unanswered>) => call.fail(new Error('Connect failed'))],
+    ])('ignores the late answer of a superseded call: %s', async (_case, late) => {
+      const first = unanswered();
+      const second = unanswered();
+      mockGetAddress.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
       mockSignMessage.mockResolvedValue({ success: true, payload: { signature: 'btc-signature' } });
       const hook = trezor();
 
-      const first = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
-      const second = hook.signMessage('message', WalletType.TREZOR_BTC, 0, 0, BitcoinAddressType.NATIVE_SEGWIT);
+      const pending = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
+      const retry = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
+      await expect(pending).rejects.toBeInstanceOf(AbortError);
+
+      late(first);
       await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(mockSignMessage).not.toHaveBeenCalled();
+      second.answer({ success: true, payload: { address: 'bc1q-retry' } });
 
-      answerFirst({ success: true, payload: { address: 'bc1q-first' } });
-
-      await expect(first).resolves.toBe('bc1q-first');
-      await expect(second).resolves.toBe('btc-signature');
+      // the retry is still the latest call: its own answer counts, and a further call does not cancel anything
+      await expect(retry).resolves.toBe('bc1q-retry');
+      await expect(
+        hook.signMessage('message', WalletType.TREZOR_BTC, 0, 0, BitcoinAddressType.NATIVE_SEGWIT),
+      ).resolves.toBe('btc-signature');
+      expect(mockCancel).toHaveBeenCalledTimes(1);
     });
 
-    it('runs the next call also after a call that threw', async () => {
+    it('cancels nothing when the calls follow each other, also after a call that threw', async () => {
       mockGetAddress
         .mockRejectedValueOnce(new Error('Connect failed'))
         .mockResolvedValueOnce({ success: true, payload: { address: 'bc1q-first' } });
       const hook = trezor();
 
-      const first = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
-      const second = hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT);
-
-      await expect(first).rejects.toThrow('Connect failed');
-      await expect(second).resolves.toBe('bc1q-first');
+      await expect(hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT)).rejects.toThrow(
+        'Connect failed',
+      );
+      await expect(hook.connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT)).resolves.toBe('bc1q-first');
+      expect(mockCancel).not.toHaveBeenCalled();
     });
   });
 
