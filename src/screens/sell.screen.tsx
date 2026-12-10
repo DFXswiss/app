@@ -171,6 +171,9 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
   // A signed wallet payment whose submit failed, with the order it pays and its IBAN (see resubmitKept). While it is
   // kept, the page shows only that order and Try again: no field to edit, no new quote.
   const [keptPayment, setKeptPayment] = useState<{ failure: unknown; paymentInfo: Sell; iban?: string }>();
+  // A resubmit of the kept payment that failed without a submit code; the payment stays kept.
+  const [keptError, setKeptError] = useState<string>();
+  const resubmitting = useRef(false);
 
   // On the wallet's page the wallet holds its Back while the form runs a payment, from the click on, and while a
   // payment that may already be on its way waits to be submitted again: leaving would drop it.
@@ -653,9 +656,14 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
   // A passkey payment that failed after signing may already be on its way (submit-unknown) or was refused unsent
   // (submit-refused). Its signed transaction is kept, and the next click submits that same payment again for the
   // order it was made for; neither a new quote nor a new payment follows (BitcoinSend's contract, CONTRIBUTING.md).
+  // The kept payment is left only once it went through: any other answer keeps it (with a newer kept failure, or the
+  // error shown in the kept view), because the earlier attempt may already be on its way. One run at a time; a second
+  // click before the first renders busy does nothing.
   async function resubmitKept(kept: { failure: unknown; paymentInfo: Sell; iban?: string }): Promise<void> {
+    if (resubmitting.current) return;
+    resubmitting.current = true;
     setIsProcessing(true);
-    setErrorMessage(undefined);
+    setKeptError(undefined);
     try {
       const txId = await resubmitTransaction(kept.failure);
       setKeptPayment(undefined);
@@ -663,13 +671,10 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
       setConfirmedPaymentInfo(kept.paymentInfo);
       setTxDone(true);
     } catch (error) {
-      if (submitFailureCode(error)) {
-        setKeptPayment({ ...kept, failure: error });
-      } else {
-        setKeptPayment(undefined);
-        setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
-      }
+      if (submitFailureCode(error)) setKeptPayment({ ...kept, failure: error });
+      else setKeptError(translate('screens/sell', WALLET_SELL_FAILED));
     } finally {
+      resubmitting.current = false;
       setIsProcessing(false);
     }
   }
@@ -785,6 +790,11 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
             </p>
             <p className="text-dfxBlue-800">{translate('screens/home', PAYMENT_RESUBMIT_HINT)}</p>
           </div>
+          {keptError && (
+            <p className="w-full text-left text-dfxRed-150" data-testid="sell-kept-error">
+              {keptError}
+            </p>
+          )}
           <p className="w-full text-left text-dfxBlue-800" data-testid="sell-kept-order">
             {Utils.formatAmountCrypto(keptPayment.paymentInfo.amount)} {keptPayment.paymentInfo.asset.name} →{' '}
             {Utils.formatIban(keptPayment.iban) ?? ''} ({keptPayment.paymentInfo.currency.name})
