@@ -466,12 +466,13 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         const [helper, status] = await guard(Promise.all([probeHelper(), api.getStatus()]));
         const { paths, nextStep } = stageOneStatus(status);
         update({ fingerprint: status.fingerprint });
+        // a retry starts over from here, whatever an attempt before left behind: a refused helper registration must not
+        // open the WebAuthn registration later, and a WebAuthn attempt must not keep a helper retry from the helper path
+        retryAction.current = 'run';
 
         if (!helper) return toWebAuthn(paths);
 
         update({ mode: 'helper' });
-        // the helper answers: a retry stays on the helper path, whatever a WebAuthn attempt before left behind
-        retryAction.current = 'run';
         if (!helper.keyPresent) return update({ step: 'key-missing' });
         // a re-check of a refused YubiKey signs again only when the helper names another one
         if (
