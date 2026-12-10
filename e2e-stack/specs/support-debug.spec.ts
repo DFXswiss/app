@@ -92,7 +92,8 @@ test.describe('Support debug query', () => {
       expect((await answer).status()).toBe(201);
 
       const table = page.getByRole('table', { name: 'Result' });
-      await expect(table.getByRole('columnheader')).toHaveText(['id', 'uniqueName']);
+      // thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
+      await expect(table.locator('thead th')).toHaveText(['id', 'uniqueName']);
       const rows = table.locator('tbody tr');
       await expect(rows).toHaveCount(expected.length);
       for (const [index, asset] of expected.entries()) {
@@ -121,7 +122,7 @@ test.describe('Support debug query', () => {
     await run(page);
 
     const table = page.getByRole('table', { name: 'Result' });
-    await expect(table.getByRole('columnheader')).toHaveText(['name']);
+    await expect(table.locator('thead th')).toHaveText(['name']);
     await expect(table.locator('tbody tr')).toHaveCount(1);
     await expect(table.locator('tbody tr').getByRole('cell')).toHaveText([asset.uniqueName]);
   });
