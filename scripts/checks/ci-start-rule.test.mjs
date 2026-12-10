@@ -159,8 +159,8 @@ export const isStaleStep = (step) =>
 export const STALE_STEP_KEYS = ['name', 'if', 'env', 'run'];
 // A later step of a light job may not run after a failed step. The rule is syntactic, so it holds for every event and
 // value: after `${{ }}` is unwrapped and with function names in any case, an `if:` without a status function is allowed
-// (GitHub adds `success() &&`); one with a status function is allowed only when it is exactly `success()`, exactly
-// `cancelled()`, or a top-level conjunction whose first operand is exactly `success()` (`success() && x`, also
+// (GitHub adds `success() &&`); one with a status function is allowed only when it is exactly `success()` or a
+// top-level conjunction whose first operand is exactly `success()` (`success() && x`, also
 // `success() && (...)`, also in outer parentheses). Everything else is refused (`always() == 1`, `!success()`,
 // `success() || x`, `always() && x`). A cleanup step that needs more and checks out nothing of the moved head would be
 // listed here as `<file>:<job>:<step name>`; there is none.
@@ -208,7 +208,7 @@ export function laterStepAllowed(condition) {
   if (text.includes('${{') || text.includes('}}')) return false;
   if (!STATUS_FUNCTION.test(text)) return true;
   const tokens = unwrap(tokenize(text));
-  if (isCall(tokens, 'success') || isCall(tokens, 'cancelled')) return true;
+  if (isCall(tokens, 'success')) return true;
   if ((splitTop(tokens, '||') ?? []).length !== 1) return false;
   const conjuncts = splitTop(tokens, '&&');
   return conjuncts !== null && conjuncts.length >= 2 && isCall(unwrap(conjuncts[0]), 'success');
@@ -234,7 +234,7 @@ export const GATE_IF = `github.event_name == 'workflow_dispatch' || (github.even
 // The condition of the guard job: the sweep and a manual run; a comment with a marker the guard reads (review
 // declaration, local CI report; the pinned guard knows no comment commands) by OWNER, MEMBER or COLLABORATOR, never its
 // own comments; a completed light run that was dispatched, and the runs of a release pull request.
-export const GUARD_IF = `github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && (contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') || contains(github.event.comment.body, '<!-- DFX-LOCAL-CI:v1 -->')) && !contains(github.event.comment.body, '<!-- PR-GUARD:') && ${ASSOCIATION('github.event.comment')}) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.name == 'PR CI') || (github.event.workflow_run.event == 'pull_request' && ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.pull_requests[0].base.ref == 'staging') || (github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.pull_requests[0].base.ref == 'main')))))`;
+export const GUARD_IF = `github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && (contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') || contains(github.event.comment.body, '<!-- DFX-LOCAL-CI:v1 -->')) && !contains(github.event.comment.body, '<!-- PR-GUARD:') && ${ASSOCIATION('github.event.comment')}) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.name == 'PR CI' && github.event.workflow_run.conclusion != 'cancelled') || (github.event.workflow_run.event == 'pull_request' && ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.pull_requests[0].base.ref == 'staging') || (github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.pull_requests[0].base.ref == 'main')))))`;
 
 // The concurrency group of a light workflow: one group per head branch (dispatch and push runs), a release pull request
 // run keyed by its number (`:` cannot occur in a branch name). Its canceller uses the group of a pushed branch.
@@ -669,7 +669,7 @@ export function commentContext({ body, association, onPullRequest = true, type =
   };
 }
 
-export function workflowRunContext({ name, event, headBranch, base, fork }) {
+export function workflowRunContext({ name, event, headBranch, base, fork, conclusion = 'success' }) {
   return {
     github: {
       event_name: 'workflow_run',
@@ -682,6 +682,7 @@ export function workflowRunContext({ name, event, headBranch, base, fork }) {
         workflow_run: {
           name,
           event,
+          conclusion,
           head_branch: headBranch,
           head_sha: SHA,
           head_repository: { full_name: fork ? 'someone/app' : REPO },
@@ -798,6 +799,11 @@ export function ordinaryEvents(on, prWorkflowNames) {
           context: workflowRunContext({ name, event: 'pull_request', ...shape }),
         });
       }
+      // A dispatched run that a newer commit or a close cancelled: the new head has no Review 1 yet.
+      scenarios.push({
+        what: `workflow_run of ${name} (workflow_dispatch, cancelled)`,
+        context: workflowRunContext({ name, event: 'workflow_dispatch', headBranch: 'feature', conclusion: 'cancelled' }),
+      });
     }
   }
   return scenarios;
@@ -1732,7 +1738,7 @@ test('the light gate runs a push of develop, staging and main, a release pull re
   assert.equal(jobRuns(`!cancelled() && (${LIGHT_GATE})`, { ...dispatchContext(SHA), __cancelled: true }), false);
 });
 
-test('the gate job runs for a Review 1 comment of OWNER, MEMBER or COLLABORATOR and for a dispatch only', () => {
+test('the gate job runs for a Review 1 comment of OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR or dfx-agent[bot] and for a dispatch only', () => {
   for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR']) {
     assert.equal(jobRuns(GATE_IF, commentContext({ body: review1(), association })), true, association);
     assert.equal(
@@ -1786,6 +1792,15 @@ test('the guard runs for its marker comments, dispatched and release light runs,
     false,
   );
   assert.equal(jobRuns(GUARD_IF, workflowRunContext({ name: 'PR CI', event: 'push', headBranch: 'develop' })), false);
+  // A dispatched run that a newer commit or a close cancelled starts no guard run; a failed one does.
+  assert.equal(
+    jobRuns(GUARD_IF, workflowRunContext({ name: 'PR CI', event: 'workflow_dispatch', headBranch: 'feature', conclusion: 'cancelled' })),
+    false,
+  );
+  assert.equal(
+    jobRuns(GUARD_IF, workflowRunContext({ name: 'PR CI', event: 'workflow_dispatch', headBranch: 'feature', conclusion: 'failure' })),
+    true,
+  );
   for (const name of ['a38 pr event', 'PR CI']) {
     assert.equal(
       jobRuns(GUARD_IF, workflowRunContext({ name, event: 'pull_request', headBranch: 'develop', base: 'staging' })),
@@ -1881,7 +1896,6 @@ test('a later light step is allowed only without a status function or as success
     'success()',
     '${{ success() }}',
     'SUCCESS()',
-    'Cancelled()',
     "success() && github.ref == 'refs/heads/develop'",
     'success() && (always() || failure())',
     "(success() && github.event_name == 'push')",
@@ -1905,6 +1919,8 @@ test('a later light step is allowed only without a status function or as success
     '(success()) || always()',
     'true && success()',
     'success()&&x || failure()',
+    'cancelled()',
+    'Cancelled()',
     // An embedded `${{ }}` (or a stray `}}`) is a template GitHub splits out, quotes or not.
     ...EMBEDDED_TEMPLATE_CONDITIONS,
     "github.ref != '${{ always() }}'",
@@ -2030,7 +2046,7 @@ export const MUTATIONS = [
   ['M07 PR CI group per workflow and ref', 'pr.yml', "group: light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}", 'group: ${{ github.workflow }}-${{ github.ref }}', ['d']],
   ['M08 PR CI release gate without the head repository', 'pr.yml', `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n`, `    if: ${LIGHT_GATE.replace(' && github.event.pull_request.head.repo.full_name == github.repository', '')}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n`, ['c', 'j', 'k']],
   ['M09 PR CI on issue_comment', 'pr.yml', '  push:\n    branches: [develop, staging, main]', '  issue_comment:\n    types: [created]\n  push:\n    branches: [develop, staging, main]', ['f']],
-  ['M10 PR CI dispatch input head optional', 'pr.yml', "      head:\n        description: Head commit to check; the run is skipped unless it is the tip of the chosen branch\n        required: true", "      head:\n        description: Head commit to check; the run is skipped unless it is the tip of the chosen branch\n        required: false", ['f']],
+  ['M10 PR CI dispatch input head optional', 'pr.yml', "      head:\n        description: Head commit to check; every job fails in its first step unless it is the tip of the chosen branch\n        required: true", "      head:\n        description: Head commit to check; every job fails in its first step unless it is the tip of the chosen branch\n        required: false", ['f']],
   ['M11 PR CI cancel-in-progress false', 'pr.yml', '  cancel-in-progress: true', '  cancel-in-progress: false', ['d']],
   ['M12 a38 pr event for every pull request', 'a38-pr-event.yml', '    branches: [staging, main]\n', '', ['j']],
   ['M13 a38 pr event job without condition', 'a38-pr-event.yml', `    if: ${RELEASE_PR}\n`, '', ['j', 'k']],
@@ -2124,6 +2140,9 @@ export const MUTATIONS = [
   ["R16 a later step on success() && '${{ success() }}'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: success() && '${{ success() }}'\n", ['c']],
   ["R17 a later step on success() && github.ref != '${{ always() }}'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: success() && github.ref != '${{ always() }}'\n", ['c']],
   ["R18 a later step on success() && 'x${{ failure() }}y'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: success() && 'x${{ failure() }}y'\n", ['c']],
+  // Review 2: a cancelled dispatched run starts no guard run; cancelled() is no allowed later-step form.
+  ['D01 guard on a cancelled dispatched PR CI run', 'a38-guard.yml', " && github.event.workflow_run.conclusion != 'cancelled'", '', ['j', 'k']],
+  ['R19 a later step on cancelled()', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: cancelled()\n', ['c']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],

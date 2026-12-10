@@ -55,7 +55,7 @@ on:
         required: false
         type: string
       head:
-        description: Head commit to check; the run is skipped unless it is the tip of the chosen branch
+        description: Head commit to check; every job fails in its first step unless it is the tip of the chosen branch
         required: true
         type: string
       base:

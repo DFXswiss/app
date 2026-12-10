@@ -492,9 +492,11 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   around the whole value is unwrapped, any `${{` or `}}` left is refused (GitHub splits every embedded template out of
   a raw value, quotes or not, so `success() && '${{ always() }}'` would run); then, with function names in any case, an `if:` without a status function (`success()`, `failure()`,
   `always()`, `cancelled()`) is allowed, because GitHub adds `success() &&`; one with a status function is allowed only
-  when it is exactly `success()`, exactly `cancelled()`, or a top-level conjunction whose first operand is exactly
+  when it is exactly `success()` or a top-level conjunction whose first operand is exactly
   `success()` (`success() && …`, also `success() && (…)`). Everything else is refused, for example `always() == 1`,
-  `failure() == '1'`, `success() == 0`, `!success()`, `success() || true` and `always() && github.ref == '…'` (the
+  `failure() == '1'`, `success() == 0`, `!success()`, `success() || true`, `always() && github.ref == '…'` and
+  `cancelled()` (a cleanup step that needs a status function would be allowed only as an exactly pinned exception;
+  there is none) (the
   summary job `Build and test`: exactly `!cancelled() && (light gate)`);
 - the gate does not dispatch exactly the light workflows, with `--ref` of the head branch and the inputs `pr`, `head`
   and `base`, or lacks its checks (open, same repository, base `develop`, draft label `ci`, marker, title prefix
@@ -1026,9 +1028,10 @@ at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
 `.github/a38.json`. Target-branch applicability and fork workflow approval:
 `.github/pr-guard.json`. Under the [CI start rule](#ci-start-rule) the guard
 runs on a pull request only for its A38 comments (review declaration, local CI
-report) by an `OWNER`, `MEMBER`, `COLLABORATOR` or `CONTRIBUTOR` or a platform
-App (the guard judges the author itself), for a completed PR CI run that was dispatched (by the gate
-after Review 1, or by a person), and for the release pull requests, never
+report) by an `OWNER`, `MEMBER`, `COLLABORATOR` or `CONTRIBUTOR` or the platform
+App `dfx-agent[bot]` (the guard judges the author itself), for a completed PR CI run that was dispatched (by the gate
+after Review 1, or by a person) and not cancelled (a newer commit or a close cancels such a run, while the new head has
+no Review 1 yet), and for the release pull requests, never
 through `pull_request_target`: for those the permission-less
 [`.github/workflows/a38-pr-event.yml`](.github/workflows/a38-pr-event.yml)
 (`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
