@@ -594,7 +594,8 @@ async function installBusinessHistory(
           { kind: 'dfx', currency: 'CHF', amount: '199.00' },
           { kind: 'network', assetId: 'bitcoin:BTC', amount: '0.00002' },
         ],
-        rates: [{ from: 'bitcoin:BTC', to: 'ethereum:ETH', rate: '22.05' }],
+        // Units of `from` per unit of `to` (WalletHistoryRate): one ETH cost 1/22.05 BTC; the page shows "1 ETH = 0.04535 BTC".
+        rates: [{ from: 'bitcoin:BTC', to: 'ethereum:ETH', rate: '0.04535', kind: 'exchange' }],
         paymentMethod: 'crypto',
         times: { created: time, updated: '2026-11-28T09:40:00.000Z', completed: '2026-11-28T09:41:00.000Z' },
         chainTransactions: [
@@ -619,7 +620,8 @@ async function installBusinessHistory(
       'h-buy': {
         ...entries[1],
         fees: [{ kind: 'dfx', currency: 'CHF', amount: '9.90' }],
-        rates: [{ from: 'CHF', to: 'bitcoin:BTC', rate: '0.0000125' }],
+        // 1000 CHF for 0.0125 BTC: 80000 CHF per BTC; the page shows "1 BTC = 80000 CHF".
+        rates: [{ from: 'CHF', to: 'bitcoin:BTC', rate: '80000', kind: 'exchange' }],
         paymentMethod: 'bank',
         times: { created: entries[1].time, updated: entries[1].time },
         chainTransactions: [],
@@ -855,6 +857,7 @@ test.describe('Passkey business history', () => {
   test('shows a merged swap with fees, rate, times and both chain transactions', async ({ page }) => {
     await openBusinessEntry(page, /Swapped/, 'Swapped');
     await expect(page.getByRole('region', { name: 'Chain transactions' })).toBeVisible();
+    await expect(page.getByText('1 ETH = 0.04535 BTC', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-detail-swap.png');
   });
 
@@ -888,6 +891,7 @@ test.describe('Passkey business history', () => {
     await expect(page.getByText('Bank transfer', { exact: true })).toBeVisible();
     await expect(page.getByText('KYC required', { exact: true })).toBeVisible();
     await expect(page.getByText('KYC data needed', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 BTC = 80000 CHF', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-detail-buy.png');
   });
 

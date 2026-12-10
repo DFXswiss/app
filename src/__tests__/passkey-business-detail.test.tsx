@@ -72,8 +72,9 @@ const swap: BusinessDetail = {
     { kind: 'platform', currency: 'CHF', amount: '5' },
   ],
   rates: [
-    { from: 'bitcoin:BTC', to: 'ethereum:ETH', rate: '22', kind: 'exchange' },
-    { from: 'bitcoin:BTC', to: 'ethereum:ETH', rate: '21.9', kind: 'final' },
+    // Units of `from` per unit of `to`: 1 BTC bought 22 ETH, so one ETH cost 1/22 BTC (with the fees a little more).
+    { from: 'bitcoin:BTC', to: 'ethereum:ETH', rate: '0.04545', kind: 'exchange' },
+    { from: 'bitcoin:BTC', to: 'ethereum:ETH', rate: '0.04566', kind: 'final' },
   ],
   paymentMethod: 'crypto',
   times: { created: CREATED, updated: UPDATED, completed: COMPLETED },
@@ -175,8 +176,8 @@ describe('PasskeyBusinessDetail', () => {
     expect(fact('Bank fee')).toHaveTextContent(/^1$/);
     expect(fact('Payout network fee')).toHaveTextContent('0.002 ETH');
     expect(fact('Platform fee')).toHaveTextContent('5 CHF');
-    expect(fact('Exchange rate')).toHaveTextContent('1 BTC = 22 ETH');
-    expect(fact('Final rate')).toHaveTextContent('1 BTC = 21.9 ETH');
+    expect(fact('Exchange rate')).toHaveTextContent('1 ETH = 0.04545 BTC');
+    expect(fact('Final rate')).toHaveTextContent('1 ETH = 0.04566 BTC');
     expect(fact('Payment method')).toHaveTextContent('Crypto');
     expect(fact('DFX reference')).toHaveTextContent('DFX-123');
     const chain = screen.getByRole('region', { name: 'Chain transactions' });
@@ -187,6 +188,43 @@ describe('PasskeyBusinessDetail', () => {
     expect(chain).toHaveTextContent('+22 ETH');
     expect(chain).toHaveTextContent('eth-tx');
     expect(screen.queryByText('Not confirmed yet')).not.toBeInTheDocument();
+  });
+
+  it('shows the rate of a buy and of a sale as the price of one unit of what was received', async () => {
+    // A buy of 0.0125 BTC for 1000 CHF: 80000 CHF per BTC (units of `from` per unit of `to`).
+    const buy: BusinessDetail = {
+      ...swap,
+      id: 'd-buy',
+      kind: 'buy',
+      legs: [{ assetId: 'bitcoin:BTC', amount: '0.0125', direction: 'in' }],
+      fiatLegs: [{ currency: 'CHF', amount: '1000', direction: 'out' }],
+      fees: [],
+      rates: [
+        { from: 'CHF', to: 'bitcoin:BTC', rate: '80000', kind: 'exchange' },
+        { from: 'CHF', to: 'bitcoin:BTC', rate: '80792', kind: 'final' },
+      ],
+      paymentMethod: 'bank',
+      chainTransactions: [],
+    };
+    // A sale of 0.01 BTC for 800 EUR: 0.0000125 BTC per EUR.
+    const sale: BusinessDetail = {
+      ...buy,
+      id: 'd-sale',
+      kind: 'sell',
+      legs: [{ assetId: 'bitcoin:BTC', amount: '0.01', direction: 'out' }],
+      fiatLegs: [{ currency: 'EUR', amount: '800', direction: 'in' }],
+      rates: [{ from: 'bitcoin:BTC', to: 'EUR', rate: '0.0000125', kind: 'exchange' }],
+    };
+    mockUseWalletApi.mockReturnValue(client({ getHistoryEntry: jest.fn().mockResolvedValue(buy) }));
+    const view = await show('d-buy');
+    expect(fact('Exchange rate')).toHaveTextContent('1 BTC = 80000 CHF');
+    expect(fact('Final rate')).toHaveTextContent('1 BTC = 80792 CHF');
+    view.unmount();
+
+    mockUseWalletApi.mockReturnValue(client({ getHistoryEntry: jest.fn().mockResolvedValue(sale) }));
+    await show('d-sale');
+    expect(fact('Exchange rate')).toHaveTextContent('1 EUR = 0.0000125 BTC');
+    expect(screen.queryByText('Final rate')).not.toBeInTheDocument();
   });
 
   it('shows a returned bank payout of the fiat balance with what came back and its balance movements', async () => {

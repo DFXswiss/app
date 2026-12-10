@@ -255,10 +255,12 @@ function EntryFacts({
     const unit = fee.currency ?? (fee.assetId ? assetSymbol(fee.assetId) : '');
     facts.push({ label: t(FEE_KINDS[fee.kind]), value: `${fee.amount} ${unit}`.trim() });
   }
+  // wallet-api answers a rate as units of `from` per unit of `to` (WalletHistoryRate), as the DFX API's exchange rate is
+  // the input per unit of the output: a buy of BTC for CHF reads "1 BTC = 80000 CHF".
   for (const rate of entry.rates ?? []) {
     facts.push({
       label: t(rate.kind === 'final' ? 'Final rate' : 'Exchange rate'),
-      value: `1 ${assetSymbol(rate.from)} = ${rate.rate} ${assetSymbol(rate.to)}`,
+      value: `1 ${assetSymbol(rate.to)} = ${rate.rate} ${assetSymbol(rate.from)}`,
     });
   }
   if (entry.paymentMethod) facts.push({ label: t('Payment method'), value: t(PAYMENT_METHODS[entry.paymentMethod]) });
