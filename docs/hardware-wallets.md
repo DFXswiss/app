@@ -80,7 +80,7 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
   `showAddress`, `signPsbt(psbt, context)`, `disconnect`).
 - DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`
   `1.12.0-beta.5`. DFXswiss/packages#322 (merged): `getWallets` sends the filter by `kind` and `blockchain`, released in
-  `@dfx.swiss/react` `1.12.0-beta.9` with `@dfx.swiss/core` `1.0.0-beta.7`, which the app pins; the page asks for the
+  `@dfx.swiss/react` `1.12.0-beta.10` with `@dfx.swiss/core` `1.0.0-beta.8`, which the app pins; the page asks for the
   `xpub` wallets of the open network and shows them as wallet-api answers. wallet-api answers them where its switch
   `walletManagement` is on (its `dev` environment); where it is off (`loc`, `stg`, `prd`) it refuses them with 403
   `WalletFeatureDisabled` and the page says that the accounts could not be loaded.
