@@ -68,6 +68,16 @@ function skipWaits() {
   });
 }
 
+// what a call throws synchronously
+function thrown(fn: () => unknown): any {
+  try {
+    fn();
+  } catch (e) {
+    return e;
+  }
+  throw new Error('nothing thrown');
+}
+
 afterEach(() => {
   jest.restoreAllMocks();
 });
@@ -233,16 +243,13 @@ describe('failures', () => {
     expect(error).toHaveProperty('reason', undefined);
   });
 
-  it('turns a wallet that throws right away into a failure', async () => {
+  it('passes on what a wallet throws right away at once and unchanged, as web3 did', () => {
     const error = new Error('proxy');
+    const wallet = provider(() => {
+      throw error;
+    });
 
-    await expect(
-      getAccounts(
-        provider(() => {
-          throw error;
-        }),
-      ),
-    ).rejects.toBe(error);
+    expect(thrown(() => getAccounts(wallet))).toBe(error);
   });
 });
 
@@ -665,6 +672,32 @@ describe('sendTransaction', () => {
     await expect(sendTransaction(wallet, coin)).rejects.toThrow('Failed to check for transaction receipt:\n{}');
   });
 
+  // web3 left the transaction pending forever or failed it, depending on the wallet; here it is a failed look
+  it('takes a first look at the receipt that throws right away as a failed look', async () => {
+    const wait = skipWaits();
+    let looks = 0;
+    const wallet = provider((method) => {
+      if (method === 'eth_sendTransaction') return Promise.resolve(HASH);
+      if (!looks++) throw 'busy';
+      return Promise.resolve(minedReceipt());
+    });
+
+    await expect(sendTransaction(wallet, coin)).resolves.toBe(HASH);
+    expect(wait).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails with the value a poll for the receipt throws right away', async () => {
+    skipWaits();
+    let looks = 0;
+    const wallet = provider((method) => {
+      if (method === 'eth_sendTransaction') return Promise.resolve(HASH);
+      if (!looks++) return Promise.resolve(null);
+      throw 'busy';
+    });
+
+    await expect(sendTransaction(wallet, coin)).rejects.toThrow('Failed to check for transaction receipt:\nbusy');
+  });
+
   it('fails on a reverted transaction with the formatted receipt', async () => {
     const receipt = minedReceipt({ status: '0x0', contractAddress: LOWER });
     const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: receipt });
@@ -763,15 +796,6 @@ describe('edge cases as web3 1.10.4 handled them', () => {
   const MIXED = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
   const ZEROS_AB = `0xAb${'0'.repeat(38)}`;
   const ZEROS_BA = `0xaB${'0'.repeat(38)}`;
-
-  function thrown(fn: () => unknown): any {
-    try {
-      fn();
-    } catch (e) {
-      return e;
-    }
-    throw new Error('nothing thrown');
-  }
 
   it('encodes a recipient with a valid mixed-case checksum', () => {
     expect(encodeTransfer(MIXED, '5')).toBe(
@@ -1142,6 +1166,67 @@ describe('edge cases as web3 1.10.4 handled them', () => {
     expect(error.message).toBe('Promise was rejected with a falsy value');
     expect(Object.keys(error)).toEqual(['reason']);
     expect(error.reason).toBe(value);
+  });
+
+  // web3 called the wallet outside any promise: for every request and every kind of wallet, what the wallet threw came
+  // out of the call at once and unchanged, without the formatting of a rejection
+  describe('a wallet that throws right away', () => {
+    const values: [string, () => unknown][] = [
+      ['a text', () => 'busy'],
+      ['a failure with data', () => ({ message: 'm', data: { a: 1 } })],
+      ['a failure wrapped in its error field', () => ({ error: { message: 'inner', code: 1 } })],
+      ['a text wrapped in its error field', () => ({ error: 'inner' })],
+      ['undefined', () => undefined],
+      ['null', () => null],
+      ['an empty text', () => ''],
+      ['0', () => 0],
+      ['false', () => false],
+      ['a user rejection', () => ({ code: 4001, message: 'User rejected' })],
+      ['an Error', () => new Error('boom')],
+    ];
+    const calls: [string, (wallet: InjectedProvider) => unknown][] = [
+      ['getAccounts', (wallet) => getAccounts(wallet)],
+      ['requestAccounts', (wallet) => requestAccounts(wallet)],
+      ['getChainId', (wallet) => getChainId(wallet)],
+      ['getBalance', (wallet) => getBalance(wallet, ADDRESS)],
+      ['personalSign', (wallet) => personalSign(wallet, 'hi', ADDRESS)],
+      ['callToken', (wallet) => callToken(wallet, TOKEN, 'decimals')],
+      ['sendTransaction', (wallet) => sendTransaction(wallet, { from: ADDRESS, to: TOKEN, value: '1' })],
+      ['submitTransaction', (wallet) => submitTransaction(wallet, { from: LOWER, to: TOKEN })],
+    ];
+    const cases = ['request', 'sendAsync', 'send'].flatMap((kind) =>
+      values.map(([name, value]) => [kind, name, value] as [string, string, () => unknown]),
+    );
+
+    it.each(cases)('passes on a %s that throws %s', (kind, _name, value) => {
+      for (const [name, call] of calls) {
+        const failure = value();
+        const wallet = {
+          [kind]: jest.fn(() => {
+            throw failure;
+          }),
+        } as InjectedProvider;
+
+        expect([name, thrown(() => call(wallet))]).toEqual([name, failure]);
+        expect(thrown(() => call(wallet))).toBe(failure);
+      }
+    });
+
+    it.each(['sendAsync', 'send'])(
+      'fails an awaiting caller with the undefined or null a legacy %s throws',
+      async (kind) => {
+        for (const failure of [undefined, null]) {
+          const wallet = {
+            [kind]: () => {
+              throw failure;
+            },
+          } as InjectedProvider;
+
+          await expect((async () => getAccounts(wallet))()).rejects.toBe(failure);
+          await expect((async () => submitTransaction(wallet, {}))()).rejects.toBe(failure);
+        }
+      },
+    );
   });
 });
 

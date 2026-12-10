@@ -693,6 +693,77 @@ describe('sendTransaction', () => {
   });
 });
 
+// A wallet whose request throws right away instead of rejecting: web3 let the value out of its call at once, so on
+// develop requestAccount, which awaits it in a try, handled it, while sign and sendTransaction, which chain their
+// handling to the returned promise, and requestBalance passed it on unchanged, and register threw it (develop's hook
+// with web3 1.10.4 gave exactly these results).
+describe('a wallet that throws right away', () => {
+  const values: [string, () => unknown][] = [
+    ['a user rejection', () => ({ code: 4001, message: 'User rejected' })],
+    ['a pending request', () => ({ code: -32002, message: 'pending' })],
+    ['undefined', () => undefined],
+    ['a text', () => 'busy'],
+  ];
+
+  function throwing(failure: unknown, except?: string) {
+    ethereum.request.mockImplementation(({ method }: { method: string }) => {
+      if (method === except) return Promise.resolve([LOWER]);
+      throw failure;
+    });
+  }
+
+  it('turns a user rejection in requestAccount into a cancel', async () => {
+    throwing({ code: 4001, message: 'User rejected' }, 'eth_accounts');
+
+    await expect(setup().requestAccount()).rejects.toBeInstanceOf(UserRejectedError);
+  });
+
+  it('turns a pending request in requestAccount into the hint to confirm it', async () => {
+    throwing({ code: -32002, message: 'pending' }, 'eth_accounts');
+
+    const requesting = setup().requestAccount();
+    await expect(requesting).rejects.toBeInstanceOf(TranslatedError);
+    await expect(requesting).rejects.toThrow(
+      'There is already a request pending. Please confirm it in your MetaMask and retry.',
+    );
+  });
+
+  it('turns undefined in requestAccount into the generic error', async () => {
+    throwing(undefined, 'eth_accounts');
+
+    await expect(setup().requestAccount()).rejects.toThrow('An unexpected error occurred.');
+  });
+
+  it('passes on a text from requestAccount unchanged', async () => {
+    throwing('busy', 'eth_accounts');
+
+    await expect(setup().requestAccount()).rejects.toBe('busy');
+  });
+
+  it.each(values)('passes on %s unchanged from sign, sendTransaction and requestBalance', async (_case, value) => {
+    const failure = value();
+    throwing(failure);
+    const hook = setup();
+
+    await expect(hook.sign(ADDRESS, 'hi')).rejects.toBe(failure);
+    await expect(hook.sendTransaction({ from: LOWER } as any)).rejects.toBe(failure);
+    await expect(hook.requestBalance(ADDRESS)).rejects.toBe(failure);
+  });
+
+  it.each(values)('throws %s out of register', (_case, value) => {
+    const failure = value();
+    throwing(failure);
+
+    let error: unknown = 'nothing thrown';
+    try {
+      setup().register(jest.fn(), jest.fn());
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBe(failure);
+  });
+});
+
 describe('signEip7702Authorization', () => {
   const authData: Eip7702AuthorizationData = {
     contractAddress: '0xdelegate',

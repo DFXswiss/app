@@ -54,40 +54,49 @@ function web3Error(e: any): unknown {
 
 // --- transport --- //
 
-async function send(provider: InjectedProvider | undefined, method: string, params: unknown[]): Promise<any> {
-  if (!provider) throw new Error('Provider not set or invalid');
+// web3 called the wallet right away, outside any promise: what request, sendAsync or send throws there leaves the call
+// at once and unchanged, without the formatting below. A missing provider or send method, a rejection and the error of
+// a legacy callback come back as a rejected promise.
+function send(provider: InjectedProvider | undefined, method: string, params: unknown[]): Promise<any> {
+  if (!provider) return Promise.reject(new Error('Provider not set or invalid'));
 
   if (typeof provider.request === 'function') {
-    try {
-      return await provider.request({ method, params });
-    } catch (e) {
+    const answer = provider.request({ method, params });
+    return Promise.resolve(answer).catch((e) => {
       throw fromRequest(e);
-    }
+    });
   }
 
   // a wallet from before EIP-1193
   const legacySend = provider.sendAsync ?? provider.send;
-  if (typeof legacySend !== 'function') throw new Error('Provider does not have a request or send method to use.');
+  if (typeof legacySend !== 'function') {
+    return Promise.reject(new Error('Provider does not have a request or send method to use.'));
+  }
 
   const payload = { jsonrpc: '2.0', id: ++messageId, method, params };
-  return new Promise((resolve, reject) =>
-    legacySend.call(provider, payload, (error, response) => {
-      if (response?.id && response.id !== payload.id) {
-        return reject(
-          new Error(`Wrong response id ${response.id} (expected: ${payload.id}) in ${JSON.stringify(payload)}`),
-        );
-      }
-      if (error) return reject(error);
-      if (response?.error) {
-        const message = response.error.message || JSON.stringify(response);
-        return reject(Object.assign(new Error(`Returned error: ${message}`), { data: response.error.data || null }));
-      }
-      if (response?.jsonrpc !== '2.0' || !response.id || response.result === undefined) {
-        return reject(new Error(`Invalid JSON RPC response: ${JSON.stringify(response)}`));
-      }
-      resolve(response.result);
-    }),
-  );
+  let resolve!: (result: unknown) => void;
+  let reject!: (error: unknown) => void;
+  const answer = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  legacySend.call(provider, payload, (error, response) => {
+    if (response?.id && response.id !== payload.id) {
+      return reject(
+        new Error(`Wrong response id ${response.id} (expected: ${payload.id}) in ${JSON.stringify(payload)}`),
+      );
+    }
+    if (error) return reject(error);
+    if (response?.error) {
+      const message = response.error.message || JSON.stringify(response);
+      return reject(Object.assign(new Error(`Returned error: ${message}`), { data: response.error.data || null }));
+    }
+    if (response?.jsonrpc !== '2.0' || !response.id || response.result === undefined) {
+      return reject(new Error(`Invalid JSON RPC response: ${JSON.stringify(response)}`));
+    }
+    resolve(response.result);
+  });
+  return answer;
 }
 
 // web3 formats every item of an array result, and a result that is not empty
@@ -96,18 +105,28 @@ function formatOutput<T>(result: any, format: (value: any) => T): any {
   return result ? format(result) : result;
 }
 
-async function rpc(
+function rpc(
   provider: InjectedProvider | undefined,
   method: string,
   params: unknown[],
   format?: (value: any) => unknown,
 ): Promise<any> {
+  return send(provider, method, params)
+    .then((result) => (format ? formatOutput(result, format) : result))
+    .catch((e) => {
+      throw web3Error(e);
+    });
+}
+
+// web3 refused a wrong argument with a rejection, before it asked the wallet
+function withInput<T>(input: () => T, request: (value: T) => Promise<any>): Promise<any> {
+  let value: T;
   try {
-    const result = await send(provider, method, params);
-    return format ? formatOutput(result, format) : result;
+    value = input();
   } catch (e) {
-    throw web3Error(e);
+    return Promise.reject(e);
   }
+  return request(value);
 }
 
 // --- formatters --- //
@@ -288,33 +307,45 @@ export function getChainId(provider?: InjectedProvider): Promise<number> {
 }
 
 /** The balance in wei as a decimal string. */
-export async function getBalance(provider: InjectedProvider | undefined, address: string): Promise<string> {
-  return rpc(provider, 'eth_getBalance', [inputAddress(address), 'latest'], (balance) => toBigInt(balance).toString());
+export function getBalance(provider: InjectedProvider | undefined, address: string): Promise<string> {
+  return withInput(
+    () => inputAddress(address),
+    (owner) => rpc(provider, 'eth_getBalance', [owner, 'latest'], (balance) => toBigInt(balance).toString()),
+  );
 }
 
-export async function personalSign(
+export function personalSign(
   provider: InjectedProvider | undefined,
   message: string,
   address: string,
 ): Promise<string> {
-  return rpc(provider, 'personal_sign', [signInput(message), inputAddress(address), '']);
+  return withInput(
+    () => [signInput(message), inputAddress(address), ''],
+    (params) => rpc(provider, 'personal_sign', params),
+  );
 }
 
 /** Calls a read function of an ERC-20 token; numbers come back as decimal strings, an empty answer as it came. */
-export async function callToken(
+export function callToken(
   provider: InjectedProvider | undefined,
   token: string | undefined,
   functionName: 'symbol' | 'decimals' | 'balanceOf',
   args: unknown[] = [],
 ): Promise<any> {
-  // web3 checked a token address when it created the contract, then the arguments, and only then whether it had one
-  const to = token ? inputAddress(token) : undefined;
-  const data = encodeFunctionData({ abi: ERC20, functionName, args: abiArgs(functionName, args) });
-  if (!to) throw new Error(NO_TOKEN_ADDRESS);
-  // the empty fields are the ones web3 handed over, too
-  const call = { data, from: undefined, gasPrice: undefined, gas: undefined, to };
-  const result: string = await rpc(provider, 'eth_call', [call, 'latest']);
+  return withInput(
+    () => {
+      // web3 checked a token address when it created the contract, then the arguments, and only then whether it had one
+      const to = token ? inputAddress(token) : undefined;
+      const data = encodeFunctionData({ abi: ERC20, functionName, args: abiArgs(functionName, args) });
+      if (!to) throw new Error(NO_TOKEN_ADDRESS);
+      // the empty fields are the ones web3 handed over, too
+      return { data, from: undefined, gasPrice: undefined, gas: undefined, to };
+    },
+    (call) => rpc(provider, 'eth_call', [call, 'latest']).then((result) => decodeToken(functionName, result)),
+  );
+}
 
+function decodeToken(functionName: 'symbol' | 'decimals' | 'balanceOf', result: string): any {
   if (!result) return result;
   if (result.length <= 2) {
     throw new Error(
@@ -340,25 +371,31 @@ export function encodeTransfer(to: string, amount: string): string {
  * Hands the transaction to the wallet and waits until it is mined, like web3; returns the hash of the receipt. The
  * receipt of a token transaction (`token`) carries its events instead of its logs, as web3's contract send gave it.
  */
-export async function sendTransaction(
+export function sendTransaction(
   provider: InjectedProvider | undefined,
   transaction: Record<string, unknown>,
   token = false,
 ): Promise<string> {
-  const hash = await rpc(provider, 'eth_sendTransaction', [inputTransaction(transaction)]);
-  const receipt = await waitForReceipt(provider, hash, token);
-  return receipt.transactionHash;
+  return withInput(
+    () => inputTransaction(transaction),
+    (options) =>
+      rpc(provider, 'eth_sendTransaction', [options])
+        .then((hash) => waitForReceipt(provider, hash, token))
+        .then((receipt) => receipt.transactionHash),
+  );
 }
 
 /**
  * Hands a transaction the API built (hex quantities) to the wallet as it is and returns the hash the wallet answers,
  * without waiting until it is mined. A failure comes back as the wallet gave it, without web3's formatting.
  */
-export async function submitTransaction(provider: InjectedProvider | undefined, transaction: object): Promise<string> {
+export function submitTransaction(provider: InjectedProvider | undefined, transaction: object): Promise<string> {
   return send(provider, 'eth_sendTransaction', [transaction]);
 }
 
-function getReceipt(provider: InjectedProvider | undefined, hash: string): Promise<Receipt | null> {
+// While web3 looked for the receipt, a wallet that threw right away left the transaction pending forever, or failed
+// it, depending on the wallet; here that is a failed look like any other.
+async function getReceipt(provider: InjectedProvider | undefined, hash: string): Promise<Receipt | null> {
   return rpc(provider, 'eth_getTransactionReceipt', [hash], formatReceipt);
 }
 
