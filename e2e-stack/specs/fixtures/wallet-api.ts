@@ -168,6 +168,11 @@ export async function whilePriceSource<T>(mode: Exclude<PriceMockMode, 'ok'>, ru
   }
 }
 
+/** Makes the price source answer every price series as it answers the current price. */
+export async function resetPriceSeries(): Promise<void> {
+  await control(`${PRICE_MOCK_CONTROL_URL}/history-modes`, {});
+}
+
 /**
  * Runs `run` while the price source answers requests for the price series of the given lengths in days (as the sync
  * service asks for them: 1, 7, 30, 365) with a failure each, and always restores valid answers. Current prices stay
@@ -181,7 +186,7 @@ export async function whilePriceSeries<T>(
   try {
     return await run();
   } finally {
-    await control(`${PRICE_MOCK_CONTROL_URL}/history-modes`, {});
+    await resetPriceSeries();
   }
 }
 

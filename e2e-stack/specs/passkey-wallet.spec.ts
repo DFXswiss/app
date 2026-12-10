@@ -62,6 +62,7 @@ import {
   waitForChainTip,
   walletAccountOfCredential,
   walletApiGet,
+  resetPriceSeries,
   setPriceMockMode,
   setWalletApiReachable,
   walletDb,
@@ -74,11 +75,12 @@ import { createInvitationWallet, expectWalletInvitation } from './fixtures/invit
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 test.describe('Passkey wallet with wallet-api', () => {
-  // A test that timed out inside whileWalletApiUnreachable or whilePriceSource may not have reached its finally;
-  // every test starts with wallet-api reachable and the price source answering.
+  // A test that timed out inside whileWalletApiUnreachable, whilePriceSource or whilePriceSeries may not have reached
+  // its finally; every test starts with wallet-api reachable and the price source answering.
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
     await setPriceMockMode('ok');
+    await resetPriceSeries();
   });
 
   test('wallet-api runs in the stack and offers Bitcoin only', async () => {
@@ -174,28 +176,40 @@ test.describe('Passkey wallet with wallet-api', () => {
       );
     const keptBefore = await Promise.all(failingSeries.map(({ period, kept }) => eurPoints(period, kept)));
     for (const points of keptBefore) expect(points.length).toBeGreaterThan(0);
-    await whilePriceSeries(Object.fromEntries(failingSeries.map(({ days, mode }) => [days, mode])), async () => {
-      for (const { period, gap } of failingSeries) {
-        expect((await eurPoints(period, gap)).length).toBeGreaterThan(0);
-        await walletDb(
-          `DELETE FROM price_point WHERE currency = 'eur' AND resolution = $1
-             AND "time" BETWEEN $2::timestamptz - $3::interval AND $2::timestamptz - $4::interval`,
-          [period, now, ...gap],
+    const removed: Record<string, unknown>[] = [];
+    try {
+      await whilePriceSeries(Object.fromEntries(failingSeries.map(({ days, mode }) => [days, mode])), async () => {
+        for (const { period, gap } of failingSeries) {
+          const points = await walletDb(
+            `DELETE FROM price_point WHERE currency = 'eur' AND resolution = $1
+               AND "time" BETWEEN $2::timestamptz - $3::interval AND $2::timestamptz - $4::interval RETURNING *`,
+            [period, now, ...gap],
+          );
+          removed.push(...points);
+          expect(points.length).toBeGreaterThan(0);
+        }
+        const [error, malformed, rateLimited] = await Promise.all(
+          failingSeries.map(({ period }) => waitForSyncJobError(`price-history-${period}`, null, 660_000)),
         );
-      }
-      const [error, malformed, rateLimited] = await Promise.all(
-        failingSeries.map(({ period }) => waitForSyncJobError(`price-history-${period}`, null, 660_000)),
+        expect(error).toContain('eur: price-mock answered 500');
+        expect(malformed).toContain('eur: ');
+        expect(malformed).not.toContain('answered');
+        expect(rateLimited).toContain('eur: price-mock answered 429');
+        for (const [index, { period, gap, kept }] of failingSeries.entries()) {
+          expect(await eurPoints(period, gap)).toEqual([]);
+          expect(await eurPoints(period, kept)).toEqual(keptBefore[index]);
+        }
+        await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
+      });
+    } finally {
+      // The next run of the jobs, up to 10 minutes away, would fill the gaps; another run of this case needs the
+      // points at once.
+      await walletDb(
+        `INSERT INTO price_point SELECT * FROM json_populate_recordset(NULL::price_point, $1::json)
+           ON CONFLICT DO NOTHING`,
+        [JSON.stringify(removed)],
       );
-      expect(error).toContain('eur: price-mock answered 500');
-      expect(malformed).toContain('eur: ');
-      expect(malformed).not.toContain('answered');
-      expect(rateLimited).toContain('eur: price-mock answered 429');
-      for (const [index, { period, gap, kept }] of failingSeries.entries()) {
-        expect(await eurPoints(period, gap)).toEqual([]);
-        expect(await eurPoints(period, kept)).toEqual(keptBefore[index]);
-      }
-      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
-    });
+    }
 
     // The same failures for the current price: wallet-api keeps what it stored, so a reload still values the wallet,
     // and its price route still answers the stored price.

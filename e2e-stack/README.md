@@ -233,7 +233,8 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
 starting state; it does not write wallet-api's tables. The one exception is the case with a failing price
-source, which deletes points of the EUR price series so that the sync service asks for the series again.
+source, which deletes points of the EUR price series so that the sync service asks for the series again,
+and then puts them back.
 
 ## Frontend widget service
 
