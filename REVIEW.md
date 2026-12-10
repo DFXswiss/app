@@ -99,6 +99,14 @@ notation the screen shows, a test that settles a request only after it started,
 and a full-stack case that does not end at a paused answer (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
 
+## CI start rule
+
+A pull request held Ready whose newest light checks (`Lint and Markdown format`, `Build and test`) are skipped must
+not be merged. GitHub counts a skipped check as passing, and the A38 guard holds a Ready set by hand by a write
+collaborator (or on a pull request of a write author) even on a skipped run; a skipped run is no evidence. Someone
+sets the label `ci`, or pushes a commit while it is not a draft, and the light checks end with `success` first. See
+[When CI starts](CONTRIBUTING.md#when-ci-starts).
+
 ## Visual baselines
 
 The on-demand `Visual regression` workflow compares the screenshots in CI; a pull request that
