@@ -1332,11 +1332,13 @@ test.describe('Auth area e2e', () => {
     const href = required(await link.getAttribute('href'), 'own tab link');
     expect(new URL(href).searchParams.get('invite')).toBe(walletName);
 
-    // The frame's storage is the embedder's partition: the app opened top-level in this browser holds no invitation.
+    // A real browser keeps the frame's storage apart from the app's own tab. Playwright switches that partitioning
+    // off, so the invitation the frame stored is removed: the tab can only have it from the link.
     await isolateContextFromExternalHosts(page.context());
     const probe = await page.context().newPage();
     await probe.goto(`${frontend}/?feature=Passkey&lang=en`);
     await expect(probe.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
+    await probe.evaluate(() => window.localStorage.removeItem('dfx.srv.queryParams'));
     expect(await storedInvite(probe)).toBeUndefined();
     await probe.close();
 

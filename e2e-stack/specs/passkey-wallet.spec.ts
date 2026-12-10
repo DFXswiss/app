@@ -16,9 +16,8 @@
  * invitation the server already has signing in no more on its own while a new invitation link does again, also over
  * an open DFX session of another account.
  *
- * What the tests plant: in wallet-api only an emptied US dollar price series (the case with a failing price source);
- * the invitation cases add referrers and their invitation wallets to the DFX database (fixtures/invitation.ts). The
- * starting state of a payment test is a payment from the
+ * What the tests plant: nothing in wallet-api; the invitation cases add referrers and their invitation wallets to the
+ * DFX database (fixtures/invitation.ts). The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
  * chain.
@@ -69,7 +68,6 @@ import {
   whilePriceSource,
   whileWalletApiUnreachable,
   waitForSyncJobError,
-  waitForSyncJobSuccess,
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
@@ -122,7 +120,7 @@ test.describe('Passkey wallet with wallet-api', () => {
   });
 
   test('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
-    // Three price-source failures, each waiting for a run of the 2-minute 1D price series job.
+    // Three price-source failures, each waiting for a run of the sync service's price job (every 30 seconds).
     test.setTimeout(900_000);
     await installPrfAuthenticator(page);
     await openWallet(page);
@@ -150,25 +148,20 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
 
     // The total is the last point of wallet-api's balance history of the chart period, valued with the price
-    // series the sync service keeps per period. The visitor shows the chart and picks 1D, whose series the sync
-    // service renews every 2 minutes (the default 1W only every 5).
+    // series the sync service keeps per period. The visitor shows the chart and picks 1D.
     await page.getByRole('button', { name: 'Show wallet' }).click();
     await page.getByRole('button', { name: '1D', exact: true }).click();
     await expect(page.getByRole('button', { name: '1D', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
 
-    // The price source fails in each known way (HTTP 500, a malformed answer, CoinGecko's rate limit) for both the
-    // current price and the series: wallet-api keeps what it stored, so a reload still values the wallet, and
-    // its price route still answers the stored price. The sync service asks for a series only while it lacks points,
-    // so the 1D series in US dollars, which this wallet does not use, is emptied first.
-    await waitForSyncJobSuccess('price-history-1d');
+    // The price source fails in each known way (HTTP 500, a malformed answer, CoinGecko's rate limit) for the
+    // current price: wallet-api keeps what it stored, so a reload still values the wallet, and its price route
+    // still answers the stored price. A failing series is not driven: its job runs every 10 minutes and asks the
+    // source only for a series that lacks points.
     await whilePriceSource('error', async () => {
-      await walletDb(`DELETE FROM price_point WHERE currency = 'usd' AND resolution = '1d'`);
-      let historyError: string | null = null;
       let quoteError: string | null = null;
       for (const mode of ['error', 'malformed', 'rate-limited'] as const) {
         await setPriceMockMode(mode);
-        historyError = await waitForSyncJobError('price-history-1d', historyError);
         quoteError = await waitForSyncJobError('price-quotes', quoteError);
         await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
         const prices = await walletApiGet('/v1/wallet/prices');

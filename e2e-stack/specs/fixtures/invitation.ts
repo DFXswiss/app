@@ -6,7 +6,7 @@ import { queryOne, queryRows, waitForRow, withDb } from './db';
 import { createUser, trackRow } from './factories';
 import { required } from './index';
 
-// A referrer that may recommend (KYC 50, trading approved) and an invitation wallet that names the referrer's ref code.
+// A referrer that may recommend (KYC 50, trading approved, with a trade) and an invitation wallet that names the referrer's ref code.
 // The wallet approves no trading by itself (autoTradeApproval false): an account's trade approval can only come from
 // the invitation the API confirms.
 export async function createInvitationWallet(
@@ -20,7 +20,7 @@ export async function createInvitationWallet(
   const ref = referrerUser.ref ?? `e2e-${referrer.userId}`;
   await withDb(async (client) => {
     await client.query(`UPDATE "user" SET ref = $1 WHERE id = $2`, [ref, referrer.userId]);
-    await client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [referrer.userDataId]);
+    await client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW(), "buyVolume" = 1000 WHERE id = $1`, [referrer.userDataId]);
   });
   const walletName = `E2E-Invite-${referrer.userDataId}`;
   const wallet = required(

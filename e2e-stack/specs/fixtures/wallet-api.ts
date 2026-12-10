@@ -71,16 +71,6 @@ export async function walletSyncHealth(): Promise<WalletSyncHealth> {
   return (await response.json()) as WalletSyncHealth;
 }
 
-/** Waits until the latest run of the sync job `job` succeeded (its `lastError` is cleared by a success). */
-export async function waitForSyncJobSuccess(job: string, timeoutMs = 200_000): Promise<void> {
-  await waitFor(
-    `the sync job ${job} to succeed`,
-    walletSyncHealth,
-    (health) => health.jobs.some((entry) => entry.job === job && entry.lastError === null && entry.lastSuccessAt !== null),
-    timeoutMs,
-  );
-}
-
 /**
  * Waits until the latest run of the sync job `job` (for example `price-history-1d`) failed with an error other
  * than `previous`, and returns it. A failure stays in the job's state until the next success, so a test that

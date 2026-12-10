@@ -337,8 +337,8 @@ test.describe('Account-changing link parameters (SEC-082, SEC-075)', () => {
     await page.evaluate((token) => window.localStorage.setItem('dfx.authenticationToken', token), expired);
     await page.goto('/login');
     await page.waitForLoadState('networkidle');
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="metamask"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="metamask"]').click();
 
     await expect
       .poll(
