@@ -1480,6 +1480,10 @@ export async function createPaymentLink(
       ],
       ['Sell', true, 0, deposit.id, user.id, TEST_IBAN, fiatId, bankDataId, 0, 0],
     );
+    // A route the API creates has its label row (`route`); the pay request names it (`link.route.route.label` in
+    // PaymentLinkService.createPayRequest) and fails without one.
+    const labelId = await insertReturningId('route', ['label'], [`e2e-route-${tag}`]);
+    await queryRows(`UPDATE deposit_route SET "routeId" = $1 WHERE id = $2`, [labelId, routeId]);
   }
 
   // The API's format (Util.createUniqueId): prefix, underscore, lower-case characters. The lnurlp forwarder
