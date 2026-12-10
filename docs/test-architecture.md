@@ -1125,7 +1125,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The EUR and CHF balances of a linked DFX account (assets `fiat:EUR` and `fiat:CHF` of the source `fiat`,
   wallet-api#119) have no real case either: one needs wallet-api's switches `fiatBalances` and `dfxHistory` on in
   `loc` and a linked DFX account with fiat balances in the harness's API, which the harness cannot produce; only the
-  unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` check those rows, against fixtures.
+  unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` and the visual state `passkey-home-fiat`
+  of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
+  real test.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
   and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on

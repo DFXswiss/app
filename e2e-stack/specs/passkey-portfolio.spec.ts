@@ -27,7 +27,8 @@
  * fiat:EUR and fiat:CHF of the source fiat, DFXswiss/wallet-api#119). Such a case needs wallet-api's switches
  * fiatBalances and dfxHistory on in its loc environment and a linked DFX account with fiat balances in the harness's
  * API, which the harness cannot produce today; only the unit tests passkey-portfolio.test.ts and
- * passkey-asset-list.test.tsx check those rows, against fixtures.
+ * passkey-asset-list.test.tsx and the visual state passkey-home-fiat of e2e/passkey-wallet-states.spec.ts (fixture
+ * fiat) check those rows, against fixtures; none of them is a real test.
  */
 
 import type { Page } from '@playwright/test';
