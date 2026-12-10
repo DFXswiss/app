@@ -4,11 +4,13 @@
 //   3. a pull request that is not a draft starts only the light checks, also on ready for review;
 //   4. heavy suites start only by hand (workflow_dispatch, or workflow_call from such a run);
 //   5. a newer commit cancels the CI run of the older one at once.
-// Each workflow is parsed with a YAML parser. The rules (a) to (g) below fail the light checks when a change breaks
-// the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers or Docker, (c) the draft/label
-// gate and exactly five pull_request types, (d) a cancelling group per pull request and ref, (e) no schedule or
-// workflow_run outside control and no label but `ci`, (f) the triggers of a light workflow, (g) the pinned concurrency
-// of deploy and serialized control workflows. A new light, control or deploy job must be added to its allowlist here, with the reason in CONTRIBUTING.md.
+// Each workflow is parsed with a YAML parser. The rules (a) to (i) below fail the light checks when a change breaks
+// the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the
+// draft/label gate and exactly five pull_request types, (d) exactly one cancelling group per pull request (or per ref
+// when push-only) for every workflow that is neither deploy nor serialized control, (e) no schedule or workflow_run
+// outside control and no label but `ci`, (f) the required and allowed triggers of a light workflow, (g) the pinned
+// concurrency of deploy and serialized control workflows, (h) control jobs do control work only, (i) no automatically
+// started job starts a workflow, a heavy suite command, services or a container. A new light, control or deploy job must be added to its allowlist here, with the reason in CONTRIBUTING.md.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -125,6 +127,33 @@ export function labelNames(condition) {
 
 const DOCKER_ACTION = /^docker\//i;
 const DOCKER_RUN = /\bdocker(?:-compose|\s+(?:build|buildx|compose|run|load|pull))\b/i;
+const BROWSER_ACTION = /^browser-actions\//i;
+
+// A browser: installing one, Puppeteer, or a Playwright test run other than the route ownership gate
+// (`--project=coverage-gate`, which opens no browser).
+export function runsBrowser(run) {
+  if (/playwright\s+install|puppeteer/i.test(run)) return true;
+  return run
+    .split('\n')
+    .some((line) => /playwright\s+test\b/i.test(line) && !/--project[= ]coverage-gate\b/.test(line));
+}
+
+// A heavy command or the start of another workflow, which no automatically started job may run.
+const WORKFLOW_START = /gh\s+workflow\s+run|\/dispatches\b|gh\s+run\s+rerun/i;
+const HEAVY_COMMAND = /npm\s+run\s+(?:test:e2e|e2e:stack|test:all)|e2e-stack\/scripts\/|scripts\/e2e-test\.sh/i;
+
+// Control steps do control work only: no package manager, Node, make or Docker, and only these actions per file.
+const CONTROL_TOOL = /(?:^|[\s;&|(`])(?:npm|npx|node|yarn|pnpm|make|docker|docker-compose)(?=\s|$)/m;
+export const CONTROL_ACTIONS = {
+  'a38-guard.yml': ['DFXswiss/agent/.github/actions/a38-guard'],
+  'a38-pr-event.yml': [],
+  'auto-release-pr.yaml': ['actions/checkout'],
+  'ci-on-ready.yaml': [],
+  'release-source-branch.yml': ['actions/checkout'],
+};
+
+// The exact concurrency group of a workflow that is neither deploy nor serialized control.
+export const PUSH_GROUP = '${{ github.workflow }}-${{ github.ref }}';
 
 // All problems of one workflow file; `name` is its file name, `text` its YAML.
 export function problems(name, text) {
@@ -152,18 +181,25 @@ export function problems(name, text) {
     }
   }
 
-  // (b) A light job uses no service container, no job container and no Docker.
+  // (b) A light job uses no service container, no job container, no Docker and no browser.
   for (const [id, job] of jobs) {
     if (!light.includes(id)) continue;
     if (job.services) fail('b', `light job ${id} has services`);
     if (job.container) fail('b', `light job ${id} has a container`);
     if (typeof job.uses === 'string') fail('b', `light job ${id} calls the workflow ${job.uses}`);
     for (const step of job.steps ?? []) {
+      const label = step.name ?? (typeof step.run === 'string' ? step.run.split('\n')[0] : step.uses);
       if (typeof step.uses === 'string' && DOCKER_ACTION.test(step.uses)) {
         fail('b', `light job ${id} uses the Docker action ${step.uses}`);
       }
+      if (typeof step.uses === 'string' && BROWSER_ACTION.test(step.uses)) {
+        fail('b', `light job ${id} uses the browser action ${step.uses}`);
+      }
       if (typeof step.run === 'string' && DOCKER_RUN.test(step.run)) {
-        fail('b', `light job ${id} runs Docker in step "${step.name ?? step.run.split('\n')[0]}"`);
+        fail('b', `light job ${id} runs Docker in step "${label}"`);
+      }
+      if (typeof step.run === 'string' && runsBrowser(step.run)) {
+        fail('b', `light job ${id} runs a browser in step "${label}"`);
       }
     }
   }
@@ -184,21 +220,17 @@ export function problems(name, text) {
     }
   }
 
-  // (d) A newer commit cancels the run of the older one: one group per pull request number and ref.
+  // (d) A newer commit cancels the run of the older one: every workflow on pull_request or push that is neither deploy
+  // nor serialized control (control included) has exactly one group per pull request, or per ref when push-only.
   const pushed = 'push' in on;
   if ((prTriggered || pushed) && !(name in DEPLOY) && !(name in SERIALIZED_CONTROL)) {
     const group = typeof workflow.concurrency === 'object' ? workflow.concurrency?.group : workflow.concurrency;
     const cancel = typeof workflow.concurrency === 'object' ? workflow.concurrency?.['cancel-in-progress'] : undefined;
+    const expected = prTriggered ? GROUP : PUSH_GROUP;
     if (typeof group !== 'string') {
       fail('d', 'no workflow-level concurrency group');
-    } else {
-      if (prTriggered && !group.includes('github.event.pull_request.number')) {
-        fail('d', 'the concurrency group is not keyed by github.event.pull_request.number');
-      }
-      if (!group.includes('github.ref')) fail('d', 'the concurrency group does not contain github.ref');
-      if (prTriggered && gated.length > 0 && normalize(group) !== normalize(GROUP)) {
-        fail('d', `the concurrency group of a light workflow must be exactly ${GROUP}`);
-      }
+    } else if (normalize(group) !== normalize(expected)) {
+      fail('d', `the concurrency group must be exactly ${expected}`);
     }
     if (cancel !== true) fail('d', 'concurrency has no cancel-in-progress: true');
   }
@@ -242,6 +274,8 @@ export function problems(name, text) {
         fail('f', `light workflow starts on ${event}; only ${LIGHT_EVENTS.join(', ')}`);
       }
     }
+    if (!('workflow_dispatch' in on)) fail('f', 'light workflow lacks workflow_dispatch');
+    if (!('push' in on)) fail('f', 'light workflow lacks push of develop, staging or main');
     if ('push' in on) {
       const push = on.push;
       const branches = push?.branches;
@@ -255,6 +289,41 @@ export function problems(name, text) {
   }
   if ('pull_request_target' in on && control.length === 0) {
     fail('f', 'pull_request_target outside the control allowlist');
+  }
+
+  // (h) Control jobs do control work only: no npm, npx, node, yarn, pnpm, make or Docker in a step, and only the
+  // actions the file uses today.
+  for (const [id, job] of jobs) {
+    if (!control.includes(id)) continue;
+    const actions = CONTROL_ACTIONS[name] ?? [];
+    for (const step of job.steps ?? []) {
+      if (typeof step.run === 'string' && CONTROL_TOOL.test(step.run)) {
+        fail('h', `control job ${id} runs a build or test tool in step "${step.name ?? step.run.split('\n')[0]}"`);
+      }
+      if (typeof step.uses === 'string' && !actions.includes(step.uses.split('@')[0])) {
+        fail('h', `control job ${id} uses ${step.uses}, which is not in its allowlist`);
+      }
+    }
+  }
+
+  // (i) No automatically started job (light, control or deploy) starts another workflow, runs a heavy suite command or
+  // has services or a container.
+  if (automatic.length > 0) {
+    for (const [id, job] of jobs) {
+      if (job.services) fail('i', `job ${id} starts automatically and has services`);
+      if (job.container) fail('i', `job ${id} starts automatically and has a container`);
+      if (typeof job.uses === 'string' && !light.includes(id)) {
+        fail('i', `job ${id} starts automatically and calls the workflow ${job.uses}`);
+      }
+      for (const step of job.steps ?? []) {
+        if (typeof step.run !== 'string') continue;
+        const label = step.name ?? step.run.split('\n')[0];
+        if (WORKFLOW_START.test(step.run)) fail('i', `job ${id} starts a workflow in step "${label}"`);
+        if (HEAVY_COMMAND.test(step.run) || runsBrowser(step.run)) {
+          fail('i', `job ${id} runs a heavy suite command in step "${label}"`);
+        }
+      }
+    }
   }
 
   return found;
@@ -304,6 +373,7 @@ const good = [
   '    types: [opened, synchronize, reopened, ready_for_review, labeled]',
   '  push:',
   '    branches: [develop, staging, main]',
+  '  workflow_dispatch:',
   'concurrency:',
   `  group: ${GROUP}`,
   '  cancel-in-progress: true',
@@ -361,6 +431,71 @@ test('(b) a light job with services, a container or Docker fails', () => {
   );
 });
 
+test('(b) a light job with a browser fails; the route ownership gate passes', () => {
+  for (const run of [
+    'npx playwright install --with-deps chromium',
+    'npx playwright test --project=chromium',
+    'npx playwright test',
+    'node scripts/puppeteer-shot.js',
+  ]) {
+    assert.match(light(good.replace('npm test', run)).join('\n'), /\(b\) light job lint runs a browser/, run);
+  }
+  assert.match(
+    light(good.replace('      - run: npm test', '      - uses: browser-actions/setup-chrome@v1')).join('\n'),
+    /\(b\) .*browser action/,
+  );
+  assert.deepEqual(light(good.replace('npm test', 'npx playwright test --project=coverage-gate --no-deps')), []);
+});
+
+test('(h) control jobs run no build or test tool and only their pinned actions', () => {
+  const signal = (step) =>
+    `on:\n  pull_request:\n    types: [opened]\nconcurrency:\n  group: ${GROUP}\n  cancel-in-progress: true\njobs:\n  event:\n    runs-on: ubuntu-latest\n    steps:\n${step}`;
+  assert.deepEqual(problems('a38-pr-event.yml', signal('      - run: echo "pull request"\n')), []);
+  assert.match(
+    problems('a38-pr-event.yml', signal('      - run: npm ci && npm test\n')).join('\n'),
+    /\(h\) control job event runs a build or test tool/,
+  );
+  assert.match(
+    problems('a38-pr-event.yml', signal('      - run: |\n          git fetch\n          docker build .\n')).join('\n'),
+    /\(h\) control job event runs a build or test tool/,
+  );
+  assert.match(
+    problems('a38-pr-event.yml', signal('      - uses: actions/setup-node@v4\n')).join('\n'),
+    /\(h\) control job event uses actions\/setup-node@v4/,
+  );
+});
+
+test('(i) no automatically started job starts a workflow, a heavy suite, services or a container', () => {
+  const release = (extra, step) =>
+    `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: auto-release-pr\n  cancel-in-progress: false\njobs:\n  create-release-pr:\n    runs-on: ubuntu-latest\n${extra}    steps:\n      - run: ${step}\n`;
+  assert.deepEqual(problems('auto-release-pr.yaml', release('', 'gh pr list')), []);
+  for (const step of [
+    'gh workflow run full-stack-e2e.yml',
+    'gh api -X POST repos/x/y/actions/workflows/e2e.yml/dispatches',
+    'gh run rerun 123',
+  ]) {
+    assert.match(
+      problems('auto-release-pr.yaml', release('', step)).join('\n'),
+      /\(i\) job create-release-pr starts a workflow/,
+    );
+  }
+  assert.match(
+    problems('auto-release-pr.yaml', release('', 'bash e2e-stack/scripts/run.sh')).join('\n'),
+    /\(i\) .*heavy suite command/,
+  );
+  const deploy = (extra) =>
+    `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: deploy-dev\n  cancel-in-progress: true\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n${extra}    steps:\n      - run: echo\n`;
+  assert.deepEqual(problems('dev.yml', deploy('')), []);
+  assert.match(
+    problems('dev.yml', deploy('    services:\n      db:\n        image: postgres:16\n')).join('\n'),
+    /\(i\) job deploy starts automatically and has services/,
+  );
+  assert.match(
+    problems('dev.yml', deploy('    uses: ./.github/workflows/full-stack-e2e.yml\n')).join('\n'),
+    /\(i\) job deploy starts automatically and calls the workflow/,
+  );
+});
+
 test('(c) a missing or changed gate and other pull_request types fail', () => {
   assert.match(light(good.replace(`    if: ${GATE}\n`, '')).join('\n'), /\(c\) job lint lacks/);
   assert.match(
@@ -412,7 +547,22 @@ test('(d) a workflow without a cancelling group per pull request and ref fails',
         `${GROUP}\${{ github.event.action == 'labeled' && github.event.label.name != 'ci' && format('-label-{0}', github.run_id) || '' }}`,
       ),
     ).join('\n'),
-    /\(d\) the concurrency group of a light workflow must be exactly/,
+    /\(d\) the concurrency group must be exactly/,
+  );
+  // Control workflows on pull_request get no exemption, and a push-only workflow is grouped per ref.
+  const signal = (group) =>
+    `on:\n  pull_request:\n    types: [opened]\nconcurrency:\n  group: ${group}\n  cancel-in-progress: true\njobs:\n  event:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
+  assert.deepEqual(problems('a38-pr-event.yml', signal(GROUP)), []);
+  assert.match(
+    problems('a38-pr-event.yml', signal(`${GROUP}-\${{ github.run_id }}`)).join('\n'),
+    /\(d\) the concurrency group must be exactly/,
+  );
+  const pushOnly = (group) =>
+    `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: ${group}\n  cancel-in-progress: true\njobs:\n  event:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
+  assert.deepEqual(problems('a38-pr-event.yml', pushOnly(PUSH_GROUP)), []);
+  assert.match(
+    problems('a38-pr-event.yml', pushOnly(GROUP)).join('\n'),
+    /\(d\) the concurrency group must be exactly \$\{\{ github.workflow \}\}-\$\{\{ github.ref \}\}/,
   );
   assert.match(
     light(good.replace(/concurrency:\n.*\n.*\n/, '')).join('\n'),
@@ -449,7 +599,15 @@ test('(e) schedule or workflow_run outside control, and labels other than ci, fa
 });
 
 test('(f) a light workflow starts only on gated pull_request, push of develop/staging/main and by hand', () => {
-  assert.deepEqual(light(good.replace('  push:\n', '  workflow_dispatch:\n  workflow_call:\n  push:\n')), []);
+  assert.deepEqual(light(good.replace('  push:\n', '  workflow_call:\n  push:\n')), []);
+  assert.match(
+    light(good.replace('  workflow_dispatch:\n', '')).join('\n'),
+    /\(f\) light workflow lacks workflow_dispatch/,
+  );
+  assert.match(
+    light(good.replace('  push:\n    branches: [develop, staging, main]\n', '')).join('\n'),
+    /\(f\) light workflow lacks push/,
+  );
   assert.match(
     light(good.replace('  push:\n    branches: [develop, staging, main]', '  push:')).join('\n'),
     /\(f\) push must list branches/,
@@ -484,7 +642,10 @@ test('(g) deploy and serialized control workflows keep their pinned concurrency'
     [],
   );
   assert.match(problems('dev.yml', deploy('deploy-dev', false)).join('\n'), /\(g\) cancel-in-progress must stay true/);
-  assert.match(problems('dev.yml', deploy('deploy-dev-${{ github.ref }}', true)).join('\n'), /\(g\) the concurrency group/);
+  assert.match(
+    problems('dev.yml', deploy('deploy-dev-${{ github.ref }}', true)).join('\n'),
+    /\(g\) the concurrency group/,
+  );
   const release = (cancel) =>
     `on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: auto-release-pr\n  cancel-in-progress: ${cancel}\njobs:\n  create-release-pr:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
   assert.deepEqual(problems('auto-release-pr.yaml', release(false)), []);

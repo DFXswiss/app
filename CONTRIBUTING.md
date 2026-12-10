@@ -288,13 +288,13 @@ time, so CI starts only where it is needed:
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
 
-| Job                        | What it runs                                                                                                                                                                                                |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, PRD deploy by hand, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule (about 2 minutes) |
-| `Unit tests`               | Jest, related tests or the whole suite (1.5 to 4 minutes)                                                                                                                                                   |
-| `Build app`                | `build:dev` (2.5 to 5.25 minutes)                                                                                                                                                                           |
-| `Build widget`             | `widget:dev` (2 to 4.75 minutes)                                                                                                                                                                            |
-| `Build and test`           | summary of the three parts above (the required check)                                                                                                                                                       |
+| Job                        | What it runs                                                                                                                                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, PRD deploy by hand, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule (2m15s in run 48532946977, 2m8s in run 48525661446) |
+| `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                         |
+| `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                  |
+| `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                               |
+| `Build and test`           | summary of the three parts above (the required check)                                                                                                                                                                                         |
 
 They run on `opened`, `synchronize`, `reopened`, `ready_for_review` and `labeled` of a pull request into `develop`,
 `staging` or `main` that is not a draft or carries the label `ci`, and on every push to `develop`, `staging` and
@@ -310,10 +310,14 @@ then the A38 guard sets Ready.
 The release pull requests are opened by `auto-release-pr.yaml` with the workflow token. GitHub creates their
 `pull_request` runs, but holds them as "Action required" until a maintainer approves them (all five runs of the
 opening of #1863: PR CI 48527734209, Release source branch 48527734385, a38 pr event 48527734324, PR Review Bot
-48527734437, Handbook Build Check 48527734425). Once approved, the light jobs run if the release pull request is not a
-draft (as the automation opens it) or is a draft with `ci`; on a draft without `ci` they are skipped, and
-`ready_for_review` starts a real run. Until a real pull-request run exists, the checks of the head commit come from the
-push run of PR CI on the head branch (`develop` or `staging`), which ran for that same commit.
+48527734437, Handbook Build Check 48527734425). The automation opens every release pull request as **not a draft**
+(`gh pr create` without `--draft`), so an approved run runs the light jobs. Until it is approved, the checks of the
+head commit come from the push run of PR CI on the head branch (`develop` or `staging`), which ran for that same
+commit. If a person turns a release pull request into a draft without `ci`, its next approved pull-request run ends
+`skipped`; being newer than the push run on the same commit, that skipped run is the check that counts, and the skip
+is no evidence. A38 does not apply to the release pull requests (`.github/pr-guard.json` excludes `staging` and
+`main`), and a guard that requires success would not set such a draft ready either: a person marks it ready, which
+starts a real run, or sets the label `ci`.
 
 **Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand) for how to start each): full-stack E2E
 (`full-stack-e2e.yml`), visual regression (`visual.yml`), visual baselines update (`visual-update.yml`), CodeQL
@@ -332,16 +336,22 @@ its own repository-wide group per environment, in which a newer push cancels the
 older deploy never goes live after a newer one); they are not keyed by pull request.
 
 `scripts/checks/ci-start-rule.test.mjs` enforces the rule in the lint job: it parses every workflow and fails when a
-job outside its light, control or deploy allowlist can start on an automatic trigger, a light job uses a service,
-container or Docker, a pull-request job lacks the draft/label gate, the `pull_request` types are other than the five
-above (an extra or a missing one), a pull-request or push workflow lacks its cancelling concurrency group (for a light
-workflow exactly the group above), a workflow outside the control list has `schedule` or `workflow_run`, a condition
-reacts to a label other than `ci`, a light workflow starts on anything but the gated `pull_request`, a `push` with
-`branches` out of `develop`, `staging` and `main`, `workflow_dispatch` or `workflow_call` (`pull_request_target` runs
-outside the control list nowhere), or a deploy or serialized control workflow changes its pinned group or
-`cancel-in-progress` (deploys `deploy-dev`, `deploy-stg`, `deploy-prd`, `handbook-deploy` with `true`;
-`auto-release-pr` and the job group of `dfx pr guard` with `false`). A new light, control or deploy job goes into that
-allowlist and into this section in the same pull request.
+job outside its light, control or deploy allowlist can start on an automatic trigger; a light job uses a service,
+container, Docker or a browser (`playwright install`, Puppeteer, a `browser-actions/` action, or `playwright test`
+other than the route ownership gate `--project=coverage-gate`); a pull-request job lacks the draft/label gate; the
+`pull_request` types are other than the five above (an extra or a missing one); a workflow on `pull_request` or `push`
+that is neither deploy nor serialized control, control workflows included, lacks exactly the group
+`${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}` (push-only:
+`${{ github.workflow }}-${{ github.ref }}`) with `cancel-in-progress: true`; a workflow outside the control list has
+`schedule` or `workflow_run`; a condition reacts to a label other than `ci`; a light workflow lacks
+`workflow_dispatch` or a `push` of `develop`, `staging` or `main`, or starts on anything but those, the gated
+`pull_request` and `workflow_call` (`pull_request_target` runs outside the control list nowhere); a deploy or
+serialized control workflow changes its pinned group or `cancel-in-progress` (deploys `deploy-dev`, `deploy-stg`,
+`deploy-prd`, `handbook-deploy` with `true`; `auto-release-pr` and the job group of `dfx pr guard` with `false`); a
+control step runs npm, npx, node, yarn, pnpm, make or Docker or uses an action outside its pinned list; or an
+automatically started job (light, control or deploy) starts another workflow (`gh workflow run`, `/dispatches`,
+`gh run rerun`, a reusable workflow), runs a heavy suite command (E2E scripts, a browser) or has services or a
+container. A new light, control or deploy job goes into that allowlist and into this section in the same pull request.
 
 ### Every pull request is self-contained
 
@@ -955,10 +965,9 @@ built the same way: lint and test, the app build and the widget build run side
 by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
 PRD; on STG and PRD it also runs the smoke test, which waits at most 75
 seconds). The jobs of a DEV, STG or PRD run therefore take at most 9 minutes
-together; from the measured times such a run takes 3.5 to 7.5. The limits are guards, not targets: on the GitHub-hosted
-runners `npm ci` takes 0:35 to 2:05, the Jest suite 0:36 to 1:30, the app build
-1:35 to 2:50 and the widget build 1:10 to 2:15, so Build app, the slowest job,
-takes 2.5 to 5.25 minutes. Waiting counts too: the limits bound the jobs at 9 minutes and leave
+together; from the measured times such a run takes 3.5 to 7.5. The limits are guards, not targets: in the PR CI
+runs 48532946977 and 48525661446 (whole Jest suite) Unit tests, the slowest part, took 4m31s (`npm ci` 1m34s, Jest
+2m33s) and 4m29s, Build app 3m4s and 3m9s, and Build widget 2m18s and 2m12s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
 the tenth for the jobs to get their runners. A run never queues behind another run unless it
 must: pull-request runs and all deploys (DEV, STG, PRD and the handbook) cancel
 the older run of the same pull request or branch instead of waiting for it, so

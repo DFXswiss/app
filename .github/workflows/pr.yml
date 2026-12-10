@@ -12,10 +12,11 @@
 # - a push to develop, staging or main runs them for that commit. The release pull requests
 #   develop -> staging and staging -> main are opened by auto-release-pr.yaml with the workflow
 #   token; GitHub creates their pull_request runs but holds them as "Action required" until a
-#   maintainer approves them (for example run 48527734209 of #1863). Once a run is approved, its
-#   jobs run, because a release pull request is no draft. Until then the head of a release pull
-#   request is the tip of develop or staging, and the push run of that branch puts the checks on
-#   that commit;
+#   maintainer approves them (for example run 48527734209 of #1863). The automation opens them as
+#   no draft, so an approved run runs the jobs. Until then the head of a release pull request is
+#   the tip of develop or staging, and the push run of that branch puts the checks on that commit.
+#   A release pull request turned into a draft without `ci` gets a skipped run that counts and
+#   proves nothing; a person marks it ready or sets `ci`;
 # - a newer commit cancels the run of the older one at once (concurrency below).
 # Heavy suites (full-stack E2E, visual regression, CodeQL, review bot, handbook image) never start
 # here; they start only by hand (workflow_dispatch).
@@ -26,8 +27,8 @@
 # only when all three succeeded.
 #
 # In Unit tests, develop PRs run only Jest `--findRelatedTests` on changed files
-# under `src/**` and `functions/**`. The whole Jest suite (light as well: about
-# 1 minute) runs for pushes, PRs into main, a bare workflow_dispatch (empty
+# under `src/**` and `functions/**`. The whole Jest suite (Unit tests 4m31s in
+# run 48532946977, Jest 2m33s of it, and 4m29s in run 48525661446) runs for pushes, PRs into main, a bare workflow_dispatch (empty
 # base_ref), test/build infrastructure changes, unsafe path characters, and any
 # deleted (or renamed-as-deleted) source file under `src/` or `functions/`. A
 # workflow_dispatch with base_ref follows pull-request scope. No label changes
@@ -151,11 +152,11 @@ jobs:
         run: node --test scripts/checks/ci-start-rule.test.mjs
 
   # The three parts of Build and test run side by side. Their limit is a guard, not a target.
-  # Measured on 4-vCPU GitHub-hosted runners, whose speed varies by a factor of two: checkout and
-  # Node setup 0:10-0:20, npm ci 0:35-2:05 (with the npm cache of setup-node), the Jest run
-  # 0:35-1:30, build:dev 1:35-2:50, widget:dev 1:10-2:15. That makes Unit tests 1.5 to 4 minutes,
-  # Build app 2.5 to 5.25 and Build widget 2 to 4.75. The summary job (1 minute) starts after the
-  # slowest part, so Build and test ends within 8 minutes.
+  # Measured on 4-vCPU GitHub-hosted runners (runs 48532946977 and 48525661446, both with the whole
+  # Jest suite): Unit tests 4m31s (npm ci 1m34s, Jest 2m33s) and 4m29s, Build app 3m4s and 3m9s,
+  # Build widget 2m18s and 2m12s. Unit tests is the slowest part, close to the 5-minute line of a
+  # light check. The summary job (1 minute) starts after the slowest part, so Build and test ends
+  # within 8 minutes.
   test:
     name: Unit tests
     # CI start rule (CONTRIBUTING.md): on a pull request only when it is not a draft or carries the label `ci`.
