@@ -945,6 +945,7 @@
     "The device connection could not be started. Reload the page and try again.": "Non è stato possibile avviare la connessione al dispositivo. Ricarica la pagina e riprova.",
     "The device did not answer. Unlock it, open the Bitcoin app and try again.": "Il dispositivo non ha risposto. Sbloccalo, apri l’app Bitcoin e riprova.",
     "The account could not be added. Try again.": "Non è stato possibile aggiungere il conto. Riprova.",
+    "This account is already in your wallet.": "Questo conto è già nel tuo wallet.",
     "Your hardware wallet accounts could not be loaded. Try again later.": "Non è stato possibile caricare i conti dei tuoi portafogli hardware. Riprova più tardi.",
     "Your hardware wallet accounts": "I conti dei tuoi portafogli hardware",
     "Bitcoin account {{fingerprint}}": "Conto Bitcoin {{fingerprint}}",

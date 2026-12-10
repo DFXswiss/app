@@ -256,10 +256,7 @@ describe('PasskeyHardwarePage', () => {
 
   it('connects a device, registers its account key with wallet-api and checks the address on the device', async () => {
     const device = opened;
-    getWallets
-      .mockResolvedValueOnce({ items: [] })
-      .mockResolvedValueOnce({ items: [] })
-      .mockResolvedValue({ items: [wallet()] });
+    getWallets.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [wallet()] });
     const open = session();
     setOpenPasskey(open);
     render(<PasskeyHardwarePage platform={CHROME} />);
@@ -285,6 +282,9 @@ describe('PasskeyHardwarePage', () => {
       extendedKey: ORIGIN_KEY,
       scriptType: 'wpkh',
     });
+    // The registration is sent without a read of the list before it; the list is read again after it.
+    expect(getWallets).toHaveBeenCalledTimes(2);
+    expect(getWallets.mock.invocationCallOrder[1]).toBeGreaterThan(createXpubWallet.mock.invocationCallOrder[0]);
     expect(screen.getByTestId('hardware-receive-address')).toHaveTextContent(ADDRESS);
     expect(mockCloseDevice).not.toHaveBeenCalled();
 
@@ -313,8 +313,10 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('No device was selected. Connect your device and try again.');
   });
 
-  it('reuses the wallet of an account wallet-api already holds, on a test network', async () => {
+  // wallet-api decides whether an account key is registered already: the page sends it and shows the refusal.
+  it('sends an account wallet-api already holds and shows its refusal, on a test network', async () => {
     getWallets.mockResolvedValue({ items: [wallet({ blockchains: ['BitcoinTestnet4'] })] });
+    createXpubWallet.mockRejectedValue({ statusCode: 409, code: 'DescriptorRegisteredInAccount' });
     setOpenPasskey(session('testnet4'));
     render(<PasskeyHardwarePage platform={CHROME} />);
     await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
@@ -327,7 +329,26 @@ describe('PasskeyHardwarePage', () => {
       'webusb',
       expect.objectContaining({ bitcoinNetwork: 'testnet4' }),
     );
-    expect(createXpubWallet).not.toHaveBeenCalled();
+    expect(createXpubWallet).toHaveBeenCalledWith({
+      blockchain: 'BitcoinTestnet4',
+      extendedKey: ORIGIN_KEY,
+      scriptType: 'wpkh',
+    });
+    expect(within(trezor).getByRole('alert')).toHaveTextContent('This account is already in your wallet.');
+    expect(mockCloseDevice).toHaveBeenCalledWith(opened);
+    expect(getWallets).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the existing wallet when wallet-api answers it for an account it holds already', async () => {
+    getWallets.mockResolvedValue({ items: [wallet()] });
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
+
+    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: 'Connect with USB' })[0]));
+
+    expect(createXpubWallet).toHaveBeenCalledTimes(1);
+    expect(mockCloseDevice).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Check the address on the device' })).toBeEnabled();
   });
 
@@ -526,20 +547,20 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.queryByRole('button', { name: 'Check the address on the device' })).not.toBeInTheDocument();
   });
 
-  it('registers nothing when the page is left while the connect reads the accounts', async () => {
+  it('closes the device and reads nothing more when the page is left while the connect registers', async () => {
     const device = opened;
-    const reading = deferred<{ items: HardwareWalletEntry[] }>();
+    const registering = deferred<HardwareWalletEntry>();
+    createXpubWallet.mockReturnValueOnce(registering.promise);
     setOpenPasskey(session());
     const { unmount } = render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
-    getWallets.mockReturnValueOnce(reading.promise);
     await connectLedger();
-    expect(getWallets).toHaveBeenCalledTimes(2);
+    expect(createXpubWallet).toHaveBeenCalledTimes(1);
 
     unmount();
-    await act(async () => reading.resolve({ items: [] }));
+    await act(async () => registering.resolve(wallet()));
 
-    expect(createXpubWallet).not.toHaveBeenCalled();
+    expect(getWallets).toHaveBeenCalledTimes(1);
     expect(mockCloseDevice.mock.calls).toEqual([[device]]);
   });
 
@@ -571,8 +592,8 @@ describe('PasskeyHardwarePage', () => {
     fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' }));
 
     act(() => updateOpenPasskey(open, { addressLimitReached: true }));
-    // The registration finds no account yet; the list read after it, for the same session, shows it.
-    getWallets.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [wallet()] });
+    // The list read after the registration, for the same session, shows the new account.
+    getWallets.mockResolvedValue({ items: [wallet()] });
     await act(async () => connecting.resolve(device));
 
     expect(createXpubWallet).toHaveBeenCalledTimes(1);

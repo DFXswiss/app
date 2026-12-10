@@ -1,8 +1,10 @@
 import {
+  HARDWARE_ACCOUNT_REFUSED,
+  HARDWARE_ACCOUNT_REGISTERED,
   descriptorFingerprint,
   deviceAccounts,
   hardwareBackend,
-  registeredAccount,
+  registrationErrorText,
   type HardwareWalletEntry,
 } from '../components/home/wallet/passkey-hardware-api';
 
@@ -48,24 +50,19 @@ describe('hardware wallet calls of wallet-api', () => {
     expect(deviceAccounts(wallets, 'BitcoinTestnet4').map((wallet) => wallet.id)).toEqual(['b']);
   });
 
-  it('finds the wallet a device account is registered as, on its own blockchain only', () => {
-    const wallets = [
-      entry({ id: 'none', descriptor: null }),
-      entry({ id: 'other', descriptor: 'wpkh([00000000/84h/0h/0h]xpubOTHER/<0;1>/*)' }),
-      entry({ id: 'addr', kind: 'address', descriptor: 'xpubMINE' }),
-      entry({ id: 'mine', descriptor: 'wpkh([f23a9c01/84h/0h/0h]xpubMINE/<0;1>/*)#abc' }),
-      entry({
-        id: 'regtest',
-        blockchains: ['BitcoinRegtest'],
-        descriptor: 'wpkh([f23a9c01/84h/1h/0h]tpubMINE/<0;1>/*)',
-      }),
-    ];
+  it('shows wallet-api refusing an account key the wallet account holds already by its code', () => {
+    expect(registrationErrorText({ statusCode: 409, code: 'DescriptorRegisteredInAccount' })).toBe(
+      HARDWARE_ACCOUNT_REGISTERED,
+    );
+  });
 
-    expect(registeredAccount(wallets, "[f23a9c01/84'/0'/0']xpubMINE", 'Bitcoin')?.id).toBe('mine');
-    expect(registeredAccount(wallets, "[f23a9c01/84'/0'/0']xpubNEW", 'Bitcoin')).toBeUndefined();
-    // A test network key registered for another test network is not this account.
-    expect(registeredAccount(wallets, "[f23a9c01/84'/1'/0']tpubMINE", 'BitcoinTestnet4')).toBeUndefined();
-    expect(registeredAccount(wallets, "[f23a9c01/84'/1'/0']tpubMINE", 'BitcoinRegtest')?.id).toBe('regtest');
+  it.each([
+    ['another refusal', { statusCode: 409, code: 'TooManyWallets' }],
+    ['an error without a code', new Error('409')],
+    ['no object', 'DescriptorRegisteredInAccount'],
+    ['null', null],
+  ])('shows the general text for %s', (_name, error) => {
+    expect(registrationErrorText(error)).toBe(HARDWARE_ACCOUNT_REFUSED);
   });
 
   it('reads the fingerprint of an account descriptor', () => {

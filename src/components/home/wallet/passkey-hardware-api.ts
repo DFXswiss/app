@@ -48,7 +48,11 @@ export function hardwareBackend(walletApi: object): HardwareWalletBackend | unde
   return { getWallets: api.getWallets, createXpubWallet: api.createXpubWallet };
 }
 
-/** The device accounts of the list: the xpub wallets of this blockchain. */
+/**
+ * The entries of `GET wallet/wallets` this screen shows: the xpub wallets of the open blockchain. This only selects what
+ * to display from wallet-api's answer, by two fields it returns; it computes nothing. `GET wallet/wallets` takes no
+ * filter yet (docs/hardware-wallets.md, "Required API work"); once it does, the screen asks for these entries instead.
+ */
 export function deviceAccounts(
   entries: HardwareWalletEntry[],
   blockchain: PasskeyBitcoinBlockchain,
@@ -56,18 +60,17 @@ export function deviceAccounts(
   return entries.filter((entry) => entry.kind === 'xpub' && entry.blockchains.includes(blockchain));
 }
 
-/**
- * The wallet a device account is already registered as on this blockchain (its descriptor names the public key of the
- * account key `[origin]xpub…`), if any. Until wallet-api answers the existing wallet itself (docs/hardware-wallets.md,
- * "Required API work"), this lookup keeps a second connect from registering the account again.
- */
-export function registeredAccount(
-  entries: HardwareWalletEntry[],
-  extendedKey: string,
-  blockchain: PasskeyBitcoinBlockchain,
-): HardwareWalletEntry | undefined {
-  const xpub = extendedKey.slice(extendedKey.indexOf(']') + 1);
-  return deviceAccounts(entries, blockchain).find((entry) => entry.descriptor?.includes(xpub) === true);
+// wallet-api's refusal of `POST wallet/wallets/xpub` for an account key this wallet account holds already (README of
+// wallet-api, "Wallets"): the passkey wallet, an imported seed or an xpub wallet on that blockchain.
+const ALREADY_REGISTERED = 'DescriptorRegisteredInAccount';
+
+export const HARDWARE_ACCOUNT_REGISTERED = 'This account is already in your wallet.';
+export const HARDWARE_ACCOUNT_REFUSED = 'The account could not be added. Try again.';
+
+/** The text of wallet-api's refusal of a registration, by its documented code. */
+export function registrationErrorText(error: unknown): string {
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  return code === ALREADY_REGISTERED ? HARDWARE_ACCOUNT_REGISTERED : HARDWARE_ACCOUNT_REFUSED;
 }
 
 /** The master fingerprint of an account descriptor (`wpkh([f23a9c01/84h/0h/0h]xpub…/<0;1>/*)`), for the label. */

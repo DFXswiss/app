@@ -91,7 +91,11 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
 ## Required API work
 
 - wallet-api names the receive address of an xpub wallet (its first unused index) instead of the app showing index 0.
-- `POST wallet/wallets/xpub` answers the existing wallet for an account key the account already holds, so the app does
-  not have to look it up first.
+- `POST wallet/wallets/xpub` answers the existing `xpub` wallet (with its `id`) for an account key the account already
+  holds as one, instead of only 409 `DescriptorRegisteredInAccount`. Until then the app sends the key, shows that
+  refusal as "This account is already in your wallet." and closes the device, so the address check of such an account
+  needs this answer; the app looks nothing up itself.
+- `GET wallet/wallets` takes a filter by `kind` and `blockchain` (here `xpub` and the open network). Until then the
+  screen selects these entries from the whole list for display (`deviceAccounts`).
 - wallet-api marks a device account as spendable by its device (not `WatchOnly`) and prepares its payments with the
   BIP-32 derivations and, for Trezor, the previous transactions.

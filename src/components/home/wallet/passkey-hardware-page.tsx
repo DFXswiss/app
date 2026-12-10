@@ -27,7 +27,7 @@ import {
   descriptorFingerprint,
   deviceAccounts,
   hardwareBackend,
-  registeredAccount,
+  registrationErrorText,
   type HardwareWalletBackend,
   type HardwareWalletEntry,
 } from './passkey-hardware-api';
@@ -66,7 +66,7 @@ interface PasskeyHardwarePageProps {
 
 function errorMessage(error: unknown): string {
   if (error instanceof DeviceTransportError) return DEVICE_ERROR_TEXT[error.code];
-  return 'The account could not be added. Try again.';
+  return registrationErrorText(error);
 }
 
 export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwarePageProps): JSX.Element {
@@ -127,8 +127,9 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     if (open && backend) void load(backend, open);
   }, [sessionKey, backend]);
 
-  // Reads the public account key from the device and registers it with wallet-api once (an account wallet-api already
-  // holds is reused). The device stays connected in this tab for the address check.
+  // Reads the public account key from the device and sends it to wallet-api, which decides whether it registers it; the
+  // page shows the wallet it answers, or its refusal (an account it holds already, docs/hardware-wallets.md). The device
+  // stays connected in this tab for the address check of the answered wallet.
   async function connectDevice(
     entry: DeviceSupport & { supported: true },
     session: OpenPasskey,
@@ -164,11 +165,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       // The package writes the account key with its origin (`originKey()`), the form wallet-api takes.
       const extendedKey = accountKey(signer.account()?.originKey());
       const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
-      const { items } = await api.getWallets();
-      if (stale()) return await abandon(signer);
-      const wallet =
-        registeredAccount(items, extendedKey, blockchain) ??
-        (await api.createXpubWallet({ blockchain, extendedKey, scriptType: 'wpkh' }));
+      const wallet = await api.createXpubWallet({ blockchain, extendedKey, scriptType: 'wpkh' });
       if (stale()) return await abandon(signer);
       // The same account on another device (one seed on two devices): only the device connected last stays open.
       // It is stored before the earlier one is closed, so leaving the page during that close still closes it.
