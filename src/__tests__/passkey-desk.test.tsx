@@ -156,7 +156,6 @@ import {
 } from '../components/home/wallet/passkey-session';
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
-import { FeatureFlags } from '../config/feature-flags';
 
 const SHIPPED_FIAT_BALANCES = FeatureFlags.fiatBalances;
 const onCancel = jest.fn();
