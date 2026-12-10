@@ -84,7 +84,6 @@ jest.mock('@dfx.swiss/react', () => ({
     isJwt: (...args: unknown[]) => mockIsJwt(...args),
   },
   useApiSession: () => ({ updateSession: mockUpdateSession }),
-  useAuth: () => ({ getSignMessage: mockGetSignMessage }),
   useSessionContext: () => mockSessionContext,
   useUserContext: () => ({
     addSpecialCode: mockAddSpecialCode,
@@ -128,6 +127,15 @@ jest.mock('../contexts/app-handling.context', () => ({
 jest.mock('../contexts/balance.context', () => ({
   useBalanceContext: () => ({
     readBalances: (...args: unknown[]) => mockReadBalances(...args),
+  }),
+}));
+
+// The sign info of an API without the single-use challenge: the static message only.
+jest.mock('../hooks/sign-in-challenge.hook', () => ({
+  signsStaticMessage: jest.requireActual('../hooks/sign-in-challenge.hook').signsStaticMessage,
+  useSignInChallenge: () => ({
+    getSignInfo: (address: string) => mockGetSignMessage(address).then((message: string) => ({ message })),
+    authenticate: jest.fn(),
   }),
 }));
 
