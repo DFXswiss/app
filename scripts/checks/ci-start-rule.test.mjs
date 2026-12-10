@@ -93,8 +93,10 @@ const ASSOCIATION = (path) =>
   `(${path}.author_association == 'OWNER' || ${path}.author_association == 'MEMBER' || ${path}.author_association == 'COLLABORATOR')`;
 
 // The condition of the gate job: a person's dispatch, or a Review 1 comment on a pull request by OWNER, MEMBER or
-// COLLABORATOR. Every other comment skips the job.
-export const GATE_IF = `github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with Review session') || contains(github.event.comment.body, 'Erster Review mit Review session')) && ${ASSOCIATION('github.event.comment')})`;
+// COLLABORATOR. Every Review 1 comment the A38 guard counts: the marker and the title prefix `First review with ` or
+// `Erster Review mit ` followed by any reviewer (`Review session <ID>` of the platform, or the reviewer a local review
+// run names). Every other comment skips the job.
+export const GATE_IF = `github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit ')) && ${ASSOCIATION('github.event.comment')})`;
 
 // The condition of the guard job: the sweep and a manual run; a comment with a marker the guard reads (review
 // declaration, local CI report; the pinned guard knows no comment commands) by OWNER, MEMBER or COLLABORATOR, never its
@@ -729,9 +731,11 @@ export const GATE_EXITS = [
 export const GATE_FILTER = [
   'select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")',
   'select(.body | contains("<!-- A38-REVIEW:v1 -->"))',
-  'select(.body | test("(^|\\n)(First review with Review session|Erster Review mit Review session) "))',
+  'select(.body | test("(^|\\n)(First review with|Erster Review mit) \\\\S"))',
   'select([.body | match("\\"head\\"\\\\s*:\\\\s*\\"([^\\"]*)\\""; "g") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))',
   'select([.body | match("\\"defects\\"\\\\s*:\\\\s*([^,}\\\\s]*)"; "g") | .captures[0].string] | length > 0 and all(. == "0"))',
+  // The guard reads the lanes conformity-a/logic-a as the first run and conformity-b/logic-b as the second.
+  'select([.body | match("\\"id\\"\\\\s*:\\\\s*\\"(conformity|logic)-([^\\"]*)\\""; "g") | .captures[1].string] | all(. == "a"))',
 ];
 export const GATE_PIECES = [
   `pull=$(gh api "repos/\${REPO}/pulls/\${PR}")`,
@@ -1170,6 +1174,11 @@ test('the gate job runs for a Review 1 comment of OWNER, MEMBER or COLLABORATOR 
       jobRuns(GATE_IF, commentContext({ body: review1().replace('First review with', 'Erster Review mit'), association })),
       true,
     );
+    // A local review run names its own reviewer after the same prefix; the guard counts it, so the gate does too.
+    for (const title of ['First review with local-reviewer-7', 'Erster Review mit local-reviewer-7']) {
+      const body = review1().replace('First review with Review session x', title);
+      assert.equal(jobRuns(GATE_IF, commentContext({ body, association })), true, title);
+    }
     assert.equal(
       jobRuns(GATE_IF, commentContext({ body: review1().replace('First review', 'Second review'), association })),
       false,
@@ -1267,7 +1276,11 @@ export const MUTATIONS = [
   ['M19 Release source branch for every pull request into staging or main', 'release-source-branch.yml', `    if: ${RELEASE_PR}\n`, '', ['j', 'k']],
   ['M20 Release source branch on develop', 'release-source-branch.yml', '    branches:\n      - staging\n      - main', '    branches:\n      - develop\n      - staging\n      - main', ['j']],
   ['M21 gate for comments of anyone', 'ci-after-review-1.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))", ')', ['j', 'k']],
-  ['M22 gate without the first-review title', 'ci-after-review-1.yml', " && (contains(github.event.comment.body, 'First review with Review session') || contains(github.event.comment.body, 'Erster Review mit Review session'))", '', ['j']],
+  ['M22 gate without the first-review title', 'ci-after-review-1.yml', " && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit '))", '', ['j']],
+  ['M22b gate only for platform review sessions', 'ci-after-review-1.yml', "(contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit '))", "(contains(github.event.comment.body, 'First review with Review session') || contains(github.event.comment.body, 'Erster Review mit Review session'))", ['j']],
+  ['M22c gate without the DE title', 'ci-after-review-1.yml', " || contains(github.event.comment.body, 'Erster Review mit ')", '', ['j']],
+  ['M33b gate filter only for platform review sessions', 'ci-after-review-1.yml', '(First review with|Erster Review mit) \\\\S', '(First review with Review session|Erster Review mit Review session) ', ['l']],
+  ['M35b gate filter without the first-run lane check', 'ci-after-review-1.yml', GATE_FILTER[5], 'select(true)', ['l']],
   ['M23 gate always', 'ci-after-review-1.yml', "    if: github.event_name == 'workflow_dispatch' || ", "    if: true || github.event_name == 'workflow_dispatch' || ", ['j', 'k']],
   ['M24 gate dispatches on develop', 'ci-after-review-1.yml', '--ref "$head_ref"', '--ref develop', ['l']],
   ['M25 gate dispatch without head', 'ci-after-review-1.yml', ' -f head="$head_sha"', '', ['l']],

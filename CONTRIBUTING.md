@@ -303,15 +303,19 @@ comments, so they keep the light checks automatically (and `Release source branc
 else.
 
 A **Review 1 comment for the head** is an issue comment on the pull request whose author is an `OWNER`, `MEMBER` or
-`COLLABORATOR` of the repository (GitHub's `author_association`), that holds `<!-- A38-REVIEW:v1 -->`, the visible
-title `First review with Review session` (or `Erster Review mit Review session`), and in its JSON `"head":"<sha>"`
-equal to the current head of the pull request and `"defects":0` (see [A38](#a38)).
+`COLLABORATOR` of the repository (GitHub's `author_association`), that holds `<!-- A38-REVIEW:v1 -->`, a visible
+title that starts with `First review with ` (or `Erster Review mit `) followed by any reviewer, and in its JSON
+`"head":"<sha>"` equal to the current head of the pull request and `"defects":0` (every `head` and `defects` value of
+the comment). Where its JSON names lanes, they are those of the first run (`conformity-a`, `logic-a`; the A38 guard
+reads `conformity-b` and `logic-b` as the second run). The gate accepts every Review 1 comment the guard counts: the
+platform titles it `First review with Review session <ID>`, a local review run names its own reviewer (see
+[A38](#a38)).
 
 #### The gate
 
 `.github/workflows/ci-after-review-1.yml` (`ci after review 1`) starts the light checks. It runs on every new comment,
-but its single job runs only when the comment is on a pull request, holds the marker and a first-review title, and its
-author is an `OWNER`, `MEMBER` or `COLLABORATOR`; every other comment gives a run whose job is skipped, without a
+but its single job runs only when the comment is on a pull request, holds the marker and the text `First review with `
+or `Erster Review mit `, and its author is an `OWNER`, `MEMBER` or `COLLABORATOR`; every other comment gives a run whose job is skipped, without a
 runner. The job checks out nothing and runs no code of the pull request. With the API it reads the pull request and its
 comments and checks that the pull request is open, its head branch is in this repository, its base is `develop`, a
 draft carries `ci` (any case), and a Review 1 comment as above names the current head with no defect. Then it starts
@@ -427,8 +431,9 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `pr`, `head` and `base`, or a light job lacks exactly the light gate (the summary job `Build and test`: exactly
   `!cancelled() && (light gate)`);
 - the gate does not dispatch exactly the light workflows, with `--ref` of the head branch and the inputs `pr`, `head`
-  and `base`, or lacks its checks (open, same repository, base `develop`, draft label `ci`, marker, title,
-  association, head and defects), or another job starts a workflow;
+  and `base`, or lacks its checks (open, same repository, base `develop`, draft label `ci`, marker, title prefix
+  `First review with ` / `Erster Review mit ` with any reviewer, association, head, defects and first-run lanes), or
+  another job starts a workflow;
 - a canceller's group is not exactly the light group of a pushed branch, it lacks `cancel-in-progress: true`, its job
   is not skipped by exactly that condition (or `if: false`), or a job of a canceller or any job with `if: false`
   carries a required check name;

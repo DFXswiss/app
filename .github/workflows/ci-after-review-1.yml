@@ -2,9 +2,11 @@
 #
 # A pull request starts no run that takes a runner until a Review 1 comment for its current head
 # exists. This workflow starts the light checks then: on a new comment its single job runs only when
-# the comment is on a pull request, holds `<!-- A38-REVIEW:v1 -->` and the first-review title, and
-# comes from an OWNER, MEMBER or COLLABORATOR (author_association). Every other comment gives a run
-# whose job is skipped (no runner).
+# the comment is on a pull request, holds `<!-- A38-REVIEW:v1 -->` and a first-review title
+# (`First review with ` or `Erster Review mit `, followed by any reviewer: `Review session <ID>` of
+# the platform, or the reviewer a local review run names), and comes from an OWNER, MEMBER or
+# COLLABORATOR (author_association). It accepts every Review 1 comment the A38 guard counts. Every
+# other comment gives a run whose job is skipped (no runner).
 #
 # The job checks out nothing and runs no code of the pull request. With the API it reads the pull
 # request and its comments and starts the light workflows only when
@@ -15,7 +17,8 @@
 #   workflow by hand afterwards);
 # - a comment by OWNER, MEMBER or COLLABORATOR holds the marker, the first-review title, and in its
 #   JSON `"head":"<sha>"` equal to the current head and `"defects":0` (every `head` and every
-#   `defects` value of the comment).
+#   `defects` value of the comment), and whose lanes, where its JSON names them, are those of the
+#   first run (`conformity-a`, `logic-a`; the guard reads `conformity-b`/`logic-b` as the second run).
 # Then it dispatches every light workflow on the head branch with the inputs pr, head and base. A
 # light job runs a dispatch only while `inputs.head` is still the tip of the branch.
 #
@@ -41,7 +44,7 @@ permissions: {}
 jobs:
   dispatch:
     name: ci after review 1
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with Review session') || contains(github.event.comment.body, 'Erster Review mit Review session')) && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit ')) && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))
     runs-on: ubuntu-latest
     # Two API reads and one dispatch per light workflow: seconds.
     timeout-minutes: 3
@@ -97,9 +100,10 @@ jobs:
           review_filter='.[]
             | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")
             | select(.body | contains("<!-- A38-REVIEW:v1 -->"))
-            | select(.body | test("(^|\n)(First review with Review session|Erster Review mit Review session) "))
+            | select(.body | test("(^|\n)(First review with|Erster Review mit) \\S"))
             | select([.body | match("\"head\"\\s*:\\s*\"([^\"]*)\""; "g") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))
             | select([.body | match("\"defects\"\\s*:\\s*([^,}\\s]*)"; "g") | .captures[0].string] | length > 0 and all(. == "0"))
+            | select([.body | match("\"id\"\\s*:\\s*\"(conformity|logic)-([^\"]*)\""; "g") | .captures[1].string] | all(. == "a"))
             | .id'
           reviews=$(gh api --paginate "repos/${REPO}/issues/${PR}/comments?per_page=100" --jq "$review_filter")
           if [ -z "$reviews" ]; then
