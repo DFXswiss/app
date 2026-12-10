@@ -3,8 +3,10 @@ import type {
   WalletAssetRegistry,
   WalletPortfolio,
   WalletPortfolioAsset,
+  WalletPortfolioFiatAssetId,
   WalletPortfolioHistory,
   WalletPortfolioPoint,
+  WalletPortfolioSource,
   WalletRegistryAsset,
   WalletRegistryNetwork,
 } from '@dfx.swiss/react';
@@ -114,6 +116,7 @@ export const FEATURE_DISABLED = 'WalletFeatureDisabled';
 // One row of the asset list: a holding of the portfolio (one per asset and source) whose asset the registry names,
 // in the order wallet-api sorted the registry for display and, within an asset, in the order of the portfolio. An
 // asset the registry does not list (a custom token) is not shown, except the fiat balances (`FiatHoldingRow`, below).
+// The source does not decide a registry row: a holding of a source the app does not know yet shows like any other.
 // Nothing is summed.
 export interface AssetRow {
   asset: WalletRegistryAsset;
@@ -122,13 +125,14 @@ export interface AssetRow {
 }
 
 // The EUR and CHF balances of the linked DFX account in the portfolio (README of wallet-api, "Portfolio"): holdings of
-// the source `fiat` with the assets `fiat:EUR` and `fiat:CHF`, a balance in cents. The registry does not list them, so
-// they get rows of their own; wallet-api answers them only while its fiat features are on.
+// the source `fiat` (`WalletPortfolioSource`) with the assets `fiat:EUR` and `fiat:CHF` (`WalletPortfolioFiatAssetId`),
+// a balance in cents. The registry does not list them, so they get rows of their own; wallet-api answers them only
+// while its fiat features are on, and its total already includes their value.
 export type FiatHoldingCurrency = 'EUR' | 'CHF';
 
-const FIAT_HOLDINGS: Record<string, FiatHoldingCurrency> = { 'fiat:EUR': 'EUR', 'fiat:CHF': 'CHF' };
+const FIAT_HOLDINGS: Record<WalletPortfolioFiatAssetId, FiatHoldingCurrency> = { 'fiat:EUR': 'EUR', 'fiat:CHF': 'CHF' };
 
-export const FIAT_SOURCE = 'fiat';
+export const FIAT_SOURCE: WalletPortfolioSource = 'fiat';
 
 export interface FiatHoldingRow {
   fiat: FiatHoldingCurrency;
@@ -143,7 +147,7 @@ export function isFiatHoldingRow(row: PortfolioRow): row is FiatHoldingRow {
 
 function fiatHoldingCurrency(holding: WalletPortfolioAsset): FiatHoldingCurrency | undefined {
   return holding.source === FIAT_SOURCE && Object.hasOwn(FIAT_HOLDINGS, holding.assetId)
-    ? FIAT_HOLDINGS[holding.assetId]
+    ? FIAT_HOLDINGS[holding.assetId as WalletPortfolioFiatAssetId]
     : undefined;
 }
 

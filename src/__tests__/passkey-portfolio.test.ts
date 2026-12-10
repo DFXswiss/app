@@ -2,7 +2,9 @@ import type {
   WalletAssetRegistry,
   WalletPortfolio,
   WalletPortfolioAsset,
+  WalletPortfolioFiatAssetId,
   WalletPortfolioHistory,
+  WalletPortfolioSource,
   WalletRegistryAsset,
 } from '@dfx.swiss/react';
 import {
@@ -135,10 +137,21 @@ describe('passkey portfolio', () => {
     ]);
   });
 
+  it('shows a holding of a source the app does not know yet like any other asset', () => {
+    const source: WalletPortfolioSource | string = 'exchange';
+    const rows = assetRows({ ...portfolio, assets: [{ ...portfolio.assets[0], source }] }, registry);
+    expect(rows).toHaveLength(1);
+    expect(isFiatHoldingRow(rows[0])).toBe(false);
+    expect(rows.map((row) => [row.asset.id, row.network?.name, row.holding.source])).toEqual([
+      ['Bitcoin:BTC', 'Bitcoin', 'exchange'],
+    ]);
+  });
+
   it('lists the EUR and CHF balances of the source fiat after the registry assets, in the order of the portfolio', () => {
-    const fiat = (assetId: string, balance: string | null): WalletPortfolioAsset => ({
+    const fiatSource: WalletPortfolioSource = 'fiat';
+    const fiat = (assetId: WalletPortfolioFiatAssetId | string, balance: string | null): WalletPortfolioAsset => ({
       assetId,
-      source: 'fiat',
+      source: fiatSource,
       balance,
       value: balance === null ? null : 10,
       state: balance === null ? 'syncing' : 'synced',
