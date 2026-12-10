@@ -280,9 +280,13 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-01-confirm.png');
   });
 
-  test('02 the YubiKey is set up for the DFX YubiKey app, which does not run here', async ({ page }) => {
-    await openGate(page, { helper: 'down' }, 'Dein YubiKey ist für die DFX-YubiKey-App eingerichtet');
-    await shot(page, 'hardware-key-02-helper-only.png');
+  // adding a key is always free (owner decision 2026-12-10): a key set up for the DFX YubiKey app only is no dead end,
+  // this browser adds the YubiKey with one touch
+  test('02 the YubiKey is set up for the DFX YubiKey app only: this browser adds it', async ({ page }) => {
+    await openGate(page, { helper: 'down' }, 'Deinen YubiKey hinzufügen');
+    const text = page.getByText('Dein YubiKey ist für diesen Browser noch nicht hinzugefügt.', { exact: false });
+    await expect(text).toBeVisible();
+    await shot(page, 'hardware-key-02-register-browser.png');
   });
 
   test('03 no YubiKey plugged in', async ({ page }) => {
@@ -333,7 +337,14 @@ test.describe('Staff hardware-key gate', () => {
   test('09 another YubiKey than the registered one is plugged in', async ({ page }) => {
     await openGate(
       page,
-      { helper: 'other-key', verifyCode: 'HardwareKeyNotRegistered', verifyStatus: 403 },
+      // a YubiKey of another account: not a key of this one, and the helper cannot add it (registered already)
+      {
+        helper: 'other-key',
+        verifyCode: 'HardwareKeyNotRegistered',
+        verifyStatus: 403,
+        enroll: 409,
+        enrollCode: 'HardwareKeyAlreadyRegistered',
+      },
       'Das ist nicht dein registrierter YubiKey',
     );
     await shot(page, 'hardware-key-09-wrong-key.png');

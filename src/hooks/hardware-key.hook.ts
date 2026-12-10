@@ -33,7 +33,7 @@ export enum HardwareKeyErrorCode {
   ALREADY_ACTIVE = 'HardwareKeyAlreadyActive',
   ALREADY_REGISTERED = 'HardwareKeyAlreadyRegistered',
   ATTESTATION_INVALID = 'HardwareKeyAttestationInvalid', // not a genuine YubiKey (or a synced passkey)
-  PROOF_REQUIRED = 'HardwareKeyProofRequired', // a further key needs a session proven with a key of the account
+  PROOF_REQUIRED = 'HardwareKeyProofRequired', // an admin route needs a session proven with a key (adding a key never does)
   CLIENT_DATA_INVALID = 'HardwareKeyClientDataInvalid', // WebAuthn: another origin, RP ID or challenge
   COUNTER_REGRESSION = 'HardwareKeyCounterRegression', // WebAuthn: the signature counter did not grow
   WEBAUTHN_UNAVAILABLE = 'HardwareKeyWebAuthnUnavailable', // WebAuthn is not configured for this API

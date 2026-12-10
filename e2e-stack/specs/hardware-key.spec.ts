@@ -225,18 +225,23 @@ test.describe('Staff hardware-key login', () => {
       expect(replacement?.status).toBe('Active');
     });
 
-    test('another YubiKey is named, and the registered one signs in by itself once plugged in', async ({ page }) => {
+    // adding a key is always free (owner decision 2026-12-10): the helper adds an unknown YubiKey to the account; the
+    // stand-in of this stack has no genuine attestation, so the API refuses it
+    test('another YubiKey is added only when genuine, and the registered one signs in once plugged in', async ({
+      page,
+    }) => {
       const staff = await staffWithHelper(page, 94, 'Active');
       const registered = staff.key;
       staff.helper.key = createFakeHardwareKey();
 
       await gotoWithSession(page, '/hardware-key', staff.jwt);
-      await expect(page.getByRole('heading', { name: 'This is not your registered YubiKey' })).toBeVisible({
+      await expect(page.getByRole('heading', { name: 'This is not a genuine YubiKey' })).toBeVisible({
         timeout: 15000,
       });
       expect(await loginRecorded(staff.keyId)).toBe(false);
 
       staff.helper.key = registered;
+      await page.getByRole('button', { name: 'Try again' }).click();
 
       await expectComplianceDashboard(page);
       await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
@@ -254,18 +259,22 @@ test.describe('Staff hardware-key login', () => {
       await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
     });
 
-    test('a key set up for the helper explains the missing helper and continues by itself once it runs', async ({
-      page,
-    }) => {
+    test('a key set up for the helper only is no dead end: the browser offers to add the YubiKey', async ({ page }) => {
       const staff = await staffWithHelper(page, 96, 'Active', 'down');
 
       await gotoWithSession(page, '/hardware-key', staff.jwt);
-      await expect(page.getByRole('heading', { name: 'Your YubiKey is set up for the DFX YubiKey app' })).toBeVisible({
-        timeout: 15000,
-      });
+      await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText('Your YubiKey is not added for this browser yet.', { exact: false })).toBeVisible();
+      const options = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/registration/options'));
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
+      // the first factor may add a key to an account that has one (no HardwareKeyProofRequired); this stack's app
+      // origin is no WebAuthn origin of the API, so the API answers WebAuthnUnavailable
+      expect((await options).status()).toBe(503);
+      await expect(page.getByRole('heading', { name: 'This browser cannot use your YubiKey' })).toBeVisible();
+
+      // the helper starts: the gate continues by itself
       staff.helper.mode = 'ok';
-
       await expectComplianceDashboard(page);
       await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
     });
@@ -354,9 +363,7 @@ test.describe('Staff hardware-key login', () => {
       await page.clock.install();
 
       await gotoWithSession(page, '/hardware-key', staff.jwt);
-      await expect(page.getByRole('heading', { name: 'Your YubiKey is set up for the DFX YubiKey app' })).toBeVisible({
-        timeout: 15000,
-      });
+      await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
       // the browser's clock moves past the end of the sign-in token; the API's clock stays where it is
       await page.clock.fastForward(exp * 1000 - Date.now() + 60_000);
 

@@ -91,11 +91,17 @@ function useStepContent(gate: Gate): StepContent | undefined {
       };
 
     case 'register':
+      // adding a YubiKey is always free: the first one of the account, or one for this browser when the account's
+      // keys are set up for the DFX YubiKey app only
       return {
         title: t('Add your YubiKey'),
-        text: t(
-          'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
-        ),
+        text: gate.accountHasKey
+          ? t(
+              'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
+            )
+          : t(
+              'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
+            ),
         plugged: true,
         primary: { label: t('Add this YubiKey'), onClick: gate.register },
       };
@@ -129,16 +135,6 @@ function useStepContent(gate: Gate): StepContent | undefined {
             ),
             primary: { label: t('Check again'), onClick: gate.retry },
           };
-
-    case 'helper-only':
-      return {
-        title: t('Your YubiKey is set up for the DFX YubiKey app'),
-        text: t(
-          'Your YubiKey is registered for the DFX YubiKey app, which does not answer on this computer. Start the app, or sign in on a computer where it runs. This page checks again by itself.',
-        ),
-        details: allowApps,
-        primary: { label: t('Check again'), onClick: gate.retry },
-      };
 
     case 'unsupported':
       return {
