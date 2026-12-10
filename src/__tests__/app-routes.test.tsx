@@ -182,6 +182,45 @@ describe('App routes', () => {
     expect(searchRoute(Routes as RouteObject[], `wallet/${String.fromCharCode(112, 97, 121)}`)).toBeUndefined();
   });
 
+  describe('DFX Ultra route', () => {
+    const original = FeatureFlags.ultra;
+
+    afterEach(() => {
+      FeatureFlags.ultra = original;
+    });
+
+    function loadUltraRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/ultra').loader as (args: LoaderFunctionArgs) => unknown;
+      const url = 'https://app.example/wallet/ultra';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/ultra',
+        context: undefined,
+      });
+    }
+
+    it('opens /wallet/ultra while the switch is on', () => {
+      FeatureFlags.ultra = true;
+
+      expect(loadUltraRoute()).toBeNull();
+    });
+
+    it('answers /wallet/ultra like an unknown path while the switch is off', () => {
+      FeatureFlags.ultra = false;
+      let thrown: unknown;
+      try {
+        loadUltraRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('hardware-key gate', () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { HardwareKeyGate } = require('../components/hardware-key/hardware-key-gate');

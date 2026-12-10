@@ -217,6 +217,12 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // DFX Ultra. With the switch `ultra` off it answers like an unknown path.
+        path: 'wallet/ultra',
+        loader: () => featureRoute('ultra'),
+        element: <HomeScreen />,
+      },
+      {
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
         element: <HomeScreen />,
