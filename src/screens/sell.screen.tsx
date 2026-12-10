@@ -168,14 +168,17 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
   const [showsSwitchScreen, setShowsSwitchScreen] = useState(false);
   const [validatedData, setValidatedData] = useState<ValidatedData>();
   const [retryToken, setRetryToken] = useState(0);
-  // A signed wallet payment whose submit failed, with the order it pays (see resubmitKept).
-  const [keptPayment, setKeptPayment] = useState<{ failure: unknown; paymentInfo: Sell }>();
+  // A signed wallet payment whose submit failed, with the order it pays and its IBAN (see resubmitKept). While it is
+  // kept, the page shows only that order and Try again: no field to edit, no new quote.
+  const [keptPayment, setKeptPayment] = useState<{ failure: unknown; paymentInfo: Sell; iban?: string }>();
 
-  // On the wallet's page the wallet holds its Back while the form runs a payment, from the click on.
+  // On the wallet's page the wallet holds its Back while the form runs a payment, from the click on, and while a
+  // payment that may already be on its way waits to be submitted again: leaving would drop it.
   const onWalletBusy = wallet?.onBusy;
+  const walletHeld = isProcessing || keptPayment !== undefined;
   useEffect(() => {
-    onWalletBusy?.(isProcessing);
-  }, [isProcessing, onWalletBusy]);
+    onWalletBusy?.(walletHeld);
+  }, [walletHeld, onWalletBusy]);
   useEffect(() => () => onWalletBusy?.(false), [onWalletBusy]);
 
   // form
@@ -650,7 +653,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
   // A passkey payment that failed after signing may already be on its way (submit-unknown) or was refused unsent
   // (submit-refused). Its signed transaction is kept, and the next click submits that same payment again for the
   // order it was made for; neither a new quote nor a new payment follows (BitcoinSend's contract, CONTRIBUTING.md).
-  async function resubmitKept(kept: { failure: unknown; paymentInfo: Sell }): Promise<void> {
+  async function resubmitKept(kept: { failure: unknown; paymentInfo: Sell; iban?: string }): Promise<void> {
     setIsProcessing(true);
     setErrorMessage(undefined);
     try {
@@ -661,7 +664,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
       setTxDone(true);
     } catch (error) {
       if (submitFailureCode(error)) {
-        setKeptPayment({ failure: error, paymentInfo: kept.paymentInfo });
+        setKeptPayment({ ...kept, failure: error });
       } else {
         setKeptPayment(undefined);
         setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
@@ -672,7 +675,6 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
   }
 
   async function handleNext(paymentInfo: Sell): Promise<void> {
-    if (keptPayment) return resubmitKept(keptPayment);
     setIsProcessing(true);
     setErrorMessage(undefined);
 
@@ -701,7 +703,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
       if (error.code === 4001) return;
       // A signed passkey payment that failed on submit is kept for the same payment again (see resubmitKept).
       if (submitFailureCode(error)) {
-        setKeptPayment({ failure: error, paymentInfo });
+        setKeptPayment({ failure: error, paymentInfo, iban: selectedBankAccount?.iban });
         return;
       }
       // Other errors - show message, user can click Retry to see deposit address for manual transfer (on the
@@ -769,6 +771,34 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
           txId={sellTxId}
           onClose={wallet?.onDone}
         />
+      ) : keptPayment ? (
+        // Only the kept order and its Try again: what the page shows is what Try again submits.
+        <div className="flex w-full flex-col gap-4" data-testid="sell-kept-payment">
+          <div role="alert" className="w-full text-left text-dfxRed-150">
+            <p className="font-semibold">
+              {translate(
+                'screens/home',
+                submitFailureCode(keptPayment.failure) === 'submit-refused'
+                  ? PAYMENT_REFUSED
+                  : PAYMENT_MAY_HAVE_BEEN_SENT,
+              )}
+            </p>
+            <p className="text-dfxBlue-800">{translate('screens/home', PAYMENT_RESUBMIT_HINT)}</p>
+          </div>
+          <p className="w-full text-left text-dfxBlue-800" data-testid="sell-kept-order">
+            {Utils.formatAmountCrypto(keptPayment.paymentInfo.amount)} {keptPayment.paymentInfo.asset.name} →{' '}
+            {Utils.formatIban(keptPayment.iban) ?? ''} ({keptPayment.paymentInfo.currency.name})
+          </p>
+          <StyledButton
+            width={StyledButtonWidth.FULL}
+            label={translate('screens/home', 'Try again')}
+            onClick={() => void resubmitKept(keptPayment)}
+            caps={false}
+            className="dfx-wallet-primary-action"
+            isLoading={isProcessing}
+            color={walletDesign ? StyledButtonColor.BLUE : undefined}
+          />
+        </div>
       ) : (
         <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
           {availableAssets && sellableCurrencies && bankAccounts && (
@@ -938,24 +968,6 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
 
                         <SanctionHint />
 
-                        {keptPayment && (
-                          <div
-                            role="alert"
-                            className="w-full text-left text-dfxRed-150"
-                            data-testid="sell-kept-payment"
-                          >
-                            <p className="font-semibold">
-                              {translate(
-                                'screens/home',
-                                submitFailureCode(keptPayment.failure) === 'submit-refused'
-                                  ? PAYMENT_REFUSED
-                                  : PAYMENT_MAY_HAVE_BEEN_SENT,
-                              )}
-                            </p>
-                            <p className="text-dfxBlue-800">{translate('screens/home', PAYMENT_RESUBMIT_HINT)}</p>
-                          </div>
-                        )}
-
                         <div className="w-full leading-none">
                           <StyledLink
                             label={translate(
@@ -968,16 +980,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
                           />
                           <StyledButton
                             width={StyledButtonWidth.FULL}
-                            label={
-                              keptPayment
-                                ? translate('screens/home', 'Try again')
-                                : translate(
-                                    'screens/sell',
-                                    wallet || canSendTransaction()
-                                      ? 'Complete transaction in your wallet'
-                                      : 'Click here once you have issued the transaction',
-                                  )
-                            }
+                            label={translate(
+                              'screens/sell',
+                              wallet || canSendTransaction()
+                                ? 'Complete transaction in your wallet'
+                                : 'Click here once you have issued the transaction',
+                            )}
                             onClick={() => onSubmit()}
                             disabled={!isQuoteFinal}
                             caps={false}
