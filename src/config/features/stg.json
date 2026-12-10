@@ -3,5 +3,6 @@
   "passwordWallet": false,
   "debugQuery": false,
   "walletInvitation": false,
+  "pwaAppShell": false,
   "walletPortfolio": false
 }
