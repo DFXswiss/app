@@ -136,8 +136,9 @@ describe('RealunitReferralScreen', () => {
     expect(within(row).getAllByRole('cell')[4]).toHaveTextContent('-');
   });
 
-  it('shows the guest account, the name and the remittance info of the qualifying buy', async () => {
+  it('shows the guest account and the name, and no remittance info of the qualifying buy', async () => {
     mockGetRelations.mockResolvedValue([
+      // an API from before the split may still send the reference in the list; the table never shows it
       { ...APPROVED, guestAccountId: 501, guestName: 'Test Guest', qualifyingBuyReference: 'REALU-100001' },
       { ...PENDING, guestName: undefined },
     ]);
@@ -149,16 +150,16 @@ describe('RealunitReferralScreen', () => {
 
     expect(screen.getByRole('columnheader', { name: 'Guest account' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Name' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Remittance info' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Remittance info' })).not.toBeInTheDocument();
+    expect(screen.queryByText('REALU-100001')).not.toBeInTheDocument();
     const credited = within(screen.getByText('OK1234').closest('tr') as HTMLElement).getAllByRole('cell');
+    expect(credited).toHaveLength(7);
     expect(credited[2]).toHaveTextContent('501');
     expect(credited[3]).toHaveTextContent('Test Guest');
-    expect(credited[6]).toHaveTextContent('REALU-100001');
-    // without guest data or a qualifying buy the cells show a dash
+    // without guest data the cells show a dash
     const open = within(screen.getByText('AB12CD').closest('tr') as HTMLElement).getAllByRole('cell');
     expect(open[2]).toHaveTextContent('-');
     expect(open[3]).toHaveTextContent('-');
-    expect(open[6]).toHaveTextContent('-');
   });
 
   it('navigates to the referral detail on row click', async () => {
