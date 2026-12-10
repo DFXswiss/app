@@ -84,7 +84,6 @@ jest.mock('@dfx.swiss/react', () => ({
     isJwt: (...args: unknown[]) => mockIsJwt(...args),
   },
   useApiSession: () => ({ updateSession: mockUpdateSession }),
-  useAuth: () => ({ getSignMessage: mockGetSignMessage }),
   useSessionContext: () => mockSessionContext,
   useUserContext: () => ({
     addSpecialCode: mockAddSpecialCode,
@@ -128,6 +127,15 @@ jest.mock('../contexts/app-handling.context', () => ({
 jest.mock('../contexts/balance.context', () => ({
   useBalanceContext: () => ({
     readBalances: (...args: unknown[]) => mockReadBalances(...args),
+  }),
+}));
+
+// The sign info of an API without the single-use challenge: the static message only.
+jest.mock('../hooks/sign-in-challenge.hook', () => ({
+  signsStaticMessage: jest.requireActual('../hooks/sign-in-challenge.hook').signsStaticMessage,
+  useSignInChallenge: () => ({
+    getSignInfo: (address: string) => mockGetSignMessage(address).then((message: string) => ({ message })),
+    authenticate: jest.fn(),
   }),
 }));
 
@@ -324,34 +332,24 @@ describe('WalletContextProvider', () => {
     await waitFor(() => expect(mockReadBalances).toHaveBeenCalledWith(undefined));
   });
 
-  it('adds a special code only when set and swallows a rejection', async () => {
+  // SEC-082: a special code of a link is added only after the customer confirms it (special-code-confirmation.tsx)
+  it('never adds a special code of the link by itself, also not when the session starts again', async () => {
     mockSession.isInitialized = true;
     mockSession.isLoggedIn = true;
     mockParams.isInitialized = true;
-    mockParams.current = {};
+    mockParams.current = { specialCode: 'SPECIAL' };
     const view = await renderProvider();
     await waitFor(() => expect(ctx.isInitialized).toBe(true));
-    expect(mockAddSpecialCode).not.toHaveBeenCalled();
 
-    mockParams.current.specialCode = 'SPECIAL';
-    mockSession.isInitialized = false;
-    await rerenderProvider(view);
-
-    mockAddSpecialCode.mockResolvedValueOnce(undefined);
-    mockSession.isInitialized = true;
-    await rerenderProvider(view);
-    await waitFor(() => expect(mockAddSpecialCode).toHaveBeenCalledWith('SPECIAL'));
-
-    mockAddSpecialCode.mockClear();
-    mockAddSpecialCode.mockRejectedValueOnce(new Error('special failed'));
     mockSession.isInitialized = false;
     await rerenderProvider(view);
     mockSession.isInitialized = true;
     await rerenderProvider(view);
-    await waitFor(() => expect(mockAddSpecialCode).toHaveBeenCalledWith('SPECIAL'));
     await act(async () => {
       await Promise.resolve();
     });
+
+    expect(mockAddSpecialCode).not.toHaveBeenCalled();
   });
 
   it('creates a session from address and signature, then skips the same pair', async () => {

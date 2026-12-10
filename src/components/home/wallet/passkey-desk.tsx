@@ -3,6 +3,7 @@ import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyBalanceChart from './passkey-balance-chart';
@@ -70,6 +71,7 @@ import {
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
+import PasskeyUltra from './passkey-ultra';
 import PasskeyWalletPage from './passkey-wallet-page';
 import {
   openedFromParent,
@@ -809,6 +811,7 @@ export default function PasskeyDesk({
   }
 
   function subpage(current: WalletSubpage): JSX.Element {
+    if (current === 'ultra') return <PasskeyUltra />;
     if (current === 'receive' || current === 'receive-address' || current === 'buy') {
       return (
         <>
@@ -911,6 +914,8 @@ export default function PasskeyDesk({
         expanded={expanded}
         onExpandedChange={setExpanded}
         onSettings={() => openSheet('settings')}
+        // DFX Ultra opens from the settings; coming back from it focuses Settings again.
+        focusSettings={leftPage === 'ultra'}
       />
       <PasskeyWalletActions
         busy={busy || submissionPending}
@@ -1035,6 +1040,14 @@ export default function PasskeyDesk({
             })
           }
           onAnotherPasskey={startAnother}
+          onUltra={
+            FeatureFlags.ultra
+              ? () => {
+                  closeSheet();
+                  openPage('ultra');
+                }
+              : undefined
+          }
           onRevoke={() => {
             // The confirmation itself can revoke the session. Do not open it over an outstanding send.
             if (busyRef.current || getDeskSend()?.operation) return;

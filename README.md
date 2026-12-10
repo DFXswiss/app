@@ -130,6 +130,8 @@ DFX services can be integrated as a web component. See the [code example](#web-c
 
 For web component integration, a closing callback (`on-close` attribute) should be provided. On cancel or completion, this callback is called. See [below](#close-message) for details on the message format.
 
+The web component and the [React component](#react-component) take their parameters, including `session`, only from their attributes or props, never from the query of the embedding page's own URL (including `feature`) or from parameters an earlier instance stored in the page's `localStorage`, and they leave the embedding page's address unchanged. Each mount starts with the credentials it is given: a session that an earlier instance left in the page's `localStorage` is discarded, so without `session`, or `address` together with `signature`, the user starts logged out and logs in with a wallet (see [wallet login](#wallet-login)).
+
 Logins that leave the page and return through a link — the e-mail login link — do not return to the embedding page. They continue in the DFX app ([app.dfx.swiss](https://app.dfx.swiss/)), where the user arrives logged in at the selected service. Of the parameters supplied to the widget as attributes, only the personal IBAN provider (`personal-iban`) is carried over to the app; others, such as a preselected asset or amount, are not. Sign-up parameters sent with the login request itself, such as `wallet`, still apply. The login redirect carries the session, so the API only accepts the DFX app itself as its target.
 
 #### React Component
@@ -186,7 +188,7 @@ DFX services supports the following parameters. Note that for the React componen
 
 - User information
 
-  - E-mail (`mail`): user email
+  - E-mail (`mail`): user email; pre-fills the email field of the KYC contact step and of the email form after a purchase. The address is sent only when the user submits and confirms that form
   - Wallet (`wallet`): wallet/client identifier (name or ID), used for sign up, see [API documentation](https://github.com/DFXswiss/backend#initial-wallet-setup-optional) (optional, but recommended)
   - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at every DFX sign-in, also
     of a `wallet` that a later link brings, is kept for later visits, launches and logouts until another invitation
@@ -195,12 +197,15 @@ DFX services supports the following parameters. Note that for the React componen
     invitation to the server; a mail sign-in, a launch or another wallet's sign-in leaves it due (feature
     `walletInvitation`)
   - Referral code (`refcode`): sign-up referral code
-  - Special code (`special-code`): special/promo code
+  - Special code (`special-code`): special/promo code; a logged-in user sees the code and adds it to the account only by confirming it (the login itself does not send it)
+  - KYC personal data (`account-type`, `first-name`, `last-name`, `street`, `house-number`, `zip`, `city`, `country`, `phone`, `organization-name`, `organization-street`, `organization-house-number`, `organization-zip`, `organization-city`, `organization-country`): pre-fill the KYC personal data form; `account-type` is `Personal`, `Organization` or `SoleProprietorship`, the countries are given by symbol (e.g. `CH`) or name. The data are sent only when the user submits the form
+
+  A link is written by whoever sent it, so none of these user parameters changes the account by itself. They apply to the visit that brought them only: unlike the other parameters, they are not stored for a later visit. Parameters an earlier visit stored are dropped when another account logs in.
 
 - Transaction information
 
   - Payment method (`payment-method`): the payment method (buy only, `bank`, `instant` or `card`)
-  - Bank account (`bank-account`): the bank account to send the money to (sell only)
+  - Bank account (`bank-account`): the bank account to send the money to (sell only). The parameter is a suggestion: an IBAN of the customer's own bank accounts is preselected only while no account is selected and never replaces the customer's choice; a new IBAN is shown to the customer and added to the account only after the customer confirms it with "Add bank account". The parameter applies to the visit that brings it and is not stored for later visits.
   - Input amount (`amount-in`): the amount to sell or swap (in input asset)
   - Output amount (`amount-out`): the amount to receive (in output asset) (_TBD_)
   - Assets: (`assets`): crypto asset filter

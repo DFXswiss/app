@@ -12,12 +12,12 @@ built yet; nothing here may describe a capability as existing when it does not.
 
 | Layer              | Location                                          | What it proves                                                                                                  | What it cannot prove                                                                                                                                                                                                                  | Runs in CI                                                                                                                                                                    |
 | ------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit               | `src/`                                            | the logic of a component, hook or utility, with its surroundings replaced                                       | that any two parts fit together                                                                                                                                                                                                       | drafts run (forks may wait as `action_required`); suite full / related / none                                                                                                 |
-| Handbook deep-link | `scripts/handbook/deep-link.js`                   | `?shot=` / `?group=` / hash isolate one handbook card in a fake document                                        | the browser after Basic Auth, or that nginx serves the query                                                                                                                                                                          | `handbook-check.yaml` (drafts that touch handbook paths; Ready does not start CI)                                                                                             |
-| Handbook metadata  | `scripts/handbook/metadata-check.js`, `groups.js` | every screenshot group and screenshot spec has a `metadata.json` entry, and every entry has committed baselines | that a changed screen got a new baseline, or that its entry describes it                                                                                                                                                              | `pr.yml` lint job on every pull request: `node --test` with 100 % lines/branches/functions, then the check                                                                    |
-| Translations       | `scripts/checks/translation-catalogs.mjs`         | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                     | `pr.yml` lint job on every pull request: `node --test` with 100 % lines/branches/functions, then the check                                                                    |
+| Unit               | `src/`                                            | the logic of a component, hook or utility, with its surroundings replaced                                       | that any two parts fit together                                                                                                                                                                                                       | `pr.yml` on a pull request that is not a draft or carries the label `ci`, and on pushes; suite full / related / none                                                          |
+| Handbook deep-link | `scripts/handbook/deep-link.js`                   | `?shot=` / `?group=` / hash isolate one handbook card in a fake document                                        | the browser after Basic Auth, or that nginx serves the query                                                                                                                                                                          | `pr.yml` lint job (light checks); also in `handbook-check.yaml` before the image build, on demand only (workflow_dispatch)                                                    |
+| Handbook metadata  | `scripts/handbook/metadata-check.js`, `groups.js` | every screenshot group and screenshot spec has a `metadata.json` entry, and every entry has committed baselines | that a changed screen got a new baseline, or that its entry describes it                                                                                                                                                              | `pr.yml` lint job with the light checks (not a draft or label `ci`, and pushes): `node --test` with 100 % lines/branches/functions, then the check                            |
+| Translations       | `scripts/checks/translation-catalogs.mjs`         | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                     | `pr.yml` lint job with the light checks (not a draft or label `ci`, and pushes): `node --test` with 100 % lines/branches/functions, then the check                            |
 | Full-stack E2E     | `e2e-stack/`                                      | the seam between frontend, front-api, API, wallet-api and their databases: screens, contracts, persistence      | any money movement — every process-gated job except Scorechain is off during the run; the Buy and Sell request gates are open; any swap function, because the API's `loc` feature flag `swap: false` leaves the swap routes unmounted | on demand only: `full-stack-e2e.yml` (workflow_dispatch, branch and per-repository overrides), shards on GitHub-hosted runners                                                |
-| Route ownership    | `e2e-stack/specs/route-coverage.spec.ts`          | every route in `src/App.tsx` has exactly one registry claim, naming an existing suite                           | that the claiming suite opened the route (checked on full runs only)                                                                                                                                                                  | `pr.yml` lint job on every pull request: `npx playwright test --project=coverage-gate --no-deps`                                                                              |
+| Route ownership    | `e2e-stack/specs/route-coverage.spec.ts`          | every route in `src/App.tsx` has exactly one registry claim, naming an existing suite                           | that the claiming suite opened the route (checked on full runs only)                                                                                                                                                                  | `pr.yml` lint job with the light checks (not a draft or label `ci`, and pushes): `npx playwright test --project=coverage-gate --no-deps`                                      |
 | Visual regression  | `e2e/`                                            | appearance against committed screenshot baselines                                                               | function                                                                                                                                                                                                                              | on demand only: `visual.yml` (workflow_dispatch), ten shards in the pinned Playwright image on `ubuntu-24.04-arm`; specs in `e2e/visual/live-backend-specs.json` only by hand |
 
 The full stack runs on demand, with the current heads of one branch in all four repositories or a
@@ -56,9 +56,9 @@ coverage your obligation. Plan for it rather than discovering it in review.
 ### Handbook deep-link — `node --test scripts/handbook/deep-link.node-test.cjs`
 
 Five cases in `scripts/handbook/deep-link.node-test.cjs`: query over hash, `?group=`, id prefixes,
-isolate, and clearing a previous `handbook-target`. This is not the Jest suite. It runs in
-`handbook-check.yaml` before the image build. A green run does not prove the live page after
-Basic Auth.
+isolate, and clearing a previous `handbook-target`. This is not the Jest suite. It runs in the
+lint job of `pr.yml` and in `handbook-check.yaml` (on demand only) before the image build. A green
+run does not prove the live page after Basic Auth.
 
 ### Full-stack E2E — `npm run e2e:stack`
 
@@ -103,7 +103,7 @@ Adding a route therefore means adding a claim in `e2e-stack/specs/registry/` and
 there.
 
 The ownership half of the gate needs neither the stack nor a browser. The lint job of the PR workflow
-runs it on every pull request (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
+runs it with the light checks (CI start rule in `CONTRIBUTING.md`) (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
 without `E2E_FULL_RUN`), so a route without a claim, a second claim or a claim naming a missing suite
 fails before the stack is up. Whether each claimed route was opened is checked in `Full-stack E2E`.
 
@@ -258,15 +258,18 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   (`/safe shows the error hint while the custody routes are not mounted`) accepts that unavailable answer: the `404`,
   the title `My DFX Safe` and the error hint instead of the portfolio. A green run proves only that unavailable state,
   not that the portfolio, its balances, history or orders load.
-- **Eight payment-link cases do not run until the e2e API switches payment links on.** The e2e API runs
+- **Nine payment-link cases do not run until the e2e API switches payment links on.** The e2e API runs
   `ENVIRONMENT=loc`, where DFXswiss/backend develop keeps the product switches `paymentLinks` and `lightning` off
-  (production has both on), so the payment-link routes are unmounted and `GET /v1/paymentLink` answers `404`. Seven
+  (production has both on), so the payment-link routes are unmounted and `GET /v1/paymentLink` answers `404`. Eight
   cases of `e2e-stack/specs/payment-links.spec.ts` (`/routes` empty and mixed, `/pl` merchant display and real
-  `lightning=` URL, `/pl/assign`, `/pl/pos` unauthenticated, `/invoice` valid recipient) and the `/stickers` valid
-  route case of `e2e-stack/specs/sepa-misc.spec.ts` are marked `test.fixme` with the reason `PAYMENT_LINKS_PENDING`.
+  `lightning=` URL, `/pl/assign` with and without externalId, `/pl/pos` unauthenticated, `/invoice` valid recipient)
+  and the `/stickers` valid route case of `e2e-stack/specs/sepa-misc.spec.ts` are marked `test.fixme` with the reason `PAYMENT_LINKS_PENDING`.
   A green run proves nothing about payment links, the payment routes list, `/pl`, `/pl/assign`, `/pl/pos`, `/invoice`
   or `/stickers` with a real route. DFXswiss/backend#6730 turns both on in `loc`, and DFXswiss/app#1809
-  removes the marks together with the fixes those runs need.
+  removes the marks together with the fixes those runs need. The one exception is the block "Payment links: EVM
+  payment to the own address of the quote" of `e2e-stack/specs/payment-links.spec.ts` (thirteen cases, not marked):
+  it needs a backend that turns both switches on in `loc`, as DFXswiss/backend#6735 does, and fails against a backend
+  develop that keeps them off.
 - **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
   `api` service. The
   stack's network has no route out, so each lookup of an external host name fails only after about 5 s and holds a
@@ -1098,12 +1101,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The shots render the idle, preparing, choice, welcome, creating, invalid-name welcome, unknown, in-app, iPhone in-app, old-system, blocked, error and PRF cards and the desk against fixtures; a green run does not prove a real API.
 - **The `/wallet/*` full-stack cases stop at the unlock form.**
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
-  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`) signed out with the
+  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`, `/wallet/ultra`) signed out with the
   virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
   and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run of these
   cases does not prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX
-  hand-off; the unlocked desk, Receive and Send against the real wallet-api are in
-  `e2e-stack/specs/passkey-wallet.spec.ts`.
+  hand-off; the unlocked desk, Receive, Send and DFX Ultra (explanation, setup choice and summary, opened
+  from Settings) against the real wallet-api are in `e2e-stack/specs/passkey-wallet.spec.ts`. No full-stack
+  case proves that `/wallet/ultra` answers 404 and Settings shows no DFX Ultra entry with the switch `ultra`
+  off: the stack builds with `loc.json`, where it is on.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome and creating shots.**
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**
@@ -1118,7 +1123,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
   Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
-  from the wallet) is not exercised by these cases yet. The wallet-api outage case switches wallet-link
+  from the wallet) is not exercised by these cases yet. The case with a failing price source
+  deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
+  does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
   to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
@@ -1174,10 +1181,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   In `e2e-stack/specs/auth.spec.ts`, `the framed wallet's own tab keeps the invitation of the link the frame came with`
   frames `/wallet?invite=…` in the same kind of `127.0.0.1` embedder page, and `isolateContextFromExternalHosts`
   (`e2e-stack/specs/fixtures/index.ts`) answers every outside host with an empty 200 on every page of the browser
-  context, the tab the link opens included. A top-level probe page checks that the frame's storage is kept apart
-  before the link is clicked. A green run proves that the link carries the invitation into a tab that does not see
-  the frame's storage, in the harness's Chromium against a loopback embedder; it does not prove that for a real
-  cross-site embedder or for the storage partitioning of other browsers.
+  context, the tab the link opens included. Playwright switches the storage partitioning of Chromium off, so a
+  top-level probe page removes the parameters the frame stored before the link is clicked. A green run proves that
+  the link carries the invitation into a tab that finds none stored; it does not prove that a browser keeps the
+  frame's storage apart, or the same for a real cross-site embedder.
 - **The embedded unit cases replace the embedding flag.**
   `src/__tests__/wallet-entry.test.tsx`, `connect-wrapper.test.tsx`, `navigation.test.tsx` and
   `settings-framed-destructive-actions.test.tsx` set `isEmbedded` of the replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
@@ -1571,8 +1578,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
-  risk-status, buy-gate, sell-gate and debug-endpoint processes
-  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`, set for the api service in
+  risk-status, buy-gate, sell-gate and debug-endpoint processes, and the payment-link processes of the "Known
+  gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool`, set for the api service in
   `e2e-stack/compose.yml`, which overrides the older value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
@@ -1634,14 +1641,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   link in a new browser context (`browser.newContext()`), which shares no cookies, `localStorage` or
   `sessionStorage` with the WebView: it stands for the mail app or another browser where nobody is signed in. Opening
   the link only shows the preview; the case clicks "Add wallet address", then asserts the confirmation and that
-  "My account" opens `/account` with the verified account's `code`, not the `return-url`. Back on the WebView, the case taps OK only 11 seconds after the merge confirmation: the API's
-  `authenticate` reads the user by address through a cache that resets every 10 seconds (`userCache` in the backend's
-  `auth.service.ts`), so within that window a sign-in still returns a session for the wallet's former account and
-  `GET /v2/user` answers 401 "User is merged". The wait models a person who confirms the mail in another app and
-  returns to the wallet later than that. OK must then sign in again with the launch signature (`POST /v1/auth`) and
-  end on `/sell` with the amount, the partner redirect URI in `sessionStorage`, a session for the merged account with
-  a KYC level above 0 and no visit to `/login`. A green run does not prove that a return within 10 seconds of the
-  confirmation renews the session, that a mail reaches a mailbox, that a real
+  "My account" opens `/account` with the verified account's `code`, not the `return-url`. Back on the WebView, OK
+  reloads the user with the session of the merged-away account, which the API rejects with 401. Since SEC-084 the app
+  never sends the launch signature a second time: the case asserts that no `POST /v1/auth` follows, that the session
+  ends and that the page goes to `/login`, and that the launch signature is in neither `localStorage` nor
+  `sessionStorage`. A green run does not prove that a mail reaches a mailbox, that a real
   mail app or WebView keeps its storage as a browser context does, what `/account` shows without a session (the case
   checks only the target the button opens), or that a verified account reaches level 50 through the product path.
 - **The full-stack `/sell` merge case with a session confirms the mail in the signed-in browser context.** A second
@@ -1656,18 +1660,26 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the verified account's `userDataId`. A green run does not prove that a real mail app opens the link in the browser
   where the partner WebView is signed in, that a mail reaches a mailbox, or what the WebView page itself shows after
   the confirmation in the other page.
-- **The re-login after a merge is proven by unit tests against a replaced `fetch`.**
-  `src/__tests__/session-renewal.test.ts` and the session-renewal cases of `src/__tests__/wallet-context.test.tsx`
-  answer `window.fetch` with synthetic 401 and 200 responses and replace `renew` or the SDK's `authenticate`. A green
-  run proves that a 401 for the current session of the launch address (a hex address in any letter case, any other
-  address exactly) signs in once with the launch credentials and resends the request with the new session, and that
-  every other 401 (no launch credentials, another address, a session that is no longer the current one, a session
-  another login replaced during the re-login, the sign-in itself, a failed re-login, a rejected new session) reaches
-  the caller unchanged, and that a wallet login or a set session drops the launch credentials.
-  `session-renewal.test.ts` passes its own current-session reader; the wallet-context cases let the provider read
-  `localStorage['dfx.authenticationToken']`, which they set themselves. It does not prove what the SDK does with the
-  answer, nor that the SDK keeps that key in step with the session it sends; the full-stack merge case above covers
-  the real path.
+- **The single-use sign-in challenge (SEC-084) runs full-stack only against a backend that issues none.** The
+  harness builds the backend from `develop`, which does not issue the challenge of DFXswiss/backend#6214 yet. The
+  full-stack cases of `e2e-stack/specs/auth.spec.ts` that log in with the command-line wallet and with an injected
+  wallet read the answer of `GET /v1/auth/signMessage` and the body of `POST /v1/auth` and accept both shapes: the
+  challenge signed and sent back when the API issues one, the static message without a `challenge` when it does not.
+  A green run against today's backend proves only the second shape. The cases for a custodial Lightning address
+  (static message, no `challenge`, a second sign-in with the stored signature), for a failed sign-in and for the
+  expiry of the shown challenge (the page clock moved forward) branch on the issued shape: against today's backend
+  they prove that the static message stays and is sent without a challenge, not that a new challenge replaces the
+  old one. The challenge path is proven by `src/__tests__/wallet-context.test.tsx`,
+  `src/__tests__/connect-cli.test.tsx` and `src/__tests__/sign-in-challenge.hook.test.ts` against a replaced API;
+  they do not prove that the backend accepts what the app sends.
+  The pairing with DFXswiss/backend#6214 through `e2e-companion.json`, which would run the challenge shape in the
+  shared stack, cannot work today, so this pull request does not change `e2e-companion.json`: backend#6214 is a
+  draft that conflicts with `develop` (GitHub `mergeable_state` dirty at head `c747388de91e2575a178d52fccb686559ac3766a`),
+  its own `e2e-companion.json` names app#1670 instead of app#1774, and that head carries no A38 review state, which
+  the coordinator requires on every open side before paired code runs. An app file naming backend#6214 would only
+  make the coordinator post a failing `Full-stack E2E (paired)` status. The pair becomes possible once backend#6214
+  is rebased onto `develop`, names app#1774 in its companion file and is reviewed under A38; then this pull request
+  adds `{ "repository": "DFXswiss/backend", "pull_request": 6214, "app_pull_request": 1774 }`.
 - **A widget ignoring a stale redirect URI in the session store is proven by the unit test only.**
   `src/__tests__/app-handling-context.test.tsx` ("does not take the redirect URI an earlier widget left in the
   session store") puts a value in `sessionStorage['dfx.srv.redirectUri']`, mounts the real app-handling context in
@@ -1678,6 +1690,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   which changes the submit label on `/sell`, `/swap`, `/sell/info` and the order payment information, and makes the
   submit call the host's `onClose` callback instead of showing the deposit details. Both need a logged-in user to
   fill and submit a form inside the shadow tree, which Playwright cannot reach.
+- **The widget session full-stack cases plant the stored state and read the session from outside the shadow root.**
+  The SEC-076 cases in `e2e-stack/specs/widget.spec.ts` get the JWT straight from the API (`signatureLogin`), write
+  `dfx.authenticationToken` or `dfx.srv.queryParams` (with `redirect`, `type` and a prefill mail, as builds before
+  the fix stored them) into the host page's `localStorage` as the starting state, and judge "logged in" by API
+  requests carrying that token, by that key and by `dfx.srv.activeWallet`, never inside the closed shadow tree. That
+  a host-URL `redirect` or `type`, a stored `redirect` or prefill data, or a host-URL `?feature=` changes nothing is
+  proven by the unit tests (`app-handling-context.test.tsx`, `feature-flag.test.ts`) only. A green run does not
+  prove which screen the widget shows, that a stored `redirect` does not navigate it, or that a real earlier widget
+  version wrote those values.
 - **The sell-info visuals answer the API themselves.** `e2e/sell-info.spec.ts` passes a synthetic unsigned JWT
   (`alg: none`, role User, Ethereum wallet address, expiry one hour ahead) as `session`, so it needs no live login,
   and fulfils the bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,
@@ -1755,6 +1776,56 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   exactly those shapes and codes, or answers an unknown chain with 4902 before the add-chain request, that a
   transaction reaches a chain, a signature or transaction cancel in the Solana and Tron wallets, the swap
   screen, or WalletConnect, whose relay the harness network cannot reach.
+- **The EVM payment-link full-stack cases replace the in-app wallet and start from SQL rows.**
+  `e2e-stack/specs/payment-links.spec.ts` ("Payment links: EVM payment to the own address of the quote") opens the
+  pay page with a MetaMask-mobile user agent and installs the injected EIP-1193 wallet of
+  `e2e-stack/specs/fixtures/injected-wallet.ts` with its own answers (`injectInAppWallet`): the account (the funded
+  `0x…0E2E01`, or `0x…0e2e00`, which the API's chain stand-in answers with no token and no coin) and the chain the
+  test sets (Ethereum `0x1`, Avalanche C-Chain `0xa86a`, which is no payment-link chain, or `0x0`, which the API
+  refuses); `eth_sendTransaction` is recorded and answered with the hash the test chooses, with the EIP-1193 cancel
+  (code 4001) or with a wallet error, at once or held back until the test releases it; the test emits the wallet's
+  `chainChanged` or `accountsChanged` event itself (`emitWalletEvent`) when it switches the chain or the account.
+  `payableLink` gives the factory's payment link the `pl_` id the API's lnurlp forwarder routes, a `route` row with a
+  label, and for pay to address the standards OpenCryptoPay and PayToAddress, with SQL; `createPaymentLinkPayment` writes the link's next pending payment with SQL, the way the
+  factory writes the first. The API runs with its `loc` stand-ins for the Alchemy address watching, the EVM chain
+  node (in-process JSON-RPC, which answers every `balanceOf` with one million tokens, the coin balance of an unfunded
+  account with 0 and knows no transaction the browser's wallet sends) and the payment-link fees (declared in the
+  backend's `docs/test-reality`), and `e2e-stack/compose.yml` opens the processes PaymentLinkPayment, Lightning and
+  PaymentAddressPool. The API records every report of a wallet's account unless its node shows that it cannot be the
+  account's transfer, and answers `Sent` for a recorded report; the stand-in knows no transaction the injected wallet
+  answers, so every report of a real Pay is recorded unproven (`provenDate` null; the API checks it again later). A
+  green run proves, through the real frontend, API and Postgres, that pay to address shows the address the API
+  assigned to this quote and no other quote holds; that the in-app wallet sends exactly the transaction the API builds
+  (the dEURO contract's transfer of the amount to the quote's own address, on chain `0x1`, from the wallet's account,
+  without a gas price), that the page reports its hash with the account, that the API records one report for the
+  payment's quotes (a row of `payment_quote_wallet_report` with the account, `provenDate` and `refusedDate` null) and
+  answers `Sent`, and that the page then shows "Payment sent, waiting for its confirmation." without Pay and holds no
+  hash (`dfx.paymentLinkReport` in the session store is empty), also after a reload, without reporting again; that a
+  transfer the visitor cancels in the wallet ends without an error, a report or a held hash, and the next tap pays;
+  that another wallet error of a tap (code -32603) shows with Pay, nothing is reported or held, and the next tap
+  sends the API's transaction, is recorded and shows the payment as sent; that such an error is dropped once the
+  wallet reports a switch of its network or account, and the page shows the new check's answer instead;
+  that the message of a report the API refuses (400, reached here with an invalid transaction id) is shown, holds
+  nothing, and the next tap pays; that a report lost on its way (answered once with 503 by the browser's own
+  `page.route`, so it never reaches the API) shows its error and "Report the payment again" instead of Pay, and that
+  this action sends the same report again, after which the page shows the payment as sent while the wallet sent one
+  transfer only; that a wallet whose account holds nothing gets the insufficient-balance text and no Pay, and Pay once
+  the wallet reports its switch to the funded account; that a wallet check the API refuses (400 "Invalid chain" for
+  the chain `0x0`) shows the API's message without Pay; that a wallet on a chain that is no payment-link chain gets
+  "Selected blockchain is not supported" and no Pay, and Pay once the wallet reports its switch back to Ethereum; that
+  once the merchant cancels a payment whose report was lost, the page shows CANCELLED, drops the held hash and offers
+  the link's next payment; that a hash the wallet releases after the merchant cancelled its payment holds nothing and
+  marks nothing on the link's next payment and shows no message; and that a wallet error that arrives after the
+  merchant replaced the payment is not shown. It does not prove a proven report (the API's node showing the account's
+  transfer to the quote address; DFXswiss/backend proves it on Postgres in
+  `src/subdomains/core/payment-link/__tests__/ocp-payer-wallet.customer-flow.spec.ts`, cases "answers an in-app wallet
+  from the real database: Payable, the transaction to the quote address, then Sent after its report" and "keeps an
+  in-app wallet from paying again when its report arrives after its quote expired, on the real database"), a coin
+  payment, or a reverted, misdirected or foreign-account transaction (the stand-in holds every token of every other
+  account and knows no browser transaction; the unit tests of this repository and of the backend cover these answers),
+  that a real MetaMask or another in-app wallet answers these calls this way, that a transfer reaches a chain, that
+  Alchemy watches the address or reports a pay-in to it, that a mined pay-in completes the payment, or the fee a live
+  chain asks.
 - **The wallet cancel visual spec answers the wallet and the API itself.** `e2e/wallet-cancel.spec.ts`
   installs an in-page injected wallet and fulfils the bootstrap GETs; `POST /v1/log/clientError` is answered
   with 201 and recorded. For the login page the wallet rejects the account request (code 4001 with data, and
@@ -1869,6 +1940,42 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   fake timers. A green run proves which quote the screen passes to `closeServices` and when it asks for a new one.
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
+- **The account-changing link parameter cases write their starting state and log in through the injected
+  MetaMask.** `e2e-stack/specs/url-params-account.spec.ts` (SEC-082, SEC-075) clears `user_data.mail` and sets the
+  account's `ContactData` row of `kyc_step` back to `InProgress` without a result, with SQL, for the two mail cases,
+  inserts a `Discount` fee row with a `specialCode` for the special-code case, writes the
+  parameters an older app version stored into `localStorage` `dfx.srv.queryParams` with `page.evaluate`, and
+  replaces the first account's login token with an expired, unsigned JWT-shaped token carrying its claims before
+  the second account logs in through the injected MetaMask (`e2e-stack/specs/fixtures/injected-wallet.ts`). The
+  purchase mail case opens the completion at `/buy/success` without a card payment id, the page a card purchase
+  returns to, instead of making a purchase first. Every request it checks and every outcome - no
+  `PUT /v2/user/mail`, `POST /v1/user/data` or `PUT /v1/user/specialCodes` without the customer's action, the
+  pre-filled KYC and mail forms, the mail, names and fee the customer's submit writes, the stored parameters - comes
+  from the real frontend, API and Postgres. A green run does not prove that a browser keeps an expired token exactly
+  that way, that an older app version stored exactly that shape, that the API opens the contact step of an account
+  without a mail, how the special code changes a later quote, or
+  that a bank-transfer purchase reaches the same mail form.
+- **The account-changing link parameter unit tests replace the SDK and the app contexts.**
+  `src/__tests__/app-handling-account-params.test.tsx`, `mail-parameter-retry.test.tsx`,
+  `settings-organization-country-prefill.test.tsx`, `special-code-confirmation.test.tsx`, `mail-edit.test.tsx`,
+  `kyc-prefill.hook.test.tsx` and the cases added to `kyc-screen-forms-identity.test.tsx`, `wallet-context.test.tsx`
+  and `wallet.context.test.tsx` stub `@dfx.swiss/react` (session, auth session, user, KYC and settings hooks) and
+  the app parameters; `kyc-screen-forms-identity.test.tsx` also replaces the location hook with a state a test sets
+  late. A green run proves which calls the code makes and what it stores for the given hook values. It
+  does not prove that the real SDK reports the account of an expired token, that the API accepts those calls, that
+  the real location lookup answers late, or that a visitor sees the result; the full-stack cases above are the real
+  tests of these functions.
+- **The special-code confirmation visual spec answers the API itself.**
+  `e2e/special-code-confirmation.spec.ts` plants a synthetic unsigned JWT, fulfils the bootstrap GETs and
+  `GET /v2/user` with fixtures, holds `PUT /v1/user/specialCodes` open for the adding shot and answers it with a
+  400 for the error shot. It only brings the confirmation into each state for the handbook. A green run does not
+  prove that the API adds or rejects a code, or a real session; the full-stack special-code case above is the real
+  test.
+- **The link pre-fill visual spec answers the API itself.** `e2e/link-prefill.spec.ts` opens the KYC contact and
+  personal-data steps with a synthetic KYC code and the purchase completion with a synthetic unsigned JWT, fulfils
+  the bootstrap GETs, the KYC step GETs, `GET /v2/user` and the IP location with fixtures, and photographs each form
+  pre-filled from the link. It submits nothing. A green run does not prove what a submit sends or that the API
+  accepts it; the full-stack mail and KYC cases above are the real tests.
 - **The payment-link foreign-host full-stack cases abort the requests to that host.** The SEC-080 cases in
   `e2e-stack/specs/payment-links.spec.ts` open `/pl` and `/pl/pos` with a `lightning=` link to
   `https://attacker.example`, or put that address into `sessionStorage` before `/pl` loads, and abort every request
@@ -1941,10 +2048,31 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap` and `support-message-origin`) name a hardware
   key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
   gate.
+- **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
+  `context.setOffline(true)`, which the harness applies to the worker too
+  (`PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS` in `e2e-stack/compose.tests.yml`), instead of losing a real
+  connection. A green run does not prove how a phone that loses its
+  network behaves.
+- **`e2e-stack/specs/pwa-shell.spec.ts` starts the app offline only from files it loaded under the worker before.** The
+  worker keeps the main script and style on install and the other files of the build only once a page loads them
+  under it. A green run does not prove that a screen whose split file no page loaded under the worker opens offline;
+  it does not (see the Installable app section of CONTRIBUTING.md).
+- **`e2e-stack/specs/pwa-shell.spec.ts` runs in Chromium only.** The iPhone case gives Chromium the user agent, screen
+  and touch of an iPhone. A green run does not prove how Safari on iOS or iPadOS installs the wallet, keeps its worker
+  or treats `maximum-scale=1`.
+- **`e2e-stack/specs/pwa-shell.spec.ts` is served by the harness's nginx, not Cloudflare Pages.**
+  `e2e-stack/images/frontend/nginx.conf` serves the build in place of Pages. A green run does not prove the headers of
+  `public/_headers` (`no-cache` on `/service-worker.js`), the 404 of `public/_routes.json` for a missing worker, or the
+  Pages rewrite of `/wallet`.
+- **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
+  (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
+  (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, which checks nothing about the worker. A green run
+  does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
+  the unit tests of `src/pwa/` cover those paths without a browser.
 
 - **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
   `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts`,
-  `passkey-wallet.spec.ts` and the invitation merge case of `sell-swap.spec.ts`) sets the referrer's `user.ref`, sets the referrer's `user_data.tradeApprovalDate` and
+  `passkey-wallet.spec.ts` and the invitation merge case of `sell-swap.spec.ts`) sets the referrer's `user.ref`, sets the referrer's `user_data.tradeApprovalDate` and `user_data.buyVolume`, and
   inserts a `wallet` row with `usedRef` set to that ref and `autoTradeApproval` false. The case of an existing
   customer with another referrer in `auth.spec.ts` also sets that other referrer's `user.ref` and the customer's
   `user.usedRef`, and the case of an existing customer with trades sets the customer's `user_data.buyVolume`. A
@@ -1973,19 +2101,21 @@ All six points below concern the full-stack harness.
   prove it. The account merge is driven: `e2e-stack/specs/sell-swap.spec.ts` ("an invitation link before a partner launch whose
   account is merged…") merges an invited launch account into a verified one through the merge mail.
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug` (`e2e-stack/compose.yml`, which
-  overrides `e2e-stack/env/api.env`); what that
-  switches off in the API is described in the companion document there — every process-gated cron
-  job — so the processing chain never executes;
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool` (`e2e-stack/compose.yml`, which
+  overrides `e2e-stack/env/api.env`); what that switches off in the API is described in the companion document
+  there — every process-gated cron job but the payment address pool — so the processing chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
   interaction, HTTP, validation, authorisation, persistence, display. (A cron without a `process` field
   is not covered by that switch and keeps running — see the companion document in `DFXswiss/backend`.)
-  Five processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
+  Eight processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
   `SCORECHAIN_LOC_MOCK_DELAY_MS`), so no provider is called; `UserDataRiskStatus` only opens the
   risk-status endpoint, `Buy` and `Sell` only open the request gates of the buy and sell routes, and
-  `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`;
-  none of the five runs a job, so the processing chain stays off. A process added to the API later is off
-  under the star unless it is exempted here.
+  `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`; `PaymentLinkPayment` opens
+  the request gates of the payment-link routes, and `Lightning` the Lightning request gates and client (its jobs
+  also need `PayInRegistration`, which stays off); `PaymentAddressPool` runs one job, every minute, that fills the
+  pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy). It is not part
+  of the processing chain: no pay-in, payout or booking runs, so the processing chain stays off. A process added
+  to the API later is off under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
   and payment-info cases end at the unavailable answer, HTTP 404 while the routes are unmounted or HTTP 503

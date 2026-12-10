@@ -92,11 +92,14 @@ export function useStore(): StoreInterface {
     // `hideTargetSelection` is never stored: it hides the receiving address and is accepted only from the
     // embedding partner of the current page (SEC-074); a value an older version stored is dropped when read
     queryParams: {
+      // Older versions stored the unsigned `bank-account` link parameter (SEC-077) and `hide-target-selection`
+      // (SEC-074) here; neither applies to a later visit, so a stored one is dropped from the store when it is read.
       get: () => {
         const params = getJson<AppParams>(StoreKey.QUERY_PARAMS);
-        if (params?.hideTargetSelection === undefined) return params;
+        if (params?.hideTargetSelection === undefined && params?.bankAccount === undefined) return params;
 
         const storable = removeHideTargetSelection(params);
+        delete storable.bankAccount;
         setJson(StoreKey.QUERY_PARAMS, storable);
         return storable;
       },
