@@ -1,0 +1,134 @@
+/**
+ * Trezor sign-in through Trezor Connect 10 and Trezor Suite, against the real API and database.
+ *
+ * Trezor Suite is an external program, so it is the one part replaced (fixtures/trezor-suite.ts): a stand-in Suite
+ * desktop answers Connect's local WebSocket with the keys of a test seed, and a stand-in Suite Web refuses the handshake
+ * of its bootstrap frame. The visitor's clicks, the app, the real Trezor Connect 10 in the page, the API's signature
+ * check and the user rows are real. Routes opened here (/login and its wallet pages) are claimed by auth.spec.ts.
+ */
+import type { Page } from '@playwright/test';
+import { expect, normPath, queryOne, test, waitForRow } from './fixtures';
+import { recordAuthAndErrorReports } from './fixtures/injected-wallet';
+import {
+  serveSuiteDesktop,
+  serveSuiteWebRefusingHandshake,
+  trezorBitcoinAddress,
+  trezorEthereumAddress,
+} from './fixtures/trezor-suite';
+
+const btcPath = (index: number) => `m/84'/0'/0'/0/${index}`;
+const ethPath = (index: number) => `m/44'/60'/0'/0/${index}`;
+
+/** From /login to the Trezor screen for `blockchain`: crypto wallet, hardware wallet, Trezor. */
+async function openTrezor(page: Page, blockchain: string): Promise<void> {
+  await page.goto(`/login?blockchain=${blockchain}`);
+  await page.waitForLoadState('networkidle');
+  await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+  await page.locator('[data-dfx-tile="hw-wallet"]').click();
+  await page.locator('[data-dfx-tile="trezor"]').click();
+  await expect(page.getByRole('button', { name: 'Continue in Trezor Suite' })).toBeVisible({ timeout: 20000 });
+}
+
+/**
+ * Opens a StyledDropdown by its field label and picks an option by its text (the label is not linked to the button;
+ * see account.spec.ts).
+ */
+async function choose(page: Page, fieldLabel: string, optionText: string): Promise<void> {
+  await page.getByText(fieldLabel, { exact: true }).first().locator('xpath=following::button[1]').click();
+  await page.getByRole('button', { name: optionText }).click();
+}
+
+async function expectSignedIn(page: Page, address: string): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')), { timeout: 30000 })
+    .toBeTruthy();
+  const user = await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [address]);
+  expect(user.id).toBeGreaterThan(0);
+}
+
+test.describe('Trezor through Trezor Suite', () => {
+  test('Bitcoin: connects, lists more addresses and signs in with the chosen one', async ({ page }) => {
+    test.setTimeout(120000);
+
+    const suite = await serveSuiteDesktop(page);
+    const sent = recordAuthAndErrorReports(page);
+    const chosen = trezorBitcoinAddress(btcPath(3));
+
+    await openTrezor(page, 'Bitcoin');
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+
+    // the first address of the first account, chosen already
+    await expect(page.getByText('Address index', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText(trezorBitcoinAddress(btcPath(0))).first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Load more addresses' }).click();
+    await expect.poll(() => suite.calls.length, { timeout: 30000 }).toBe(2);
+    await choose(page, 'Address index', chosen);
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+
+    await expectSignedIn(page, chosen);
+    expect(suite.calls).toEqual([`getAddress ${btcPath(0)}`, 'getAddress 10 paths', `signMessage ${btcPath(3)}`]);
+    expect(sent).toEqual(['/v1/auth']);
+  });
+
+  test('EVM: signs in on the chosen EVM chain with the first address', async ({ page }) => {
+    test.setTimeout(120000);
+
+    const suite = await serveSuiteDesktop(page);
+    const sent = recordAuthAndErrorReports(page);
+    const address = trezorEthereumAddress(ethPath(0));
+
+    await openTrezor(page, 'Arbitrum');
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+    await expect(page.getByText('Address index', { exact: true })).toBeVisible({ timeout: 30000 });
+    // Ethereum has no address types
+    await expect(page.getByText('Address type', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+
+    await expectSignedIn(page, address);
+    expect(suite.calls).toEqual([`ethereumGetAddress ${ethPath(0)}`, `ethereumSignMessage ${ethPath(0)}`]);
+    expect(sent).toEqual(['/v1/auth']);
+  });
+
+  test('a closed Suite dialog is a cancel: back to the wallet selection, no error, no sign-in', async ({ page }) => {
+    test.setTimeout(120000);
+
+    const suite = await serveSuiteDesktop(page, 'close');
+    const sent = recordAuthAndErrorReports(page);
+
+    await openTrezor(page, 'Bitcoin');
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+
+    await expect(page.locator('[data-dfx-tile="trezor"]')).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Connection failed!')).toHaveCount(0);
+    await expect(page.getByText('Popup closed')).toHaveCount(0);
+    await page.waitForTimeout(2000);
+    expect(suite.calls).toEqual([`getAddress ${btcPath(0)}`]);
+    expect(sent).toEqual([]);
+    expect(normPath(new URL(page.url()).pathname)).not.toBe('/buy');
+    expect(
+      await queryOne<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [
+        trezorBitcoinAddress(btcPath(0)),
+      ]),
+    ).toBeUndefined();
+  });
+
+  test('without Suite desktop, a failed Suite Web handshake is shown and reported as an error', async ({ page }) => {
+    test.setTimeout(120000);
+
+    // no Suite desktop: nothing answers 127.0.0.1:21335, so Connect falls back to Suite Web, which refuses
+    const requested = await serveSuiteWebRefusingHandshake(page);
+    const sent = recordAuthAndErrorReports(page);
+
+    await openTrezor(page, 'Bitcoin');
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+
+    await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 60000 });
+    await expect(page.getByText('Trezor not connected: storage-access-denied')).toBeVisible();
+    expect(requested.some((url) => url.startsWith('https://suite.trezor.io/web/connect-popup/bootstrap.html'))).toBe(
+      true,
+    );
+    await expect.poll(() => sent, { timeout: 15000 }).toContain('/v1/log/clientError');
+    expect(sent).not.toContain('/v1/auth');
+  });
+});
