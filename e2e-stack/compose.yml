@@ -55,11 +55,13 @@ services:
       # from blocking the rest; production resolves host names at once.
       UV_THREADPOOL_SIZE: "64"
       # Overrides DISABLED_PROCESSES of env/api.env as a whole (environment wins over env_file), so it carries the full
-      # list: Scorechain, UserDataRiskStatus, Buy, Sell, PaymentLinkPayment (the request gate of payment-link payments)
-      # and SupportDebug, which opens POST /v1/support/debug for the staff page
-      # /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess setting).
+      # list: Scorechain, UserDataRiskStatus, Buy, Sell, SupportDebug, which opens POST /v1/support/debug for the staff
+      # page /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess
+      # setting), and three for the payment links: PaymentLinkPayment is the request gate of the payment-link routes, Lightning the
+      # switch of the Lightning method every payment-link quote needs, and PaymentAddressPool the minute job that fills
+      # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy).
       # env/api.env carries the same list; change both together.
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PaymentLinkPayment,!SupportDebug"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
     # unhandled rejection for the whole run, including ones introduced later, which is exactly the
