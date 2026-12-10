@@ -29,7 +29,9 @@
  * or returned one). Such a case needs, beyond the linked case, wallet-api's switch fiatBalances on in its loc
  * environment and a DFX account with fiat balance movements in the harness's API (a deposit credited and a payout),
  * which the harness cannot produce today. Until then only the unit tests of passkey-business.test.ts and
- * passkey-business-detail.test.tsx check these screens, against fixtures.
+ * passkey-business-detail.test.tsx and the visual states of e2e/passkey-wallet-states.spec.ts (the payout row of
+ * business-history, business-detail-payout-returned) check these screens, against fixtures; none of them is a real
+ * test.
  */
 
 import { readFile } from 'fs/promises';
