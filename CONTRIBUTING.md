@@ -527,21 +527,18 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `failure() == '1'`, `success() == 0`, `!success()`, `success() || true`, `always() && github.ref == '…'` and
   `cancelled()`. A cleanup step that needs a status function would be allowed only as an exactly pinned exception, and
   there is none. The summary job `Build and test` carries exactly `!cancelled() && (light gate)` as its job condition;
-- the gate does not dispatch exactly the light workflows, with `--ref` of the head branch and the inputs `pr`, `head`
-  and `base`, or lacks its checks (open, same repository, base `develop`, draft label `ci`, marker, title prefix
-  `First review with ` / `Erster Review mit ` with any reviewer, association, head, defects and first-run lanes), starts
-  on anything but a created comment and a dispatch by hand, does not pass exactly the inputs the workflow file at the
-  head declares, skip what it cannot start and fail on an API or dispatch error (checked by running its dispatch loop
-  with a stub `gh` and the real `yq` and `jq` for today's `pr.yml`, the `pr.yml` from before this rule, a file without
-  inputs, the list form of `on`, no `workflow_dispatch`, an unfillable required input, an optional unknown input, a
-  missing file, an API failure and a dispatch failure), its workflow grants more than `permissions: {}` or its job
-  other permissions than exactly `actions: write`, `contents: read`, `issues: read` and `pull-requests: read`, its run
-  script holds a `${{` expression (every value comes in through `env`), it does not check the poster's permission
-  (only write, maintain or admin, or the platform App `dfx-agent[bot]` with user type `Bot`, go on; checked by running that block with a stub `gh` for
-  each role, an API error, the App, its former login, another bot and a user named like the App), its script starts or
-  writes in any other way than its one `gh workflow run` (a `/dispatches` or rerun call, `curl`, `wget`, `gh api` with
-  `-X` or `--method`, `gh api graphql`), or it assigns `light_workflows` more than once, or another job starts a
-  workflow;
+- the gate's run script differs in any way from its pinned text: the whole script is pinned exactly (each line without
+  trailing blanks), so a second assignment or an override of a checked value (`light_workflows`, `reviews`, `draft`,
+  `state`, `head_repo`, `base_ref`, `head_sha`), another way to start a workflow (`gh api` writes, `curl`, a quoted
+  `gh workflow "run"`) or an expression in the script fails; its behaviour is proven by running its dispatch loop with a
+  stub `gh` and the real `yq` and `jq` (today's `pr.yml` is started; the `pr.yml` from before this rule, a file without
+  inputs, the list form of `on`, no `workflow_dispatch`, a missing file and an unfillable required input are not; an
+  optional unknown input passes; an API or dispatch failure fails) and its permission check with a stub `gh` (write,
+  maintain, admin and a custom role with write go on, as does the platform App `dfx-agent[bot]` with user type `Bot`;
+  triage, read, an API error, its former login, another bot and a user named like the App do not); the gate also
+  starts on anything but a created comment and a dispatch by hand, its workflow grants more than `permissions: {}` or
+  its job other permissions than exactly `actions: write`, `contents: read`, `issues: read` and `pull-requests: read`,
+  or another job starts a workflow;
 - any job condition, or the condition of a light job's first step, contains `${{` without being exactly one `${{ … }}`
   with nothing before or after it and no other template inside, checked on the raw value before any trimming (GitHub
   turns `"${{ … }} "`, `" ${{ … }}"` or a block scalar with a trailing newline into a string that is always true);

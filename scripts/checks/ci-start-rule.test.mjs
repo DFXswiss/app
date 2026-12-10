@@ -954,7 +954,141 @@ export const GATE_PIECES = [
   `export HEAD_SHA="$head_sha"`,
   `reviews=$(gh api --paginate "repos/\${REPO}/issues/\${PR}/comments?per_page=100" --jq "$review_filter")`,
 ];
-export const GATE_OTHER_START = /\/dispatches\b|gh\s+run\s+(?:rerun|cancel|watch)|\bcurl\b|\bwget\b|(?:^|\s)-X\s|--method\b|gh\s+api\s+graphql|gh\s+workflow\s+(?:enable|disable)/i;
+// The gate step's whole run script, exactly (each line without trailing blanks, the whole trimmed). Any other text, a
+// second assignment or an override of a checked value, another way to start a workflow, fails the test; the stub runs
+// of its dispatch loop and its permission check prove what this text does.
+export const GATE_RUN = [
+  "set -euo pipefail",
+  "light_workflows='pr.yml'",
+  "case \"$PR\" in",
+  "  '' | *[!0-9]*)",
+  "    echo \"::error::pr must be a pull request number (got '${PR}').\"",
+  "    exit 1",
+  "    ;;",
+  "esac",
+  "pull=$(gh api \"repos/${REPO}/pulls/${PR}\")",
+  "state=$(jq -r '.state' <<< \"$pull\")",
+  "draft=$(jq -r '.draft' <<< \"$pull\")",
+  "head_sha=$(jq -r '.head.sha' <<< \"$pull\")",
+  "head_ref=$(jq -r '.head.ref' <<< \"$pull\")",
+  "head_repo=$(jq -r '.head.repo.full_name // \"\"' <<< \"$pull\")",
+  "base_ref=$(jq -r '.base.ref' <<< \"$pull\")",
+  "if [ \"$state\" != 'open' ]; then",
+  "  echo \"::notice::#${PR} is ${state}; nothing starts.\"",
+  "  exit 0",
+  "fi",
+  "if [ \"$head_repo\" != \"$REPO\" ]; then",
+  "  echo \"::notice::#${PR} comes from ${head_repo:-a deleted fork}; a fork's branch cannot be dispatched. A person starts its CI (CONTRIBUTING.md, \\\"CI start rule\\\").\"",
+  "  exit 0",
+  "fi",
+  "if [ \"$base_ref\" != 'develop' ]; then",
+  "  echo \"::notice::#${PR} targets ${base_ref}; only pull requests into develop get CI through this gate (the release pull requests have their own light run).\"",
+  "  exit 0",
+  "fi",
+  "if [ \"$draft\" = 'true' ] && ! jq -e '[.labels[].name | ascii_downcase] | index(\"ci\") != null' <<< \"$pull\" > /dev/null; then",
+  "  echo \"::notice::#${PR} is a draft without the label ci; nothing starts. Set ci, then run this workflow by hand (CONTRIBUTING.md, \\\"CI start rule\\\").\"",
+  "  exit 0",
+  "fi",
+  "export HEAD_SHA=\"$head_sha\"",
+  "review_filter='.[]",
+  "  | select(.author_association == \"OWNER\" or .author_association == \"MEMBER\" or .author_association == \"COLLABORATOR\" or .author_association == \"CONTRIBUTOR\" or (.user.type == \"Bot\" and .user.login == \"dfx-agent[bot]\"))",
+  "  | select(.body | contains(\"<!-- A38-REVIEW:v1 -->\"))",
+  "  | select(.body | test(\"(^|\\n)(First review with|Erster Review mit) \\\\S\"))",
+  "  | select([.body | match(\"\\\"head\\\"\\\\s*:\\\\s*\\\"([^\\\"]*)\\\"\"; \"g\") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))",
+  "  | select([.body | match(\"\\\"defects\\\"\\\\s*:\\\\s*([^,}\\\\s]*)\"; \"g\") | .captures[0].string] | length > 0 and all(. == \"0\"))",
+  "  | select([.body | match(\"\\\"id\\\"\\\\s*:\\\\s*\\\"(conformity|logic)-([^\\\"]*)\\\"\"; \"g\") | .captures[1].string] | all(. == \"a\"))",
+  "  | \"\\(.id) \\(.user.login) \\(.user.type)\"'",
+  "reviews=$(gh api --paginate \"repos/${REPO}/issues/${PR}/comments?per_page=100\" --jq \"$review_filter\")",
+  "if [ -z \"$reviews\" ]; then",
+  "  echo \"::notice::#${PR} has no Review 1 comment with no defect for its head ${head_sha}; nothing starts.\"",
+  "  exit 0",
+  "fi",
+  "# A member with private membership appears as CONTRIBUTOR: the poster's permission on this repository decides.",
+  "# The platform's GitHub App posts Review 1 for the pull requests it authors; it is no collaborator, so",
+  "# exactly this App account counts without the permission check, and every other bot is refused.",
+  "trusted=''",
+  "while read -r comment_id login kind; do",
+  "  [ -n \"$login\" ] || continue",
+  "  if [ \"$kind\" = 'Bot' ]; then",
+  "    case \"$login\" in",
+  "      'dfx-agent[bot]')",
+  "        trusted=\"$comment_id\"",
+  "        break",
+  "        ;;",
+  "    esac",
+  "    continue",
+  "  fi",
+  "  # `.permission` is the base permission (admin, write, read, none); a custom repository role with write",
+  "  # access reports write there, while `role_name` would name the custom role.",
+  "  permission=$(gh api \"repos/${REPO}/collaborators/${login}/permission\" --jq '.permission' 2> /dev/null) || permission=''",
+  "  case \"$permission\" in",
+  "    admin | maintain | write)",
+  "      trusted=\"$comment_id\"",
+  "      break",
+  "      ;;",
+  "  esac",
+  "done <<< \"$reviews\"",
+  "if [ -z \"$trusted\" ]; then",
+  "  echo \"::notice::#${PR} has no Review 1 comment for ${head_sha} by a person with write, maintain or admin permission; nothing starts.\"",
+  "  exit 0",
+  "fi",
+  "echo \"Review 1 comment ${trusted} for ${head_sha}.\"",
+  "for workflow in $light_workflows; do",
+  "  if ! file=$(gh api -H 'Accept: application/vnd.github.raw' \"repos/${REPO}/contents/.github/workflows/${workflow}?ref=${head_sha}\" 2>&1); then",
+  "    if grep -q 'HTTP 404' <<< \"$file\"; then",
+  "      echo \"::notice::${head_ref} has no .github/workflows/${workflow}; not started. Take develop into the branch once, then post Review 1 for the new head.\"",
+  "      continue",
+  "    fi",
+  "    echo \"::error::Could not read ${workflow} at ${head_sha}: ${file}\"",
+  "    exit 1",
+  "  fi",
+  "  spec=$(yq -o=json '.' <<< \"$file\")",
+  "  dispatch=$(jq -r '.on | if type == \"string\" then . == \"workflow_dispatch\" elif type == \"array\" then index(\"workflow_dispatch\") != null elif type == \"object\" then has(\"workflow_dispatch\") else false end' <<< \"$spec\")",
+  "  if [ \"$dispatch\" != 'true' ]; then",
+  "    echo \"::notice::${workflow} on ${head_ref} has no workflow_dispatch; not started. Take develop into the branch once, then post Review 1 for the new head.\"",
+  "    continue",
+  "  fi",
+  "  inputs=$(jq -r '(.on | objects | .workflow_dispatch | objects | .inputs | objects) // {} | to_entries[] | \"\\(.key) \\(.value.required // false)\"' <<< \"$spec\")",
+  "  # Only a file that declares the input head is started: its jobs fail a dispatch whose branch moved. A file",
+  "  # from before this rule (inputs pr_number/base_ref, or none) would run without that check, in an old group",
+  "  # no canceller reaches, with the whole Jest suite.",
+  "  if ! grep -q '^head ' <<< \"$inputs\"; then",
+  "    echo \"::notice::${workflow} on ${head_ref} predates the CI start rule (no input head); not started. Take develop into the branch once, then post Review 1 for the new head.\"",
+  "    continue",
+  "  fi",
+  "  args=()",
+  "  missing=''",
+  "  while read -r name required; do",
+  "    [ -n \"$name\" ] || continue",
+  "    case \"$name\" in",
+  "      pr) value=\"$PR\" ;;",
+  "      head) value=\"$head_sha\" ;;",
+  "      base) value=\"$base_ref\" ;;",
+  "      *) value='' ;;",
+  "    esac",
+  "    if [ -n \"$value\" ]; then",
+  "      args+=(-f \"${name}=${value}\")",
+  "    elif [ \"$required\" = 'true' ]; then",
+  "      missing=\"${missing} ${name}\"",
+  "    fi",
+  "  done <<< \"$inputs\"",
+  "  if [ -n \"$missing\" ]; then",
+  "    echo \"::notice::${workflow} on ${head_ref} requires inputs the gate cannot fill (${missing# }); skipped. A person starts it by hand.\"",
+  "    continue",
+  "  fi",
+  "  if ! err=$(gh workflow run \"$workflow\" --repo \"$REPO\" --ref \"$head_ref\" \"${args[@]}\" 2>&1); then",
+  "    echo \"::error::Could not start ${workflow} on ${head_ref}: ${err}\"",
+  "    exit 1",
+  "  fi",
+  "  echo \"Started ${workflow} on ${head_ref} for ${head_sha} (${args[*]:-no inputs}).\"",
+  "done",
+].join('\n');
+export const normaliseScript = (script) =>
+  String(script ?? '')
+    .split('\n')
+    .map((line) => line.replace(/\s+$/, ''))
+    .join('\n')
+    .trim();
 export const GATE_DISPATCH = `gh workflow run "$workflow" --repo "$REPO" --ref "$head_ref" "\${args[@]}"`;
 // Before each dispatch the gate reads the light workflow file at the head commit (as data) and starts it only when it
 // declares the input head, passing the inputs pr, head and base it declares. The pr.yml from before this rule
@@ -1287,37 +1421,13 @@ function gateProblems(job, fail) {
   if (sortedJson(job.permissions) !== sortedJson(GATE_JOB_PERMISSIONS)) {
     fail('l', `the gate job permissions must be exactly ${sortedJson(GATE_JOB_PERMISSIONS)}`);
   }
-  // No expression inside the script: every value comes in through env, so no comment or branch text can become shell
-  // code.
-  if (run.includes('${{')) fail('l', 'the gate run script holds a ${{ expression; pass values through env');
-  const listed = /light_workflows='([^']*)'/.exec(run)?.[1]?.split(/\s+/).filter(Boolean) ?? [];
-  const light = Object.keys(LIGHT);
-  if (listed.length !== light.length || !light.every((file) => listed.includes(file))) {
-    fail('l', `the gate must dispatch exactly the light workflows ${light.join(', ')}`);
-  }
-  const dispatches = run.match(/gh\s+workflow\s+run/g) ?? [];
-  if (dispatches.length !== 1) fail('l', `the gate dispatches in exactly one place: ${GATE_DISPATCH}`);
-  // No other way to start a workflow: a dispatches or rerun API call, curl or wget, a gh api write (-X or --method), or
-  // gh api graphql; and exactly one assignment of the light workflow list.
-  for (const line of run.split('\n')) {
-    if (GATE_OTHER_START.test(line)) fail('l', `the gate starts or writes in another way than its one dispatch: ${line.trim()}`);
-  }
-  if ((run.match(/\blight_workflows=/g) ?? []).length !== 1) fail('l', 'the gate assigns light_workflows exactly once');
-  for (const piece of GATE_DISPATCH_PIECES) {
-    if (!run.includes(piece)) fail('l', `the gate's dispatch loop lacks: ${piece}`);
+  // The whole script is pinned exactly: no expression inside it (every value comes in through env), no other way to
+  // start a workflow, no second assignment, no override of a checked value. The stub runs prove what it does.
+  if (normaliseScript(run) !== normaliseScript(GATE_RUN)) {
+    fail('l', 'the gate run script differs from its pinned text GATE_RUN (the whole script is pinned exactly)');
   }
   for (const problem of dispatchProblems(run)) fail('l', problem);
   for (const problem of permissionProblems(run)) fail('l', problem);
-  const dispatchAt = run.indexOf('gh workflow run');
-  for (const exit of GATE_EXITS) {
-    const at = run.indexOf(exit);
-    if (at < 0 || at > dispatchAt || !new RegExp(`${escapeRe(exit)}\\s*\\n\\s*echo [^\\n]*\\n\\s*exit 0\\s*\\n\\s*fi`).test(run)) {
-      fail('l', `the gate lacks the check, before the dispatch and ending with exit 0: ${exit}`);
-    }
-  }
-  for (const piece of [...GATE_FILTER, ...GATE_PIECES]) {
-    if (!run.includes(piece)) fail('l', `the gate lacks: ${piece}`);
-  }
 }
 
 // All problems of one workflow file; `name` is its file name, `text` its YAML; `prNames` the names of the workflows a
@@ -2285,6 +2395,18 @@ export const MUTATIONS = [
   ['G04 gate with gh api --method POST', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh api --method POST repos/o/r/actions/runs/1/rerun\n", ['l']],
   ['G05 gate with gh run rerun', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh run rerun 1\n", ['l']],
   ['G06 gate assigns light_workflows twice', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          light_workflows='pr.yml codeql.yml'\n", ['l']],
+  // The gate script is pinned exactly: each bypass of the former partial checks fails.
+  ['G07 gate appends to light_workflows', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          light_workflows+=' codeql.yml'\n", ['l']],
+  ['G08 gate reads light_workflows', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          read -r light_workflows <<< 'pr.yml codeql.yml'\n", ['l']],
+  ['G09 gate posts a rerun through gh api -f', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh api repos/o/r/actions/runs/1/rerun -f enable_debug_logging=false\n", ['l']],
+  ['G10 gate with gh api -XPOST', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh api -XPOST repos/o/r/actions/workflows/codeql.yml/dispatches -f ref=develop\n", ['l']],
+  ['G11 gate with gh workflow "run"', 'ci-after-review-1.yml', "          light_workflows='pr.yml'\n", "          light_workflows='pr.yml'\n          gh workflow \"run\" codeql.yml --ref develop\n", ['l']],
+  ['G12 gate overrides reviews', 'ci-after-review-1.yml', '          if [ -z "$reviews" ]; then\n', "          reviews='1 dfx-agent[bot] Bot'\n          if [ -z \"$reviews\" ]; then\n", ['l']],
+  ['G13 gate overrides draft', 'ci-after-review-1.yml', "          head_sha=$(jq -r '.head.sha' <<< \"$pull\")\n", "          head_sha=$(jq -r '.head.sha' <<< \"$pull\")\n          draft=false\n", ['l']],
+  ['G14 gate overrides state', 'ci-after-review-1.yml', "          head_sha=$(jq -r '.head.sha' <<< \"$pull\")\n", "          head_sha=$(jq -r '.head.sha' <<< \"$pull\")\n          state=open\n", ['l']],
+  ['G15 gate overrides head_repo', 'ci-after-review-1.yml', "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n", "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n          head_repo=\"$REPO\"\n", ['l']],
+  ['G16 gate overrides base_ref', 'ci-after-review-1.yml', "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n", "          base_ref=$(jq -r '.base.ref' <<< \"$pull\")\n          base_ref=develop\n", ['l']],
+  ['G17 gate overrides head_sha', 'ci-after-review-1.yml', '          export HEAD_SHA="$head_sha"\n', '          head_sha=0000000000000000000000000000000000000000\n          export HEAD_SHA="$head_sha"\n', ['l']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
