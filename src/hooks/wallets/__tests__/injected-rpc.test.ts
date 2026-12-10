@@ -758,6 +758,393 @@ describe('sendTransaction', () => {
   });
 });
 
+// Edge cases whose expected values were taken from web3 1.10.4 (with its browser bundle for the rejection).
+describe('edge cases as web3 1.10.4 handled them', () => {
+  const MIXED = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+  const ZEROS_AB = `0xAb${'0'.repeat(38)}`;
+  const ZEROS_BA = `0xaB${'0'.repeat(38)}`;
+
+  function thrown(fn: () => unknown): any {
+    try {
+      fn();
+    } catch (e) {
+      return e;
+    }
+    throw new Error('nothing thrown');
+  }
+
+  it('encodes a recipient with a valid mixed-case checksum', () => {
+    expect(encodeTransfer(MIXED, '5')).toBe(
+      '0xa9059cbb0000000000000000000000005aaeb6053f3e94c9b9a09f33669435e7ef1beaed0000000000000000000000000000000000000000000000000000000000000005',
+    );
+    expect(encodeTransfer(MIXED.slice(2), '1')).toBe(
+      '0xa9059cbb0000000000000000000000005aaeb6053f3e94c9b9a09f33669435e7ef1beaed0000000000000000000000000000000000000000000000000000000000000001',
+    );
+  });
+
+  it('reads the balance of an owner with a valid mixed-case checksum', async () => {
+    const wallet = answering({ eth_call: `0x${word(6n)}` });
+
+    await expect(callToken(wallet, TOKEN, 'balanceOf', [MIXED])).resolves.toBe('6');
+    expect(wallet.request.mock.calls[0][0].params[0].data).toBe(
+      '0x70a082310000000000000000000000005aaeb6053f3e94c9b9a09f33669435e7ef1beaed',
+    );
+  });
+
+  it('reads a hex balance as hex', async () => {
+    await expect(getBalance(answering({ eth_getBalance: '0x10' }), ADDRESS)).resolves.toBe('16');
+  });
+
+  it.each([
+    ['a valid mixed-case checksum', MIXED, '0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed'],
+    ['a valid mixed-case checksum without prefix', MIXED.slice(2), '0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed'],
+    ['all lower case without prefix', '52908400098527886e0f7030069857d2e4169ee7', LOWER],
+    ['all upper case without prefix', '52908400098527886E0F7030069857D2E4169EE7', LOWER],
+    ['all upper case with 0X', '0X52908400098527886E0F7030069857D2E4169EE7', LOWER],
+    ['all lower case with 0X', '0X52908400098527886e0f7030069857d2e4169ee7', LOWER],
+  ])('asks for the balance of an address %s in lower case with 0x', async (_case, address, sent) => {
+    const wallet = answering({ eth_getBalance: '0x10' });
+
+    await expect(getBalance(wallet, address)).resolves.toBe('16');
+    expect(wallet.request).toHaveBeenCalledWith({ method: 'eth_getBalance', params: [sent, 'latest'] });
+  });
+
+  it.each([
+    [
+      'a text that ends in an address',
+      'pay to 0xabababababababababababababababababababab',
+      '0x70617920746f20307861626162616261626162616261626162616261626162616261626162616261626162616261626162',
+    ],
+    [
+      'a text that ends in a checksum address',
+      'pay to 0x52908400098527886E0F7030069857D2E4169EE7',
+      '0x70617920746f20307835323930383430303039383532373838364530463730333030363938353744324534313639454537',
+    ],
+    ['a text that starts with hex', '0x12 hello', '0x307831322068656c6c6f'],
+    ['a text with runs of \\u0000 around and inside', '\u0000\u0000a\u0000b\u0000\u0000', '0x610062'],
+    ['a text with \\u0000 inside', 'a\u0000b', '0x610062'],
+    ['a text with a run of \\u0000 in front', '\u0000\u0000a\u0000b', '0x610062'],
+  ])('signs %s as the hex of its UTF-8 bytes', async (_case, text, data) => {
+    const wallet = answering({ personal_sign: '0xsignature' });
+
+    await personalSign(wallet, text, ADDRESS);
+    expect(wallet.request).toHaveBeenCalledWith({ method: 'personal_sign', params: [data, LOWER, ''] });
+  });
+
+  it('encodes a transfer of 0', () => {
+    expect(encodeTransfer(ADDRESS, '0')).toBe(
+      '0xa9059cbb00000000000000000000000052908400098527886e0f7030069857d2e4169ee70000000000000000000000000000000000000000000000000000000000000000',
+    );
+  });
+
+  it.each([
+    ['0 as text and number', { value: '0', gasPrice: 0 }],
+    ['0 as number and text', { value: 0, gasPrice: '0' }],
+    ['0 as hex', { value: '0x0', gasPrice: '0x00' }],
+    ['negative 0', { value: '-0', gasPrice: '-0x0' }],
+  ])('hands over a value and gas price of %s as 0x0', async (_case, fields) => {
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: minedReceipt() });
+
+    await sendTransaction(wallet, { from: ADDRESS, to: TOKEN, ...fields });
+    expect(wallet.request.mock.calls[0][0]).toEqual({
+      method: 'eth_sendTransaction',
+      params: [{ from: LOWER, to: TOKEN.toLowerCase(), value: '0x0', gasPrice: '0x0' }],
+    });
+  });
+
+  it.each([
+    ['a leading space', ` ${ADDRESS}`],
+    ['a trailing space', `${ADDRESS} `],
+    ['extra characters at the end', `${ADDRESS}00`],
+    ['extra characters in front', `x${ADDRESS}`],
+  ])('refuses to checksum an address with %s', (_case, address) => {
+    expect(() => toChecksumAddress(address)).toThrow(`Given address "${address}" is not a valid Ethereum address.`);
+  });
+
+  it.each([
+    ['a leading space', ` ${ADDRESS}`],
+    ['extra characters at the end', `${ADDRESS}00`],
+    ['extra characters in front', `x${ADDRESS}`],
+    ['two extra digits in front', `00${ADDRESS.slice(2)}`],
+    ['a wrong checksum with adjacent upper and lower case', ZEROS_AB],
+    ['a wrong checksum with adjacent lower and upper case', ZEROS_BA],
+  ])('refuses the balance of an address with %s', async (_case, address) => {
+    const wallet = answering({});
+
+    await expect(getBalance(wallet, address)).rejects.toThrow(
+      `Provided address ${address} is invalid, the capitalization checksum test failed, or it's an indirect IBAN address which can't be converted.`,
+    );
+    expect(wallet.request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'a leading space',
+      ` ${ADDRESS}`,
+      'invalid address (argument="address", value=" 0x52908400098527886E0F7030069857D2E4169EE7", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_to", value=" 0x52908400098527886E0F7030069857D2E4169EE7", code=INVALID_ARGUMENT, version=abi/5.8.0)',
+    ],
+    [
+      'extra characters at the end',
+      `${ADDRESS}00`,
+      'invalid address (argument="address", value="0x52908400098527886E0F7030069857D2E4169EE700", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_to", value="0x52908400098527886E0F7030069857D2E4169EE700", code=INVALID_ARGUMENT, version=abi/5.8.0)',
+    ],
+    [
+      'extra characters in front',
+      `x${ADDRESS}`,
+      'invalid address (argument="address", value="x0x52908400098527886E0F7030069857D2E4169EE7", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_to", value="x0x52908400098527886E0F7030069857D2E4169EE7", code=INVALID_ARGUMENT, version=abi/5.8.0)',
+    ],
+    [
+      'a wrong checksum with adjacent upper and lower case',
+      ZEROS_AB,
+      'bad address checksum (argument="address", value="0xAb00000000000000000000000000000000000000", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_to", value="0xAb00000000000000000000000000000000000000", code=INVALID_ARGUMENT, version=abi/5.8.0)',
+    ],
+    [
+      'a wrong checksum with adjacent lower and upper case',
+      ZEROS_BA,
+      'bad address checksum (argument="address", value="0xaB00000000000000000000000000000000000000", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_to", value="0xaB00000000000000000000000000000000000000", code=INVALID_ARGUMENT, version=abi/5.8.0)',
+    ],
+    [
+      'a wrong checksum with upper and lower case far apart',
+      `0xA${'0'.repeat(38)}b`,
+      'bad address checksum (argument="address", value="0xA00000000000000000000000000000000000000b", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_to", value="0xA00000000000000000000000000000000000000b", code=INVALID_ARGUMENT, version=abi/5.8.0)',
+    ],
+  ])('refuses a recipient with %s with the text of ethers', (_case, to, message) => {
+    const error = thrown(() => encodeTransfer(to, '1'));
+
+    expect(error.message).toBe(message);
+    expect(error.code).toBe('INVALID_ARGUMENT');
+  });
+
+  it('refuses an owner with a wrong checksum with adjacent upper and lower case', async () => {
+    const wallet = answering({});
+
+    await expect(callToken(wallet, TOKEN, 'balanceOf', [ZEROS_AB])).rejects.toThrow(
+      'bad address checksum (argument="address", value="0xAb00000000000000000000000000000000000000", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_owner", value="0xAb00000000000000000000000000000000000000", code=INVALID_ARGUMENT, version=abi/5.8.0)',
+    );
+    expect(wallet.request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['0x12zz', '0x12zz'],
+    ['zz0x12', 'zz0x12'],
+    [`10x${'1'.repeat(36)}`, `${'0'.repeat(217)}10x${'1'.repeat(36)}`],
+    [`-10x${'1'.repeat(35)}`, `-${'0'.repeat(218)}10x${'1'.repeat(35)}`],
+    [`0x${'1'.repeat(10)}0x${'1'.repeat(24)}`, `0x${'0'.repeat(220)}${'1'.repeat(10)}0x${'1'.repeat(24)}`],
+    [`-0x${'1'.repeat(10)}0x${'1'.repeat(23)}`, `-0x${'0'.repeat(221)}${'1'.repeat(10)}0x${'1'.repeat(23)}`],
+  ])('refuses the amount %s with the text of ethers', (amount, value) => {
+    const error = thrown(() => encodeTransfer(ADDRESS, amount));
+
+    expect(error.message).toBe(
+      `invalid BigNumber string (argument="value", value="${value}", code=INVALID_ARGUMENT, version=bignumber/5.8.0)`,
+    );
+    expect(error.code).toBe('INVALID_ARGUMENT');
+  });
+
+  it.each(['10x5', '-10x5', '1-0x5', '0x0x5', '-0x0x5'])('refuses the number %s with the text of web3', (value) => {
+    expect(() => toBigInt(value)).toThrow(
+      `Error: [number-to-bn] while converting number "${value}" to BN.js instance, error: invalid number value. Value must be an integer, hex string, BN or BigNumber instance. Note, decimals are not supported. Given value: "${value}"`,
+    );
+  });
+
+  it('reads numbers with an upper-case prefix, a sign after 0x, a double sign and a leading space', () => {
+    expect(toBigInt('0X10')).toBe(16n);
+    expect(toBigInt('0x10')).toBe(16n);
+    expect(toBigInt('0x-5')).toBe(-5n);
+    expect(toBigInt('--5')).toBe(5n);
+    expect(toBigInt(' 5')).toBe(5n);
+    expect(toBigInt('-0')).toBe(0n);
+  });
+
+  it('asks for the chain id with an empty parameter list', async () => {
+    const wallet = answering({ eth_chainId: '0x89' });
+
+    await expect(getChainId(wallet)).resolves.toBe(137);
+    expect(wallet.request).toHaveBeenCalledWith({ method: 'eth_chainId', params: [] });
+  });
+
+  it.each([
+    ['all upper case', '5AAEB6053F3E94C9B9A09F33669435E7EF1BEAED'],
+    ['all lower case', '5aaeb6053f3e94c9b9a09f33669435e7ef1beaed'],
+  ])('accepts an address without prefix in %s whose checksum has both cases', async (_case, address) => {
+    const wallet = answering({ eth_getBalance: '0x10' });
+
+    await expect(getBalance(wallet, address)).resolves.toBe('16');
+    expect(wallet.request).toHaveBeenCalledWith({
+      method: 'eth_getBalance',
+      params: ['0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed', 'latest'],
+    });
+  });
+
+  it.each([
+    ['object data', { reason: 'x' }],
+    ['text data', 'busy'],
+  ])('passes on a rejection with a function that carries %s as it is', async (_case, data) => {
+    const rejection = Object.assign(() => undefined, { message: 'fn failed', data });
+
+    await expect(requestAccounts(provider(() => Promise.reject(rejection)))).rejects.toBe(rejection);
+    await expect(requestAccounts(provider(() => Promise.reject({ error: rejection })))).rejects.toBe(rejection);
+  });
+
+  it.each([
+    ['an empty gas used', { gasUsed: undefined }, { gasUsed: undefined }],
+    ['a gas used that is an empty text', { gasUsed: '' }, { gasUsed: '' }],
+    ['a cumulative gas used of 0', { cumulativeGasUsed: 0 }, { cumulativeGasUsed: 0 }],
+    [
+      'an empty block number and index',
+      { blockNumber: undefined, transactionIndex: undefined },
+      { blockNumber: undefined, transactionIndex: undefined },
+    ],
+    [
+      'a block number and index that are empty texts',
+      { blockNumber: '', transactionIndex: '' },
+      { blockNumber: '', transactionIndex: '' },
+    ],
+  ])('keeps %s of a receipt as it came', async (_case, fields, kept) => {
+    const receipt = minedReceipt({ status: '0x0', ...fields });
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: receipt });
+
+    const error = await sendTransaction(wallet, { from: ADDRESS, to: TOKEN, value: '1' }).catch((e) => e);
+    const formatted = {
+      ...receipt,
+      transactionIndex: 0,
+      blockNumber: 1,
+      cumulativeGasUsed: 21000,
+      gasUsed: 21000,
+      effectiveGasPrice: 1000000000,
+      status: false,
+      ...kept,
+    };
+    expect(error.message).toBe(`Transaction has been reverted by the EVM:\n${JSON.stringify(formatted, null, 2)}`);
+    expect(error.receipt).toStrictEqual(formatted);
+  });
+
+  describe('the arguments of a token function', () => {
+    const BAD = `${ADDRESS.slice(0, -1)}e`;
+    const badChecksum =
+      'bad address checksum (argument="address", value="0x52908400098527886E0F7030069857D2E4169EEe", code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_owner", value="0x52908400098527886E0F7030069857D2E4169EEe", code=INVALID_ARGUMENT, version=abi/5.8.0)';
+
+    it.each([
+      [
+        'balanceOf without an owner',
+        TOKEN,
+        'balanceOf',
+        [],
+        'Invalid number of parameters for "balanceOf". Got 0 expected 1!',
+      ],
+      [
+        'balanceOf with two owners',
+        TOKEN,
+        'balanceOf',
+        [ADDRESS, ADDRESS],
+        'Invalid number of parameters for "balanceOf". Got 2 expected 1!',
+      ],
+      [
+        'decimals with an argument',
+        TOKEN,
+        'decimals',
+        ['x'],
+        'Invalid number of parameters for "decimals". Got 1 expected 0!',
+      ],
+      [
+        'symbol with two arguments',
+        TOKEN,
+        'symbol',
+        ['x', 'y'],
+        'Invalid number of parameters for "symbol". Got 2 expected 0!',
+      ],
+      [
+        'no token and no owner',
+        undefined,
+        'balanceOf',
+        [],
+        'Invalid number of parameters for "balanceOf". Got 0 expected 1!',
+      ],
+      ['no token and an owner with a wrong checksum', undefined, 'balanceOf', [BAD], badChecksum],
+      ['an empty token and an owner with a wrong checksum', '', 'balanceOf', [BAD], badChecksum],
+      [
+        'no token and an argument for decimals',
+        undefined,
+        'decimals',
+        ['x'],
+        'Invalid number of parameters for "decimals". Got 1 expected 0!',
+      ],
+      [
+        'a token that is no address and no owner',
+        'abc',
+        'balanceOf',
+        [],
+        "Provided address abc is invalid, the capitalization checksum test failed, or it's an indirect IBAN address which can't be converted.",
+      ],
+      [
+        'a token that is no address and an owner with a wrong checksum',
+        'abc',
+        'balanceOf',
+        [BAD],
+        "Provided address abc is invalid, the capitalization checksum test failed, or it's an indirect IBAN address which can't be converted.",
+      ],
+      [
+        'an owner that is undefined',
+        TOKEN,
+        'balanceOf',
+        [undefined],
+        'invalid address (argument="address", value=undefined, code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_owner", value=undefined, code=INVALID_ARGUMENT, version=abi/5.8.0)',
+      ],
+      [
+        'an owner that is null',
+        TOKEN,
+        'balanceOf',
+        [null],
+        'invalid address (argument="address", value=null, code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_owner", value=null, code=INVALID_ARGUMENT, version=abi/5.8.0)',
+      ],
+      [
+        'an owner that is a number',
+        TOKEN,
+        'balanceOf',
+        [5],
+        'invalid address (argument="address", value=5, code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_owner", value=5, code=INVALID_ARGUMENT, version=abi/5.8.0)',
+      ],
+      [
+        'an owner that is an object reading as an address',
+        TOKEN,
+        'balanceOf',
+        [{ toString: () => ADDRESS }],
+        'invalid address (argument="address", value={}, code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_owner", value={}, code=INVALID_ARGUMENT, version=abi/5.8.0)',
+      ],
+      [
+        'an owner that is an object reading as an address without prefix',
+        TOKEN,
+        'balanceOf',
+        [{ toString: () => ADDRESS.slice(2) }],
+        'invalid address (argument="address", value={}, code=INVALID_ARGUMENT, version=address/5.8.0) (argument="_owner", value={}, code=INVALID_ARGUMENT, version=abi/5.8.0)',
+      ],
+    ] as [string, string | undefined, 'symbol' | 'decimals' | 'balanceOf', unknown[], string][])(
+      'refuses a call with %s before asking the wallet',
+      async (_case, token, functionName, args, message) => {
+        const wallet = answering({});
+
+        const error = await callToken(wallet, token, functionName, args).catch((e) => e);
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toBe(message);
+        expect(wallet.request).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  it.each([
+    ['null', null],
+    ['0', 0],
+    ['an empty text', ''],
+    ['false', false],
+  ])('turns a rejection with %s into an Error that carries it as its reason', async (_case, value) => {
+    const error = await requestAccounts(provider(() => Promise.reject(value))).catch((e) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('Promise was rejected with a falsy value');
+    expect(Object.keys(error)).toEqual(['reason']);
+    expect(error.reason).toBe(value);
+  });
+});
+
 describe('submitTransaction', () => {
   // a transaction the API built, with hex quantities
   const transaction = { chainId: '0x1', from: LOWER, to: TOKEN, data: '0xa9059cbb', value: '0x0' };

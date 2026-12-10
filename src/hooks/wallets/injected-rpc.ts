@@ -23,6 +23,7 @@ export interface Receipt {
 const ERC20 = ERC20_ABI as unknown as Abi;
 const HEX = /^(-)?0x[0-9a-f]*$/i;
 const ADDRESS = /^(0x)?[0-9a-f]{40}$/i;
+const NO_TOKEN_ADDRESS = "This contract object doesn't have address set yet, please set an address first.";
 
 // web3 polled for the receipt every second and gave up after 750 polls
 export const RECEIPT_POLL_INTERVAL = 1000;
@@ -172,18 +173,18 @@ function invalidArgument(reason: string, argument: string, value: unknown, versi
   });
 }
 
-function abiAddress(address: string, argument: string): string {
-  const prefixed = /^[0-9a-fA-F]{40}$/.test(address) ? `0x${address}` : address;
+function abiAddress(address: unknown, argument: string): string {
+  const prefixed = typeof address === 'string' && /^[0-9a-fA-F]{40}$/.test(address) ? `0x${address}` : address;
 
   let failure: Error | undefined;
-  if (!/^0x[0-9a-fA-F]{40}$/.test(prefixed)) {
+  if (typeof prefixed !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(prefixed)) {
     failure = invalidArgument('invalid address', 'address', address, 'address/5.8.0');
   } else if (/([A-F].*[a-f])|([a-f].*[A-F])/.test(prefixed) && getAddress(prefixed.toLowerCase()) !== prefixed) {
     failure = invalidArgument('bad address checksum', 'address', prefixed, 'address/5.8.0');
   }
   if (failure) throw invalidArgument(failure.message, argument, address, 'abi/5.8.0');
 
-  return getAddress(prefixed.toLowerCase());
+  return getAddress((prefixed as string).toLowerCase());
 }
 
 // web3 padded a uint argument longer than 32 characters to 256 digits before ethers checked it
@@ -209,9 +210,14 @@ function abiUint(argumentValue: string, argument: string): bigint {
 // the token functions take only addresses and amounts
 function abiArgs(functionName: string, args: unknown[]): unknown[] {
   const fn = ERC20.find((item) => item.type === 'function' && item.name === functionName) as AbiFunction;
+  if (args.length !== fn.inputs.length) {
+    throw new Error(
+      `Invalid number of parameters for "${functionName}". Got ${args.length} expected ${fn.inputs.length}!`,
+    );
+  }
   return fn.inputs.map((input, i) =>
     input.type === 'address'
-      ? abiAddress(String(args[i]), input.name as string)
+      ? abiAddress(args[i], input.name as string)
       : abiUint(String(args[i]), input.name as string),
   );
 }
@@ -301,8 +307,10 @@ export async function callToken(
   functionName: 'symbol' | 'decimals' | 'balanceOf',
   args: unknown[] = [],
 ): Promise<any> {
-  const to = tokenAddress(token);
+  // web3 checked a token address when it created the contract, then the arguments, and only then whether it had one
+  const to = token ? inputAddress(token) : undefined;
   const data = encodeFunctionData({ abi: ERC20, functionName, args: abiArgs(functionName, args) });
+  if (!to) throw new Error(NO_TOKEN_ADDRESS);
   // the empty fields are the ones web3 handed over, too
   const call = { data, from: undefined, gasPrice: undefined, gas: undefined, to };
   const result: string = await rpc(provider, 'eth_call', [call, 'latest']);
@@ -320,7 +328,7 @@ export async function callToken(
 
 /** The address of an ERC-20 token, which every request to it needs. */
 export function tokenAddress(token: string | undefined): string {
-  if (!token) throw new Error("This contract object doesn't have address set yet, please set an address first.");
+  if (!token) throw new Error(NO_TOKEN_ADDRESS);
   return inputAddress(token);
 }
 
