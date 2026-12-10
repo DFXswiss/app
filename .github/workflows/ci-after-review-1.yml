@@ -138,8 +138,10 @@ jobs:
               esac
               continue
             fi
-            role=$(gh api "repos/${REPO}/collaborators/${login}/permission" --jq '.role_name' 2> /dev/null) || role=''
-            case "$role" in
+            # `.permission` is the base permission (admin, write, read, none); a custom repository role with write
+            # access reports write there, while `role_name` would name the custom role.
+            permission=$(gh api "repos/${REPO}/collaborators/${login}/permission" --jq '.permission' 2> /dev/null) || permission=''
+            case "$permission" in
               admin | maintain | write)
                 trusted="$comment_id"
                 break

@@ -157,6 +157,11 @@ export const isStaleStep = (step) =>
   // working-directory would let a moved branch pass.
   sortedJson(Object.keys(step)) === sortedJson(STALE_STEP_KEYS);
 export const STALE_STEP_KEYS = ['name', 'if', 'env', 'run'];
+// A later step of a light job may not run after a failed step: always(), failure(), cancelled() and !cancelled() are
+// refused in its `if:`. A cleanup step that needs it and checks out nothing of the moved head would be listed here as
+// `<file>:<job>:<step name>`; there is none.
+export const STATUS_FUNCTION = /\b(?:always|failure|cancelled)\s*\(/;
+export const ALLOWED_STATUS_STEPS = [];
 // The gate every job of a light workflow carries (compared after whitespace normalisation).
 export const LIGHT_GATE = `(${PUSH_CLAUSE}) || (${RELEASE_PR}) || (${DISPATCH_CLAUSE})`;
 
@@ -819,7 +824,7 @@ export const GATE_PIECES = [
   'while read -r comment_id login kind; do',
   `if [ "$kind" = 'Bot' ]; then`,
   `'dfx-agent[bot]' | 'dfx-agent-ci[bot]')`,
-  `role=$(gh api "repos/\${REPO}/collaborators/\${login}/permission" --jq '.role_name' 2> /dev/null) || role=''`,
+  `permission=$(gh api "repos/\${REPO}/collaborators/\${login}/permission" --jq '.permission' 2> /dev/null) || permission=''`,
   'admin | maintain | write)',
   'trusted="$comment_id"',
   `pull=$(gh api "repos/\${REPO}/pulls/\${PR}")`,
@@ -1061,18 +1066,21 @@ export function dispatchProblems(run) {
 const STUB_PERMISSION = `#!/usr/bin/env bash
 login=$(sed -E 's#.*/collaborators/([^/]+)/permission.*#\\1#' <<< "$2")
 case "$login" in
-  writer) echo write ;;
-  keeper) echo maintain ;;
-  boss) echo admin ;;
-  triager) echo triage ;;
-  reader) echo read ;;
+  writer) answer='{"permission":"write","role_name":"write"}' ;;
+  keeper) answer='{"permission":"write","role_name":"maintain"}' ;;
+  boss) answer='{"permission":"admin","role_name":"admin"}' ;;
+  developer) answer='{"permission":"write","role_name":"dfx-developer"}' ;;
+  triager) answer='{"permission":"read","role_name":"triage"}' ;;
+  reader) answer='{"permission":"read","role_name":"read"}' ;;
   *) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
 esac
+if [ "$3" = --jq ]; then jq -r "$4" <<< "$answer"; else echo "$answer"; fi
 `;
 export const PERMISSION_CASES = [
   { name: 'a writer', reviews: '11 writer User', reached: '11' },
   { name: 'a maintainer after a reader', reviews: '11 reader User\n12 keeper User', reached: '12' },
   { name: 'an admin', reviews: '13 boss User', reached: '13' },
+  { name: 'a custom repository role with write access', reviews: '18 developer User', reached: '18' },
   { name: 'triage only', reviews: '11 triager User', reached: null },
   { name: 'read only', reviews: '11 reader User', reached: null },
   { name: 'no collaborator (API error)', reviews: '11 stranger User', reached: null },
@@ -1121,7 +1129,7 @@ export const FORK_AND_REMEDY_SENTENCES = [
   'The remedy, by the owner\'s order for such branches, is to merge `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new `pr.yml`, and its next Review 1 comment starts the light checks.',
   "Never push a fork's head to a branch of this repository and dispatch it: that would run the fork's workflows and scripts with this repository's secrets.",
   'A person with write access takes the change into a branch of this repository by a new commit, and only after a review confirmed that no `.github/` change and no workflow or script change of the fork is taken over unreviewed.',
-  'Two runs belong to the review process itself and run on trusted A38 comments only, each without a checkout and without code of the pull request:',
+  "Two runs belong to the review process itself and run only on A38 comments of the authors listed below (the gate then checks the poster's write permission, the guard judges the author itself), each without a checkout and without code of the pull request:",
   'The JSON of the Review 1 comment must be compact, as the review tools write it: `"defects":0`. A spaced form such as `"defects": 0` does not start the gate; a person then runs the gate by hand.',
   'Every heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch or closing its pull request cancels the running heavy run of that branch.',
 ];
@@ -1240,6 +1248,11 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       if ('continue-on-error' in job) {
         fail('c', `light job ${id} has continue-on-error; a failed light job must fail its run`);
       }
+      (job.steps ?? []).slice(1).forEach((step, index) => {
+        if (STATUS_FUNCTION.test(normalize(step.if)) && !ALLOWED_STATUS_STEPS.includes(`${name}:${id}:${step.name}`)) {
+          fail('c', `light job ${id} step ${index + 2} "${step.name ?? ''}" runs on a status function; after the fail-closed first step nothing may run on a moved head`);
+        }
+      });
       if (!isStaleStep((job.steps ?? [])[0])) {
         fail('c', `job ${id} must start with exactly the step "${STALE_STEP.name}", before any checkout`);
       }
@@ -1926,6 +1939,13 @@ export const MUTATIONS = [
   ['B06 summary stale step with continue-on-error', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, `${STALE_YAML.replace('      - name: Stop when the branch moved after the gate\n', '      - name: Stop when the branch moved after the gate\n        continue-on-error: true\n')}      - name: Every part passed`, ['c']],
   ['B07 Unit tests job with continue-on-error', 'pr.yml', '  test:\n    name: Unit tests\n', '  test:\n    name: Unit tests\n    continue-on-error: true\n', ['c']],
   ['B08 summary job with continue-on-error', 'pr.yml', '  build:\n    name: Build and test\n', "  build:\n    name: Build and test\n    continue-on-error: ${{ true }}\n", ['c']],
+  // Review 1 pass 6: the step-key gap and later steps on status functions.
+  ['T11 first step with continue-on-error as an expression', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', "      - name: Stop when the branch moved after the gate\n        continue-on-error: ${{ inputs.head != github.sha }}\n", ['c']],
+  ['S01 first step with shell true', 'pr.yml', '      - name: Stop when the branch moved after the gate\n', "      - name: Stop when the branch moved after the gate\n        shell: 'true {0}'\n", ['c']],
+  ['S03 Build app job with continue-on-error', 'pr.yml', '  build-app:\n    name: Build app\n', '  build-app:\n    name: Build app\n    continue-on-error: true\n', ['c']],
+  ['S04a a later step on always()', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: always()\n', ['c']],
+  ['S04b a later step on failure()', 'pr.yml', '      - name: Build widget\n        run: npm run widget:dev', '      - name: Build widget\n        if: failure()\n        run: npm run widget:dev', ['c']],
+  ['S04c a later step on !cancelled()', 'pr.yml', '      - name: Every part passed\n', "      - name: Every part passed\n        if: ${{ !cancelled() }}\n", ['c']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
@@ -1969,11 +1989,11 @@ export const MUTATIONS = [
   ['X16a expression in the gate script', 'ci-after-review-1.yml', `          light_workflows='pr.yml'\n`, `          light_workflows='pr.yml'\n          echo "\${{ github.event.comment.body }}"\n`, ['l']],
   ['X16b head branch interpolated into the gate script', 'ci-after-review-1.yml', '--ref "$head_ref" "${args[@]}"', '--ref "${{ github.head_ref }}" "${args[@]}"', ['l']],
   // D3: a stale dispatch fails closed in the first step of every light job.
-  ['S01 lint without the stale step', 'pr.yml', `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`, '      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js', ['c']],
-  ['S02 summary without the stale step', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, '      - name: Every part passed', ['c']],
-  ['S03 the stale step passes', 'pr.yml', '          exit 1\n\n      - name: Every part passed', '          exit 0\n\n      - name: Every part passed', ['c']],
-  ['S04 the stale step only on push', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, `${STALE_YAML.replace("event_name == 'workflow_dispatch'", "event_name == 'push'")}      - name: Every part passed`, ['c']],
-  ['S05 the stale step after the checkout', 'pr.yml', `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`, `      - name: Checkout\n        uses: actions/checkout@v4\n\n${STALE_YAML}      - name: Use Node.js`, ['c']],
+  ['F01 lint without the stale step', 'pr.yml', `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`, '      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js', ['c']],
+  ['F02 summary without the stale step', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, '      - name: Every part passed', ['c']],
+  ['F03 the stale step passes', 'pr.yml', '          exit 1\n\n      - name: Every part passed', '          exit 0\n\n      - name: Every part passed', ['c']],
+  ['F04 the stale step only on push', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, `${STALE_YAML.replace("event_name == 'workflow_dispatch'", "event_name == 'push'")}      - name: Every part passed`, ['c']],
+  ['F05 the stale step after the checkout', 'pr.yml', `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`, `      - name: Checkout\n        uses: actions/checkout@v4\n\n${STALE_YAML}      - name: Use Node.js`, ['c']],
   // D2: CONTRIBUTOR (private membership) and the poster's permission.
   ['P01 gate condition without CONTRIBUTOR', 'ci-after-review-1.yml', " || github.event.comment.author_association == 'CONTRIBUTOR' || ", ' || ', ['j']],
   ['P02 guard condition without CONTRIBUTOR', 'a38-guard.yml', " || github.event.comment.author_association == 'CONTRIBUTOR' || ", ' || ', ['j']],
@@ -1988,8 +2008,9 @@ export const MUTATIONS = [
   ['A07 permission block trusts the App login without the user type', 'ci-after-review-1.yml', `if [ "$kind" = 'Bot' ]; then`, `if [ "$login" = 'dfx-agent[bot]' ] || [ "$kind" = 'Bot' ]; then`, ['l']],
   ['A08 another bot goes on to the permission check', 'ci-after-review-1.yml', "                  ;;\n              esac\n              continue\n", "                  ;;\n              esac\n", ['l']],
   ['P04 no permission check', 'ci-after-review-1.yml', 'if [ -z "$trusted" ]; then', 'if false; then', ['l']],
-  ['P05 triage counts as write', 'ci-after-review-1.yml', 'admin | maintain | write)', 'admin | maintain | write | triage)', ['l']],
-  ['P06 a failed permission read counts as write', 'ci-after-review-1.yml', "--jq '.role_name' 2> /dev/null) || role=''", "--jq '.role_name' 2> /dev/null) || role='write'", ['l']],
+  ['P05 read counts as write', 'ci-after-review-1.yml', '              admin | maintain | write)', '              admin | maintain | write | read)', ['l']],
+  ['P06 a failed permission read counts as write', 'ci-after-review-1.yml', "--jq '.permission' 2> /dev/null) || permission=''", "--jq '.permission' 2> /dev/null) || permission='write'", ['l']],
+  ['P07 decided on role_name (a custom role with write access is refused)', 'ci-after-review-1.yml', "--jq '.permission' 2> /dev/null)", "--jq '.role_name' 2> /dev/null)", ['l']],
   ['M45 auto release starts a workflow', 'auto-release-pr.yaml', '          set -euo pipefail\n          failed=""', '          set -euo pipefail\n          gh workflow run pr.yml\n          failed=""', ['i']],
 ];
 

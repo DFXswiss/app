@@ -326,7 +326,8 @@ the two platform App accounts `dfx-agent[bot]` and `dfx-agent-ci[bot]` with user
 association `NONE` and is no collaborator); every other comment gives a run whose job is skipped, without a runner.
 An organization member with private membership appears as `CONTRIBUTOR`, so the association alone decides nothing: the
 job asks `GET /repos/{repo}/collaborators/{login}/permission` for the poster of each qualifying comment and goes on only
-for write, maintain or admin, or for those two App accounts without that check; every other bot is refused, and
+for write, maintain or admin (the base permission `.permission`, so a custom repository role with write access counts),
+or for those two App accounts without that check; every other bot is refused, and
 otherwise the job stops with a notice. The job checks out nothing and runs no code of the pull
 request. With the API it reads the pull request and its comments and checks that the pull request is open, its head
 branch is in this repository, its base is `develop`, a draft carries `ci` (any case), and a Review 1 comment as above
@@ -439,7 +440,7 @@ both of its triggers) and takes no runner, and its name `cancel older run` is no
 required check counts as passing). The deploy workflows keep their own serialized groups.
 
 **What still runs before Review 1:** no check, build, test or signal run of a pull request. Two runs belong to the
-review process itself and run on trusted A38 comments only, each without a checkout and without code of the pull
+review process itself and run only on A38 comments of the authors listed below (the gate then checks the poster's write permission, the guard judges the author itself), each without a checkout and without code of the pull
 request:
 
 - `dfx pr guard` runs for a comment by an `OWNER`, `MEMBER`, `COLLABORATOR` or `CONTRIBUTOR` (a member with private
@@ -488,7 +489,8 @@ Review 1 comment for that head (and `ci` on a draft) or a light run a person sta
 synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and `workflow_dispatch` with the inputs
   `pr`, `head` and `base`, or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
   exactly the step that fails a dispatch whose branch moved (exactly the keys `name`, `if`, `env` and `run`: no
-  `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass) (the summary job `Build and test`: exactly
+  `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass), or has a later step
+  whose `if:` uses `always()`, `failure()` or `cancelled()` (nothing may run on a moved head after the first step) (the summary job `Build and test`: exactly
   `!cancelled() && (light gate)`);
 - the gate does not dispatch exactly the light workflows, with `--ref` of the head branch and the inputs `pr`, `head`
   and `base`, or lacks its checks (open, same repository, base `develop`, draft label `ci`, marker, title prefix
@@ -504,7 +506,7 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `Bot`, go on; checked by running that block with a stub `gh` for each role, an API error, both Apps, another bot and a
   user named like an App), or another job starts a workflow;
 - this file lacks the binding draft order (`ci` first, then Review 1, and the remedy), the sentences on branches from
-  before this rule and their remedy, on fork pull requests, on the runs on trusted A38 comments, on the compact
+  before this rule and their remedy, on fork pull requests, on the runs on A38 comments before Review 1, on the compact
   Review 1 JSON, or on the heavy groups and their cancellers;
 - the gate workflow has a workflow-level concurrency group (a skipped run of another comment would enter it);
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,
@@ -1020,8 +1022,9 @@ This repository requires A38 according to the canonical A38 standard in
 at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
 `.github/a38.json`. Target-branch applicability and fork workflow approval:
 `.github/pr-guard.json`. Under the [CI start rule](#ci-start-rule) the guard
-runs on a pull request only for its trusted A38 comments (review declaration,
-local CI report), for a completed PR CI run that was dispatched (by the gate
+runs on a pull request only for its A38 comments (review declaration, local CI
+report) by an `OWNER`, `MEMBER`, `COLLABORATOR` or `CONTRIBUTOR` or a platform
+App (the guard judges the author itself), for a completed PR CI run that was dispatched (by the gate
 after Review 1, or by a person), and for the release pull requests, never
 through `pull_request_target`: for those the permission-less
 [`.github/workflows/a38-pr-event.yml`](.github/workflows/a38-pr-event.yml)
