@@ -1329,8 +1329,8 @@ test.describe('Payment links / routes / invoice', () => {
         // - The Sell route's optional `Route.label` relation (Sell.route, nullable: true in
         //   sell.entity.ts) must be a real row: PaymentLinkService.createDefaultErrorResponse reads
         //   `paymentLink.route.route.label` with no null guard, so any Sell route without one --
-        //   which includes every route createSell or a hand-built route like this one produces
-        //   (createPaymentLink writes it) -- crashes any payment-link error response (not assigned / payment
+        //   which is only a route built by hand with SQL like this one (the API's createSell and
+        //   the createPaymentLink factory write it) -- crashes any payment-link error response (not assigned / payment
         //   complete / no pending payment) with `500 Cannot read properties of null (reading
         //   'label')` instead of the intended 4xx. That looks like a genuine null-safety gap in the
         //   application, not a harness limitation; a base `route` row is inserted here purely to

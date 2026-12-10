@@ -1756,8 +1756,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   refuses); `eth_sendTransaction` is recorded and answered with the hash the test chooses, with the EIP-1193 cancel
   (code 4001) or with a wallet error, at once or held back until the test releases it; the test emits the wallet's
   `chainChanged` or `accountsChanged` event itself (`emitWalletEvent`) when it switches the chain or the account.
-  `payableLink` gives the factory's payment link the `pl_` id the API's lnurlp forwarder routes, a `route` row with a
-  label, and for pay to address the standards OpenCryptoPay and PayToAddress, with SQL; `createPaymentLinkPayment` writes the link's next pending payment with SQL, the way the
+  `createPaymentLink` writes the `route` row with the label that the pay request reads for every payment link it
+  creates; `payableLink` gives the factory's payment link the `pl_` id the API's lnurlp forwarder routes, and for pay
+  to address the standards OpenCryptoPay and PayToAddress, with SQL; `createPaymentLinkPayment` writes the link's next pending payment with SQL, the way the
   factory writes the first. The API runs with its `loc` stand-ins for the Alchemy address watching, the EVM chain
   node (in-process JSON-RPC, which answers every `balanceOf` with one million tokens, the coin balance of an unfunded
   account with 0 and knows no transaction the browser's wallet sends) and the payment-link fees (declared in the
