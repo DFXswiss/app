@@ -1,4 +1,4 @@
-import { ApiError, useAuthContext, useSessionContext } from '@dfx.swiss/react';
+import { ApiError, useSessionContext } from '@dfx.swiss/react';
 import {
   SpinnerSize,
   StyledButton,
@@ -19,7 +19,6 @@ import {
   useHardwareKeyAdmin,
 } from 'src/hooks/hardware-key.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { readHardwareKeySession } from 'src/util/hardware-key-session';
 import { formatSwissDateTime } from 'src/util/utils';
 
 const NS = 'screens/hardware-key';
@@ -60,8 +59,6 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
   useLayoutOptions({ title: t('Hardware keys'), backButton: true, noMaxWidth: true });
 
   const { isLoggedIn } = useSessionContext();
-  const { getAuthToken } = useAuthContext();
-  const ownAccount = readHardwareKeySession(getAuthToken())?.account;
   const { getKeys, approveKey, rejectKey, revokeKey } = useHardwareKeyAdmin();
 
   const [pendingKeys, setPendingKeys] = useState<StaffHardwareKey[]>();
@@ -173,7 +170,7 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
         showLastUse
         actions={(key) => (
           <>
-            {key.userDataId === ownAccount ? (
+            {key.ownAccount ? (
               <span className="text-sm text-dfxGray-800">
                 {t('Your own YubiKey: another administrator approves it.')}
               </span>

@@ -18,9 +18,8 @@ describe('readHardwareKeySession', () => {
   });
 
   it('recognises the pending account token of a staff account', () => {
-    expect(readHardwareKeySession(jwt({ role: 'Account', account: 70, hardwareKeyUser: 12, exp: 1000 }))).toEqual({
+    expect(readHardwareKeySession(jwt({ role: 'Account', hardwareKeyUser: 12, exp: 1000 }))).toEqual({
       role: 'Account',
-      account: 70,
       pending: true,
       proven: false,
       coveredRole: false,
@@ -29,9 +28,8 @@ describe('readHardwareKeySession', () => {
   });
 
   it('recognises a proven staff token', () => {
-    expect(readHardwareKeySession(jwt({ role: 'Compliance', account: 71, hardwareKey: 3, exp: 2000 }))).toEqual({
+    expect(readHardwareKeySession(jwt({ role: 'Compliance', hardwareKey: 3, exp: 2000 }))).toEqual({
       role: 'Compliance',
-      account: 71,
       pending: false,
       proven: true,
       coveredRole: true,
@@ -57,7 +55,6 @@ describe('readHardwareKeySession', () => {
   it('handles a token without role and without expiry', () => {
     expect(readHardwareKeySession(jwt({}))).toEqual({
       role: undefined,
-      account: undefined,
       pending: false,
       proven: false,
       coveredRole: false,

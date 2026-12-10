@@ -90,7 +90,14 @@ const ownPendingKeys = {
   ...staffKeys,
   Pending: [
     ...staffKeys.Pending,
-    { ...staffKeys.Pending[0], id: 12, userDataId: STAFF_ACCOUNT, name: 'Test Admin', mail: 'admin@example.com' },
+    {
+      ...staffKeys.Pending[0],
+      id: 12,
+      userDataId: STAFF_ACCOUNT,
+      name: 'Test Admin',
+      mail: 'admin@example.com',
+      ownAccount: true,
+    },
   ],
 };
 

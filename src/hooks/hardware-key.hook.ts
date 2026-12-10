@@ -75,6 +75,8 @@ export interface StaffHardwareKeyApproval {
 // approved key names the administrator who approved it.
 export interface StaffHardwareKey {
   approval?: StaffHardwareKeyApproval;
+  // the key belongs to the account of the signed-in admin, who never approves it (absent in an older API)
+  ownAccount?: boolean;
   id: number;
   userDataId: number;
   name?: string;

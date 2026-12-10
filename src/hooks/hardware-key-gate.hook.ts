@@ -404,7 +404,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   }, [state.step, proven, expiresAt, update]);
 
   // A proven token the gate opened without the API (for example after a reload): it asks once whether the key that
-  // proved it still waits for the approval, so the open screen says so. A failed answer shows nothing.
+  // proved it still waits for the approval, so the open screen says so. Only that answer changes the screen; a failed
+  // answer shows nothing.
   useEffect(() => {
     if (state.step !== 'open' || !proven || !token || provenKeys.has(token)) return;
     let stopped = false;
@@ -412,7 +413,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       (status) => {
         const key = provenKeyOf(status);
         provenKeys.set(token, key);
-        if (!stopped) update({ keyPending: key.pending, fingerprint: status.fingerprint, level: levelOf(status) });
+        if (!stopped && key.pending)
+          update({ keyPending: true, fingerprint: status.fingerprint, level: levelOf(status) });
       },
       () => undefined,
     );

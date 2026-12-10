@@ -10,7 +10,6 @@ export const HARDWARE_KEY_RENEWAL_LEAD_MS = 10 * 60 * 1000;
 
 interface HardwareKeyClaims {
   role?: string;
-  account?: number;
   exp?: number;
   hardwareKey?: number;
   hardwareKeyUser?: number;
@@ -19,8 +18,6 @@ interface HardwareKeyClaims {
 export interface HardwareKeySession {
   // role of the token (Account for a pending token)
   role?: string;
-  // the account (user data) of the token
-  account?: number;
   // pending account token: the first factor of a staff account, waiting for the hardware-key proof
   pending: boolean;
   // the token carries a hardware-key proof
@@ -43,7 +40,6 @@ export function readHardwareKeySession(token?: string): HardwareKeySession | und
 
   return {
     role: claims.role,
-    account: claims.account,
     pending: claims.hardwareKeyUser != null,
     proven: claims.hardwareKey != null,
     coveredRole: claims.role != null && HARDWARE_KEY_ROLES.includes(claims.role),

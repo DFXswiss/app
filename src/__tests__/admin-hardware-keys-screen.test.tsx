@@ -6,11 +6,7 @@ const mockAdminGuard = jest.fn();
 const mockLayoutOptions = jest.fn();
 const mockAdmin = { getKeys: jest.fn(), approveKey: jest.fn(), rejectKey: jest.fn(), revokeKey: jest.fn() };
 
-let mockToken: string | undefined;
-jest.mock('@dfx.swiss/react', () => ({
-  useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn }),
-  useAuthContext: () => ({ getAuthToken: () => mockToken }),
-}));
+jest.mock('@dfx.swiss/react', () => ({ useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn }) }));
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'lg' },
   StyledButtonColor: { STURDY_WHITE: 'sturdy-white', RED: 'red', BLUE: 'blue' },
@@ -104,12 +100,6 @@ const unusedKey: StaffHardwareKey = {
   approval: undefined,
 };
 
-// a token of the signed-in admin, whose account is `account`
-function adminToken(account: number): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  return `${encode({ alg: 'HS256' })}.${encode({ role: 'Admin', account, hardwareKey: 9 })}.signature`;
-}
-
 const apiError = (code: string) => Object.assign(new Error('api'), { statusCode: 403, code });
 
 function answerLists(pending: StaffHardwareKey[], active: StaffHardwareKey[]): void {
@@ -121,7 +111,6 @@ const section = (name: string) => screen.findByRole('region', { name });
 beforeEach(() => {
   jest.clearAllMocks();
   mockIsLoggedIn = true;
-  mockToken = adminToken(200);
   answerLists([pendingKey, mailOnlyKey], [activeKey, unusedKey]);
   mockAdmin.approveKey.mockResolvedValue({});
   mockAdmin.rejectKey.mockResolvedValue({});
@@ -194,8 +183,14 @@ describe('AdminHardwareKeysScreen', () => {
     expect(active.getByText('#202')).toBeInTheDocument();
   });
 
-  it('offers no approval of a key of the own account', async () => {
-    mockToken = adminToken(101);
+  it('offers no approval of a key the API names as one of the own account', async () => {
+    answerLists(
+      [
+        { ...pendingKey, ownAccount: true },
+        { ...mailOnlyKey, ownAccount: false },
+      ],
+      [activeKey],
+    );
     render(<AdminHardwareKeysScreen />);
     const pending = within(await section('Waiting for approval'));
 
@@ -204,8 +199,8 @@ describe('AdminHardwareKeysScreen', () => {
     expect(pending.getAllByRole('button', { name: 'Reject' })).toHaveLength(2);
   });
 
-  it('offers every approval to a session without a readable token', async () => {
-    mockToken = undefined;
+  // the API refuses the approval of an own key itself (HardwareKeySelfApproval, explained below)
+  it('offers the approval of every key when the API does not say whose key it is', async () => {
     render(<AdminHardwareKeysScreen />);
     expect(within(await section('Waiting for approval')).getAllByRole('button', { name: 'Approve' })).toHaveLength(2);
   });
