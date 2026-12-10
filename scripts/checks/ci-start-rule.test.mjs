@@ -202,6 +202,10 @@ const isCall = (tokens, name) =>
 export function laterStepAllowed(condition) {
   if (condition === undefined || condition === null) return true;
   const text = normalize(String(condition));
+  // GitHub's template reader splits every `${{` of a raw value into format(...) with the inner expression as an
+  // argument, whatever quotes surround it: `success() && '${{ always() }}'` runs always(), drops the implicit
+  // success() && and runs. After one outer `${{ }}` around the whole value is removed, any `${{` or `}}` left is refused.
+  if (text.includes('${{') || text.includes('}}')) return false;
   if (!STATUS_FUNCTION.test(text)) return true;
   const tokens = unwrap(tokenize(text));
   if (isCall(tokens, 'success') || isCall(tokens, 'cancelled')) return true;
@@ -1853,6 +1857,12 @@ test('every canceller enters exactly the group of its target for a pushed branch
   assert.deepEqual(triggers(lightCanceller).push['branches-ignore'], PUSH_BRANCHES);
 });
 
+export const EMBEDDED_TEMPLATE_CONDITIONS = [
+  "success() && '${{ always() }}'",
+  "success() && '${{ success() }}'",
+  "success() && github.ref != '${{ always() }}'",
+  "success() && 'x${{ failure() }}y'",
+];
 export const COERCION_CONDITIONS = [
   "always() && 1 == '1'",
   'always() && null == 0',
@@ -1895,6 +1905,11 @@ test('a later light step is allowed only without a status function or as success
     '(success()) || always()',
     'true && success()',
     'success()&&x || failure()',
+    // An embedded `${{ }}` (or a stray `}}`) is a template GitHub splits out, quotes or not.
+    ...EMBEDDED_TEMPLATE_CONDITIONS,
+    "github.ref != '${{ always() }}'",
+    '${{ success() }} && ${{ always() }}',
+    "success() && 'a}}b'",
   ]) {
     assert.equal(laterStepAllowed(condition), false, String(condition));
   }
@@ -2104,6 +2119,11 @@ export const MUTATIONS = [
   ["R12 a later step on failure() == '1'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: failure() == '1'\n", ['c']],
   ['R13 a later step on success() == 0', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: success() == 0\n', ['c']],
   ["R14 a later step on always() && github.ref == 'refs/heads/main'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && github.ref == 'refs/heads/main'\n", ['c']],
+  // Embedded templates in a later step's raw `if:` (GitHub splits them out, quotes or not).
+  ["R15 a later step on success() && '${{ always() }}'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: success() && '${{ always() }}'\n", ['c']],
+  ["R16 a later step on success() && '${{ success() }}'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: success() && '${{ success() }}'\n", ['c']],
+  ["R17 a later step on success() && github.ref != '${{ always() }}'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: success() && github.ref != '${{ always() }}'\n", ['c']],
+  ["R18 a later step on success() && 'x${{ failure() }}y'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: success() && 'x${{ failure() }}y'\n", ['c']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],

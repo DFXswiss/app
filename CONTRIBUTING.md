@@ -488,8 +488,9 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `pr`, `head` and `base`, or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
   exactly the step that fails a dispatch whose branch moved (exactly the keys `name`, `if`, `env` and `run`: no
   `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass), or has a later step
-  whose `if:` could run after a failed first step. The rule is syntactic and holds for every event: after `${{ }}` is
-  unwrapped and with function names in any case, an `if:` without a status function (`success()`, `failure()`,
+  whose `if:` could run after a failed first step. The rule is syntactic and holds for every event: after one `${{ }}`
+  around the whole value is unwrapped, any `${{` or `}}` left is refused (GitHub splits every embedded template out of
+  a raw value, quotes or not, so `success() && '${{ always() }}'` would run); then, with function names in any case, an `if:` without a status function (`success()`, `failure()`,
   `always()`, `cancelled()`) is allowed, because GitHub adds `success() &&`; one with a status function is allowed only
   when it is exactly `success()`, exactly `cancelled()`, or a top-level conjunction whose first operand is exactly
   `success()` (`success() && …`, also `success() && (…)`). Everything else is refused, for example `always() == 1`,
