@@ -51,7 +51,7 @@ const word = (value: bigint) => value.toString(16).padStart(64, '0');
 type Answer = (params: any) => unknown;
 
 let answers: Record<string, Answer>;
-let ethereum: { request: jest.Mock; on: jest.Mock };
+let ethereum: { request: jest.Mock; on: jest.Mock; removeListener: jest.Mock };
 const originalLocation = window.location;
 
 function setup() {
@@ -94,6 +94,7 @@ beforeEach(() => {
       return answers[method](params);
     }),
     on: jest.fn(),
+    removeListener: jest.fn(),
   };
   (window as any).ethereum = ethereum;
   mockTimeout.mockImplementation((promise: Promise<unknown>) => promise);
@@ -179,6 +180,39 @@ describe('register', () => {
   });
 });
 
+describe('onWalletChange', () => {
+  it('calls the listener on every account and network switch until it unsubscribes', () => {
+    const listener = jest.fn();
+
+    const unsubscribe = setup().onWalletChange(listener);
+
+    expect(ethereum.on.mock.calls).toEqual([
+      ['accountsChanged', listener],
+      ['chainChanged', listener],
+    ]);
+    const listeners = Object.fromEntries(ethereum.on.mock.calls);
+    listeners.accountsChanged(['0xdef']);
+    listeners.chainChanged('0x89');
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    unsubscribe();
+
+    expect(ethereum.removeListener.mock.calls).toEqual([
+      ['accountsChanged', listener],
+      ['chainChanged', listener],
+    ]);
+  });
+
+  it('listens to nothing without an injected wallet', () => {
+    delete (window as any).ethereum;
+
+    const unsubscribe = setup().onWalletChange(jest.fn());
+
+    expect(() => unsubscribe()).not.toThrow();
+    expect(ethereum.on).not.toHaveBeenCalled();
+  });
+});
+
 describe('requestAccount', () => {
   beforeEach(() => {
     answers.eth_requestAccounts = () => [LOWER];
@@ -231,6 +265,13 @@ describe('requestBlockchain and requestBalance', () => {
     answers.eth_chainId = () => '0x89';
 
     await expect(setup().requestBlockchain()).resolves.toBe('chain-137');
+  });
+
+  it('returns the EIP-155 chain id of the wallet as a number', async () => {
+    answers.eth_chainId = () => '0x89';
+
+    await expect(setup().requestChainId()).resolves.toBe(137);
+    expect(requests()).toEqual([{ method: 'eth_chainId', params: [] }]);
   });
 
   it('returns the balance of the account in wei', async () => {
@@ -570,6 +611,34 @@ describe('createTransaction', () => {
   });
 });
 
+describe('sendTransaction', () => {
+  const transaction = {
+    chainId: '0x1',
+    from: LOWER,
+    to: TOKEN,
+    data: '0xa9059cbb',
+    value: '0x0',
+  };
+
+  it('hands the transaction to the wallet unchanged and returns the hash it answers without waiting to be mined', async () => {
+    await expect(setup().sendTransaction(transaction)).resolves.toBe(HASH);
+    expect(requests()).toEqual([{ method: 'eth_sendTransaction', params: [transaction] }]);
+  });
+
+  it('turns a cancel in the wallet into a rejection with the cancel code', async () => {
+    answers.eth_sendTransaction = () => Promise.reject({ code: 4001, message: 'User denied transaction signature.' });
+
+    await expect(setup().sendTransaction(transaction)).rejects.toMatchObject({ code: 4001 });
+  });
+
+  it('passes on another wallet error as the wallet gave it', async () => {
+    const error = { code: -32603, message: 'insufficient funds for gas', data: { reason: 'funds' } };
+    answers.eth_sendTransaction = () => Promise.reject(error);
+
+    await expect(setup().sendTransaction(transaction)).rejects.toBe(error);
+  });
+});
+
 describe('signEip7702Authorization', () => {
   const authData: Eip7702AuthorizationData = {
     contractAddress: '0xdelegate',
@@ -656,5 +725,28 @@ describe('EIP-5792 calls', () => {
     }
     // two account lookups, the capabilities, the calls and 120 status polls
     expect(ethereum.request).toHaveBeenCalledTimes(124);
+  });
+
+  it('reports no paymaster support when the wallet cannot tell its capabilities', async () => {
+    answers.wallet_getCapabilities = () => Promise.reject({ code: -32601, message: 'Method not found' });
+
+    await expect(setup().supportsEip5792Paymaster(1)).resolves.toBe(false);
+  });
+
+  it('refuses to send calls through a wallet without paymaster support', async () => {
+    answers.wallet_getCapabilities = () => ({ '0x1': { paymasterService: { supported: false } } });
+
+    await expect(setup().sendCallsWithPaymaster(calls, 'https://paymaster', 1)).rejects.toThrow(
+      'Your wallet does not support gasless transactions. Please update MetaMask to v12.20+ and enable Smart Account.',
+    );
+    expect(ethereum.request).not.toHaveBeenCalledWith(expect.objectContaining({ method: 'wallet_sendCalls' }));
+  });
+
+  it('fails when the wallet reports the calls as failed', async () => {
+    answers.wallet_getCapabilities = () => ({ '0x1': { paymasterService: { supported: true } } });
+    answers.wallet_sendCalls = () => ({ id: 'calls-id' });
+    answers.wallet_getCallsStatus = () => ({ status: 'FAILED' });
+
+    await expect(setup().sendCallsWithPaymaster(calls, 'https://paymaster', 1)).rejects.toThrow('Transaction failed');
   });
 });

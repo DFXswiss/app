@@ -55,14 +55,12 @@ services:
       # Overrides DISABLED_PROCESSES of env/api.env as a whole (environment wins over env_file), so it carries the full
       # list: the processes of env/api.env plus SupportDebug, which opens POST /v1/support/debug for the staff page
       # /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess setting), and
-      # the three a payment-link payment with an EVM wallet needs (the in-app wallet case of payment-links.spec.ts):
-      # PaymentLinkPayment, the request gate of the pay request and of the lnurlp callback and tx routes; Lightning,
-      # without which no pay request is answered (the API requires its Lightning transfer amount; the Spark client it
-      # starts cannot reach the Spark network here and logs that, the API stays up); and PaymentAddressPool, the job
-      # that fills the pool of EVM payment addresses from PAYMENT_EVM_SEED every minute (the only job switched on).
-      # It lives here because the agent platform cannot commit env/api.env: that file holds a throwaway test key that
-      # its commit check refuses. Change the list here; env/api.env keeps its older value.
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!SupportDebug"
+      # three for the payment links: PaymentLinkPayment is the request gate of the payment-link routes, Lightning the
+      # switch of the Lightning method every payment-link quote needs, and PaymentAddressPool the minute job that fills
+      # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy). It
+      # lives here because the agent platform cannot commit env/api.env: that file holds a throwaway test key that its
+      # commit check refuses. Change the list here; env/api.env keeps its older value.
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
     # unhandled rejection for the whole run, including ones introduced later, which is exactly the

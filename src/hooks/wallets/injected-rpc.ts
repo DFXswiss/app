@@ -342,6 +342,14 @@ export async function sendTransaction(
   return receipt.transactionHash;
 }
 
+/**
+ * Hands a transaction the API built (hex quantities) to the wallet as it is and returns the hash the wallet answers,
+ * without waiting until it is mined. A failure comes back as the wallet gave it, without web3's formatting.
+ */
+export async function submitTransaction(provider: InjectedProvider | undefined, transaction: object): Promise<string> {
+  return send(provider, 'eth_sendTransaction', [transaction]);
+}
+
 function getReceipt(provider: InjectedProvider | undefined, hash: string): Promise<Receipt | null> {
   return rpc(provider, 'eth_getTransactionReceipt', [hash], formatReceipt);
 }

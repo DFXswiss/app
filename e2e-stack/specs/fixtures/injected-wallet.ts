@@ -24,6 +24,9 @@ export async function injectWallet(
   await page.addInitScript(() => {
     const answerFor = (window as unknown as { e2eWalletAnswer: (m: string, p: unknown[]) => Promise<WalletAnswer> })
       .e2eWalletAnswer;
+    // the listeners the page registered, by event; emitWalletEvent calls them
+    const listeners: Record<string, ((...args: unknown[]) => void)[]> = {};
+    (window as unknown as { e2eWalletListeners: typeof listeners }).e2eWalletListeners = listeners;
     (window as unknown as { ethereum: unknown }).ethereum = {
       isMetaMask: true,
       request: async ({ method, params }: { method: string; params?: unknown[] }) => {
@@ -31,17 +34,35 @@ export async function injectWallet(
         if ('error' in reply) throw reply.error;
         return reply.result;
       },
-      on: () => undefined,
-      removeListener: () => undefined,
+      on: (event: string, listener: (...args: unknown[]) => void) => {
+        listeners[event] = [...(listeners[event] ?? []), listener];
+      },
+      removeListener: (event: string, listener: (...args: unknown[]) => void) => {
+        listeners[event] = (listeners[event] ?? []).filter((registered) => registered !== listener);
+      },
     };
   });
   return calls;
 }
 
 /**
+ * Emits an EIP-1193 event of the injected wallet (for example `chainChanged` with the new chain id, after the user
+ * switched the network in the wallet): calls every listener the page registered for it with `on`.
+ */
+export async function emitWalletEvent(page: Page, event: string, ...args: unknown[]): Promise<void> {
+  await page.evaluate(
+    ({ name, values }) => {
+      const listeners = (window as unknown as { e2eWalletListeners: Record<string, ((...a: unknown[]) => void)[]> })
+        .e2eWalletListeners;
+      for (const listener of listeners[name] ?? []) listener(...values);
+    },
+    { name: event, values: args },
+  );
+}
+
+/**
  * The answers of a wallet on Ethereum that holds `wallet`; `requestAccounts`, `sign`, `switchChain`, `addChain`
- * and `sendTransaction` decide the user's choice. `getBalance` answers `eth_getBalance` and `call` answers `eth_call`
- * in place of a chain node; without them the wallet refuses both as unsupported.
+ * and `sendTransaction` decide the user's choice.
  */
 export function walletAnswers(
   wallet: { address: string; privateKey: string },
@@ -52,8 +73,6 @@ export function walletAnswers(
     switchChain?: () => WalletAnswer;
     addChain?: () => WalletAnswer;
     sendTransaction?: () => WalletAnswer;
-    getBalance?: (address: string) => WalletAnswer;
-    call?: (call: { to: string; data: string }) => WalletAnswer;
   },
 ): (method: string, params: unknown[]) => Promise<WalletAnswer> {
   return async (method, params) => {
@@ -83,18 +102,6 @@ export function walletAnswers(
       case 'eth_sendTransaction':
         return (
           choice.sendTransaction?.() ?? { error: { code: 4200, message: 'Unsupported method eth_sendTransaction' } }
-        );
-      case 'eth_getBalance':
-        return (
-          choice.getBalance?.(String(params[0])) ?? {
-            error: { code: 4200, message: 'Unsupported method eth_getBalance' },
-          }
-        );
-      case 'eth_call':
-        return (
-          choice.call?.(params[0] as { to: string; data: string }) ?? {
-            error: { code: 4200, message: 'Unsupported method eth_call' },
-          }
         );
       case 'personal_sign': {
         const refusal = choice.sign?.();

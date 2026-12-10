@@ -12,7 +12,9 @@
 
 import type { Page } from '@playwright/test';
 import { ethers } from 'ethers';
+import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
+  apiDelete,
   apiGet,
   cleanupCreatedData,
   createBuy,
@@ -25,14 +27,11 @@ import {
   PARTNER_RETURN_URI,
   queryOne,
   queryRows,
-  required,
   test,
   TEST_IBAN,
-  testWallet,
   trackRow,
   waitForRow,
 } from './fixtures';
-import { injectWallet, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
 
 // ---------------------------------------------------------------------------
 // Types & helpers
@@ -203,104 +202,738 @@ async function fetchPaymentLinkDto(jwt: string, uniqueId: string, paymentLinkId:
 }
 
 // ---------------------------------------------------------------------------
-// In-app wallet payment
+// EVM payment with the quote's own address (in-app wallet, pay to address)
 // ---------------------------------------------------------------------------
 
-// The user agent of MetaMask's in-app browser on Android: useMetaMask().getWalletType() reads `MetaMask` in it, and
-// only then does PaymentLinkProvider offer the payment with the injected wallet.
-const METAMASK_IN_APP_USER_AGENT =
-  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 MetaMaskMobile/7.40.0';
-
-const ERC20 = new ethers.utils.Interface([
-  'function decimals() view returns (uint8)',
-  'function balanceOf(address owner) view returns (uint256)',
-  'function transfer(address to, uint256 amount) returns (bool)',
-]);
-
-interface PaymentAsset {
-  name: string;
-  type: string;
-  chainId: string;
-  decimals: number;
-}
-
-interface PayRequestBody {
-  quote?: { id: string };
-  callback?: string;
-  transferAmounts?: { method: string; minFee: number; assets: { asset: string; amount?: number }[] }[];
-}
-
-/** The Ethereum assets the API offers for payment-link payments, by name. */
-async function ethereumPaymentAssets(): Promise<Map<string, PaymentAsset>> {
-  const rows = await queryRows<PaymentAsset>(
-    `SELECT name, type, "chainId" AS "chainId", decimals FROM asset
-     WHERE blockchain = 'Ethereum' AND "paymentEnabled" = true`,
-  );
-  return new Map(rows.map((row) => [row.name, row]));
-}
-
 /**
- * A payment link of a new merchant with a pending payment of `amount` CHF, set up as the API needs it to answer an
- * anonymous visitor: the merchant is open to anonymous invoices (a staff setting in `user_data.paymentLinksConfig`
- * that no customer endpoint writes) and the sell route has its base route with a label, which the pay request
- * names (`route`). Returns the URL of `/pl` for it, which the API answers through GET /v1/paymentLink/payment.
+ * A payment link whose quote the API prices and hands EVM payment details for: the API's lnurlp forwarder routes a link
+ * id with the `pl_` prefix only (LnUrlForwardService.PAYMENT_LINK_PREFIX) and a payment-link answer reads the label of
+ * the route behind the sell route, so the factory's link gets both, as a link the API creates has them. `standards`
+ * replaces the link's standards (default: OpenCryptoPay only). Returns the `lightning=` parameter of the pay page.
  */
-async function payablePaymentLink(tag: string, amount: number): Promise<{ path: string }> {
-  const merchant = await createUser({ tag, language: 'EN', kycLevel: 30, completePersonalData: true });
-  const externalId = `e2e-${tag}-${Date.now()}`;
-  const pl = await createPaymentLink(merchant.jwt, { tag, amount, label: `e2e-${tag}`, externalId });
-  const routeId = required(pl.routeId, 'payment link sell route');
-  required(pl.paymentId, 'pending payment of the payment link');
+async function payableLink(
+  tag: string,
+  standards?: string[],
+): Promise<{ lightning: string; paymentId: number; uniqueId: string; paymentLinkId: number; ownerJwt: string }> {
+  const user = await createUser({ tag, language: 'EN', kycLevel: 30, completePersonalData: true });
+  const pl = await createPaymentLink(user.jwt, { tag, amount: 10, label: `e2e-${tag}` });
+  if (!pl.paymentId || !pl.routeId) throw new Error('payableLink: the factory created no payment or route');
 
-  const baseRoute = required(
-    await queryOne<{ id: number }>(`INSERT INTO route (label) VALUES ($1) RETURNING id`, [`e2e-${tag}-${Date.now()}`]),
-    'base route of the payment link',
-  );
-  trackRow('route', baseRoute.id);
-  await queryRows(`UPDATE deposit_route SET "routeId" = $1 WHERE id = $2`, [baseRoute.id, routeId]);
-  const config = await queryOne<{ paymentLinksConfig: string | null }>(
-    `SELECT "paymentLinksConfig" FROM user_data WHERE id = $1`,
-    [merchant.userDataId],
-  );
-  const merged = { ...(config?.paymentLinksConfig ? JSON.parse(config.paymentLinksConfig) : {}) };
-  merged.allowAnonymousInvoices = true;
-  await queryRows(`UPDATE user_data SET "paymentLinksConfig" = $1 WHERE id = $2`, [
-    JSON.stringify(merged),
-    merchant.userDataId,
+  const uniqueId = `pl_${pl.uniqueId}`;
+  const route = await queryOne<{ id: number }>(`INSERT INTO route (label) VALUES ($1) RETURNING id`, [
+    `e2e-${pl.uniqueId}`,
+  ]);
+  if (!route) throw new Error('payableLink: failed to insert the route label');
+  trackRow('route', route.id);
+  await queryRows(`UPDATE deposit_route SET "routeId" = $1 WHERE id = $2`, [route.id, pl.routeId]);
+  await queryRows(`UPDATE payment_link SET "uniqueId" = $1, config = $2 WHERE id = $3`, [
+    uniqueId,
+    standards ? JSON.stringify({ standards }) : null,
+    pl.paymentLinkId,
   ]);
 
   return {
-    path: `/pl?routeId=${routeId}&externalId=${encodeURIComponent(externalId)}&amount=${amount}&currency=CHF`,
+    lightning: lnurlEncode(`http://localhost:3000/v1/lnurlp/${uniqueId}`),
+    paymentId: pl.paymentId,
+    uniqueId,
+    paymentLinkId: pl.paymentLinkId,
+    ownerJwt: user.jwt,
   };
 }
 
-/** An ABI-encoded uint256 as `eth_call` returns it. */
-function uint256(value: ethers.BigNumberish): WalletAnswer {
-  return { result: ethers.utils.defaultAbiCoder.encode(['uint256'], [value]) };
+/** A new pending payment of the link, written the way the payment-link factory writes one. */
+async function createPaymentLinkPayment(paymentLinkId: number, tag: string): Promise<number> {
+  const fiat = await queryOne<{ id: number }>(`SELECT id FROM fiat WHERE name = 'CHF' LIMIT 1`);
+  if (!fiat) throw new Error('CHF fiat not seeded');
+  const row = await queryOne<{ id: number }>(
+    `INSERT INTO payment_link_payment
+       ("linkId", "uniqueId", status, amount, "currencyId", mode, "expiryDate", "txCount", "isConfirmed")
+     VALUES ($1, $2, 'Pending', 10, $3, 'Single', $4, 0, false) RETURNING id`,
+    [
+      paymentLinkId,
+      `plp${tag}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 32),
+      fiat.id,
+      new Date(Date.now() + 24 * 60 * 60 * 1000),
+    ],
+  );
+  if (!row) throw new Error('createPaymentLinkPayment: no row');
+  trackRow('payment_link_payment', row.id);
+  return row.id;
 }
 
-/** The decimal string of a number of smallest units in the payment URI, which may be in exponent notation. */
-function smallestUnits(text: string): string {
-  const [mantissa, exponent = '0'] = text.toLowerCase().split('e');
-  const [whole, fraction = ''] = mantissa.split('.');
-  const shift = Number(exponent) - fraction.length;
-  if (shift < 0) throw new Error(`payment URI amount ${text} is no whole number of smallest units`);
-  return BigInt(`${whole}${fraction}${'0'.repeat(shift)}`).toString();
+/**
+ * The pool of per-quote EVM addresses is filled by the API's minute job (PaymentEvmAddressService.refillPool) and an
+ * address is handed out only after it has been stored for 60 seconds, so a fresh stack needs up to about two minutes
+ * before the first EVM quote gets its address.
+ */
+async function waitForAssignableEvmAddress(): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        (
+          await queryOne<{ n: number }>(
+            `SELECT COUNT(*)::int AS n FROM payment_evm_address
+             WHERE "quoteId" IS NULL AND created <= now() - interval '70 seconds'`,
+          )
+        )?.n ?? 0,
+      { message: 'the API fills its pool of EVM payment addresses', timeout: 200_000, intervals: [5_000] },
+    )
+    .toBeGreaterThan(0);
 }
 
-/** The parts of an EIP-681 payment URI the API gives for an EVM payment. */
-function paymentUri(uri: string): { target: string; recipient?: string; amount: string } {
-  const match = /^ethereum:(0x[0-9a-fA-F]{40})(?:@\d+)?(\/transfer)?\?(.*)$/.exec(uri);
-  if (!match) throw new Error(`unexpected payment URI ${uri}`);
-  const params = new URLSearchParams(match[3]);
-  return match[2]
-    ? {
-        target: match[1],
-        recipient: required(params.get('address'), 'recipient in the payment URI'),
-        amount: smallestUnits(required(params.get('uint256'), 'amount in the payment URI')),
+/** The per-quote EVM address the API assigned to the quote `quoteUniqueId`, or undefined. */
+async function addressOfQuote(quoteUniqueId: string): Promise<string | undefined> {
+  const row = await queryOne<{ address: string }>(
+    `SELECT a.address FROM payment_evm_address a JOIN payment_quote q ON q.id = a."quoteId" WHERE q."uniqueId" = $1`,
+    [quoteUniqueId],
+  );
+  return row?.address;
+}
+
+const IN_APP_USER_AGENT =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 MetaMaskMobile/7.40.0';
+const PAYER = '0x00000000000000000000000000000000000E2E01';
+// the account the API's loc chain stand-in answers with no token and no coin (LOC_EMPTY_ACCOUNT of the backend),
+// checksummed as the wallet names it
+const EMPTY_ACCOUNT = ethers.utils.getAddress('0x00000000000000000000000000000000000e2e00');
+const SENT_TX_HASH = `0x${'5e'.repeat(32)}`;
+const ERC20 = new ethers.utils.Interface(['function transfer(address to, uint256 amount)']);
+
+interface WalletTransaction {
+  chainId: string;
+  from: string;
+  to: string;
+  data: string;
+  value: string;
+}
+
+interface InAppWallet {
+  /** the chain the wallet is on, as eth_chainId answers it */
+  chainId: string;
+  /** the wallet's account (default PAYER, which the stand-in funds) */
+  account?: string;
+  /** what eth_sendTransaction answers, also later (a wallet dialog the visitor leaves open) */
+  sendAnswer: () => WalletAnswer | Promise<WalletAnswer>;
+  /** the transactions the page asked the wallet to send */
+  sent: WalletTransaction[];
+}
+
+/**
+ * The wallet of an in-app wallet browser (MetaMask mobile), an external provider: the account and the chain the test
+ * sets, and the answer to eth_sendTransaction the test chooses. The API reads the balances and builds the transaction;
+ * the wallet only names its account and chain and sends what it is handed.
+ */
+async function injectInAppWallet(page: Page, wallet: InAppWallet): Promise<void> {
+  await injectWallet(page, (method, params) => {
+    switch (method) {
+      case 'eth_accounts':
+      case 'eth_requestAccounts':
+        return { result: [wallet.account ?? PAYER] };
+      case 'eth_chainId':
+        return { result: wallet.chainId };
+      case 'net_version':
+        return { result: String(parseInt(wallet.chainId, 16)) };
+      case 'eth_sendTransaction':
+        wallet.sent.push(params[0] as WalletTransaction);
+        return wallet.sendAnswer();
+      default:
+        return { error: { code: 4200, message: `Unsupported method ${method}` } };
+    }
+  });
+}
+
+/** Whether `response` is the API's answer for the in-app wallet: of the tap on Pay (`send`) or of the wallet check. */
+function isWalletAnswer(response: { url: () => string }, send: boolean): boolean {
+  const url = response.url();
+  return url.includes('/v1/lnurlp/wallet/') && url.includes('send=true') === send;
+}
+
+test.describe('Payment links: EVM payment to the own address of the quote', () => {
+  test.afterAll(async () => {
+    await cleanupCreatedData();
+  });
+
+  test('pay to address: the Ethereum payment details name the address the API assigned to this quote', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await waitForAssignableEvmAddress();
+    const link = await payableLink('pl-p2a', ['OpenCryptoPay', 'PayToAddress']);
+
+    await page.goto(`/pl?lightning=${encodeURIComponent(link.lightning)}`);
+    await waitForPublicPath(page, '/pl');
+
+    const details = page.waitForResponse(
+      (response) => response.url().includes('/v1/lnurlp/cb/') && response.url().includes('method=Ethereum'),
+      { timeout: 60_000 },
+    );
+    // the standards sit in the collapsed payment details
+    await page.getByText('Payment details', { exact: true }).click({ timeout: 30_000 });
+    await page
+      .getByRole('button', { name: /OpenCryptoPay\.io/ })
+      .first()
+      .click({ timeout: 30_000 });
+    await page.getByRole('button', { name: /^Ethereum address/ }).click({ timeout: 30_000 });
+    const response = await details;
+    expect(response.status()).toBe(200);
+
+    const { uri } = (await response.json()) as { uri: string };
+    const quote = new URL(response.url()).searchParams.get('quote') as string;
+    const [, payTo] = /[?&]address=(0x[0-9a-fA-F]{40})/.exec(uri) ?? [];
+    expect(uri.startsWith('ethereum:'), 'an EIP-681 payment URI').toBe(true);
+    expect(uri).toContain('@1/');
+    expect(payTo, 'the URI pays an address of its own').toBeTruthy();
+    expect((await addressOfQuote(quote))?.toLowerCase()).toBe(payTo.toLowerCase());
+
+    // the page shows that address, shortened in the middle to the width of the page: what it shows of its start and
+    // its end is the start and the end of the assigned address
+    const shownAddress = page
+      .getByText(new RegExp(`^${payTo.slice(0, 8)}[0-9a-fA-F]*(\\.\\.\\.)?[0-9a-fA-F]*${payTo.slice(-6)}$`))
+      .first();
+    await expect(shownAddress).toBeVisible();
+    const [shownStart, shownEnd = ''] = ((await shownAddress.textContent()) ?? '').split('...');
+    expect(payTo.startsWith(shownStart)).toBe(true);
+    expect(payTo.endsWith(shownEnd)).toBe(true);
+    await expect(page.getByText('Ethereum', { exact: true }).first()).toBeVisible();
+
+    // no other quote holds it
+    const holders = await queryRows<{ quoteId: number }>(
+      `SELECT "quoteId" FROM payment_evm_address WHERE lower(address) = lower($1)`,
+      [payTo],
+    );
+    expect(holders).toHaveLength(1);
+  });
+
+  // The API decides how the in-app wallet pays (the chain check, the asset and balance, the sent state); the page only
+  // names the wallet's account and chain, has the wallet send the API's transaction, reports its hash and shows the
+  // answer. The API's loc chain stand-in answers every balanceOf with one million tokens (none for EMPTY_ACCOUNT) and
+  // knows no transaction the wallet sends, so a coin payment and a reverted, misdirected or foreign-account
+  // transaction are proven by the unit tests of both repositories, not here.
+  test.describe('in-app wallet browser', () => {
+    test.use({ userAgent: IN_APP_USER_AGENT });
+
+    const PAYABLE = /^Complete this payment using [\d.]+ \S+ on Ethereum\.$/;
+    const REPORT_AGAIN = 'Report the payment again';
+    const SENT_NOTICE = 'Payment sent, waiting for its confirmation.';
+
+    async function openPayPage(page: Page, tag: string, wallet: InAppWallet, offered = true) {
+      await waitForAssignableEvmAddress();
+      const link = await payableLink(tag);
+      await injectInAppWallet(page, wallet);
+      await page.goto(`/pl?lightning=${encodeURIComponent(link.lightning)}`);
+      if (offered) await expect(page.getByText(PAYABLE)).toBeVisible({ timeout: 30_000 });
+      return link;
+    }
+
+    /**
+     * The in-app wallet reports the API recorded for the quotes of the payment `paymentId`: the rows of the append-only
+     * table payment_quote_wallet_report (a refused report keeps its row, with refusedDate).
+     */
+    async function walletReportsOfPayment(paymentId: number): Promise<number> {
+      const row = await queryOne<{ n: number }>(
+        `SELECT COUNT(*)::int AS n FROM payment_quote_wallet_report r
+         JOIN payment_quote q ON q.id = r."quoteId"
+         WHERE q."paymentId" = $1`,
+        [paymentId],
+      );
+      return row?.n ?? 0;
+    }
+
+    /** The rows of payment_quote_wallet_report for the quotes of the payment `paymentId`, oldest first. */
+    async function walletReportRows(paymentId: number) {
+      return queryRows<{ txId: string; account: string; provenDate: Date | null; refusedDate: Date | null }>(
+        `SELECT r."txId", r.account, r."provenDate", r."refusedDate" FROM payment_quote_wallet_report r
+         JOIN payment_quote q ON q.id = r."quoteId"
+         WHERE q."paymentId" = $1
+         ORDER BY r.id`,
+        [paymentId],
+      );
+    }
+
+    /** That the payment `paymentId` holds exactly one report of the payer's transfer, not yet proven and not refused. */
+    async function expectOneUnprovenReport(paymentId: number): Promise<void> {
+      expect(await walletReportRows(paymentId)).toEqual([
+        { txId: SENT_TX_HASH, account: PAYER.toLowerCase(), provenDate: null, refusedDate: null },
+      ]);
+    }
+
+    /** The report of the wallet's transfer the page holds in the session store, or null. */
+    async function heldReport(page: Page): Promise<Record<string, string> | null> {
+      const stored = await page.evaluate(() => window.sessionStorage.getItem('dfx.paymentLinkReport'));
+      return stored ? (JSON.parse(stored) as Record<string, string>) : null;
+    }
+
+    // The API records every report of the account unless its node shows that it cannot be the account's transfer. Its
+    // loc chain stand-in knows no transaction the injected wallet answers, so the report is recorded unproven (the API
+    // checks it again later), and the API answers Sent for it: the page shows the payment as sent.
+    test('sends exactly the transaction the API builds, reports it with the account and shows it sent, also after a reload', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = { chainId: '0x1', sent: [], sendAnswer: () => ({ result: SENT_TX_HASH }) };
+      const link = await openPayPage(page, 'pl-inapp-sent', wallet);
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+      const reportAgain = page.getByRole('button', { name: REPORT_AGAIN, exact: true });
+
+      const tap = page.waitForResponse((r) => isWalletAnswer(r, true));
+      const report = page.waitForResponse((r) => r.url().includes('/v1/lnurlp/tx/'));
+      await pay.click();
+
+      const tapResponse = await tap;
+      expect(tapResponse.status()).toBe(200);
+      const answer = (await tapResponse.json()) as { state: string; amount: number; transaction: WalletTransaction };
+      expect(answer.state).toBe('Payable');
+      const reportResponse = await report;
+      const reportUrl = new URL(reportResponse.url());
+      const quote = reportUrl.searchParams.get('quote') as string;
+      const quoteAddress = await addressOfQuote(quote);
+      expect(quoteAddress, 'the API assigned the quote its own address').toBeTruthy();
+
+      // the wallet got the API's transaction unchanged: the dEURO contract moves the amount to the quote's own address;
+      // it carries no gas price, the wallet sets the fee
+      const dEuro = await queryOne<{ chainId: string }>(
+        `SELECT "chainId" FROM asset WHERE "uniqueName" = 'Ethereum/dEURO'`,
+      );
+      expect(wallet.sent).toEqual([answer.transaction]);
+      const { transaction } = answer;
+      expect(transaction.chainId).toBe('0x1');
+      expect(transaction.from.toLowerCase()).toBe(PAYER.toLowerCase());
+      expect(transaction.to.toLowerCase()).toBe(dEuro?.chainId.toLowerCase());
+      expect(ethers.BigNumber.from(transaction.value).isZero()).toBe(true);
+      for (const feeField of ['gasPrice', 'maxFeePerGas', 'maxPriorityFeePerGas']) {
+        expect(transaction).not.toHaveProperty(feeField);
+        expect(wallet.sent[0]).not.toHaveProperty(feeField);
       }
-    : { target: match[1], amount: smallestUnits(required(params.get('value'), 'value in the payment URI')) };
-}
+      const [to, amount] = ERC20.decodeFunctionData('transfer', transaction.data);
+      expect((to as string).toLowerCase()).toBe(quoteAddress?.toLowerCase());
+      // dEURO has 18 decimals
+      expect(Number(ethers.utils.formatUnits(amount as ethers.BigNumber, 18))).toBeCloseTo(answer.amount, 6);
+
+      // the report carries the hash and the account; the API records it, unproven, as the account's report
+      expect(reportResponse.status()).toBe(200);
+      expect(reportUrl.searchParams.get('tx')).toBe(SENT_TX_HASH);
+      expect(reportUrl.searchParams.get('method')).toBe('Ethereum');
+      expect(reportUrl.searchParams.get('account')?.toLowerCase()).toBe(PAYER.toLowerCase());
+
+      // the API answers Sent: the payment shows as sent, no second transfer, no hash held
+      const sentNotice = page.getByText(SENT_NOTICE, { exact: true });
+      await expect(sentNotice).toBeVisible({ timeout: 30_000 });
+      await expect(pay).toHaveCount(0);
+      await expect(reportAgain).toHaveCount(0);
+      expect(await heldReport(page)).toBeNull();
+      await expectOneUnprovenReport(link.paymentId);
+
+      // a reload: the API answers Sent again, nothing is reported again
+      const reports: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().includes('/v1/lnurlp/tx/')) reports.push(request.url());
+      });
+      const reloaded = page.waitForResponse((r) => isWalletAnswer(r, false));
+      await page.reload();
+      expect(await (await reloaded).json()).toMatchObject({ state: 'Sent' });
+      await expect(sentNotice).toBeVisible({ timeout: 30_000 });
+      await expect(pay).toHaveCount(0);
+      expect(reports).toHaveLength(0);
+      expect(wallet.sent).toHaveLength(1);
+      expect(await heldReport(page)).toBeNull();
+      await expectOneUnprovenReport(link.paymentId);
+    });
+
+    test('ends a transfer the visitor cancels in the wallet without an error or a report, and pays on the next tap', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      let cancel = true;
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        sent: [],
+        sendAnswer: () =>
+          cancel
+            ? { error: { code: 4001, message: 'MetaMask Tx Signature: User denied transaction signature.' } }
+            : { result: SENT_TX_HASH },
+      };
+      await openPayPage(page, 'pl-inapp-cancel', wallet);
+      const reports: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().includes('/v1/lnurlp/tx/')) reports.push(request.url());
+      });
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+      const reportAgain = page.getByRole('button', { name: REPORT_AGAIN, exact: true });
+
+      await pay.click();
+      await expect.poll(() => wallet.sent.length, { timeout: 30_000 }).toBe(1);
+
+      // no error, nothing reported or held, the payment stays open
+      await expect(pay).toBeEnabled({ timeout: 30_000 });
+      await expect(page.getByText(/User denied transaction signature/)).toHaveCount(0);
+      await expect(reportAgain).toHaveCount(0);
+      expect(reports).toHaveLength(0);
+      expect(await heldReport(page)).toBeNull();
+
+      // the visitor pays after all
+      cancel = false;
+      const report = page.waitForResponse((r) => r.url().includes('/v1/lnurlp/tx/'));
+      await pay.click();
+      expect((await report).status()).toBe(200);
+      await expect(page.getByText(SENT_NOTICE, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(pay).toHaveCount(0);
+      await expect(reportAgain).toHaveCount(0);
+      expect(wallet.sent).toHaveLength(2);
+    });
+
+    // The API refuses a report with 400 for every transaction that cannot pay the quote. Its loc chain stand-in knows no
+    // browser transaction, so the refusal reachable here is the invalid transaction id; the page shows every refusal
+    // alike, with the API's message, and offers Pay again.
+    test('shows the message of a refused report and pays on the next tap', async ({ page }) => {
+      test.setTimeout(300_000);
+      // the first answer is no transaction hash (the API refuses it), the second one is
+      let hash = '0x5e5e';
+      const wallet: InAppWallet = { chainId: '0x1', sent: [], sendAnswer: () => ({ result: hash }) };
+      const link = await openPayPage(page, 'pl-inapp-refused', wallet);
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+      const reportAgain = page.getByRole('button', { name: REPORT_AGAIN, exact: true });
+
+      const refused = page.waitForResponse((r) => r.url().includes('/v1/lnurlp/tx/'));
+      await pay.click();
+      const refusedResponse = await refused;
+      expect(refusedResponse.status()).toBe(400);
+      const { message } = (await refusedResponse.json()) as { message: string };
+      expect(message, 'the refusal names its reason').toBeTruthy();
+
+      const refusal = page.getByText(message, { exact: true });
+      await expect(refusal).toBeVisible();
+      await expect(pay).toBeVisible();
+      await expect(reportAgain).toHaveCount(0);
+      expect(await heldReport(page)).toBeNull();
+      // the refusal recorded no report of the payer that is not refused
+      expect((await walletReportRows(link.paymentId)).filter((row) => !row.refusedDate)).toEqual([]);
+
+      hash = SENT_TX_HASH;
+      const accepted = page.waitForResponse((r) => r.url().includes('/v1/lnurlp/tx/'));
+      await pay.click();
+      expect((await accepted).status()).toBe(200);
+
+      await expect(page.getByText(SENT_NOTICE, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(refusal).toHaveCount(0);
+      await expect(pay).toHaveCount(0);
+      expect(wallet.sent).toHaveLength(2);
+      expect((await walletReportRows(link.paymentId)).filter((row) => !row.refusedDate)).toEqual([
+        { txId: SENT_TX_HASH, account: PAYER.toLowerCase(), provenDate: null, refusedDate: null },
+      ]);
+    });
+
+    // A report that never reaches the API (here answered with 503 by the browser itself, in place of a lost request)
+    // leaves the page holding the wallet's hash: it reports the same transfer again, never a second one.
+    test('offers to report a lost report again instead of Pay, and shows the payment sent once the API has it', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = { chainId: '0x1', sent: [], sendAnswer: () => ({ result: SENT_TX_HASH }) };
+      const link = await openPayPage(page, 'pl-inapp-lost-report', wallet);
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+      const reportAgain = page.getByRole('button', { name: REPORT_AGAIN, exact: true });
+      const reports: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().includes('/v1/lnurlp/tx/')) reports.push(request.url());
+      });
+      await page.route(
+        (url) => url.pathname.includes('/v1/lnurlp/tx/'),
+        (route) =>
+          route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({ statusCode: 503, message: 'Service Unavailable' }),
+          }),
+        { times: 1 },
+      );
+
+      await pay.click();
+
+      await expect(page.getByText('Service Unavailable', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(reportAgain).toBeVisible();
+      await expect(pay).toHaveCount(0);
+      expect(reports).toHaveLength(1);
+      expect(await walletReportsOfPayment(link.paymentId)).toBe(0);
+
+      const report = page.waitForResponse((r) => r.url().includes('/v1/lnurlp/tx/'));
+      await reportAgain.click();
+      const reportResponse = await report;
+      expect(reportResponse.status()).toBe(200);
+      expect(reports).toHaveLength(2);
+      expect(reports[1]).toBe(reports[0]);
+      expect(new URL(reportResponse.url()).searchParams.get('tx')).toBe(SENT_TX_HASH);
+
+      // the report reached the API, which records it and answers Sent: the hash is no longer held
+      await expect(page.getByText(SENT_NOTICE, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('Service Unavailable', { exact: true })).toHaveCount(0);
+      await expect(reportAgain).toHaveCount(0);
+      await expect(pay).toHaveCount(0);
+      expect(await heldReport(page)).toBeNull();
+      await expectOneUnprovenReport(link.paymentId);
+      expect(wallet.sent).toHaveLength(1);
+    });
+
+    test('shows a wallet error of a tap with Pay, and pays on the next tap', async ({ page }) => {
+      test.setTimeout(300_000);
+      let fail = true;
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        sent: [],
+        sendAnswer: () =>
+          fail ? { error: { code: -32603, message: 'insufficient funds for gas' } } : { result: SENT_TX_HASH },
+      };
+      const link = await openPayPage(page, 'pl-inapp-wallet-error', wallet);
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+      const reports: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().includes('/v1/lnurlp/tx/')) reports.push(request.url());
+      });
+
+      await pay.click();
+
+      // the wallet refused to send on the payment the page shows: its error, Pay again, nothing reported or held
+      const walletError = page.getByText('insufficient funds for gas', { exact: true });
+      await expect(walletError).toBeVisible({ timeout: 30_000 });
+      await expect(pay).toBeEnabled();
+      await expect(page.getByText(PAYABLE)).toBeVisible();
+      expect(reports).toHaveLength(0);
+      expect(await heldReport(page)).toBeNull();
+      expect(await walletReportsOfPayment(link.paymentId)).toBe(0);
+
+      // the next tap pays: the wallet sends the API's transaction, the API records the report and answers Sent
+      fail = false;
+      const tap = page.waitForResponse((r) => isWalletAnswer(r, true));
+      const report = page.waitForResponse((r) => r.url().includes('/v1/lnurlp/tx/'));
+      await pay.click();
+      const { transaction } = (await (await tap).json()) as { transaction: WalletTransaction };
+      expect((await report).status()).toBe(200);
+      expect(wallet.sent).toHaveLength(2);
+      expect(wallet.sent[1]).toEqual(transaction);
+      await expect(page.getByText(SENT_NOTICE, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(walletError).toHaveCount(0);
+      await expect(pay).toHaveCount(0);
+      await expectOneUnprovenReport(link.paymentId);
+    });
+
+    test('drops the wallet error of a tap when the wallet switches its account or network', async ({ page }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        sent: [],
+        sendAnswer: () => ({ error: { code: -32603, message: 'insufficient funds for gas' } }),
+      };
+      await openPayPage(page, 'pl-inapp-wallet-error-switch', wallet);
+      const walletError = page.getByText('insufficient funds for gas', { exact: true });
+
+      await page.getByRole('button', { name: 'Pay', exact: true }).click();
+      await expect(walletError).toBeVisible({ timeout: 30_000 });
+
+      // the visitor switches the wallet's network: the new check decides what the page shows
+      wallet.chainId = '0xa86a';
+      const switched = page.waitForResponse((r) => isWalletAnswer(r, false), { timeout: 30_000 });
+      await emitWalletEvent(page, 'chainChanged', '0xa86a');
+      expect(await (await switched).json()).toMatchObject({ state: 'UnsupportedBlockchain' });
+      await expect(page.getByText('Selected blockchain is not supported', { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(walletError).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Pay', exact: true })).toHaveCount(0);
+
+      // and back, by its account: the new check offers Pay, still without the old error
+      wallet.chainId = '0x1';
+      const back = page.waitForResponse((r) => isWalletAnswer(r, false), { timeout: 30_000 });
+      await emitWalletEvent(page, 'accountsChanged', [PAYER]);
+      expect(await (await back).json()).toMatchObject({ state: 'Payable' });
+      await expect(page.getByText(PAYABLE)).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Pay', exact: true })).toBeVisible();
+      await expect(walletError).toHaveCount(0);
+      expect(wallet.sent).toHaveLength(1);
+    });
+
+    test('shows that a wallet without funds cannot pay, and offers Pay once the wallet switches to a funded account', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        account: EMPTY_ACCOUNT,
+        sent: [],
+        sendAnswer: () => ({ result: SENT_TX_HASH }),
+      };
+      const checked = page.waitForResponse((r) => isWalletAnswer(r, false), { timeout: 30_000 });
+      await openPayPage(page, 'pl-inapp-insufficient', wallet, false);
+      const checkedResponse = await checked;
+      expect(new URL(checkedResponse.url()).searchParams.get('account')).toBe(EMPTY_ACCOUNT);
+      expect(await checkedResponse.json()).toMatchObject({ state: 'InsufficientBalance', blockchain: 'Ethereum' });
+
+      const insufficient = page.getByText(
+        'Your wallet does not hold enough funds for this payment on its current network.',
+        { exact: true },
+      );
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+      await expect(insufficient).toBeVisible({ timeout: 30_000 });
+      await expect(pay).toHaveCount(0);
+
+      // the visitor switches the wallet to the funded account, which reports it
+      wallet.account = PAYER;
+      const rechecked = page.waitForResponse((r) => isWalletAnswer(r, false), { timeout: 30_000 });
+      await emitWalletEvent(page, 'accountsChanged', [PAYER]);
+      expect(new URL((await rechecked).url()).searchParams.get('account')?.toLowerCase()).toBe(PAYER.toLowerCase());
+      await expect(page.getByText(PAYABLE)).toBeVisible({ timeout: 30_000 });
+      await expect(pay).toBeVisible();
+      await expect(insufficient).toHaveCount(0);
+      expect(wallet.sent).toHaveLength(0);
+    });
+
+    test('shows the message of a wallet check the API refuses, without Pay', async ({ page }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = { chainId: '0x0', sent: [], sendAnswer: () => ({ result: SENT_TX_HASH }) };
+      const checked = page.waitForResponse((r) => isWalletAnswer(r, false), { timeout: 30_000 });
+      await openPayPage(page, 'pl-inapp-invalid-chain', wallet, false);
+      const checkedResponse = await checked;
+      expect(new URL(checkedResponse.url()).searchParams.get('chain')).toBe('0');
+      expect(checkedResponse.status()).toBe(400);
+      const { message } = (await checkedResponse.json()) as { message: string };
+      expect(message).toMatch(/invalid chain/i);
+
+      await expect(page.getByText(message, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Pay', exact: true })).toHaveCount(0);
+      expect(wallet.sent).toHaveLength(0);
+    });
+
+    test('offers no Pay while the wallet is on a chain that is no payment-link chain, and pays once it is switched back', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      // Avalanche C-Chain (43114) is no payment-link chain at all, so the API answers UnsupportedBlockchain whatever
+      // EVM chains the quote offers
+      const wallet: InAppWallet = { chainId: '0xa86a', sent: [], sendAnswer: () => ({ result: SENT_TX_HASH }) };
+      const checked = page.waitForResponse((r) => isWalletAnswer(r, false), { timeout: 30_000 });
+      await openPayPage(page, 'pl-inapp-network', wallet, false);
+      const checkedResponse = await checked;
+      expect(new URL(checkedResponse.url()).searchParams.get('chain')).toBe('43114');
+      expect(await checkedResponse.json()).toMatchObject({ state: 'UnsupportedBlockchain' });
+
+      const unsupported = page.getByText('Selected blockchain is not supported', { exact: true });
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+      await expect(unsupported).toBeVisible({ timeout: 30_000 });
+      await expect(pay).toHaveCount(0);
+      expect(wallet.sent).toHaveLength(0);
+
+      // the visitor switches the wallet back to Ethereum, which reports it
+      wallet.chainId = '0x1';
+      await emitWalletEvent(page, 'chainChanged', '0x1');
+      await expect(page.getByText(PAYABLE)).toBeVisible({ timeout: 30_000 });
+      await expect(unsupported).toHaveCount(0);
+
+      const report = page.waitForResponse((r) => r.url().includes('/v1/lnurlp/tx/'));
+      await pay.click();
+      expect((await report).status()).toBe(200);
+      await expect(page.getByText(SENT_NOTICE, { exact: true })).toBeVisible({ timeout: 30_000 });
+      expect(wallet.sent).toHaveLength(1);
+      expect(wallet.sent[0].chainId).toBe('0x1');
+    });
+
+    test("offers the link's next payment again once the merchant cancelled the paid one, and drops the held hash", async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = { chainId: '0x1', sent: [], sendAnswer: () => ({ result: SENT_TX_HASH }) };
+      const link = await openPayPage(page, 'pl-inapp-ended', wallet);
+      const reportAgain = page.getByRole('button', { name: REPORT_AGAIN, exact: true });
+
+      // the report is lost on its way (answered with 503 by the browser itself), so the page holds the hash
+      await page.route(
+        (url) => url.pathname.includes('/v1/lnurlp/tx/'),
+        (route) =>
+          route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({ statusCode: 503, message: 'Service Unavailable' }),
+          }),
+        { times: 1 },
+      );
+      await page.getByRole('button', { name: 'Pay', exact: true }).click();
+      await expect(reportAgain).toBeVisible({ timeout: 30_000 });
+      expect(await heldReport(page)).toMatchObject({ tx: SENT_TX_HASH });
+
+      // the merchant cancels the payment the transfer was sent for (the API's own cancel), so it ends unpaid
+      await apiDelete(`paymentLink/payment?linkId=${link.paymentLinkId}`, { jwt: link.ownerJwt });
+      await expect(page.getByText('CANCELLED', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(reportAgain).toHaveCount(0, { timeout: 30_000 });
+      await expect.poll(() => heldReport(page), { timeout: 30_000 }).toBeNull();
+
+      // the link's next payment can be paid again from the same page
+      const next = await createPaymentLinkPayment(link.paymentLinkId, `${link.uniqueId}-next`);
+      await expect(page.getByRole('button', { name: 'Pay', exact: true })).toBeVisible({ timeout: 60_000 });
+      await expect(reportAgain).toHaveCount(0);
+      expect(wallet.sent).toHaveLength(1);
+      expect(await walletReportsOfPayment(next)).toBe(0);
+    });
+
+    test('marks nothing on the next payment when the wallet sends after the merchant cancelled the paid one', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      let release: (answer: WalletAnswer) => void = () => undefined;
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        sent: [],
+        sendAnswer: () => new Promise<WalletAnswer>((resolve) => (release = resolve)),
+      };
+      const link = await openPayPage(page, 'pl-inapp-replaced', wallet);
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+
+      // the visitor taps Pay and leaves the wallet dialog open
+      await pay.click();
+      await expect.poll(() => wallet.sent.length, { timeout: 30_000 }).toBe(1);
+
+      // meanwhile the merchant cancels the payment, and the link gets its next one
+      await apiDelete(`paymentLink/payment?linkId=${link.paymentLinkId}`, { jwt: link.ownerJwt });
+      await expect(page.getByText('CANCELLED', { exact: true })).toBeVisible({ timeout: 30_000 });
+      const next = await createPaymentLinkPayment(link.paymentLinkId, `${link.uniqueId}-next`);
+      await expect(page.getByText(PAYABLE)).toBeVisible({ timeout: 60_000 });
+
+      // the visitor confirms the transfer of the cancelled payment: the page reports it, and the next payment stays
+      // open, without the answer of that report and without holding its hash
+      const report = page.waitForResponse((r) => r.url().includes('/v1/lnurlp/tx/'), { timeout: 30_000 });
+      const answer = page.waitForResponse((r) => isWalletAnswer(r, false), { timeout: 30_000 });
+      release({ result: SENT_TX_HASH });
+      await report;
+      expect(await (await answer).json()).toMatchObject({ state: 'Payable' });
+      await expect(pay).toBeEnabled({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: REPORT_AGAIN, exact: true })).toHaveCount(0);
+      await expect(page.locator('p.text-dfxRed-100')).toHaveCount(0);
+      expect(await heldReport(page)).toBeNull();
+      expect(await walletReportsOfPayment(next)).toBe(0);
+    });
+
+    test('shows no wallet error that arrives after the merchant replaced the payment', async ({ page }) => {
+      test.setTimeout(300_000);
+      let release: (answer: WalletAnswer) => void = () => undefined;
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        sent: [],
+        sendAnswer: () => new Promise<WalletAnswer>((resolve) => (release = resolve)),
+      };
+      const link = await openPayPage(page, 'pl-inapp-late-error', wallet);
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+
+      await pay.click();
+      await expect.poll(() => wallet.sent.length, { timeout: 30_000 }).toBe(1);
+      await apiDelete(`paymentLink/payment?linkId=${link.paymentLinkId}`, { jwt: link.ownerJwt });
+      await expect(page.getByText('CANCELLED', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await createPaymentLinkPayment(link.paymentLinkId, `${link.uniqueId}-next`);
+      await expect(page.getByText(PAYABLE)).toBeVisible({ timeout: 60_000 });
+
+      // the wallet finally answers the old payment's transfer with an error
+      release({ error: { code: -32603, message: 'insufficient funds for gas' } });
+      await expect(pay).toBeEnabled({ timeout: 30_000 });
+      await expect(page.getByText(/insufficient funds/)).toHaveCount(0);
+      await expect(page.getByText(PAYABLE)).toBeVisible();
+    });
+  });
+});
 
 // ---------------------------------------------------------------------------
 // Suite
@@ -622,175 +1255,6 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('No locations published yet.', { exact: true })).toHaveCount(0);
     expect(seen.some((url) => url.includes('/map/filters'))).toBe(false);
     expect(seen.some((url) => url.includes('/map/places?shopName=SPAR&country=CH'))).toBe(true);
-  });
-
-  // PaymentLinkProvider's payment with the injected wallet of an in-app browser: findAssetWithBalance reads the
-  // balances through useMetaMask().readBalance, payWithMetaMask asks the API's callback for the payment URI, hands the
-  // transfer to the wallet through useMetaMask().createTransaction (wei amount, the API's minFee as gas price) and
-  // reports the transaction hash to the API's /tx callback. The wallet extension is an external provider and is
-  // replaced by the injected wallet of fixtures/injected-wallet.ts, which also answers the balances and the receipt
-  // in place of a chain node; the frontend, the API and the database stay real.
-  test.describe('/pl: payment with the injected wallet of an in-app browser', () => {
-    test.use({ userAgent: METAMASK_IN_APP_USER_AGENT });
-
-    test('an ETH amount of 1e21 wei or more goes to the wallet and its hash to the API', async ({ page }) => {
-      const assets = await ethereumPaymentAssets();
-      const eth = required(assets.get('ETH'), 'ETH payment asset on Ethereum');
-      // 2.5 million CHF are more than 1000 ETH at the stack's prices, so more than 1e21 wei: bignumber.js writes such
-      // an amount in exponent notation (1.07e+21)
-      const { path } = await payablePaymentLink('pl-inapp-eth', 2500000);
-      const payer = testWallet(960);
-      // the API's PaymentAddressPool job fills the pool of EVM payment addresses every minute after its start
-      await waitForRow(`SELECT id FROM payment_evm_address WHERE "quoteId" IS NULL LIMIT 1`, [], 90000);
-
-      const hash = `0x${'ab'.repeat(32)}`;
-      const calls: { method: string; params: unknown[] }[] = [];
-      const answers = walletAnswers(payer, {
-        connected: () => true,
-        requestAccounts: () => ({ result: [payer.address] }),
-        // the payer holds 2000 ETH and none of the tokens
-        getBalance: () => ({ result: ethers.utils.parseEther('2000').toHexString() }),
-        call: ({ to, data }) => {
-          const token = [...assets.values()].find((a) => a.type === 'Token' && a.chainId.toLowerCase() === to);
-          if (!token) return { error: { code: -32000, message: `no token at ${to}` } };
-          if (data === ERC20.encodeFunctionData('decimals')) return uint256(token.decimals);
-          if (data === ERC20.encodeFunctionData('balanceOf', [payer.address])) return uint256(0);
-          return { error: { code: -32000, message: `unexpected call ${data}` } };
-        },
-        sendTransaction: () => ({ result: hash }),
-      });
-      await injectWallet(page, (method, params) => {
-        calls.push({ method, params });
-        // there is no chain behind the wallet, so it answers the receipt as mined
-        if (method === 'eth_getTransactionReceipt') {
-          return {
-            result: {
-              transactionHash: String(params[0]),
-              transactionIndex: '0x0',
-              blockHash: `0x${'cd'.repeat(32)}`,
-              blockNumber: '0x1',
-              from: payer.address.toLowerCase(),
-              to: null,
-              cumulativeGasUsed: '0x5208',
-              gasUsed: '0x5208',
-              effectiveGasPrice: '0x3b9aca00',
-              contractAddress: null,
-              logs: [],
-              logsBloom: `0x${'00'.repeat(256)}`,
-              status: '0x1',
-              type: '0x0',
-            },
-          };
-        }
-        return answers(method, params);
-      });
-
-      const payRequestResponse = page.waitForResponse(
-        (response) => response.url().includes('/paymentLink/payment') && response.request().method() === 'GET',
-      );
-      await page.goto(path);
-      const payRequest = (await (await payRequestResponse).json()) as PayRequestBody;
-      required(payRequest.quote?.id, 'quote of the pay request');
-      const ethereum = required(
-        payRequest.transferAmounts?.find((t) => t.method === 'Ethereum'),
-        'Ethereum transfer amount of the pay request',
-      );
-      const offered = required(
-        ethereum.assets.find((a) => a.asset === 'ETH'),
-        'ETH in the Ethereum transfer amount',
-      );
-
-      await expect(
-        page.getByText(`Complete this payment using ${offered.amount} ETH on Ethereum.`, { exact: true }),
-      ).toBeVisible({ timeout: 30000 });
-
-      // findAssetWithBalance read the balance of every offered token before ETH (dEURO first), then the ETH balance;
-      // the provider loads the payment info again when the pay request is renewed, so rounds may repeat and overlap
-      const tokensBeforeEth = ethereum.assets
-        .slice()
-        .sort((a, b) => (a.asset === 'dEURO' ? -1 : b.asset === 'dEURO' ? 1 : 0))
-        .map((a) => required(assets.get(a.asset), `${a.asset} payment asset`))
-        .filter((a) => a.type === 'Token');
-      const round = [
-        ...tokensBeforeEth.flatMap((token) => [
-          ['eth_call', { data: ERC20.encodeFunctionData('decimals'), to: token.chainId.toLowerCase() }, 'latest'],
-          [
-            'eth_call',
-            { data: ERC20.encodeFunctionData('balanceOf', [payer.address]), to: token.chainId.toLowerCase() },
-            'latest',
-          ],
-        ]),
-        ['eth_getBalance', payer.address.toLowerCase(), 'latest'],
-      ];
-      // the fields the request leaves empty (`from`, `gas`, `gasPrice`) arrive as undefined, which toEqual ignores
-      const balanceReads = calls
-        .filter((c) => c.method === 'eth_call' || c.method === 'eth_getBalance')
-        .map((c) => [c.method, ...c.params]);
-      for (const read of round) expect(balanceReads).toContainEqual(read);
-      for (const read of balanceReads) expect(round).toContainEqual(read);
-
-      const callbackResponse = page.waitForResponse((response) => response.url().includes('/lnurlp/cb/'));
-      const txResponse = page.waitForResponse((response) => response.url().includes('/lnurlp/tx/'));
-      await page.getByRole('button', { name: 'Pay', exact: true }).click();
-
-      const callback = await callbackResponse;
-      expect(callback.status()).toBe(200);
-      // the quote of the pay request on screen when Pay was pressed (the provider renews the pay request)
-      const callbackUrl = new URL(callback.url());
-      const quoteId = required(callbackUrl.searchParams.get('quote'), 'quote of the callback');
-      expect(quoteId.startsWith('plq_')).toBe(true);
-      expect(callbackUrl.searchParams.get('method')).toBe('Ethereum');
-      expect(callbackUrl.searchParams.get('asset')).toBe('ETH');
-      const uri = paymentUri(required(((await callback.json()) as { uri?: string }).uri, 'payment URI'));
-      expect(BigInt(uri.amount) >= 10n ** 21n, `amount ${uri.amount} must be at least 1e21 wei`).toBe(true);
-      // the quote's own deposit address, which the API's address pool handed out
-      const deposit = required(
-        await queryOne<{ address: string }>(
-          `SELECT a.address FROM payment_evm_address a JOIN payment_quote q ON q.id = a."quoteId"
-           WHERE q."uniqueId" = $1`,
-          [quoteId],
-        ),
-        'deposit address of the quote',
-      );
-      expect(uri.target.toLowerCase()).toBe(deposit.address.toLowerCase());
-
-      const sent = calls.filter((c) => c.method === 'eth_sendTransaction');
-      expect(sent.map((c) => c.params)).toEqual([
-        [
-          {
-            from: payer.address.toLowerCase(),
-            to: deposit.address.toLowerCase(),
-            value: `0x${BigInt(uri.amount).toString(16)}`,
-            maxPriorityFeePerGas: null,
-            maxFeePerGas: null,
-            gasPrice: `0x${ethereum.minFee.toString(16)}`,
-          },
-        ],
-      ]);
-      expect(eth.type).toBe('Coin');
-
-      // the hash goes to the API's /tx callback of the quote; the API's chain stand-in does not know the
-      // transaction, so the API keeps the quote open and answers without a transaction id
-      const tx = await txResponse;
-      const txUrl = new URL(tx.url());
-      expect(txUrl.searchParams.get('quote')).toBe(quoteId);
-      expect(txUrl.searchParams.get('method')).toBe('Ethereum');
-      expect(txUrl.searchParams.get('tx')).toBe(hash);
-      expect(tx.status()).toBe(200);
-      expect(await tx.json()).toEqual({ txId: null });
-      const quote = await queryOne<{ status: string; txId: string | null }>(
-        `SELECT status, "txId" AS "txId" FROM payment_quote WHERE "uniqueId" = $1`,
-        [quoteId],
-      );
-      expect(quote).toEqual({ status: 'Actual', txId: null });
-
-      // the screen stays on the payment without an error, and Pay is ready again
-      await expect(page.locator('p.text-dfxRed-100')).toHaveCount(0);
-      await expect(
-        page.getByText(`Complete this payment using ${offered.amount} ETH on Ethereum.`, { exact: true }),
-      ).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Pay', exact: true })).toBeEnabled();
-    });
   });
 
   // =========================================================================

@@ -19,6 +19,7 @@ import {
   RECEIPT_POLL_LIMIT,
   requestAccounts,
   sendTransaction,
+  submitTransaction,
   toBigInt,
   toChecksumAddress,
   tokenAddress,
@@ -685,5 +686,49 @@ describe('sendTransaction', () => {
     const wallet = provider(() => Promise.reject(rejection));
 
     await expect(sendTransaction(wallet, coin)).rejects.toMatchObject({ code: 4001, message: rejection.message });
+  });
+});
+
+describe('submitTransaction', () => {
+  // a transaction the API built, with hex quantities
+  const transaction = { chainId: '0x1', from: LOWER, to: TOKEN, data: '0xa9059cbb', value: '0x0' };
+
+  it('hands the transaction over unchanged and returns the hash without asking for a receipt', async () => {
+    const wallet = answering({ eth_sendTransaction: HASH });
+
+    await expect(submitTransaction(wallet, transaction)).resolves.toBe(HASH);
+    expect(wallet.request.mock.calls).toEqual([[{ method: 'eth_sendTransaction', params: [transaction] }]]);
+  });
+
+  it('sends through a wallet from before EIP-1193', async () => {
+    const send = jest.fn((payload: { id: number }, callback: (e: unknown, r?: unknown) => void) =>
+      callback(null, { jsonrpc: '2.0', id: payload.id, result: HASH }),
+    );
+
+    await expect(submitTransaction({ sendAsync: send }, transaction)).resolves.toBe(HASH);
+    expect(send).toHaveBeenCalledWith(
+      { jsonrpc: '2.0', id: expect.any(Number), method: 'eth_sendTransaction', params: [transaction] },
+      expect.any(Function),
+    );
+  });
+
+  it('passes on a wallet error with data as the wallet gave it', async () => {
+    const error = { code: -32603, message: 'Internal JSON-RPC error.', data: { message: 'insufficient funds' } };
+
+    const wallet = provider(() => Promise.reject(error));
+
+    await expect(submitTransaction(wallet, transaction)).rejects.toBe(error);
+  });
+
+  it('keeps the code of a rejection by the user', async () => {
+    const rejection = { code: 4001, message: 'User rejected the request.' };
+
+    const wallet = provider(() => Promise.reject(rejection));
+
+    await expect(submitTransaction(wallet, transaction)).rejects.toMatchObject(rejection);
+  });
+
+  it('fails without a wallet', async () => {
+    await expect(submitTransaction(undefined, transaction)).rejects.toThrow('Provider not set or invalid');
   });
 });
