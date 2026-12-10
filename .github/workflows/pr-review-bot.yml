@@ -1,26 +1,23 @@
 name: PR Review Bot
 
+# A heavy suite under the CI start rule (CONTRIBUTING.md, "When CI starts"): it starts only by hand,
+# never on a pull request, push, label or ready for review. Start it on the branch of the pull request:
+# `gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <branch> -f pr_number=<number> -f base_ref=develop`.
 on:
-  pull_request:
-    branches:
-      - main
-      - develop
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
     inputs:
       pr_number:
         description: PR number for a manual run
-        required: false
+        required: true
         type: string
       base_ref:
         description: PR base branch for a manual run
-        required: false
+        required: true
         type: string
 
-# Drafts run this job. GitHub may hold fork runs as action_required; dfx pr
-# guard approves them after an A38 enforce pass. Ready does not start CI.
+# One run per pull request; a newer manual run replaces the older one.
 concurrency:
-  group: review-pr-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.pr_number || github.ref }}
   cancel-in-progress: true
 
 # Least privilege by default. The job needs pull-requests: write only to post its comment; a

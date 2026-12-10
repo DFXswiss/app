@@ -71,16 +71,6 @@ export async function walletSyncHealth(): Promise<WalletSyncHealth> {
   return (await response.json()) as WalletSyncHealth;
 }
 
-/** Waits until the latest run of the sync job `job` succeeded (its `lastError` is cleared by a success). */
-export async function waitForSyncJobSuccess(job: string, timeoutMs = 200_000): Promise<void> {
-  await waitFor(
-    `the sync job ${job} to succeed`,
-    walletSyncHealth,
-    (health) => health.jobs.some((entry) => entry.job === job && entry.lastError === null && entry.lastSuccessAt !== null),
-    timeoutMs,
-  );
-}
-
 /**
  * Waits until the latest run of the sync job `job` (for example `price-history-1d`) failed with an error other
  * than `previous`, and returns it. A failure stays in the job's state until the next success, so a test that
@@ -175,6 +165,28 @@ export async function whilePriceSource<T>(mode: Exclude<PriceMockMode, 'ok'>, ru
     return await run();
   } finally {
     await setPriceMockMode('ok');
+  }
+}
+
+/** Makes the price source answer every price series as it answers the current price. */
+export async function resetPriceSeries(): Promise<void> {
+  await control(`${PRICE_MOCK_CONTROL_URL}/history-modes`, {});
+}
+
+/**
+ * Runs `run` while the price source answers requests for the price series of the given lengths in days (as the sync
+ * service asks for them: 1, 7, 30, 365) with a failure each, and always restores valid answers. Current prices stay
+ * valid.
+ */
+export async function whilePriceSeries<T>(
+  modes: Record<string, Exclude<PriceMockMode, 'ok'>>,
+  run: () => Promise<T>,
+): Promise<T> {
+  await control(`${PRICE_MOCK_CONTROL_URL}/history-modes`, modes);
+  try {
+    return await run();
+  } finally {
+    await resetPriceSeries();
   }
 }
 
