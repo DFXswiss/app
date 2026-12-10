@@ -13,7 +13,9 @@ name: dfx pr guard
 # CI start rule (CONTRIBUTING.md, "CI start rule"): no run before Review 1. The
 # job below runs only for
 # - a comment on a pull request by an OWNER, MEMBER, COLLABORATOR or CONTRIBUTOR
-#   (a member with private membership appears as CONTRIBUTOR) that carries
+#   (a member with private membership appears as CONTRIBUTOR), or by one of the
+#   platform's GitHub Apps `dfx-agent[bot]` and `dfx-agent-ci[bot]` (user type
+#   Bot; no other bot), that carries
 #   a marker the guard reads: the review declaration `<!-- A38-REVIEW:v1 -->` or
 #   the local CI report `<!-- DFX-LOCAL-CI:v1 -->` (the pinned guard knows no
 #   comment commands); never for the guard's own `<!-- PR-GUARD:` comments.
@@ -59,7 +61,7 @@ jobs:
   guard:
     name: dfx pr guard
     # See the CI start rule above. A skipped job never enters job-level concurrency.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && (contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') || contains(github.event.comment.body, '<!-- DFX-LOCAL-CI:v1 -->')) && !contains(github.event.comment.body, '<!-- PR-GUARD:') && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR')) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.name == 'PR CI') || (github.event.workflow_run.event == 'pull_request' && ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.pull_requests[0].base.ref == 'staging') || (github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.pull_requests[0].base.ref == 'main')))))
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && (contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') || contains(github.event.comment.body, '<!-- DFX-LOCAL-CI:v1 -->')) && !contains(github.event.comment.body, '<!-- PR-GUARD:') && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && (github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]')))) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.name == 'PR CI') || (github.event.workflow_run.event == 'pull_request' && ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.pull_requests[0].base.ref == 'staging') || (github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.pull_requests[0].base.ref == 'main')))))
     # Two job-level groups as in the pinned guard standard, so pull-request events cannot starve
     # the all-open sweep and the sweep cannot hold up a pull request:
     # - sweep (schedule, or a manual run without pr_number): one repository-wide group;

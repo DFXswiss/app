@@ -6,11 +6,12 @@
 # (`First review with ` or `Erster Review mit `, followed by any reviewer: `Review session <ID>` of
 # the platform, or the reviewer a local review run names) and the text `"defects":0`, and comes from an OWNER, MEMBER,
 # COLLABORATOR or CONTRIBUTOR (author_association; a member with private membership appears as
-# CONTRIBUTOR).
+# CONTRIBUTOR), or from one of the platform's GitHub Apps `dfx-agent[bot]` and `dfx-agent-ci[bot]` (user type Bot;
+# they post Review 1 for the pull requests they author, and no other bot counts).
 # It accepts every Review 1 comment the A38 guard counts whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.
 # Every other comment gives a run whose job is skipped (no runner). The job then requires that the poster of a qualifying comment
-# has write, maintain or admin permission on this repository (collaborators/<login>/permission);
-# otherwise it stops with a notice.
+# has write, maintain or admin permission on this repository (collaborators/<login>/permission), or is
+# one of those two App accounts; otherwise it stops with a notice.
 #
 # The job checks out nothing and runs no code of the pull request. With the API it reads the pull
 # request and its comments and starts the light workflows only when
@@ -56,7 +57,7 @@ permissions: {}
 jobs:
   dispatch:
     name: ci after review 1
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit ')) && contains(github.event.comment.body, '"defects":0') && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit ')) && contains(github.event.comment.body, '"defects":0') && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR' || (github.event.comment.user.type == 'Bot' && (github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]'))))
     runs-on: ubuntu-latest
     # Two API reads and one dispatch per light workflow: seconds.
     timeout-minutes: 3
@@ -110,22 +111,33 @@ jobs:
           fi
           export HEAD_SHA="$head_sha"
           review_filter='.[]
-            | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .author_association == "CONTRIBUTOR")
+            | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .author_association == "CONTRIBUTOR" or (.user.type == "Bot" and (.user.login == "dfx-agent[bot]" or .user.login == "dfx-agent-ci[bot]")))
             | select(.body | contains("<!-- A38-REVIEW:v1 -->"))
             | select(.body | test("(^|\n)(First review with|Erster Review mit) \\S"))
             | select([.body | match("\"head\"\\s*:\\s*\"([^\"]*)\""; "g") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))
             | select([.body | match("\"defects\"\\s*:\\s*([^,}\\s]*)"; "g") | .captures[0].string] | length > 0 and all(. == "0"))
             | select([.body | match("\"id\"\\s*:\\s*\"(conformity|logic)-([^\"]*)\""; "g") | .captures[1].string] | all(. == "a"))
-            | "\(.id) \(.user.login)"'
+            | "\(.id) \(.user.login) \(.user.type)"'
           reviews=$(gh api --paginate "repos/${REPO}/issues/${PR}/comments?per_page=100" --jq "$review_filter")
           if [ -z "$reviews" ]; then
             echo "::notice::#${PR} has no Review 1 comment with no defect for its head ${head_sha}; nothing starts."
             exit 0
           fi
           # A member with private membership appears as CONTRIBUTOR: the poster's permission on this repository decides.
+          # The platform's GitHub Apps post Review 1 for the pull requests they author; they are no collaborators, so
+          # exactly these two App accounts count without the permission check, and every other bot is refused.
           trusted=''
-          while read -r comment_id login; do
+          while read -r comment_id login kind; do
             [ -n "$login" ] || continue
+            if [ "$kind" = 'Bot' ]; then
+              case "$login" in
+                'dfx-agent[bot]' | 'dfx-agent-ci[bot]')
+                  trusted="$comment_id"
+                  break
+                  ;;
+              esac
+              continue
+            fi
             role=$(gh api "repos/${REPO}/collaborators/${login}/permission" --jq '.role_name' 2> /dev/null) || role=''
             case "$role" in
               admin | maintain | write)
