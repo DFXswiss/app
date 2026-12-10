@@ -157,6 +157,22 @@ it('blocks an unmodified home click while busy but preserves modified clicks', (
   expect(onHome).not.toHaveBeenCalled();
 });
 
+it('focuses Settings only when the user came back from a page the settings opened', () => {
+  const props = {
+    currency: 'CHF' as const,
+    expanded: false,
+    onExpandedChange: jest.fn(),
+    onSettings: jest.fn(),
+    onHome: jest.fn(),
+  };
+  const first = render(<PasskeyWalletCard {...props} />);
+  expect(screen.getByRole('button', { name: 'Settings' })).not.toHaveFocus();
+  first.unmount();
+
+  render(<PasskeyWalletCard {...props} focusSettings />);
+  expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+});
+
 it('offers exactly Receive and Send and disables both while busy', () => {
   const onAction = jest.fn();
   const view = render(<PasskeyWalletActions onAction={onAction} />);

@@ -444,6 +444,43 @@ test.describe('Passkey receive and send states', () => {
   });
 });
 
+// DFX Ultra (switch `ultra`, on in loc.json, which this gate builds with): Settings → DFX Ultra.
+test.describe('DFX Ultra states', () => {
+  async function openUltra(page: Page): Promise<Locator> {
+    await openLoadedWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'DFX Ultra' }).click();
+    const ultra = region(page, 'DFX Ultra');
+    await expect(ultra.getByRole('button', { name: 'Choose your setup' })).toBeVisible();
+    return ultra;
+  }
+
+  test('shows the explanation, the setup choice and the summary of each setup', async ({ page }) => {
+    const ultra = await openUltra(page);
+    await shot(page, 'passkey-ultra-intro.png');
+
+    await ultra.getByRole('button', { name: 'Choose your setup' }).click();
+    const continueButton = ultra.getByRole('button', { name: 'Continue', exact: true });
+    await expect(continueButton).toBeDisabled();
+    await shot(page, 'passkey-ultra-setup.png');
+
+    const setups = ultra.getByRole('group', { name: 'Choose your setup' }).getByRole('button');
+    await setups.nth(0).click();
+    await continueButton.click();
+    await expect(ultra.getByRole('button', { name: 'Activate DFX Ultra' })).toBeDisabled();
+    await shot(page, 'passkey-ultra-summary.png');
+
+    await ultra.getByRole('button', { name: 'Change setup' }).click();
+    await setups.nth(1).click();
+    await expect(setups.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await shot(page, 'passkey-ultra-setup-alternative.png');
+
+    await ultra.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(ultra.getByRole('note')).toBeVisible();
+    await shot(page, 'passkey-ultra-summary-alternative.png');
+  });
+});
+
 test.describe('Passkey sheet states', () => {
   test('shows a failed reload in the settings', async ({ page }) => {
     await openLoadedWallet(page);
