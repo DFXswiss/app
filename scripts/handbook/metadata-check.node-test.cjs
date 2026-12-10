@@ -132,6 +132,15 @@ test('screenshotSpecs finds the specs directly under e2e/ that take screenshots'
   withRepo({ metadata: {} }, (root) => assert.deepEqual([...screenshotSpecs(root)], []));
 });
 
+test('screenshotSpecs finds nothing in a repository without e2e/', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'handbook-metadata-'));
+  try {
+    assert.deepEqual([...screenshotSpecs(root)], []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('main fails with one line per problem and passes a complete registration', () => {
   const metadata = Object.fromEntries(KNOWN_ORPHANS.map((key) => [key, entry()]));
   const baselines = ['buy.spec.ts-buy-01-chromium-darwin.png'];
