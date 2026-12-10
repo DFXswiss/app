@@ -25,6 +25,14 @@ on:
 permissions:
   contents: read
 
+# A control workflow of the CI start rule (CONTRIBUTING.md, "When CI starts"): a policy gate, no build
+# or test, so it runs for drafts as well and has no draft gate. A newer event of the same pull request
+# cancels the older run; the newer run checks the same head, so the check of the head is never left
+# cancelled (takes over #1853).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   release-source:
     name: Release source branch

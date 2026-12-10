@@ -263,6 +263,66 @@ no check), both without force pushes. Until then, nothing but this rule keeps ot
 
 ## Pull requests
 
+### When CI starts
+
+The owner's CI start rule of 2026-12-10 is binding for every workflow of this repository. A runner costs money and
+time, so CI starts only where it is needed:
+
+1. A draft pull request without the label `ci` starts no CI job: no build, lint, format, type check, test, analysis,
+   CodeQL, review bot, E2E or platform check takes a runner. A run whose jobs are all skipped by their `if:` is
+   allowed.
+2. The label `ci` (on a draft or not) starts only the light checks. No label ever starts a heavy suite; `ci:full` and
+   similar labels have no effect.
+3. A pull request that is not a draft, also a release pull request the release automation opens, starts only the light
+   checks. Ready for review never starts a heavy suite.
+4. Heavy suites never start by themselves: not on a push, pull request, label, ready for review, `workflow_run`,
+   schedule, A38 guard or platform CI controller. Only a person starts one by hand (`workflow_dispatch`, see
+   [Tests on demand](#tests-on-demand)), or an agent on a person's explicit order. No suite is deleted; each stays
+   runnable by hand.
+5. A new commit cancels the CI of the older commit at once: every pull-request workflow has a `concurrency` group per
+   pull request with `cancel-in-progress: true`, and a newer push to `develop`, `staging` or `main` cancels the older
+   run of that branch.
+
+**Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
+database, browser or Docker):
+
+| Job                        | What it runs                                                                                                                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, PRD deploy by hand, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule (about 2 minutes) |
+| `Unit tests`               | Jest, related tests or the whole suite (1.5 to 4 minutes)                                                                                                                                                   |
+| `Build app`                | `build:dev` (2.5 to 5.25 minutes)                                                                                                                                                                           |
+| `Build widget`             | `widget:dev` (2 to 4.75 minutes)                                                                                                                                                                            |
+| `Build and test`           | summary of the three parts above (the required check)                                                                                                                                                       |
+
+They run on `opened`, `synchronize`, `reopened`, `ready_for_review` and `labeled` (label `ci` only) of a pull request
+into `develop`, `staging` or `main` that is not a draft or carries the label `ci`, and on every push to `develop`,
+`staging` and `main`. The release pull requests are opened with the workflow token, which starts no `pull_request`
+run; their head is the tip of `develop` or `staging`, so the push run of that branch gives them their checks. On a
+draft, the order is: Review 1, then the label `ci`, then the light checks, then the A38 guard sets Ready.
+
+**Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand) for how to start each): full-stack E2E
+(`full-stack-e2e.yml`), visual regression (`visual.yml`), visual baselines update (`visual-update.yml`), CodeQL
+(`codeql.yml`), PR Review Bot (`pr-review-bot.yml`) and the handbook image build with its container smoke
+(`handbook-check.yaml`). None of them is a required check.
+
+**Control workflows** build and test nothing and may run on their own triggers: `a38-pr-event.yml` (signal to the A38
+guard), `a38-guard.yml` (`dfx pr guard`; `workflow_run`, comments and a sweep twice an hour, serialized per head by
+design), `release-source-branch.yml` (the release source policy; it runs for drafts too, because a skipped required
+check would count as passing), `ci-on-ready.yaml` (a notice) and `auto-release-pr.yaml` (opens the release pull
+requests; one run at a time with `cancel-in-progress: false`, so two pushes never open two release pull requests).
+Every pull-request control workflow cancels its older run of the same pull request.
+
+**Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
+its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
+older deploy never goes live after a newer one); they are not keyed by pull request.
+
+`scripts/checks/ci-start-rule.test.mjs` enforces the rule in the lint job: it parses every workflow and fails when a
+job outside its light, control or deploy allowlist can start on an automatic trigger, a light job uses a service,
+container or Docker, a pull-request job lacks the draft/label gate, the `pull_request` types are other than the five
+above, a pull-request or push workflow lacks its cancelling concurrency group, a workflow outside the control list has
+`schedule` or `workflow_run`, or a condition reacts to a label other than `ci`. A new light, control or deploy job goes
+into that allowlist and into this section in the same pull request.
+
 ### Every pull request is self-contained
 
 A pull request lands complete or it does not land. Findings raised in review on
@@ -298,8 +358,10 @@ this repository's `develop`.
 
 A pull request into `staging` runs PR CI like one into `develop`: Jest runs
 `--findRelatedTests` on the changed files under `src/` and `functions/` unless
-`ci:full` or another full-run trigger applies, and lint, Markdown format,
-`build:dev` and `widget:dev` run in full. The full-stack E2E of `staging` is
+a full-run trigger applies, and lint, Markdown format, `build:dev` and
+`widget:dev` run in full. The release pull request `develop` -> `staging` gets
+its checks from the push run of PR CI on `develop` (see
+[When CI starts](#when-ci-starts)). The full-stack E2E of `staging` is
 started by hand with `-f branch=staging` (see [Tests on demand](#tests-on-demand)).
 
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
@@ -767,20 +829,22 @@ the guard deletes never-started held fork `pull_request` runs that no open pull 
 on the same fork and branch still needs, with the `actions: write` permission it already
 has. Protection rules and bounds are in the pinned guard documentation.
 
-This is a **public** repository. GitHub-hosted runners execute the heavy suite
-(Jest, `build:dev`, `widget:dev`, handbook smoke, and on demand full-stack E2E
-and CodeQL).
+This is a **public** repository. GitHub-hosted runners execute PR CI (Jest,
+`build:dev`, `widget:dev`) and, on demand only, the heavy suites (handbook
+smoke, full-stack E2E, visual regression and CodeQL).
 A38 does not replace those GitHub checks. The author report only covers the
 light local jobs in `.github/a38.json` (`npm run lint` and
 `npm run format:md:check`). Do not run Jest, production builds, widget
 builds, handbook Docker, or full-stack E2E locally for A38.
 
-Draft pull requests run the GitHub PR CI jobs. GitHub holds fork runs from
-external contributors as `action_required`. Ready does not start CI. After a
+A draft pull request runs PR CI only with the label `ci`; a pull request that
+is not a draft runs it without a label (see [When CI starts](#when-ci-starts)).
+GitHub holds fork runs from external contributors as `action_required`. After a
 fresh A38 enforce pass on
 the current head, `dfx pr guard` approves those waiting initial runs, then sets
 Ready when the review rule below is met, required GitHub jobs are green, and
-the PR is mergeable.
+the PR is mergeable. On a draft, add the label `ci` after Review 1, so the
+required checks run before the guard sets Ready.
 A draft that a person sets stays draft until a person marks the pull request
 Ready or a first-run review comment posted after that draft names the current head.
 
@@ -846,19 +910,19 @@ has run, and a test that settles or rejects "the" request then hits a
 placeholder (#1702). Hold the answer in a deferred promise, wait until the
 request was made, then settle it and assert the result.
 
-Draft pull requests run the PR CI jobs. GitHub holds fork runs from external
-contributors as `action_required`. Ready does not start CI. After a fresh A38
-enforce pass on
+PR CI runs under the [CI start rule](#when-ci-starts): not on a draft without
+the label `ci`, the light checks otherwise. GitHub holds fork runs from external
+contributors as `action_required`. After a fresh A38 enforce pass on
 the current head, `dfx pr guard` approves those waiting initial runs. Do not
 ask a maintainer to approve workflow runs. When the job runs, develop PRs
-without `ci:full` run Jest `--findRelatedTests` on changed files under `src/`
+run Jest `--findRelatedTests` on changed files under `src/`
 and `functions/`. A PR with no such files and no full-run trigger records
-`mode=none` and skips the suite without failing. Apply `ci:full` to force the
-full suite, as do PRs into `main`, a bare `workflow_dispatch`, unsafe path
+`mode=none` and skips the suite without failing. The whole Jest suite runs for
+pushes, PRs into `main`, a bare `workflow_dispatch`, unsafe path
 characters, test/build infrastructure, and deleting or renaming files under
-`src/` or `functions/`. Lint, Markdown formatting (`format:md:check`),
-`build:dev` and `widget:dev` always run in full when the job runs. A standard
-PR into `develop` (no `ci:full`) must finish CI in under 10 minutes
+`src/` or `functions/`; no label changes the scope. Lint, Markdown formatting
+(`format:md:check`), `build:dev` and `widget:dev` always run in full when the
+job runs. A standard PR into `develop` must finish CI in under 10 minutes
 wall-clock. In fact every run that a pull request or a pull-request comment
 starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
 9 or less, and jobs that run one after another share those 9 minutes. Build
@@ -1296,18 +1360,23 @@ real HTTP between them, driven by Playwright in Chromium.
 
 ### Tests on demand
 
-Pull request CI runs only the fast checks (lint, Markdown format, unit tests,
-the app and widget builds), each job with a limit of 9 minutes or less. The
-heavy suites run only when someone starts them, never on a pull request, a push
-or a schedule, and they create no check on a pull request, no commit status
-and no deployment. Start them on the branch you want to test and link the run
-in the pull request.
+Pull request CI runs only the light checks (lint, Markdown format, unit tests,
+the app and widget builds), each job with a limit of 9 minutes or less (see
+[When CI starts](#when-ci-starts)). The heavy suites run only when a person
+starts them, or an agent on a person's explicit order: never on a pull request,
+a push, a label, ready for review, `workflow_run` or a schedule, and they create
+no required check on a pull request, no commit status and no deployment. Start
+them on the branch you want to test (GitHub: Actions -> the workflow -> Run
+workflow, or `gh workflow run`) and link the run in the pull request.
 
-| Suite             | Workflow                                                                       | Start it                                                                   |
-| ----------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| Full-stack E2E    | [`.github/workflows/full-stack-e2e.yml`](.github/workflows/full-stack-e2e.yml) | `gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop` |
-| Visual regression | [`.github/workflows/visual.yml`](.github/workflows/visual.yml)                 | `gh workflow run visual.yml --repo DFXswiss/app --ref <your branch>`       |
-| CodeQL            | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)                 | `gh workflow run codeql.yml --repo DFXswiss/app --ref <your branch>`       |
+| Suite                    | Workflow                                                                         | Start it                                                                                                              |
+| ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Full-stack E2E           | [`.github/workflows/full-stack-e2e.yml`](.github/workflows/full-stack-e2e.yml)   | `gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop`                                            |
+| Visual regression        | [`.github/workflows/visual.yml`](.github/workflows/visual.yml)                   | `gh workflow run visual.yml --repo DFXswiss/app --ref <your branch>`                                                  |
+| Visual baselines update  | [`.github/workflows/visual-update.yml`](.github/workflows/visual-update.yml)     | `gh workflow run visual-update.yml --repo DFXswiss/app --ref <your branch>`                                           |
+| CodeQL                   | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)                   | `gh workflow run codeql.yml --repo DFXswiss/app --ref <your branch>`                                                  |
+| PR Review Bot            | [`.github/workflows/pr-review-bot.yml`](.github/workflows/pr-review-bot.yml)     | `gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <your branch> -f pr_number=<number> -f base_ref=develop` |
+| Handbook image and smoke | [`.github/workflows/handbook-check.yaml`](.github/workflows/handbook-check.yaml) | `gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <your branch>`                                         |
 
 **Full-stack E2E** runs the four services of the product at their current
 heads. All four repositories have the branches `develop`, `staging` and `main`.
