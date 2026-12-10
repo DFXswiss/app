@@ -138,6 +138,8 @@ test.describe('Passkey wallet on the hosted relying parties', () => {
       test.setTimeout(180_000);
       const origin = await ensureLocalBuildPage(env);
       const address = await registerAndLogInAgain(page, env, origin, 'localhost');
+      // The next start must ask for the passkey, not open the session this browser kept.
+      await signOutWallet(page);
 
       // The state a build of the previous app version left: the SDK's own cache entries under the app-host key.
       const ownKey = `dfx.wallet.credentials.v1.${env}.localhost`;
