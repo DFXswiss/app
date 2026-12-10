@@ -106,6 +106,10 @@ jobs:
       - name: Test the PRD deploy by hand
         run: bash scripts/deploy-prd-by-hand.test.sh
 
+      # The ancestry check of the release path (release-source-branch.yml, auto-release-pr.yaml).
+      - name: Test the release ancestry check
+        run: bash scripts/release-ancestry.test.sh
+
       # Every handbook screenshot group and screenshot spec has its metadata.json entry, and no
       # entry is orphaned. Here and not in handbook-check.yaml: that workflow does not run for a
       # pull request that only adds a spec under e2e/.
