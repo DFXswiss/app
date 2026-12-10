@@ -543,6 +543,47 @@ test.describe('Staff hardware-key login', () => {
       expect(staff.signed).toEqual(['login@api.dfx.swiss']);
     });
 
+    test('[stage 1] an admin whose own key waits opens the key administration but cannot decide', async ({ page }) => {
+      const admin = await staffWithHelper(page, 62, 'Pending');
+      await skipUnlessStageOne(admin.jwt);
+      // a key of a staff member of another account, waiting for the approval
+      const other = await createUser({ tag: 'hwkey-stage1-decide', role: 'Compliance' });
+      const otherKey = createFakeHardwareKey();
+      const otherKeyId = await plantHardwareKey(other.userDataId, otherKey, 'Pending');
+
+      // the admin's own pending key proves the session at stage 1: the page opens, and says that the key waits
+      await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
+      await proveWithHardwareKey(page);
+      await waitForPath(page, '/admin/hardware-keys', 'the key administration opens with the pending key');
+      await expect(page.getByTestId('hardware-key-pending-notice')).toContainText(admin.key.fingerprint);
+      const row = page
+        .getByRole('region', { name: 'Waiting for approval' })
+        .getByRole('row')
+        .filter({ hasText: otherKey.fingerprint });
+      await expect(row).toHaveCount(1);
+
+      // the API refuses the decision of a pending proof (the key of another role is no bootstrap), and the page says why
+      const decision = page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname.endsWith(`/hardwareKey/${otherKeyId}/approve`) && r.request().method() === 'PUT',
+      );
+      await row.getByRole('button', { name: 'Approve' }).click();
+      await page
+        .getByRole('dialog', { name: 'Approve this YubiKey?' })
+        .getByRole('button', { name: 'Approve' })
+        .click();
+      const answer = await decision;
+      expect(answer.status()).toBe(403);
+      expect(await answer.text()).toContain('HardwareKeyProofRequired');
+      await expect(
+        page.getByText(
+          'Your own YubiKey is not approved yet. Only an administrator with an approved YubiKey can decide now.',
+        ),
+      ).toBeVisible();
+      expect(await keyStatus(otherKeyId)).toBe('Pending');
+      expect(admin.signed).toEqual(['login@api.dfx.swiss']);
+    });
+
     test('[stage 1] the first factor alone does not replace a waiting key', async ({ page }) => {
       const staff = await staffWithHelper(page, 66, 'Pending');
       await skipUnlessStageOne(staff.jwt);

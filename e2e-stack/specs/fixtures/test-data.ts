@@ -62,6 +62,7 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   78: 'RealUnit',
   79: 'Admin',
   // the cases of a lowered level of the API (stage 1 and Off passes of full-stack-e2e.yml)
+  62: 'Admin',
   64: 'Compliance',
   65: 'Compliance',
   66: 'Compliance',
