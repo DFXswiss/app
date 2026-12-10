@@ -405,6 +405,32 @@ function star(object) {
 }
 
 const asText = (value) => (value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value));
+// format() as GitHub reads it: `{{` and `}}` are a literal brace, `{N}` is argument N; any other brace, or an index
+// without an argument, is an error (which the callers treat as refused, never as "cannot run").
+export function formatLikeGitHub(pattern, args) {
+  let out = '';
+  for (let i = 0; i < pattern.length; i += 1) {
+    const c = pattern[i];
+    if (c === '{' && pattern[i + 1] === '{') {
+      out += '{';
+      i += 1;
+    } else if (c === '}' && pattern[i + 1] === '}') {
+      out += '}';
+      i += 1;
+    } else if (c === '{') {
+      const match = /^\{(\d+)\}/.exec(pattern.slice(i));
+      if (!match || Number(match[1]) >= args.length) throw new Error(`format: invalid placeholder in '${pattern}'`);
+      out += asText(args[Number(match[1])]);
+      i += match[0].length - 1;
+    } else if (c === '}') {
+      throw new Error(`format: unmatched '}' in '${pattern}'`);
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
 const FUNCTIONS = {
   contains: (_, haystack, needle) =>
     Array.isArray(haystack)
@@ -412,7 +438,7 @@ const FUNCTIONS = {
       : asText(haystack).toLowerCase().includes(asText(needle).toLowerCase()),
   startswith: (_, a, b) => asText(a).toLowerCase().startsWith(asText(b).toLowerCase()),
   endswith: (_, a, b) => asText(a).toLowerCase().endsWith(asText(b).toLowerCase()),
-  format: (_, pattern, ...args) => asText(pattern).replace(/\{(\d+)\}/g, (_m, n) => asText(args[Number(n)])),
+  format: (_, pattern, ...args) => formatLikeGitHub(asText(pattern), args),
   fromjson: (_, value) => JSON.parse(asText(value)),
   tojson: (_, value) => JSON.stringify(value),
   success: (context) => !context.__cancelled && !context.__failed,
@@ -1797,6 +1823,16 @@ test('every canceller enters exactly the group of its target for a pushed branch
   assert.deepEqual(triggers(lightCanceller).push['branches-ignore'], PUSH_BRANCHES);
 });
 
+export const COERCION_CONDITIONS = [
+  "always() && 1 == '1'",
+  'always() && null == 0',
+  'always() && false == 0',
+  "always() && '' == 0",
+  "always() && fromJSON('true') == 1",
+  "always() && contains(fromJSON('[1]'), '1')",
+  "always() && format('{{0}}', 'x') == '{0}'",
+];
+
 test('a later light step is judged as after a failed step: only conditions that stay false there pass', () => {
   for (const condition of [undefined, 'success()', '${{ success() }}', "github.event_name == 'push'", 'true', "success() && github.ref == 'refs/heads/develop'", 'SUCCESS()', '!always()', 'cancelled()']) {
     assert.equal(runsAfterFailure(condition), false, String(condition));
@@ -1805,6 +1841,14 @@ test('a later light step is judged as after a failed step: only conditions that 
     assert.equal(runsAfterFailure(condition), true, condition);
   }
   assert.throws(() => runsAfterFailure('hashFiles(x)'), /unknown function/);
+  // GitHub's coercion: mixed types compare as numbers, format() reads `{{` as a literal brace. GitHub runs all of these.
+  for (const condition of COERCION_CONDITIONS) assert.equal(runsAfterFailure(condition), true, condition);
+  assert.equal(formatLikeGitHub('{{0}}', ['x']), '{0}');
+  assert.equal(formatLikeGitHub('pr:{0}-{{x}}', [7]), 'pr:7-{x}');
+  assert.equal(formatLikeGitHub('{0}{1}', ['a', 'b']), 'ab');
+  assert.throws(() => formatLikeGitHub('{1}', ['x']), /invalid placeholder/);
+  assert.throws(() => formatLikeGitHub('a}b', []), /unmatched/);
+  assert.throws(() => runsAfterFailure("always() && format('{', 'x') == ''"), /invalid placeholder/);
 });
 
 test('the gate step filter and dispatch are the pinned ones in the real workflow', () => {
@@ -1993,6 +2037,14 @@ export const MUTATIONS = [
   ['A10 guard condition with the former App login', 'a38-guard.yml', "github.event.comment.user.login == 'dfx-agent[bot]'", "(github.event.comment.user.login == 'dfx-agent[bot]' || github.event.comment.user.login == 'dfx-agent-ci[bot]')", ['j', 'k']],
   ['A11 comment filter with the former App login', 'ci-after-review-1.yml', '.user.login == "dfx-agent[bot]"', '(.user.login == "dfx-agent[bot]" or .user.login == "dfx-agent-ci[bot]")', ['l']],
   ['A12 permission block with the former App login', 'ci-after-review-1.yml', "                'dfx-agent[bot]')", "                'dfx-agent[bot]' | 'dfx-agent-ci[bot]')", ['l']],
+  // Coercion and format(): GitHub runs each of these after a failed step.
+  ['R04 a later step on always() && 1 == \'1\'', 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && 1 == '1'\n", ['c']],
+  ['R05 a later step on always() && null == 0', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: always() && null == 0\n', ['c']],
+  ['R06 a later step on always() && false == 0', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: always() && false == 0\n', ['c']],
+  ["R07 a later step on always() && '' == 0", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && '' == 0\n", ['c']],
+  ["R08 a later step on always() && fromJSON('true') == 1", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && fromJSON('true') == 1\n", ['c']],
+  ["R09 a later step on always() && contains(fromJSON('[1]'), '1')", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: always() && contains(fromJSON('[1]'), '1')\n", ['c']],
+  ["R10 a later step on always() && format('{{0}}', 'x') == '{0}'", 'pr.yml', '      - name: Run linter\n', "      - name: Run linter\n        if: ${{ always() && format('{{0}}', 'x') == '{0}' }}\n", ['c']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
