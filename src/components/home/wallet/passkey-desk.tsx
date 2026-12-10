@@ -473,8 +473,13 @@ export default function PasskeyDesk({
           if (mode === 'replace') aliasAttempt.current = undefined;
           return;
         }
-        if (mode === 'replace') navigate(target, { replace: true });
-        else navigate(target);
+        // A target with its own query (the fiat order page) goes as path and search: the router hook keeps the
+        // current query (session and app parameters) and lets the target's parameters win, so an action and currency
+        // left in the URL by an earlier order never replace the ones chosen now.
+        const queryAt = target.indexOf('?');
+        const to = queryAt === -1 ? target : { pathname: target.slice(0, queryAt), search: target.slice(queryAt) };
+        if (mode === 'replace') navigate(to, { replace: true });
+        else navigate(to);
       }, 'dfx');
     } finally {
       setDfxPending(false);

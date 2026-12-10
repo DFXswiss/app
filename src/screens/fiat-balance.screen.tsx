@@ -271,7 +271,8 @@ function BackToWallet(): JSX.Element {
       width={StyledButtonWidth.FULL}
       color={StyledButtonColor.STURDY_WHITE}
       label={translate(SCREEN, 'Back to wallet')}
-      onClick={() => navigate('/wallet')}
+      // The order's own parameters stay behind: the wallet opens without action and currency.
+      onClick={() => navigate({ pathname: '/wallet' }, { clearParams: ['action', 'currency'] })}
     />
   );
 }

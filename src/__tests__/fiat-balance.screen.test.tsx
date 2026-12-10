@@ -366,7 +366,8 @@ describe('FiatBalanceScreen', () => {
       expect(mockLayoutOptions).toHaveBeenCalledWith(expect.objectContaining({ title: 'Deposit to your balance' }));
 
       await press('Back to wallet');
-      expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+      // The order's action and currency stay behind (navigation-hook.test.tsx runs this with the real router hook).
+      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/wallet' }, { clearParams: ['action', 'currency'] });
     });
 
     it('leaves out the rows the API does not send', async () => {

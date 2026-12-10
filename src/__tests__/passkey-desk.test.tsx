@@ -2977,7 +2977,8 @@ describe('PasskeyDesk', () => {
       await click('Pay out EUR');
 
       expect(mockConnect).toHaveBeenCalledWith(session.keys);
-      expect(mockNavigate).toHaveBeenCalledWith('/fiat-balance?action=payout&currency=EUR');
+      // As path and search, so the router hook lets this action and currency win over any left in the URL.
+      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/fiat-balance', search: '?action=payout&currency=EUR' });
       expect(routerLocation.pathname).toBe('/fiat-balance');
       expect(routerLocation.search).toBe('?action=payout&currency=EUR');
     });
@@ -2999,7 +3000,7 @@ describe('PasskeyDesk', () => {
       expect(within(section).getByRole('button', { name: 'Buy EUR' })).toHaveTextContent('Buy');
 
       await act(async () => fail(new Error('Signature rejected')));
-      expect(mockNavigate).not.toHaveBeenCalledWith('/fiat-balance?action=deposit&currency=CHF');
+      expect(mockNavigate).not.toHaveBeenCalledWith(expect.objectContaining({ pathname: '/fiat-balance' }));
       expect(within(section).getByTestId('passkey-fiat-dfx')).toHaveTextContent('DFX could not be reached');
       expect(within(section).getByRole('button', { name: 'Deposit CHF' })).toHaveTextContent('Deposit');
       expect(within(section).getByRole('button', { name: 'Deposit CHF' })).toBeEnabled();
@@ -3007,7 +3008,7 @@ describe('PasskeyDesk', () => {
       // A new attempt clears the failure; a bank tile's sign-in is not the section's.
       await click('Buy EUR');
       expect(within(section).queryByTestId('passkey-fiat-dfx')).not.toBeInTheDocument();
-      expect(mockNavigate).toHaveBeenCalledWith('/fiat-balance?action=buy&currency=EUR');
+      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/fiat-balance', search: '?action=buy&currency=EUR' });
     });
 
     it('does not show the failed sign-in of a bank tile in the section', async () => {
@@ -3016,7 +3017,7 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk();
       await click('Pay out EUR');
-      expect(mockNavigate).toHaveBeenCalledWith('/fiat-balance?action=payout&currency=EUR');
+      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/fiat-balance', search: '?action=payout&currency=EUR' });
 
       await browse('/wallet');
       mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
