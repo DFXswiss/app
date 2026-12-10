@@ -250,6 +250,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           case 'cancelled':
             return update({ step: 'cancelled' });
           case 'unsupported':
+            // "Check again" asks the helper first (the screen tells the person to start it), never the touch by itself
+            retryAction.current = 'run';
             return update({ step: 'unsupported' });
           case 'registered':
             return update({ step: 'error', errorKind: 'already-registered' });
@@ -295,6 +297,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           retryAction.current = 'run';
           return update({ step: 'error', errorKind: 'network' });
         case HardwareKeyErrorCode.WEBAUTHN_UNAVAILABLE:
+          // as above: "Check again" asks the helper first
+          retryAction.current = 'run';
           return update({ step: 'unsupported' });
         case HardwareKeyErrorCode.SESSION_MISMATCH:
           // a session of another role (for example from before a promotion): only a new sign-in helps
@@ -465,6 +469,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         if (!helper) return toWebAuthn(paths);
 
         update({ mode: 'helper' });
+        // the helper answers: a retry stays on the helper path, whatever a WebAuthn attempt before left behind
+        retryAction.current = 'run';
         if (!helper.keyPresent) return update({ step: 'key-missing' });
         // a re-check of a refused YubiKey signs again only when the helper names another one
         if (
@@ -587,7 +593,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       case 'register':
         return modeRef.current === 'helper' ? run(false) : update({ step: 'register' });
       case 'confirm':
-        return update({ step: 'confirm' });
+        return modeRef.current === 'helper' ? run(false) : update({ step: 'confirm' });
       default:
         return run(false);
     }

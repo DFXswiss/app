@@ -726,6 +726,39 @@ describe('HardwareKeyGate', () => {
       expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
     });
 
+    // WebAuthn only when the helper does not answer: a failed touch leaves no retry behind that starts WebAuthn once
+    // the helper answers
+    it('stays on the helper path after a failed touch once the helper answers with a revoked YubiKey', async () => {
+      jest.useFakeTimers();
+      mockApi.getStatus.mockResolvedValue(bothPaths);
+      mockApi.createWebAuthnLoginOptions.mockRejectedValueOnce(apiError(503, 'HardwareKeyWebAuthnUnavailable'));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+
+      // the helper is started; its YubiKey is revoked
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT });
+      mockApi.verifyLogin.mockRejectedValue(apiError(403, 'HardwareKeyRevoked'));
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS.unsupported as number);
+      });
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+
+      await click('Check again');
+
+      // the click asks the helper again, it never returns to the touch
+      await waitFor(() => expect(mockApi.verifyLogin).toHaveBeenCalledTimes(2));
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Confirm with YubiKey' })).not.toBeInTheDocument();
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+      expect(mockApi.createWebAuthnRegistrationOptions).not.toHaveBeenCalled();
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
+    });
+
     it('never shows a dead end for an account set up for the helper only: the touch adds this YubiKey', async () => {
       // default status: an active key on the helper (PIV) path only
       renderGate();
