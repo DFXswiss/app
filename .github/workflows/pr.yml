@@ -6,9 +6,10 @@
 #   light checks start only when ci-after-review-1.yml (the gate) finds a Review 1 comment for its
 #   current head and dispatches this workflow on the head branch with the inputs pr, head and base;
 #   a draft also needs the label `ci` for that. A person can dispatch it the same way by hand.
-# - Every job runs a dispatch only when `inputs.head == github.sha`: when a newer commit reached
-#   the branch between the gate's check and the dispatch, the run is skipped (no runner), and the
-#   guard never takes a skipped required run as success.
+# - Every job fails a dispatch in its first step, before any checkout, when `inputs.head` is no longer
+#   `github.sha` (fail closed; a skipped required check would count as passed), that is when a newer
+#   commit reached the branch between the gate's check and the dispatch. That costs a runner for
+#   seconds, and only in that race; the new head needs its own Review 1 comment.
 # - The release pull requests develop -> staging and staging -> main (opened by
 #   auto-release-pr.yaml, head in this repository) are the only pull requests with a pull_request
 #   run: the trigger is filtered to the bases staging and main, and the job gate checks base, head
@@ -81,12 +82,23 @@ jobs:
     name: Lint and Markdown format
     # CI start rule (CONTRIBUTING.md): a push of develop, staging or main, a release pull request,
     # or a dispatch for the tip of its branch. The same gate on every job of this workflow.
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch' && inputs.head == github.sha)
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     # Guard, not a target: the job takes about 2 minutes on a 4-vCPU GitHub-hosted runner. No run
     # started by a pull request may take 10 minutes or more.
     timeout-minutes: 9
     steps:
+      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,
+      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only
+      # when a commit reached the branch between the gate's check and its dispatch.
+      - name: Stop when the branch moved after the gate
+        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha
+        env:
+          HEAD_INPUT: ${{ inputs.head }}
+        run: |
+          echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -174,10 +186,21 @@ jobs:
   test:
     name: Unit tests
     # CI start rule (CONTRIBUTING.md): the gate of the job lint.
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch' && inputs.head == github.sha)
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
+      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,
+      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only
+      # when a commit reached the branch between the gate's check and its dispatch.
+      - name: Stop when the branch moved after the gate
+        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha
+        env:
+          HEAD_INPUT: ${{ inputs.head }}
+        run: |
+          echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+          exit 1
+
       # Full history (fetch-depth: 0): the scope step below diffs against the merge base
       # with the PR's base branch (`origin/BASE...HEAD`), which a shallow single-commit
       # checkout cannot resolve.
@@ -343,10 +366,21 @@ jobs:
   build-app:
     name: Build app
     # CI start rule (CONTRIBUTING.md): the gate of the job lint.
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch' && inputs.head == github.sha)
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
+      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,
+      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only
+      # when a commit reached the branch between the gate's check and its dispatch.
+      - name: Stop when the branch moved after the gate
+        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha
+        env:
+          HEAD_INPUT: ${{ inputs.head }}
+        run: |
+          echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -369,10 +403,21 @@ jobs:
   build-widget:
     name: Build widget
     # CI start rule (CONTRIBUTING.md): the gate of the job lint.
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch' && inputs.head == github.sha)
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
+      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,
+      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only
+      # when a commit reached the branch between the gate's check and its dispatch.
+      - name: Stop when the branch moved after the gate
+        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha
+        env:
+          HEAD_INPUT: ${{ inputs.head }}
+        run: |
+          echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -401,10 +446,21 @@ jobs:
     name: Build and test
     needs: [test, build-app, build-widget]
     # In `${{ }}`: a YAML value may not start with `!` (a tag).
-    if: ${{ !cancelled() && ((github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch' && inputs.head == github.sha)) }}
+    if: ${{ !cancelled() && ((github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
+      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,
+      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only
+      # when a commit reached the branch between the gate's check and its dispatch.
+      - name: Stop when the branch moved after the gate
+        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha
+        env:
+          HEAD_INPUT: ${{ inputs.head }}
+        run: |
+          echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+          exit 1
+
       - name: Every part passed
         env:
           UNIT_TESTS: ${{ needs.test.result }}

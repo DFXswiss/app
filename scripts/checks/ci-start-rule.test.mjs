@@ -123,12 +123,44 @@ export const RELEASE_PR =
 export const PUSH_CLAUSE =
   "github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')";
 // A dispatch runs only for the tip of its branch: a newer commit between the gate's check and the dispatch skips it.
-export const DISPATCH_CLAUSE = "github.event_name == 'workflow_dispatch' && inputs.head == github.sha";
+// A dispatch always runs its light jobs: their first step fails, before any checkout, when the branch moved after the
+// gate's check (fail closed; a skipped required check would count as passed).
+export const DISPATCH_CLAUSE = "github.event_name == 'workflow_dispatch'";
+export const STALE_STEP = {
+  name: 'Stop when the branch moved after the gate',
+  if: "github.event_name == 'workflow_dispatch' && inputs.head != github.sha",
+  env: { HEAD_INPUT: '${{ inputs.head }}' },
+  run: 'echo "::error::The branch moved after the gate\'s check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."\nexit 1',
+};
+// The stale step as it stands in pr.yml (with its comment), for the mutations and the small light workflows.
+export const STALE_YAML = [
+  '      # CI start rule: a dispatch for a head that is no longer the tip of the branch fails here, before any checkout,',
+  '      # instead of ending skipped (a skipped required check counts as passed). It costs a runner for seconds, and only',
+  "      # when a commit reached the branch between the gate's check and its dispatch.",
+  '      - name: Stop when the branch moved after the gate',
+  "        if: github.event_name == 'workflow_dispatch' && inputs.head != github.sha",
+  '        env:',
+  '          HEAD_INPUT: ${{ inputs.head }}',
+  '        run: |',
+  '          echo "::error::The branch moved after the gate\'s check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."',
+  '          exit 1',
+  '',
+  '',
+].join('\n');
+// Whether a step is exactly STALE_STEP.
+export const isStaleStep = (step) =>
+  step?.name === STALE_STEP.name &&
+  normalize(step.if) === normalize(STALE_STEP.if) &&
+  sortedJson(step.env) === sortedJson(STALE_STEP.env) &&
+  String(step.run ?? '').trim() === STALE_STEP.run &&
+  step.uses === undefined;
 // The gate every job of a light workflow carries (compared after whitespace normalisation).
 export const LIGHT_GATE = `(${PUSH_CLAUSE}) || (${RELEASE_PR}) || (${DISPATCH_CLAUSE})`;
 
+// OWNER, MEMBER, COLLABORATOR and CONTRIBUTOR: an organization member with private membership appears as CONTRIBUTOR.
+// The gate checks the poster's permission on the repository before it dispatches.
 const ASSOCIATION = (path) =>
-  `(${path}.author_association == 'OWNER' || ${path}.author_association == 'MEMBER' || ${path}.author_association == 'COLLABORATOR')`;
+  `(${path}.author_association == 'OWNER' || ${path}.author_association == 'MEMBER' || ${path}.author_association == 'COLLABORATOR' || ${path}.author_association == 'CONTRIBUTOR')`;
 
 // The condition of the gate job: a person's dispatch, or a Review 1 comment on a pull request by OWNER, MEMBER or
 // COLLABORATOR. Every Review 1 comment the A38 guard counts: the marker and the title prefix `First review with ` or
@@ -613,7 +645,6 @@ export const ORDINARY_COMMENTS = [
   })),
   { body: 'First review with Review session x, without the marker', association: 'COLLABORATOR' },
   { body: '/ci run please', association: 'OWNER' },
-  { body: review1(), association: 'CONTRIBUTOR' },
   { body: review1(), association: 'NONE' },
   { body: review1(), association: 'COLLABORATOR', onPullRequest: false },
   { body: '<!-- DFX-LOCAL-CI:v1 -->\nLocal CI report', association: 'NONE' },
@@ -764,9 +795,10 @@ export const GATE_EXITS = [
   `if [ "$base_ref" != 'develop' ]; then`,
   `if [ "$draft" = 'true' ] && ! jq -e '[.labels[].name | ascii_downcase] | index("ci") != null' <<< "$pull" > /dev/null; then`,
   `if [ -z "$reviews" ]; then`,
+  `if [ -z "$trusted" ]; then`,
 ];
 export const GATE_FILTER = [
-  'select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")',
+  'select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .author_association == "CONTRIBUTOR")',
   'select(.body | contains("<!-- A38-REVIEW:v1 -->"))',
   'select(.body | test("(^|\\n)(First review with|Erster Review mit) \\\\S"))',
   'select([.body | match("\\"head\\"\\\\s*:\\\\s*\\"([^\\"]*)\\""; "g") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))',
@@ -775,6 +807,10 @@ export const GATE_FILTER = [
   'select([.body | match("\\"id\\"\\\\s*:\\\\s*\\"(conformity|logic)-([^\\"]*)\\""; "g") | .captures[1].string] | all(. == "a"))',
 ];
 export const GATE_PIECES = [
+  `| "\\(.id) \\(.user.login)"'`,
+  `role=$(gh api "repos/\${REPO}/collaborators/\${login}/permission" --jq '.role_name' 2> /dev/null) || role=''`,
+  'admin | maintain | write)',
+  'trusted="$comment_id"',
   `pull=$(gh api "repos/\${REPO}/pulls/\${PR}")`,
   `export HEAD_SHA="$head_sha"`,
   `reviews=$(gh api --paginate "repos/\${REPO}/issues/\${PR}/comments?per_page=100" --jq "$review_filter")`,
@@ -995,6 +1031,49 @@ export function dispatchProblems(run) {
   }
 }
 
+// The permission check of the gate, run in bash with a stub `gh` that answers each login's role (or fails). Returns
+// the problems. `REACHED <id>` is printed after the check when it lets the gate go on.
+const STUB_PERMISSION = `#!/usr/bin/env bash
+login=$(sed -E 's#.*/collaborators/([^/]+)/permission.*#\\1#' <<< "$2")
+case "$login" in
+  writer) echo write ;;
+  keeper) echo maintain ;;
+  boss) echo admin ;;
+  triager) echo triage ;;
+  reader) echo read ;;
+  *) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+esac
+`;
+export const PERMISSION_CASES = [
+  { name: 'a writer', reviews: '11 writer', reached: '11' },
+  { name: 'a maintainer after a reader', reviews: '11 reader\n12 keeper', reached: '12' },
+  { name: 'an admin', reviews: '13 boss', reached: '13' },
+  { name: 'triage only', reviews: '11 triager', reached: null },
+  { name: 'read only', reviews: '11 reader', reached: null },
+  { name: 'no collaborator (API error)', reviews: '11 stranger', reached: null },
+];
+export function permissionProblems(run) {
+  const block = /^trusted=''$[\s\S]*?^fi$/m.exec(run)?.[0];
+  if (!block) return ['the gate has no permission check of the poster'];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'perm-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'gh'), STUB_PERMISSION, { mode: 0o755 });
+    const found = [];
+    for (const { name, reviews, reached } of PERMISSION_CASES) {
+      const script = `set -euo pipefail\nREPO=o/r PR=7 head_sha=abc\nreviews=$'${reviews.replace(/\n/g, '\\n')}'\n${block}\necho "REACHED $trusted"\n`;
+      const result = spawnSync('bash', ['-c', script], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: 'utf8' });
+      const got = /REACHED (\S+)/.exec(result.stdout)?.[1] ?? null;
+      const noticed = /::notice::/.test(result.stdout);
+      if (result.status !== 0 || got !== reached || noticed !== (reached === null)) {
+        found.push(`permission with ${name}: expected ${reached ?? 'stop with a notice'}; got exit ${result.status}, ${got ?? 'stop'}, notice ${noticed}`);
+      }
+    }
+    return found;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // The binding order on a draft, stated in CONTRIBUTING.md (compared after whitespace normalisation).
 export const DRAFT_ORDER_SENTENCES = [
   'On a draft, set the label `ci` first and post the Review 1 comment after it: this order is binding.',
@@ -1050,6 +1129,7 @@ function gateProblems(job, fail) {
     if (!run.includes(piece)) fail('l', `the gate's dispatch loop lacks: ${piece}`);
   }
   for (const problem of dispatchProblems(run)) fail('l', problem);
+  for (const problem of permissionProblems(run)) fail('l', problem);
   const dispatchAt = run.indexOf('gh workflow run');
   for (const exit of GATE_EXITS) {
     const at = run.indexOf(exit);
@@ -1126,6 +1206,12 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
         if (!hasGate(job.if, true)) {
           fail('c', `summary job ${id} must have exactly the condition !cancelled() && (light gate of the CI start rule)`);
         }
+      }
+      if (!isStaleStep((job.steps ?? [])[0])) {
+        fail('c', `job ${id} must start with exactly the step "${STALE_STEP.name}", before any checkout`);
+      }
+      if (summaries.includes(id)) {
+        // checked above
       } else if (!hasGate(job.if)) {
         fail('c', `job ${id} lacks the light gate of the CI start rule`);
       }
@@ -1492,13 +1578,21 @@ test('the light gate runs a push of develop, staging and main, a release pull re
   }
   assert.equal(jobRuns(LIGHT_GATE, dispatchContext(SHA)), true);
   // A newer commit between the gate's check and the dispatch: the run is skipped.
-  assert.equal(jobRuns(LIGHT_GATE, dispatchContext(OTHER_SHA)), false);
-  assert.equal(jobRuns(LIGHT_GATE, dispatchContext('')), false);
+  // A newer commit between the gate's check and the dispatch: the jobs run and fail in their first step.
+  assert.equal(jobRuns(LIGHT_GATE, dispatchContext(OTHER_SHA)), true);
+  assert.equal(jobRuns(STALE_STEP.if, dispatchContext(OTHER_SHA)), true);
+  assert.equal(jobRuns(STALE_STEP.if, dispatchContext('')), true);
+  assert.equal(jobRuns(STALE_STEP.if, dispatchContext(SHA)), false);
+  assert.equal(jobRuns(STALE_STEP.if, pushContext('develop')), false);
+  assert.equal(
+    jobRuns(STALE_STEP.if, prContext('pull_request', { action: 'opened', base: 'staging', head: 'develop', draft: false, labels: [], fork: false })),
+    false,
+  );
   assert.equal(jobRuns(`!cancelled() && (${LIGHT_GATE})`, { ...dispatchContext(SHA), __cancelled: true }), false);
 });
 
 test('the gate job runs for a Review 1 comment of OWNER, MEMBER or COLLABORATOR and for a dispatch only', () => {
-  for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+  for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR']) {
     assert.equal(jobRuns(GATE_IF, commentContext({ body: review1(), association })), true, association);
     assert.equal(
       jobRuns(GATE_IF, commentContext({ body: review1().replace('First review with', 'Erster Review mit'), association })),
@@ -1526,7 +1620,7 @@ test('the gate job runs for a Review 1 comment of OWNER, MEMBER or COLLABORATOR 
 
 test('the guard runs for its marker comments, dispatched and release light runs, the sweep and by hand only', () => {
   for (const body of [review1(), '<!-- DFX-LOCAL-CI:v1 -->\nreport']) {
-    for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+    for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR']) {
       assert.equal(jobRuns(GUARD_IF, commentContext({ body, association })), true);
     }
     assert.equal(jobRuns(GUARD_IF, commentContext({ body, association: 'NONE' })), false);
@@ -1686,23 +1780,23 @@ export const MUTATIONS = [
     "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')\n    runs-on: ubuntu-latest\n    # Guard",
     ['c', 'j', 'k'],
   ],
-  ['M05 PR CI dispatch without the head check', 'pr.yml', `(${DISPATCH_CLAUSE})\n    runs-on: ubuntu-latest\n    # Guard`, "(github.event_name == 'workflow_dispatch')\n    runs-on: ubuntu-latest\n    # Guard", ['c', 'j']],
+  ['M05 PR CI skips a stale dispatch instead of failing', 'pr.yml', `(${DISPATCH_CLAUSE})\n    runs-on: ubuntu-latest\n    # Guard`, "(github.event_name == 'workflow_dispatch' && inputs.head == github.sha)\n    runs-on: ubuntu-latest\n    # Guard", ['c', 'j']],
   ['M06 PR CI summary with always()', 'pr.yml', 'if: ${{ !cancelled() && (', 'if: ${{ always() && (', ['c', 'j']],
   ['M07 PR CI group per workflow and ref', 'pr.yml', "group: light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}", 'group: ${{ github.workflow }}-${{ github.ref }}', ['d']],
-  ['M08 PR CI release gate without the head repository', 'pr.yml', `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n      # Full`, `    if: ${LIGHT_GATE.replace(' && github.event.pull_request.head.repo.full_name == github.repository', '')}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n      # Full`, ['c', 'j', 'k']],
+  ['M08 PR CI release gate without the head repository', 'pr.yml', `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n`, `    if: ${LIGHT_GATE.replace(' && github.event.pull_request.head.repo.full_name == github.repository', '')}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n`, ['c', 'j', 'k']],
   ['M09 PR CI on issue_comment', 'pr.yml', '  push:\n    branches: [develop, staging, main]', '  issue_comment:\n    types: [created]\n  push:\n    branches: [develop, staging, main]', ['f']],
   ['M10 PR CI dispatch input head optional', 'pr.yml', "      head:\n        description: Head commit to check; the run is skipped unless it is the tip of the chosen branch\n        required: true", "      head:\n        description: Head commit to check; the run is skipped unless it is the tip of the chosen branch\n        required: false", ['f']],
   ['M11 PR CI cancel-in-progress false', 'pr.yml', '  cancel-in-progress: true', '  cancel-in-progress: false', ['d']],
   ['M12 a38 pr event for every pull request', 'a38-pr-event.yml', '    branches: [staging, main]\n', '', ['j']],
   ['M13 a38 pr event job without condition', 'a38-pr-event.yml', `    if: ${RELEASE_PR}\n`, '', ['j', 'k']],
-  ['M14 guard on comments of anyone', 'a38-guard.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))", ')', ['j', 'k']],
+  ['M14 guard on comments of anyone', 'a38-guard.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR'))", ')', ['j', 'k']],
   ['M15 guard on comments of issues', 'a38-guard.yml', "(github.event_name == 'issue_comment' && github.event.issue.pull_request && ", "(github.event_name == 'issue_comment' && ", ['j', 'k']],
   ['M16 guard on its own comments', 'a38-guard.yml', " && !contains(github.event.comment.body, '<!-- PR-GUARD:')", '', ['j', 'k']],
   ['M17 guard on every workflow_run', 'a38-guard.yml', "(github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ", "(github.event_name == 'workflow_run' || ", ['j', 'k']],
   ['M18 guard with the old condition', 'a38-guard.yml', `    if: ${GUARD_IF}`, "    if: ${{ !(github.event_name == 'issue_comment' && github.event.comment.user.type == 'Bot' && contains(github.event.comment.body, '<!-- PR-GUARD:')) }}", ['j', 'k']],
   ['M19 Release source branch for every pull request into staging or main', 'release-source-branch.yml', `    if: ${RELEASE_PR}\n`, '', ['j', 'k']],
   ['M20 Release source branch on develop', 'release-source-branch.yml', '    branches:\n      - staging\n      - main', '    branches:\n      - develop\n      - staging\n      - main', ['j']],
-  ['M21 gate for comments of anyone', 'ci-after-review-1.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))", ')', ['j', 'k']],
+  ['M21 gate for comments of anyone', 'ci-after-review-1.yml', " && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR'))", ')', ['j', 'k']],
   ['M22 gate without the first-review title', 'ci-after-review-1.yml', " && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit '))", '', ['j']],
   ['M22b gate only for platform review sessions', 'ci-after-review-1.yml', "(contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit '))", "(contains(github.event.comment.body, 'First review with Review session') || contains(github.event.comment.body, 'Erster Review mit Review session'))", ['j']],
   ['M22c gate without the DE title', 'ci-after-review-1.yml', " || contains(github.event.comment.body, 'Erster Review mit ')", '', ['j']],
@@ -1781,6 +1875,19 @@ export const MUTATIONS = [
   ['X14d gate job without actions: write', 'ci-after-review-1.yml', '      actions: write\n', '', ['l']],
   ['X16a expression in the gate script', 'ci-after-review-1.yml', `          light_workflows='pr.yml'\n`, `          light_workflows='pr.yml'\n          echo "\${{ github.event.comment.body }}"\n`, ['l']],
   ['X16b head branch interpolated into the gate script', 'ci-after-review-1.yml', '--ref "$head_ref" "${args[@]}"', '--ref "${{ github.head_ref }}" "${args[@]}"', ['l']],
+  // D3: a stale dispatch fails closed in the first step of every light job.
+  ['S01 lint without the stale step', 'pr.yml', `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`, '      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js', ['c']],
+  ['S02 summary without the stale step', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, '      - name: Every part passed', ['c']],
+  ['S03 the stale step passes', 'pr.yml', '          exit 1\n\n      - name: Every part passed', '          exit 0\n\n      - name: Every part passed', ['c']],
+  ['S04 the stale step only on push', 'pr.yml', `${STALE_YAML}      - name: Every part passed`, `${STALE_YAML.replace("event_name == 'workflow_dispatch'", "event_name == 'push'")}      - name: Every part passed`, ['c']],
+  ['S05 the stale step after the checkout', 'pr.yml', `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`, `      - name: Checkout\n        uses: actions/checkout@v4\n\n${STALE_YAML}      - name: Use Node.js`, ['c']],
+  // D2: CONTRIBUTOR (private membership) and the poster's permission.
+  ['P01 gate condition without CONTRIBUTOR', 'ci-after-review-1.yml', " || github.event.comment.author_association == 'CONTRIBUTOR'))", '))', ['j']],
+  ['P02 guard condition without CONTRIBUTOR', 'a38-guard.yml', " || github.event.comment.author_association == 'CONTRIBUTOR'))", '))', ['j']],
+  ['P03 comment filter without CONTRIBUTOR', 'ci-after-review-1.yml', ' or .author_association == "CONTRIBUTOR")', ')', ['l']],
+  ['P04 no permission check', 'ci-after-review-1.yml', 'if [ -z "$trusted" ]; then', 'if false; then', ['l']],
+  ['P05 triage counts as write', 'ci-after-review-1.yml', 'admin | maintain | write)', 'admin | maintain | write | triage)', ['l']],
+  ['P06 a failed permission read counts as write', 'ci-after-review-1.yml', "--jq '.role_name' 2> /dev/null) || role=''", "--jq '.role_name' 2> /dev/null) || role='write'", ['l']],
   ['M45 auto release starts a workflow', 'auto-release-pr.yaml', '          set -euo pipefail\n          failed=""', '          set -euo pipefail\n          gh workflow run pr.yml\n          failed=""', ['i']],
 ];
 
@@ -1835,7 +1942,7 @@ const lightGood = [
   `  group: ${lightGroup('light-pr-ci')}`,
   '  cancel-in-progress: true',
   'jobs:',
-  `  lint:\n    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n`,
+  `  lint:\n    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    steps:\n${STALE_YAML}      - run: npm test\n`,
 ].join('\n');
 const light = (body) => problems('pr.yml', body);
 
@@ -1936,7 +2043,7 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
 
 test('(c) the light gate, and for the summary exactly !cancelled() && (gate), on every light job', () => {
   const withSummary = (condition) =>
-    `${lightGood}  build:\n    needs: [lint]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
+    `${lightGood}  build:\n    needs: [lint]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    steps:\n${STALE_YAML}      - run: echo\n`;
   assert.deepEqual(light(withSummary(`\${{ !cancelled() && (${LIGHT_GATE}) }}`)), []);
   assert.match(light(withSummary(`\${{ always() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) summary job build must have exactly/);
   assert.match(light(withSummary(LIGHT_GATE)).join('\n'), /\(c\) summary job build must have exactly/);

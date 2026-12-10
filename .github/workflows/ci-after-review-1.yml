@@ -4,9 +4,12 @@
 # exists. This workflow starts the light checks then: on a new comment its single job runs only when
 # the comment is on a pull request, holds `<!-- A38-REVIEW:v1 -->` and a first-review title
 # (`First review with ` or `Erster Review mit `, followed by any reviewer: `Review session <ID>` of
-# the platform, or the reviewer a local review run names) and the text `"defects":0`, and comes from an OWNER, MEMBER or
-# COLLABORATOR (author_association). It accepts every Review 1 comment the A38 guard counts. Every
-# other comment gives a run whose job is skipped (no runner).
+# the platform, or the reviewer a local review run names) and the text `"defects":0`, and comes from an OWNER, MEMBER,
+# COLLABORATOR or CONTRIBUTOR (author_association; a member with private membership appears as
+# CONTRIBUTOR). It accepts every Review 1 comment the A38 guard counts. Every other comment gives a
+# run whose job is skipped (no runner). The job then requires that the poster of a qualifying comment
+# has write, maintain or admin permission on this repository (collaborators/<login>/permission);
+# otherwise it stops with a notice.
 #
 # The job checks out nothing and runs no code of the pull request. With the API it reads the pull
 # request and its comments and starts the light workflows only when
@@ -17,12 +20,12 @@
 #   reversed, a person runs this workflow by hand or posts the Review 1 comment again. There is on
 #   purpose no `labeled` trigger (it would take a runner when the label comes before Review 1) and no
 #   schedule (it would run all day);
-# - a comment by OWNER, MEMBER or COLLABORATOR holds the marker, the first-review title, and in its
+# - a comment by a person with write, maintain or admin permission holds the marker, the first-review title, and in its
 #   JSON `"head":"<sha>"` equal to the current head and `"defects":0` (every `head` and every
 #   `defects` value of the comment), and whose lanes, where its JSON names them, are those of the
 #   first run (`conformity-a`, `logic-a`; the guard reads `conformity-b`/`logic-b` as the second run).
-# Then it dispatches every light workflow on the head branch. A light job runs a dispatch only while
-# `inputs.head` is still the tip of the branch.
+# Then it dispatches every light workflow on the head branch. A light job fails a dispatch in its first
+# step when `inputs.head` is no longer the tip of the branch.
 # Before each dispatch it reads that workflow file at the head commit through the API (as data, with
 # yq; nothing of it runs here) and passes only the inputs the file declares: pr, head, base of today's
 # pr.yml, or pr_number, base_ref of the pr.yml from before this rule (whose jobs run on any
@@ -52,7 +55,7 @@ permissions: {}
 jobs:
   dispatch:
     name: ci after review 1
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit ')) && contains(github.event.comment.body, '"defects":0') && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && (contains(github.event.comment.body, 'First review with ') || contains(github.event.comment.body, 'Erster Review mit ')) && contains(github.event.comment.body, '"defects":0') && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR'))
     runs-on: ubuntu-latest
     # Two API reads and one dispatch per light workflow: seconds.
     timeout-minutes: 3
@@ -106,19 +109,35 @@ jobs:
           fi
           export HEAD_SHA="$head_sha"
           review_filter='.[]
-            | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")
+            | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .author_association == "CONTRIBUTOR")
             | select(.body | contains("<!-- A38-REVIEW:v1 -->"))
             | select(.body | test("(^|\n)(First review with|Erster Review mit) \\S"))
             | select([.body | match("\"head\"\\s*:\\s*\"([^\"]*)\""; "g") | .captures[0].string] | length > 0 and all(. == env.HEAD_SHA))
             | select([.body | match("\"defects\"\\s*:\\s*([^,}\\s]*)"; "g") | .captures[0].string] | length > 0 and all(. == "0"))
             | select([.body | match("\"id\"\\s*:\\s*\"(conformity|logic)-([^\"]*)\""; "g") | .captures[1].string] | all(. == "a"))
-            | .id'
+            | "\(.id) \(.user.login)"'
           reviews=$(gh api --paginate "repos/${REPO}/issues/${PR}/comments?per_page=100" --jq "$review_filter")
           if [ -z "$reviews" ]; then
             echo "::notice::#${PR} has no Review 1 comment with no defect for its head ${head_sha}; nothing starts."
             exit 0
           fi
-          echo "Review 1 comment(s) for ${head_sha}: $(tr '\n' ' ' <<< "$reviews")"
+          # A member with private membership appears as CONTRIBUTOR: the poster's permission on this repository decides.
+          trusted=''
+          while read -r comment_id login; do
+            [ -n "$login" ] || continue
+            role=$(gh api "repos/${REPO}/collaborators/${login}/permission" --jq '.role_name' 2> /dev/null) || role=''
+            case "$role" in
+              admin | maintain | write)
+                trusted="$comment_id"
+                break
+                ;;
+            esac
+          done <<< "$reviews"
+          if [ -z "$trusted" ]; then
+            echo "::notice::#${PR} has no Review 1 comment for ${head_sha} by a person with write, maintain or admin permission; nothing starts."
+            exit 0
+          fi
+          echo "Review 1 comment ${trusted} for ${head_sha}."
           for workflow in $light_workflows; do
             if ! file=$(gh api -H 'Accept: application/vnd.github.raw' "repos/${REPO}/contents/.github/workflows/${workflow}?ref=${head_sha}" 2>&1); then
               if grep -q 'HTTP 404' <<< "$file"; then
