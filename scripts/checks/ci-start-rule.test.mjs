@@ -206,11 +206,22 @@ const isCall = (tokens, name) =>
 // Whether a later step's `if:` is allowed; throws when it cannot be tokenized (the caller refuses it).
 export function laterStepAllowed(condition) {
   if (condition === undefined || condition === null) return true;
-  const text = normalize(String(condition));
   // GitHub's template reader splits every `${{` of a raw value into format(...) with the inner expression as an
   // argument, whatever quotes surround it: `success() && '${{ always() }}'` runs always(), drops the implicit
-  // success() && and runs. After one outer `${{ }}` around the whole value is removed, any `${{` or `}}` left is refused.
-  if (text.includes('${{') || text.includes('}}')) return false;
+  // success() && and runs. The raw value is not trimmed first: `"${{ success() }} "`, `" ${{ success() }}"` or a block
+  // scalar with a trailing newline become format(...) too. So a value with `${{` is allowed only when it is exactly
+  // `${{ ... }}` with nothing before or after; inside, and in a value without `${{`, any `${{` or `}}` is refused.
+  const raw = String(condition);
+  let inner = raw;
+  if (raw.includes('${{')) {
+    const whole = /^\$\{\{([\s\S]*)\}\}$/.exec(raw);
+    if (!whole) return false;
+    inner = whole[1];
+  }
+  if (inner.includes('${{') || inner.includes('}}')) return false;
+  const text = inner.replace(/\s+/g, ' ').trim();
+  // Unbalanced parentheses or brackets are refused, whatever GitHub would make of them.
+  if (splitTop(tokenize(text), '||') === null) return false;
   if (!STATUS_FUNCTION.test(text)) return true;
   const tokens = unwrap(tokenize(text));
   if (isCall(tokens, 'success')) return true;
@@ -1918,6 +1929,8 @@ test('a later light step is allowed only without a status function or as success
     'success() && (always() || failure())',
     "(success() && github.event_name == 'push')",
     'success() && always() && true',
+    '${{success()}}',
+    'success()\n',
   ]) {
     assert.equal(laterStepAllowed(condition), true, String(condition));
   }
@@ -1944,6 +1957,17 @@ test('a later light step is allowed only without a status function or as success
     "github.ref != '${{ always() }}'",
     '${{ success() }} && ${{ always() }}',
     "success() && 'a}}b'",
+    // Not trimmed: anything before or after the one `${{ }}` makes the value a template GitHub formats and runs.
+    '${{ success() }} ',
+    ' ${{ success() }}',
+    '${{ success() }}\n',
+    '\n${{ success() }}',
+    "${{ success() }}x",
+    // Unbalanced parentheses or brackets.
+    'success() && (true',
+    'success())',
+    "success() && github.event.pull_request.labels[0",
+    "github.event_name == 'push')",
   ]) {
     assert.equal(laterStepAllowed(condition), false, String(condition));
   }
@@ -2170,6 +2194,11 @@ export const MUTATIONS = [
   ['V06 extra workflow env name', 'pr.yml', "env:\n  NODE_VERSION: '24.x'\n", "env:\n  NODE_VERSION: '24.x'\n  EXTRA: '1'\n", ['c']],
   ['V07 workflow env value changed', 'pr.yml', "env:\n  NODE_VERSION: '24.x'\n", "env:\n  NODE_VERSION: '22.x'\n", ['c']],
   ['V08 Build widget job env BASH_FUNC', 'pr.yml', '    name: Build widget\n', "    name: Build widget\n    env:\n      BASH_FUNC_exit%%: '() { :; }'\n", ['c']],
+  // Text before or after the one `${{ }}` (not trimmed), and unbalanced parentheses.
+  ['R20 a later step on "${{ success() }} "', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: "${{ success() }} "\n', ['c']],
+  ['R21 a later step on " ${{ success() }}"', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: " ${{ success() }}"\n', ['c']],
+  ['R22 a later step on a block scalar with a trailing newline', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: |\n          ${{ success() }}\n', ['c']],
+  ['R23 a later step on unbalanced parentheses', 'pr.yml', '      - name: Run linter\n', '      - name: Run linter\n        if: success() && (true\n', ['c']],
   ['U10 gate header without the compact-JSON qualification', 'ci-after-review-1.yml', ' whose JSON is compact (`"defects":0`); for a spaced form the job is skipped and a person runs the gate by hand.', '.', ['l']],
   ['H14 closing a pull request into main cancels the runs of its head branch (light)', 'light-cancel-pr-ci.yml', " && github.base_ref == 'develop'", '', ['d']],
   ['H15 closing a pull request into staging cancels the runs of its head branch (heavy)', 'heavy-cancel-codeql.yml', " && github.base_ref == 'develop'", '', ['d']],
