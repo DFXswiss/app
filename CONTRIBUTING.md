@@ -261,7 +261,18 @@ In this repository each push deploys automatically, with no manual step and no m
 the rollout; `staging` deploys Staging with the feature configuration of Production. The check `Release source branch`
 (`.github/workflows/release-source-branch.yml`) also fails a pull request into `main` whose `staging` head carries a
 non-merge commit that is neither on `main` nor on `develop` (a commit made on `staging`, or a squash or rebase merge of
-the release into `staging`). A38 does not apply to the release pull requests (`.github/pr-guard.json` excludes
+the release into `staging`). The same check runs `scripts/release-ancestry.sh` on every release pull request: head
+and base must have exactly one merge base, and a release into `main` fails when `main` has a commit outside the
+`staging` head that is no release merge of `staging`. GitHub judges a pull request against one merge base, and with
+two (for example after `staging` was recreated from `main` while releases still went `develop` -> `main`) it may
+report a conflict for content that merges cleanly (#1854). GitHub starts no `pull_request` run while it reports a pull
+request as conflicting, so in that state the check has no run (a missing required check blocks the merge; it does not
+pass). The signal then is `auto-release-pr.yaml`: it runs the same script on every push to `develop` or `staging`,
+before it handles a pair, and its run fails loudly when the script does not hold. The repair the script prints is a
+merge commit built locally
+(`git merge origin/main` on a branch of `staging`, merged into `staging` through a pull request), because a pull
+request between the two branches on GitHub shows the same false conflict; `bash scripts/release-ancestry.test.sh`
+tests the script. A38 does not apply to the release pull requests (`.github/pr-guard.json` excludes
 `staging` and `main`). Not in place yet, an open point for an admin of the repository: branch protection of
 `staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
