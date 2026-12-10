@@ -113,7 +113,11 @@ or a local merge into `staging` is not allowed. The conditions are:
 
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green, and a
   skipped check is no green evidence (a skipped light check on a draft without `ci` is the expected skip of the
-  [CI start rule](#when-ci-starts));
+  [CI start rule](#when-ci-starts)). GitHub counts a skipped check as passing, and the A38 guard holds a Ready set by
+  hand by a write collaborator, or on a pull request whose author has write access, also on a skipped run. A pull
+  request whose newest light checks are skipped is therefore not merged: first someone sets the label `ci`, or pushes
+  a commit while it is not a draft, and the light checks end with `success`. The same holds for a release pull request
+  that was a draft;
 - for a pull request into `develop`: the first and the second review comment (see [A38](#a38)) name exactly that head
   and report no defect; an agent's merge needs both, also for an author in `one_review_authors`, for whom the guard
   sets Ready after one. The release pull request into `staging` carries only commits that passed this in their own pull
@@ -300,18 +304,26 @@ They run on `opened`, `synchronize`, `reopened` and `labeled` of a pull request 
 that is not a draft or carries the label `ci`, and on every push to `develop`, `staging` and `main`. Every `labeled`
 event, whatever the label, re-runs the light checks of such a pull request; it never skips them there. GitHub's
 required checks count only the newest run of a workflow on a commit, and a job skipped by its `if:` reports success,
-so a skipped run after a red one would hide the red one. A skipped run arises only on a draft without `ci`; a draft
-cannot be merged, and a skipped light check is the expected skip and no green evidence. One concurrency group per pull
-request (`${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}`) cancels the older run of the
-same pull request.
+so a skipped run after a red one would hide the red one. A skipped run arises only on a draft without `ci`. A skipped
+light check is the expected skip and no green evidence. One concurrency group per pull request
+(`${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}`) cancels the older run of the same
+pull request.
 
 Ready for review (`ready_for_review`) starts no light run. The A38 guard sets Ready with its App token; when that event
 started a run, the guard's next pass saw the newest required run queued or in progress, returned the pull request to
 draft and set Ready again once it was green, in a loop. The light checks of a draft therefore come from the label
 `ci`: Review 1, then the label `ci`, then the light checks, then the A38 guard sets Ready, and the pull request stays
-Ready. A person who marks a draft without `ci` Ready gets no run: the newest run is the skipped draft run, which the
-guard never accepts (it requires `success`), so the guard returns the pull request to draft until `ci` is set or a
-commit is pushed.
+Ready.
+
+A person who marks a draft without `ci` Ready by hand starts no run: the newest light run stays the skipped draft run.
+What happens then depends on who it is. The A38 guard holds a Ready that a write collaborator set by hand, and the
+Ready of a pull request whose author has write access, also when CI is not green; only a conflict or a review problem
+sends it back to draft. Such a pull request is not a draft, can be merged, and its newest light check is the skipped
+draft run, which GitHub counts as passing. So a skipped run **can** be the deciding check of a pull request that is
+about to be merged. Before such a pull request is merged, someone sets the label `ci` (or pushes a commit while it is
+not a draft) so that the light checks run and end with `success`. Without the write hold (for example a Triage or fork
+author), the guard accepts only `success` and returns the pull request to draft until `ci` is set or a commit is
+pushed.
 
 The release pull requests are opened by `auto-release-pr.yaml` with the workflow token. GitHub creates their
 `pull_request` runs, but holds them as "Action required" until a maintainer approves them (all five runs of the
@@ -322,8 +334,10 @@ head commit come from the push run of PR CI on the head branch (`develop` or `st
 commit. If a person turns a release pull request into a draft without `ci`, its next approved pull-request run ends
 `skipped`; being newer than the push run on the same commit, that skipped run is the check that counts, and the skip
 is no evidence. A38 does not apply to the release pull requests (`.github/pr-guard.json` excludes `staging` and
-`main`), and a guard that requires success would not set such a draft ready either. Marking it ready starts no run, so
-a person sets the label `ci` (which runs the light checks) or pushes a commit.
+`main`), so no guard keeps such a pull request in draft. Marking it ready by hand starts no run and would leave the
+skipped run as the check that counts on a pull request that can be merged. A release pull request that was turned into
+a draft therefore gets the label `ci` (which runs the light checks, also once it is ready again) instead of being
+marked ready by hand.
 
 **Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand) for how to start each): full-stack E2E
 (`full-stack-e2e.yml`), visual regression (`visual.yml`), visual baselines update (`visual-update.yml`), CodeQL

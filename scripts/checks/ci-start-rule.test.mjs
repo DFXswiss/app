@@ -53,8 +53,9 @@ export const SERIALIZED_CONTROL = {
 // clause on the label of a `labeled` event on purpose: GitHub's required checks count only the newest run of a
 // workflow on a commit, and a job skipped by `if:` reports success. A `labeled` event therefore re-runs the light
 // checks of a pull request that is not a draft (or carries `ci`) instead of adding a skipped run that would hide a red
-// one. A skipped run arises only on a draft without `ci`, which cannot be merged; it proves nothing, and the guard,
-// which accepts only success, keeps such a pull request in draft until `ci` is set or a commit is pushed.
+// one. A skipped run arises only on a draft without `ci` and proves nothing. A draft marked Ready by hand keeps it as
+// its newest light run, and the A38 guard holds such a Ready for write collaborators, so it can be the deciding check
+// of a merge: before merging, someone sets `ci` (CONTRIBUTING.md, "Who merges").
 export const GATE =
   "github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')";
 

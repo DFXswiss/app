@@ -6,15 +6,17 @@
 # - a pull request that is not a draft, or carries the label `ci`, runs these light checks on
 #   opened, synchronize, reopened and labeled. Any `labeled` event re-runs them on such a pull
 #   request and never skips them there: GitHub counts only the newest run of a workflow on a
-#   commit, and a skipped job reports success, so a skipped run must never follow a red one on a
-#   pull request that can be merged;
+#   commit, and a skipped job reports success, so a labeled event never adds a skipped run after a
+#   red one;
 # - `ready_for_review` starts nothing here (no such type below): the A38 guard sets Ready with its
 #   App token, and a run started by that event made the guard see a queued required run, return
 #   the pull request to draft and set Ready again once green, in a loop. The light checks of a
 #   draft come from the label `ci`: Review 1, label `ci`, light checks, the guard sets Ready. A
 #   draft without `ci` that a person marks Ready gets no run; its newest run is the skipped draft
-#   run, which proves nothing and which the guard never accepts (only success), so it returns to
-#   draft until `ci` is set or a commit is pushed;
+#   run, which proves nothing. The guard holds a Ready set by hand by a write collaborator (or on a
+#   pull request of a write author) even then, so that pull request can be merged on the skipped
+#   run, which GitHub counts as passing: before merging, someone sets `ci` (or pushes a commit) so
+#   the light checks end with success. Without that hold the guard returns it to draft;
 # - a push to develop, staging or main runs them for that commit. The release pull requests
 #   develop -> staging and staging -> main are opened by auto-release-pr.yaml with the workflow
 #   token; GitHub creates their pull_request runs but holds them as "Action required" until a
@@ -22,7 +24,7 @@
 #   no draft, so an approved run runs the jobs. Until then the head of a release pull request is
 #   the tip of develop or staging, and the push run of that branch puts the checks on that commit.
 #   A release pull request turned into a draft without `ci` gets a skipped run that counts and
-#   proves nothing; marking it ready starts no run, so a person sets `ci` or pushes a commit;
+#   proves nothing; marking it ready starts no run, so it gets the label `ci` instead;
 # - a newer commit cancels the run of the older one at once (concurrency below).
 # Heavy suites (full-stack E2E, visual regression, CodeQL, review bot, handbook image) never start
 # here; they start only by hand (workflow_dispatch).
