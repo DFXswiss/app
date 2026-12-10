@@ -8,6 +8,7 @@ import {
 } from '@dfx.swiss/react';
 import {
   createContext,
+  type JSX,
   MutableRefObject,
   PropsWithChildren,
   useContext,
@@ -223,7 +224,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
 
   const sessionApiUrl = useRef<string>(paymentLinkApiUrlStore.get() ?? '');
 
-  const callbackUrl = useRef<string>();
+  const callbackUrl = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     fetchPaymentStandards()

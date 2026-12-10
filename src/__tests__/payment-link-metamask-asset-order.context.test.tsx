@@ -1,5 +1,5 @@
 // The MetaMask in-app browser payment no longer picks the asset itself: wherever the pay request lists dEURO, the page
-// reads no balance in the wallet and offers the asset the API's wallet check answers (the API now decides the asset).
+// asks the API's wallet check once and offers the asset it answers (the API now decides the asset).
 
 const mockFetchJson = jest.fn();
 const mockStoreGet = jest.fn();
@@ -9,14 +9,8 @@ const mockMetaMask = {
   onWalletChange: jest.fn(),
   requestAccount: jest.fn(),
   requestChainId: jest.fn(),
-  sendTransaction: jest.fn(),
-  readBalance: jest.fn(),
 };
 const mockPolling = { init: jest.fn(), stop: jest.fn() };
-
-const mockUsdt = { name: 'USDT', blockchain: 'Ethereum', type: 'Token' };
-const mockDeuro = { name: 'dEURO', blockchain: 'Ethereum', type: 'Token' };
-const mockZchf = { name: 'ZCHF', blockchain: 'Ethereum', type: 'Token' };
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { ETHEREUM: 'Ethereum', LIGHTNING: 'Lightning' },
@@ -26,7 +20,6 @@ jest.mock('@dfx.swiss/react', () => ({
     LIGHTNING_BOLT11: 'LightningBolt11',
     PAY_TO_ADDRESS: 'PayToAddress',
   },
-  useAssetContext: () => ({ assets: new Map([['Ethereum', [mockUsdt, mockDeuro, mockZchf]]]), assetsLoading: false }),
   usePaymentRoutes: () => ({ assignPaymentLink: jest.fn(), getPaymentMerchantInfo: jest.fn() }),
 }));
 
@@ -123,7 +116,6 @@ describe('PaymentLinkProvider MetaMask asset order', () => {
     mockMetaMask.onWalletChange.mockReturnValue(jest.fn());
     mockMetaMask.requestAccount.mockResolvedValue('0xabc');
     mockMetaMask.requestChainId.mockResolvedValue(1);
-    mockMetaMask.readBalance.mockResolvedValue({ amount: 10 });
     global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => [] }) as unknown as typeof fetch;
   });
 
@@ -148,7 +140,7 @@ describe('PaymentLinkProvider MetaMask asset order', () => {
         { asset: 'dEURO', amount: 3 },
       ],
     ],
-  ])('reads no balance when dEURO is %s and offers the asset the API answers', async (_, assets) => {
+  ])('asks the API once when dEURO is %s and offers the asset it answers', async (_, assets) => {
     const request = payRequest(assets);
     mockFetchJson.mockImplementation(async (target: URL | string) =>
       String(target).includes('/wallet/') ? payable : request,
@@ -158,6 +150,5 @@ describe('PaymentLinkProvider MetaMask asset order', () => {
 
     await waitFor(() => expect(context.current().metaMaskPayment).toEqual(payable));
     expect(walletRequests()).toEqual([WALLET_REQUEST]);
-    expect(mockMetaMask.readBalance).not.toHaveBeenCalled();
   });
 });
