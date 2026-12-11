@@ -96,8 +96,12 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
 - wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
 - The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
   open wallet there today and, since the harness runs wallet-api in its `loc` environment with `walletManagement` off,
-  sees the load error; its cases for adding a device account and paying from it are pending (`test.fixme`) until
-  `walletManagement` is on in the wallet-api the harness runs and the harness has a device emulator for the signer.
+  sees the load error. Its Trezor cases connect through a stand-in of Trezor Suite
+  (`e2e-stack/specs/fixtures/trezor-suite.ts`): the page sends wallet-api the account key of the Trezor
+  (`POST wallet/wallets/xpub`) and shows its refusal, and without Suite desktop it shows the refused Suite Web
+  handshake. Its cases for a registered device account and paying from it are pending (`test.fixme`) until
+  `walletManagement` is on in the wallet-api the harness runs; Ledger and BitBox02 also need a device emulator in the
+  harness.
 
 ## Required API work
 

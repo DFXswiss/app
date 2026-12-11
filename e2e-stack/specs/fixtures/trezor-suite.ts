@@ -4,14 +4,15 @@
  *
  * - Suite desktop: Connect calls `ws://127.0.0.1:21335/connect-ws`. `serveSuiteDesktop` answers that WebSocket in the
  *   page (page.routeWebSocket, so no socket leaves the browser) with the keys of a test seed: addresses, address lists
- *   and message signatures in the formats a Trezor returns, which the API verifies.
+ *   and message signatures in the formats a Trezor returns, which the API verifies, and public keys (`getPublicKey`)
+ *   for the hardware wallet signer of the passkey wallet, which wallet-api receives as an account key.
  * - Suite Web: without Suite desktop, Connect opens the Suite Web popup and its hidden bootstrap frame on
  *   https://suite.trezor.io. `serveSuiteWebRefusingHandshake` answers that frame the way Suite Web does when it cannot
  *   start (`channel-handshake-error`, here `storage-access-denied`).
  */
 import type { Page, Route, WebSocketRoute } from '@playwright/test';
 import { ethers } from 'ethers';
-import { segwitV0Address } from './bip84';
+import { segwitV0Address, testnetPublicKey } from './bip84';
 
 /** The seed of the stand-in Trezor: the public development mnemonic, so its addresses are new to the harness. */
 export const TREZOR_TEST_MNEMONIC = 'test test test test test test test test test test test junk';
@@ -61,13 +62,52 @@ async function trezorEthereumSignature(path: string, message: string): Promise<s
   return signature.slice(2);
 }
 
-type Params = { method: string; path?: string; bundle?: { path: string }[]; message?: string };
+/** The master fingerprint of the test seed, as Connect answers fingerprints: a 32-bit number. */
+export function trezorMasterFingerprint(): number {
+  return Number(ethers.utils.HDNode.fromMnemonic(TREZOR_TEST_MNEMONIC).fingerprint);
+}
+
+const HARDENED = 0x80000000;
+
+/**
+ * Connect's answer to `getPublicKey` (an `HDNodeResponse`): the public node of `path`, serialized for `coin` (a `tpub`
+ * for `regtest` and `test`, else an `xpub`, as for Bitcoin, which `_v9_compat` without a coin means), `fingerprint` the
+ * parent's fingerprint and no `rootFingerprint`, so the signer asks for `m/0'` to learn the master fingerprint.
+ */
+export function trezorPublicKey(path: string, coin?: string): Record<string, unknown> {
+  const derived = node(path);
+  const xpub = derived.neuter().extendedKey;
+  const indexes = path
+    .split('/')
+    .slice(1)
+    .map((part) => (part.endsWith("'") ? (Number(part.slice(0, -1)) | HARDENED) >>> 0 : Number(part)));
+  return {
+    path: indexes,
+    serializedPath: path,
+    childNum: derived.index >>> 0,
+    xpub: coin === 'regtest' || coin === 'test' ? testnetPublicKey(xpub) : xpub,
+    chainCode: derived.chainCode.slice(2),
+    publicKey: derived.publicKey.slice(2),
+    fingerprint: Number(derived.parentFingerprint),
+    depth: derived.depth,
+  };
+}
+
+type Params = {
+  method: string;
+  path?: string;
+  coin?: string;
+  bundle?: { path: string }[];
+  message?: string;
+};
 type Answer = { success: true; payload: unknown } | { success: false; error: { message: string; code: string } };
 
-async function answerCall({ method, path, bundle, message }: Params): Promise<Answer> {
+async function answerCall({ method, path, coin, bundle, message }: Params): Promise<Answer> {
   const address = (p: string) => (method === 'getAddress' ? trezorBitcoinAddress(p) : trezorEthereumAddress(p));
 
   switch (method) {
+    case 'getPublicKey':
+      return { success: true, payload: trezorPublicKey(path as string, coin) };
     case 'getAddress':
     case 'ethereumGetAddress':
       if (bundle) return { success: true, payload: bundle.map((b) => ({ path: b.path, address: address(b.path) })) };

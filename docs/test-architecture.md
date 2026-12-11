@@ -1260,14 +1260,30 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `npm run start:stg` or `start:dev` (port 3001, `loc.json` feature switches), and wallet-api's `PASSKEY_LOCAL_ORIGIN`
   names those ports; that the development server on port 3001 works against the deployed STG or DEV wallet-api is
   not proven by them.
-- **The hardware wallet full-stack case has no device.** `e2e-stack/specs/hardware-wallet.spec.ts` opens
-  `/wallet/hardware` from the settings of a real passkey wallet in the same harness. It plants nothing and answers no
-  request. A green run proves only the page of an open wallet with the pinned wallet management client: the connect
-  buttons this Chromium offers, only `GET wallet/wallets` asked, and the load error, because the harness runs
-  wallet-api in its local environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub
-  wallets of wallet-api#93 are merged). It does not prove connecting a Ledger, Trezor or BitBox02, registering an
-  account key, the address check on the device or a payment from it; those cases are `test.fixme` until
-  `walletManagement` is on in the wallet-api the harness runs and a device emulator is there.
+- **The hardware wallet full-stack cases replace Trezor Suite and have no device.**
+  `e2e-stack/specs/hardware-wallet.spec.ts` opens `/wallet/hardware` from the settings of a real passkey wallet in the
+  same harness. It plants nothing and answers no request to the API or wallet-api. Its Trezor cases replace Trezor
+  Suite with the stand-in of `e2e-stack/specs/fixtures/trezor-suite.ts` (see "The Trezor full-stack cases replace
+  Trezor Suite"), which also answers `getPublicKey` with the public node of the test seed (`m/84'/1'/0'` as a `tpub`
+  for the coin `regtest`, `m/0'` for the master fingerprint, no `rootFingerprint`). A green run proves the page of an
+  open wallet with the pinned wallet management client: the connect buttons this Chromium offers, only
+  `GET wallet/wallets` asked on opening, and the load error, because the harness runs wallet-api in its local
+  environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub wallets of wallet-api#93
+  are merged); that "Connect with USB" of the Trezor runs the real Trezor Connect 10 of the page's signer (coreMode
+  `auto`) through Suite desktop, asks it for exactly these two public keys, sends wallet-api exactly one
+  `POST wallet/wallets/xpub` with the account key and its origin, and shows wallet-api's refusal of it; and that
+  without Suite desktop Connect falls back to Suite Web by itself and the page shows the refused handshake of its
+  bootstrap frame as the device's error and sends wallet-api nothing. It does not prove a registered device account
+  (the answered wallet, its receive address, the address check on the device) or a payment from it, which wait for
+  `walletManagement` in the wallet-api the harness runs; nor Ledger or BitBox02, which need a device emulator; nor a
+  real Trezor Suite or device. It does not prove the retry with coreMode `suite-web` after Connect rejected `auto`
+  with `Browser_LocalNetworkPermissionMissing`: Connect reports that only when the browser answers the permission
+  `local-network-access` as `denied`, and the Chromium of the harness cannot be made to answer it so: the headless
+  shell of Playwright 1.56 (Chromium 141) answers `prompt` on every page, the DevTools command `Browser.setPermission`
+  with `denied` leaves that answer unchanged, and Playwright's `grantPermissions` does not know the permission.
+  Without Suite desktop the harness's Connect therefore always takes its own fallback to Suite Web; the Jest suite
+  `src/__tests__/hardware-device-transport.test.ts` checks the retry against a replaced signer only.
+  The cases still pending are `test.fixme`.
 - **`e2e-stack/specs/passkey-wallet.spec.ts`: Bitcoin Core stands in for the other wallet of "Open your wallet
   outside DFX".** The case gives the descriptors of the sheet to the harness's bitcoind, which plays the standard
   wallet (Sparrow, BlueWallet, Electrum or Blockstream App) a user would open. A green run proves that Bitcoin Core
@@ -1902,7 +1918,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   answers each later call only after 25 seconds, longer than the 20 seconds Connect waits for the answer to a message
   without a deadline of its own before it closes the socket. Without Suite desktop it
   answers `https://suite.trezor.io` (the Suite Web popup and its hidden bootstrap frame) with a page that refuses the
-  handshake of the bootstrap frame (`storage-access-denied`). `e2e-stack/specs/trezor-suite.spec.ts` uses it. A green
+  handshake of the bootstrap frame (`storage-access-denied`). `e2e-stack/specs/trezor-suite.spec.ts` uses it, and so
+  does `e2e-stack/specs/hardware-wallet.spec.ts` (see "The hardware wallet full-stack cases replace Trezor Suite and
+  have no device"). A green
   run proves, through the real frontend, the real Trezor Connect 10 in the page, the API's signature check and
   Postgres, that a Trezor signs in on Bitcoin with an address chosen from the loaded address list and on an EVM chain
   (Arbitrum), that a closed Suite dialog returns to the wallet selection with no error, no `POST /v1/log/clientError`,
