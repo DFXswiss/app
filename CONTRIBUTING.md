@@ -1089,10 +1089,12 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
    passkey, a password account enters its password, as the recovery words already do. When the key a feature needs is
    not in memory (for example after "Keep the wallet unlocked on this device", which keeps no password key), the
    feature asks for the factor; it does not disappear.
-3. In this app, a session the password opens (`openWithPassword` and `openFromDevice` in `wallet-client.ts`, a restored
-   password session in `passkey-reload.ts`) carries everything a session of a PRF sign-in (`open()`) carries, the
-   further wallets (`wallets`) included. `open.password` decides only which factor a screen asks for and shows the
-   screens of the password itself; it never hides another feature.
+3. In this app, each way to open a password wallet carries what its PRF counterpart carries: a session the password
+   opens (`openWithPassword` and `openFromDevice` in `wallet-client.ts`) carries everything a session of a PRF sign-in
+   (`open()`) carries, the further wallets (`wallets`) included, and a restored password session (`passkey-reload.ts`)
+   carries what a restored PRF session carries. `open.password` decides only which factor a screen asks for and shows
+   the screens of the password itself; it never hides another feature. Texts of a feature name the factor of the
+   account: a password account never reads that its passkey cannot do something.
 4. A violation is anything that leaves a password account with less than a PRF account: a feature, screen, route,
    menu or settings entry that depends on PRF, on the slot key, on the login state `unlocked`, on
    `seedProtection === 'prf'` or on a `passkey-prf` slot without the same path for a password account; a feature
