@@ -241,6 +241,11 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'WalletManagement',
     ]),
   },
+  // The guards of the open wallet (M-07): the idle timer and the one-tab claim. Both run only in this browser (a timer,
+  // activity and visibility events, and a Web Lock of this origin) and call no service.
+  'passkey-guard.ts': {
+    '@dfx.swiss/wallet': new Set(['IdleLock', 'TabLock']),
+  },
   'passkey-dfx-account.ts': {
     '@dfx.swiss/react': new Set(['useAuthContext', 'useSessionContext']),
     'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),

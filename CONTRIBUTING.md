@@ -928,7 +928,8 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
 `walletApiBitcoinNetwork`, `WalletManagement`), the device store of a password wallet (`createDefaultKeyValueStore`),
 the key ring of the words a reload kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)),
-and
+`passkey-guard.ts` the guards of the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a
+Web Lock of this browser, no service), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
 `useWalletContext`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
@@ -1546,9 +1547,11 @@ decision of the product owner:
 
 ## Reload of the passkey wallet
 
-A page reload of `/wallet`, or a new tab of the same browser, keeps the open passkey wallet while its wallet-api
-session is valid, without a passkey prompt (owner directive of 2026-12-10; the session lifetime stays 12 hours, owner
-decision of 2026-12-11). The switch `walletReload` (on in `dev.json` and `loc.json`, off in `stg.json` and `prd.json`)
+A page reload of `/wallet`, or a new tab of the same browser while no other tab holds the wallet, keeps the open
+passkey wallet while its wallet-api session is valid, without a passkey prompt (owner directive of 2026-12-10; the
+session lifetime stays 12 hours, owner decision of 2026-12-11). One open wallet per browser (measure M-07) comes
+first: the restore claims the tab like every sign-in, so a new tab while another tab holds the wallet reopens nothing
+and shows "Your wallet is open in another tab."; Use here there signs in with the passkey. The switch `walletReload` (on in `dev.json` and `loc.json`, off in `stg.json` and `prd.json`)
 decides it: while it is off nothing is kept, `/wallet` starts no restore and shows Log in at once, and an entry an
 earlier build kept is removed at the start of the app and its session ended. `src/components/home/wallet/passkey-reload.ts`
 keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyValueStore`, database `dfx-wallet`):
@@ -1574,12 +1577,13 @@ wallet-api refuses (a 4xx other than 408 and 429) is removed and the sign-in sho
 timeout and the screen shows only a spinner while it waits) the entry stays and the sign-in shows. Each step of a
 restore that waits for wallet-api has its own limit: the token check, the reload secret of a PRF wallet, and the
 password part of a password wallet (seed state and device unlock together), so a restore waits at most 16 seconds; a
-late answer of the password part counts as stale and opens nothing. Every lock removes the entry and ends its session
-on
-wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block passkey, a DFX logout (`lockOpenPasskey`),
-also on a page that never opened the wallet (the sign-out is sent without waiting for its answer, so a wallet-api that
-hangs holds up no later restore or keep); a lock during a restore wins over it, and a newer sign-in replaces the
-entry. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The timer
+late answer of the password part counts as stale and opens nothing; the screen then only wipes what it opened and ends
+no session, also when the restore is closed or its password step is left. Every lock removes the entry and ends its
+session on wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block passkey, the idle lock and Sign
+out of M-07, a DFX logout (`lockOpenPasskey`), also on a page that never opened the wallet (the sign-out is sent
+without waiting for its answer, so a wallet-api that hangs holds up no later restore or keep); a lock during a restore
+wins over it, and a newer sign-in replaces the entry. The lock of a tab whose wallet another tab took over removes only
+the entry of its own session, so the entry the other tab may have kept stays. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The timer
 of a session this page kept or restored removes only that session's entry and ends only that session, so a newer entry
 another tab kept stays; the timer of the app start reads the end again when it fires and waits for a later one. The
 localStorage key `dfx.wallet.reload.v1` holds only the end time of the entry, so a DFX logout and the start of the app
@@ -1615,8 +1619,15 @@ be exported, but it can be used. While the session is live such a script opens t
 does, for up to 12 hours and on any page of the origin, also one that never opened the wallet, without the passkey. For
 a password wallet the token together with the data key "Keep the wallet unlocked" kept opens the wallet the same way,
 and so does a copy of the profile taken while the session is live. Without the feature such a script could only use
-the wallet of a tab that has it open. Signing out ("Use another passkey"), Block passkey and a DFX logout end this at
-once. A change that keeps the
+the wallet of a tab that has it open. Signing out ("Use another passkey", Sign out), Block passkey, the idle lock and a
+DFX logout end this at once.
+
+The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open. A tab that was closed, discarded
+by the browser or crashed leaves its entry until the wallet-api session ends, so a reload or a new tab more than 15
+minutes later opens the wallet without the passkey while `walletReload` is on (develop and local builds). This deviates
+from E-07 until wallet-api refuses a token whose session had no user activity for 15 minutes (idle expiry on the
+server, named in DFXswiss/app#1779 as API work for wallet-api): the restore's token check then gets a 401 and removes
+the entry. A change that keeps the
 words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
 outlive the wallet-api session, or keeps it after a lock breaks this rule.
 

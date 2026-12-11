@@ -326,6 +326,30 @@
       "description": "Login form after Use another passkey"
     },
     {
+      "id": "login-locked-idle",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-locked-idle",
+      "description": "Login form after the idle lock of 15 minutes, with Unlock"
+    },
+    {
+      "id": "login-locked-other-tab",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-locked-other-tab",
+      "description": "Login form after another tab took the wallet over, with Unlock"
+    },
+    {
+      "id": "login-signed-out",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-signed-out",
+      "description": "Login form after Sign out"
+    },
+    {
+      "id": "login-elsewhere",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-elsewhere",
+      "description": "The wallet is open in another tab: Use here or Close"
+    },
+    {
       "id": "welcome",
       "source": "src/components/home/wallet/passkey-welcome.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-welcome",
