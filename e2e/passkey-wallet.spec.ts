@@ -694,6 +694,50 @@ test.describe('Passkey wallet', () => {
       await shootFitted(page, sendShot(viewport.tag, 'send-review-sending'), review);
     });
 
+    // Switch walletCustomFee (on in loc.json): the fourth fee option, its field with wallet-api's bounds, the applied
+    // rate, and wallet-api's refusal of a rate above the bounds, which keeps the fee choice to correct it.
+    test(`shows a custom fee rate on send review at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await installHandbookSend(page, 'complete');
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const amount = await openSendAmount(page);
+      await amount.getByLabel('Amount (sats)').fill('15000');
+      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      const review = page.getByTestId('passkey-send-review');
+      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await review.getByRole('button', { name: 'Custom', exact: true }).click();
+      await expect(review.getByRole('button', { name: 'Custom', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      const field = review.getByLabel('Fee rate (sat/vB)');
+      await expect(field).toBeVisible();
+      await expect(review.getByText('1 to 15 sat/vB', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: 'Apply' })).toBeDisabled();
+      await shootFitted(page, sendShot(viewport.tag, 'send-review-custom'), review);
+
+      await field.fill('12');
+      await review.getByRole('button', { name: 'Apply' }).click();
+      await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
+      await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+      await field.blur();
+      await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-applied'), review);
+
+      await field.fill('40');
+      await review.getByRole('button', { name: 'Apply' }).click();
+      const notice = review.getByTestId('passkey-send-review-error');
+      await expect(notice).toContainText('The payment could not be prepared');
+      await expect(notice).toContainText(
+        'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
+      );
+      await expect(notice).not.toContainText('FeeRateOutOfRange');
+      await expect(notice).not.toContainText('Nothing was sent. Try again.');
+      await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+      await expect(field).toHaveValue('40');
+      await field.blur();
+      await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-refused'), review);
+    });
+
     test(`shows a prepare failure on send review at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
