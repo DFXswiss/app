@@ -30,12 +30,13 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
+import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';
 import { exitDetails, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
 import { passkeyExitGuideUrl } from './passkey-help-links';
-import { PASSKEY_GENERIC_ERROR, passkeyMessage, walletEnvForHost } from './passkey-host';
+import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { walletAnswerText } from './passkey-submit';
-import { PASSKEY_LOCKED, passkeyResubmit, passkeySend } from './passkey-payment';
+import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
   assetRows,
@@ -151,7 +152,9 @@ const TOAST_DURATION_MS = 4000;
 // times; the answer it has stays on screen as the last known state.
 export const ACCOUNT_RETRY_MS = 5000;
 export const ACCOUNT_RETRIES = 12;
-const SEND_IN_FLIGHT = 'Sending…';
+// Thrown when another payment holds the send slot: a sentence of its own, which the send panel shows as it is
+// (PASSKEY_APP_ERROR_TEXTS), not a button label.
+const SEND_IN_FLIGHT = PASSKEY_PAYMENT_IN_FLIGHT;
 export const ADDRESS_REUSE_HINT =
   'All Bitcoin addresses of this wallet are used. This address is shown again; payments to a reused address are easier to link to you.';
 
@@ -300,6 +303,10 @@ function diagnosticRecord(
     ...(report.os === undefined ? {} : { os: report.os }),
     ...(capabilities === undefined ? {} : { clientCapabilities: capabilities }),
   }) as DiagnosticPayload;
+}
+
+function failureRecord(errorCode: string): DiagnosticPayload {
+  return passkeyDiagnostic({ stage: 'Error', outcome: 'failed', errorName: errorCode }) as DiagnosticPayload;
 }
 
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
@@ -504,7 +511,8 @@ export default function PasskeyDesk({
       // A run starts from an open sheet or a bank sign-in. Closing the sheet or leaving the page makes
       // the run stale, so a failure that is still current has the sheet or the open page to show it.
       if (!isCurrent()) return;
-      setNote(passkeyMessage(caught), kind);
+      // wallet-api's sentence for the user where it sent one, else the text of the code (M-14), never the code.
+      setNote(walletAnswerText(caught), kind);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -843,8 +851,10 @@ export default function PasskeyDesk({
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard is not available.');
       await navigator.clipboard.writeText(text);
       displayToast(t(done));
-    } catch (caught) {
-      displayToast(translate('screens/home', passkeyMessage(caught)));
+    } catch {
+      // A missing clipboard and a refused write (a NotAllowedError, also the name of a dismissed passkey prompt)
+      // both mean the text was not copied.
+      displayToast(t('Clipboard is not available.'));
     }
   };
   const copyAddress = (address: string) => copyText(address, 'Address copied');
@@ -852,6 +862,7 @@ export default function PasskeyDesk({
     getOpenPasskey()?.keys?.wipe();
     getOpenPasskey()?.wallets?.wipe();
     getOpenPasskey()?.password?.lock();
+    resetUnshownErrorCode();
     clearChartCache();
     clearPortfolioCache();
     setOpenPasskey(undefined);
@@ -961,7 +972,9 @@ export default function PasskeyDesk({
       const exported = session.password
         ? // The sheet hands the password over for a password wallet (askPassword).
           await client.passwordWords(session, password as string).catch((caught: unknown) => {
-            throw new Error(passkeyPasswordError(caught) ?? PASSKEY_GENERIC_ERROR);
+            // A password refusal shows its own sentence; any other failure keeps its code for the table text.
+            const text = passkeyPasswordError(caught);
+            throw text === undefined ? caught : new Error(text);
           })
         : await client.exportMnemonic(session);
       const current = getOpenPasskey();
@@ -1067,7 +1080,7 @@ export default function PasskeyDesk({
   function pageAlert(): JSX.Element | null {
     if (!note || noteKind === 'dfx') return null;
     return (
-      <p role="alert" className="my-3 shrink-0 break-all px-4 text-dfxRed-150">
+      <p role="alert" className="my-3 shrink-0 break-words px-4 text-dfxRed-150">
         {t(note)}
       </p>
     );
@@ -1387,10 +1400,8 @@ export default function PasskeyDesk({
           onPassword={open.password ? () => openSheet('password') : undefined}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
-              // wallet-api's sentence for a refused account answer, never its code.
-              await reloadWallet(session).catch((caught: unknown) => {
-                throw new Error(walletAnswerText(caught));
-              });
+              // A refused account answer reaches the note of run(): wallet-api's sentence, never its code.
+              await reloadWallet(session);
               if (isCurrent()) setNote(t('Data reloaded.'), 'refresh');
             })
           }
@@ -1410,6 +1421,13 @@ export default function PasskeyDesk({
               const report = await checkPasskeyPlatform(walletEnvForHost(window.location.hostname));
               const capabilities = await readClientCapabilities();
               await client.diagnostics(session, diagnosticRecord(report, capabilities));
+              // The code of the last failure that showed the general sentence: the screen never names it, a
+              // failure record of its own does, once.
+              const errorCode = lastUnshownErrorCode();
+              if (errorCode !== undefined) {
+                await client.diagnostics(session, failureRecord(errorCode));
+                resetUnshownErrorCode();
+              }
               if (isCurrent()) setNote('Diagnostic recorded.', 'diagnostics');
             })
           }
