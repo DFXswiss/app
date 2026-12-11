@@ -151,6 +151,7 @@ test.describe('Passkey entry states', () => {
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open a new account' })).toBeVisible();
     await shot(page, 'passkey-entry-seed-mismatch.png');
   });
 
@@ -506,9 +507,10 @@ test.describe('Passkey sheet states', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Reload data' }).click();
     // wallet-api's sentence, never its code.
-    await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('alert')).toHaveText(
-      'Your wallet was refreshed too often. Please try again in a minute.',
-    );
+    const alert = page.getByRole('dialog', { name: 'Settings' }).getByRole('alert');
+    await expect(alert).toHaveText('Your wallet was refreshed too often. Please try again in a minute.');
+    // The sentence sits at the top of the sheet, far above Reload data: the visitor must see it, also on a phone.
+    await expect(alert).toBeInViewport();
     await shot(page, 'passkey-settings-error.png');
   });
 
