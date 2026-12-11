@@ -258,6 +258,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   (`/safe shows the error hint while the custody routes are not mounted`) accepts that unavailable answer: the `404`,
   the title `My DFX Safe` and the error hint instead of the portfolio. A green run proves only that unavailable state,
   not that the portfolio, its balances, history or orders load.
+- **The payment-link cases start from payment links written with SQL.** `createPaymentLink`
+  (`e2e-stack/specs/fixtures/factories.ts`) sets `user_data.paymentLinksAllowed` and writes a Lightning deposit, a
+  Sell `deposit_route` with its `bank_data` and its `route` label row, an Active `payment_link` with a `pl_` id and a
+  Pending `payment_link_payment` with a `plp_` id; the `/routes`, `/pl`, `/pl/pos`, `/invoice` and `/stickers` cases
+  of `e2e-stack/specs/payment-links.spec.ts` and `e2e-stack/specs/sepa-misc.spec.ts` start from it. The two
+  `/pl/assign` cases insert an Unassigned `payment_link` on a route they build with SQL and set
+  `user_data.paymentLinksName`. A green run does not prove that `POST /v1/paymentLink` creates such a link and payment,
+  how a blank link is provisioned for assignment, or how `paymentLinksName` is set.
 - **The anonymous payment-route cases open the route to anonymous invoices with SQL.** Since DFXswiss/backend#6213
   `GET /v1/paymentLink/recipient` and the sticker links show a Lightning payment route to an anonymous caller only
   while its owner's `user_data.paymentLinksConfig` has `allowAnonymousInvoices: true`, a setting DFX staff store and no
