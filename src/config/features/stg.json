@@ -8,5 +8,6 @@
   "ultra": false,
   "walletPortfolio": false,
   "walletExit": false,
-  "walletEmergencyWords": false
+  "walletEmergencyWords": false,
+  "hardwareWallets": false
 }

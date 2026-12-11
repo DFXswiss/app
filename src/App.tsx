@@ -143,6 +143,7 @@ const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
 const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
 const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
+const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
 
 setupLanguages();
 
@@ -227,6 +228,12 @@ export const Routes = [
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
         element: <HomeScreen />,
+      },
+      {
+        // Ledger, Trezor and BitBox02 accounts of the wallet (switch hardwareWallets).
+        path: 'wallet/hardware',
+        loader: () => featureRoute('hardwareWallets'),
+        element: withSuspense(<HardwareWalletScreen />),
       },
       {
         path: 'connect',
