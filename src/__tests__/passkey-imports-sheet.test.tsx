@@ -491,7 +491,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByText('Try again')).toBeTruthy();
   });
 
-  it('offers no new submit of a refusal without retry hint, and shows its cause', async () => {
+  it('offers no new submit of a refusal without retry hint, and shows no raw text of the node', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
       await confirm(PREPARED);
       throw submitFailure('submit-refused');
@@ -501,7 +501,8 @@ describe('imported wallets sheet (M-03 part B)', () => {
     await act(async () => {
       fireEvent.click(screen.getByText('Confirm and send'));
     });
-    expect(screen.getByText('Rejected by the node')).toBeTruthy();
+    expect(screen.getByText('The payment was refused.')).toBeTruthy();
+    expect(screen.queryByText('Rejected by the node')).toBeNull();
     expect(screen.queryByText('Try again')).toBeNull();
   });
 

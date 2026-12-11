@@ -17,7 +17,6 @@ import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
-  refusalDetail,
   submitFailureCode,
 } from './passkey-submit';
 import {
@@ -844,7 +843,8 @@ function ImportDetail(props: {
                   <p>{t(PAYMENT_RESUBMIT_HINT)}</p>
                 </>
               ) : (
-                <p>{userMessageOf(kept.failure) ?? refusalDetail(kept.failure)}</p>
+                // wallet-api's sentence for the user when it sent one; never the raw text of the node (as the desk).
+                userMessageOf(kept.failure) && <p>{userMessageOf(kept.failure)}</p>
               )}
             </div>
           )}
