@@ -1207,6 +1207,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,
   `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
   documented answers.
+  `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
+  Chromium's fake camera playing a video of the QR code of a fixed regtest address
+  (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the
+  frames with its own decoder as Safari, Firefox and Chrome on Windows and Linux do. A green run does not prove how a
+  real camera or lens reads a code, nor the native `BarcodeDetector` of Chromium on Android, ChromeOS and macOS.
   `e2e-stack/specs/passkey-wallets.spec.ts` runs the further wallets (switch `walletManagement`) the same way, but on
   the DEV build against wallet-api in its `dev` environment, like `passkey-portfolio.spec.ts` below, because
   wallet-api's `loc` environment keeps `walletManagement` off and has no switch to turn it on; its first case checks
