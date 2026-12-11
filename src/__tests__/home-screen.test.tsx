@@ -1163,17 +1163,38 @@ describe('HomeScreen page service', () => {
 
     signIn(container, 'metamaskrabby');
 
-    expect(navigatedTo()).toEqual(['/buy']);
+    // It replaces the partner page, so Back from /buy does not return to the wallet tiles.
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
     expect(mockSetOptions).not.toHaveBeenCalled();
     expect(mockSetRedirectPath).not.toHaveBeenCalled();
   });
 
-  it('sends a session of the requested blockchain from the Onramper page straight to /buy', () => {
+  it('navigates once when the sign-in on the Onramper page brings a session that fits the link', () => {
+    signedIn(['Bitcoin']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+    const { container } = setup('/');
+
+    clickImage(container, 'metamaskrabby');
+    // The wallet has signed in: the session fits now, while the connect step is still open.
+    signedIn(['Ethereum']);
+    redraw();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'complete-login' }));
+    redraw();
+
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+  });
+
+  it('sends a session of the requested blockchain from the Onramper page straight to /buy, once', () => {
     signedIn(['Ethereum']);
     mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
     setup('/');
 
-    expect(navigatedTo()).toEqual(['/buy']);
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+
+    redraw();
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
   it('sends a session with an address straight to /buy when the link names no blockchain', () => {
@@ -1181,7 +1202,39 @@ describe('HomeScreen page service', () => {
     mockState.appParams = { mode: 'onramper' };
     setup('/');
 
-    expect(navigatedTo()).toEqual(['/buy']);
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+  });
+
+  it('skips the Onramper page to its service, not to an older return path', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'onramper' };
+    mockState.redirectPath = '/kyc?code=old';
+    setup('/');
+
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+  });
+
+  it('keeps the Onramper page for an expired session, an uninitialized wallet and the connect service', () => {
+    signedIn(['Ethereum']);
+    mockState.isLoggedIn = false;
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+    const expired = setup('/');
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expired.unmount();
+
+    signedIn(['Ethereum']);
+    mockState.isInitialized = false;
+    const starting = setup('/');
+    expect(screen.getByText('loading')).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    starting.unmount();
+
+    mockState.isInitialized = true;
+    mockState.service = 'connect';
+    setup('/');
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('keeps the Onramper page for a session without an address or without the requested blockchain', () => {
