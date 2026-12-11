@@ -1288,6 +1288,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` and the visual state `passkey-home-fiat`
   of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
   real test.
+  The case of a failure without a sentence of its own (M-14) makes wallet-api's database refuse the write itself: it
+  adds a `CHECK (false) NOT VALID` constraint on `passkey_diagnostic` by SQL and drops it afterwards, so wallet-api
+  answers 500 `InternalServerError`. A green run proves how the app behaves when wallet-api's database refuses the
+  write (the general sentence, the code in the next diagnostic), not which real failure would cause a 500 in
+  production.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
   and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on

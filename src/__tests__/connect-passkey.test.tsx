@@ -133,7 +133,6 @@ import { createRef, StrictMode, useLayoutEffect, useState, type JSX } from 'reac
 import ConnectPasskey from '../components/home/wallet/connect-passkey';
 import { FeatureFlags } from '../config/feature-flags';
 import {
-  PASSKEY_GENERIC_ERROR,
   passkeyDismissed,
   passkeyMessage,
   passkeyOsTooOld,
@@ -147,9 +146,18 @@ import {
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
 const READY = { available: true, prf: 'yes' };
-const GENERIC = 'Something went wrong. Please try again.';
+const GENERIC = 'Something went wrong. Your bitcoin is safe. Please try again.';
 const PRF = 'This passkey cannot hold a wallet on this device.';
-const SEED_MISMATCH = 'This passkey does not match the addresses of this account. The wallet was not opened.';
+// The shape @dfx.swiss/wallet raises when wallet-api does not know the passkey (PasskeyRefusedError).
+const UNKNOWN_PASSKEY_REFUSAL = Object.assign(new Error('PasskeyCredentialNotFound'), {
+  code: 'passkey-refused',
+  refusal: { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' },
+});
+const SEED_MISMATCH = 'This passkey does not match the addresses of this wallet. The wallet was not opened.';
+const UNREACHABLE =
+  'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.';
+const RATE_LIMITED = 'Too many attempts in a short time. Please wait a few minutes and try again.';
+const FALLBACK = 'Something went wrong. Your bitcoin is safe. Please try again.';
 const DID_NOT_UNLOCK = 'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
 const NAME_REJECTED = 'This wallet name cannot be used. Please choose another name.';
 
@@ -197,9 +205,9 @@ async function click(name: string): Promise<void> {
   });
 }
 
-// "Open a new account" opens the welcome step; its button starts the passkey ceremony.
+// "Create a new wallet" opens the welcome step; its button starts the passkey ceremony.
 async function createWallet(): Promise<void> {
-  await click('Open a new account');
+  await click('Create a new wallet');
   expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
   await click('Create wallet');
 }
@@ -614,7 +622,7 @@ describe('ConnectPasskey', () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
     await click('Log in');
-    await click('Open a new account');
+    await click('Create a new wallet');
     await click('Create wallet');
     expect(mockRegister).toHaveBeenCalledTimes(1);
     const before = getOpenPasskey();
@@ -641,7 +649,7 @@ describe('ConnectPasskey', () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
     await click('Log in');
-    await click('Open a new account');
+    await click('Create a new wallet');
     await click('Create wallet');
     expect(mockRegister).toHaveBeenCalledTimes(1);
     const before = getOpenPasskey();
@@ -652,7 +660,7 @@ describe('ConnectPasskey', () => {
     expect(getOpenPasskey()).toBe(before);
     expect(screen.queryByRole('heading', { name: 'Creating your wallet' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create wallet' })).not.toBeInTheDocument();
-    expect(screen.queryByText(PASSKEY_GENERIC_ERROR)).not.toBeInTheDocument();
+    expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
     const nextRing = keys();
     const opened = session(nextRing);
@@ -698,7 +706,7 @@ describe('ConnectPasskey', () => {
     expect(mockOnCancel).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
     await act(async () => fail(new Error('late')));
-    expect(screen.queryByText(PASSKEY_GENERIC_ERROR)).not.toBeInTheDocument();
+    expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
     expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
   });
@@ -731,14 +739,14 @@ describe('ConnectPasskey', () => {
     await act(async () => undefined);
     await click('Log in');
     expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
-    expect(screen.getByText('Do you already have an account?')).toBeInTheDocument();
+    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
   });
 
   it('offers the account choice after a dismissed login and registers without an e-mail', async () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
     await click('Log in');
-    expect(screen.getByText('Do you already have an account?')).toBeInTheDocument();
+    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
     const choiceCard = screen.getByTestId('passkey-choice-card');
     expect(choiceCard).toHaveAttribute('aria-hidden', 'true');
     expect(choiceCard).toHaveTextContent('Wallet');
@@ -747,10 +755,10 @@ describe('ConnectPasskey', () => {
     expect(screen.queryByLabelText('Email address')).not.toBeInTheDocument();
 
     mockLogin.mockRejectedValueOnce(namedError('AbortError'));
-    await click('Log in with existing account');
-    expect(screen.getByText('Do you already have an account?')).toBeInTheDocument();
+    await click('Log in with existing wallet');
+    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
 
-    await click('Open a new account');
+    await click('Create a new wallet');
     expect(mockRegister).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveFocus();
     const field = screen.getByLabelText('Wallet name') as HTMLInputElement;
@@ -780,7 +788,7 @@ describe('ConnectPasskey', () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
     await click('Log in');
-    await click('Open a new account');
+    await click('Create a new wallet');
     const field = screen.getByLabelText('Wallet name');
     const create = screen.getByRole('button', { name: 'Create wallet' });
     const chosen = (field as HTMLInputElement).value;
@@ -809,9 +817,9 @@ describe('ConnectPasskey', () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
     await click('Log in');
-    await click('Open a new account');
+    await click('Create a new wallet');
     await click('Back');
-    expect(screen.getByText('Do you already have an account?')).toBeInTheDocument();
+    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
     expect(mockRegister).not.toHaveBeenCalled();
   });
 
@@ -819,7 +827,7 @@ describe('ConnectPasskey', () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
     await click('Log in');
-    await click('Open a new account');
+    await click('Create a new wallet');
     await act(async () => {
       fireEvent.change(screen.getByLabelText('Wallet name'), { target: { value: '   ' } });
     });
@@ -833,7 +841,7 @@ describe('ConnectPasskey', () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
     await click('Log in');
-    await click('Open a new account');
+    await click('Create a new wallet');
     mockRegister.mockRejectedValueOnce(rejected);
     await act(async () => {
       fireEvent.change(screen.getByLabelText('Wallet name'), { target: { value: 'Refused' } });
@@ -853,7 +861,7 @@ describe('ConnectPasskey', () => {
 
     // A new welcome step starts without the rejection.
     await click('Back');
-    await click('Open a new account');
+    await click('Create a new wallet');
     expect(screen.queryByRole('alert')).toBeNull();
     expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
     mockRegister.mockRejectedValueOnce(rejected);
@@ -880,26 +888,26 @@ describe('ConnectPasskey', () => {
   });
 
   it('goes back from the welcome step to the unknown card it was opened from', async () => {
-    mockLogin.mockRejectedValueOnce({ code: 'UnknownCredential' });
+    mockLogin.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
     await renderReady();
     await click('Log in');
-    await click('Open a new account');
+    await click('Create a new wallet');
     await click('Back');
-    expect(screen.getByText('This passkey is not an account')).toBeInTheDocument();
+    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
   });
 
   it('shows the unknown card and keeps it after a later dismissed login', async () => {
-    mockLogin.mockRejectedValueOnce({ code: 'UnknownCredential' });
+    mockLogin.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
     await renderReady();
     await click('Log in');
     const notice = screen.getByTestId('passkey-login-notice');
-    expect(notice).toHaveTextContent('This passkey is not an account');
+    expect(notice).toHaveTextContent('This passkey does not belong to a DFX wallet');
     expect(notice).toHaveClass('bg-[#eef2f8]');
     expect(notice.querySelector('svg')).not.toBeNull();
-    expect(screen.getByText('This passkey is not an account')).toBeInTheDocument();
+    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await click('Try again');
-    expect(screen.getByText('This passkey is not an account')).toBeInTheDocument();
+    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
     mockRegister.mockResolvedValueOnce(session());
     await createWallet();
     expect(mockRegister).toHaveBeenCalledWith(expect.stringMatching(DEFAULT_NAME));
@@ -911,7 +919,7 @@ describe('ConnectPasskey', () => {
     mockLogin.mockRejectedValueOnce(Object.assign(new Error('Request failed'), { cause: body }));
     await renderReady();
     await click('Log in');
-    expect(screen.getByText('This passkey is not an account')).toBeInTheDocument();
+    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
     expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
     const opened = session();
     mockRegister.mockResolvedValueOnce(opened);
@@ -921,19 +929,17 @@ describe('ConnectPasskey', () => {
   });
 
   it('opens the unknown card from the existing-account login', async () => {
-    mockLogin
-      .mockRejectedValueOnce(namedError('NotAllowedError'))
-      .mockRejectedValueOnce({ message: 'Unknown credential' });
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError')).mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
     await renderReady();
     await click('Log in');
-    await click('Log in with existing account');
-    expect(screen.getByText('This passkey is not an account')).toBeInTheDocument();
+    await click('Log in with existing wallet');
+    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
   });
 
   it.each([
     ['login', 'Log in'],
-    ['authenticate', 'Log in with existing account'],
-    ['register', 'Open a new account'],
+    ['authenticate', 'Log in with existing wallet'],
+    ['register', 'Create a new wallet'],
   ])('shows the PRF sentence for %s and retries the same ceremony', async (entry, button) => {
     const prf = { code: 'prf-unavailable' };
     mockLogin.mockReset();
@@ -972,13 +978,36 @@ describe('ConnectPasskey', () => {
 
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await click('Try again');
-    mockRegister.mockRejectedValueOnce({ code: 'UnknownCredential' });
+    mockRegister.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+  });
+
+  it.each([
+    [{ statusCode: 0, message: 'Network error: Failed to fetch' }, UNREACHABLE],
+    [{ statusCode: 502, message: 'Bad Gateway' }, UNREACHABLE],
+    [{ statusCode: 404, message: 'Cannot POST /v1/wallet/passkey/authenticate/begin' }, UNREACHABLE],
+    [{ statusCode: 429, code: 'ChallengeRateLimited', message: 'ChallengeRateLimited' }, RATE_LIMITED],
+  ])('names the cause of a refused login (%j) instead of the raw message', async (error, sentence) => {
+    mockLogin.mockRejectedValueOnce(error);
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(sentence);
+    expect(screen.queryByText(error.message)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('keeps the generic sentence when a register ends with the unknown-passkey code', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    mockRegister.mockRejectedValueOnce({ statusCode: 404, code: 'PasskeyCredentialNotFound' });
     await createWallet();
     expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
   });
 });
 
-// The switch walletCreateOnError: "Open a new account" on the error card of a failed login. The cases set it
+// The switch walletCreateOnError: "Create a new wallet" on the error card of a failed login. The cases set it
 // themselves, independent of loc.json, and give it back afterwards.
 describe('ConnectPasskey error card with a way to a new wallet', () => {
   const walletCreateOnErrorDefault = FeatureFlags.walletCreateOnError;
@@ -1023,12 +1052,13 @@ describe('ConnectPasskey error card with a way to a new wallet', () => {
 
     mockLogin.mockRejectedValueOnce(Object.assign(new Error('Network error'), { statusCode: 0 }));
     await click('Log in');
-    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    // A login without an answer (status 0) gets the M-14 sentence for an unreachable wallet service.
+    expect(screen.getByRole('alert')).toHaveTextContent('The wallet service cannot be reached right now.');
     expect(view.container).not.toHaveTextContent(/recovery words|Emergency|not reachable/i);
     expect(screen.queryByTestId('passkey-emergency-words')).not.toBeInTheDocument();
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
       'Try again',
-      'Open a new account',
+      'Create a new wallet',
     ]);
   });
 
@@ -1039,11 +1069,11 @@ describe('ConnectPasskey error card with a way to a new wallet', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
     expect(screen.getByRole('button', { name: 'Try again' })).toHaveClass('bg-dfxBlue-800');
     // Secondary to Try again: the outlined button of the card, under it.
-    const create = screen.getByRole('button', { name: 'Open a new account' });
+    const create = screen.getByRole('button', { name: 'Create a new wallet' });
     expect(create).toHaveClass('border-dfxGray-500', 'bg-white');
     expect(create).not.toHaveClass('bg-dfxBlue-800');
 
-    await click('Open a new account');
+    await click('Create a new wallet');
     expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
     expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
     expect(mockRegister).not.toHaveBeenCalled();
@@ -1067,9 +1097,9 @@ describe('ConnectPasskey error card with a way to a new wallet', () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError')).mockRejectedValueOnce({ code: 'prf-unavailable' });
     await renderReady();
     await click('Log in');
-    await click('Log in with existing account');
+    await click('Log in with existing wallet');
     expect(screen.getByRole('alert')).toHaveTextContent(PRF);
-    await click('Open a new account');
+    await click('Create a new wallet');
     expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
   });
 
@@ -1085,7 +1115,7 @@ describe('ConnectPasskey error card with a way to a new wallet', () => {
     expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
     await click('Back');
     expect(screen.getByRole('alert')).toHaveTextContent(PRF);
-    expect(screen.getByRole('button', { name: 'Open a new account' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create a new wallet' })).toBeInTheDocument();
 
     const opened = session();
     mockLogin.mockResolvedValueOnce(opened);
@@ -1515,18 +1545,22 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
   });
 
-  it('keeps the old messages for a rate limit and a refused registration while the switch is off', async () => {
+  it('keeps the sentences of the codes for a rate limit and a refused registration while the switch is off', async () => {
     FeatureFlags.passwordWallet = false;
-    mockLogin.mockRejectedValueOnce({ statusCode: 429, code: 'ChallengeRateLimited' });
+    mockLogin.mockRejectedValueOnce({ statusCode: 429, code: 'WalletSeedRateLimited' });
     await renderReady();
     await click('Log in');
-    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.getByRole('alert')).toHaveTextContent(RATE_LIMITED);
+    expect(screen.queryByText('Too many attempts. Please wait a while and try again.')).not.toBeInTheDocument();
 
     mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
     mockRegister.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
     await click('Try again');
     await createWallet();
-    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This part of the wallet is not available right now. Please try again later.',
+    );
+    expect(screen.queryByText('This passkey cannot hold a wallet on this device.')).not.toBeInTheDocument();
   });
 
   it('names only WalletFeatureDisabled on a registration as a passkey that cannot hold a wallet', async () => {
@@ -1842,15 +1876,24 @@ describe('passkey ceremony helpers', () => {
     expect(passkeyDismissed({ code: 'ceremony-cancelled' })).toBe(true);
 
     expect(passkeyUnknownCredential(null)).toBe(false);
-    expect(passkeyUnknownCredential({ message: 'Unknown credential' })).toBe(true);
-    expect(passkeyUnknownCredential({ code: 'UNKNOWN CREDENTIAL' })).toBe(true);
-    expect(passkeyUnknownCredential({ code: 'UnknownCredential', message: 'nope' })).toBe(true);
+    expect(passkeyUnknownCredential({ code: 'PasskeyCredentialNotFound', message: 'nope' })).toBe(true);
+    // Decided by the code only, never by the message (CONTRIBUTING: handle each error by its code).
+    expect(passkeyUnknownCredential({ message: 'Unknown credential' })).toBe(false);
+    expect(passkeyUnknownCredential({ message: 'PasskeyCredentialNotFound' })).toBe(false);
+    expect(passkeyUnknownCredential({ code: 'passkeycredentialnotfound' })).toBe(false);
     expect(passkeyUnknownCredential({ code: 'unknown' })).toBe(false);
     expect(passkeyUnknownCredential({ message: 1 })).toBe(false);
 
     expect(passkeyPrfUnsupported(null)).toBe(false);
-    expect(passkeyPrfUnsupported({ message: 'no PRF' })).toBe(true);
     expect(passkeyPrfUnsupported({ code: 'prf-unavailable' })).toBe(true);
+    expect(
+      passkeyPrfUnsupported({
+        code: 'prf-unavailable',
+        message: 'This passkey cannot derive a wallet seed (no PRF extension)',
+      }),
+    ).toBe(true);
+    expect(passkeyPrfUnsupported(Object.assign(new Error('boom'), { cause: { code: 'prf-unavailable' } }))).toBe(true);
+    expect(passkeyPrfUnsupported({ message: 'no PRF' })).toBe(false);
     expect(passkeyPrfUnsupported({ message: 1 })).toBe(false);
 
     expect(passkeyOsTooOld(undefined)).toEqual({ key: 'This operating system cannot sign in with a passkey.' });
@@ -1899,10 +1942,24 @@ describe('passkey ceremony helpers', () => {
   it("treats wallet-api's PasskeyCredentialNotFound as an unknown credential", () => {
     const body = { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' };
     expect(passkeyUnknownCredential(body)).toBe(true);
-    expect(passkeyUnknownCredential({ code: 'passkeycredentialnotfound' })).toBe(true);
-    expect(passkeyUnknownCredential({ code: 404, message: 'PASSKEYCREDENTIALNOTFOUND' })).toBe(true);
-    expect(passkeyUnknownCredential(new Error('HTTP 404: {"code":"PasskeyCredentialNotFound"}'))).toBe(true);
+    expect(passkeyUnknownCredential({ code: 404, message: 'PASSKEYCREDENTIALNOTFOUND' })).toBe(false);
+    expect(passkeyUnknownCredential(new Error('HTTP 404: {"code":"PasskeyCredentialNotFound"}'))).toBe(false);
     expect(passkeyUnknownCredential({ statusCode: 404, code: 'NotFound', message: 'Not found' })).toBe(false);
+  });
+
+  it("finds PasskeyCredentialNotFound in the wallet package's passkey-refused error", () => {
+    // @dfx.swiss/wallet: PasskeyRefusedError has the code passkey-refused, the answer's code as its message and the
+    // answer under `refusal`.
+    const refused = Object.assign(new Error('PasskeyCredentialNotFound'), {
+      code: 'passkey-refused',
+      refusal: { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' },
+    });
+    expect(passkeyUnknownCredential(refused)).toBe(true);
+    const revoked = Object.assign(new Error('PasskeyCredentialRevoked'), {
+      code: 'passkey-refused',
+      refusal: { statusCode: 401, code: 'PasskeyCredentialRevoked', message: 'PasskeyCredentialRevoked' },
+    });
+    expect(passkeyUnknownCredential(revoked)).toBe(false);
   });
 
   it('finds PasskeyCredentialNotFound in an error the SDK wraps', () => {
@@ -1913,7 +1970,7 @@ describe('passkey ceremony helpers', () => {
     expect(passkeyUnknownCredential({ message: 'Request failed', data: body })).toBe(true);
     expect(passkeyUnknownCredential({ message: 'Request failed', error: body })).toBe(true);
     expect(passkeyUnknownCredential({ message: 'Request failed', response: { status: 404, data: body } })).toBe(true);
-    expect(passkeyUnknownCredential({ cause: { cause: { cause: { code: 'UnknownCredential' } } } })).toBe(true);
+    expect(passkeyUnknownCredential({ cause: { cause: { cause: { code: 'PasskeyCredentialNotFound' } } } })).toBe(true);
 
     expect(passkeyUnknownCredential({ message: 'Request failed', cause: 'PasskeyCredentialNotFound' })).toBe(false);
     expect(passkeyUnknownCredential({ message: 'Request failed', cause: { code: 'NotFound' } })).toBe(false);
@@ -1924,10 +1981,15 @@ describe('passkey ceremony helpers', () => {
     expect(passkeyUnknownCredential(cyclic)).toBe(false);
   });
 
-  it('returns the message of an error and the generic sentence otherwise', () => {
-    expect(passkeyMessage(new Error('Insufficient funds'))).toBe('Insufficient funds');
-    expect(passkeyMessage('nope')).toBe(PASSKEY_GENERIC_ERROR);
-    expect(passkeyMessage(new Error('  '))).toBe(PASSKEY_GENERIC_ERROR);
+  it('returns the text for a code, an own wallet text, and never the raw message', () => {
+    expect(passkeyMessage({ statusCode: 422, code: 'InsufficientFunds', message: 'InsufficientFunds' })).toBe(
+      'Your balance is not enough for this (including the network fee).',
+    );
+    expect(passkeyMessage(new Error(SEED_MISMATCH))).toBe(SEED_MISMATCH);
+    expect(passkeyMessage(new Error('Insufficient funds'))).toBe(FALLBACK);
+    expect(passkeyMessage('nope')).toBe(FALLBACK);
+    expect(passkeyMessage(new Error('  '))).toBe(FALLBACK);
+    expect(FALLBACK).toBe(GENERIC);
   });
 });
 

@@ -121,7 +121,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
         </div>
       </div>
       {alertText && (
-        <p ref={alertRef} role="alert" className="my-3 scroll-mt-[84px] break-all text-dfxRedBlue-400">
+        <p ref={alertRef} role="alert" className="my-3 scroll-mt-[84px] break-words text-dfxRedBlue-400">
           {t(alertText)}
         </p>
       )}

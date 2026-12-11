@@ -232,9 +232,11 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. The one exception is the case with a failing price
-source, which deletes points of the EUR price series so that the sync service asks for the series again,
-and then puts them back.
+starting state; it does not write wallet-api's tables. Two exceptions: the case with a failing price source deletes
+points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
+case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
+for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
+the harness" in `docs/test-architecture.md`).
 
 ## Frontend widget service
 
