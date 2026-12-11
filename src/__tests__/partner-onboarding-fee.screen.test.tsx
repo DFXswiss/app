@@ -8,8 +8,12 @@ const mockRemovePartnerOnboardingFee = jest.fn();
 
 let mockUser: object | undefined;
 
+// The user of the current session (SessionUserProvider).
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({ user: mockUser }),
+}));
+
 jest.mock('@dfx.swiss/react', () => ({
-  useUserContext: () => ({ user: mockUser }),
   Utils: {
     createRules: (rules: Record<string, any>) =>
       Object.fromEntries(

@@ -6,7 +6,6 @@ let mockCountries: { id: number; symbol: string; name: string }[] = [
 
 jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ session: { role: 'Admin' } }),
-  useUserContext: () => ({ user: undefined }),
   UserRole: {
     USER: 'User',
     VIP: 'VIP',
@@ -61,6 +60,10 @@ jest.mock('src/components/compliance/reactivate-account', () => ({
 
 jest.mock('src/components/compliance/account-access-toggles', () => ({
   AccountAccessToggles: () => <div data-testid="account-access-toggles" />,
+}));
+
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({ user: undefined }),
 }));
 
 jest.mock('src/components/compliance/onboarding-fee-editor', () => ({

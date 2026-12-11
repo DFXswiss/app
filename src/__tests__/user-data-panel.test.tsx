@@ -49,7 +49,6 @@ jest.mock('src/hooks/navigation.hook', () => ({
 
 jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ session: mockSession }),
-  useUserContext: () => ({ user: mockUser }),
   UserRole: {
     USER: 'User',
     VIP: 'VIP',
@@ -117,6 +116,11 @@ jest.mock('src/components/compliance/account-access-toggles', () => ({
     Object.assign(mockAccountAccessProps, props);
     return <div data-testid="account-access-toggles" />;
   },
+}));
+
+// The user of the current session (SessionUserProvider): undefined while not loaded for it.
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({ user: mockUser }),
 }));
 
 jest.mock('src/components/compliance/onboarding-fee-editor', () => ({

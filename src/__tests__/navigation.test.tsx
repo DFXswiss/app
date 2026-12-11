@@ -3,8 +3,10 @@ const mockParams: { headless?: string } = {};
 let mockIsEmbedded = true;
 let mockHasCustody = false;
 let mockUser: object | undefined;
+let mockIsUserLoading = false;
+const mockReloadUser = jest.fn();
 let mockIsLoggedIn = false;
-let mockSession: { role?: string } | undefined;
+let mockSession: { role?: string; address?: string; account?: number; user?: number } | undefined;
 let mockToken: string | undefined;
 const mockLogout = jest.fn();
 const mockNavigate = jest.fn();
@@ -20,7 +22,12 @@ jest.mock('@dfx.swiss/react', () => ({
   UserRole: { ADMIN: 'Admin', COMPLIANCE: 'Compliance', REALUNIT: 'RealUnit', SUPPORT: 'Support', PARTNER: 'Partner' },
   useAuthContext: () => ({ session: mockSession, getAuthToken: () => mockToken }),
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn, logout: mockLogout }),
-  useUserContext: () => ({ hasCustody: mockHasCustody, user: mockUser }),
+  useUserContext: () => ({
+    hasCustody: mockHasCustody,
+    user: mockUser,
+    isUserLoading: mockIsUserLoading,
+    reloadUser: mockReloadUser,
+  }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -100,6 +107,7 @@ import { MutableRefObject, useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Navigation } from 'src/components/navigation';
 import { LayoutContextProvider } from 'src/contexts/layout.context';
+import { SessionUserProvider } from 'src/contexts/session-user.context';
 
 interface HarnessProps {
   rootRef: MutableRefObject<HTMLDivElement | null>;
@@ -124,21 +132,29 @@ function Harness({ rootRef, ...props }: HarnessProps): JSX.Element {
   );
 }
 
-function renderNavigation({
+// The real SessionUserProvider sits where the app puts it, so the menu sees the user of the current
+// session only, as in the app.
+function navigationTree({
   path = '/buy',
   attachRoot = true,
   ...props
-}: Omit<HarnessProps, 'rootRef'> & { path?: string; attachRoot?: boolean } = {}) {
+}: Omit<HarnessProps, 'rootRef'> & { path?: string; attachRoot?: boolean } = {}): JSX.Element {
   const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
   const harnessRef: MutableRefObject<HTMLDivElement | null> = attachRoot ? rootRef : { current: null };
 
-  return render(
-    <MemoryRouter initialEntries={[path]}>
-      <LayoutContextProvider modalRootRef={{ current: null }} scrollRef={{ current: null }} rootRef={rootRef}>
-        <Harness rootRef={harnessRef} {...props} />
-      </LayoutContextProvider>
-    </MemoryRouter>,
+  return (
+    <SessionUserProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <LayoutContextProvider modalRootRef={{ current: null }} scrollRef={{ current: null }} rootRef={rootRef}>
+          <Harness rootRef={harnessRef} {...props} />
+        </LayoutContextProvider>
+      </MemoryRouter>
+    </SessionUserProvider>
   );
+}
+
+function renderNavigation(options: Parameters<typeof navigationTree>[0] = {}) {
+  return render(navigationTree(options));
 }
 
 function openMenu(): HTMLElement {
@@ -165,6 +181,8 @@ describe('Navigation', () => {
     mockIsEmbedded = true;
     mockHasCustody = false;
     mockUser = undefined;
+    mockIsUserLoading = false;
+    mockReloadUser.mockReset();
     mockIsLoggedIn = false;
     mockSession = undefined;
     mockLogout.mockReset().mockResolvedValue(undefined);
@@ -540,6 +558,58 @@ describe('Navigation', () => {
       function onboardingFeeLink(): HTMLElement | undefined {
         return screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Onboarding fee');
       }
+
+      const granted = { capabilities: { partnerOnboardingFee: { available: true, attributesCustomerToCaller: true } } };
+      const refused = {
+        capabilities: { partnerOnboardingFee: { available: false, attributesCustomerToCaller: false } },
+      };
+
+      beforeEach(() => {
+        mockIsLoggedIn = true;
+      });
+
+      // The API answers the capability for the session that loads the user. After a switch of the
+      // session (another address, another login) the menu waits for the user of the new session.
+      it('drops the entry after a switch from a Partner to a User once the user is reloaded', () => {
+        mockSession = { role: 'Partner', address: '0xa', account: 1, user: 1 };
+        mockUser = granted;
+        const view = renderNavigation({ title: 'Login' });
+        openMenu();
+        expect(onboardingFeeLink()).toBeDefined();
+
+        // New session, the SDK still holds the Partner's user: the entry goes at once, a reload starts.
+        mockSession = { role: 'User', address: '0xb', account: 1, user: 2 };
+        view.rerender(navigationTree({ title: 'Login' }));
+        expect(mockReloadUser).toHaveBeenCalledTimes(1);
+        expect(onboardingFeeLink()).toBeUndefined();
+
+        mockIsUserLoading = true;
+        view.rerender(navigationTree({ title: 'Login' }));
+        mockUser = refused;
+        mockIsUserLoading = false;
+        view.rerender(navigationTree({ title: 'Login' }));
+        expect(onboardingFeeLink()).toBeUndefined();
+      });
+
+      it('shows the entry after a switch from a User to an Admin only once the user is reloaded', () => {
+        mockSession = { role: 'User', address: '0xb', account: 1, user: 2 };
+        mockUser = refused;
+        const view = renderNavigation({ title: 'Login' });
+        openMenu();
+        expect(onboardingFeeLink()).toBeUndefined();
+
+        mockSession = { role: 'Admin', address: '0xc', account: 2, user: 3 };
+        view.rerender(navigationTree({ title: 'Login' }));
+        expect(mockReloadUser).toHaveBeenCalledTimes(1);
+        mockIsUserLoading = true;
+        view.rerender(navigationTree({ title: 'Login' }));
+        expect(onboardingFeeLink()).toBeUndefined();
+
+        mockUser = granted;
+        mockIsUserLoading = false;
+        view.rerender(navigationTree({ title: 'Login' }));
+        expect(onboardingFeeLink()).toHaveAttribute('data-url', '/partner/onboarding-fee');
+      });
 
       it('links to the partner onboarding-fee screen when the API grants the capability', () => {
         mockSession = { role: 'Admin' };

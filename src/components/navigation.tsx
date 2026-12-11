@@ -17,6 +17,7 @@ import { REALUNIT_DASHBOARD_ROLES } from '../config/realunit-dashboard-roles';
 import { Urls } from '../config/urls';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
+import { useSessionUser } from '../contexts/session-user.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
 import { useNavigation } from '../hooks/navigation.hook';
@@ -184,7 +185,8 @@ function TradeNavigationLink({ icon, label, path, onClose }: TradeNavigationLink
 function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: NavigationMenuContentProps): JSX.Element {
   const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
-  const { hasCustody, user } = useUserContext();
+  const { hasCustody } = useUserContext();
+  const { user } = useSessionUser();
   const { isLoggedIn, logout: apiLogout } = useSessionContext();
   const { session, getAuthToken } = useAuthContext();
   const { rootRef } = useLayoutContext();

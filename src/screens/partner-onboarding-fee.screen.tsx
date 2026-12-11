@@ -1,4 +1,4 @@
-import { useUserContext, Utils, Validations } from '@dfx.swiss/react';
+import { Utils, Validations } from '@dfx.swiss/react';
 import {
   Form,
   StyledButton,
@@ -10,6 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { usePartnerOnboardingFeeGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -47,7 +48,7 @@ const AMOUNT_INVALID = 'onboarding_fee_amount_invalid';
 export default function PartnerOnboardingFeeScreen(): JSX.Element {
   usePartnerOnboardingFeeGuard();
 
-  const { user } = useUserContext();
+  const { user } = useSessionUser();
   const { attributesCustomerToCaller } = partnerOnboardingFeeCapability(user);
   const { translate, translateError } = useSettingsContext();
   const { getOnboardingFeeAmounts, setPartnerOnboardingFee, removePartnerOnboardingFee } = useOnboardingFee();

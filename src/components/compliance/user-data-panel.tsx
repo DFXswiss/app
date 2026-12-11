@@ -1,4 +1,4 @@
-import { useAuthContext, useUserContext } from '@dfx.swiss/react';
+import { useAuthContext } from '@dfx.swiss/react';
 import { ReactNode, useEffect, useState } from 'react';
 import { useInRouterContext } from 'react-router-dom';
 import { AccountAccessToggles } from 'src/components/compliance/account-access-toggles';
@@ -6,6 +6,7 @@ import { AccountMergeEditor } from 'src/components/compliance/account-merge-edit
 import { CollapsibleSection } from 'src/components/compliance/collapsible-section';
 import { LimitRequestModal } from 'src/components/compliance/limit-request-modal';
 import { OnboardingFeeEditor } from 'src/components/compliance/onboarding-fee-editor';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { ReactivateAccount } from 'src/components/compliance/reactivate-account';
 import { RiskStatusEditor } from 'src/components/compliance/risk-status-editor';
 import { UserDataEditForm } from 'src/components/compliance/user-data-edit-form';
@@ -259,9 +260,9 @@ export function UserDataPanel({
   const [showLimitRequestModal, setShowLimitRequestModal] = useState(false);
   const [editFormUserDataId, setEditFormUserDataId] = useState<number>();
   const { session } = useAuthContext();
-  // The signed-in staff member, not the customer shown here: the API tells whether they may manage
-  // the customer's onboarding fee.
-  const { user: staffUser } = useUserContext();
+  // The signed-in staff member of the current session, not the customer shown here: the API tells
+  // whether they may manage the customer's onboarding fee.
+  const { user: staffUser } = useSessionUser();
   const inRouter = useInRouterContext();
   const editFields = editableTextFields(session?.role);
   const mayEditUserData = editFields !== undefined;
