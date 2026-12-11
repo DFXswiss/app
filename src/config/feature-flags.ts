@@ -21,6 +21,7 @@ export const FEATURE_FLAG_NAMES = [
   'pwaAppShell', // installable app: service worker for the static app shell, no input zoom on iOS (src/pwa/)
   'ultra', // DFX Ultra in the passkey wallet: the route /wallet/ultra and its Settings entry
   'walletPortfolio', // passkey wallet: total balance chart and asset list from the pre-computed wallet-api portfolio
+  'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row and no sheet
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

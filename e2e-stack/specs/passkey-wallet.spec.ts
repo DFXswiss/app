@@ -11,7 +11,8 @@
  * Covered: registration and login with the passkey, Receive (unconfirmed and confirmed, valued at the price
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation), more than the balance, the passkey status and a diagnostic from Settings, the recovery phrase
- * checked against the shown address, the DFX Ultra explanation and setup choice opened from Settings (the stack
+ * checked against the shown address, the public data of "Open your wallet outside DFX" opened as a watch-only
+ * wallet in Bitcoin Core (M-04), the DFX Ultra explanation and setup choice opened from Settings (the stack
  * builds with loc.json, where the switch `ultra` is on), a reload and a new tab keeping the open wallet without a
  * passkey sign-in (only encrypted under a non-extractable key in the browser), "Use another passkey" ending that, a
  * session wallet-api ended not being opened by a reload, blocking the passkey, wallet-api unreachable at login, a
@@ -60,8 +61,16 @@ import {
   signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
-import { regtestReceiveAddress } from './fixtures/bip84';
-import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
+import { extendedKeyBody, regtestReceiveAddress } from './fixtures/bip84';
+import {
+  bitcoinRpc,
+  blockCount,
+  mempoolTxids,
+  mineBlocks,
+  payTo,
+  receivedSats,
+  receiverAddress,
+} from './fixtures/regtest';
 import {
   outgoingTransactions,
   registeredAddresses,
@@ -482,6 +491,101 @@ test.describe('Passkey wallet with wallet-api', () => {
     const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
     // Computed here from the words alone: the first receive address of BIP-84 account 0 on regtest.
     expect(regtestReceiveAddress(mnemonic, 0)).toBe(address);
+  });
+
+  test('the data of "Open your wallet outside DFX" opens the same wallet as a watch-only wallet in Bitcoin Core', async ({
+    page,
+  }) => {
+    // M-04: a standard wallet restores the account from the recovery words (checked above), and a watch-only
+    // wallet follows it from the public data of this sheet. bitcoind of the harness is that other wallet here.
+    test.setTimeout(240_000);
+    const device = await installPrfAuthenticator(page);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PASSKEY_PAGE_ORIGIN });
+    await openWallet(page);
+    await registerWallet(page, 'E2E exit wallet');
+    const receiveAddress = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+    const sheet = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    await expect(sheet.getByRole('link', { name: 'Read the step-by-step guide' })).toHaveAttribute(
+      'href',
+      'https://docs.dfx.swiss/en/wallet-exit.html',
+    );
+    const restore = sheet.getByTestId('passkey-exit-restore');
+    await expect(restore).toContainText('Native SegWit (BIP84)');
+    await expect(restore).toContainText("m/84'/1'/0'");
+    const shown = async (testId: string) => ((await sheet.getByTestId(testId).innerText()) ?? '').replace(/\s+/g, '');
+    const firstAddress = await shown('passkey-exit-address');
+    const multipath = await shown('passkey-exit-multipath');
+    const accountKey = await shown('passkey-exit-xpub');
+    const segwitKey = await shown('passkey-exit-zpub');
+
+    // The first address of the sheet is the receive address of the desk and the address wallet-api registered.
+    expect(firstAddress).toBe(receiveAddress);
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    expect((await registeredAddresses(account!.wallet_account_id)).bitcoin).toBe(firstAddress);
+    expect(accountKey).toMatch(/^tpub/);
+    expect(segwitKey).toMatch(/^vpub/);
+    // The vpub for Electrum and BlueWallet is the same account key as the tpub, only with the SLIP-132 version.
+    expect(extendedKeyBody(segwitKey)).toBe(extendedKeyBody(accountKey));
+    expect(multipath).toMatch(new RegExp(`^wpkh\\(\\[[0-9a-f]{8}/84h/1h/0h\\]${accountKey}/<0;1>/\\*\\)#[a-z0-9]{8}$`));
+
+    // The QR code shows the descriptor first; "Show QR code" switches it to the chosen value and back.
+    const qr = sheet.getByTestId('passkey-exit-qr');
+    await expect(qr).toHaveAttribute('data-value', multipath);
+    const segwitQr = sheet.getByRole('button', {
+      name: 'Show QR code: SegWit account public key (Electrum, BlueWallet)',
+      exact: true,
+    });
+    await segwitQr.click();
+    await expect(segwitQr).toHaveAttribute('aria-pressed', 'true');
+    await expect(qr).toHaveAttribute('data-value', segwitKey);
+    await expect(qr.locator('svg')).toBeVisible();
+    await sheet.getByRole('button', { name: 'Show QR code: Descriptor', exact: true }).click();
+    await expect(qr).toHaveAttribute('data-value', multipath);
+    await expect(segwitQr).toHaveAttribute('aria-pressed', 'false');
+
+    // Copy puts exactly the shown descriptor on the clipboard.
+    await sheet.getByRole('button', { name: 'Copy: Descriptor', exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(multipath);
+
+    // Bitcoin Core accepts the descriptor with its checksum and derives the same first address from it.
+    const info = await bitcoinRpc<{ isrange: boolean; hasprivatekeys: boolean }>('getdescriptorinfo', [multipath]);
+    expect(info).toMatchObject({ isrange: true, hasprivatekeys: false });
+    const [receiveChain, changeChain] = await bitcoinRpc<string[][]>('deriveaddresses', [multipath, [0, 0]]);
+    expect(receiveChain[0]).toBe(firstAddress);
+    // The two single descriptors are the two halves of the multipath one.
+    const receiveOnly = await shown('passkey-exit-receive');
+    const changeOnly = await shown('passkey-exit-change');
+    expect(await bitcoinRpc<string[]>('deriveaddresses', [receiveOnly, [0, 0]])).toEqual(receiveChain);
+    expect(await bitcoinRpc<string[]>('deriveaddresses', [changeOnly, [0, 0]])).toEqual(changeChain);
+
+    // A watch-only wallet with this descriptor sees a payment to the DFX wallet and holds no key to spend it.
+    const watchName = `e2e-watch-${Date.now()}`;
+    await bitcoinRpc('createwallet', [watchName, true, true, '', false, true]);
+    try {
+      const imported = await bitcoinRpc<{ success: boolean }[]>(
+        'importdescriptors',
+        [[{ desc: multipath, timestamp: 'now', active: false, range: [0, 20] }]],
+        watchName,
+      );
+      expect(imported.every((result) => result.success)).toBe(true);
+      await payTo(firstAddress, 25_000);
+      await mineBlocks(1);
+      await expect
+        .poll(
+          async () => (await bitcoinRpc<{ mine: { trusted: number } }>('getbalances', [], watchName)).mine.trusted,
+          { timeout: 60_000 },
+        )
+        .toBe(0.00025);
+      const watchInfo = await bitcoinRpc<{ private_keys_enabled: boolean }>('getwalletinfo', [], watchName);
+      expect(watchInfo.private_keys_enabled).toBe(false);
+    } finally {
+      await bitcoinRpc('unloadwallet', [watchName]);
+    }
   });
 
   test('DFX Ultra opens from Settings of the unlocked wallet: explanation, both setups and the summary', async ({
