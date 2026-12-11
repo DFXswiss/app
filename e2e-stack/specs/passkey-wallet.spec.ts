@@ -619,10 +619,41 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.', { timeout: 30_000 });
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+      // No way to the recovery words on /wallet (owner decision 2026-12-11), also without an answer from wallet-api.
+      await expect(page.getByText(/Emergency|recovery words|not reachable/i)).toHaveCount(0);
+      // The error card offers a new wallet (switch walletCreateOnError, on in loc.json): the welcome step of the
+      // entry screen, and Back returns to the error card with its sentence.
+      await page.getByRole('button', { name: 'Open a new account' }).click();
+      await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+      await page.getByRole('button', { name: 'Back' }).click();
+      await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.');
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     });
 
     // wallet-api is back: Try again runs the login again, and the same passkey opens the wallet.
     await page.getByRole('button', { name: 'Try again' }).click();
+    await expectDesk(page);
+  });
+
+  test('the error card of a failed login creates a new wallet once wallet-api is back', async ({ page }) => {
+    test.setTimeout(180_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E first wallet');
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+
+    await whileWalletApiUnreachable(async () => {
+      await page.getByRole('button', { name: 'Log in' }).click();
+      await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.', { timeout: 30_000 });
+    });
+
+    // The welcome step of the entry screen: the name the visitor gives becomes a new passkey and a new account of the
+    // harness's wallet-api, and the desk opens.
+    await page.getByRole('button', { name: 'Open a new account' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await page.getByLabel('Wallet name').fill('E2E wallet from the error card');
+    await page.getByRole('button', { name: 'Create wallet' }).click();
     await expectDesk(page);
   });
 

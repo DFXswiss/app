@@ -1,7 +1,6 @@
 {
   "description": "Every user-visible state of the passkey wallet UI and the baseline that shows it. A state names a baseline (`<spec file>-<screenshot name>` without the `-chromium-linux.png` suffix) or, when no visitor can reach it, `unreachable` with the reason. scripts/checks/passkey-visual-catalog.mjs checks the catalog in the lint job.",
   "specs": [
-    "passkey-emergency-words.spec.ts",
     "passkey-login.spec.ts",
     "passkey-wallet.spec.ts",
     "passkey-wallet-states.spec.ts",
@@ -1513,60 +1512,6 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-pending",
       "description": "Receive before wallet-api named a receive index: no address"
-    },
-    {
-      "id": "emergency-link",
-      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
-      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-login",
-      "description": "Login card with the calm emergency link to the recovery words"
-    },
-    {
-      "id": "emergency-service-down",
-      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
-      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-service-down",
-      "description": "Login without an answer from wallet-api: the service-down sentence and the highlighted emergency button"
-    },
-    {
-      "id": "emergency-warnings",
-      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
-      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-warnings",
-      "description": "Emergency words sheet: six warnings before the passkey is asked"
-    },
-    {
-      "id": "emergency-words-compare",
-      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
-      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-words-compare",
-      "description": "The 12 words and the first receive address to compare"
-    },
-    {
-      "id": "emergency-words-checked",
-      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
-      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-words-checked",
-      "description": "The 12 words and the first receive address this passkey opened on this device before"
-    },
-    {
-      "id": "emergency-dismissed",
-      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
-      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-dismissed",
-      "description": "Passkey prompt closed: no words"
-    },
-    {
-      "id": "emergency-prf",
-      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
-      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-prf",
-      "description": "Passkey without PRF: no words"
-    },
-    {
-      "id": "emergency-seed-mismatch",
-      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
-      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-seed-mismatch",
-      "description": "The cache entry of this passkey names another seed: no words"
-    },
-    {
-      "id": "emergency-failed",
-      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
-      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-failed",
-      "description": "Any other failure of the export: no words"
     },
     {
       "id": "settings-wallets-entry",
