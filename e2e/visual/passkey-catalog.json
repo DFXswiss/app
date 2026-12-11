@@ -5,10 +5,10 @@
     "/wallet": "desk-home",
     "/wallet/receive": "receive-bitcoin",
     "/wallet/receive/address": "receive-bitcoin",
-    "/wallet/buy": "desk-receive-bank-pending",
+    "/wallet/buy": "trade-buy-connecting",
     "/wallet/send": "send-camera",
     "/wallet/send/address": "send-camera",
-    "/wallet/sell": "desk-send-bank-pending",
+    "/wallet/sell": "trade-sell-dfx-error",
     "/wallet/ultra": "ultra-intro",
     "/wallet/tx/:txid": "tx-received"
   },
@@ -1644,6 +1644,24 @@
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sending",
       "description": "A payment wallet-api still sends, on its transaction page"
+    },
+    {
+      "id": "trade-buy-connecting",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-trade-buy-connecting",
+      "description": "/wallet/buy while the wallet signs in to DFX: Connecting to your DFX account…, Back held"
+    },
+    {
+      "id": "trade-sell-dfx-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-trade-sell-dfx-error",
+      "description": "/wallet/sell after the DFX sign-in failed: DFX could not be reached with Try again"
+    },
+    {
+      "id": "trade-locked",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "description": "A trade page of a session without keys: Open your passkey wallet first.",
+      "unreachable": "A trade page with an open passkey session without keys: no visitor can open the wallet desk without its keys (the unlock always yields the key ring); passkey-desk.test.tsx covers the note."
     },
     {
       "id": "receive-pending",

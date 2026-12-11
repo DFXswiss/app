@@ -183,8 +183,9 @@ Wallet noch synchronisiert, fragt die App bis zu zwölfmal im Abstand von fünf 
 
 ![Empfangsseite, bevor wallet-api einen Empfangsindex genannt hat](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-pending-chromium-linux.png)
 
-Die Kachel **Bank purchase** führt nach erfolgreicher DFX-Anmeldung zur DFX-Kaufseite (/buy), als neuer Eintrag im
-Verlauf: **Zurück** im Browser führt wieder hierher. Sie bleibt in jedem Zustand
+Die Kachel **Bank purchase** führt nach erfolgreicher DFX-Anmeldung zur Wallet-Seite **Buy** (/wallet/buy), als neuer
+Eintrag im Verlauf: **Back** auf der Seite und **Zurück** im Browser führen wieder hierher. Die Seite gehört zur Wallet
+(siehe [Kaufen und Verkaufen in der Wallet](#kaufen-und-verkaufen-in-der-wallet)). Sie bleibt in jedem Zustand
 dieser Seite im Bild. Solange die Wallet noch lädt, gibt es keine Adresskarte, und **Bank purchase** ist
 sichtbar und deaktiviert. Kann die Adresse nicht gelesen werden, fehlt die Adresskarte, über der Fläche steht die
 Fehlermeldung rot, und **Bank purchase** bleibt sichtbar und deaktiviert.
@@ -220,8 +221,8 @@ Wähle **Send**. Die Seite öffnet direkt die Kamera mit dem Hinweis **Point the
 Darunter stehen genau vier Kacheln in einer Reihe: **Paste**, **Enter**, **Contacts** und **To bank**.
 **Contacts** ist sichtbar und immer deaktiviert. **Back** in der Kopfzeile führt zur Wallet-Startseite zurück.
 
-**To bank** öffnet nach der DFX-Anmeldung den Verkauf (/sell) als neuen Eintrag im Verlauf; bezahlt wird er über
-dieselbe Zahlungsstrecke wie ein Senden aus der Wallet. Einen Tausch bietet
+**To bank** öffnet nach der DFX-Anmeldung die Wallet-Seite **Sell** (/wallet/sell) als neuen Eintrag im Verlauf;
+bezahlt wird der Verkauf über dieselbe Zahlungsstrecke wie ein Senden aus der Wallet. Einen Tausch bietet
 die Wallet nicht an; auf dem Tausch-Bildschirm bietet sie keine Zahlung an, dort stehen die Einzahlungsadresse und,
 wenn die DFX API eine Zahlungsanforderung liefert, deren QR-Code für die manuelle Überweisung. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, ist beschäftigt markiert
 und deaktiviert. Solange sind auch **Paste** und **Enter** deaktiviert, und ein gescannter QR-Code wird nicht
@@ -436,14 +437,47 @@ abgeschickt, bleibt der Satz **This payment was already submitted.**
 
 ![Payment sent bei 390×560](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h560-chromium-darwin.png)
 
-Die früheren Adressen /wallet/buy und /wallet/sell sind keine eigenen Seiten mehr: Sie zeigen Empfangen bzw. Senden,
-melden sich beim Öffnen bei DFX an und ersetzen sich danach durch /buy bzw. /sell. Schlägt die Anmeldung fehl, bleibt
-die Seite stehen und zeigt **DFX could not be reached** wie die Kacheln.
-
 Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bleiben auf der Startseite **Settings**,
 **Receive** und **Send** gesperrt. **Bank purchase** und **To bank** sind dann ebenfalls deaktiviert; ein Verkauf an
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
 Passkey-Wallet nicht bezahlt.
+
+## Kaufen und Verkaufen in der Wallet
+
+Diese Seiten stehen hinter dem Schalter `walletTradePages` (an in Develop und lokal, aus in Staging und Production).
+Solange er aus ist, führen **Bank purchase** und **To bank** wie bisher nach der DFX-Anmeldung auf /buy bzw. /sell der
+App, und /wallet/buy und /wallet/sell ersetzen sich nach ihrer Anmeldung durch diese Seiten.
+
+**Buy** (/wallet/buy) und **Sell** (/wallet/sell) sind eigene Seiten der Wallet, mit der Kopfzeile der Wallet und
+**Back** zu **Receive** bzw. **Send**; Kauf und Verkauf selbst führen nicht in die DFX-App. Ausnahmen sind die Wege,
+die das Formular der App auch hat: Hinweise auf eine nötige Identifizierung (KYC) und fehlende Personendaten führen
+auf die KYC- bzw. Profilseite der App, ebenso die persönliche IBAN beim Kauf, eine abgelaufene DFX-Anmeldung,
+«I am already verified with DFX» (/link), die Support-Anfrage aus einem Kursfehler und beim Hinzufügen einer IBAN
+sowie /connect beim Hinzufügen einer IBAN.
+Inhaltlich sind es dieselben Formulare wie unter /buy und /sell der App (Betrag, Währung, Wechselkurs und Gebühren,
+beim Verkauf die IBAN), mit einem Unterschied: Die Seiten zeigen keine Blockchain-Adresse und fragen nach keiner.
+
+- **Buy** bietet nur die Assets der Blockchain des Wallet-Netzes an (Bitcoin; auf einem Regtest-Host Bitcoin Regtest). Die
+  Wallet meldet sich mit ihrer eigenen
+  DFX-Anmeldeadresse bei DFX an; an diese Adresse zahlt DFX den Kauf aus. Es gibt keine Adressauswahl und keine
+  Empfangsadresse im Bild. Die Seite zeigt die Bankangaben für die Überweisung wie in der App; **Close** auf dem
+  Abschluss führt zurück zur Wallet-Startseite.
+- **Sell** zeigt keine Einzahlungsadresse und keinen QR-Code. Statt der Adresse steht dort, dass die Wallet den Betrag
+  nach der Bestätigung selbst an DFX sendet und DFX den Erlös auf die gewählte IBAN auszahlt. **Complete transaction in
+  your wallet** zahlt aus der Wallet über dieselbe Zahlungsstrecke wie ein Senden. Die IBAN-Auswahl öffnet sich als
+  Dialog, den ein Klick daneben oder Escape schliesst. Schlägt die Zahlung fehl, steht dort **The payment from your
+  wallet failed. Please try again.**; eine manuelle Überweisung bietet die Seite nie an. Scheitert eine schon
+  unterschriebene Zahlung beim Einreichen, zeigt die Seite nur noch diesen Auftrag mit **The payment may have been
+  sent.** (bzw. **The payment was refused.**) und **Try again**, das dieselbe Zahlung erneut einreicht; das gilt auch
+  nach dem Verlassen und erneuten Öffnen der Seite, solange die Wallet offen bleibt. **Close** auf dem Abschluss führt
+  zurück zur Wallet-Startseite.
+
+Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die Passkey-Wallet mit
+ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem
+Entsperren selbst bei DFX an und bleibt auf derselben Adresse; bis dahin steht dort **Connecting to your DFX account…**.
+Schlägt die Anmeldung fehl, zeigt die Seite **DFX could not be reached** mit **Your wallet is fine. Try again in a
+moment.** und **Try again**. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
+**Back** ist gesperrt; danach meldet sie sich von selbst an.
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.
