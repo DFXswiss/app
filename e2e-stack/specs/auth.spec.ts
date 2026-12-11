@@ -1,7 +1,7 @@
 /**
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
- *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/tx/:txid,
+ *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/ultra, /wallet/tx/:txid,
  *   /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
@@ -22,7 +22,9 @@ import {
   expect,
   gotoWithSession,
   headerBackButton,
+  isolateContextFromExternalHosts,
   isolateFromExternalHosts,
+  loginSignature,
   normPath,
   openScreen,
   PARTNER_RETURN_URI,
@@ -34,10 +36,13 @@ import {
   test,
   testEmail,
   testWallet,
+  trackRow,
   waitForRow,
+  withDb,
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
+import { createInvitationWallet, expectWalletInvitation, storedInvite } from './fixtures/invitation';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 /** Parse a 6-digit verification code from a notification row (VerificationMail / EmailVerification). */
@@ -147,6 +152,45 @@ async function expectCancelledAtSelection(
   expect(normPath(new URL(page.url()).pathname)).toBe(normPath(new URL(path, 'http://x').pathname));
 }
 
+/** What `GET /v1/auth/signMessage` answers: the static message and, from a backend that issues one, the challenge. */
+interface SignInfo {
+  message: string;
+  challenge?: string;
+}
+
+/** Records the sign infos the page reads and the bodies of the sign-ins it sends. */
+function recordSignInExchange(page: Page): { infos: SignInfo[]; bodies: Record<string, unknown>[] } {
+  const exchange = { infos: [] as SignInfo[], bodies: [] as Record<string, unknown>[] };
+  page.on('response', async (response) => {
+    const { pathname } = new URL(response.url());
+    if (response.request().method() === 'GET' && pathname.endsWith('/v1/auth/signMessage') && response.ok()) {
+      exchange.infos.push((await response.json()) as SignInfo);
+    }
+  });
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && /\/v1\/auth$/.test(new URL(request.url()).pathname)) {
+      exchange.bodies.push(request.postDataJSON() as Record<string, unknown>);
+    }
+  });
+  return exchange;
+}
+
+/**
+ * SEC-084: the visitor signed the text the API issued for this login, its single-use challenge when it issues one,
+ * and the sign-in sends that challenge back unchanged. The harness backend (`develop`) issues no challenge yet, so a
+ * run against it covers the static message without a `challenge` in the body.
+ */
+async function expectSignedAsIssued(
+  exchange: { infos: SignInfo[]; bodies: Record<string, unknown>[] },
+  signedText: string,
+): Promise<void> {
+  await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBeGreaterThan(0);
+  await expect.poll(() => exchange.bodies.length, { timeout: 10000 }).toBe(1);
+  const info = exchange.infos[exchange.infos.length - 1];
+  expect(signedText).toBe(info.challenge ?? info.message);
+  expect(exchange.bodies[0].challenge).toBe(info.challenge);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -226,8 +270,7 @@ async function installAndLaunchAtWallet(page: Page, browser: Browser): Promise<v
     await browserSession.send('PWA.launch', { manifestId });
     await expect
       .poll(
-        async () =>
-          walletPageTargetIds(await browserSession.send('Target.getTargets')).some((id) => !already.has(id)),
+        async () => walletPageTargetIds(await browserSession.send('Target.getTargets')).some((id) => !already.has(id)),
         { timeout: 15000 },
       )
       .toBe(true);
@@ -255,6 +298,74 @@ async function withOwnChromium(run: (page: Page, browser: Browser) => Promise<vo
 
 test.describe.configure({ mode: 'serial' });
 
+// Launches the app with a new random address and signature, as a partner wallet does, and returns the wallet the
+// sign-up sent and the account it created.
+async function launchVisitor(page: Page): Promise<{ wallet: unknown; userDataId: number }> {
+  const visitor = ethers.Wallet.createRandom();
+  const signature = await loginSignature({
+    address: visitor.address,
+    privateKey: visitor.privateKey,
+    mnemonic: visitor.mnemonic.phrase,
+  });
+  const signUp = page.waitForResponse((response) => {
+    const request = response.request();
+    return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
+  });
+  await page.goto(`/?address=${encodeURIComponent(visitor.address)}&signature=${encodeURIComponent(signature)}`);
+  const response = await signUp;
+  expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
+  await expect
+    .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')).catch(() => null), {
+      timeout: 30000,
+    })
+    .toBeTruthy();
+  const user = await waitForRow<{ userDataId: number }>(
+    `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+    [visitor.address],
+    20000,
+  );
+  return { wallet: (response.request().postDataJSON() as { wallet?: unknown }).wallet, userDataId: user.userDataId };
+}
+
+// Signs in an existing customer by mail through the invitation link of `walletName`: the login sends the invitation
+// wallet, and the account is signed in once the mail link is opened. `start`: the mail login page, by default the
+// invitation link itself; a page that already holds the invitation in its stored parameters opens it without one.
+async function signInByMailThroughInvitation(
+  page: Page,
+  walletName: string,
+  email: string,
+  start = `/login/mail?invite=${encodeURIComponent(walletName)}`,
+): Promise<void> {
+  await page.goto(start);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+  await page.getByPlaceholder('example@mail.com').fill(email);
+  const mailPost = page.waitForResponse((response) => {
+    const request = response.request();
+    return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth/mail';
+  });
+  await page.getByRole('button', { name: 'Next' }).click();
+  const response = await mailPost;
+  expect(response.ok(), `POST /v1/auth/mail returned ${response.status()}`).toBe(true);
+  expect((response.request().postDataJSON() as { wallet?: unknown }).wallet).toBe(walletName);
+
+  const row = await waitForRow<{ data: string }>(
+    `SELECT n.data
+     FROM notification n
+     JOIN user_data ud ON ud.id = n."userDataId"
+     WHERE ud.mail = $1 AND n.context = 'Login'
+     ORDER BY n.id DESC LIMIT 1`,
+    [email],
+    20000,
+  );
+  await page.goto(loginUrlFromNotification(decryptPii(row.data)));
+  await expect
+    .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')).catch(() => null), {
+      timeout: 30000,
+    })
+    .toBeTruthy();
+}
+
 test.describe('Auth area e2e', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -270,7 +381,7 @@ test.describe('Auth area e2e', () => {
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/');
     // Root page uses dfxStyle hero copy + home tiles (img fragments from feature-tree).
-    await expect(page.getByText(/Access all/i)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
     await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
     await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
     await expect(page.locator('img[src*="swap"]')).toBeVisible();
@@ -302,10 +413,11 @@ test.describe('Auth area e2e', () => {
     await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toBeVisible();
   });
 
-  test('command-line wallet login on /login continues to /buy', async ({ page }) => {
+  test('command-line wallet login on /login signs the text the API issues and continues to /buy', async ({ page }) => {
     test.setTimeout(90000);
 
     const wallet = testWallet();
+    const exchange = recordSignInExchange(page);
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
@@ -333,6 +445,156 @@ test.describe('Auth area e2e', () => {
     await login.click();
 
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await expectSignedAsIssued(exchange, message);
+    expect(exchange.bodies[0].signature).toBe(signature);
+  });
+
+  // SEC-084: the API compares the signature of a custodial Lightning login (LNURL, LNDHUB, Lightning address) with the
+  // one stored at sign-up, which was made over the static message (DFXswiss/backend#6214). The command line therefore
+  // shows that message, also when the API issues a challenge, and the sign-in sends no challenge.
+  test('command-line Lightning address login signs the static message and signs in again with the stored signature', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const lightningAddress = `e2e-cli-ln-${Date.now()}@lightning.example`;
+    // the shape of a custodial wallet's signature: 140 lowercase letters and digits
+    const signature = Array.from({ length: 140 }, (_, i) => 'abcdefghijklmnopqrstuvwxyz0123456789'[(i * 7) % 36]).join(
+      '',
+    );
+    const exchange = recordSignInExchange(page);
+
+    for (const attempt of [1, 2]) {
+      await page.goto('/login?blockchain=Lightning');
+      await page.waitForLoadState('networkidle');
+      await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+      await page.locator('[data-dfx-tile="cli"]').click();
+
+      const address = page.locator('input[name="address"]');
+      await address.fill(lightningAddress);
+      await address.blur();
+
+      const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+      await expect(messageNode).toBeVisible({ timeout: 20000 });
+      await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBe(attempt);
+      const info = exchange.infos[attempt - 1];
+      await expect(messageNode).toHaveText(info.message);
+
+      const signatureInput = page.locator('input[type="password"]');
+      await signatureInput.fill(signature);
+      await signatureInput.blur();
+      const login = page.getByRole('button', { name: 'Login' });
+      await expect(login).toBeEnabled();
+      await login.click();
+
+      // the first attempt signs up and stores the signature; the second one signs in against it
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+      await expect.poll(() => exchange.bodies.length, { timeout: 10000 }).toBe(attempt);
+      const body = exchange.bodies[attempt - 1];
+      expect(body.signature).toBe(signature);
+      expect(body).not.toHaveProperty('challenge');
+
+      // a fresh visit without the session of the first attempt
+      await page.evaluate(() => window.localStorage.clear());
+    }
+  });
+
+  // SEC-084: a failed sign-in may have spent the challenge, so the command line loads a new text and clears the
+  // signature made for the old one; the next attempt signs the new text.
+  test('command-line wallet login after a failed sign-in signs the newly issued text', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const wallet = testWallet(59);
+    const stranger = testWallet(60);
+    const exchange = recordSignInExchange(page);
+    await page.goto('/login?blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
+
+    const address = page.locator('input[name="address"]');
+    await address.fill(wallet.address);
+    await address.blur();
+
+    const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+    await expect(messageNode).toBeVisible({ timeout: 20000 });
+    const firstText = required(await messageNode.textContent(), 'command-line sign message');
+    const signatureInput = page.locator('input[type="password"]');
+    const login = page.getByRole('button', { name: 'Login' });
+
+    // signed by another key: the API rejects it
+    await signatureInput.fill(await new ethers.Wallet(stranger.privateKey).signMessage(firstText));
+    await signatureInput.blur();
+    await login.click();
+    await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
+
+    const firstInfo = exchange.infos[0];
+    if (firstInfo.challenge) {
+      // an API with the challenge: a new one replaces the old text, and the old signature is gone
+      await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBe(2);
+      await expect(messageNode).not.toHaveText(firstText);
+      await expect(signatureInput).toHaveValue('');
+    } else {
+      // an API without the challenge keeps the static message
+      await page.waitForTimeout(1000);
+      expect(exchange.infos).toHaveLength(1);
+    }
+    const text = required(await messageNode.textContent(), 'command-line sign message');
+    expect(text).toBe(exchange.infos[exchange.infos.length - 1].challenge ?? firstInfo.message);
+
+    await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(text));
+    await signatureInput.blur();
+    await login.click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    expect(exchange.bodies).toHaveLength(2);
+    expect(exchange.bodies[1].challenge).toBe(exchange.infos[exchange.infos.length - 1].challenge);
+  });
+
+  // SEC-084: the challenge is valid for a few minutes only. At its expiry the command line loads a new one and clears
+  // the signature made for the old one. The page clock is moved forward instead of waiting.
+  test('command-line wallet login loads a new challenge at the expiry of the shown one', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const wallet = testWallet(61);
+    await page.clock.install();
+    const exchange = recordSignInExchange(page);
+    await page.goto('/login?blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
+
+    const address = page.locator('input[name="address"]');
+    await address.fill(wallet.address);
+    await address.blur();
+
+    const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+    await expect(messageNode).toBeVisible({ timeout: 20000 });
+    await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBe(1);
+    const firstText = required(await messageNode.textContent(), 'command-line sign message');
+    const signatureInput = page.locator('input[type="password"]');
+    await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(firstText));
+
+    const firstInfo = exchange.infos[0];
+    await page.clock.fastForward('10:00');
+    if (firstInfo.challenge) {
+      await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBe(2);
+      await expect(messageNode).not.toHaveText(firstText);
+      await expect(signatureInput).toHaveValue('');
+    } else {
+      // the static message does not expire
+      await page.waitForTimeout(1000);
+      expect(exchange.infos).toHaveLength(1);
+      await expect(messageNode).toHaveText(firstText);
+    }
+
+    const text = required(await messageNode.textContent(), 'command-line sign message');
+    await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(text));
+    await signatureInput.blur();
+    await page.getByRole('button', { name: 'Login' }).click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await expectSignedAsIssued(exchange, text);
   });
 
   test('command-line wallet login from a guarded /buy returns to /buy', async ({ page }) => {
@@ -610,6 +872,39 @@ test.describe('Auth area e2e', () => {
     ]);
     expect(user.id).toBeGreaterThan(0);
     expect(sent).toEqual(['/v1/auth']);
+  });
+
+  test('an injected-wallet login signs the text the API issues and sends its challenge back', async ({ page }) => {
+    test.setTimeout(90000);
+
+    // Dedicated index: a fresh address, so the login signs up and the user row comes from this login.
+    const wallet = testWallet(58);
+    const answers = walletAnswers(wallet, {
+      connected: () => true,
+      requestAccounts: () => ({ result: [wallet.address] }),
+    });
+    const signed: string[] = [];
+    await injectWallet(page, (method, params) => {
+      if (method === 'personal_sign') {
+        const data = String(params[0]);
+        signed.push(ethers.utils.isHexString(data) ? ethers.utils.toUtf8String(data) : data);
+      }
+      return answers(method, params);
+    });
+    const exchange = recordSignInExchange(page);
+
+    await page.goto('/login?blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="metamask"]').click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    expect(signed).toHaveLength(1);
+    await expectSignedAsIssued(exchange, signed[0]);
+    const user = await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [
+      wallet.address,
+    ]);
+    expect(user.id).toBeGreaterThan(0);
   });
 
   test('a cancelled injected-wallet login signature returns to the wallet selection without a report', async ({
@@ -1010,12 +1305,69 @@ test.describe('Auth area e2e', () => {
     await tab.close();
   });
 
+  // The wallet of a framed app opens in its own tab, which does not see the frame's storage: the link carries the
+  // invitation the frame came with, and a sign-in in that tab sends it.
+  test("the framed wallet's own tab keeps the invitation of the link the frame came with", async ({ page }) => {
+    test.setTimeout(120000);
+    const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
+    const { referrer, walletName } = await createInvitationWallet('invite-frame-referrer');
+    const customer = await createUser({ tag: 'invite-frame-customer', language: 'EN' });
+
+    // the embedding site, as in the case above: a page on loopback that frames the URL given in ?src
+    const server = createServer((request, response) => {
+      const src = new URL(request.url ?? '/', 'http://embedder').searchParams.get('src') ?? '';
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(
+        `<!doctype html><html><body><iframe id="app" src="${src.replace(/"/g, '&quot;')}" style="width:480px;height:900px;border:0"></iframe></body></html>`,
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const embedder = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    page.once('close', () => server.close());
+
+    const src = `${frontend}/wallet?invite=${encodeURIComponent(walletName)}&lang=en`;
+    await page.goto(`${embedder}/embed?src=${encodeURIComponent(src)}`);
+    const link = page.frameLocator('#app').getByRole('link', { name: 'Open in its own tab' });
+    await expect(link).toBeVisible({ timeout: 20000 });
+    const href = required(await link.getAttribute('href'), 'own tab link');
+    expect(new URL(href).searchParams.get('invite')).toBe(walletName);
+
+    // A real browser keeps the frame's storage apart from the app's own tab. Playwright switches that partitioning
+    // off, so the invitation the frame stored is removed: the tab can only have it from the link. A tab loaded after
+    // that finds none.
+    await isolateContextFromExternalHosts(page.context());
+    const probe = await page.context().newPage();
+    await probe.goto(`${frontend}/?feature=Passkey&lang=en`);
+    await expect(probe.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
+    await probe.evaluate(() => window.localStorage.removeItem('dfx.srv.queryParams'));
+    await probe.reload();
+    await expect(probe.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
+    expect(await storedInvite(probe)).toBeUndefined();
+    await probe.close();
+
+    // The visitor clicks the link, which opens the wallet in its own top-level tab.
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+    await tab.waitForLoadState('domcontentloaded');
+    expect(normPath(new URL(tab.url()).pathname)).toBe('/wallet');
+    // the tab stored the invitation of its link: a mail login there without an invite in its URL sends it
+    await expect.poll(() => storedInvite(tab), { timeout: 20000 }).toBe(walletName);
+    await signInByMailThroughInvitation(
+      tab,
+      walletName,
+      required(customer.mail, 'frame customer mail'),
+      `${frontend}/login/mail?lang=en`,
+    );
+
+    await expectWalletInvitation(customer.userDataId, referrer.userDataId);
+    await tab.close();
+  });
+
   // ---------------------------------------------------------------------------
   // /wallet/* — passkey wallet subpages. Without an open passkey (a reload ends it, keys live in tab
   // memory only) each one shows the unlock form and keeps its own route, so the desk opens that same
   // page after the unlock. The language query is a one-shot configuration parameter and is removed
-  // after setup; `feature` stays. The unlocked pages are covered by the Jest desk tests and the
-  // e2e/passkey-wallet.spec.ts visual spec; this stack does not start wallet-api.
+  // after setup; `feature` stays. The unlocked wallet runs against the real wallet-api in
+  // passkey-wallet.spec.ts.
   // ---------------------------------------------------------------------------
 
   for (const subpage of [
@@ -1025,6 +1377,7 @@ test.describe('Auth area e2e', () => {
     '/wallet/send',
     '/wallet/send/address',
     '/wallet/sell',
+    '/wallet/ultra',
   ]) {
     test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
       await ensurePasskeyPage();
@@ -1171,9 +1524,7 @@ test.describe('Auth area e2e', () => {
 
     // App initialisation strips the one-shot session parameter; waiting for that keeps the clicks
     // below away from the remount it triggers.
-    await expect
-      .poll(() => new URL(page.url()).searchParams.has('session'), { timeout: 15000 })
-      .toBe(false);
+    await expect.poll(() => new URL(page.url()).searchParams.has('session'), { timeout: 15000 }).toBe(false);
     await page.waitForLoadState('networkidle');
 
     // The app no longer knows Alby, so initialisation must drop the stored key instead of keeping
@@ -1230,6 +1581,13 @@ test.describe('Auth area e2e', () => {
 
     // ConnectMail auto-selected: email field + Next.
     await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+    // The disabled mail-login action keeps its grey label in the wallet design.
+    const disabledNext = page
+      .locator('.dfx-wallet-shell .dfx-wallet-auth-content')
+      .getByRole('button', { name: 'Next' });
+    await expect(disabledNext).toBeVisible();
+    await expect(disabledNext).toBeDisabled();
+    await expect(disabledNext).toHaveCSS('color', 'rgb(116, 128, 149)');
     await page.getByPlaceholder('example@mail.com').fill(email);
 
     const mailPost = page.waitForResponse((response) => {
@@ -1287,6 +1645,225 @@ test.describe('Auth area e2e', () => {
     expect(normPath(new URL(page.url()).pathname)).toBe('/connect');
 
     await waitForRow<{ id: number; mail: string }>(`SELECT id, mail FROM user_data WHERE mail = $1`, [email], 20000);
+  });
+
+  // An invitation link (?invite=<wallet name>) sends that wallet at the mail login. The account the login creates
+  // belongs to the wallet's referrer: a confirmed wallet invitation and the trade approval it brings, without any
+  // recommendation step of its own. The referrer and the invitation wallet are the starting state.
+  test('/login/mail?invite=… makes the new account an invitation of the wallet referrer', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const { referrer, walletName } = await createInvitationWallet('invite-referrer');
+
+    const email = testEmail('auth-invite');
+    await page.goto(`/login/mail?invite=${encodeURIComponent(walletName)}`);
+    await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => new URL(page.url()).searchParams.get('invite')).toBeNull();
+    await page.getByPlaceholder('example@mail.com').fill(email);
+
+    const mailPost = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth/mail';
+    });
+    await page.getByRole('button', { name: 'Next' }).click();
+    const response = await mailPost;
+    expect(response.ok(), `POST /v1/auth/mail returned ${response.status()}`).toBe(true);
+    expect((response.request().postDataJSON() as { wallet?: unknown }).wallet).toBe(walletName);
+
+    const row = await waitForRow<{ data: string }>(
+      `SELECT n.data
+       FROM notification n
+       JOIN user_data ud ON ud.id = n."userDataId"
+       WHERE ud.mail = $1 AND n.context = 'Login'
+       ORDER BY n.id DESC LIMIT 1`,
+      [email],
+      20000,
+    );
+    await page.goto(loginUrlFromNotification(decryptPii(row.data)));
+    await expect
+      .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')).catch(() => null), {
+        timeout: 30000,
+      })
+      .toBeTruthy();
+    // the mail-login return is a launch with a session: the invitation outlives it
+    expect(await storedInvite(page)).toBe(walletName);
+
+    const account = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', account.id);
+    // a mail login creates an account without a wallet, so without a user
+    await expectWalletInvitation(account.id, referrer.userDataId, false);
+  });
+
+  // A partner wallet that launches the app with address and signature after the visitor opened an invitation link
+  // signs the new account up with the invitation wallet: the account is the referrer's confirmed wallet invitation.
+  test('an address launch after an invitation link signs the new account up as an invitation of the referrer', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const { referrer, walletName } = await createInvitationWallet('invite-launch-referrer');
+
+    await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
+    await page.waitForLoadState('networkidle');
+    expect(await storedInvite(page)).toBe(walletName);
+
+    const visitor = ethers.Wallet.createRandom();
+    const signature = await loginSignature({
+      address: visitor.address,
+      privateKey: visitor.privateKey,
+      mnemonic: visitor.mnemonic.phrase,
+    });
+    const signUp = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
+    });
+    await page.goto(`/?address=${encodeURIComponent(visitor.address)}&signature=${encodeURIComponent(signature)}`);
+    const response = await signUp;
+    expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
+    expect((response.request().postDataJSON() as { wallet?: unknown }).wallet).toBe(walletName);
+    expect(await storedInvite(page)).toBe(walletName);
+
+    const user = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [visitor.address],
+      20000,
+    );
+    trackRow('user_data', user.userDataId);
+    await expectWalletInvitation(user.userDataId, referrer.userDataId);
+  });
+
+  // A logout ends the session, not the invitation: the next sign-up on the same device still comes from the link.
+  test('an invitation link outlives a logout and makes the next sign-up an invitation of the referrer', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const { referrer, walletName } = await createInvitationWallet('invite-logout-referrer');
+    await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
+    await page.waitForLoadState('networkidle');
+
+    const first = await launchVisitor(page);
+    expect(first.wallet).toBe(walletName);
+    trackRow('user_data', first.userDataId);
+
+    await page.locator('div.absolute.right-4').click();
+    await page.getByRole('button', { name: 'Logout' }).click();
+    await expect
+      .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')), { timeout: 15000 })
+      .toBeFalsy();
+    expect(await storedInvite(page)).toBe(walletName);
+
+    const second = await launchVisitor(page);
+    expect(second.wallet).toBe(walletName);
+    trackRow('user_data', second.userDataId);
+    await expectWalletInvitation(second.userDataId, referrer.userDataId);
+  });
+
+  // A later link that names another wallet does not take the place of the invitation: the mail login still sends
+  // the invitation wallet.
+  test('a later link with another wallet keeps the invitation wallet at the mail login', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const { walletName } = await createInvitationWallet('invite-later-link-referrer');
+    await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
+    await page.waitForLoadState('networkidle');
+
+    const email = testEmail('auth-invite-later-link');
+    await page.goto('/login/mail?wallet=E2E-Other-Wallet');
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+    await page.getByPlaceholder('example@mail.com').fill(email);
+    const mailPost = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth/mail';
+    });
+    await page.getByRole('button', { name: 'Next' }).click();
+    const response = await mailPost;
+    expect(response.ok(), `POST /v1/auth/mail returned ${response.status()}`).toBe(true);
+    expect((response.request().postDataJSON() as { wallet?: unknown }).wallet).toBe(walletName);
+
+    const account = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', account.id);
+  });
+
+  // The control of the case above: an existing customer without another referrer, trades or recommendation takes the
+  // invitation of the link at the mail login, the same as a new account.
+  test('an existing customer without a referrer becomes an invitation when signing in through an invitation link', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const { referrer, walletName } = await createInvitationWallet('invite-existing-plain-referrer');
+    const customer = await createUser({ tag: 'invite-existing-plain-customer', language: 'EN' });
+
+    await signInByMailThroughInvitation(page, walletName, required(customer.mail, 'existing customer mail'));
+
+    await expectWalletInvitation(customer.userDataId, referrer.userDataId);
+  });
+
+  // An existing customer that already trades keeps its own standing: no invitation and no ref code of the wallet. The
+  // buy volume is starting state written by SQL.
+  test('an existing customer with trades is not taken over when signing in through an invitation link', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const { walletName } = await createInvitationWallet('invite-trading-referrer');
+    const customer = await createUser({ tag: 'invite-trading-customer', language: 'EN' });
+    const before = required(
+      await queryOne<{ usedRef: string }>(`SELECT "usedRef" AS "usedRef" FROM "user" WHERE id = $1`, [customer.userId]),
+      'trading customer user',
+    ).usedRef;
+    await withDb(async (client) => {
+      await client.query(`UPDATE user_data SET "buyVolume" = 1000 WHERE id = $1`, [customer.userDataId]);
+    });
+
+    await signInByMailThroughInvitation(page, walletName, required(customer.mail, 'existing customer mail'));
+
+    const recommendations = await queryRows<{ id: number }>(
+      `SELECT id FROM recommendation WHERE "recommendedId" = $1`,
+      [customer.userDataId],
+    );
+    expect(recommendations).toEqual([]);
+    const user = await queryOne<{ usedRef: string }>(`SELECT "usedRef" AS "usedRef" FROM "user" WHERE id = $1`, [
+      customer.userId,
+    ]);
+    expect(user?.usedRef).toBe(before);
+  });
+
+  // An existing customer that already has another referrer keeps it: the invitation link sends the invitation wallet,
+  // and the API gives the account neither the invitation nor the wallet's ref code. The other referrer's code on the
+  // customer's user is starting state written by SQL.
+  test('an existing customer with another referrer keeps it when signing in through an invitation link', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const { walletName } = await createInvitationWallet('invite-existing-referrer');
+    const otherReferrer = await createUser({ tag: 'invite-other-referrer', language: 'EN' });
+    const otherRef = required(
+      await queryOne<{ ref: string | null }>(`SELECT ref FROM "user" WHERE id = $1`, [otherReferrer.userId]),
+      'other referrer user',
+    ).ref;
+    const customer = await createUser({ tag: 'invite-existing-customer', language: 'EN' });
+    const email = required(customer.mail, 'existing customer mail');
+    const customerRef = otherRef ?? `e2e-${otherReferrer.userId}`;
+    await withDb(async (client) => {
+      await client.query(`UPDATE "user" SET ref = $1 WHERE id = $2`, [customerRef, otherReferrer.userId]);
+      await client.query(`UPDATE "user" SET "usedRef" = $1 WHERE id = $2`, [customerRef, customer.userId]);
+    });
+
+    await signInByMailThroughInvitation(page, walletName, email);
+
+    const recommendations = await queryRows<{ id: number }>(
+      `SELECT id FROM recommendation WHERE "recommendedId" = $1`,
+      [customer.userDataId],
+    );
+    expect(recommendations).toEqual([]);
+    const user = await queryOne<{ usedRef: string }>(`SELECT "usedRef" AS "usedRef" FROM "user" WHERE id = $1`, [
+      customer.userId,
+    ]);
+    expect(user?.usedRef).toBe(customerRef);
   });
 
   // A mail login leaves the page and returns as a new launch with a session. The partner redirect-uri

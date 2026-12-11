@@ -1,12 +1,17 @@
+// SEC-082: the `mail` link parameter is never sent for the signed-in account by itself. A link /?mail=<address>
+// made the app call PUT v2/user/mail for a customer without a mail, which the API sets at once; the address only
+// pre-fills the mail forms now (kyc-prefill.hook.ts). On develop before the fix, these cases fail.
+
 const mockUpdateUserMail = jest.fn();
+const mockUpdateUserPhone = jest.fn();
 const mockUseUserContext = jest.fn();
+const mockSetParams = jest.fn();
 
 const mockLanguage = { id: 1, symbol: 'EN' };
 
 jest.mock('@dfx.swiss/react', () => ({
   useCountry: () => ({ getCountries: () => Promise.resolve([]) }),
   useFiatContext: () => ({ currencies: [] }),
-  useKyc: () => ({ setData: jest.fn() }),
   useLanguage: () => ({ getDefaultLanguage: (languages: any[]) => languages[0] }),
   useLanguageContext: () => ({ languages: [mockLanguage] }),
   useSettings: () => ({ getInfoBanner: () => Promise.resolve(undefined) }),
@@ -21,8 +26,8 @@ jest.mock('react-i18next', () => ({
 
 jest.mock('../hooks/app-params.hook', () => ({
   useAppParams: () => ({
-    mail: '  User@Example.COM ',
-    setParams: jest.fn(),
+    mail: '  Attacker@Example.COM ',
+    setParams: mockSetParams,
   }),
 }));
 
@@ -33,15 +38,18 @@ jest.mock('../hooks/store.hook', () => ({
   }),
 }));
 
-jest.mock('../contexts/app-handling.context', () => ({
-  useAppHandlingContext: () => ({ isInitialized: false }),
-}));
+import { act, render } from '@testing-library/react';
+import { SettingsContextProvider, useSettingsContext } from '../contexts/settings.context';
 
-import { act, render, waitFor } from '@testing-library/react';
-import { SettingsContextProvider } from '../contexts/settings.context';
+let settings: ReturnType<typeof useSettingsContext>;
 
-function user(id: number) {
-  return { id, mail: undefined, language: mockLanguage, currency: undefined, kyc: {} };
+function Probe(): null {
+  settings = useSettingsContext();
+  return null;
+}
+
+function user(id: number, mail?: string) {
+  return { id, mail, language: mockLanguage, currency: undefined, kyc: { hash: 'kyc-hash' } };
 }
 
 function userContext(currentUser: ReturnType<typeof user>) {
@@ -49,79 +57,87 @@ function userContext(currentUser: ReturnType<typeof user>) {
     user: currentUser,
     updateLanguage: jest.fn(),
     updateMail: mockUpdateUserMail,
-    updatePhone: jest.fn(),
+    updatePhone: mockUpdateUserPhone,
     updateCurrency: jest.fn(),
   };
 }
 
-describe('SettingsContextProvider mail parameter retry', () => {
+async function settle(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+describe('SettingsContextProvider mail link parameter (SEC-082)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  it('does not send the mail of the link for a signed-in account without a mail', async () => {
     mockUseUserContext.mockReturnValue(userContext(user(1)));
-  });
 
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
-  async function renderAndRerenderWithNewUser() {
     const view = render(
       <SettingsContextProvider>
-        <div>settings</div>
+        <Probe />
       </SettingsContextProvider>,
     );
+    await settle();
 
-    await waitFor(() => expect(mockUpdateUserMail).toHaveBeenCalledTimes(1));
-    await act(async () => {
-      await Promise.resolve();
-    });
-
+    // neither a later user object (reload) nor another account sends it
     mockUseUserContext.mockReturnValue(userContext(user(2)));
     view.rerender(
       <SettingsContextProvider>
-        <div>settings</div>
+        <Probe />
       </SettingsContextProvider>,
     );
+    await settle();
 
-    return view;
-  }
-
-  it('retries the normalized parameter after a transient rate-limit error', async () => {
-    mockUpdateUserMail.mockRejectedValueOnce({ statusCode: 429 }).mockResolvedValue(undefined);
-
-    await renderAndRerenderWithNewUser();
-
-    await waitFor(() => expect(mockUpdateUserMail).toHaveBeenCalledTimes(2));
-    expect(mockUpdateUserMail).toHaveBeenNthCalledWith(1, 'user@example.com');
-    expect(mockUpdateUserMail).toHaveBeenNthCalledWith(2, 'user@example.com');
-    expect(console.error).toHaveBeenCalledWith('Failed to apply the mail parameter:', { statusCode: 429 });
+    expect(mockUpdateUserMail).not.toHaveBeenCalled();
   });
 
-  it('keeps a permanently rejected parameter guarded', async () => {
-    mockUpdateUserMail.mockRejectedValueOnce({ statusCode: 400 });
+  it('does not send the mail of the link for an account with another mail', async () => {
+    mockUseUserContext.mockReturnValue(userContext(user(1, 'customer@example.com')));
 
-    await renderAndRerenderWithNewUser();
+    render(
+      <SettingsContextProvider>
+        <Probe />
+      </SettingsContextProvider>,
+    );
+    await settle();
 
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(mockUpdateUserMail).toHaveBeenCalledTimes(1);
-    expect(console.error).toHaveBeenCalledWith('Failed to apply the mail parameter:', { statusCode: 400 });
+    expect(mockUpdateUserMail).not.toHaveBeenCalled();
   });
 
-  it('keeps a successful parameter guarded', async () => {
-    const successfulSubmit = Promise.resolve();
-    const catchSpy = jest.spyOn(successfulSubmit, 'catch');
-    mockUpdateUserMail.mockReturnValue(successfulSubmit);
+  it('sends a mail and a phone number only when the customer changes them', async () => {
+    mockUseUserContext.mockReturnValue(userContext(user(1)));
+    render(
+      <SettingsContextProvider>
+        <Probe />
+      </SettingsContextProvider>,
+    );
+    await settle();
 
-    await renderAndRerenderWithNewUser();
+    act(() => settings.changeMail('customer@example.com'));
+    act(() => settings.changePhone('+41790000000'));
 
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(mockUpdateUserMail).toHaveBeenCalledTimes(1);
-    // The previous implementation ignored the returned promise entirely.
-    expect(catchSpy).toHaveBeenCalledTimes(1);
+    expect(mockSetParams).toHaveBeenCalledWith({ mail: 'customer@example.com' });
+    expect(mockUpdateUserMail).toHaveBeenCalledWith('customer@example.com');
+    expect(mockSetParams).toHaveBeenCalledWith({ phone: '+41790000000' });
+    expect(mockUpdateUserPhone).toHaveBeenCalledWith('+41790000000');
+  });
+
+  it('keeps values in the generic store', async () => {
+    mockUseUserContext.mockReturnValue(userContext(user(1)));
+    render(
+      <SettingsContextProvider>
+        <Probe />
+      </SettingsContextProvider>,
+    );
+    await settle();
+
+    expect(settings.get('key')).toBeUndefined();
+    act(() => settings.put('key', 42));
+    expect(settings.get('key')).toBe(42);
   });
 });

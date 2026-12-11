@@ -120,6 +120,8 @@ DFX services can be integrated by opening [app.dfx.swiss](https://app.dfx.swiss/
 
 The DFX Wallet (`/wallet` and its subpages) does not run in an Iframe. Loaded directly, these pages are served with `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: DENY`, so the browser refuses to frame them. Inside a framed app (reached by in-app navigation from another page), the app hides the wallet entries and shows on the wallet pages only a link that opens the DFX Wallet in its own tab; it never starts the passkey login or shows the wallet there. Open the DFX Wallet in its own tab or window.
 
+The settings (`/settings`) stay embeddable: they are served without a frame restriction, both after in-app navigation and when loaded directly, so reloading a framed app that stands on the settings keeps working. In an Iframe or the widget, however, the settings do not offer deleting the account, an address or a bank account; renaming, editing, language, currency and the other settings stay available. Instead of the Delete account button, the Danger Zone shows a note with a link that opens the settings in their own tab, where these actions are available.
+
 On cancel or completion, a message will be sent on the window object of the browser. See [below](#close-message) for details on the message format. Only accept messages whose `event.origin` is `https://app.dfx.swiss` and whose `event.source` is the Iframe's `contentWindow` (see the [code example](#iframe-example)). If a redirect URI is specified, the user will be redirected to this URI (see [redirect](#redirect)).
 
 #### Web Component
@@ -127,6 +129,8 @@ On cancel or completion, a message will be sent on the window object of the brow
 DFX services can be integrated as a web component. See the [code example](#web-component-example) below. The desired parameters (see [below](#query-parameters)) can be supplied as attributes.
 
 For web component integration, a closing callback (`on-close` attribute) should be provided. On cancel or completion, this callback is called. See [below](#close-message) for details on the message format.
+
+The web component and the [React component](#react-component) take their parameters, including `session`, only from their attributes or props, never from the query of the embedding page's own URL (including `feature`) or from parameters an earlier instance stored in the page's `localStorage`, and they leave the embedding page's address unchanged. Each mount starts with the credentials it is given: a session that an earlier instance left in the page's `localStorage` is discarded, so without `session`, or `address` together with `signature`, the user starts logged out and logs in with a wallet (see [wallet login](#wallet-login)).
 
 Logins that leave the page and return through a link — the e-mail login link — do not return to the embedding page. They continue in the DFX app ([app.dfx.swiss](https://app.dfx.swiss/)), where the user arrives logged in at the selected service. Of the parameters supplied to the widget as attributes, only the personal IBAN provider (`personal-iban`) is carried over to the app; others, such as a preselected asset or amount, are not. Sign-up parameters sent with the login request itself, such as `wallet`, still apply. The login redirect carries the session, so the API only accepts the DFX app itself as its target.
 
@@ -144,6 +148,8 @@ Credentials can be provided directly when opening DFX services. This is recommen
 
 - `session`: access token for the DFX API
 
+In the standalone app, a direct login (`session`, or `address` with `signature`) signs in at once when the browser has no DFX session or the session belongs to the same account. When the browser is signed in to another account, the app first asks the user to keep the current account or to switch; keeping it drops the link's parameters, and switching loads the link again without `hide-target-selection`. A malformed or expired `session` never replaces an existing session, and a link of the same account that the API rejects gives the existing session back.
+
 When using direct login, the type of service (`buy`, `sell` or `swap`) should be preselected. For standalone or Iframe integration, the service type needs to be added as URL path (e.g. `app.dfx.swiss/buy`). For web/react component integration the `service` attribute can be used.
 
 For selling or swapping, the integrator should provide the available asset balances (see `balances` [parameter](#query-parameters)). Additionally, the integrator finally has to initiate the corresponding blockchain transaction, as the widget does not have the right to do so (see [closing](#closing) and [integration](#integration-types) chapters for more details).
@@ -155,9 +161,9 @@ If no credentials are provided during opening, the user will be presented with a
 - DFX Wallet: the passkey wallet of this app (`/wallet`); in the wallet selection it is always offered on
   dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/); opening `/wallet`
   (or one of its subpages) directly needs no flag. The passkey ceremony runs only on a host that the installed
-  `@dfx.swiss/wallet` names as its relying party: the pinned `0.2.0-beta.1` still names the retired
-  `dev.app.dfx.swiss`/`stg.app.dfx.swiss`, so on `dev-app.dfx.swiss` and `stg-app.dfx.swiss` the wallet shows
-  "The wallet is not available on this host." until a release with the new hosts is pinned
+  `@dfx.swiss/wallet` names as its relying party: the pinned `1.0.0-beta.10` names `app.dfx.swiss`,
+  `dev-app.dfx.swiss`, `stg-app.dfx.swiss` and `localhost`; on every other host the wallet shows
+  "The wallet is not available on this host."
 - Mobile apps
   - [DFX BTC Taro Wallet](https://dfx.swiss/app/btc) (only in integrations that select it via `mode`)
   - All apps compatible with [WalletConnect](https://walletconnect.com/explorer?type=wallet)
@@ -182,15 +188,24 @@ DFX services supports the following parameters. Note that for the React componen
 
 - User information
 
-  - E-mail (`mail`): user email
+  - E-mail (`mail`): user email; pre-fills the email field of the KYC contact step and of the email form after a purchase. The address is sent only when the user submits and confirms that form
   - Wallet (`wallet`): wallet/client identifier (name or ID), used for sign up, see [API documentation](https://github.com/DFXswiss/backend#initial-wallet-setup-optional) (optional, but recommended)
+  - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at every DFX sign-in, also
+    of a `wallet` that a later link brings, is kept for later visits, launches and logouts until another invitation
+    replaces it (an empty `invite` changes nothing), and makes the passkey wallet sign in to DFX as soon as it is open,
+    also over an open DFX session of another account, until the passkey wallet's own DFX sign-in has carried that
+    invitation to the server; a mail sign-in, a launch or another wallet's sign-in leaves it due (feature
+    `walletInvitation`)
   - Referral code (`refcode`): sign-up referral code
-  - Special code (`special-code`): special/promo code
+  - Special code (`special-code`): special/promo code; a logged-in user sees the code and adds it to the account only by confirming it (the login itself does not send it)
+  - KYC personal data (`account-type`, `first-name`, `last-name`, `street`, `house-number`, `zip`, `city`, `country`, `phone`, `organization-name`, `organization-street`, `organization-house-number`, `organization-zip`, `organization-city`, `organization-country`): pre-fill the KYC personal data form; `account-type` is `Personal`, `Organization` or `SoleProprietorship`, the countries are given by symbol (e.g. `CH`) or name. The data are sent only when the user submits the form
+
+  A link is written by whoever sent it, so none of these user parameters changes the account by itself. They apply to the visit that brought them only: unlike the other parameters, they are not stored for a later visit. Parameters an earlier visit stored are dropped when another account logs in.
 
 - Transaction information
 
   - Payment method (`payment-method`): the payment method (buy only, `bank`, `instant` or `card`)
-  - Bank account (`bank-account`): the bank account to send the money to (sell only)
+  - Bank account (`bank-account`): the bank account to send the money to (sell only). The parameter is a suggestion: an IBAN of the customer's own bank accounts is preselected only while no account is selected and never replaces the customer's choice; a new IBAN is shown to the customer and added to the account only after the customer confirms it with "Add bank account". The parameter applies to the visit that brings it and is not stored for later visits.
   - Input amount (`amount-in`): the amount to sell or swap (in input asset)
   - Output amount (`amount-out`): the amount to receive (in output asset) (_TBD_)
   - Assets: (`assets`): crypto asset filter
@@ -222,6 +237,7 @@ _Hint: Asset selection parameters may be overwritten when using [wallet login](#
 - Redirect URI (`redirect-uri`): URI to redirect the user to after cancel or completion (only for [standalone](#standalone) or [Iframe](#iframe) integration, see [closing](#closing))
 - Headless (`headless=true`): hides the menu bar
 - Borderless (`borderless=true`): removes the page padding
+- Hide target selection (`hide-target-selection=true`; React prop: `hideTargetSelection`): hides the wallet address selection on buy, sell and swap. Only for an embedded app ([Iframe](#iframe), [web component](#web-component) or [React component](#react-component)); a page opened on its own ignores it. It holds for the current page only and is never stored. Buy and swap still show the receiving address read-only.
 
 #### Hints
 

@@ -7,6 +7,7 @@ const mockGetPriceHistory = jest.fn();
 const mockUseWalletApi = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
+let mockInvitationPending = false;
 const mockPasskeySend = jest.fn();
 const mockPasskeyResubmit = jest.fn();
 const mockClient = {
@@ -15,6 +16,10 @@ const mockClient = {
   credentials: jest.fn(),
   exportMnemonic: jest.fn(),
   diagnostics: jest.fn(),
+  changePassword: jest.fn(),
+  deviceUnlockUntil: jest.fn(),
+  forgetOnDevice: jest.fn(),
+  passwordWords: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
 const mockSendPanel = jest.fn();
@@ -35,6 +40,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
   checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
   passkeyDiagnostic: (input: Record<string, unknown>) => ({ ...input, recorded: true }),
+  PASSWORD_MIN_LENGTH: 10,
+  checkNewPassword: (password: string) => {
+    if (password.length < 10) throw Object.assign(new Error('weak'), { code: 'weak-password' });
+  },
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -47,8 +56,12 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
+const mockDfxAccountInvitation = jest.fn();
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
-  usePasskeyDfxAccount: () => ({ connect: mockConnect, disconnect: mockDisconnect }),
+  usePasskeyDfxAccount: (invitation?: boolean) => {
+    mockDfxAccountInvitation(invitation);
+    return { connect: mockConnect, disconnect: mockDisconnect, invitationPending: mockInvitationPending };
+  },
 }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
   PASSKEY_LOCKED: 'Open your passkey wallet first.',
@@ -72,9 +85,7 @@ jest.mock('../components/home/wallet/passkey-transfer', () => {
       return (
         <div data-testid="send-panel">
           {props.dfxUnreachable ? (
-            <div role="alert">
-              DFX could not be reached. Your wallet is fine. Try again in a moment.
-            </div>
+            <div role="alert">DFX could not be reached. Your wallet is fine. Try again in a moment.</div>
           ) : null}
           {props.onSell ? (
             <button
@@ -100,9 +111,7 @@ jest.mock('../components/home/wallet/passkey-transfer', () => {
       return (
         <div data-testid="receive-panel">
           {props.dfxUnreachable ? (
-            <div role="alert">
-              DFX could not be reached. Your wallet is fine. Try again in a moment.
-            </div>
+            <div role="alert">DFX could not be reached. Your wallet is fine. Try again in a moment.</div>
           ) : null}
           {props.onBuy ? (
             <button type="button" disabled={props.buyDisabled} onClick={props.onBuy}>
@@ -124,6 +133,7 @@ import {
   type NavigateFunction,
   type NavigateOptions,
 } from 'react-router-dom';
+import { FeatureFlags } from '../config/feature-flags';
 import { MAX_ADDRESSES } from '../components/home/wallet/passkey-bitcoin';
 import {
   CHART_CACHE_PREFIX,
@@ -132,7 +142,11 @@ import {
   readChartCache,
   type WalletPeriod,
 } from '../components/home/wallet/passkey-chart';
-import PasskeyDesk, { ADDRESS_REUSE_HINT, enabledFamilies } from '../components/home/wallet/passkey-desk';
+import PasskeyDesk, {
+  ADDRESS_REUSE_HINT,
+  enabledFamilies,
+  followPortfolio,
+} from '../components/home/wallet/passkey-desk';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -323,6 +337,9 @@ async function confirmWarningsAndReveal(): Promise<void> {
 
 describe('PasskeyDesk', () => {
   beforeEach(() => {
+    // These cases cover the balance chart of a build with the switch walletPortfolio off (Staging, Production);
+    // the portfolio cases below switch it on.
+    FeatureFlags.walletPortfolio = false;
     jest.useRealTimers();
     setOpenPasskey(undefined);
     const pendingSend = getDeskSend();
@@ -347,8 +364,12 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
     mockGetAccount.mockImplementation((_blockchain: string, body: { addresses: string[] }) => account(2)(body));
     mockClient.syncAddresses.mockResolvedValue(undefined);
+    mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
+    mockClient.forgetOnDevice.mockReset();
+    mockClient.forgetOnDevice.mockResolvedValue(undefined);
     mockConnect.mockResolvedValue(undefined);
     mockDisconnect.mockResolvedValue(undefined);
+    mockInvitationPending = false;
     mockNavigate.mockImplementation((to: string | number, options?: NavigateOptions) => {
       if (typeof to === 'number') routerNavigate(to);
       else routerNavigate(to, options);
@@ -433,7 +454,9 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({
       history: {
-        items: [{ type: 'buy', title: 'Bought Bitcoin', date: 'today', amount: '1 BTC', direction: 'in', fiatValue: '' }],
+        items: [
+          { type: 'buy', title: 'Bought Bitcoin', date: 'today', amount: '1 BTC', direction: 'in', fiatValue: '' },
+        ],
         hasMore: false,
       },
     });
@@ -523,7 +546,9 @@ describe('PasskeyDesk', () => {
     await click('Show wallet');
     expect(screen.getByTitle('0x00000000000000000000000000000000000000e0')).toBeInTheDocument();
     expect(screen.getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
-    expect(screen.getByText('Lightning (Spark)').parentElement).toHaveTextContent('Something went wrong. Please try again.');
+    expect(screen.getByText('Lightning (Spark)').parentElement).toHaveTextContent(
+      'Something went wrong. Please try again.',
+    );
   });
 
   it('does not load an account when Bitcoin is off or the ring is locked', async () => {
@@ -641,7 +666,11 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     const nav = screen.getByRole('navigation', { name: 'Actions' });
-    expect(within(nav).getAllByRole('button').map((action) => action.textContent)).toEqual(['Receive', 'Send']);
+    expect(
+      within(nav)
+        .getAllByRole('button')
+        .map((action) => action.textContent),
+    ).toEqual(['Receive', 'Send']);
 
     await click('Receive');
     expect(pathname()).toBe('/wallet/receive');
@@ -675,6 +704,60 @@ describe('PasskeyDesk', () => {
     expect(page('Send')).toBeInTheDocument();
     expect(pathname()).toBe('/wallet/send');
     expect(mockConnect).not.toHaveBeenCalled();
+  });
+
+  describe('DFX Ultra', () => {
+    const original = FeatureFlags.ultra;
+
+    afterEach(() => {
+      FeatureFlags.ultra = original;
+    });
+
+    it('opens DFX Ultra from the settings while the switch is on, and Back returns to the wallet', async () => {
+      FeatureFlags.ultra = true;
+      open();
+      await renderDesk();
+      await click('Settings');
+      await click('DFX Ultra', screen.getByRole('dialog', { name: 'Settings' }));
+
+      expect(pathname()).toBe('/wallet/ultra');
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/ultra', { state: { walletParent: '/wallet' } });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      const ultra = page('DFX Ultra');
+      expect(screen.getByRole('heading', { level: 1, name: 'DFX Ultra' })).toHaveFocus();
+      expect(document.title).toBe('DFX Ultra · DFX Wallet');
+      expect(within(ultra).getByTestId('passkey-ultra-intro')).toBeInTheDocument();
+      expect(screen.queryByRole('navigation', { name: 'Actions' })).not.toBeInTheDocument();
+
+      await click('Back', ultra);
+      expect(mockNavigate).toHaveBeenLastCalledWith(-1);
+      expect(pathname()).toBe('/wallet');
+      // Settings opened DFX Ultra, so it takes the focus again.
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+    });
+
+    it('opens DFX Ultra reached by a deep link and returns it to the wallet in place', async () => {
+      FeatureFlags.ultra = true;
+      open();
+      await renderDesk({}, '/wallet/ultra');
+      expect(screen.getByTestId('passkey-ultra-intro')).toBeInTheDocument();
+
+      await click('Back', page('DFX Ultra'));
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
+      expect(pathname()).toBe('/wallet');
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+    });
+
+    it('shows no DFX Ultra entry in the settings while the switch is off', async () => {
+      FeatureFlags.ultra = false;
+      open();
+      await renderDesk();
+      await click('Settings');
+
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).queryByRole('button', { name: 'DFX Ultra' })).not.toBeInTheDocument();
+      expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
+    });
   });
 
   it('returns a page reached without its parent (reload, deep link) to the parent in place', async () => {
@@ -736,9 +819,10 @@ describe('PasskeyDesk', () => {
     // The history rows carry no fiat value: wallet-api names none per transaction.
     expect(screen.queryAllByText('CHF 12.00')).toHaveLength(0);
     await click('Show wallet');
-    expect(
-      screen.getByRole('img', { name: 'Balance over 1W: from CHF 8.00 to CHF 12.00.' }),
-    ).toHaveAttribute('data-kind', 'balance');
+    expect(screen.getByRole('img', { name: 'Balance over 1W: from CHF 8.00 to CHF 12.00.' })).toHaveAttribute(
+      'data-kind',
+      'balance',
+    );
     expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
 
     await click('Settings');
@@ -1005,6 +1089,30 @@ describe('PasskeyDesk', () => {
     expect(cachedChf('1m')).toBeUndefined();
     const stored = [...Object.keys(sessionStorage), ...Object.keys(localStorage)];
     expect(stored.filter((key) => key.startsWith(CHART_CACHE_PREFIX))).toEqual([]);
+  });
+
+  it('offers the wallet list only with further wallets and wipes them when the session ends', async () => {
+    open();
+    const plain = await renderDesk();
+    await click('Settings');
+    expect(screen.queryByRole('button', { name: /Manage wallets/ })).not.toBeInTheDocument();
+    plain.unmount();
+
+    const wallets = { list: jest.fn().mockResolvedValue([]), wipe: jest.fn() };
+    open(ring(), { wallets: wallets as unknown as OpenPasskey['wallets'] });
+    await renderDesk();
+    await click('Settings');
+    await click(/Manage wallets/);
+    const sheet = screen.getByRole('dialog', { name: 'Wallets' });
+    await waitFor(() => expect(within(sheet).getByRole('list', { name: 'Wallets' })).toBeInTheDocument());
+    expect(wallets.list).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(sheet).getAllByRole('button', { name: 'Close' })[0]);
+    expect(screen.queryByRole('dialog', { name: 'Wallets' })).not.toBeInTheDocument();
+
+    await click('Settings');
+    await click('Use another passkey');
+    expect(wallets.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
   });
 
   it('keeps the chart space while the config loads and drops the chart without a Bitcoin wallet', async () => {
@@ -1438,8 +1546,9 @@ describe('PasskeyDesk', () => {
       // Paste/entry is waiting on review while the bank control is still enabled, so the confirmation
       // began before sign-in paints busy.
       expect(within(page('Send')).getByRole('button', { name: 'Bank account' })).toBeEnabled();
-      const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-        new Promise((resolve) => confirmations.push(resolve)),
+      const payment = send(
+        { destination: PAY, amount: '1', feeRate: 'fast' },
+        () => new Promise((resolve) => confirmations.push(resolve)),
       );
       await waitFor(() => expect(confirmations).toHaveLength(1));
       expect(within(page('Send')).getByRole('button', { name: 'Bank account' })).toBeEnabled();
@@ -1506,8 +1615,9 @@ describe('PasskeyDesk', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith('/sell', expect.anything());
 
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const payment = send(
+      { destination: PAY, amount: '1', feeRate: 'fast' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
     await act(async () => {
@@ -1544,8 +1654,9 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({}, '/wallet/send');
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const payment = send(
+      { destination: PAY, amount: '1', feeRate: 'fast' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
 
@@ -1609,8 +1720,9 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({}, '/wallet/send/address');
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    const first = send({ destination: PAY, amount: '1', feeRate: 'normal' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const first = send(
+      { destination: PAY, amount: '1', feeRate: 'normal' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
     confirmations[0](false);
@@ -1683,7 +1795,9 @@ describe('PasskeyDesk', () => {
     await act(async () => {
       await expect(props.send(input, async () => true)).rejects.toBe(failure);
     });
-    expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', input, error: 'The payment may have been sent.' } });
+    expect(getDeskSend()).toMatchObject({
+      progress: { status: 'failed', input, error: 'The payment may have been sent.' },
+    });
     const review = (getDeskSend()?.progress as { review: unknown }).review;
 
     let finish: (result: { txid: string }) => void = () => undefined;
@@ -1695,7 +1809,10 @@ describe('PasskeyDesk', () => {
       await Promise.resolve();
     });
     expect(mockPasskeyResubmit).toHaveBeenCalledWith(failure);
-    expect(getDeskSend()).toMatchObject({ operation: expect.any(Promise), progress: { status: 'submitting', input, review } });
+    expect(getDeskSend()).toMatchObject({
+      operation: expect.any(Promise),
+      progress: { status: 'submitting', input, review },
+    });
 
     // While the resubmit holds the slot, another resubmit is refused and submits nothing.
     await act(async () => {
@@ -1708,7 +1825,9 @@ describe('PasskeyDesk', () => {
     await act(async () => finish({ txid: 'resubmitted' }));
     await expect(retried).resolves.toEqual({ txid: 'resubmitted' });
     expect(getDeskSend()?.operation).toBeUndefined();
-    expect(getDeskSend()).toMatchObject({ progress: { status: 'done', input, review, result: { txid: 'resubmitted' } } });
+    expect(getDeskSend()).toMatchObject({
+      progress: { status: 'done', input, review, result: { txid: 'resubmitted' } },
+    });
     await waitFor(() => expect(mockGetAccount.mock.calls.length).toBeGreaterThan(accountCalls));
     expect(mockPasskeySend).toHaveBeenCalledTimes(1);
   });
@@ -1725,7 +1844,9 @@ describe('PasskeyDesk', () => {
     await act(async () => {
       await expect(props.resubmit(refused, input, review)).rejects.toBe(refused);
     });
-    expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', input, review, error: 'The payment was refused.' } });
+    expect(getDeskSend()).toMatchObject({
+      progress: { status: 'failed', input, review, error: 'The payment was refused.' },
+    });
 
     let finish: (result: { txid: string }) => void = () => undefined;
     mockPasskeyResubmit.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
@@ -1980,8 +2101,9 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({}, '/wallet/send/address');
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const payment = send(
+      { destination: PAY, amount: '1', feeRate: 'fast' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
     await act(async () => {
@@ -2007,8 +2129,9 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({}, '/wallet/send/address');
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const payment = send(
+      { destination: PAY, amount: '1', feeRate: 'fast' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
     await act(async () => {
@@ -2065,8 +2188,9 @@ describe('PasskeyDesk', () => {
     await act(async () => {
       open();
     });
-    const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const payment = send(
+      { destination: PAY, amount: '1', feeRate: 'fast' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
     await act(async () => {
@@ -2175,6 +2299,96 @@ describe('PasskeyDesk', () => {
     expect(mockClient.exportMnemonic).not.toHaveBeenCalled();
     await confirmWarningsAndReveal();
     expect(mockClient.exportMnemonic).toHaveBeenCalledWith(session);
+    expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
+  });
+
+  it('offers the password change only for a password wallet and runs it for the open session', async () => {
+    open();
+    const view = await renderDesk();
+    await click('Settings');
+    expect(screen.queryByRole('button', { name: 'Change password' })).not.toBeInTheDocument();
+    view.unmount();
+
+    const lock = jest.fn();
+    const session = open(ring(), {
+      accountId: 'account-1',
+      password: { lock } as unknown as NonNullable<OpenPasskey['password']>,
+    });
+    mockClient.changePassword.mockResolvedValue(undefined);
+    const until = new Date('2026-12-15T10:00:00Z');
+    mockClient.deviceUnlockUntil.mockResolvedValue(until);
+    mockClient.forgetOnDevice.mockResolvedValue(undefined);
+    await renderDesk();
+    await click('Settings');
+    await click('Change password');
+    const dialog = screen.getByRole('dialog', { name: 'Change password' });
+    // The sheet reads and ends the device unlock of the open session.
+    expect(mockClient.deviceUnlockUntil).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, password: session.password }),
+    );
+    expect(await within(dialog).findByTestId('passkey-password-device')).toBeInTheDocument();
+    await click('Ask for the password on this device', dialog);
+    expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, password: session.password }),
+    );
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'old password 1' } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'correct horse battery' } });
+    fireEvent.change(within(dialog).getByLabelText('Confirm password'), { target: { value: 'correct horse battery' } });
+    await click('Change password', dialog);
+    // The open session as the desk keeps it (discovery adds its receive index), with its password wallet.
+    expect(mockClient.changePassword).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, accountId: 'account-1', password: session.password }),
+      'old password 1',
+      'correct horse battery',
+    );
+    expect(within(dialog).getByText('The password was changed.')).toBeInTheDocument();
+    expect(within(dialog).getByText('This device now asks for the password at the next sign-in.')).toBeInTheDocument();
+
+    // The button under the form; the header button closes the same way.
+    await act(async () => {
+      fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
+    });
+    expect(screen.queryByRole('dialog', { name: 'Change password' })).not.toBeInTheDocument();
+
+    // "Use another passkey" drops the data key of the password wallet with the ring.
+    await click('Settings');
+    await click('Use another passkey');
+    expect(lock).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the words of a password wallet with its password, and names a wrong one', async () => {
+    const session = open(ring(), {
+      accountId: 'account-1',
+      password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+    });
+    mockClient.passwordWords
+      .mockRejectedValueOnce({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(['alpha', 'beta']);
+    await renderDesk();
+    await click('Settings');
+    await click(/Export recovery phrase/);
+    const dialog = wordsDialog();
+    within(dialog)
+      .getAllByRole('checkbox')
+      .forEach((box) => fireEvent.click(box));
+    const reveal = async () => {
+      fireEvent.change(within(dialog).getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      await click('Show recovery phrase', dialog);
+    };
+
+    await reveal();
+    expect(mockClient.passwordWords).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, password: session.password }),
+      'correct horse battery',
+    );
+    expect(mockClient.exportMnemonic).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This password is not correct.');
+
+    await reveal();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+
+    await reveal();
     expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
   });
 
@@ -2338,6 +2552,25 @@ describe('PasskeyDesk', () => {
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
     expect(mockClient.revoke).toHaveBeenCalledWith(session);
+    // A revoked passkey's wallet does not stay unlocked on this device.
+    expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(session);
+    expect(keys.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(onRevoked).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a revoked wallet also when this device cannot drop its key', async () => {
+    const keys = ring();
+    open(keys);
+    onRevoked.mockClear();
+    mockClient.revoke.mockResolvedValue(undefined);
+    mockClient.forgetOnDevice.mockRejectedValueOnce(new Error('blocked'));
+    await renderDesk();
+    await click('Settings');
+    await click('Block passkey');
+    fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+    await click('Block');
+    expect(mockClient.forgetOnDevice).toHaveBeenCalledTimes(1);
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);
@@ -2771,5 +3004,634 @@ describe('PasskeyDesk', () => {
     await waitFor(() => expect(keys.wipe).toHaveBeenCalledTimes(1));
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);
+  });
+
+  describe('invitation link', () => {
+    it('signs in to DFX once as soon as the passkey is open, without leaving the wallet', async () => {
+      mockInvitationPending = true;
+      const session = open();
+      await renderDesk();
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledWith(session.keys));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Receive' })).toBeEnabled());
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(pathname()).toBe('/wallet');
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('does not sign in without an invitation or without unlocked keys', async () => {
+      open();
+      const first = await renderDesk();
+      await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
+      expect(mockConnect).not.toHaveBeenCalled();
+      first.unmount();
+
+      mockInvitationPending = true;
+      open(undefined, { keys: undefined });
+      await renderDesk();
+      await waitFor(() => expect(mockGetConfig).toHaveBeenCalledTimes(2));
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('shows a failed invitation sign-in and leaves the next try to buy or sell', async () => {
+      mockInvitationPending = true;
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      const session = open();
+      await renderDesk();
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Signature rejected'));
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(mockConnect).toHaveBeenLastCalledWith(session.keys);
+      expect(pathname()).toBe('/buy');
+    });
+
+    it('hands the invitation link it was given to the DFX account', async () => {
+      await renderDesk({ invitation: true });
+      expect(mockDfxAccountInvitation).toHaveBeenLastCalledWith(true);
+    });
+
+    it('signs another passkey in for the invitation after a busy run whose sign-in failed', async () => {
+      mockInvitationPending = true;
+      let fail: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () => new Promise<void>((_, reject) => (fail = () => reject(new Error('down')))),
+      );
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+
+      // another passkey opens while the first one's sign-in is still running: its invitation waits for that run
+      let next: OpenPasskey | undefined;
+      act(() => {
+        next = open(ring(), { token: 'next-token' });
+      });
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+
+      // the first sign-in failed: the invitation is still due, so the other passkey signs in for it
+      await act(async () => fail());
+
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(2));
+      expect(mockConnect).toHaveBeenLastCalledWith(next?.keys);
+    });
+
+    it('signs no other passkey in once a sign-in carried the invitation', async () => {
+      mockInvitationPending = true;
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              // the hook reports the invitation carried once its sign-in succeeded
+              mockInvitationPending = false;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+      act(() => {
+        open(ring(), { token: 'next-token' });
+      });
+
+      await act(async () => finish());
+
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    // The wallet load runs in an effect before the invitation's: a passkey opened there replaces the one of the render.
+    function replaceOpenPasskeyBeforeTheInvitationRun(next: () => OpenPasskey): void {
+      mockGetConfig.mockImplementationOnce(() => {
+        next();
+        return new Promise(() => undefined);
+      });
+    }
+
+    it('signs in the passkey open when the invitation run starts, once, not the one of the render', async () => {
+      mockInvitationPending = true;
+      const first = open();
+      let replaced: OpenPasskey | undefined;
+      replaceOpenPasskeyBeforeTheInvitationRun(() => (replaced = open(ring(), { token: 'replaced-token' })));
+
+      await renderDesk();
+
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(mockConnect).toHaveBeenCalledWith(replaced?.keys);
+      expect(mockConnect).not.toHaveBeenCalledWith(first.keys);
+    });
+
+    it('signs in no passkey that the invitation run finds open without keys', async () => {
+      mockInvitationPending = true;
+      open();
+      replaceOpenPasskeyBeforeTheInvitationRun(() => open(undefined, { keys: undefined, token: 'keyless-token' }));
+
+      await renderDesk();
+
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('counts the sign-in of an old bank address as the invitation sign-in', async () => {
+      mockInvitationPending = true;
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+      open();
+      await renderDesk({}, '/wallet/buy');
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+
+      await act(async () => finish());
+
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('signs in only once and keeps the error note when the sign-in of an old bank address fails', async () => {
+      mockInvitationPending = true;
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      open();
+      await renderDesk({}, '/wallet/buy');
+
+      await waitFor(() =>
+        expect(within(page('Receive')).getByRole('alert')).toHaveTextContent('DFX could not be reached'),
+      );
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not report a failed invitation sign-in of a passkey that was closed meanwhile', async () => {
+      mockInvitationPending = true;
+      let fail: (error: Error) => void = () => undefined;
+      mockConnect.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+      act(() => setOpenPasskey(undefined));
+      await act(async () => fail(new Error('Signature rejected')));
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+  });
+});
+
+// The switch walletPortfolio on (Develop, local runs): total, chart and asset list come from the pre-computed
+// portfolio of wallet-api, read as soon as the session is open.
+describe('PasskeyDesk with the portfolio', () => {
+  const mockGetPortfolio = jest.fn();
+  const mockGetPortfolioHistory = jest.fn();
+  const mockGetAssets = jest.fn();
+
+  const SYNCED_AT = '2026-12-07T12:00:00.000Z';
+  const REGISTRY = {
+    networks: [{ id: 'BitcoinRegtest', name: 'Bitcoin Regtest', family: 'bitcoin', testnet: true }],
+    assets: [
+      {
+        id: 'BitcoinRegtest:BTC',
+        network: 'BitcoinRegtest',
+        family: 'bitcoin',
+        symbol: 'BTC',
+        name: 'Bitcoin',
+        decimals: 8,
+        type: 'native',
+        contractAddress: null,
+        send: true,
+        receive: true,
+        sortOrder: 1,
+      },
+    ],
+    updatedAt: SYNCED_AT,
+  };
+
+  function portfolioAnswer(currency: string, state = 'synced') {
+    const syncing = state === 'syncing';
+    return {
+      currency,
+      state,
+      syncedAt: SYNCED_AT,
+      pricesSyncedAt: SYNCED_AT,
+      pricesStale: false,
+      testValue: true,
+      total: syncing ? null : FIAT[currency] * 100,
+      assets: [
+        {
+          assetId: 'BitcoinRegtest:BTC',
+          source: 'chain',
+          balance: syncing ? null : '1500000',
+          value: syncing ? null : FIAT[currency] * 100,
+          state,
+          testValue: true,
+        },
+        // A custom token the registry does not list is not shown.
+        { assetId: 'Custom:TOKEN', source: 'chain', balance: '1', value: 0, state: 'synced', testValue: false },
+      ],
+    };
+  }
+
+  function historyAnswer(currency: string, period: string, state = 'synced') {
+    const value = (factor: number) => (state === 'syncing' ? null : FIAT[currency] * factor);
+    return {
+      currency,
+      period,
+      state,
+      syncedAt: SYNCED_AT,
+      pricesSyncedAt: SYNCED_AT,
+      pricesStale: false,
+      testValue: true,
+      points: [
+        { time: 1, value: value(50) },
+        { time: 2, value: value(100) },
+      ],
+    };
+  }
+
+  function chart(): HTMLElement {
+    return screen.getByTestId('passkey-portfolio-chart');
+  }
+
+  beforeEach(() => {
+    FeatureFlags.walletPortfolio = true;
+    jest.useRealTimers();
+    setOpenPasskey(undefined);
+    localStorage.removeItem('dfx.wallet.currency');
+    clearChartCache();
+    mockUseWalletApi.mockImplementation(() => ({
+      getConfig: mockGetConfig,
+      getBitcoinAccount: (_blockchain: string, body: { addresses: string[] }) => mockGetAccount(_blockchain, body),
+      getBitcoinFees: mockGetFees,
+      getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
+      getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
+      getPortfolio: (...args: unknown[]) => mockGetPortfolio(...args),
+      getPortfolioHistory: (...args: unknown[]) => mockGetPortfolioHistory(...args),
+      getAssets: (...args: unknown[]) => mockGetAssets(...args),
+    }));
+    mockGetBalanceHistory.mockReset();
+    mockGetPriceHistory.mockReset();
+    mockGetPortfolio.mockReset();
+    mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency)));
+    mockGetPortfolioHistory.mockReset();
+    mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period)),
+    );
+    mockGetAssets.mockReset();
+    mockGetAssets.mockResolvedValue(REGISTRY);
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetAccount.mockImplementation((_blockchain: string, body: { addresses: string[] }) => account(2)(body));
+    mockClient.syncAddresses.mockResolvedValue(undefined);
+    // no invitation of an earlier test may make these cases sign in to DFX
+    mockConnect.mockResolvedValue(undefined);
+    mockInvitationPending = false;
+    mockNavigate.mockImplementation((to: string | number, options?: NavigateOptions) => {
+      if (typeof to === 'number') routerNavigate(to);
+      else routerNavigate(to, options);
+    });
+  });
+
+  afterAll(() => {
+    FeatureFlags.walletPortfolio = false;
+  });
+
+  it('asks nothing of the portfolio without an open session', async () => {
+    await renderDesk();
+    expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
+    expect(mockGetPortfolio).not.toHaveBeenCalled();
+    expect(mockGetAssets).not.toHaveBeenCalled();
+  });
+
+  it('shows the total, the chart and the registry assets at once, without the balance chart', async () => {
+    open();
+    await renderDesk();
+
+    expect(mockGetPortfolio).toHaveBeenCalledWith('chf');
+    expect(mockGetPortfolioHistory).toHaveBeenCalledWith('chf', '1w');
+    // The balance chart of the discovered addresses is not asked for.
+    expect(mockGetBalanceHistory).not.toHaveBeenCalled();
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(screen.getByTestId('passkey-test-value')).toBeInTheDocument();
+    // The chart shows on the collapsed card.
+    expect(screen.getByRole('button', { name: 'Show wallet' })).toHaveAttribute('aria-expanded', 'false');
+    expect(chart()).toHaveAccessibleName('Total balance over 1W: from CHF 600.00 to CHF 1,200.00.');
+    const rows = within(screen.getByRole('region', { name: 'Your assets' })).getAllByTestId('passkey-asset-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('Bitcoin');
+    expect(rows[0]).toHaveTextContent('Bitcoin Regtest');
+    expect(rows[0]).toHaveTextContent('0.015 BTC');
+    expect(rows[0]).toHaveTextContent('CHF 1,200.00');
+
+    // The details keep the addresses; the account's own asset row gives way to the asset list.
+    await click('Show wallet');
+    expect(screen.getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
+    expect(screen.queryByText('0.00015 BTC')).not.toBeInTheDocument();
+  });
+
+  it('reads the chart of another period and the portfolio of another currency', async () => {
+    open();
+    await renderDesk();
+    await click('1M', screen.getByRole('group', { name: 'Period' }));
+    expect(mockGetPortfolioHistory).toHaveBeenLastCalledWith('chf', '1m');
+    expect(screen.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(1);
+
+    await click('Settings');
+    await click('EUR', screen.getByRole('dialog', { name: 'Settings' }));
+    expect(mockGetPortfolio).toHaveBeenLastCalledWith('eur');
+    expect(mockGetPortfolioHistory).toHaveBeenLastCalledWith('eur', '1m');
+    expect(totalButton()).toHaveTextContent(/1,050.*\.00.*€/);
+
+    // Back to CHF: the cached answers paint at once while they are read again.
+    mockGetPortfolio.mockImplementation(() => new Promise(() => undefined));
+    mockGetPortfolioHistory.mockImplementation(() => new Promise(() => undefined));
+    await click('CHF', screen.getByRole('dialog', { name: 'Settings' }));
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(chart()).toHaveAccessibleName('Total balance over 1M: from CHF 600.00 to CHF 1,200.00.');
+  });
+
+  // Lets time pass on fake timers, then goes back to real ones: the desk asks nothing again by itself.
+  async function waitMinutes(minutes: number): Promise<void> {
+    await act(async () => {
+      jest.advanceTimersByTime(minutes * 60_000);
+    });
+    jest.useRealTimers();
+  }
+
+  async function reloadData(): Promise<void> {
+    await click('Settings');
+    await click('Reload data');
+    expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+  }
+
+  it('says syncing instead of a zero and reads the portfolio again only on Reload data', async () => {
+    jest.useFakeTimers();
+    mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency, 'syncing')));
+    mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period, 'syncing')),
+    );
+    open();
+    await renderDesk();
+
+    expect(totalButton()).toHaveTextContent('Syncing…');
+    expect(screen.getByTestId('passkey-portfolio-syncing')).toBeInTheDocument();
+    const row = within(screen.getByRole('region', { name: 'Your assets' })).getByTestId('passkey-asset-row');
+    expect(row).toHaveAttribute('data-state', 'syncing');
+    expect(row).toHaveTextContent('Syncing…');
+    expect(totalButton()).not.toHaveTextContent(/\d/);
+    expect(row).not.toHaveTextContent(/\d/);
+
+    mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency)));
+    mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period)),
+    );
+    await waitMinutes(5);
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(1);
+    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(1);
+    expect(totalButton()).toHaveTextContent('Syncing…');
+
+    await reloadData();
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(2);
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(chart()).toHaveAttribute('data-state', 'synced');
+  });
+
+  it('says the chart and the assets are not available when wallet-api fails, and reads them again on a reload', async () => {
+    mockGetPortfolio.mockRejectedValue(new Error('PricesNotSynced'));
+    mockGetPortfolioHistory.mockRejectedValue(new Error('PricesNotSynced'));
+    mockGetAssets.mockRejectedValue(new Error('WalletFeatureDisabled'));
+    open();
+    await renderDesk();
+
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
+
+    mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency)));
+    mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period)),
+    );
+    mockGetAssets.mockResolvedValue(REGISTRY);
+    await click('Settings');
+    await click('Reload data');
+    expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+    expect(mockGetAssets).toHaveBeenCalledTimes(2);
+    expect(chart()).toBeInTheDocument();
+    expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(1);
+  });
+
+  it('says the assets are not available when only the registry fails', async () => {
+    mockGetAssets.mockRejectedValue(new Error('WalletFeatureDisabled'));
+    open();
+    await renderDesk();
+    expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
+    expect(chart()).toBeInTheDocument();
+  });
+
+  function apiError(statusCode: number, code: string) {
+    return Object.assign(new Error(code), { statusCode, code });
+  }
+
+  it.each([
+    [401, 'SessionInvalid'],
+    [429, 'PortfolioRateLimited'],
+    [503, 'PricesNotSynced'],
+  ])('keeps the error after %s %s until Reload data, then shows the portfolio', async (statusCode, code) => {
+    jest.useFakeTimers();
+    mockGetPortfolio.mockRejectedValueOnce(apiError(statusCode, code));
+    mockGetPortfolioHistory.mockRejectedValueOnce(apiError(statusCode, code));
+    open();
+    await renderDesk();
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
+
+    await waitMinutes(5);
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+
+    await reloadData();
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(chart()).toBeInTheDocument();
+  });
+
+  it('keeps a stale portfolio until Reload data, which says so when it is refused', async () => {
+    jest.useFakeTimers();
+    mockGetPortfolio.mockImplementationOnce((currency: string) => Promise.resolve(portfolioAnswer(currency, 'stale')));
+    mockGetPortfolioHistory.mockImplementationOnce((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period, 'stale')),
+    );
+    open();
+    await renderDesk();
+    expect(chart()).toHaveAttribute('data-state', 'stale');
+    await waitMinutes(5);
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(1);
+    expect(chart()).toHaveAttribute('data-state', 'stale');
+
+    mockGetPortfolio.mockRejectedValueOnce(apiError(429, 'PortfolioRateLimited'));
+    mockGetPortfolioHistory.mockRejectedValueOnce(apiError(429, 'PortfolioRateLimited'));
+    // Reload data empties the cache, so a refused read shows no value it does not have.
+    await reloadData();
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+
+    await reloadData();
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(3);
+    expect(chart()).toHaveAttribute('data-state', 'synced');
+  });
+
+  it('keeps a failed chart until Reload data while the total is shown', async () => {
+    jest.useFakeTimers();
+    mockGetPortfolioHistory.mockRejectedValueOnce(apiError(503, 'PricesNotSynced'));
+    open();
+    await renderDesk();
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+    await waitMinutes(5);
+    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+
+    await reloadData();
+    expect(chart()).toBeInTheDocument();
+  });
+
+  it.each(['syncing', 'stale'])('shows a chart that answers %s and does not ask again by itself', async (state) => {
+    jest.useFakeTimers();
+    mockGetPortfolioHistory.mockImplementationOnce((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period, state)),
+    );
+    open();
+    await renderDesk();
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    await waitMinutes(5);
+    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(1);
+
+    await reloadData();
+    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(2);
+    expect(chart()).toHaveAttribute('data-state', 'synced');
+  });
+
+  it('keeps a failed registry until Reload data', async () => {
+    jest.useFakeTimers();
+    mockGetAssets.mockRejectedValueOnce(new Error('offline'));
+    open();
+    await renderDesk();
+    expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
+    await waitMinutes(5);
+    expect(mockGetAssets).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
+
+    await reloadData();
+    expect(mockGetAssets).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(1);
+  });
+
+  it('shows the balance chart when wallet-api has the portfolio off, and asks again on a reload', async () => {
+    mockGetPortfolio.mockRejectedValue(apiError(403, 'WalletFeatureDisabled'));
+    mockGetPortfolioHistory.mockRejectedValue(apiError(403, 'WalletFeatureDisabled'));
+    mockGetAssets.mockRejectedValue(apiError(403, 'WalletFeatureDisabled'));
+    mockGetBalanceHistory.mockImplementation(balanceHistory);
+    open();
+    await renderDesk();
+    await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalled());
+    expect(screen.queryByTestId('passkey-portfolio-chart')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Your assets' })).not.toBeInTheDocument();
+    expect(totalButton()).toHaveTextContent(/12.*\.00.*CHF/);
+    await click('Show wallet');
+    expect(screen.getByTestId('passkey-chart')).toBeInTheDocument();
+    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
+
+    mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency)));
+    mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period)),
+    );
+    await click('Settings');
+    await click('Reload data');
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+    expect(chart()).toBeInTheDocument();
+    // The registry is still off: the asset list stays away, and the account's own row keeps the holding visible
+    // with its own value from the balance history (CHF 12.00 for 0.00015 BTC), while the card shows the portfolio's
+    // total of the whole account.
+    expect(screen.queryByRole('region', { name: 'Your assets' })).not.toBeInTheDocument();
+    const bitcoinRow = screen.getByText('0.00015 BTC').parentElement as HTMLElement;
+    await waitFor(() => expect(bitcoinRow).toHaveTextContent('CHF 12.00'));
+    expect(bitcoinRow).not.toHaveTextContent('1,200');
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+  });
+
+  it('shows the balance chart in a handbook build that switches the portfolio off, never in production', async () => {
+    window.__dfxHandbookPortfolioOff = true;
+    const env = process.env as Record<string, string | undefined>;
+    const nodeEnv = env.NODE_ENV;
+    try {
+      mockGetBalanceHistory.mockImplementation(balanceHistory);
+      open();
+      const view = await renderDesk();
+      await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalled());
+      expect(mockGetPortfolio).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('passkey-portfolio-chart')).not.toBeInTheDocument();
+      view.unmount();
+
+      env.NODE_ENV = 'production';
+      await renderDesk();
+      expect(mockGetPortfolio).toHaveBeenCalled();
+    } finally {
+      env.NODE_ENV = nodeEnv;
+      delete window.__dfxHandbookPortfolioOff;
+    }
+  });
+
+  it('keeps the handbook total over the portfolio total', async () => {
+    open();
+    await renderDesk({ balance: { chf: 2900, eur: 2700 } });
+    expect(totalButton()).toHaveTextContent(/2,900.*\.00.*CHF/);
+  });
+
+  it('does not hand a portfolio answer of a closed session to the next one', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    mockGetPortfolio.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    open();
+    const view = await renderDesk();
+    view.unmount();
+    setOpenPasskey(undefined);
+    await act(async () => {
+      finish(portfolioAnswer('chf'));
+    });
+    open(ring(), { token: 'next-token' });
+    mockGetPortfolio.mockImplementation(() => new Promise(() => undefined));
+    await renderDesk();
+    expect(totalButton()).toHaveTextContent('Not available yet');
+  });
+});
+
+describe('followPortfolio', () => {
+  beforeEach(() => setOpenPasskey(undefined));
+
+  it('drops an answer that arrives after its effect ended, but caches it for the open session', async () => {
+    open();
+    const show = jest.fn();
+    const fail = jest.fn();
+    const cache = jest.fn();
+    const stop = followPortfolio(Promise.resolve('answer'), 'wallet-token', show, fail, cache);
+    stop();
+    await act(async () => undefined);
+    expect(show).not.toHaveBeenCalled();
+    expect(cache).toHaveBeenCalledWith('answer');
+  });
+
+  it('hands a failure to its effect while it is current', async () => {
+    const fail = jest.fn();
+    const error = new Error('now');
+    followPortfolio(Promise.reject(error), 'wallet-token', jest.fn(), fail);
+    await act(async () => undefined);
+    expect(fail).toHaveBeenCalledWith(error);
+  });
+
+  it('drops a failure that arrives after its effect ended', async () => {
+    const fail = jest.fn();
+    const stop = followPortfolio(Promise.reject(new Error('late')), 'wallet-token', jest.fn(), fail);
+    stop();
+    await act(async () => undefined);
+    expect(fail).not.toHaveBeenCalled();
   });
 });

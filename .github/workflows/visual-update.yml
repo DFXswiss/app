@@ -1,22 +1,22 @@
 # Regenerates the visual baselines of a branch of this repository in the CI environment of
 # .github/workflows/visual.yml and commits them to that branch as verified commits.
 #
-# Start it in one of two ways (see CONTRIBUTING.md, "Visual regression tests (Playwright)"):
-# - add the label `visual:update` to a pull request whose branch lives in this repository, or
-# - `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`. A dispatch renders the branch
-#   it runs on (no branch input): its code then runs only in that branch's own cache scope, never in the
-#   default branch's, where the gate restores the npm cache (cache poisoning).
+# It is a heavy suite (18 render shards) and runs only on an explicit manual start (owner decision of
+# 2026-12-09: no label, no ready for review, no comment starts a heavy suite). Start it with
+# `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>` (see CONTRIBUTING.md, "Visual
+# regression tests (Playwright)"). A dispatch renders the branch it runs on (no branch input): its code
+# then runs only in that branch's own cache scope, never in the default branch's, where the gate restores
+# the npm cache (cache poisoning).
 #
 # Trust: `resolve` takes the branch and its exact commit from the event (never from anything the branch
 # produces) and refuses main, develop and staging. The `render` shards run the branch's code, its npm
 # packages and the app with a read-only token and no secrets. Only the `commit` job holds a write token,
 # and no npm package or app code runs there: it runs scripts/visual/commit-baselines.mjs of the run's
-# own commit with plain Node (for a label run that is the pull request's merge commit, so like the
-# workflow file itself it is written by someone with write access to this repository). The script
+# own commit with plain Node (the branch's own commit, written by someone with write access to this
+# repository like the workflow file itself). The script
 # accepts the uploads only for the resolved branch and commit, checks every name and file, and writes
 # them with the GraphQL API (createCommitOnBranch), so GitHub signs the commit and shows it as verified.
-# A pull request from a fork never gets here: its label run is skipped, and a fork branch is no branch
-# of this repository. The fork's author runs this same workflow in their fork
+# A fork branch is no branch of this repository. The fork's author runs this same workflow in their fork
 # (`gh workflow run visual-update.yml --repo <fork> --ref <branch>`), which renders in the same pinned
 # image and commits to the fork's branch.
 #
@@ -29,62 +29,33 @@
 # then adds what is new or differs from the committed file, removes the linux files no test takes any
 # more, and removes the `*-chromium-darwin.png` baselines of every rendered spec (macOS baselines from
 # before the gate).
-# It moves the branch only from the exact commit the shards rendered (expectedHeadOid). GitHub holds
-# the workflow runs of these commits for a maintainer's approval, so the next push of the branch (or
-# `gh workflow run visual.yml --ref <branch>`) runs the gate on the new head.
+# It moves the branch only from the exact commit the shards rendered (expectedHeadOid). The visual
+# regression runs on demand: `gh workflow run visual.yml --ref <branch>` compares the new head.
 #
-# The label is removed at the start (job `unlabel`), so adding it again starts the next update whatever
-# this run's outcome. Every job has a limit below 9 minutes; `resolve` (1) runs beside `render` (7), and
-# `commit` (2) follows both, so the longest chain is 9 minutes of runtime (runner queue time on top).
+# Every job has a limit below 9 minutes; `resolve` (1) runs beside `render` (7), and `commit` (2)
+# follows both, so the longest chain is 9 minutes of runtime (runner queue time on top).
 
 name: Visual baselines update
 
+# Manual start only: no pull_request trigger, so no label event even creates a run.
 on:
-  pull_request:
-    types:
-      - labeled
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# One update per branch at a time; a newer one replaces it. A label event for another label, or any
-# label event of a fork pull request, gets a group of its own, so it can never cancel a running update.
+# One run per branch: a newer run of the same branch cancels the older one, and heavy-cancel-visual-update.yml
+# cancels it without a runner on a push of that branch or when its pull request is closed
+# (CONTRIBUTING.md, "CI start rule").
 concurrency:
-  group: >-
-    ${{ (github.event_name == 'pull_request' &&
-         (github.event.label.name != 'visual:update' || github.event.pull_request.head.repo.full_name != github.repository))
-      && format('visual-update-skip-{0}', github.run_id)
-      || format('visual-update-{0}', github.event.pull_request.head.ref || github.ref_name) }}
+  group: heavy:visual-update:${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
-  unlabel:
-    name: Remove the label
-    if: >-
-      github.event_name == 'pull_request' && github.event.label.name == 'visual:update' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 1
-    permissions:
-      pull-requests: write
-      issues: write
-    steps:
-      - name: Remove visual:update
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          REPOSITORY: ${{ github.repository }}
-        run: gh api -X DELETE "repos/$REPOSITORY/issues/$NUMBER/labels/visual%3Aupdate" || true
-
   # The branch and the exact commit to render and to write to, from the event itself; nothing of the
   # branch runs here. The commit job writes only to this branch and only from this commit.
   resolve:
     name: Resolve the branch
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.label.name == 'visual:update' &&
-       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 1
     outputs:
@@ -94,21 +65,19 @@ jobs:
       - name: Resolve
         id: resolve
         env:
-          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
-          PR_SHA: ${{ github.event.pull_request.head.sha }}
           REF_NAME: ${{ github.ref_name }}
           RUN_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          # A label run renders the pull request's head; a dispatch the commit it runs on.
-          branch="${PR_BRANCH:-$REF_NAME}"
+          # A dispatch renders the commit it runs on.
+          branch="$REF_NAME"
           case "$branch" in
             main | develop | staging)
               echo "::error::Baselines of $branch change only through a pull request."
               exit 1
               ;;
           esac
-          sha="${PR_SHA:-$RUN_SHA}"
+          sha="$RUN_SHA"
           if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Could not resolve $branch to a commit."
             exit 1
@@ -116,14 +85,11 @@ jobs:
           { echo "branch=$branch"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
 
   # Runs side by side with `resolve` (same event fields, same refusal), so the longest chain of jobs is
-  # render 7 + commit 2. Install and dev server take most of every job on the 4-core arm runner; twelve
-  # shards keep the tests of each short (the commit job reads SHARDS below).
+  # render 7 + commit 2. Install and dev server take most of every job on the 4-core arm runner; eighteen
+  # shards keep the tests of each short (the commit job reads SHARDS below). Twelve shards no longer fit:
+  # with the wallet 1.x packages, render shard 4/12 ran out of its 7 minutes three times in a row.
   render:
-    name: Render shard ${{ matrix.shard }}/12
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.label.name == 'visual:update' &&
-       github.event.pull_request.head.repo.full_name == github.repository)
+    name: Render shard ${{ matrix.shard }}/18
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 7
     container:
@@ -133,11 +99,11 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     steps:
       - name: Refuse a protected branch
         env:
-          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           case "$BRANCH" in
             main | develop | staging)
@@ -146,12 +112,12 @@ jobs:
               ;;
           esac
 
-      # The same commit as `resolve` names: the pull request's head for a label run, the run's own commit
-      # for a dispatch (no other commit is ever checked out in the dispatch's cache scope).
+      # The same commit as `resolve` names: the run's own commit (no other commit is ever checked out in
+      # the dispatch's cache scope).
       - name: Checkout the resolved commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       # Restore only: this job runs the branch's code, and a dispatch from the default branch would save
@@ -173,7 +139,7 @@ jobs:
           mkdir -p /tmp/visual-committed
           find e2e/screenshots/baseline -name '*-chromium-linux.png' -exec cp {} /tmp/visual-committed/ \;
           find e2e/screenshots/baseline -name '*-chromium-linux.png' -delete
-          npx playwright test --project=chromium --shard=${{ matrix.shard }}/12 --update-snapshots=all
+          npx playwright test --project=chromium --shard=${{ matrix.shard }}/18 --update-snapshots=all
 
       # A rendered file the gate would still accept as its committed baseline gets the committed bytes back,
       # so runner noise within the threshold never rewrites the baseline of an untouched screen.
@@ -186,7 +152,7 @@ jobs:
 
       - name: Collect the rendered files
         env:
-          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           mkdir -p /tmp/visual/files
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -227,7 +193,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: e2e/screenshots/baseline
 
-      # The commit script of the run's own commit (for a label run the pull request's merge commit). Only
+      # The commit script of the run's own commit. Only
       # people with write access to this repository can change it; no npm package or app code runs here.
       - name: Checkout the commit script
         uses: actions/checkout@v4
@@ -244,5 +210,5 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EXPECTED_SHA: ${{ needs.resolve.outputs.sha }}
           EXPECTED_BRANCH: ${{ needs.resolve.outputs.branch }}
-          SHARDS: '12'
+          SHARDS: '18'
         run: node tools/scripts/visual/commit-baselines.mjs

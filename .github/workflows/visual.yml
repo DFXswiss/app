@@ -1,6 +1,7 @@
-# Visual regression gate: every pull request compares the screenshots of the Playwright gate
-# (project `chromium` in playwright.config.ts) with the committed `*-chromium-linux.png` baselines.
-# A difference or a missing baseline fails the check; the diff images are uploaded as an artifact.
+# Visual regression, started on demand only (workflow_dispatch on a branch; CONTRIBUTING.md, "Tests on
+# demand"): it compares the screenshots of the Playwright gate (project `chromium` in
+# playwright.config.ts) with the committed `*-chromium-linux.png` baselines of that branch.
+# A difference or a missing baseline fails the run; the diff images are uploaded as an artifact.
 #
 # The baselines are made and compared in exactly one environment: the Playwright image pinned below
 # by digest (its version equals @playwright/test in package-lock.json; the lint job checks it) on a
@@ -8,11 +9,9 @@
 # answer the API themselves and playwright.config.ts refuses every other request.
 #
 # Every job has a limit below 9 minutes, and the jobs that run one after another add up to 8 minutes
-# of runtime (runner queue time comes on top): six shards run side by side, each with
-# `timeout-minutes: 7`, and `Visual regression` after them has 1 minute. A fork pull request runs with
-# a read-only token and no secrets (`pull_request`, never `pull_request_target`). A skipped shard
-# counts as passed on GitHub, so the required check is the summary job: it runs always, also after a
-# cancelled shard, and passes only when every shard ended with `success`. A cancelled shard (timeout
+# of runtime (runner queue time comes on top): ten shards run side by side, each with
+# `timeout-minutes: 7`, and `Visual regression` after them has 1 minute. The summary job runs always,
+# also after a cancelled shard, and passes only when every shard ended with `success`. A cancelled shard (timeout
 # or cancelled run), and a shard that failed before it compared anything (checkout, install), are
 # reported as such, not as a visual difference, and still fail the check.
 #
@@ -21,28 +20,21 @@
 name: Visual regression
 
 on:
-  pull_request:
-    branches:
-      - main
-      - develop
-      - staging
-    types:
-      - opened
-      - synchronize
-      - reopened
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push cancels the previous run of the same pull request.
+# One run per branch: a newer run of the same branch cancels the older one, and heavy-cancel-visual.yml
+# cancels it without a runner on a push of that branch or when its pull request is closed
+# (CONTRIBUTING.md, "CI start rule").
 concurrency:
-  group: visual-${{ github.event.pull_request.number || github.ref }}
+  group: heavy:visual:${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
   compare:
-    name: Visual shard ${{ matrix.shard }}/6
+    name: Visual shard ${{ matrix.shard }}/10
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 7
     container:
@@ -53,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -75,7 +67,7 @@ jobs:
         id: compare
         env:
           CI: 'true'
-        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/6 --update-snapshots=none
+        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/10 --update-snapshots=none
 
       # A failure before the comparison (checkout, install) is no visual difference: say so.
       - name: Name a failure before the comparison

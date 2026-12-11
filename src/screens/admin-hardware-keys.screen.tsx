@@ -162,6 +162,7 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
         showLastUse
         actions={(key) => (
           <StyledButton
+            className="dfx-wallet-danger"
             label={t('Revoke')}
             onClick={() => setDialog({ action: 'revoke', key })}
             width={StyledButtonWidth.MIN}

@@ -9,6 +9,7 @@
     "/wallet/send": "send-camera",
     "/wallet/send/address": "send-camera",
     "/wallet/sell": "desk-send-bank-pending",
+    "/wallet/ultra": "ultra-intro",
     "/wallet/tx/:txid": "tx-received"
   },
   "states": [
@@ -139,6 +140,156 @@
       "description": "The passkey did not unlock the wallet"
     },
     {
+      "id": "password-set",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-set",
+      "description": "A passkey without PRF: set the wallet password, keep the wallet unlocked on this device ticked"
+    },
+    {
+      "id": "password-set-short",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-short",
+      "description": "The new password is shorter than the package's minimum"
+    },
+    {
+      "id": "password-set-mismatch",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-mismatch",
+      "description": "The confirmation does not match the new password"
+    },
+    {
+      "id": "password-unlock",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-unlock",
+      "description": "A password account with a stored seed and no key on this device: enter the password"
+    },
+    {
+      "id": "password-unlock-elsewhere",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-elsewhere",
+      "description": "The seed is stored already (another device, or an earlier try whose answer was lost): the unlock step says so, with the customer's choice of the checkbox"
+    },
+    {
+      "id": "words-password",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-words",
+      "description": "Recovery words of a password wallet: every warning confirmed, the password field before the reveal"
+    },
+    {
+      "id": "password-unlock-failed",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-failed",
+      "description": "The unlock failed for another reason than the password: the generic message"
+    },
+    {
+      "id": "password-unlock-rate-limited",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-rate-limited",
+      "description": "wallet-api refused the seed read (429 WalletSeedRateLimited)"
+    },
+    {
+      "id": "password-change",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-change",
+      "description": "Settings of a password wallet: change the password, with until when this device keeps it unlocked"
+    },
+    {
+      "id": "password-unlock-wrong",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-wrong",
+      "description": "The unlock step with a wrong password: its message, the field empty"
+    },
+    {
+      "id": "password-unlock-empty",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-unlock-empty",
+      "description": "Unlock with an empty field: \"Please enter the password.\" under it"
+    },
+    {
+      "id": "password-change-empty",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-change-empty",
+      "description": "Password change without the current password, with the device line"
+    },
+    {
+      "id": "password-change-short",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-change-short",
+      "description": "Password change with a new password shorter than the package's minimum, with the device line"
+    },
+    {
+      "id": "password-change-mismatch",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-change-mismatch",
+      "description": "Password change with a confirmation that does not match, with the device line"
+    },
+    {
+      "id": "words-password-rate-limited",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-words-rate-limited",
+      "description": "Recovery words of a password wallet while wallet-api limits the seed read: the message under the field"
+    },
+    {
+      "id": "words-password-failed",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-words-failed",
+      "description": "Recovery words of a password wallet after another failure of the seed read: the generic message under the field"
+    },
+    {
+      "id": "password-busy",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-busy",
+      "description": "The set step while the package derives the key and stores the seed"
+    },
+    {
+      "id": "password-login-rate-limited",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-login-rate-limited",
+      "description": "The login of a password account while wallet-api refuses the seed read (429 WalletSeedRateLimited)"
+    },
+    {
+      "id": "password-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-settings",
+      "description": "Settings of a password wallet: Change password in the Security group"
+    },
+    {
+      "id": "password-change-failed",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-change-failed",
+      "description": "Password change refused by wallet-api: the generic message, with the device line"
+    },
+    {
+      "id": "password-change-busy",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-change-busy",
+      "description": "Password change running: the working state, both Close buttons wait, with the device line"
+    },
+    {
+      "id": "password-change-wrong",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-change-wrong",
+      "description": "Password change with a wrong current password: its message, the current field empty, with the device line"
+    },
+    {
+      "id": "password-changed",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-changed",
+      "description": "The password was changed after the passkey step-up, with the device line"
+    },
+    {
+      "id": "words-password-wrong",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-words-wrong",
+      "description": "Recovery words of a password wallet after a wrong password: its message, the field empty"
+    },
+    {
+      "id": "password-device-forgotten",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-device-forgotten",
+      "description": "This device no longer keeps the wallet unlocked"
+    },
+    {
       "id": "login-revoked",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-revoked",
@@ -194,33 +345,141 @@
     },
     {
       "id": "desk-home-loading",
-      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-loading",
-      "description": "Card and chart skeleton while the account loads"
+      "description": "Card and portfolio chart skeleton while the portfolio loads"
+    },
+    {
+      "id": "assets-loading",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-loading",
+      "description": "Asset list skeleton while the portfolio loads"
     },
     {
       "id": "desk-home-offline",
-      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-bitcoin-offline",
-      "description": "Chart not available and the error toast when the account fails"
+      "description": "The error toast when the account fails; the portfolio chart stays"
     },
     {
       "id": "desk-home-price",
-      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-empty-price",
-      "description": "Bitcoin price chart of an empty wallet"
+      "description": "Zero balance of an empty wallet"
     },
     {
       "id": "desk-home-period",
-      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-period",
       "description": "Another chart period chosen"
+    },
+    {
+      "id": "portfolio-drawn",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-start",
+      "description": "Portfolio chart on the collapsed card"
+    },
+    {
+      "id": "portfolio-syncing",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-syncing",
+      "description": "Syncing instead of a value while a wallet syncs"
+    },
+    {
+      "id": "card-syncing",
+      "source": "src/components/home/wallet/passkey-wallet-card.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-syncing",
+      "description": "Total balance says syncing instead of a zero"
+    },
+    {
+      "id": "assets-syncing",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-syncing",
+      "description": "Asset row that is still syncing"
+    },
+    {
+      "id": "portfolio-stale",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-stale",
+      "description": "Stale portfolio with the time of its last synchronization and stale prices"
+    },
+    {
+      "id": "portfolio-failed",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-portfolio-failed",
+      "description": "Chart not available when wallet-api cannot answer the portfolio"
+    },
+    {
+      "id": "assets-failed",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-portfolio-failed",
+      "description": "Assets not available"
+    },
+    {
+      "id": "portfolio-none",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-portfolio-none",
+      "description": "No history yet for an account without a wallet"
+    },
+    {
+      "id": "assets-none",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-portfolio-none",
+      "description": "No assets yet"
+    },
+    {
+      "id": "assets-registry",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-assets",
+      "description": "Several registry assets; a custom token is left out"
+    },
+    {
+      "id": "assets-fiat",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-fiat",
+      "description": "The EUR and CHF balances of the linked DFX account after the registry assets, shown as money"
+    },
+    {
+      "id": "portfolio-gaps",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-chart-gaps",
+      "description": "A history with points without a value: gaps, and a lone value drawn as a short level line"
+    },
+    {
+      "id": "desk-registry-off",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-registry-off",
+      "description": "Registry off in wallet-api: no asset list, the expanded wallet keeps the account's own rows"
+    },
+    {
+      "id": "balance-chart-loading",
+      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-loading",
+      "description": "Portfolio off: balance chart skeleton while the account loads"
+    },
+    {
+      "id": "balance-chart-error",
+      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-offline",
+      "description": "Portfolio off: balance chart not available when the account fails"
+    },
+    {
+      "id": "balance-chart-price",
+      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-price",
+      "description": "Portfolio off: Bitcoin price chart of an empty wallet"
+    },
+    {
+      "id": "balance-chart-drawn",
+      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-period",
+      "description": "Portfolio off: balance chart of another period"
     },
     {
       "id": "desk-home-no-bitcoin",
       "source": "src/components/home/wallet/passkey-wallet-card.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-no-bitcoin",
-      "description": "Card without a chart when Bitcoin is off"
+      "description": "Card when Bitcoin is off: the portfolio chart stays"
     },
     {
       "id": "desk-expanded",
@@ -230,9 +489,9 @@
     },
     {
       "id": "desk-expanded-assets",
-      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-assets",
-      "description": "Several asset rows"
+      "description": "Several registry assets with the wallet details open"
     },
     {
       "id": "desk-expanded-receive-error",
@@ -251,6 +510,18 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-address-copied",
       "description": "Address copied toast"
+    },
+    {
+      "id": "desk-invitation-signing",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-invitation-signing",
+      "description": "Home with its actions disabled while an invitation link signs in to DFX"
+    },
+    {
+      "id": "desk-invitation-failed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-invitation-failed",
+      "description": "Toast when the sign-in of an invitation link fails"
     },
     {
       "id": "actions",
@@ -371,6 +642,36 @@
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings",
       "description": "Settings sheet"
+    },
+    {
+      "id": "ultra-intro",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ultra-intro",
+      "description": "DFX Ultra: the 2-of-3 model and who signs what"
+    },
+    {
+      "id": "ultra-setup",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ultra-setup",
+      "description": "DFX Ultra: the setup choice before a choice"
+    },
+    {
+      "id": "ultra-setup-alternative",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ultra-setup-alternative",
+      "description": "DFX Ultra: the passkey setup chosen, below the recommended standard"
+    },
+    {
+      "id": "ultra-summary",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ultra-summary",
+      "description": "DFX Ultra: summary of the recommended setup, activation not available yet"
+    },
+    {
+      "id": "ultra-summary-alternative",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ultra-summary-alternative",
+      "description": "DFX Ultra: summary of the passkey setup with its warning"
     },
     {
       "id": "settings-display",
@@ -1001,6 +1302,132 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-unknown",
       "description": "The payment may have been sent (phone)"
+    },
+    {
+      "id": "settings-wallets-entry",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-settings-entry",
+      "description": "The settings of a session that names its account, with the Wallets group and Manage wallets"
+    },
+    {
+      "id": "wallets-list",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list",
+      "description": "The wallets of the account with kinds, watch-only marks and balances, one still syncing"
+    },
+    {
+      "id": "wallets-list-states",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list-states",
+      "description": "Wallets this passkey cannot read, a wallet whose sync failed and a balance refused over the account budget (AccountRateLimited)"
+    },
+    {
+      "id": "wallets-list-loading",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list-loading",
+      "description": "The wallet list while GET /v1/wallet/wallets runs"
+    },
+    {
+      "id": "wallets-list-error",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list-error",
+      "description": "wallet-api refused the list, with Try again"
+    },
+    {
+      "id": "wallets-detail",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail",
+      "description": "A watch-only wallet with its balance, account key and first address"
+    },
+    {
+      "id": "wallets-remove",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-remove",
+      "description": "The confirmation to remove a watch-only wallet"
+    },
+    {
+      "id": "wallets-detail-passkey",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail-passkey",
+      "description": "The passkey wallet's own entry: its balance is on the wallet home, and it has no Remove wallet"
+    },
+    {
+      "id": "wallets-removing",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-removing",
+      "description": "The removal while wallet-api runs it: Removing… and Cancel disabled"
+    },
+    {
+      "id": "wallets-adding",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-adding",
+      "description": "A new wallet while it is added: Adding… and the fields disabled"
+    },
+    {
+      "id": "wallets-detail-partly-spendable",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail-partly-spendable",
+      "description": "A wallet whose coins are partly of a script type that cannot be sent from here (ScriptTypeNotSpendable)"
+    },
+    {
+      "id": "wallets-remove-key",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-remove-key",
+      "description": "The confirmation to remove a wallet with a key or recovery words, with the backup warning"
+    },
+    {
+      "id": "wallets-remove-refused",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-remove-refused",
+      "description": "wallet-api refused the removal: a payment of the wallet is not final (WalletPaymentPending)"
+    },
+    {
+      "id": "wallets-add",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add",
+      "description": "The kinds of a new wallet: addresses, extended public key, private key"
+    },
+    {
+      "id": "wallets-input-address",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-address",
+      "description": "Addresses typed in, with a name kept on the device"
+    },
+    {
+      "id": "wallets-input-error",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-error",
+      "description": "A key the wallet package refuses on the device"
+    },
+    {
+      "id": "wallets-input-private-key",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-private-key",
+      "description": "The private key form with its masked field and the encryption note"
+    },
+    {
+      "id": "qr-scan-starting",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-starting",
+      "description": "The camera stage of the import while the camera starts"
+    },
+    {
+      "id": "qr-scan-live",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan",
+      "description": "The camera stage of the import while it reads"
+    },
+    {
+      "id": "qr-scan-denied",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-denied",
+      "description": "The camera stage when the camera is not allowed"
+    },
+    {
+      "id": "qr-scan-unavailable",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-unavailable",
+      "description": "The camera stage when this device has no camera or the page may not use it"
     }
   ]
 }

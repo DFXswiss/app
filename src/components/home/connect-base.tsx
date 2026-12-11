@@ -137,6 +137,7 @@ export function ConnectBase({
           ? Promise.resolve(account.signature)
           : onSignMessage(a, account.blockchain, m, account.accountIndex, account.index, account.type),
       account.key,
+      account.signInfo,
     );
   }
 
