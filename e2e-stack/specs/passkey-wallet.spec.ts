@@ -10,7 +10,9 @@
  *
  * Covered: registration and login with the passkey, Receive (unconfirmed and confirmed, valued at the price
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
- * confirmation), more than the balance, the passkey status and a diagnostic from Settings, the recovery phrase
+ * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed), more
+ * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
+ * with Try again, Receive without an address while wallet-api names no receive index, the passkey status and a diagnostic from Settings, the recovery phrase
  * checked against the shown address, the DFX Ultra explanation and setup choice opened from Settings (the stack
  * builds with loc.json, where the switch `ultra` is on), blocking the passkey, wallet-api unreachable at login, a
  * passkey wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and
@@ -277,6 +279,22 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(sent).toMatchObject({ amount: '15000', destination });
     expect(await mempoolTxids()).toContain(sent.txid);
 
+    // The desk lists the payment with wallet-api's status of it, and its page shows it unconfirmed.
+    await done.getByRole('button', { name: 'Done' }).click();
+    await expectDesk(page);
+    const outgoing = page.getByTestId('passkey-outgoing');
+    const pending = outgoing.getByRole('button').filter({ hasText: 'Sent, waiting for confirmation' });
+    await reloadUntilShown(page, pending);
+    await expect(pending).toContainText('0.00015');
+    await pending.click();
+    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
+    await expect(page.getByRole('heading', { level: 1, name: 'Sent, waiting for confirmation' })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText('Unconfirmed', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expectDesk(page);
+
     await mineBlocks(1);
     await waitFor(
       'the payment to be confirmed',
@@ -284,9 +302,24 @@ test.describe('Passkey wallet with wallet-api', () => {
       (rows) => rows[0]?.status === 'confirmed',
     );
     expect(await receivedSats(destination, 1)).toBe(15_000);
+
+    // Confirmed, the payment leaves the outgoing list for the history, and its page says it is confirmed.
+    const confirmed = page
+      .getByRole('region', { name: 'History' })
+      .getByRole('button')
+      .filter({ hasText: 'Sent Bitcoin' })
+      .filter({ hasNotText: 'Unconfirmed' });
+    await reloadUntilShown(page, confirmed);
+    await expect(outgoing).toHaveCount(0);
+    await confirmed.click();
+    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
+    await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/^Confirmed/).first()).toBeVisible();
   });
 
-  test('more than the balance is refused before anything is signed', async ({ page }) => {
+  test('wallet-api decides which amount can be paid: more than the balance and 0 are refused in its words', async ({
+    page,
+  }) => {
     test.setTimeout(240_000);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
@@ -300,14 +333,117 @@ test.describe('Passkey wallet with wallet-api', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
+    // The app does not compare the amount with the balance: wallet-api refuses the payment (InsufficientFunds), and
+    // «Check the payment» shows its sentence for the visitor; the code never shows and nothing can be confirmed.
     const amount = await openSendAmount(page, await receiverAddress());
     await amount.getByLabel('Amount (sats)').fill('900000');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
-    const notice = amount.getByTestId('passkey-send-amount-over');
-    await expect(notice).toContainText('That is more than you have.', { timeout: 30_000 });
-    await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
+    const refused = page.getByTestId('passkey-send-review-error');
+    await expect(refused).toContainText('The payment could not be prepared', { timeout: 30_000 });
+    await expect(refused).toContainText('Your balance is not enough for this amount and the network fee.');
+    await expect(refused).not.toContainText('InsufficientFunds');
+    await expect(page.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
+
+    // An amount of 0 is no amount the app refuses by itself either: it goes to wallet-api, which refuses it
+    // (AmountInvalid) in its words.
+    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back' }).click();
+    await expect(amount).toBeVisible();
+    await amount.getByLabel('Amount (sats)').fill('0');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(refused).toContainText(
+      'This amount is not valid. Please enter an amount of at least 1 sat and at most 21 million BTC.',
+      { timeout: 30_000 },
+    );
+    await expect(refused).not.toContainText('AmountInvalid');
+    await expect(page.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
 
     expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+  });
+
+  test('a payment whose submission got no answer is submitted again, the same one, with Try again', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E resubmit wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payTo(address, 200_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }));
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    const destination = await receiverAddress();
+    const amount = await openSendAmount(page, destination);
+    await amount.getByLabel('Amount (sats)').fill('15000');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const review = page.getByTestId('passkey-send-review');
+    await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
+
+    // The payment is prepared; wallet-api goes away before the signed payment reaches it. front-api answers 503, so
+    // nobody can tell whether it was sent: the page says so and offers to submit this same payment again.
+    await whileWalletApiUnreachable(async () => {
+      await review.getByRole('button', { name: 'Confirm and send' }).click();
+      const failed = page.getByTestId('passkey-send-confirmed-error');
+      await expect(failed).toContainText('The payment may have been sent.', { timeout: 90_000 });
+      await expect(failed).toContainText('Try again submits this same payment again.');
+    });
+    expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+
+    // wallet-api is back: Try again submits the signed payment again, never a new one.
+    await review.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('passkey-send-done').getByRole('status')).toHaveText('Payment sent', {
+      timeout: 60_000,
+    });
+    const sent = await waitFor(
+      'the payment to be broadcast',
+      () => outgoingTransactions(account!.wallet_account_id),
+      (rows) => rows[0]?.status === 'broadcast',
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ amount: '15000', destination });
+    expect(await mempoolTxids()).toContain(sent[0].txid);
+  });
+
+  test('Receive shows no address while wallet-api has not named the receive index', async ({ page }) => {
+    test.setTimeout(180_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E receive index wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+
+    // A new login whose account answers fail: wallet-api's account route answers what front-api answers while
+    // wallet-api cannot be reached (the passkey login itself still reaches wallet-api). The device guesses no address.
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    const accountRoute = '**/v1/wallet/bitcoin/*/account';
+    await page.route(accountRoute, (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 503, message: 'wallet-api unavailable' }),
+      }),
+    );
+    await loginWallet(page);
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    const receive = walletPage(page, 'Receive');
+    await expect(
+      page.getByText('The receive address is not known yet. Please try again in a few seconds.'),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(receive.getByTestId('passkey-receive-address')).toHaveCount(0);
+
+    // Once wallet-api answers, a reload of the data shows the address it names: the same one as before.
+    await page.unroute(accountRoute);
+    await backToDesk(page, 'Receive');
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    expect(await openReceiveAddress(page)).toBe(address);
   });
 
   test('login while wallet-api is unreachable shows an error and works once it is back', async ({ page }) => {
