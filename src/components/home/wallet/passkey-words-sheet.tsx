@@ -4,6 +4,8 @@ import PasskeySheet from './passkey-sheet';
 
 interface PasskeyWordsSheetProps {
   words?: string[];
+  // Shown under the words once they are revealed, e.g. the first address of the emergency export.
+  afterWords?: JSX.Element;
   note?: string;
   busy: boolean;
   returnFocus?: HTMLElement | null;
@@ -18,8 +20,9 @@ interface PasskeyWordsSheetProps {
 export const PASSKEY_WORDS_PASSWORD_HINT =
   'Next, enter the password of this wallet. The words then appear on this screen.';
 
-// The recovery words are offered only here, when the user opens "Export recovery phrase" in the settings.
-// Nothing reminds of or requires this backup, on purpose (a business decision, not a defect; see "No forced
+// The recovery words are offered only through this sheet and only on request: "Export recovery phrase" in the
+// settings, and the emergency link on the login screen (passkey-emergency-words.tsx), which works without
+// wallet-api. Nothing reminds of or requires this backup, on purpose (a business decision, not a defect; see "No forced
 // backup in the passkey wallet" in CONTRIBUTING.md).
 //
 // Every point is confirmed on its own before the words are even requested from the passkey.
@@ -58,6 +61,7 @@ const WARNINGS: { label: string; detail: string }[] = [
 
 export default function PasskeyWordsSheet({
   words,
+  afterWords,
   note,
   busy,
   returnFocus,
@@ -83,6 +87,13 @@ export default function PasskeyWordsSheet({
     if (sheet) sheet.scrollTop = 0;
     node.focus({ preventScroll: true });
   }, []);
+  // The note sits above the warnings while the reveal button is at the bottom, so a note that appears after the
+  // reveal is scrolled into view (as in the revoke sheet; scroll-mt keeps it clear of the sticky title, which is
+  // 84px: p-5 around the h-11 close button of passkey-sheet.tsx).
+  const scrollIntoViewOnMount = useCallback(
+    (node: HTMLParagraphElement | null) => node?.scrollIntoView?.({ block: 'nearest' }),
+    [],
+  );
   const button =
     'min-h-[52px] rounded-[12px] px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
@@ -105,7 +116,7 @@ export default function PasskeyWordsSheet({
     <PasskeySheet title={t('Export recovery phrase')} onClose={onClose} busy={busy} returnFocus={returnFocus}>
       {/* With the password field, a failure shows under that field instead, next to the button that caused it. */}
       {note && !(askPassword && !shown) && (
-        <p role="alert" className="my-3 text-dfxRedBlue-400">
+        <p ref={scrollIntoViewOnMount} role="alert" className="my-3 scroll-mt-[84px] text-dfxRedBlue-400">
           {t(note)}
         </p>
       )}
@@ -127,6 +138,7 @@ export default function PasskeyWordsSheet({
               </li>
             ))}
           </ol>
+          {afterWords}
           <div
             data-testid="passkey-recovery-reminder"
             role="note"

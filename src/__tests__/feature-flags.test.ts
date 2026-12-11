@@ -116,6 +116,7 @@ describe('exactFeatureFlags', () => {
       ultra: false,
       walletPortfolio: true,
       walletExit: false,
+      walletEmergencyWords: true,
       optionalMails: true,
     };
 
@@ -135,6 +136,7 @@ describe('checkedFeatureFlags', () => {
       ultra: true,
       walletPortfolio: false,
       walletExit: true,
+      walletEmergencyWords: false,
       optionalMails: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -149,6 +151,7 @@ describe('checkedFeatureFlags', () => {
       ultra: true,
       walletPortfolio: false,
       walletExit: true,
+      walletEmergencyWords: false,
       optionalMails: false,
     });
     expect(flags).not.toBe(config);
@@ -233,6 +236,22 @@ describe('checkedFeatureFlags', () => {
         walletPortfolio: true,
         walletExit: true,
       },
+      'Feature configuration of test does not set walletEmergencyWords to true or false',
+    ],
+    [
+      'a missing eleventh switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletManagement: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+        walletPortfolio: true,
+        walletExit: true,
+        walletEmergencyWords: true,
+      },
       'Feature configuration of test does not set optionalMails to true or false',
     ],
     [
@@ -247,6 +266,7 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
         walletExit: true,
+        walletEmergencyWords: true,
         optionalMails: true,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -263,6 +283,7 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
         walletExit: true,
+        walletEmergencyWords: true,
         optionalMails: true,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
@@ -279,6 +300,7 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
         walletExit: true,
+        walletEmergencyWords: true,
         optionalMails: true,
         passkey: true,
       },
