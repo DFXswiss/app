@@ -42,6 +42,7 @@ import {
   registerWallet,
   signOutWallet,
 } from './fixtures/passkey-wallet';
+import { setWalletApiReachable } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
@@ -114,6 +115,12 @@ async function cacheValues(page: Page): Promise<Record<string, string>> {
 }
 
 test.describe('Passkey wallet on the hosted relying parties', () => {
+  // The outage case of passkey-portfolio.spec.ts switches wallet-link-dev off; one that timed out may not have reached
+  // its finally, so every case starts with wallet-api in DEV reachable behind front-api-dev.
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, 'dev');
+  });
+
   for (const env of ['stg', 'dev'] as const) {
     const { appHost, apiHost, localPort } = HOSTED[env];
 
