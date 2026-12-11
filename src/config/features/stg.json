@@ -3,7 +3,7 @@
   "passwordWallet": false,
   "walletManagement": false,
   "debugQuery": false,
-  "walletInvitation": false,
+  "walletInvitation": true,
   "pwaAppShell": false,
   "ultra": false,
   "walletPortfolio": false,
