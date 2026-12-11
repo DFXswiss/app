@@ -38,6 +38,7 @@ interface ReviewProps {
   files: KycFile[];
   onOpenFile: (file: KycFile) => Promise<void>;
   onSave: SaveHandler;
+  isSaving: boolean;
 }
 
 interface FreigabeProps {
@@ -1041,6 +1042,47 @@ describe('bank data actions', () => {
     });
     expect(screen.queryByText('error:late failure')).not.toBeInTheDocument();
     expect(mockBankProps?.isSaving).toBe(false);
+  });
+
+  // Staff screens, late answers: a save of another kind that answers after the switch leaves the lock and the
+  // message of the account now open alone, so a second save there cannot overlap the first.
+  it('keeps the lock of the next account when a review save of the previous one answers late', async () => {
+    mockTabParam = 'nationalityData';
+    const view = await renderLoaded();
+    let failLate!: (reason: unknown) => void;
+    mockUpdateKycStep.mockImplementationOnce(() => new Promise((_, reject) => (failLate = reject)));
+    let late!: Promise<void>;
+    act(() => {
+      late = mockReviewProps?.onSave(7, 'Completed', 'Clerk', 'Review') ?? Promise.resolve();
+    });
+    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalledTimes(1));
+
+    mockRouteId = '43';
+    mockGetUserData.mockResolvedValueOnce({ ...mockData(), userData: { ...mockData().userData, id: 43 } });
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-43')).toBeInTheDocument();
+
+    let finishCurrent!: () => void;
+    mockUpdateKycStep.mockImplementationOnce(() => new Promise<void>((resolve) => (finishCurrent = resolve)));
+    let current!: Promise<void>;
+    act(() => {
+      current = mockReviewProps?.onSave(8, 'Completed', 'Clerk', 'Review') ?? Promise.resolve();
+    });
+    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalledTimes(2));
+    expect(mockReviewProps?.isSaving).toBe(true);
+
+    await act(async () => {
+      failLate(new Error('late failure'));
+      await late;
+    });
+    expect(mockReviewProps?.isSaving).toBe(true);
+    expect(screen.queryByText('error:late failure')).not.toBeInTheDocument();
+
+    await act(async () => {
+      finishCurrent();
+      await current;
+    });
+    expect(mockReviewProps?.isSaving).toBe(false);
   });
 
   it.each([
