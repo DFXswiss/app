@@ -1189,7 +1189,7 @@
     "The prepared cancellation does not pay back to this wallet. Nothing was signed.": "L’annullamento preparato non restituisce a questo wallet. Non è stato firmato nulla.",
     "Another payment already spends an output of this payment. Please wait until it is confirmed.": "Un altro pagamento spende già un’uscita di questo pagamento. Attendi che sia confermato.",
     "Refund to your wallet": "Rimborso al tuo wallet",
-    "The cancellation may have been sent. Try again submits this same cancellation again.": "L’annullamento potrebbe essere stato inviato. «Riprova» invia di nuovo lo stesso annullamento."
+    "The cancellation may have been sent. Try again submits this same cancellation again.": "L’annullamento potrebbe essere stato inviato. «Riprovare» invia di nuovo lo stesso annullamento."
   },
   "screens/buy": {
     "You spend": "Si spende",

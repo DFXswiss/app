@@ -95,6 +95,9 @@ export default function PasskeyTxDetail({
   const [cancelNote, setCancelNote] = useState<string>();
   const autoReview = useRef(startCancel);
   const heading = useRef<HTMLHeadingElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  // Set when the review closed: focus returns to Cancel payment, or to the heading when it is not offered any more.
+  const [refocus, setRefocus] = useState(false);
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
 
   const token = open?.token;
@@ -160,6 +163,13 @@ export default function PasskeyTxDetail({
     autoReview.current = false;
     if (cancellable) setReviewing(true);
   }, [view.status, cancellable]);
+
+  // The review closed: its focused section is gone, so focus goes to Cancel payment, or to the heading.
+  useEffect(() => {
+    if (!refocus || view.status === 'loading') return;
+    setRefocus(false);
+    (cancelButton.current ?? heading.current)?.focus();
+  }, [refocus, view.status]);
 
   async function copyTxid(value: string): Promise<void> {
     try {
@@ -237,6 +247,7 @@ export default function PasskeyTxDetail({
       )}
       {cancellable && !reviewing && (
         <button
+          ref={cancelButton}
           type="button"
           className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
           onClick={() => {
@@ -252,9 +263,13 @@ export default function PasskeyTxDetail({
           txid={txid}
           send={cancelSend}
           t={t}
-          onClose={() => setReviewing(false)}
+          onClose={() => {
+            setReviewing(false);
+            setRefocus(true);
+          }}
           onSent={() => {
             setReviewing(false);
+            setRefocus(true);
             setCancelNote(CANCEL_SENT);
             setAttempt((n) => n + 1);
           }}

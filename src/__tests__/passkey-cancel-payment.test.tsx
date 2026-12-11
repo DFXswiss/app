@@ -202,7 +202,21 @@ describe('Cancel payment on the transaction page', () => {
     await settle();
     expect(mockRelease).toHaveBeenCalledWith('cancel-prep');
     expect(mockSend).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: CANCEL_PAYMENT })).toBeInTheDocument();
+    // Focus comes back to Cancel payment, not to the page body.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: CANCEL_PAYMENT }));
+  });
+
+  it('puts focus on the heading when the closed review leaves no Cancel payment', async () => {
+    mockPrepare.mockRejectedValueOnce(
+      new ApiException(409, 'PaymentConfirmed', 'PaymentConfirmed', undefined, false, undefined, 'x'),
+    );
+    await renderPage();
+    await openReview();
+    mockReceiveAccount.mockResolvedValue(account(payment({ cancellable: false })));
+    flags.walletBitcoinCancel = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });
 
   it('leaving the page releases a cancellation in review, and one that arrives after it was left', async () => {
