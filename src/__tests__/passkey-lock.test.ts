@@ -40,6 +40,23 @@ describe('lockOpenPasskey', () => {
     expect(mockForgetOpenPasskey).toHaveBeenCalledTimes(1);
   });
 
+  it('wipes the slot key of the further wallets with the key ring', () => {
+    const wipeKeys = jest.fn();
+    const wipeWallets = jest.fn();
+    setOpenPasskey({
+      token: 'token',
+      bitcoinNetwork: 'regtest',
+      keys: { wipe: wipeKeys } as unknown as NonNullable<OpenPasskey['keys']>,
+      wallets: { wipe: wipeWallets } as unknown as NonNullable<OpenPasskey['wallets']>,
+    });
+
+    lockOpenPasskey();
+
+    expect(wipeKeys).toHaveBeenCalledTimes(1);
+    expect(wipeWallets).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
   it('drops the data key of a password wallet with its key ring', () => {
     const wipe = jest.fn();
     const lock = jest.fn();

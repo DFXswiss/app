@@ -468,6 +468,20 @@ describe('ConnectPasskey', () => {
     expect(getOpenPasskey()).toBeUndefined();
   });
 
+  it('wipes the slot key of the further wallets of a login result that arrives after unmount', async () => {
+    const ring = keys();
+    const wallets = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['wallets']> & { wipe: jest.Mock };
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockLogin.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const view = await renderReady();
+    await click('Log in');
+    view.unmount();
+    await act(async () => finish({ ...session(ring), wallets }));
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(wallets.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
   it('wipes a login whose answer settles after a non-discrete removal and before the passive cleanups', async () => {
     const ring = keys();
     let finish: (value: OpenPasskey) => void = () => undefined;
