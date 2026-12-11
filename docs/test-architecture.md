@@ -1147,7 +1147,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because
   wallet-api's `loc` environment keeps `portfolioHistory` and `assetList` off and has no switch to turn them on; its
   first case checks that both are on. A green run therefore proves the desk of the DEV build, not of the loc app, and
-  it proves wallet-api with every switch of its `dev` environment on, not with the `loc` set. It does not show the
+  it proves wallet-api with the switches of its `dev` environment (every feature switch on, Spark, EVM, LNURL and ENS
+  off), not with the `loc` set. It does not show the
   syncing state of a new account (it lasts until the next run of the `portfolio` job, so a screen check would race
   the job), a stale answer (it needs the job or the chain tip to stop for two minutes), or Ethereum and Spark assets
   (their families are off in wallet-api's `dev` environment); a green run proves none of them, and its values come
