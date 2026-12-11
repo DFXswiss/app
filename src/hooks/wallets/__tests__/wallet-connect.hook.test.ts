@@ -171,7 +171,7 @@ async function connectorSwitch(chainId: number) {
 }
 
 // the emit the hook puts on the UniversalProvider's emitter before it reconnects on mount, which drops only the empty
-// account list of a chain change; the guard of an app's switch wraps it and gives it back afterwards
+// account list of a chain change, for the life of the provider
 async function chainChangeFilter(signerEvents: EventEmitter) {
   await waitFor(() => expect(signerEvents.emit).not.toBe(EventEmitter.prototype.emit));
   return signerEvents.emit;
@@ -450,7 +450,8 @@ describe('the session account across a chain switch of the app', () => {
 
     expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
     await expect(result.current.signMessage('message', ADDRESS, Blockchain.POLYGON)).resolves.toBe('0xsignature');
-    // the guard of the switch is gone: an empty list afterwards (the wallet ends the session) still disconnects
+    // only the filter of a chain change is on the emitter: an empty list afterwards (the wallet ends the session) still
+    // disconnects
     expect(signerEvents.emit).toBe(filter);
     signerEvents.emit('accountsChanged', []);
     expect(state.connected).toBe(false);
@@ -527,13 +528,12 @@ describe('the session account across a chain switch of the app', () => {
     pending[order[0]]();
     await switches[order[0]];
     expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
-    expect(signerEvents.emit).not.toBe(filter);
 
     pending[order[1]]();
     await switches[order[1]];
     expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
 
-    // after both, the emitter has the filter of a chain change only again, so an empty list on its own disconnects
+    // after both, the emitter has only the filter of a chain change, so an empty list on its own disconnects
     expect(signerEvents.emit).toBe(filter);
     signerEvents.emit('accountsChanged', []);
     expect(state.connected).toBe(false);
@@ -576,7 +576,7 @@ describe('the session account across a chain switch of the app', () => {
     },
   );
 
-  it('restores the emitter when the wallet rejects the switch', async () => {
+  it('leaves only the filter of a chain change on the emitter when the wallet rejects the switch', async () => {
     const { signerEvents } = walletConnectSession([...ONLY_MAINNET]);
     mockProviderRequest.mockRejectedValue(Object.assign(new Error('Request denied.'), { code: 4001 }));
     const { result } = await setup();
@@ -1021,10 +1021,46 @@ describe('createTransaction', () => {
     },
   );
 
+  it.each([
+    ['a coin send', 'coin'],
+    ['a token send', 'token'],
+  ] as const)(
+    'keeps the account when %s switches the wallet and the provider had no emitter on mount',
+    async (_case, kind) => {
+      const { state, signerEvents } = walletConnectSession([`eip155:1:${ADDRESS}`], { exposeSigner: false });
+      const { client } = walletRequests(answers);
+      mockGetConnectorClient.mockImplementation(async () => {
+        await switchWalletToPolygon();
+        return client;
+      });
+      mockReadContract.mockResolvedValue(6);
+      mockSimulateContract.mockImplementation(async () => {
+        await switchWalletToPolygon();
+        return { request: { functionName: 'transfer' } };
+      });
+      mockWriteContract.mockResolvedValue('0xtokenhash');
+      const { result } = await setup();
+      await waitFor(() => expect(mockGetConnection).toHaveBeenCalled());
+      expect(signerEvents.emit).toBe(EventEmitter.prototype.emit);
+      walletProvider.signer = { events: signerEvents };
+      const asset =
+        kind === 'coin'
+          ? coin
+          : ({ type: AssetType.TOKEN, blockchain: Blockchain.POLYGON, chainId: '0xtoken' } as Asset);
+
+      await expect(result.current.createTransaction(amount, asset, ADDRESS, TO)).resolves.toBe(
+        kind === 'coin' ? '0xhash' : '0xtokenhash',
+      );
+
+      expect(signerEvents.emit).not.toBe(EventEmitter.prototype.emit);
+      expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
+    },
+  );
+
   describe('when a send has to add the chain and the wallet reports the switch after its answer', () => {
     // runs a send whose first step switches through the connector (getConnectorClient of a coin send, the simulation of
-    // a token send), lets the wallet report the switch `reportAfter` ms after its answer to the add, and returns the
-    // session state at the end
+    // a token send), lets the wallet report the switch `reportAfter` ms after its answer to the add (also after the send
+    // has ended), and returns the session state at the end
     async function sendAddingTheChain(kind: 'coin' | 'token', reportAfter: number | undefined, switchFailure = 4902) {
       const session = walletConnectSession([`eip155:1:${ADDRESS}`], {
         unknownChains: [137],
@@ -1049,25 +1085,13 @@ describe('createTransaction', () => {
           : ({ type: AssetType.TOKEN, blockchain: Blockchain.POLYGON, chainId: '0xtoken' } as Asset);
 
       const timers = holdTimers();
-      let settled = false;
       const transaction = result.current.createTransaction(amount, asset, ADDRESS, TO);
-      transaction.then(
-        () => (settled = true),
-        () => (settled = true),
-      );
-      // the app waits for the provider to be on the chain (or, without that wait, the send is already done)
-      await settle(() => settled || timers.has(5000));
-      // a chain change to another chain does not end the wait
-      session.providerEvents.emit('chainChanged', '0x38');
-
-      if (reportAfter !== undefined) timers.run(reportAfter);
-      // each step of the send waits for the provider at most 5 s, again only while the wallet has not reported the
-      // chain (never, in one case), so each wait the send is in is ended until the send is done
-      for (let step = 0; !settled && step < 3; step++) {
-        await settle(() => settled || timers.has(5000));
-        timers.run(5000);
-      }
+      // the send does not wait for the wallet's report: it goes on with the wallet's answer to the add
       await expect(transaction).resolves.toBe(kind === 'coin' ? '0xhash' : '0xtokenhash');
+      expect(timers.has(5000)).toBe(false);
+
+      // the report comes in a later task, through the same chain change of the UniversalProvider
+      if (reportAfter !== undefined) timers.run(reportAfter);
       return session.state;
     }
 
@@ -1097,7 +1121,7 @@ describe('createTransaction', () => {
       });
     });
 
-    it('goes on with the send after at most 5 s per step when the wallet never reports the switch', async () => {
+    it('goes on with the send when the wallet never reports the switch', async () => {
       await expect(sendAddingTheChain('coin', undefined)).resolves.toEqual({
         chainId: 1,
         accounts: [ADDRESS],
