@@ -12,7 +12,7 @@ import {
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
 import { PASSKEY_GENERIC_ERROR, passkeyMessage } from './passkey-host';
-import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from './passkey-submit';
+import { PAYMENT_RESUBMIT_HINT, paymentFailure, paymentRefusal, submitFailureCode } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { useSendPageStep } from './passkey-wallet-page';
 
@@ -803,6 +803,9 @@ export function PasskeySendPanel({
   // The failure of a payment that failed after signing, while this page holds it: Try again submits its signed
   // transaction again. A restored outcome (remount) carries only its text and offers no retry.
   const [submitFailure, setSubmitFailure] = useState<unknown>();
+  // A refused prepare that wallet-api calls final (`retryable: false`, for example InsufficientFunds): the same request
+  // cannot succeed, so the page offers no Try again; its sentence says what to do.
+  const [prepareFinal, setPrepareFinal] = useState(false);
   const [pasteState, setPasteState] = useState<'invalid' | 'unavailable'>();
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraState, setCameraState] = useState<CameraState>('live');
@@ -970,6 +973,7 @@ export function PasskeySendPanel({
         setStage('send-failed');
       } else {
         setReview(undefined);
+        setPrepareFinal(paymentRefusal(caught)?.retryable === false);
         setStage('review-error');
       }
     }
@@ -1359,7 +1363,7 @@ export function PasskeySendPanel({
           <DangerNotice
             testId="passkey-send-review-error"
             title={t(PREPARE_FAILED)}
-            hint={t(PREPARE_FAILED_HINT)}
+            hint={prepareFinal ? undefined : t(PREPARE_FAILED_HINT)}
             extra={checkMessage}
           />
         ) : null}
@@ -1421,13 +1425,15 @@ export function PasskeySendPanel({
         ) : null}
         <div className={`passkey-review-actions ${actions}`}>
           {stage === 'review-error' ? (
-            <button
-              type="button"
-              className={primary}
-              onClick={() => void prepareSend(feeRate, sendMax ? 'max' : (parseSats(amount) as string))}
-            >
-              {t('Try again')}
-            </button>
+            prepareFinal ? null : (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => void prepareSend(feeRate, sendMax ? 'max' : (parseSats(amount) as string))}
+              >
+                {t('Try again')}
+              </button>
+            )
           ) : stage === 'send-failed' ? (
             retryable && resubmit ? (
               <button

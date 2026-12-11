@@ -2130,6 +2130,36 @@ describe('PasskeySendPanel', () => {
     const alert = await screen.findByTestId('passkey-send-review-error');
     expect(alert).toHaveTextContent('The balance of this wallet is too small for this payment.');
     expect(alert).not.toHaveTextContent('InsufficientFunds');
+    // wallet-api calls the refusal final: the same request cannot succeed, so the page offers no Try again.
+    expect(alert).not.toHaveTextContent('Nothing was sent. Try again.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+  });
+
+  it('offers Try again after a refused prepare only where wallet-api says the same request can succeed', async () => {
+    const send = jest
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error('AccountSyncPending'), {
+          statusCode: 409,
+          code: 'AccountSyncPending',
+          userMessage: 'Your wallet is still being synchronised. Please try again in a few seconds.',
+          retryable: true,
+        }),
+      )
+      .mockImplementationOnce(async () => {
+        throw new Error('stop');
+      });
+    await renderSend(send);
+    enterAmount(ADDR, '100');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const alert = await screen.findByTestId('passkey-send-review-error');
+    expect(alert).toHaveTextContent('Your wallet is still being synchronised. Please try again in a few seconds.');
+    expect(alert).toHaveTextContent('Nothing was sent. Try again.');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it("reads the payment error text from wallet-api's answer, never from a code", () => {
