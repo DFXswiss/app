@@ -4,5 +4,6 @@
   "debugQuery": false,
   "walletInvitation": false,
   "pwaAppShell": false,
-  "ultra": false
+  "ultra": false,
+  "walletPortfolio": false
 }

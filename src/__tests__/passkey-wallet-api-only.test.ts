@@ -130,13 +130,15 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'PASSWORD_MIN_LENGTH',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
-  // The versioned feature switches (src/config/features/*.json); a constant, no request and no DFX API data.
-  'config/feature-flags': new Set(['FeatureFlags']),
+  // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.
+  'contexts/layout.context': new Set(['useLayoutContext']),
   'hooks/navigation.hook': new Set(['useNavigation']),
   'hooks/clipboard.hook': new Set(['useClipboard']),
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
+  // The build-time feature switches of src/config/features/; it reads no wallet data and calls no service.
+  'config/feature-flags': new Set(['FeatureFlags']),
 };
 
 /**
