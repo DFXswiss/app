@@ -1,0 +1,254 @@
+/**
+ * Add wallet with content recognition against the real wallet-api (switch walletManagement, on in loc.json): the visitor
+ * pastes or types (Enter) what a wallet can be added from, the real `@dfx.swiss/wallet` in the page recognises it on the
+ * device, the sheet shows what it recognised, and Add wallet adds it. End to end: the real frontend, wallet-api with its
+ * own Postgres and its sync service, and the Bitcoin regtest chain. The device is the Chromium virtual authenticator
+ * with PRF (fixtures/passkey-wallet.ts).
+ *
+ * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
+ *
+ * The browser of this file has no camera: Add wallet opens the camera at once, and the page answers "No camera was
+ * found" (or "Camera access is off"), so Paste and Enter are what the visitor uses. The camera read is in
+ * passkey-wallets.spec.ts. Paste reads the real clipboard of the browser.
+ *
+ * Needs wallet-api with `POST /v1/wallet/wallets/descriptor` and `POST /v1/wallet/wallets/xpub/candidates` and the
+ * package release with `recognizeWalletImport` (task 01a2666a); until they are merged, a run names the wallet-api pull
+ * request as its override.
+ *
+ * What the tests plant: nothing in wallet-api. The keys, words, descriptors and addresses a visitor brings are made
+ * here, independently of the app and of `@dfx.swiss/wallet` (fixtures/bip84.ts); a payment to one comes from the
+ * funding wallet of the regtest chain. Outcomes are checked on the screen first, then in wallet-api's tables. Every
+ * request the page sends is recorded, and no request may carry a private key or recovery words in plaintext.
+ */
+
+import type { Locator, Page } from '@playwright/test';
+import { ethers } from 'ethers';
+import { expect, test } from './fixtures';
+import {
+  randomRegtestWif,
+  regtestAccountTpub,
+  regtestAccountVprv,
+  regtestReceiveAddress,
+  withDescriptorChecksum,
+} from './fixtures/bip84';
+import {
+  accountWallets,
+  carries,
+  newWallet,
+  openWallets,
+  submitAdd,
+  walletAddresses,
+  walletRow,
+} from './fixtures/further-wallets';
+import { PASSKEY_PAGE_ORIGIN } from './fixtures/passkey-wallet';
+import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
+import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
+
+/** Settings › Manage wallets › Add wallet: the recipient field of Send. */
+async function openAdd(page: Page): Promise<Locator> {
+  await openWallets(page);
+  await page.getByRole('button', { name: 'Add wallet' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add wallet' });
+  await expect(sheet.getByRole('button', { name: 'Choose type' })).toBeVisible();
+  return sheet;
+}
+
+/** Enter, the text as the visitor types it, Continue. */
+async function enter(sheet: Locator, text: string): Promise<void> {
+  await sheet.getByRole('button', { name: 'Enter' }).click();
+  await sheet.getByLabel('Address, key, descriptor or recovery words').fill(text);
+  await sheet.getByRole('button', { name: 'Continue' }).click();
+}
+
+test.describe('Passkey wallet: Add wallet recognises what the visitor brings', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true);
+    await setPriceMockMode('ok');
+  });
+
+  test('an address pasted from the clipboard is recognised as watch-only, confirmed and added', async ({ page }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId } = await newWallet(page, 'E2E recognise paste');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PASSKEY_PAGE_ORIGIN });
+    const pasted = await receiverAddress();
+    await page.evaluate((text) => navigator.clipboard.writeText(text), `  ${pasted}\n`);
+    const sheet = await openAdd(page);
+
+    await sheet.getByRole('button', { name: 'Paste' }).click();
+    await expect(sheet.getByText('Recognised')).toBeVisible();
+    await expect(sheet.getByText('Addresses', { exact: true })).toBeVisible();
+    await expect(sheet.getByText('Watch-only', { exact: true })).toBeVisible();
+    await sheet.getByLabel('Name').fill('Pasted address');
+    await submitAdd(page);
+    await expect(walletRow(page, 'Pasted address')).toContainText('Watch-only');
+
+    const [stored] = await waitFor(
+      'the pasted address wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
+    expect(stored.kind).toBe('address');
+    expect(await walletAddresses(stored.id)).toEqual([pasted]);
+  });
+
+  test('a private key typed in is recognised, needs its name, is added encrypted and is never sent', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise key');
+    const key = randomRegtestWif();
+    const name = `Recognised key ${Date.now()}`;
+    const sheet = await openAdd(page);
+
+    await enter(sheet, key.wif);
+    await expect(sheet.getByText('Private key', { exact: true })).toBeVisible();
+    await expect(sheet.getByText('Can send')).toBeVisible();
+    // The confirmation never shows the key.
+    await expect(sheet.getByText(key.wif)).toHaveCount(0);
+    await expect(sheet.getByRole('button', { name: 'Add wallet' })).toBeDisabled();
+    await sheet.getByLabel('Name').fill(name);
+    await submitAdd(page);
+    await expect(walletRow(page, name)).not.toContainText('Watch-only');
+
+    const [stored] = await waitFor(
+      'the private-key wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
+    expect(stored.kind).toBe('private-key');
+    expect(await walletAddresses(stored.id)).toContain(key.address);
+    for (const secret of [key.wif, key.privateKeyHex, name]) {
+      expect(
+        sent.filter((request) => carries(request, secret)),
+        `a request carried ${secret.slice(0, 6)}…`,
+      ).toEqual([]);
+    }
+  });
+
+  test('recovery words typed in are recognised and added as a wallet of their own; they are never sent', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise words');
+    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    const sheet = await openAdd(page);
+
+    // Typed one word per line, as from a paper backup.
+    await enter(sheet, mnemonic.replace(/ /g, '\n'));
+    await expect(sheet.getByText('Recovery words', { exact: true })).toBeVisible();
+    await expect(sheet.getByText('Can send')).toBeVisible();
+    await expect(sheet.getByLabel('Passphrase (optional)')).toBeVisible();
+    await sheet.getByLabel('Name').fill('Paper wallet');
+    await submitAdd(page);
+    await expect(walletRow(page, 'Paper wallet')).toBeVisible();
+
+    const [stored] = await waitFor(
+      'the recovery-words wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
+    expect(stored.kind).toBe('seed');
+    // wallet-api watches the words' BIP-84 account: its first receive address is the one computed here.
+    expect(await walletAddresses(stored.id)).toContain(regtestReceiveAddress(mnemonic, 0));
+    expect(
+      sent.filter((request) => carries(request, mnemonic)),
+      'a request carried the recovery words',
+    ).toEqual([]);
+  });
+
+  test('an output descriptor typed in is recognised and added as watch-only', async ({ page }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId } = await newWallet(page, 'E2E recognise descriptor');
+    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    const descriptor = withDescriptorChecksum(`wpkh([00000000/84'/1'/0']${regtestAccountTpub(mnemonic)}/0/*)`);
+    const sheet = await openAdd(page);
+
+    await enter(sheet, descriptor);
+    await expect(sheet.getByText('Descriptor', { exact: true })).toBeVisible();
+    await expect(sheet.getByText('Watch-only', { exact: true })).toBeVisible();
+    await sheet.getByLabel('Name').fill('Descriptor watch');
+    await submitAdd(page);
+    await expect(walletRow(page, 'Descriptor watch')).toContainText('Watch-only');
+
+    const [stored] = await waitFor(
+      'the descriptor wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
+    expect(stored.descriptor).toMatch(/^wpkh\(/);
+    expect(await walletAddresses(stored.id)).toContain(regtestReceiveAddress(mnemonic, 0));
+  });
+
+  test('an extended public key that does not tell its script type: wallet-api lists them, the chosen one is added', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId } = await newWallet(page, 'E2E recognise tpub list');
+    // A new account: no script type of it has ever been used, so wallet-api cannot pick one and the visitor chooses.
+    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    const sheet = await openAdd(page);
+
+    await enter(sheet, regtestAccountTpub(mnemonic));
+    const types = sheet.getByRole('list', { name: 'Address types' });
+    await expect(types).toBeVisible({ timeout: 60_000 });
+    await types.getByRole('button', { name: /Native SegWit/ }).click();
+    await expect(sheet.getByText('Extended public key', { exact: true })).toBeVisible();
+    await submitAdd(page);
+
+    const [stored] = await waitFor(
+      'the chosen xpub wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
+    expect(stored.descriptor).toMatch(/^wpkh\(/);
+    expect(await walletAddresses(stored.id)).toContain(regtestReceiveAddress(mnemonic, 0));
+  });
+
+  test('an extended public key whose one script type holds coins is taken without a question', async ({ page }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId } = await newWallet(page, 'E2E recognise tpub used');
+    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    // A payment to the first BIP-84 (Native SegWit) address of the account, confirmed and synced.
+    await payTo(regtestReceiveAddress(mnemonic, 0), 25_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    const sheet = await openAdd(page);
+
+    await enter(sheet, regtestAccountTpub(mnemonic));
+    await expect(sheet.getByText('Recognised')).toBeVisible({ timeout: 60_000 });
+    await expect(sheet.getByRole('list', { name: 'Address types' })).toHaveCount(0);
+    await submitAdd(page);
+
+    const [stored] = await waitFor(
+      'the picked xpub wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
+    expect(stored.descriptor).toMatch(/^wpkh\(/);
+  });
+
+  test('a text that is no wallet and a private extended key are refused on the device; nothing is sent', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise refused');
+    const vprv = regtestAccountVprv(ethers.Wallet.createRandom().mnemonic.phrase);
+    const sheet = await openAdd(page);
+
+    await enter(sheet, 'not a wallet');
+    await expect(sheet.getByRole('alert')).toHaveText(
+      'This is not an address, key, descriptor or recovery words that can be added. Choose the type instead.',
+    );
+    await enter(sheet, vprv);
+    await expect(sheet.getByRole('alert')).toHaveText(
+      'This is a private extended key. It was not sent. Enter the extended public key instead.',
+    );
+    // The field stays usable: Choose type is still there.
+    await expect(sheet.getByRole('button', { name: 'Choose type' })).toBeVisible();
+    expect(await accountWallets(walletAccountId)).toEqual([]);
+    expect(
+      sent.filter((request) => carries(request, vprv)),
+      'a request carried the private extended key',
+    ).toEqual([]);
+  });
+});

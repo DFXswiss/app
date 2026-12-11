@@ -1631,7 +1631,7 @@
       "id": "wallets-add",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add",
-      "description": "The kinds of a new wallet: addresses, extended public key, private key"
+      "description": "Add wallet: the recipient field of Send (camera, Paste, Enter) with Choose type, the camera reading"
     },
     {
       "id": "wallets-input-address",
@@ -1652,28 +1652,88 @@
       "description": "The private key form with its masked field and the encryption note"
     },
     {
-      "id": "qr-scan-starting",
-      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-starting",
-      "description": "The camera stage of the import while the camera starts"
+      "id": "wallets-add-enter",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add-enter",
+      "description": "Add wallet: Enter shows its field of several lines in place of the camera"
     },
     {
-      "id": "qr-scan-live",
-      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan",
-      "description": "The camera stage of the import while it reads"
+      "id": "wallets-add-unrecognised",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add-unrecognised",
+      "description": "Add wallet: a text the package does not recognise, with the reason above the tiles"
     },
     {
-      "id": "qr-scan-denied",
-      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-denied",
-      "description": "The camera stage when the camera is not allowed"
+      "id": "wallets-add-denied",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add-denied",
+      "description": "Add wallet: the camera is not allowed, with Allow camera"
     },
     {
-      "id": "qr-scan-unavailable",
-      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-unavailable",
-      "description": "The camera stage when this device has no camera or the page may not use it"
+      "id": "wallets-add-no-camera",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add-no-camera",
+      "description": "Add wallet: no camera was found"
+    },
+    {
+      "id": "wallets-add-unavailable",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add-unavailable",
+      "description": "Add wallet: this browser cannot scan"
+    },
+    {
+      "id": "wallets-add-paste-empty",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add-paste-empty",
+      "description": "Add wallet: an empty clipboard"
+    },
+    {
+      "id": "wallets-confirm-addresses",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-confirm-addresses",
+      "description": "Recognised addresses before they are added: watch-only, preview and an optional name"
+    },
+    {
+      "id": "wallets-confirm-key",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-confirm-key",
+      "description": "A recognised private key before it is added: can send, its name required, the key never shown"
+    },
+    {
+      "id": "wallets-confirm-seed",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-confirm-seed",
+      "description": "Recognised recovery words before they are added, with the optional passphrase"
+    },
+    {
+      "id": "wallets-checking",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-checking",
+      "description": "An extended public key whose script type wallet-api checks"
+    },
+    {
+      "id": "wallets-candidates",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-candidates",
+      "description": "The script types of an extended public key with their use, to choose one"
+    },
+    {
+      "id": "wallets-kinds",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-kinds",
+      "description": "Choose type: addresses, extended public key, descriptor, private key, recovery words"
+    },
+    {
+      "id": "wallets-input-descriptor",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-descriptor",
+      "description": "A descriptor typed by hand"
+    },
+    {
+      "id": "wallets-input-seed",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-seed",
+      "description": "The recovery words form with its masked field and the optional passphrase"
     }
   ]
 }
