@@ -161,8 +161,9 @@ and visual tests build with `loc.json` and test a feature in the state it has th
 `/sell` and `/swap`), so switching a feature on or off in Develop, Staging or Production changes only `dev.json`,
 `stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request. The
 exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
-with `stg.json` and `dev.json`, and `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
-`walletPortfolio` on. A pull request that changes `stg.json` or `dev.json` changes those cases with it where the
+with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
+`walletPortfolio` on, and `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
+(and wallet-api's `sessionReloadSecret`, on in its `dev` environment). A pull request that changes `stg.json` or `dev.json` changes those cases with it where the
 switch matters to them.
 
 #### The DFX feature configuration model
