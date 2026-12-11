@@ -590,12 +590,14 @@ test.describe('Passkey fiat balances', () => {
     });
     await page.route('**/v2/**', (route) => fulfillJson(route, refused, 400));
     const section = region(page, 'Cash balances');
+    // The desk stays on the address it was opened at; no order page opens.
+    const deskUrl = page.url();
     await section.getByRole('button', { name: 'Deposit EUR', exact: true }).click();
     const notice = section.getByTestId('passkey-fiat-dfx');
     await expect(notice).toContainText('DFX could not be reached');
     await expect(notice).toContainText('Your wallet is fine. Try again in a moment.');
     await expect(section.getByRole('button', { name: 'Deposit EUR', exact: true })).toBeEnabled();
-    await expect(page).toHaveURL(/\/wallet(?:\?|$)/);
+    await expect(page).toHaveURL(deskUrl);
     await shot(page, 'passkey-fiat-dfx-error.png');
   });
 });
