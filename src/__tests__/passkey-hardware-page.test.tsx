@@ -193,7 +193,7 @@ describe('PasskeyHardwarePage', () => {
     setOpenPasskey(undefined);
   });
 
-  it('starts with the device selection in the wallet selection design, with the logo of each device', () => {
+  it('starts with the device selection in the wallet selection design, with the logo of each device', async () => {
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
 
@@ -216,15 +216,17 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.queryByRole('button', { name: 'Connect with USB' })).not.toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Steps' })).not.toBeInTheDocument();
     expect(mockOpenDevice).not.toHaveBeenCalled();
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
   });
 
   it.each([
     ['Ledger', LEDGER_STEPS, '/images/wallets/ledger.svg'],
     ['Trezor', TREZOR_STEPS, '/images/wallets/trezor.svg'],
     ['BitBox02', BITBOX_STEPS, '/images/wallets/bitbox.svg'],
-  ])('guides through connecting a %s after it is chosen', (name, expected, logo) => {
+  ])('guides through connecting a %s after it is chosen', async (name, expected, logo) => {
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
 
     const guide = choose(name);
     expect(steps(guide)).toEqual(expected);
@@ -235,18 +237,21 @@ describe('PasskeyHardwarePage', () => {
     expect(within(guide).getByRole('heading', { name: `Connect your ${name}` })).toHaveFocus();
   });
 
-  it('returns from the guide to the selection with Back, and leaves the page with Back from the selection', () => {
+  it('returns from the guide to the selection with Back, and leaves the page with Back from the selection', async () => {
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
 
     choose('Trezor');
     back();
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(screen.queryByRole('region', { name: 'Connect your Trezor' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Choose your hardware wallet' })).toHaveFocus();
+    // The keyboard is back on the device the visitor left.
+    expect(deviceChoice('Trezor')).toHaveFocus();
     expect(steps(choose('BitBox02'))).toEqual(BITBOX_STEPS);
-
     back();
+    expect(deviceChoice('BitBox02')).toHaveFocus();
+
     back();
     expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
   });
@@ -890,10 +895,11 @@ describe('PasskeyHardwarePage', () => {
     });
   });
 
-  it('offers no Ledger on Android while the page may not use Bluetooth', () => {
+  it('offers no Ledger on Android while the page may not use Bluetooth', async () => {
     const android: PlatformNavigator = { userAgent: ANDROID_AGENT, usb: {}, bluetooth: {} };
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={android} policy={{ allowsFeature: (feature) => feature !== 'bluetooth' }} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
 
     expect(deviceChoice('Ledger')).toHaveTextContent('Not available in this browser');
     expect(deviceChoice('Trezor')).not.toHaveTextContent('Not available in this browser');

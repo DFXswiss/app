@@ -78,8 +78,10 @@ function guideSteps(device: HardwareDevice, transport: DeviceTransport, pairing:
 // The logos of the wallet selection (public/images/wallets), as on the login screen. Each address is written out: the
 // wallet client rule reads every image address of a wallet file.
 function DeviceLogo({ device }: { device: HardwareDevice }): JSX.Element {
-  if (device === 'ledger') return <img className="dfx-wallet-auth-choice-logo" src="/images/wallets/ledger.svg" alt="" />;
-  if (device === 'trezor') return <img className="dfx-wallet-auth-choice-logo" src="/images/wallets/trezor.svg" alt="" />;
+  if (device === 'ledger')
+    return <img className="dfx-wallet-auth-choice-logo" src="/images/wallets/ledger.svg" alt="" />;
+  if (device === 'trezor')
+    return <img className="dfx-wallet-auth-choice-logo" src="/images/wallets/trezor.svg" alt="" />;
   return <img className="dfx-wallet-auth-choice-logo" src="/images/wallets/bitbox.svg" alt="" />;
 }
 
@@ -137,6 +139,9 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const stepHeading = useRef<HTMLHeadingElement>(null);
   // Set by a step change of the visitor: the heading of the new step takes the focus, so a screen reader announces it.
   const focusStep = useRef(false);
+  // The device whose guide the visitor left last, and the selection its choice is in.
+  const leftDevice = useRef<HardwareDevice | undefined>(undefined);
+  const choices = useRef<HTMLDivElement>(null);
   const connected = useRef(new Map<string, ConnectedDevice>());
   // Counts the sessions this page has left: a connect that ends after the page unmounted or the open wallet changed
   // closes its device instead of keeping it.
@@ -178,15 +183,18 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     if (open && backend) void load(backend, open);
   }, [sessionKey, backend]);
 
+  // A guide focuses its heading; Back to the selection focuses the device the visitor left, where the keyboard was.
   useEffect(() => {
     if (!focusStep.current) return;
     focusStep.current = false;
-    stepHeading.current?.focus();
+    const left = choices.current?.querySelector<HTMLButtonElement>(`[data-hardware-device="${leftDevice.current}"]`);
+    (left ?? stepHeading.current)?.focus();
   }, [chosen]);
 
   // Opens the guide of a device, or with none returns to the selection.
   function choose(device: HardwareDevice | undefined): void {
     focusStep.current = true;
+    leftDevice.current = chosen;
     setChosen(device);
   }
 
@@ -305,7 +313,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
           >
             {t('Choose your hardware wallet')}
           </h2>
-          <div role="group" aria-label={t('Devices')} className="dfx-wallet-auth-choices mt-3">
+          <div ref={choices} role="group" aria-label={t('Devices')} className="dfx-wallet-auth-choices mt-3">
             {support.map((entry) => (
               <WalletChoice
                 key={entry.device}

@@ -33,7 +33,9 @@ describe('WalletChoice', () => {
 
   it('shows no arrow on a choice that cannot be taken', () => {
     const onClick = jest.fn();
-    const { container } = render(<WalletChoice icon={null} label="Cake" note="Coming Soon" disabled onClick={onClick} />);
+    const { container } = render(
+      <WalletChoice icon={null} label="Cake" note="Coming Soon" disabled onClick={onClick} />,
+    );
 
     expect(screen.getByRole('button')).toBeDisabled();
     expect(container.querySelector('.dfx-wallet-auth-choice-arrow')).toBeNull();
