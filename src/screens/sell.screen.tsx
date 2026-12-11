@@ -121,7 +121,7 @@ const SELL_FAILED_MANUAL = 'Transaction failed. Click Retry to see the deposit a
 // `wallet`: the form on the passkey wallet's own page /wallet/sell. The open wallet pays the sell itself after the
 // customer confirms (useTxHelper, paid through wallet-api), so the page shows no deposit address, no QR code and no
 // manual transfer, and leaves the layout and the session guard to the wallet around it.
-export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}): JSX.Element {
+export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JSX.Element {
   useAddressGuard('/login', wallet === undefined);
 
   const { translate, translateError, currency: prefCurrency } = useSettingsContext();
@@ -672,9 +672,11 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
   // A passkey payment that failed after signing may already be on its way (submit-unknown) or was refused unsent
   // (submit-refused). Its signed transaction is kept, and the next click submits that same payment again for the
   // order it was made for; neither a new quote nor a new payment follows (BitcoinSend's contract, CONTRIBUTING.md).
-  // The kept payment is left only once it went through: any other answer keeps it (with a newer kept failure, or the
-  // error shown in the kept view), because the earlier attempt may already be on its way. One run at a time; a second
-  // click before the first renders busy does nothing.
+  // The payment stays kept while wallet-api allows it again (paymentFailure(error).retry, with the newer failure) or
+  // when a resubmit got no answer about it (the error shown in the kept view), because the earlier attempt may already
+  // be on its way. It is dropped once it went through, or when wallet-api refused it for good: then nothing was sent and
+  // the form comes back with wallet-api's sentence. One run at a time; a second click before the first renders busy
+  // does nothing.
   // A payment wallet-api refused for good: its sentence on the wallet's page, the manual transfer on the app's /sell.
   function finalFailureText(error: unknown): string {
     return wallet

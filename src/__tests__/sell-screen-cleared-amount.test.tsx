@@ -1221,6 +1221,46 @@ describe('SellScreen', () => {
     expect(screen.queryByText(/deposit address/)).not.toBeInTheDocument();
   });
 
+  it('keeps a passkey payment on the app page in the wallet design with its Try again', async () => {
+    mockCanSendTransaction.mockReturnValue(true);
+    mockActiveWallet = 'Passkey';
+    mockSendTransaction.mockRejectedValue({ code: 'submit-unknown', prepared: {}, signed: {} });
+    render(
+      <WalletDesignProvider enabled>
+        <SellScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(mockResubmitTransaction).not.toHaveBeenCalled();
+  });
+
+  it('offers the manual transfer on the app page after a passkey payment wallet-api refused for good', async () => {
+    mockCanSendTransaction.mockReturnValue(true);
+    mockActiveWallet = 'Passkey';
+    mockSendTransaction.mockRejectedValue({
+      code: 'submit-refused',
+      prepared: {},
+      signed: {},
+      refusal: { userMessage: 'This payment cannot be sent.', retryable: false },
+    });
+    render(<SellScreen />);
+    await flushQuote();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent(
+      'Transaction failed. Click Retry to see the deposit address for manual transfer.',
+    );
+  });
+
   it('marks a manual transfer complete without sending', async () => {
     mockCanSendTransaction.mockReturnValue(false);
     render(<SellScreen />);
@@ -2122,6 +2162,21 @@ describe('SellScreen', () => {
       expect(screen.getByTestId('error-hint')).toHaveTextContent('This payment cannot be sent.');
       expect(onBusy).toHaveBeenLastCalledWith(false);
       expect(mockResubmitTransaction).not.toHaveBeenCalled();
+    });
+
+    it('shows the wallet sentence and the kept order without an IBAN the formatter cannot read', async () => {
+      mockFormatIban.mockReturnValue(undefined);
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue({ code: 'submit-unknown', prepared: {}, signed: {} });
+      const { container } = renderWallet();
+      await flushQuote();
+      expect(screen.getByTestId('wallet-sell-info')).toBeInTheDocument();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('sell-kept-order')).toHaveTextContent('0.001 BTC → (CHF)');
+      expect(container.textContent).not.toMatch(/undefined|null/);
     });
 
     it('drops a kept payment whose resubmit wallet-api refuses for good and brings the form back', async () => {

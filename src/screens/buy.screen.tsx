@@ -136,7 +136,7 @@ function quoteRequestSignature(data: QuoteRequestSignatureData): string {
 // `wallet`: the form on the passkey wallet's own page /wallet/buy. The DFX session is the wallet's own (its DFX login
 // address), so the API pays out to that address; the page shows and asks for no blockchain address and leaves the
 // layout and the session guard to the wallet around it.
-export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {}): JSX.Element {
+export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX.Element {
   useAddressGuard('/login', wallet === undefined);
 
   const { translate, translateError, currency: prefCurrency } = useSettingsContext();
@@ -161,35 +161,21 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
     hideTargetSelection,
     availableBlockchains,
   } = useAppParams();
-  const {
-    requestedPersonalIban,
-    personalIban,
-    customerIdentity,
-    hasAuthenticatedCustomer,
-  } = usePersonalIbanSelection();
+  const { requestedPersonalIban, personalIban, customerIdentity, hasAuthenticatedCustomer } =
+    usePersonalIbanSelection();
   const { toDescription, getCurrency, getDefaultCurrency } = useFiat();
   const { navigate } = useNavigation();
   const { user, isUserLoading } = useUserContext();
-  const {
-    blockchain: walletBlockchain,
-    isInitialized: isWalletInitialized,
-    switchBlockchain,
-  } = useWalletContext();
+  const { blockchain: walletBlockchain, isInitialized: isWalletInitialized, switchBlockchain } = useWalletContext();
   const { scrollToTop } = useLayoutContext();
   const { toString } = useBlockchain();
   const { width } = useWindowContext();
   const { rootRef } = useLayoutContext();
   const walletDesign = useWalletDesign();
   const { isInitialized } = useAppHandlingContext();
-  const activeUser =
-    user !== undefined && user.accountId === customerIdentity ? user : undefined;
-  const isActiveUserLoading =
-    isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
-  const {
-    activePersonalIbans,
-    personalIbanRowsSettled,
-    userLoadTimedOut,
-  } = usePersonalIbanRows(
+  const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
+  const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
+  const { activePersonalIbans, personalIbanRowsSettled, userLoadTimedOut } = usePersonalIbanRows(
     customerIdentity,
     hasAuthenticatedCustomer,
     isActiveUserLoading,
@@ -240,8 +226,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
   // identity check closes the same-commit race in which the quote effect can run before the
   // selector-scoped reset has committed after an in-place account switch.
   const activeContinueWithoutPersonalIban =
-    continueWithoutPersonalIban !== undefined &&
-    continueWithoutPersonalIban.identity === customerIdentity
+    continueWithoutPersonalIban !== undefined && continueWithoutPersonalIban.identity === customerIdentity
       ? continueWithoutPersonalIban.value
       : false;
   const activeSuppressPersonalIban =
@@ -270,8 +255,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
     identity: number | undefined;
   }>();
   const activeAutomaticFrickSuppressed =
-    automaticFrickSuppressed !== undefined &&
-    automaticFrickSuppressed.identity === customerIdentity
+    automaticFrickSuppressed !== undefined && automaticFrickSuppressed.identity === customerIdentity
       ? automaticFrickSuppressed.value
       : false;
   const [frickKycFallbackHint, setFrickKycFallbackHint] = useState<{
@@ -279,8 +263,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
     identity: number | undefined;
   }>();
   const activeFrickKycFallbackHint =
-    frickKycFallbackHint !== undefined &&
-    frickKycFallbackHint.identity === customerIdentity
+    frickKycFallbackHint !== undefined && frickKycFallbackHint.identity === customerIdentity
       ? frickKycFallbackHint.value
       : false;
   const activeCompletedPaymentInfo =
@@ -292,9 +275,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
     personalIbanProviderUnavailable.identity === customerIdentity &&
     personalIbanProviderUnavailable.value;
   const activePaymentInfoState =
-    paymentInfoState !== undefined && paymentInfoState.identity === customerIdentity
-      ? paymentInfoState
-      : undefined;
+    paymentInfoState !== undefined && paymentInfoState.identity === customerIdentity ? paymentInfoState : undefined;
   const paymentInfo = activePaymentInfoState?.info;
   const paymentInfoPaymentMethod = activePaymentInfoState?.paymentMethod;
   const sentPersonalIbanProvider = activePaymentInfoState?.sentProvider;
@@ -320,11 +301,8 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
   const targetClearedByUserRef = useRef(false);
 
   const effectivePersonalIban = activeSuppressPersonalIban ? undefined : personalIban;
-  const personalIbanSelector = activeSuppressPersonalIban
-    ? undefined
-    : requestedPersonalIban;
-  const activeFiatNames =
-    fiatCurrencies == null ? undefined : fiatCurrencies.map((currency) => currency.name);
+  const personalIbanSelector = activeSuppressPersonalIban ? undefined : requestedPersonalIban;
+  const activeFiatNames = fiatCurrencies == null ? undefined : fiatCurrencies.map((currency) => currency.name);
   const displayedFrickCurrencyList = displayedFrickCurrencies(activeFiatNames).join(', ');
 
   // form
@@ -368,7 +346,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
 
   useEffect(() => {
     const activeBlockchain = wallet?.blockchain ?? walletBlockchain ?? blockchain;
-    const activeBlockchains = activeBlockchain ? [activeBlockchain as Blockchain] : availableBlockchains ?? [];
+    const activeBlockchains = activeBlockchain ? [activeBlockchain as Blockchain] : (availableBlockchains ?? []);
     const blockchainAssets = getAssets(activeBlockchains, { buyable: true, comingSoon: false }).filter(
       (a) => a.category === AssetCategory.PUBLIC || a.name === assetOut,
     );
@@ -590,8 +568,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
     const synchronizedRequestSignature = pendingFormSynchronization.current;
     pendingFormSynchronization.current = undefined;
     const isExactPriceSynchronization =
-      synchronizedRequestSignature != null &&
-      currentQuoteRequestSignature === synchronizedRequestSignature;
+      synchronizedRequestSignature != null && currentQuoteRequestSignature === synchronizedRequestSignature;
 
     // Exact-price synchronization writes the calculated opposite amount into the form. It is
     // not a customer edit and must not invalidate the response it came from.
@@ -630,10 +607,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
   }, [requestedPersonalIban, selectedCurrency?.name]);
 
   const debouncedValidatedData = useDebounce(validatedData, 500);
-  const requestYapealAlternative = getYapealAlternative(
-    activePersonalIbans,
-    debouncedValidatedData?.currency.name,
-  );
+  const requestYapealAlternative = getYapealAlternative(activePersonalIbans, debouncedValidatedData?.currency.name);
   // The request provider must use the same debounced currency snapshot as the request body.
   // The live effectiveProvider above remains part of the signature so live edits invalidate
   // immediately while the replacement request is still debouncing.
@@ -653,17 +627,12 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
       debouncedValidatedData.paymentMethod,
       activeFiatNames,
     );
-  const requestPersonalIbanProvider = isPersonalIbanEligible
-    ? requestEffectiveProvider
-    : undefined;
-  const hasUnsupportedPersonalIbanRequest =
-    isUnrecognizedPersonalIbanSelector(personalIbanSelector);
+  const requestPersonalIbanProvider = isPersonalIbanEligible ? requestEffectiveProvider : undefined;
+  const hasUnsupportedPersonalIbanRequest = isUnrecognizedPersonalIbanSelector(personalIbanSelector);
   const hasApplicableExplicitPersonalIbanRequest =
-    isPersonalIbanEligible &&
-    isExplicitPersonalIbanRequest(personalIbanSelector);
+    isPersonalIbanEligible && isExplicitPersonalIbanRequest(personalIbanSelector);
   const shouldWaitForApplicableExplicitCustomer =
-    hasApplicableExplicitPersonalIbanRequest &&
-    (!isWalletInitialized || !hasAuthenticatedCustomer);
+    hasApplicableExplicitPersonalIbanRequest && (!isWalletInitialized || !hasAuthenticatedCustomer);
   // The row list only matters for the automatic Frick-default branch (no explicit override or
   // URL/widget selector, eligible currency, KYC permits Frick or is still loading, not already
   // retried this generation) - gating any other request would delay an unrelated quote.
@@ -678,8 +647,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
     ((isActiveUserLoading && !userLoadTimedOut) ||
       (!isActiveUserLoading && kycAllowsFrick && !personalIbanRowsSettled));
   const personalIbanErrorApplies =
-    (isPersonalIbanEligible && requestPersonalIbanProvider !== undefined) ||
-    hasUnsupportedPersonalIbanRequest;
+    (isPersonalIbanEligible && requestPersonalIbanProvider !== undefined) || hasUnsupportedPersonalIbanRequest;
 
   // load payment infos
   useEffect(() => {
@@ -728,9 +696,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
 
     if (hasUnsupportedPersonalIbanRequest) {
       setPaymentInfoState(undefined);
-      setErrorMessage(
-        translate('screens/payment', 'The requested personal IBAN provider is not recognized.'),
-      );
+      setErrorMessage(translate('screens/payment', 'The requested personal IBAN provider is not recognized.'));
       setIsLoading(undefined);
       return () => {
         isRunning = false;
@@ -740,9 +706,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
     const data: BuyPaymentInfo = {
       ...debouncedValidatedData,
       externalTransactionId,
-      ...(requestPersonalIbanProvider !== undefined
-        ? { personalIbanProvider: requestPersonalIbanProvider }
-        : {}),
+      ...(requestPersonalIbanProvider !== undefined ? { personalIbanProvider: requestPersonalIbanProvider } : {}),
     };
 
     setErrorMessage(undefined);
@@ -960,8 +924,8 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
       return amount > 0
         ? { amount, currency, asset, paymentMethod }
         : targetAmount > 0
-        ? { currency, asset, targetAmount, paymentMethod }
-        : undefined;
+          ? { currency, asset, targetAmount, paymentMethod }
+          : undefined;
     }
   }
 
@@ -1006,8 +970,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
 
   function confirm(id: number) {
     const confirmingGeneration = quoteGeneration.current;
-    if (activePaymentInfoState?.isFinalQuote !== true || activePaymentInfoState.info.id !== id)
-      return;
+    if (activePaymentInfoState?.isFinalQuote !== true || activePaymentInfoState.info.id !== id) return;
 
     const confirmingRequestId = id;
     const confirmingPaymentInfo = activePaymentInfoState.info;
@@ -1042,10 +1005,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
         }
         // Backend returns 409 when already confirmed (e.g. client missed the first response). The same status
         // is used for deactivated quotes (`Transaction request is deactivated`) and must not look like success.
-        if (
-          error.statusCode === 409 &&
-          error.message === 'Transaction request is already confirmed'
-        ) {
+        if (error.statusCode === 409 && error.message === 'Transaction request is already confirmed') {
           setCompletedPaymentInfo({
             info: confirmingPaymentInfo,
             identity: confirmingCustomerIdentity,
@@ -1055,9 +1015,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
           return;
         }
         setPersonalIbanProviderUnavailable(undefined);
-        setErrorMessage(
-          error.message !== undefined ? error.message : 'Unknown error',
-        );
+        setErrorMessage(error.message !== undefined ? error.message : 'Unknown error');
       })
       .finally(() => {
         if (
@@ -1101,8 +1059,8 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
   const title = showsActiveCompletion
     ? translate('screens/buy', 'Done!')
     : showsSwitchScreen
-    ? translate('screens/buy', 'Switch address')
-    : translate('navigation/links', 'Buy');
+      ? translate('screens/buy', 'Switch address')
+      : translate('navigation/links', 'Buy');
 
   useLayoutOptions(
     {
@@ -1121,8 +1079,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
     paymentInfo != null &&
     sentPersonalIbanProvider === PersonalIbanProvider.YAPEAL &&
     isVerifiedYapealPersonalIbanResponse(paymentInfo);
-  const hasVerifiedYapealResponse =
-    paymentInfo != null && isVerifiedYapealPersonalIbanResponse(paymentInfo);
+  const hasVerifiedYapealResponse = paymentInfo != null && isVerifiedYapealPersonalIbanResponse(paymentInfo);
   const personalIbanProviderVerificationFailed =
     paymentInfo != null &&
     ((sentPersonalIbanProvider === PersonalIbanProvider.FRICK && !verifiedFrick) ||
@@ -1133,11 +1090,9 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
   const switchTarget: PersonalIbanProvider | undefined =
     verifiedFrick && yapealAlternative !== undefined
       ? PersonalIbanProvider.YAPEAL
-      : hasVerifiedYapealResponse &&
-        sentPersonalIbanProvider !== PersonalIbanProvider.FRICK &&
-        kycAllowsFrick
-      ? PersonalIbanProvider.FRICK
-      : undefined;
+      : hasVerifiedYapealResponse && sentPersonalIbanProvider !== PersonalIbanProvider.FRICK && kycAllowsFrick
+        ? PersonalIbanProvider.FRICK
+        : undefined;
 
   // A selector not used for this offer (inapplicable), or a provider-backed response that failed
   // compatibility verification, requires explicit acknowledgement before payment details.
@@ -1150,9 +1105,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
       personalIbanProviderVerificationFailed);
 
   const isUnrecognizedBlocked =
-    validatedData != null &&
-    isUnrecognizedPersonalIbanSelector(personalIbanSelector) &&
-    errorMessage != null;
+    validatedData != null && isUnrecognizedPersonalIbanSelector(personalIbanSelector) && errorMessage != null;
 
   const hasVisibleQuoteDisclosure =
     paymentInfo != null &&
@@ -1161,21 +1114,22 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
     !customAmountError &&
     !(selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private'));
 
-  const quoteDisclosure = hasVisibleQuoteDisclosure && paymentInfo ? (
-    <ExchangeRate
-      exchangeRate={paymentInfo.exchangeRate}
-      rate={paymentInfo.rate}
-      fees={paymentInfo.fees}
-      feeCurrency={paymentInfo.currency}
-      from={paymentInfo.currency}
-      to={paymentInfo.asset}
-      steps={paymentInfo.priceSteps}
-      amountIn={paymentInfo.amount}
-      amountOut={paymentInfo.estimatedAmount}
-      type={TransactionType.BUY}
-      walletDesign={walletDesign}
-    />
-  ) : null;
+  const quoteDisclosure =
+    hasVisibleQuoteDisclosure && paymentInfo ? (
+      <ExchangeRate
+        exchangeRate={paymentInfo.exchangeRate}
+        rate={paymentInfo.rate}
+        fees={paymentInfo.fees}
+        feeCurrency={paymentInfo.currency}
+        from={paymentInfo.currency}
+        to={paymentInfo.asset}
+        steps={paymentInfo.priceSteps}
+        amountIn={paymentInfo.amount}
+        amountOut={paymentInfo.estimatedAmount}
+        type={TransactionType.BUY}
+        walletDesign={walletDesign}
+      />
+    ) : null;
 
   return (
     <>
@@ -1274,9 +1228,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
 
                   {walletDesign &&
                     (quoteDisclosure ? (
-                      <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">
-                        {quoteDisclosure}
-                      </div>
+                      <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">{quoteDisclosure}</div>
                     ) : (
                       <UnavailableFeeDisclosure />
                     ))}
@@ -1310,9 +1262,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
                         <StyledButton
                           width={StyledButtonWidth.FULL}
                           label={translate('screens/payment', 'Continue without personal IBAN')}
-                          onClick={() =>
-                            setSuppressPersonalIban({ value: true, identity: customerIdentity })
-                          }
+                          onClick={() => setSuppressPersonalIban({ value: true, identity: customerIdentity })}
                           color={StyledButtonColor.STURDY_WHITE}
                         />
                       </StyledVerticalStack>
@@ -1346,11 +1296,9 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
                                     'screens/payment',
                                     'The personal IBAN response could not be verified for this offer. You can continue with the standard payment details, or cancel.',
                                   )
-                                : translate(
-                                    'screens/payment',
-                                    personalIbanMismatchSentence(activeFiatNames),
-                                    { currencies: displayedFrickCurrencyList },
-                                  )}
+                                : translate('screens/payment', personalIbanMismatchSentence(activeFiatNames), {
+                                    currencies: displayedFrickCurrencyList,
+                                  })}
                             </StyledInfoText>
                             <StyledButton
                               width={StyledButtonWidth.FULL}
@@ -1403,11 +1351,9 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode } = {})
                               activeFiatNames,
                             ) && (
                               <StyledInfoText iconColor={IconColor.BLUE}>
-                                {translate(
-                                  'screens/payment',
-                                  personalIbanMismatchSentence(activeFiatNames),
-                                  { currencies: displayedFrickCurrencyList },
-                                )}
+                                {translate('screens/payment', personalIbanMismatchSentence(activeFiatNames), {
+                                  currencies: displayedFrickCurrencyList,
+                                })}
                               </StyledInfoText>
                             )}
                           {!isProvisionalApproval(paymentInfo) &&
