@@ -15,10 +15,17 @@ import stg from './features/stg.json';
 export const FEATURE_FLAG_NAMES = [
   'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
   'passwordWallet', // passkey wallet: a passkey without PRF opens the wallet with a personal password (wallet-api passwordWallet)
+  'walletManagement', // passkey wallet: wallet list and import of addresses, xpubs and private keys (wallet-api walletManagement)
   'debugQuery', // staff page /support/debug: structured queries to POST /v1/support/debug; off means no route and no sitemap entry
   'walletInvitation', // invitation link ?invite=<wallet name>: the DFX sign-in sends that wallet, the passkey wallet signs in at once
   'pwaAppShell', // installable app: service worker for the static app shell, no input zoom on iOS (src/pwa/)
   'ultra', // DFX Ultra in the passkey wallet: the route /wallet/ultra and its Settings entry
+  'walletPortfolio', // passkey wallet: total balance chart and asset list from the pre-computed wallet-api portfolio
+  'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row and no sheet
+  'hardwareWallets', // Ledger, Trezor and BitBox02 accounts in the wallet (/wallet/hardware): route, menu entry and requests
+  'walletCreateOnError', // passkey login: "Create a new wallet" on the error card of a failed login; off means only Try again
+  'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
+  'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

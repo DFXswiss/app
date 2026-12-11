@@ -15,6 +15,9 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
+// The hardware-key row navigates; these tests do not open it.
+jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: jest.fn() }) }));
+
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
 

@@ -1,4 +1,11 @@
-import { bitcoinBlockchain, satsFromBtc, sendAddresses, type PasskeyBitcoinBlockchain } from './passkey-bitcoin';
+import {
+  answeredReceiveIndex,
+  bitcoinBlockchain,
+  RECEIVE_PENDING,
+  satsFromBtc,
+  sendAddresses,
+  type PasskeyBitcoinBlockchain,
+} from './passkey-bitcoin';
 import { holdWalletLock } from './passkey-guard';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
@@ -12,7 +19,10 @@ import {
 } from './wallet-client';
 
 export const PASSKEY_LOCKED = 'Open your passkey wallet first.';
-export const PASSKEY_PAYMENT_IN_FLIGHT = 'Another payment from this wallet is still being sent.';
+// While this tab's own payment request is in flight, a bank sale is refused with the sentence wallet-api answers for
+// its 409 PaymentUnresolved: the same situation, in the same words.
+export const PASSKEY_PAYMENT_IN_FLIGHT =
+  'Another payment from your account is still being sent. Please wait until it is sent or has failed.';
 // Submits the kept signed transaction of a failed payment again under its prepareId, as BitcoinSend documents
 // for both codes; it never prepares a new payment. A new BitcoinSend does not know that an earlier attempt had an
 // unknown outcome, so that is passed on (`outcomeUnknown`), as the contract asks when another instance resumes.
@@ -92,7 +102,9 @@ export function sendAmount(amount: string): bigint | 'max' {
 }
 
 // One send path for the desk and for a DFX sell. The request names the own addresses wallet-api may
-// spend and the change address; prepare, verification, signing and submit run in BitcoinSend.
+// spend and the change address; prepare, verification, signing and submit run in BitcoinSend. The
+// addresses are the ones wallet-api watches now (its receive scan); the change goes to the receive
+// address at the index it answered, which this device derives and checks.
 export async function passkeySend(
   input: { destination: string; amount: string; feeRate: 'fast' | 'normal' | 'slow' },
   confirm: PasskeySendConfirm,
@@ -100,7 +112,11 @@ export async function passkeySend(
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
   const keys = session.keys;
-  const own = sendAddresses(keys, session.receiveIndex ?? 0);
+  const sender = createWalletClient().bitcoinSend(session, keys);
+  const answer = await sender.receiveAccount();
+  const receiveIndex = answeredReceiveIndex(keys, answer) ?? session.receiveIndex;
+  if (receiveIndex === undefined) throw new Error(RECEIVE_PENDING);
+  const own = sendAddresses(keys, answer, receiveIndex);
   // No blockchain in the request: BitcoinSend takes it from the ring's Bitcoin network.
   const params: BitcoinSendParams = {
     ...own,
@@ -111,13 +127,11 @@ export async function passkeySend(
   // From the confirmed review to the end of the payment no lock wipes the key ring (passkey-guard.ts).
   let release: (() => void) | undefined;
   try {
-    return await createWalletClient()
-      .bitcoinSend(session, keys)
-      .send(params, async (prepared) => {
-        const confirmed = await confirm(prepared, own.changeAddress);
-        if (confirmed) release = holdWalletLock();
-        return confirmed;
-      });
+    return await sender.send(params, async (prepared) => {
+      const confirmed = await confirm(prepared, own.changeAddress);
+      if (confirmed) release = holdWalletLock();
+      return confirmed;
+    });
   } finally {
     release?.();
   }

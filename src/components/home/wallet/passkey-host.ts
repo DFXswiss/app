@@ -1,4 +1,10 @@
 import { RP_IDS, type PlatformReport, type WalletEnv } from '@dfx.swiss/wallet';
+import {
+  PASSKEY_ERROR_SEED_MISMATCH,
+  PASSKEY_ERROR_UNKNOWN_PASSKEY,
+  passkeyErrorCode,
+  passkeyErrorMessage,
+} from './passkey-error-text';
 
 // DEV and STG are not subdomains of the production relying party app.dfx.swiss. A page on a test host
 // therefore cannot ask the browser for the production passkey (WebAuthn only accepts an RP ID that is the
@@ -7,16 +13,16 @@ const DEV_HOST = 'dev-app.dfx.swiss';
 const STG_HOST = 'stg-app.dfx.swiss';
 
 export const PASSKEY_PLATFORM_BLOCK = 'This browser has no passkey support';
-export const PASSKEY_GENERIC_ERROR = 'Something went wrong. Please try again.';
 export const PASSKEY_LOGIN_HEADING = 'Log in with your passkey';
 export const PASSKEY_PREPARING = 'Preparing your login…';
-export const PASSKEY_CHOICE_HEADING = 'Do you already have an account?';
-export const PASSKEY_EXISTING = 'Log in with existing account';
-export const PASSKEY_CREATE = 'Open a new account';
+// The entry speaks of the wallet, not of an account (M-14 of the passkey wallet gap analysis).
+export const PASSKEY_CHOICE_HEADING = 'Do you already have a DFX wallet?';
+export const PASSKEY_EXISTING = 'Log in with existing wallet';
+export const PASSKEY_CREATE = 'Create a new wallet';
 export const PASSKEY_RETRY = 'Try again';
-export const PASSKEY_UNKNOWN_HEADING = 'This passkey is not an account';
+export const PASSKEY_UNKNOWN_HEADING = PASSKEY_ERROR_UNKNOWN_PASSKEY;
 export const PASSKEY_UNKNOWN_BODY =
-  'This device offered a passkey that DFX does not recognize. Open a new account. If the device offers that same passkey again, delete the saved DFX passkey in your password settings, then try again.';
+  'This device offered a passkey that DFX does not recognize. Create a new wallet. If the device offers that same passkey again, delete the saved DFX passkey in your password settings, then try again.';
 export const PASSKEY_IN_APP_HEADING = 'Open this page in your browser';
 export const PASSKEY_IN_APP_BODY =
   'Passkeys do not work inside Telegram or other in-app browsers. Open this page in Safari or Chrome to log in.';
@@ -27,8 +33,7 @@ export const PASSKEY_LINK_COPIED = 'Copied';
 export const PASSKEY_PRF_UNSUPPORTED = 'This passkey cannot hold a wallet on this device.';
 // The account already holds addresses of another seed than this passkey derives (WalletApiAuth state
 // `seed-mismatch`). The wallet does not open on the wrong seed.
-export const PASSKEY_SEED_MISMATCH =
-  'This passkey does not match the addresses of this account. The wallet was not opened.';
+export const PASSKEY_SEED_MISMATCH = PASSKEY_ERROR_SEED_MISMATCH;
 
 export function passkeySeedMismatch(error: unknown): boolean {
   return error instanceof Error && error.message === PASSKEY_SEED_MISMATCH;
@@ -96,36 +101,17 @@ export function passkeyDismissed(error: unknown): boolean {
   return record.name === 'NotAllowedError' || record.name === 'AbortError' || record.code === 'ceremony-cancelled';
 }
 
-// Lower-cased codes that mean "this passkey has no account here". wallet-api answers authenticate/finish
-// for a passkey it never registered with HTTP 404 {"code":"PasskeyCredentialNotFound"}.
-const UNKNOWN_CREDENTIAL_CODES = ['unknown credential', 'unknowncredential', 'passkeycredentialnotfound'];
-// Where an SDK error may carry the wallet-api body or the error it wraps.
-const WRAPPED_ERROR_KEYS = ['cause', 'body', 'data', 'error', 'response'];
-// Bounds the walk through wrapped errors so a self-referencing error cannot loop.
-const MAX_WRAP_DEPTH = 3;
-
-function unknownCredentialRecord(record: Record<string, unknown>, depth: number): boolean {
-  const message = typeof record.message === 'string' ? record.message.toLowerCase() : '';
-  const code = typeof record.code === 'string' ? record.code.toLowerCase() : '';
-  if (UNKNOWN_CREDENTIAL_CODES.some((known) => code.includes(known) || message.includes(known))) return true;
-  if (depth >= MAX_WRAP_DEPTH) return false;
-  return WRAPPED_ERROR_KEYS.some((key) => {
-    const inner = errorRecord(record[key]);
-    return inner !== undefined && unknownCredentialRecord(inner, depth + 1);
-  });
-}
-
+// "This passkey has no wallet here", decided by the code (CONTRIBUTING: handle each error by its `code`, never by its
+// message). wallet-api answers authenticate/finish for a passkey it never registered with HTTP 404
+// {"code":"PasskeyCredentialNotFound"}; @dfx.swiss/core raises it with that code, and @dfx.swiss/wallet wraps it as
+// `passkey-refused` with the answer under `refusal`, which passkeyErrorCode follows.
 export function passkeyUnknownCredential(error: unknown): boolean {
-  const record = errorRecord(error);
-  if (!record) return false;
-  return unknownCredentialRecord(record, 0);
+  return passkeyErrorCode(error) === 'PasskeyCredentialNotFound';
 }
 
+// The passkey cannot derive a seed: @dfx.swiss/wallet throws the code `prf-unavailable`.
 export function passkeyPrfUnsupported(error: unknown): boolean {
-  const record = errorRecord(error);
-  if (!record) return false;
-  if (record.code === 'prf-unavailable') return true;
-  return typeof record.message === 'string' && record.message.toLowerCase().includes('no prf');
+  return passkeyErrorCode(error) === 'prf-unavailable';
 }
 
 export function passkeyShowIosHint(userAgent: string): boolean {
@@ -141,7 +127,8 @@ export function passkeyPlatformView(report: PlatformReport | undefined): Passkey
   return 'ready';
 }
 
+// The text for a failure: never the raw message of an error, only the text for its code, a text the wallet threw
+// itself, or the fallback (passkey-error-text.ts).
 export function passkeyMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim() !== '') return error.message;
-  return PASSKEY_GENERIC_ERROR;
+  return passkeyErrorMessage(error);
 }

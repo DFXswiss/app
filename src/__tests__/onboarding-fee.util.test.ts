@@ -2,21 +2,7 @@ jest.mock('src/util/utils', () => ({
   formatChf: (value: number) => value.toLocaleString('de-CH', { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
 }));
 
-jest.mock('@dfx.swiss/react', () => ({
-  UserRole: {
-    USER: 'User',
-    SUPPORT: 'Support',
-    MARKETING: 'Marketing',
-    COMPLIANCE: 'Compliance',
-    ADMIN: 'Admin',
-    PARTNER: 'Partner',
-  },
-}));
-
-import { UserRole } from '@dfx.swiss/react';
 import {
-  canManageOnboardingFee,
-  canUsePartnerOnboardingFee,
   formatChf,
   ONBOARDING_FEE_API_OFF,
   ONBOARDING_FEE_MAX_AMOUNT,
@@ -24,32 +10,6 @@ import {
   onboardingFeeFailureMessage,
   parseOnboardingFeeAmount,
 } from 'src/util/onboarding-fee.util';
-
-describe('canManageOnboardingFee', () => {
-  it('allows the Admin role', () => {
-    expect(canManageOnboardingFee(UserRole.ADMIN)).toBe(true);
-  });
-
-  it.each([UserRole.COMPLIANCE, UserRole.SUPPORT, UserRole.MARKETING, UserRole.PARTNER, UserRole.USER, undefined])(
-    'refuses %s',
-    (role) => {
-      expect(canManageOnboardingFee(role)).toBe(false);
-    },
-  );
-});
-
-describe('canUsePartnerOnboardingFee', () => {
-  it('allows the Partner role', () => {
-    expect(canUsePartnerOnboardingFee(UserRole.PARTNER)).toBe(true);
-  });
-
-  it.each([UserRole.ADMIN, UserRole.COMPLIANCE, UserRole.SUPPORT, UserRole.MARKETING, UserRole.USER, undefined])(
-    'refuses %s',
-    (role) => {
-      expect(canUsePartnerOnboardingFee(role)).toBe(false);
-    },
-  );
-});
 
 describe('onboardingFeeFailureMessage', () => {
   it('uses the message of an API error', () => {

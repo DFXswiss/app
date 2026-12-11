@@ -13,6 +13,7 @@ import {
   createPaymentLink,
   createUser,
   e2eMail,
+  openToAnonymousInvoices,
   TEST_COUNTERPARTY_IBAN,
   TEST_IBAN,
 } from './fixtures/factories';
@@ -455,13 +456,6 @@ test.describe('SEPA + misc e2e', () => {
   });
 
   test('/stickers valid Lightning payment route validates and enables Download', async ({ page }) => {
-    // The e2e API (ENVIRONMENT=loc) has the product switches paymentLinks and lightning off on develop, so the
-    // payment-link routes are unmounted; DFXswiss/backend#6730 switches them on as in production and
-    // DFXswiss/app#1809 removes this mark. Declared in docs/test-architecture.md (reality declaration, payment links).
-    test.fixme(
-      true,
-      'payment links and Lightning are off in the e2e API (loc) until DFXswiss/backend#6730; DFXswiss/app#1809 runs this case',
-    );
     // createPaymentLink inserts a Lightning deposit_route + payment_link (SQL factory).
     const user = await createUser({
       walletIndex: nextWalletIndex(),
@@ -471,6 +465,9 @@ test.describe('SEPA + misc e2e', () => {
     });
     const pl = await createPaymentLink(user.jwt, { tag: 'stickers-route', amount: 10 });
     expect(pl.routeId, 'createPaymentLink must return routeId').toBeTruthy();
+    // /stickers is anonymous: the API shows the route only while its owner is open to anonymous invoices
+    // (DFXswiss/backend#6213); see openToAnonymousInvoices.
+    await openToAnonymousInvoices(user.userDataId);
 
     await page.goto('/stickers');
     await page.waitForLoadState('networkidle');
