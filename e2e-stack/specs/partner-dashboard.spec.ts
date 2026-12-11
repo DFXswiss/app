@@ -59,7 +59,7 @@ interface PaymentSummary {
     transactions: { buy: number; sell: number; swap: number; total: number };
   }>;
   currency: string;
-  fiat: PaymentSummaryBreakdown[];
+  fiats: PaymentSummaryBreakdown[];
   from: string;
   granularity: string;
   incompleteAmounts: number;
@@ -345,7 +345,7 @@ interface ExpectedSummaryBase {
   transactions: number;
   averageVolume: string;
   assets: ExpectedBreakdown[];
-  fiat: ExpectedBreakdown[];
+  fiats: ExpectedBreakdown[];
   blockchains: ExpectedBreakdown[];
   paymentMethods: ExpectedBreakdown[];
 }
@@ -401,38 +401,40 @@ function expectedBuckets(
   }));
 }
 
-const CHF_30_BREAKDOWNS: Pick<ExpectedSummary, 'averageVolume' | 'assets' | 'fiat' | 'blockchains' | 'paymentMethods'> =
-  {
-    averageVolume: '1250.00',
-    assets: [{ key: 'ETH', volume: '1250.00', transactions: 1 }],
-    fiat: [{ key: 'CHF', volume: '1250.00', transactions: 1 }],
-    blockchains: [{ key: 'Ethereum', volume: '1250.00', transactions: 1 }],
-    paymentMethods: [{ key: 'bank-transfer', volume: '1250.00', transactions: 1 }],
-  };
+const CHF_30_BREAKDOWNS: Pick<
+  ExpectedSummary,
+  'averageVolume' | 'assets' | 'fiats' | 'blockchains' | 'paymentMethods'
+> = {
+  averageVolume: '1250.00',
+  assets: [{ key: 'ETH', volume: '1250.00', transactions: 1 }],
+  fiats: [{ key: 'CHF', volume: '1250.00', transactions: 1 }],
+  blockchains: [{ key: 'Ethereum', volume: '1250.00', transactions: 1 }],
+  paymentMethods: [{ key: 'bank-transfer', volume: '1250.00', transactions: 1 }],
+};
 const CHF_LONG_BREAKDOWNS: Pick<
   ExpectedSummary,
-  'averageVolume' | 'assets' | 'fiat' | 'blockchains' | 'paymentMethods'
+  'averageVolume' | 'assets' | 'fiats' | 'blockchains' | 'paymentMethods'
 > = {
   averageVolume: '875.00',
   assets: [{ key: 'ETH', volume: '1750.00', transactions: 2 }],
-  fiat: [{ key: 'CHF', volume: '1750.00', transactions: 2 }],
+  fiats: [{ key: 'CHF', volume: '1750.00', transactions: 2 }],
   blockchains: [{ key: 'Ethereum', volume: '1750.00', transactions: 2 }],
   paymentMethods: [
     { key: 'bank-transfer', volume: '1250.00', transactions: 1 },
     { key: 'on-chain', volume: '500.00', transactions: 1 },
   ],
 };
-const EUR_BREAKDOWNS: Pick<ExpectedSummary, 'averageVolume' | 'assets' | 'fiat' | 'blockchains' | 'paymentMethods'> = {
+const EUR_BREAKDOWNS: Pick<ExpectedSummary, 'averageVolume' | 'assets' | 'fiats' | 'blockchains' | 'paymentMethods'> = {
   averageVolume: '980.00',
   assets: [{ key: 'ETH', volume: '980.00', transactions: 1 }],
-  fiat: [{ key: 'EUR', volume: '980.00', transactions: 1 }],
+  fiats: [{ key: 'EUR', volume: '980.00', transactions: 1 }],
   blockchains: [{ key: 'Ethereum', volume: '980.00', transactions: 1 }],
   paymentMethods: [{ key: 'on-chain', volume: '980.00', transactions: 1 }],
 };
-const USD_BREAKDOWNS: Pick<ExpectedSummary, 'averageVolume' | 'assets' | 'fiat' | 'blockchains' | 'paymentMethods'> = {
+const USD_BREAKDOWNS: Pick<ExpectedSummary, 'averageVolume' | 'assets' | 'fiats' | 'blockchains' | 'paymentMethods'> = {
   averageVolume: '321.00',
   assets: [{ key: 'ETH', volume: '321.00', transactions: 1 }],
-  fiat: [{ key: 'USD', volume: '321.00', transactions: 1 }],
+  fiats: [{ key: 'USD', volume: '321.00', transactions: 1 }],
   blockchains: [{ key: 'Ethereum', volume: '321.00', transactions: 1 }],
   paymentMethods: [{ key: 'bank-transfer', volume: '321.00', transactions: 1 }],
 };
@@ -483,7 +485,7 @@ async function assertSummary(
   await expect(page.getByTestId('kpi-transactions')).toContainText(String(expected.transactions));
   await expect(page.getByTestId('kpi-avg')).toContainText(displayMoney(expected.averageVolume, expected.currency));
   await expectBreakdown(page, 'bars-assets', summary.assets, expected.assets, expected.currency);
-  await expectBreakdown(page, 'bars-fiat', summary.fiat, expected.fiat, expected.currency);
+  await expectBreakdown(page, 'bars-fiat', summary.fiats, expected.fiats, expected.currency);
   await expectBreakdown(page, 'bars-blockchains', summary.blockchains, expected.blockchains, expected.currency);
   await expectBreakdown(
     page,
