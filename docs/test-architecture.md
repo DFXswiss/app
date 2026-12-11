@@ -984,7 +984,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The passkey wallet dialog unit test replaces scrolling.**
   `src/__tests__/passkey-wallet-dialogs.test.tsx` stubs `scrollIntoView`; a green run does not prove that a real browser scrolls the note clear of the sticky title.
 - **The passkey wallet dialog unit test replaces the settings context.**
-  In `src/__tests__/passkey-wallet-dialogs.test.tsx`, `translate` returns the key, `availableLanguages` is a fixed list of four languages and `changeLanguage` is a stub. A green run does not prove a real translation, the real language list from the DFX API, or that a chosen language is applied and saved.
+  In `src/__tests__/passkey-wallet-dialogs.test.tsx`, `translate` returns the key with its placeholders filled, `availableLanguages` is a fixed list of four languages and `changeLanguage` is a stub. A green run does not prove a real translation, the real language list from the DFX API, or that a chosen language is applied and saved.
 - **The passkey currency unit test replaces storage.**
   `src/__tests__/passkey-price.test.ts` makes `localStorage` throw in one case; a green run does not prove a real browser storage failure.
 - **The passkey chart unit test feeds hand-written wallet-api histories.**
@@ -995,6 +995,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `src/__tests__/passkey-portfolio-chart.test.tsx` and `src/__tests__/passkey-asset-list.test.tsx` stub `useSettingsContext` so `translate` returns the key (in the chart test with its placeholders filled) and `locale` is fixed to `en-US`, and pass hand-written portfolio, history and registry answers. A green run does not prove a real translation, the number or date format of another locale, how the chart looks, that a screen reader announces its summary, or the shape of a real wallet-api answer.
 - **The recovery-phrase sheet unit test checks warnings, order and focus in jsdom only.**
   `src/__tests__/passkey-wallet-dialogs.test.tsx` renders the words sheet alone with test callbacks for reveal, done and close and asserts the order of the six warnings, the blocked reveal, the focus on the words heading and the reset after unmount in jsdom. A green run does not prove that a real screen reader announces the warnings, the reveal hint or the words, that the passkey is really asked for, or how the sheet looks.
+- **The recovery-phrase sheet unit test replaces the self-check helpers of `@dfx.swiss/wallet`.**
+  `src/__tests__/passkey-wallet-dialogs.test.tsx` replaces `pickRecoveryChallenge`, `recoveryWordOptions` and `checkRecoveryWord` with a deterministic stand-in (fixed positions 2, 5 and 11, the asked word among the first other words of the list, exact comparison). A green run proves that the sheet asks every position it gets, hides the words during the check, shows the wrong and right states, names a run with a wrong choice at the end instead of calling every word correct, moves the focus to the new heading when the check opens and when it goes back, goes back to the words, closes with Done and asks at most as many positions as there are words; it does not prove the random positions, the random choices or the comparison of the real package (tested in DFXswiss/packages `recovery-challenge.test.ts`).
 - **`src/__tests__/passkey-desk.test.tsx`: recovery export substitute.**
   `exportMnemonic` on the replaced wallet client resolves fixed words or rejects with `PasskeyInvalid`. A green run proves that the desk calls it only after every warning is confirmed and drops the words on Done, Cancel, Escape and a ring change; it does not prove the real passkey prompt, the real seed export of the SDK or a real browser error.
 - **The history unit test replaces the settings context.**
@@ -1028,7 +1030,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts`: in-app and operating-system reports.**
   The in-app, iPhone in-app and old-system shots set user agents for Telegram, iPhone and iOS 16.0; a green run does not prove a real in-app browser, iPhone or running iOS 16.0.
 - **`e2e/passkey-wallet.spec.ts`: recovery-phrase warnings.**
-  The recovery shots tick the six warnings with Playwright's `check()` and then press «Show recovery phrase»; the words come from the fixed authenticator below. The revealed-word shots check that each of the twelve rows renders a word and then mask `passkey-recovery-words` in the screenshot. A green run does not prove that a person read the warnings, a real passkey prompt, or that the words were written down.
+  The recovery shots tick the six warnings with Playwright's `check()` and then press «Show recovery phrase»; the words come from the fixed authenticator below. The revealed-word shots check that each of the twelve rows renders a word and then mask `passkey-recovery-words` in the screenshot; the self-check shots (`passkey-desk-recovery-check*.png`, `passkey-wallet-words-check*.png`) mask the choice buttons the same way, because each shows a recovery word. A green run does not prove that a person read the warnings, a real passkey prompt, or that the words were written down.
 - **`e2e/passkey-login.spec.ts` and `e2e/passkey-wallet.spec.ts`: fixed authenticator and wallet routes.**
   The desk and ceremony shots use a fixed in-page authenticator and one wallet fixture; recovery words and receive addresses derive from the fixed PRF bytes in `e2e/passkey-desk-authenticator.ts`. That authenticator's `credentials.get` ignores `allowCredentials`. A green run does not prove a real WebAuthn signature, authenticator PRF output or wallet address, and it does not prove that the browser offers only the stored credential when locking. `src/__tests__/wallet-client.test.ts` proves only that the wallet client passes the stored credential id to the ceremony; no test proves that the real ceremony sets `allowCredentials` or what a real browser offers.
 - **`e2e/passkey-login.spec.ts` and `e2e/passkey-wallet.spec.ts`: wallet-api fixtures.**
@@ -1064,8 +1066,18 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   Some of the stubs above return a promise the test answers or rejects later (`getConfig`, `getBitcoinAccount`, `getBitcoinBalanceHistory`, `syncAddresses`, `credentials`, `diagnostics`), `disconnect` rejects once, and `dfx.wallet.currency` is preset in jsdom's `localStorage`. One test clicks three settings rows inside one `act()`, so the later clicks land before React renders the busy state, and one clicks the card's Settings button behind the open words sheet, which jsdom does not make inert. A green run proves the desk's guards against a second run, a closed sheet, a replaced session and a changed ring in these orders, that «Reload data» and the reload after a send show no total or fiat row from before them from the moment they start (also while `getConfig` and discovery are still open) until the fresh balance history arrives, that such a reload which fails shows «Chart not available» and still no older total, and that the in-memory chart cache is empty after «Use another passkey» and takes no late answer of an older source or an ended session; it does not prove that a real browser can deliver such clicks, the real timing of wallet-api answers, or real browser storage.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
+- **`src/__tests__/passkey-outgoing.test.tsx`: settings-context substitute.**
+  `useSettingsContext` wraps every key in guillemets, and the payments are fixed rows in the shape of wallet-api's
+  `outgoing`. A green run proves which statuses the list shows, their order and that a row opens its page; it does not
+  prove that the real wallet-api lists a payment or moves its status.
+- **Receive scan in the fixtures.**
+  `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-payment.test.ts`, `src/__tests__/passkey-tx-detail.test.tsx`
+  and the gate fixtures (`e2e/helpers/passkey-wallet.ts`, `e2e/helpers/passkey-spec.ts`) answer
+  `BitcoinSend.receiveAccount()` with an emulation of wallet-api's receive scan: of the sent addresses they watch
+  max(5, used + 5), name the receive index after the last used one and whether every address is used. A green run does
+  not prove the real scan; wallet-api tests it against its database.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: wallet-api account substitute.**
-  `useWalletApi` is a stub whose `getConfig` and `getBitcoinAccount` answer fixed rows with `txid`, `confirmed`, `height`, `time`, `confirmations`, `netAmount`, `fee` and `direction`, with `historyComplete` true, false or left out, and the key ring derives fake `bc1qaddress<n>` addresses. A green run does not prove that the real wallet-api caps a history and sets `historyComplete: false`, nor that the real wallet-api returns those fields, those types or that confirmation count, nor that the published SDK types the history row that way.
+  `BitcoinSend.receiveAccount()` of the wallet client is a stub that answers fixed history rows with `txid`, `confirmed`, `height`, `time`, `confirmations`, `netAmount`, `fee` and `direction`, with `historyComplete` true, false or left out, and with `outgoing` and `unresolvedPayment` entries with the statuses `queued`, `rejected` and `confirmed`; `useWalletApi` only answers `getConfig`, and the key ring derives fake `bc1qaddress<n>` addresses. A green run does not prove that the real wallet-api caps a history and sets `historyComplete: false`, returns those fields, those types or that confirmation count, lists a payment in `outgoing` or `unresolvedPayment` or moves its status, nor that the published SDK types the answer that way.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: settings-context and clipboard substitutes.**
   `useSettingsContext` returns the key with `{{count}}` filled in and a fixed `en-US` locale, and `navigator.clipboard` is replaced by a stub that resolves, rejects or is missing. A green run does not prove a real translation, the date format of another locale, or that a real browser grants clipboard access.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: block-explorer links are not followed.**
@@ -1113,7 +1125,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   a broadcast. It does not prove a prepared, verified, signed or submitted payment, and it does
   not prove a PSBT the SDK accepts for the fixed ring.
 - **`e2e/passkey-wallet.spec.ts`: Bitcoin account error.**
-  The offline shot answers `bitcoin/BitcoinRegtest/account` with 502 `OutboundRequestFailed`; a green run does not prove the real service returns it.
+  The offline shot answers `bitcoin/BitcoinRegtest/account` with wallet-api's refusal 429 `AccountRateLimited` in its real shape (`message` the code, `userMessage`, `retryable`), and the toast shows the sentence; a green run does not prove when the real service answers it.
 - **`e2e/passkey-wallet.spec.ts`: paused clock.**
   The offline shot holds the account response and pauses Playwright's clock before releasing it; a green run does not prove how long a real browser shows the toast.
 - **`e2e/passkey-login.spec.ts`, `e2e/passkey-wallet.spec.ts` and `e2e/wallet-entry.spec.ts`: viewport expansion.**
@@ -1136,11 +1148,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**
   The creating shots open the welcome step and press Create wallet while `navigator.credentials.create` returns a promise that never settles. A green run does not prove a real passkey prompt or a real authenticator.
+- **`e2e/passkey-wallet.spec.ts`: fixed random source for the recovery self-check.**
+  After the words are shown, the recovery shot replaces `crypto.getRandomValues` in the page with one that returns zero bytes, so the self-check always asks positions 1, 2 and 3 and offers the choices in one order (desktop and mobile); a green run does not prove the random positions and choices a user gets.
+- **`e2e/passkey-login.spec.ts` and `src/__tests__/passkey-welcome.test.tsx`: the welcome help link is not followed.**
+  Both check only the `href` of «How to open your wallet with your 12 words, without DFX» (`https://docs.dfx.swiss/<language>/wallet-exit.html`) and its new-tab attributes, and so does the full-stack case of `e2e-stack/specs/passkey-wallet.spec.ts`; a green run does not prove that docs.dfx.swiss serves that page.
 - **The emergency recovery-word full-stack cases plant a passkey and refuse wallet-api.**
   `e2e-stack/specs/passkey-emergency-words.spec.ts` (M-03 part A) opens `/wallet` on the loc relying party through
   the forwarder with a Chromium virtual authenticator, creates a resident passkey with `navigator.credentials.create`
   in the page before the visitor's clicks (the starting state: a passkey already on the device), and refuses every
-  request to `/v1/wallet/*` with `page.route` (`connectionrefused`), like a wallet-api that is down. Three cases use
+  request to `/v1/wallet/*` with `page.route` (`connectionrefused`), like a wallet-api that is down. Four cases use
   the authenticator of `e2e-stack/specs/passkey-virtual-authenticator.ts` (fixed PRF bytes); the case without PRF
   adds a virtual authenticator without that wrapper and an init script that keeps the browser's `extension:prf`
   report true and reports user activation as active. A green run proves that the visitor reaches the 12 words, a
@@ -1148,7 +1164,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   same passkey gives the same words again; that the export sends no request to wallet-api; that a login without an
   answer from wallet-api highlights the link; that a prompt which ends without a passkey (no passkey on the device;
   the browser answers NotAllowedError) shows the closed-prompt message, no words, and reaches the words on the next
-  try; and that an authenticator without PRF output shows the no-PRF message and no words. A further case runs
+  try; that an authenticator without PRF output shows the no-PRF message and no words; and that the voluntary
+  self-check (M-22) in the emergency dialog hides the words, rejects a wrong choice, ends with the not-at-first-try
+  message, shows the same words again and sends no request at all. A further case runs
   against the harness's wallet-api (see "wallet-api in the harness"): the visitor creates a wallet with the PRF
   authenticator of `e2e-stack/specs/fixtures/passkey-wallet.ts`, reloads, and logs in while front-api's link to
   wallet-api is switched off (front-api answers 503); a green run proves that this outage highlights the link, that the words derive the
@@ -1191,7 +1209,30 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   from the wallet) is not exercised by these cases yet. The case with a failing price source
   deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
   does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
-  to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api.
+  to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api. The
+  case with a submission that got no answer switches wallet-link off the same way between Confirm and the submit,
+  so the outcome is unknown; it does not prove a submission that reached wallet-api and only lost its answer. The
+  receive-index case uses up the account's real budget of account requests (it sends the wallet's own account
+  request again until wallet-api answers 429 `AccountRateLimited`) before it logs in; a green run reaches
+  «The receive address is not known yet» only through that refused account request, and does not prove the
+  screen for an account answer without `receiveIndex` or while the account is still syncing (`complete: false`).
+  The double-spend case spends the wallet's coins from the node with the wallet's own key (`tprv` from its recovery
+  words, in a descriptor wallet of the node) between **Check the payment** and **Confirm and send**, and mines the
+  spend; it proves the refusal after signing (`BroadcastRejected`, no **Try again**), the row **Refused by the Bitcoin
+  network** and the transaction page of a payment that is only in wallet-api's outbox, not another reason of the node.
+  A green run does not prove the row **Being sent** or a prepare refused with `PaymentUnresolved` while a payment is
+  queued: the sync service's broadcaster runs every 5 seconds and the harness has no switch for its node access, so
+  a check would race the job. It does not prove **Could not be sent** (`failed`), which wallet-api reaches only after
+  24 hours of tries, or a `submit-refused` that offers **Try again** (a retryable refusal of the submit). The bank sale
+  from the passkey wallet is not exercised at all (see above): the stack's API offers no Bitcoin sale on regtest, so
+  neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,
+  `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
+  documented answers.
+  `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
+  Chromium's fake camera playing a video of the QR code of a fixed regtest address
+  (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the
+  frames with its own decoder as Safari, Firefox and Chrome on Windows and Linux do. A green run does not prove how a
+  real camera or lens reads a code, nor the native `BarcodeDetector` of Chromium on Android, ChromeOS and macOS.
   `e2e-stack/specs/passkey-wallets.spec.ts` runs the further wallets (switch `walletManagement`) the same way; the
   keys and addresses the visitor brings are made in the test. The QR scan of the import runs with Chromium's fake
   camera, which plays a video of the QR code of a key made in the test (`e2e-stack/specs/fixtures/qr-camera.ts`), so
@@ -1232,6 +1273,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `npm run start:stg` or `start:dev` (port 3001, `loc.json` feature switches), and wallet-api's `PASSKEY_LOCAL_ORIGIN`
   names those ports; that the development server on port 3001 works against the deployed STG or DEV wallet-api is
   not proven by them.
+- **The hardware wallet full-stack case has no device.** `e2e-stack/specs/hardware-wallet.spec.ts` opens
+  `/wallet/hardware` from the settings of a real passkey wallet in the same harness. It plants nothing and answers no
+  request. A green run proves only the page of an open wallet with the pinned wallet management client: the connect
+  buttons this Chromium offers, only `GET wallet/wallets` asked, and the load error, because the harness runs
+  wallet-api in its local environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub
+  wallets of wallet-api#93 are merged). It does not prove connecting a Ledger, Trezor or BitBox02, registering an
+  account key, the address check on the device or a payment from it; those cases are `test.fixme` until
+  `walletManagement` is on in the wallet-api the harness runs and a device emulator is there.
 - **`e2e-stack/specs/passkey-wallet.spec.ts`: Bitcoin Core stands in for the other wallet of "Open your wallet
   outside DFX".** The case gives the descriptors of the sheet to the harness's bitcoind, which plays the standard
   wallet (Sparrow, BlueWallet, Electrum or Blockstream App) a user would open. A green run proves that Bitcoin Core
@@ -1361,7 +1410,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`src/__tests__/connect-passkey.test.tsx`: wallet name reaches only the stubbed client.**
   The stubbed `createWalletClient().register` records the name the welcome step hands over. A green run proves the trimmed name, the default name and the same name on Try again reach that stub, and that a stub rejection whose `code` names the wallet name (`invalid-wallet-name`) brings back the welcome step with the name kept, the rejection sentence on the focused field and no ceremony until the name changes. It does not prove the code the real `@dfx.swiss/wallet` WalletError carries for an invalid name, nor that the passkey the device saves carries the name (see the wallet-client entry below).
 - **`src/__tests__/passkey-welcome.test.tsx` and `src/__tests__/passkey-wallet-name.test.ts`: welcome step without a ceremony.**
-  `src/__tests__/passkey-welcome.test.tsx` stubs `useSettingsContext` so `translate` returns the key with `{{max}}` filled in, and `onCreate` and `onBack` are test functions. jsdom drops the gradient background, so the test checks the shared card background as a value. A green run proves the texts, the focus on the heading and on the invalid field, the validation messages (including the 64-byte limit), that a `nameError` handed in by the parent shows on the focused field and blocks `onCreate` until the name changes, `aria-invalid` and `aria-describedby`, and that a valid name reaches `onCreate` trimmed from the button and from Enter. For `PasskeyCreating`, it proves the focused centred H2 and signup frame, the wallet card and its SVG marker with the chosen name, the animated loader and reduced-motion source, the centred browser-confirmation status, and the grey-and-white Cancel button calling `onCancel`. It does not prove a real translation, the rendered card picture, the mountain or loader images being served, a real browser prompt, or that a real browser keeps the click's user activation through to the passkey prompt. `src/__tests__/passkey-wallet-name.test.ts` builds the default name from fixed local `Date` values; a green run does not prove it equals the name the wallet package writes at the same moment or in another time zone. Its length, byte and character cases mirror the rule `@dfx.swiss/wallet` 1.0.0-beta.10 documents for `register({ walletName })` (1–64 code points, at most 64 UTF-8 bytes, no control, separator or bidi characters); a green run does not prove the real SDK accepts and refuses exactly the same names, and its invalid-name cases use hand-written error codes.
+  `src/__tests__/passkey-welcome.test.tsx` stubs `useSettingsContext` so `translate` returns the key with `{{max}}` filled in and `language` is a test value (none or `DE`), and `onCreate` and `onBack` are test functions. jsdom drops the gradient background, so the test checks the shared card background as a value. A green run proves the texts, the focus on the heading and on the invalid field, the validation messages (including the 64-byte limit), that a `nameError` handed in by the parent shows on the focused field and blocks `onCreate` until the name changes, `aria-invalid` and `aria-describedby`, and that a valid name reaches `onCreate` trimmed from the button and from Enter. For `PasskeyCreating`, it proves the focused centred H2 and signup frame, the wallet card and its SVG marker with the chosen name, the animated loader and reduced-motion source, the centred browser-confirmation status, and the grey-and-white Cancel button calling `onCancel`. It does not prove a real translation, the rendered card picture, the mountain or loader images being served, a real browser prompt, or that a real browser keeps the click's user activation through to the passkey prompt. `src/__tests__/passkey-wallet-name.test.ts` builds the default name from fixed local `Date` values; a green run does not prove it equals the name the wallet package writes at the same moment or in another time zone. Its length, byte and character cases mirror the rule `@dfx.swiss/wallet` 0.2.0-beta.1 documented for `register({ walletName })` (1–64 code points, at most 64 UTF-8 bytes, no control, separator or bidi characters); the pinned 1.0.0-beta.11 checks the trimmed name in `normalizeWalletName` (not empty, at most 64 UTF-8 bytes, no control, line or paragraph separator, surrogate or bidi characters) and sets no separate code-point limit, so a green run does not prove the real SDK accepts and refuses exactly the same names, and its invalid-name cases use hand-written error codes.
 - **The history unit test replaces the scroll observer.**
   `src/__tests__/passkey-wallet-history.test.tsx` replaces `IntersectionObserver`; a green run does not prove a real scroll observer. Its settings-context stub is declared above.
 - **`src/__tests__/layout.test.tsx`: replaced shell modules.**

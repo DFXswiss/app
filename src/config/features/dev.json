@@ -9,5 +9,6 @@
   "walletPortfolio": true,
   "walletExit": true,
   "walletEmergencyWords": true,
+  "hardwareWallets": true,
   "optionalMails": true
 }

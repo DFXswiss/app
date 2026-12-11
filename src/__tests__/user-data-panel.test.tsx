@@ -3,6 +3,7 @@
 // PUT response for the account it came from.
 
 let mockSession: { role?: string } | undefined = { role: 'Compliance' };
+let mockUser: object | undefined;
 const mockCopy = jest.fn();
 let mockIsCopying = false;
 let mockInRouter = true;
@@ -117,6 +118,11 @@ jest.mock('src/components/compliance/account-access-toggles', () => ({
   },
 }));
 
+// The user of the current session (SessionUserProvider): undefined while not loaded for it.
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({ user: mockUser }),
+}));
+
 jest.mock('src/components/compliance/onboarding-fee-editor', () => ({
   OnboardingFeeEditor: (props: typeof mockOnboardingFeeProps) => {
     Object.assign(mockOnboardingFeeProps, props);
@@ -203,6 +209,7 @@ function rowValue(section: string, key: string): string {
 describe('UserDataPanel', () => {
   beforeEach(() => {
     mockSession = { role: 'Compliance' };
+    mockUser = undefined;
     mockCopy.mockReset();
     mockIsCopying = false;
     mockInRouter = true;
@@ -381,9 +388,14 @@ describe('UserDataPanel', () => {
     });
   });
 
+  // The editor follows the API's accountOnboardingFee capability of the signed-in staff member, not
+  // the role: the API grants it to Admin and SuperAdmin with staff clearance while its switch is on.
   describe('onboarding fee editor', () => {
-    it('shows the editor to an Admin with the account id, users and reload handler', () => {
-      mockSession = { role: 'Admin' };
+    const granted = { capabilities: { accountOnboardingFee: { available: true } } };
+
+    it('shows the editor when the API grants the capability, with the account id, users and reload handler', () => {
+      mockSession = { role: 'SuperAdmin' };
+      mockUser = granted;
       const onAccountAccessChanged = jest.fn();
       const users: UserInfo[] = [
         { id: 42, address: '0x123', role: 'User', status: 'NA', created: '2026-10-29T10:00:00.000Z' },
@@ -405,29 +417,38 @@ describe('UserDataPanel', () => {
       });
     });
 
-    it('hides the editor for a Compliance session', () => {
-      mockSession = { role: 'Compliance' };
+    it('hides the editor when the API reports the capability as not available', () => {
+      mockSession = { role: 'Admin' };
+      mockUser = { capabilities: { accountOnboardingFee: { available: false } } };
+      render(<UserDataPanel userData={detail()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
+
+      expect(screen.queryByTestId('onboarding-fee-editor')).not.toBeInTheDocument();
+    });
+
+    it('hides the editor when the API answer carries no capability', () => {
+      mockSession = { role: 'Admin' };
+      mockUser = { capabilities: {} };
+      render(<UserDataPanel userData={detail()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
+
+      expect(screen.queryByTestId('onboarding-fee-editor')).not.toBeInTheDocument();
+    });
+
+    it('hides the editor while no user is loaded', () => {
+      mockSession = { role: 'Admin' };
       render(<UserDataPanel userData={detail()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
 
       expect(screen.queryByTestId('onboarding-fee-editor')).not.toBeInTheDocument();
     });
 
     it('hides the editor without a reload handler', () => {
-      mockSession = { role: 'Admin' };
+      mockUser = granted;
       render(<UserDataPanel userData={detail()} userDataId={88001} />);
 
       expect(screen.queryByTestId('onboarding-fee-editor')).not.toBeInTheDocument();
     });
 
-    it('hides the editor when the session is unknown', () => {
-      mockSession = undefined;
-      render(<UserDataPanel userData={detail()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
-
-      expect(screen.queryByTestId('onboarding-fee-editor')).not.toBeInTheDocument();
-    });
-
     it('hides the editor when the row belongs to another account than the route', () => {
-      mockSession = { role: 'Admin' };
+      mockUser = granted;
       render(<UserDataPanel userData={detail({ id: 88002 })} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
 
       expect(screen.queryByTestId('onboarding-fee-editor')).not.toBeInTheDocument();

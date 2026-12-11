@@ -35,6 +35,8 @@ const addedHomeKeys = [
   'Paste is not available in this browser.',
   'Clipboard is not available.',
   'QR scanning is not available in this browser.',
+  'QR scanning needs a secure connection (HTTPS). Paste or enter the address below.',
+  'No camera was found. Paste or enter the address below.',
   'This browser has no passkey support',
   'Log in with your passkey',
   'Preparing your login…',
@@ -129,7 +131,7 @@ const addedHomeKeys = [
   'Write the words down on paper in this order and check each one. Do not copy them, take a screenshot or store them on a device. Keep the paper safe and never show it to anyone. DFX will never ask for these words.',
   'Done',
   'Address copied',
-  'DFX home',
+  'Wallet home',
   'Currency',
   'Close',
   'Actions',
@@ -154,10 +156,6 @@ const addedHomeKeys = [
   'Available {{amount}} sats',
   'Send everything',
   'The network fee is taken from the amount.',
-  'Enter an amount above 0 sats.',
-  'That is more than you have.',
-  'Enter a smaller amount, or use Send everything.',
-  'Insufficient funds',
   'Network fee',
   'Fast',
   'Normal',
@@ -169,7 +167,13 @@ const addedHomeKeys = [
   'The payment could not be prepared',
   'Nothing was sent. Try again.',
   'Sending…',
-  'Another payment from this wallet is still being sent.',
+  'Outgoing payments',
+  'Being sent',
+  'Sent, waiting for confirmation',
+  'Refused by the Bitcoin network',
+  'Could not be sent',
+  'The receive address is not known yet. Please try again in a few seconds.',
+  'This wallet could not be loaded. Please try again.',
   'Sent',
   'Back',
   'This payment was already submitted.',
@@ -213,6 +217,19 @@ const addedHomeKeys = [
   'Chart not available',
   'Loading chart',
   '{{label}} over {{period}}: from {{start}} to {{end}}.',
+  'You alone hold your bitcoin. DFX can neither access it nor restore it.',
+  'You can find your 12 recovery words at any time under Settings → Security.',
+  'How to open your wallet with your 12 words, without DFX',
+  'Would you like to check that you wrote them down correctly?',
+  'Check my words',
+  'Check your words',
+  'Look at your paper, not at a screen, and choose the word at each position. You can stop at any time.',
+  'Word no. {{position}}?',
+  'Correct.',
+  'That is not right. Look at your paper again.',
+  'All words you checked are correct.',
+  'You found every word, but not all at the first try. Correct those words on your paper.',
+  'Show the words again',
   // Password wallet of a passkey without PRF.
   'Set your wallet password',
   'Your passkey cannot hold the wallet key on this device. A personal password protects your wallet instead. DFX never sees this password.',
@@ -358,6 +375,30 @@ it('translates the STG/DEV simulation texts in German, French and Italian', () =
       expect(value.trim()).not.toBe('');
       expect(value).not.toBe(key);
     }
+  }
+});
+
+// Sentences of wallet-api's error catalog (`userMessage`) that its payment life cycle added or reworded: the page
+// shows them through these keys, so each must be translated, and the earlier wording must not stay behind.
+const walletApiRefusalKeys = [
+  'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
+  'This payment was already submitted and can no longer be cancelled.',
+  'A payment can only spend the coins of one wallet. Please send from one wallet at a time.',
+  'This imported wallet is not known. Please reload the wallet.',
+  'This wallet cannot be shown this way. Please reload the wallet.',
+];
+
+it("translates wallet-api's added and reworded refusal sentences in German, French and Italian", () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of walletApiRefusalKeys) {
+      expect(typeof home[key]).toBe('string');
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).not.toBe(key);
+    }
+    expect(
+      home['Another payment from this wallet is still being sent. Please wait until it is sent or has failed.'],
+    ).toBeUndefined();
   }
 });
 
