@@ -3368,7 +3368,8 @@ describe('PasskeyDesk with the portfolio', () => {
     clearChartCache();
     mockUseWalletApi.mockImplementation(() => ({
       getConfig: mockGetConfig,
-      getBitcoinAccount: (_blockchain: string, body: { addresses: string[] }) => mockGetAccount(_blockchain, body),
+      getBitcoinAccount: (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) =>
+        mockGetAccount(_blockchain, body),
       getBitcoinFees: mockGetFees,
       getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
       getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
@@ -3387,7 +3388,14 @@ describe('PasskeyDesk with the portfolio', () => {
     mockGetAssets.mockReset();
     mockGetAssets.mockResolvedValue(REGISTRY);
     mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
-    mockGetAccount.mockImplementation((_blockchain: string, body: { addresses: string[] }) => account(2)(body));
+    mockGetAccount.mockImplementation(
+      (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) => account(2)(body),
+    );
+    // The receive index comes from wallet-api's account answer, as in the cases above.
+    mockClient.bitcoinSend.mockImplementation((session: unknown) => ({
+      receiveAccount: () =>
+        mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
+    }));
     mockClient.syncAddresses.mockResolvedValue(undefined);
     // no invitation of an earlier test may make these cases sign in to DFX
     mockConnect.mockResolvedValue(undefined);
