@@ -2171,8 +2171,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
   renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
   The app's feature switch `staffHardwareKey` (on in `loc.json` and `dev.json`, off in `stg.json` and `prd.json`) is
-  tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens without a
-  request, as when the API does not require the proof), `app-routes.test.tsx` (off: `/hardware-key` and
+  tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
+  without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key` and
   `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys" and no "Staff sign-in") and
   `sitemap-personal-iban.test.tsx` (off: neither page listed). The handbook spec and the full-stack cases build with
   `loc.json`, where the switch is on, so a green run of them proves nothing about the position Staging and Production

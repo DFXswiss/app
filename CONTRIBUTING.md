@@ -216,8 +216,8 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
 - `staffHardwareKey` (staff sign-in with a YubiKey): while it is off, the routes `/hardware-key` and
   `/admin/hardware-keys` answer 404 like an unknown path (`featureRoute` in `src/App.tsx`), so neither screen mounts
   and no key is registered, the menu shows neither "Hardware keys" nor "Staff sign-in", the sitemap lists neither page,
-  and `HardwareKeyGate` opens every staff screen as when the API does not require the proof, without a request to the
-  hardware-key routes or to the local helper (also on `/admin/hardware-keys`'s forced proof for Admin, which is
+  and `HardwareKeyGate` opens every staff screen at once, without a request to the hardware-key routes or to the local
+  helper and without the gate's wait for the wallet and its session-expired step (also on `/admin/hardware-keys`'s forced proof for Admin, which is
   unreachable then). `src/__tests__/app-routes.test.tsx`, `src/__tests__/navigation.test.tsx`,
   `src/__tests__/sitemap-personal-iban.test.tsx` and `src/__tests__/hardware-key-gate.test.tsx` test both positions.
   On in `dev` and `loc`, so the full-stack and visual cases of the staff sign-in run; off in `stg` and `prd` until a

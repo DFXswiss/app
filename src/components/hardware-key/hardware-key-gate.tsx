@@ -18,8 +18,8 @@ const NS = 'screens/hardware-key';
 // the next step and without a dead end. When the proof runs out while the screen is open, the screen stays
 // mounted (hidden) behind the gate, so the person continues where they were.
 // proofFor: roles that need the proof on this screen even while the API does not require it yet.
-// Switch staffHardwareKey off: the screen opens as when the API does not require the proof (the same open content,
-// without a request to the hardware-key routes and without proofFor).
+// Switch staffHardwareKey off: the screen opens at once, without a request to the hardware-key routes or the helper,
+// without proofFor, and without the gate's wait for the wallet and its session-expired step.
 export function HardwareKeyGate({ children, proofFor }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
   if (!FeatureFlags.staffHardwareKey) return <OpenContent>{children}</OpenContent>;
   return <ProofGate proofFor={proofFor}>{children}</ProofGate>;
