@@ -651,7 +651,7 @@ test.describe('Compliance review KYC and AML actions', () => {
       kycSteps: [],
       bankDatas: [
         {
-          id: 92725,
+          id: 81001,
           iban: 'CH9300762011623852957',
           name: 'T Customer',
           type: 'User',

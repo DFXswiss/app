@@ -49,6 +49,7 @@ interface FreigabeProps {
 interface BankProps {
   onApprove: (bankDataId: number) => Promise<void>;
   onReject: (bankDataId: number) => Promise<void>;
+  isSaving: boolean;
 }
 
 interface AmlProps {
@@ -1010,6 +1011,36 @@ describe('bank data actions', () => {
     });
     expect(mockUpdateBankData).toHaveBeenCalledTimes(2);
     expect(mockCreateKycLog).not.toHaveBeenCalled();
+  });
+
+  // Staff screens, late answers: a failed decision that answers after A -> B -> A shows nothing on the account now
+  // open and leaves its save lock alone.
+  it('drops a late failed decision after the clerk switched accounts and back', async () => {
+    const view = await renderLoaded();
+    let rejectLate!: (reason: unknown) => void;
+    mockUpdateBankData.mockImplementationOnce(() => new Promise((_, reject) => (rejectLate = reject)));
+    let pending!: Promise<void>;
+    act(() => {
+      pending = mockBankProps?.onApprove(11) ?? Promise.resolve();
+    });
+    await waitFor(() => expect(mockUpdateBankData).toHaveBeenCalledWith(11, expect.anything()));
+    expect(mockBankProps?.isSaving).toBe(true);
+
+    mockRouteId = '43';
+    mockGetUserData.mockResolvedValueOnce({ ...mockData(), userData: { ...mockData().userData, id: 43 } });
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-43')).toBeInTheDocument();
+    mockRouteId = '42';
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-42')).toBeInTheDocument();
+    expect(mockBankProps?.isSaving).toBe(false);
+
+    await act(async () => {
+      rejectLate(new Error('late failure'));
+      await pending;
+    });
+    expect(screen.queryByText('error:late failure')).not.toBeInTheDocument();
+    expect(mockBankProps?.isSaving).toBe(false);
   });
 
   it.each([
