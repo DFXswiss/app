@@ -1,4 +1,5 @@
 const mockSendPasskeyPayment = jest.fn();
+const mockPasskeyResubmit = jest.fn();
 const mockGetBitcoinFees = jest.fn();
 const mockUseWalletApi = jest.fn();
 let mockActiveWallet: string | undefined = 'Passkey';
@@ -17,11 +18,16 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 // passkey-dfx-account is used for real (its dfxLoginAddress is the check under test); only the SDK
 // classes it imports for the login are replaced.
-jest.mock('@dfx.swiss/wallet', () => ({ LoginAutoSigner: jest.fn(), LoginMessageMismatchError: class extends Error {} }));
+jest.mock('@dfx.swiss/wallet', () => ({
+  LoginAutoSigner: jest.fn(),
+  LoginMessageMismatchError: class extends Error {},
+}));
 jest.mock('../components/home/wallet/passkey-host', () => ({ walletEnvForHost: jest.fn() }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
   PASSKEY_LOCKED: 'Open your passkey wallet first.',
+  PASSKEY_PAYMENT_IN_FLIGHT: 'Another payment from this wallet is still being sent.',
   sendPasskeyPayment: (...args: unknown[]) => mockSendPasskeyPayment(...args),
+  passkeyResubmit: (...args: unknown[]) => mockPasskeyResubmit(...args),
 }));
 jest.mock('../contexts/app-handling.context', () => ({ useAppHandlingContext: () => ({ canClose: false }) }));
 jest.mock('../contexts/balance.context', () => ({ useBalanceContext: () => ({ getBalances: jest.fn() }) }));
@@ -43,7 +49,9 @@ jest.mock('../contexts/wallet.context', () => ({
   },
   useWalletContext: () => ({ activeWallet: mockActiveWallet }),
 }));
-jest.mock('../hooks/blockchain-balance.hook', () => ({ useBlockchainBalance: () => ({ getAddressBalances: jest.fn() }) }));
+jest.mock('../hooks/blockchain-balance.hook', () => ({
+  useBlockchainBalance: () => ({ getAddressBalances: jest.fn() }),
+}));
 jest.mock('../hooks/wallets/metamask.hook', () => ({
   useMetaMask: () => ({
     createTransaction: jest.fn(),
@@ -62,7 +70,7 @@ jest.mock('../hooks/wallets/wallet-connect.hook', () => ({
 
 import { act, renderHook } from '@testing-library/react';
 import { DFX_SESSION_MISMATCH } from '../components/home/wallet/passkey-dfx-account';
-import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { getDeskSend, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import { TranslatedError } from '../util/translated-error';
 
@@ -155,6 +163,37 @@ describe('useTxHelper with the passkey wallet', () => {
     const { result: withoutKeys } = renderHook(() => useTxHelper());
     await expect(withoutKeys.current.sendTransaction(sell)).rejects.toThrow('Open your passkey wallet first.');
     expect(mockSendPasskeyPayment).not.toHaveBeenCalled();
+  });
+
+  it('submits a kept sell payment again while it holds the payment slot, and frees it after', async () => {
+    setOpenPasskey(wallet);
+    const failure = { code: 'submit-unknown' };
+    let finish: (value: { txid: string }) => void = () => undefined;
+    mockPasskeyResubmit.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    const { result } = renderHook(() => useTxHelper());
+    const resubmit = result.current.resubmitTransaction(failure);
+    await act(async () => undefined);
+    expect(mockPasskeyResubmit).toHaveBeenCalledWith(failure);
+    expect(getDeskSend()).toMatchObject({ kind: 'sell', session: wallet });
+    // A second resubmit while the first holds the slot is refused before it reaches BitcoinSend.
+    await expect(result.current.resubmitTransaction(failure)).rejects.toThrow(
+      'Another payment from this wallet is still being sent.',
+    );
+    expect(mockPasskeyResubmit).toHaveBeenCalledTimes(1);
+    finish({ txid: 'kept-txid' });
+    await expect(resubmit).resolves.toBe('kept-txid');
+    expect(getDeskSend()).toBeUndefined();
+  });
+
+  it('frees the slot after a failed resubmit and needs an open wallet', async () => {
+    const { result } = renderHook(() => useTxHelper());
+    await expect(result.current.resubmitTransaction({})).rejects.toThrow('Open your passkey wallet first.');
+    act(() => setOpenPasskey(wallet));
+    const refused = { code: 'submit-refused' };
+    mockPasskeyResubmit.mockRejectedValue(refused);
+    const { result: open } = renderHook(() => useTxHelper());
+    await expect(open.current.resubmitTransaction(refused)).rejects.toBe(refused);
+    expect(getDeskSend()).toBeUndefined();
   });
 
   it('has no balance source for the passkey wallet', async () => {
