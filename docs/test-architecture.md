@@ -1072,8 +1072,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The cases register a new passkey wallet through the screen and plant nothing. wallet-api has no route that links a
   DFX account yet, so the section can only show `notLinked`; each case skips itself, with that reason in the report,
   while `GET /v1/wallet/config` of the harness's wallet-api does not report `features.fiatBalances` true (its `loc`
-  environment keeps it off today). A green run does not prove synced balances (`ok`, `stale`), `notSynced`, the sync
-  service reading the DFX API, or the app's handling of 403 `WalletFeatureDisabled`; a skipped run proves nothing.
+  environment keeps it off today). The hand-off case ends at the DFX API's verification request for the new, unverified
+  account (`KYC_REQUIRED` on the order page); the deposit details of a verified customer are covered in
+  `fiat-balance.spec.ts`. A green run does not prove synced balances (`ok`, `stale`), `notSynced`, the sync
+  service reading the DFX API, a hand-off that ends at the deposit details, or the app's handling of 403
+  `WalletFeatureDisabled`; a skipped run proves nothing.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: wallet-api account substitute.**
   `useWalletApi` is a stub whose `getConfig` and `getBitcoinAccount` answer fixed rows with `txid`, `confirmed`, `height`, `time`, `confirmations`, `netAmount`, `fee` and `direction`, with `historyComplete` true, false or left out, and the key ring derives fake `bc1qaddress<n>` addresses. A green run does not prove that the real wallet-api caps a history and sets `historyComplete: false`, nor that the real wallet-api returns those fields, those types or that confirmation count, nor that the published SDK types the history row that way.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: settings-context and clipboard substitutes.**

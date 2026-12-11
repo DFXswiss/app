@@ -73,7 +73,10 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
     await expect(section.getByRole('alert')).toHaveCount(0);
   });
 
-  test('Deposit EUR signs in to the DFX API with the passkey and shows the deposit details of the API', async ({
+  // The wallet is new, so its DFX account is not verified: the DFX API answers the deposit route of such an account
+  // with its verification request, as fiat-balance.spec.ts checks for a customer of KYC level 0. The case ends there;
+  // the deposit details of a verified customer are covered in fiat-balance.spec.ts.
+  test('Deposit EUR signs in to the DFX API with the passkey and shows the verification the API asks for', async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -93,13 +96,15 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
       .getByRole('button', { name: 'Deposit EUR', exact: true })
       .click();
 
+    // The order page was opened with the DFX session of the passkey login: the API answered the route itself, with
+    // its refusal for an unverified account, not with a missing session.
     await expect(page).toHaveURL(/\/fiat-balance\?action=deposit&currency=EUR$/, { timeout: 60_000 });
     const response = await answer;
-    expect(response.status()).toBe(200);
-    const deposit = (await response.json()) as { iban: string; bic: string; reference?: string };
-    const details = page.getByTestId('fiat-deposit-details');
-    await expect(details).toContainText(deposit.iban, { timeout: 30_000 });
-    await expect(details).toContainText(deposit.bic);
-    if (deposit.reference) await expect(details).toContainText(deposit.reference);
+    expect(response.status()).toBeGreaterThanOrEqual(400);
+    expect(response.status()).not.toBe(401);
+    expect(((await response.json()) as { code?: string }).code).toBe('KYC_REQUIRED');
+    await expect(page.getByText('Please complete your verification first.')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Complete verification' })).toBeVisible();
+    await expect(page.getByTestId('fiat-deposit-details')).toHaveCount(0);
   });
 });
