@@ -25,7 +25,10 @@
  * never receives (connection problem, then "Try again" and the touch), and the renewal by touch. One case keeps the api
  * service behind the page: its WebAuthn routes answer HardwareKeyWebAuthnUnavailable (503), and the gate stays on its
  * explanation until the helper answers. A helper registration that the API refuses (HardwareKeyMismatch) inside the
- * sign-in ends on its own screen, and "Try again" runs the helper path again.
+ * sign-in ends on its own screen, and "Try again" runs the helper path again. On the helper path, a revoked YubiKey
+ * that stays plugged in and a YubiKey of another account end on the wrong-key screen without a write; there a genuine
+ * new YubiKey signs in by itself. A blocked staff user gets the blocked screen, and a signature the API refuses gets
+ * its own screen.
  *
  * The staff sign-in and the admin page ask for the proof in every position of the API's hardwareKeyLogin switch (the
  * API's key administration refuses a session without it). The gate of the other staff areas asks only while the API
@@ -137,6 +140,32 @@ async function loginCount(keyId: number): Promise<number> {
     keyId,
   ]);
   return Number(row?.n ?? 0);
+}
+
+/** The login rows of the account, on any of its keys. */
+async function accountLoginCount(account: number): Promise<number> {
+  const row = await queryOne<{ n: string }>('SELECT count(*) AS n FROM hardware_key_login WHERE "userDataId" = $1', [
+    account,
+  ]);
+  return Number(row?.n ?? 0);
+}
+
+/** The rows of this YubiKey (fingerprint), on any account. */
+async function rowsOfKey(fingerprint: string): Promise<{ id: number; userDataId: number; status: string }[]> {
+  return queryRows<{ id: number; userDataId: number; status: string }>(
+    'SELECT id, "userDataId" AS "userDataId", status FROM hardware_key WHERE fingerprint = $1 ORDER BY id',
+    [fingerprint],
+  );
+}
+
+const WRONG_KEY_HEADING = 'This is not your registered YubiKey';
+const WRONG_KEY_HELPER_TEXT = 'The YubiKey plugged in is not the one registered for your account.';
+
+/** The answer of the next helper registration (POST auth/hardwareKey) of this page. */
+function nextRegistration(page: Page) {
+  return page.waitForResponse(
+    (r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey') && r.request().method() === 'POST',
+  );
 }
 
 /** The status changes of the key's Registered events, oldest first. */
@@ -273,6 +302,145 @@ test.describe('Staff hardware-key login', () => {
       expect(staff.signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
       expect(await keyStatus(staff.keyId)).toBe('Revoked');
       expect(await keyCount(staff.account)).toBe(2);
+    });
+
+    // the revoked YubiKey is genuine but registered already: the helper cannot add it again, and the wrong-key screen
+    // re-checks by itself until another YubiKey answers
+    test('a revoked YubiKey that stays plugged in ends on the wrong-key screen; a new one signs in by itself', async ({
+      page,
+    }) => {
+      const staff = await staffWithHelper(page, 42, 'Revoked');
+      staff.helper.attestation = testChainAttestation(staff.key, 31000000 + staff.account);
+      const registration = nextRegistration(page);
+
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
+
+      const answer = await registration;
+      expect(answer.status()).toBe(409);
+      expect(await answer.text()).toContain('HardwareKeyAlreadyRegistered');
+      await expect(page.getByRole('heading', { name: WRONG_KEY_HEADING })).toBeVisible();
+      await expect(page.getByText(WRONG_KEY_HELPER_TEXT, { exact: false })).toBeVisible();
+      expect(staff.signed).toEqual(['enrollment@api.dfx.swiss']);
+      // no new row, the revoked row unchanged, no login row
+      expect(await rowsOfKey(staff.key.fingerprint)).toEqual([
+        { id: staff.keyId, userDataId: staff.account, status: 'Revoked' },
+      ]);
+      expect(await keyCount(staff.account)).toBe(1);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+      await expect(page.getByTestId('hardware-key-gate-content')).toHaveCount(0);
+
+      // the stand-in now holds a genuine new YubiKey: the re-check of the screen signs in, without a click
+      const plugged = createFakeHardwareKey();
+      staff.helper.attestation = testChainAttestation(plugged, 31000000 + staff.account);
+      staff.helper.key = plugged;
+
+      await expectComplianceDashboard(page);
+      expect(staff.signed).toEqual(['enrollment@api.dfx.swiss', 'enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
+      const added = await rowsOfKey(plugged.fingerprint);
+      expect(added).toEqual([expect.objectContaining({ userDataId: staff.account, status: 'Active' })]);
+      await expect.poll(() => loginCount(added[0].id)).toBe(1);
+      expect(await keyStatus(staff.keyId)).toBe('Revoked');
+      expect(await loginCount(staff.keyId)).toBe(0);
+      expect(await keyCount(staff.account)).toBe(2);
+    });
+
+    // a genuine YubiKey of another staff account: the login does not know it on this account, and its registration is
+    // refused as registered already
+    test('a YubiKey active on another account ends on the wrong-key screen and writes nothing', async ({ page }) => {
+      const owner = await loginStaff(44);
+      const foreign = createFakeHardwareKey();
+      const foreignId = await plantHardwareKey(owner.account, foreign, 'Active');
+      const staff = await staffWithHelper(page, 43, 'Active');
+      staff.helper.key = foreign;
+      staff.helper.attestation = testChainAttestation(foreign, 31000000 + staff.account);
+      const registration = nextRegistration(page);
+
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
+
+      const answer = await registration;
+      expect(answer.status()).toBe(409);
+      expect(await answer.text()).toContain('HardwareKeyAlreadyRegistered');
+      await expect(page.getByRole('heading', { name: WRONG_KEY_HEADING })).toBeVisible();
+      await expect(page.getByText(WRONG_KEY_HELPER_TEXT, { exact: false })).toBeVisible();
+      // the login with the foreign YubiKey (HardwareKeyNotRegistered), then the signature of its registration
+      expect(staff.signed).toEqual(['login@api.dfx.swiss', 'enrollment@api.dfx.swiss']);
+      // nothing written: no row for the account, no second row of that YubiKey, no login row on either account
+      expect(await keyCount(staff.account)).toBe(1);
+      expect(await rowsOfKey(foreign.fingerprint)).toEqual([
+        { id: foreignId, userDataId: owner.account, status: 'Active' },
+      ]);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+      expect(await loginCount(foreignId)).toBe(0);
+      await expect(page.getByTestId('hardware-key-gate-content')).toHaveCount(0);
+    });
+
+    // the user is blocked after the first factor; the API refuses the login challenge. The row is restored at the end,
+    // so the next login of this wallet works
+    test('a blocked staff user gets the blocked screen and no sign-in', async ({ page }) => {
+      const staff = await staffWithHelper(page, 45, 'Active');
+      const users = await queryRows<{ id: number; status: string }>(
+        'SELECT id, status FROM "user" WHERE "userDataId" = $1',
+        [staff.account],
+      );
+      await queryRows(`UPDATE "user" SET status = 'Blocked' WHERE "userDataId" = $1`, [staff.account]);
+      try {
+        const challenge = page.waitForResponse((r) =>
+          new URL(r.url()).pathname.endsWith('/auth/hardwareKey/challenge'),
+        );
+
+        await gotoWithSession(page, '/hardware-key', staff.jwt);
+
+        const answer = await challenge;
+        expect(answer.status()).toBe(403);
+        expect(await answer.text()).toContain('HardwareKeyUserInactive');
+        const blocked = page.getByRole('heading', { name: 'The staff area is not available for your account' });
+        await expect(blocked).toBeVisible();
+        expect(staff.signed).toEqual([]);
+        expect(await loginRecorded(staff.keyId)).toBe(false);
+        await expect(page.getByTestId('hardware-key-gate-content')).toHaveCount(0);
+      } finally {
+        for (const user of users) {
+          await queryRows('UPDATE "user" SET status = $2 WHERE id = $1', [user.id, user.status]);
+        }
+      }
+    });
+
+    // the registered key signs another text than the challenge: the API cannot verify it, and the gate does not answer
+    // again by itself
+    test('a signature the API refuses gets its own screen, and "Try again" with a correct one signs in', async ({
+      page,
+    }) => {
+      const staff = await staffWithHelper(page, 46, 'Active');
+      const registered = staff.key;
+      staff.helper.key = {
+        ...registered,
+        sign: (message: string, namespace: string) => registered.sign(`${message}\nforged`, namespace),
+      };
+      await page.clock.install();
+      const verified = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey/verify'));
+
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
+
+      const answer = await verified;
+      expect(answer.status()).toBe(401);
+      expect(await answer.text()).toContain('HardwareKeySignatureInvalid');
+      const refused = page.getByRole('heading', { name: 'The sign-in with your YubiKey did not go through' });
+      await expect(refused).toBeVisible();
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+
+      // longer than the automatic retry of a connection problem (15 s): a refused signature is not sent again by itself
+      await page.clock.fastForward(20_000);
+      await expect(refused).toBeVisible();
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+      await expect(page.getByTestId('hardware-key-gate-content')).toHaveCount(0);
+
+      staff.helper.key = registered;
+      await page.getByRole('button', { name: 'Try again' }).click();
+
+      await expectComplianceDashboard(page);
+      expect(staff.signed).toEqual(['login@api.dfx.swiss', 'login@api.dfx.swiss']);
+      await expect.poll(() => loginCount(staff.keyId)).toBe(1);
     });
 
     test('another plugged-in YubiKey is added next to a Pending key of the account, which stays Pending', async ({

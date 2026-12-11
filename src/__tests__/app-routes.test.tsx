@@ -328,6 +328,14 @@ describe('App routes', () => {
     it('serves the staff sign-in screen itself without a second gate', () => {
       expect(gated).not.toContain('hardware-key');
     });
+
+    it('asks only Admin for the proof on the admin page, the one role its guard admits', () => {
+      const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
+      const gate = element.props.children as JSX.Element;
+
+      expect(gate.type).toBe(HardwareKeyGate);
+      expect(gate.props.proofFor).toEqual(['Admin']);
+    });
   });
 
   describe('switch debugQuery', () => {

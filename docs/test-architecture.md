@@ -2206,6 +2206,19 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     slot certificate signed with that f9 key (`specs/fixtures/hardware-key-attestation.ts`). The API checks it, stores
     the key Active without an approval, and the gate signs in with it at once (enrollment, then login signature).
   - A revoked key: the person adds a new YubiKey through the helper as the first key again; the revoked row stays.
+  - The revoked YubiKey stays plugged in (with a genuine test-chain attestation): its registration answers
+    `HardwareKeyAlreadyRegistered` (409), "This is not your registered YubiKey", no new `hardware_key` row, no login
+    row. The stand-in then answers with a genuine new YubiKey, and the re-check of that screen signs in by itself:
+    a new `Active` row with its login row, the revoked row unchanged.
+  - A YubiKey planted `Active` on another staff account, plugged in for an account with its own active key: the login
+    answers `HardwareKeyNotRegistered`, the registration `HardwareKeyAlreadyRegistered`; the same wrong-key screen,
+    and nothing is written (no row for the account, no second row of that YubiKey, no login row on either account).
+  - A blocked staff user (its `user` row set `Blocked` after the first factor, restored at the end of the case): the
+    login challenge answers `HardwareKeyUserInactive` (403), "The staff area is not available for your account", no
+    signature and no login row.
+  - A signature the API refuses: the stand-in signs another text than the challenge with the registered key, the
+    verification answers `HardwareKeySignatureInvalid` (401), "The sign-in with your YubiKey did not go through", no
+    login row and no retry by itself; "Try again" with a correct signature signs in.
   - A Pending key of the account and another plugged-in YubiKey: the API stores the new key Active, again without an
     approval, and leaves the Pending row `Pending`.
   - The account's own Pending YubiKey plugged in, once as the only key of the account and once next to another active

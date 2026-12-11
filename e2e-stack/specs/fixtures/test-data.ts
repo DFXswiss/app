@@ -72,6 +72,11 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   68: 'Compliance',
   69: 'Compliance',
   // 40 and 41 belong to cross-cutting.spec.ts
+  42: 'Compliance',
+  43: 'Compliance',
+  44: 'Compliance',
+  45: 'Compliance',
+  46: 'Compliance',
   49: 'Compliance',
 } as const;
 

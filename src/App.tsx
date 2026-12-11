@@ -586,7 +586,7 @@ export const Routes = [
         path: 'admin/hardware-keys',
         // the API's hardware-key administration needs a proven session even while the proof is not enforced yet
         element: withSuspense(
-          <HardwareKeyGate proofFor={['Admin', 'SuperAdmin']}>
+          <HardwareKeyGate proofFor={['Admin']}>
             <AdminHardwareKeysScreen />
           </HardwareKeyGate>,
         ),
@@ -809,25 +809,25 @@ function App({ routerFactory, params }: AppProps) {
     <WindowContextProvider>
       <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
         <SessionUserProvider>
-        <BalanceContextProvider>
-          <OrderUIContextProvider>
-            <AppHandlingContextProvider
-              isWidget={params != null}
-              service={params?.service}
-              closeCallback={params?.onClose}
-              params={params}
-              router={router}
-            >
-              <SettingsContextProvider>
-                <WalletContextProvider router={router}>
-                  <DeletedAddressGate router={router}>
-                    <RouterProvider router={router} />
-                  </DeletedAddressGate>
-                </WalletContextProvider>
-              </SettingsContextProvider>
-            </AppHandlingContextProvider>
-          </OrderUIContextProvider>
-        </BalanceContextProvider>
+          <BalanceContextProvider>
+            <OrderUIContextProvider>
+              <AppHandlingContextProvider
+                isWidget={params != null}
+                service={params?.service}
+                closeCallback={params?.onClose}
+                params={params}
+                router={router}
+              >
+                <SettingsContextProvider>
+                  <WalletContextProvider router={router}>
+                    <DeletedAddressGate router={router}>
+                      <RouterProvider router={router} />
+                    </DeletedAddressGate>
+                  </WalletContextProvider>
+                </SettingsContextProvider>
+              </AppHandlingContextProvider>
+            </OrderUIContextProvider>
+          </BalanceContextProvider>
         </SessionUserProvider>
       </DfxContextProvider>
     </WindowContextProvider>
