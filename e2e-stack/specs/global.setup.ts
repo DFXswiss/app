@@ -101,8 +101,8 @@ async function seedDepositAddresses(): Promise<void> {
 /**
  * Staff KYC clearance is seeded for the eight harness roles listed below and for the staff wallets of
  * hardware-key.spec.ts (HARDWARE_KEY_STAFF_WALLETS). A Partner does not need it on the Partner routes;
- * an Admin or SuperAdmin does (the API's staff path there answers STAFF_KYC_REQUIRED and reports the
- * partnerOnboardingFee capability as not available without it), so SuperAdmin is seeded as well.
+ * an Admin or SuperAdmin does (the API's staff path there answers STAFF_KYC_REQUIRED and reports
+ * canManagePartnerOnboardingFee as false without it), so SuperAdmin is seeded as well.
  *
  * Elevated endpoints (Admin/Compliance/Support/RealUnit/Debug) require both a non-empty
  * user_data.verifiedName (set by loginAs) AND the account's user_data.id in the in-memory
