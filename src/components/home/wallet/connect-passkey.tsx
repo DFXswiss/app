@@ -53,6 +53,7 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
+import { RESTORE_CHECK_MS, reloadRemovals, restoreOpenPasskey } from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
@@ -127,6 +128,8 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);
+  // The check of the session the last load kept (startRestore) runs: no ceremony the visitor started.
+  const [restoring, setRestoring] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [view, setView] = useState<SheetView>('idle');
   const [entry, setEntry] = useState<CeremonyEntry>('login');
@@ -218,12 +221,15 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     initialSession: OpenPasskey | undefined,
     step: number,
     registered = false,
+    locked: () => boolean = () => false,
   ): Promise<SheetView | undefined> {
     // A ceremony that was given up, or one during which a session opened (still open, or closed again since: the step
     // counter `step` was taken when run() started it), ends here and after every later wait: its keys are wiped and
     // nothing shows, as for its failure in run(). The direct look at the open session covers a session that opened
-    // just now and that the effect on `open`, which runs after the next render, has not counted yet.
-    const stale = () => abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession;
+    // just now and that the effect on `open`, which runs after the next render, has not counted yet. `locked` tells a
+    // restore that a lock came meanwhile: with no session open before or after, the other checks do not see it.
+    const stale = () =>
+      abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession || locked();
     if (stale()) {
       result.keys?.wipe();
       result.wallets?.wipe();
@@ -441,6 +447,51 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     }
   }
 
+  // A reload, or a new tab of this browser, opens the wallet the last load kept (passkey-reload.ts) without a passkey
+  // prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
+  // entry the screen shows Log in, as before. A password wallet comes back locked and goes on like after its passkey
+  // sign-in: the data key this device kept, otherwise the password step. A lock while that part runs (a DFX logout)
+  // wins as during the restore itself: nothing opens, no password step and no error shows. On a wallet page the
+  // preparing view has no Close meanwhile: Close there starts the wallet over, which would only run this check again.
+  function startRestore(): void {
+    setRestoring(true);
+    void run('login', async (initialSession, step) => {
+      const removals = reloadRemovals();
+      const restored = await restoreOpenPasskey();
+      if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
+      // The password part (seed state, device unlock) asks wallet-api again, and the HTTP client has no timeout: past
+      // RESTORE_CHECK_MS the restore gives up as when wallet-api cannot answer (the entry stays, Log in shows), and a
+      // late answer counts as stale, so a wallet the device unlocked late is wiped and locked.
+      let gaveUp = false;
+      const locked = () => reloadRemovals() !== removals || gaveUp;
+      const opening = remember(restored, initialSession, step, false, locked);
+      opening.catch(() => undefined);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => {
+          gaveUp = true;
+          resolve(undefined);
+        }, RESTORE_CHECK_MS);
+      });
+      try {
+        return await Promise.race([opening, late]);
+      } catch (caught) {
+        if (locked()) return undefined;
+        throw caught;
+      } finally {
+        clearTimeout(timer);
+      }
+    }).finally(() => {
+      if (!unmountedRef.current) setRestoring(false);
+    });
+  }
+
+  // Once, when the screen mounts without an open wallet, and only while the switch `walletReload` is on: off, the
+  // screen shows Log in at once and loads nothing of the wallet for a restore.
+  useEffect(() => {
+    if (FeatureFlags.walletReload && !getOpenPasskey()) startRestore();
+  }, []);
+
   function startLogin(): void {
     void run('login', async (initialSession, step) =>
       remember(await createWalletClient().login(), initialSession, step),
@@ -537,7 +588,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     );
   }
 
-  // /wallet/tx/:txid: after a reload the login above runs first, then the same URL shows the entry.
+  // /wallet/tx/:txid: after a reload the kept session (or the login above) opens first, then the same URL shows the entry.
   if (open && txid) {
     return (
       <StyledVerticalStack gap={2} center full>
@@ -571,7 +622,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     return <PasskeyCreating name={registerNameRef.current} onCancel={cancel} />;
   }
 
-  if (busy) return preparing();
+  if (busy) return preparing(!restoring);
 
   if (view === 'password-set' || view === 'password-unlock') {
     const mode = view === 'password-set' ? 'set' : 'unlock';
