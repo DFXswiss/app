@@ -1,0 +1,201 @@
+.partner-chart {
+  --partner-chart-axis: #566174;
+  --partner-chart-border: #dde5f0;
+  --partner-chart-control: #eef3fa;
+  --partner-chart-tab: #566174;
+  --partner-chart-surface: #ffffff;
+  --partner-chart-text: #0b1426;
+  background: var(--partner-chart-surface);
+  border: 1px solid var(--partner-chart-border);
+  border-radius: 14px;
+  color: var(--partner-chart-text);
+  font-family: inherit;
+  min-width: 0;
+  overflow: hidden;
+  padding: 18px;
+}
+
+.partner-chart__header {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.partner-chart__heading {
+  min-width: 0;
+}
+
+.partner-chart__heading h2 {
+  color: var(--partner-chart-text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.partner-chart__heading p {
+  color: var(--partner-chart-axis);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  line-height: 1.4;
+  margin: 3px 0 0;
+}
+
+.partner-chart__tabs {
+  background: var(--partner-chart-control);
+  border: 1px solid var(--partner-chart-border);
+  border-radius: 999px;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 2px;
+}
+
+.partner-chart__tab {
+  appearance: button;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: var(--partner-chart-tab);
+  cursor: pointer;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  line-height: 16.5px;
+  min-height: 28px;
+  padding: 0 10px;
+}
+
+.partner-chart__tab[aria-selected='true'] {
+  background: var(--partner-chart-surface);
+  box-shadow: inset 0 0 0 1px var(--partner-chart-border);
+  color: var(--partner-chart-text);
+}
+
+.partner-chart__tab:focus-visible,
+.partner-chart__table-control button:focus-visible {
+  outline: 2px solid #1e6ef7;
+  outline-offset: 2px;
+}
+
+.partner-chart__panel {
+  min-width: 0;
+}
+
+.partner-chart__plot {
+  height: 275px;
+  min-width: 0;
+}
+
+.partner-chart__plot .apexcharts-canvas,
+.partner-chart__plot .apexcharts-svg {
+  font-size: 16px !important;
+  line-height: 1.5;
+  max-width: 100%;
+}
+
+/* ApexCharts centres every category label on its tick. Keep the two endpoint
+   labels inside the SVG crop without moving the ticks or the plot itself. */
+.partner-chart__plot .apexcharts-xaxis-texts-g > text:first-child {
+  text-anchor: start !important;
+}
+
+.partner-chart__plot .apexcharts-xaxis-texts-g > text:last-child {
+  text-anchor: end !important;
+}
+
+.partner-chart__plot .apexcharts-xaxis-texts-g > text:only-child {
+  text-anchor: middle !important;
+}
+
+.partner-chart__plot .apexcharts-tooltip,
+.partner-chart__plot .apexcharts-xaxistooltip {
+  border-color: var(--partner-chart-border);
+  color: var(--partner-chart-text);
+}
+
+.partner-chart__empty {
+  align-items: center;
+  color: var(--partner-chart-axis);
+  display: flex;
+  font-size: 14px;
+  justify-content: center;
+  margin: 0;
+  min-height: 192px;
+  text-align: center;
+}
+
+.partner-chart__table-control {
+  margin-top: 8px;
+  min-height: 21px;
+}
+
+.partner-chart__table-control button {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: var(--partner-chart-axis);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0;
+  text-decoration: underline;
+}
+
+.partner-chart__table-wrap {
+  margin-top: 12px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.partner-chart__table {
+  border-collapse: collapse;
+  color: var(--partner-chart-text);
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  line-height: 1.45;
+  width: 100%;
+}
+
+.partner-chart__table caption {
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+.partner-chart__table th,
+.partner-chart__table td {
+  border-bottom: 1px solid var(--partner-chart-border);
+  padding: 8px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.partner-chart__table th:first-child,
+.partner-chart__table td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.partner-chart__table th:last-child,
+.partner-chart__table td:last-child {
+  padding-right: 0;
+}
+
+.partner-chart__table thead th {
+  color: var(--partner-chart-axis);
+  font-weight: 400;
+}
+
+@media (max-width: 760px) {
+  .partner-chart__header {
+    flex-direction: column;
+  }
+}

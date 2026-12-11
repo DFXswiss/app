@@ -1,4 +1,5 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
+import type { JSX } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Feature, FeatureFlags } from 'src/config/feature-flags';
 import { useAdminGuard } from 'src/hooks/guard.hook';
@@ -154,7 +155,10 @@ const sections: PageSection[] = [
   },
   {
     title: 'Partner',
-    pages: [{ path: '/partner/onboarding-fee', label: 'Partner Onboarding Fee' }],
+    pages: [
+      { path: '/partner/onboarding-fee', label: 'Partner Onboarding Fee' },
+      { path: '/partner-dashboard', label: 'Partner Dashboard', feature: 'partnerDashboard' },
+    ],
   },
   {
     title: 'Admin',

@@ -144,6 +144,7 @@ describe('exactFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: false,
       complianceCustomerBankData: true,
+      partnerDashboard: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -182,6 +183,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      partnerDashboard: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -215,6 +217,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      partnerDashboard: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -395,6 +398,13 @@ describe('checkedFeatureFlags', () => {
         FEATURE_FLAG_NAMES.filter((name) => name !== 'complianceCustomerBankData').map((name) => [name, true]),
       ),
       'Feature configuration of test does not set complianceCustomerBankData to true or false',
+    ],
+    [
+      'a configuration without the partner dashboard switch',
+      Object.fromEntries(
+        FEATURE_FLAG_NAMES.filter((name) => name !== 'partnerDashboard').map((name) => [name, true]),
+      ),
+      'Feature configuration of test does not set partnerDashboard to true or false',
     ],
     [
       'a switch that is not true or false',
