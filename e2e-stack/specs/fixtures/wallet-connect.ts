@@ -7,7 +7,8 @@
  *
  * The stand-in speaks the WalletConnect v2 protocol the SDK speaks: the relay's JSON-RPC (`irn_subscribe`,
  * `irn_publish`, `irn_subscription` and the custom publish of `wc_proposeSession`), and the sign protocol on top of
- * it (`wc_sessionPropose`, `wc_sessionSettle`, `wc_sessionRequest`, `wc_sessionEvent`, `wc_sessionDelete`), encrypted
+ * it (`wc_sessionPropose`, `wc_sessionSettle`, `wc_sessionRequest`, `wc_sessionEvent`, `wc_sessionUpdate`,
+ * `wc_sessionDelete`), encrypted
  * as the SDK encrypts it: X25519 key agreement, HKDF-SHA256 and ChaCha20-Poly1305 in envelopes of type 0. The wallet
  * reads the pairing URI the way a person passes it to a wallet app, from the copy button next to the QR code.
  *
@@ -280,13 +281,30 @@ export class PeerWallet implements RelayClient {
     return this.requests.map(({ method }) => method);
   }
 
-  /** Sends a session event, for example `chainChanged` after the user switched the network in the wallet. */
+  /**
+   * Sends a session event, for example `chainChanged` after the user switched the network in the wallet. `chainId` is
+   * the event's scope, which the page accepts only for a chain of the session; the data of a `chainChanged` may name
+   * any chain, also one outside the session.
+   */
   emit(name: string, data: unknown, chainId: number): void {
     this.send(this.requireSession(), {
       id: this.id(),
       jsonrpc: '2.0',
       method: 'wc_sessionEvent',
       params: { event: { name, data }, chainId: `eip155:${chainId}` },
+    });
+  }
+
+  /**
+   * Replaces the session's chains (`wc_sessionUpdate`), as a wallet app does after it added a chain the session did
+   * not list: from then on the page may send requests on those chains.
+   */
+  updateSession(chains: number[]): void {
+    this.send(this.requireSession(), {
+      id: this.id(),
+      jsonrpc: '2.0',
+      method: 'wc_sessionUpdate',
+      params: { namespaces: this.namespaces(chains) },
     });
   }
 
@@ -347,21 +365,13 @@ export class PeerWallet implements RelayClient {
       result: { relay: { protocol: 'irn' }, responderPublicKey: publicKey },
     });
 
-    const chains = this.choice.chains.map((chain) => `eip155:${chain}`);
     this.send(sessionTopic, {
       id: this.id(),
       jsonrpc: '2.0',
       method: 'wc_sessionSettle',
       params: {
         relay: { protocol: 'irn' },
-        namespaces: {
-          eip155: {
-            chains,
-            accounts: chains.map((chain) => `${chain}:${this.wallet.address}`),
-            methods: SESSION_METHODS,
-            events: SESSION_EVENTS,
-          },
-        },
+        namespaces: this.namespaces(this.choice.chains),
         requiredNamespaces: proposal.requiredNamespaces ?? {},
         optionalNamespaces: proposal.optionalNamespaces ?? {},
         sessionProperties: proposal.sessionProperties,
@@ -378,6 +388,19 @@ export class PeerWallet implements RelayClient {
         pairingTopic,
       },
     });
+  }
+
+  /** The session's namespaces for `chains`: the wallet's address on each of them, the methods and events it allows. */
+  private namespaces(chains: number[]): Record<string, unknown> {
+    const caipChains = chains.map((chain) => `eip155:${chain}`);
+    return {
+      eip155: {
+        chains: caipChains,
+        accounts: caipChains.map((chain) => `${chain}:${this.wallet.address}`),
+        methods: SESSION_METHODS,
+        events: SESSION_EVENTS,
+      },
+    };
   }
 
   private async answer({ method, params }: PeerWalletRequest): Promise<WalletAnswer> {
