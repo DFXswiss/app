@@ -17,8 +17,9 @@
  *
  * Pending (test.fixme in each test), switched on in the pull request that brings what it waits for into this
  * repository; until then a test marked so is no run of its function:
- * - every test: e2e-stack/wallet-api.ref on a wallet-api with the merged history (DFXswiss/wallet-api#96), also for a
- *   wallet without a registered descriptor, and its switch dfxHistory on in wallet-api's loc environment;
+ * - every test: the harness's wallet-api (its branch head, or the wallet_api override of full-stack-e2e.yml) with the
+ *   merged history (DFXswiss/wallet-api#96), also for a wallet without a registered descriptor, and its switch
+ *   dfxHistory on in wallet-api's loc environment;
  * - the linked case also: the history grant routes of the DFX API in the harness's API image (POST /v1/historyGrant,
  *   GET /v1/historyGrant/transactions, DELETE /v1/historyGrant/:id) and the credential key pair of wallet-api and its sync service in compose.yml
  *   (WALLET_DFX_CREDENTIAL_PUBLIC_KEY, SYNC_DFX_CREDENTIAL_KEY);
@@ -53,7 +54,7 @@ const LINKED = 'Your DFX account is linked. Its buys, sells, swaps, bank deposit
 const COINTRACKING_HEADER =
   'type,buyAmount,buyAsset,sellAmount,sellAsset,fee,feeAsset,exchange,tradeGroup,comment,date,txid,buyValueInEur,sellValueInEur';
 const WAITS_FOR_HISTORY =
-  'Waits for wallet-api with the merged history (DFXswiss/wallet-api#96) and dfxHistory on in loc in e2e-stack/wallet-api.ref';
+  'Waits for the harness wallet-api with the merged history (DFXswiss/wallet-api#96) and dfxHistory on in its loc environment';
 const WAITS_FOR_LINK = `${WAITS_FOR_HISTORY}, the historyGrant routes of the DFX API in the harness and the credential key pair in compose.yml`;
 const WAITS_FOR_RECEIPTS = `${WAITS_FOR_HISTORY}, and for its business receipts (DFXswiss/wallet-api#97)`;
 

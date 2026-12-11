@@ -972,7 +972,10 @@ test.describe('Passkey business history', () => {
     });
     await openBusinessEntry(page, /Swapped/, 'Swapped');
     await page.getByRole('button', { name: 'Copy transaction ID' }).first().click();
-    await expect(page.getByText('Clipboard is not available.', { exact: true })).toBeVisible();
+    // The status line comes after the chain transactions, below the first screen of the phone: the shot shows it.
+    const status = page.getByText('Clipboard is not available.', { exact: true });
+    await expect(status).toBeVisible();
+    await status.scrollIntoViewIfNeeded();
     await shot(page, 'passkey-business-detail-no-clipboard.png');
   });
 
@@ -980,7 +983,10 @@ test.describe('Passkey business history', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openBusinessEntry(page, /Swapped/, 'Swapped');
     await page.getByRole('button', { name: 'Copy transaction ID' }).first().click();
-    await expect(page.getByText('Transaction ID copied', { exact: true })).toBeVisible();
+    // The status line comes after the chain transactions, below the first screen of the phone: the shot shows it.
+    const status = page.getByText('Transaction ID copied', { exact: true });
+    await expect(status).toBeVisible();
+    await status.scrollIntoViewIfNeeded();
     await shot(page, 'passkey-business-detail-copied.png');
   });
 
