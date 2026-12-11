@@ -1186,6 +1186,25 @@ describe('HomeScreen page service', () => {
     expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
   });
 
+  it('leaves a completed sign-in to its own continuation while the user record still loads', () => {
+    signedIn(['Bitcoin']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+    const { container } = setup('/');
+
+    clickImage(container, 'metamaskrabby');
+    signedIn(['Ethereum']);
+    mockState.user = undefined;
+    fireEvent.click(screen.getByRole('button', { name: 'complete-login' }));
+    // The connect step closes before the user record has arrived: the page is not skipped on the side.
+    fireEvent.click(screen.getByRole('button', { name: 'cancel-connect' }));
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    mockState.user = { id: 1 };
+    redraw();
+
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+  });
+
   it('sends a session of the requested blockchain from the Onramper page straight to /buy, once', () => {
     signedIn(['Ethereum']);
     mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
