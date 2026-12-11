@@ -317,10 +317,42 @@ describe('passkey-reload', () => {
       const kept = keepOpenPasskey(session);
       const forgotten = forgetOpenPasskey();
       await Promise.all([kept, forgotten]);
-      expect(mockStore.set).toHaveBeenCalledTimes(1);
+      // The write that was still running writes nothing of the signed-out session.
+      expect(mockStore.set).not.toHaveBeenCalled();
       expect(stored()).toBeUndefined();
       expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
       expect(mockLogout).toHaveBeenCalledWith(session.token);
+    });
+
+    // A reload right after "Use another passkey": the page may end before the queued removal runs. The marker goes at
+    // once, so the next load does not open what was kept.
+    it('clears the marker at once on a sign-out, before the queued removal runs', async () => {
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      let secretAnswer: (value: unknown) => void = () => undefined;
+      mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+      const next = prfSession(jwt({ exp: Date.now() / 1000 + 3600, n: 'next' }));
+      void keepOpenPasskey(next);
+      expect(window.localStorage.getItem(RELOAD_MARKER)).not.toBeNull();
+      const forgotten = forgetOpenPasskey(next.token);
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      secretAnswer({ secret: SECRET });
+      await forgotten;
+      expect(stored()?.token).not.toBe(next.token);
+    });
+
+    it('leaves the marker of a newer entry of another tab when it ends its own session', async () => {
+      const own = prfSession(jwt({ exp: Date.now() / 1000 + 60, n: 'own' }));
+      await keepOpenPasskey(own);
+      // Another tab keeps a newer session: its entry replaces this one, and its end becomes the marker.
+      const newer = jwt({ exp: Date.now() / 1000 + 3600, n: 'other' });
+      mockStoreData.set(ENTRY, { ...(stored() as object), token: newer, expiresAt: Date.now() + 3_600_000 });
+      window.localStorage.setItem(RELOAD_MARKER, String(Date.now() + 3_600_000));
+      await forgetOpenPasskey(own.token);
+      expect(window.localStorage.getItem(RELOAD_MARKER)).not.toBeNull();
+      expect(stored()?.token).toBe(newer);
+      expect(mockLogout).toHaveBeenCalledWith(own.token);
+      expect(mockLogout).not.toHaveBeenCalledWith(newer);
     });
 
     it('keeps the marker of the entry end in localStorage while an entry is kept, and nothing secret there', async () => {
@@ -374,12 +406,14 @@ describe('passkey-reload', () => {
       await forgetOpenPasskey();
       expect(stored()).toBeUndefined();
 
-      await keepOpenPasskey(prfSession());
+      // An entry that cannot be read is removed as well, and the session this page kept is still ended.
+      const unread = prfSession(jwt({ exp: Date.now() / 1000 + 3600, n: 'unread' }));
+      await keepOpenPasskey(unread);
       mockStore.get.mockRejectedValueOnce(new Error('blocked'));
       mockLogout.mockClear();
       await forgetOpenPasskey();
       expect(stored()).toBeUndefined();
-      expect(mockLogout).not.toHaveBeenCalled();
+      expect(mockLogout.mock.calls).toEqual([[unread.token]]);
     });
 
     // The screen compares the count across the password part of a restore (connect-passkey.tsx).
@@ -520,6 +554,18 @@ describe('passkey-reload', () => {
         accountId: 'account-1',
         bitcoinNetwork: 'regtest',
       });
+      expect(mockKeysFromWords).not.toHaveBeenCalled();
+    });
+
+    // What a page that ended right after a sign-out leaves behind: the entry, without its marker.
+    it('removes an entry without its marker and ends its session, without opening it', async () => {
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      window.localStorage.removeItem(RELOAD_MARKER);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      expect(mockCredentials).not.toHaveBeenCalled();
       expect(mockKeysFromWords).not.toHaveBeenCalled();
     });
 
