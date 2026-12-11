@@ -6,9 +6,8 @@
  * and a sale into the balance that the API answers with its deposit address. Each case reads the API's own answer for
  * the same customer to compare what the page shows; none of them writes the outcome.
  *
- * The balances themselves are shown only in the passkey wallet, from wallet-api; this stack does not start
- * wallet-api (see docs/test-architecture.md), so the wallet section and the hand-off from the wallet are not covered
- * here.
+ * The balances themselves are shown only in the passkey wallet, from wallet-api; the wallet section and the hand-off
+ * from the wallet are covered by passkey-fiat-balances.spec.ts against the harness's wallet-api, not here.
  */
 
 import type { Page } from '@playwright/test';
