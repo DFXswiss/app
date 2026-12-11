@@ -9,6 +9,6 @@
   "ultra": false,
   "walletPortfolio": false,
   "walletExit": false,
-  "walletEmergencyWords": false,
-  "hardwareWallets": false
+  "hardwareWallets": false,
+  "walletCreateOnError": false
 }

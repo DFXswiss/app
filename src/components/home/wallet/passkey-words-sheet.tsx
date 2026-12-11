@@ -25,8 +25,6 @@ interface SelfCheck {
 
 interface PasskeyWordsSheetProps {
   words?: string[];
-  // Shown under the words once they are revealed, e.g. the first address of the emergency export.
-  afterWords?: JSX.Element;
   note?: string;
   busy: boolean;
   returnFocus?: HTMLElement | null;
@@ -42,9 +40,8 @@ export const PASSKEY_WORDS_PASSWORD_HINT =
   'Next, enter the password of this wallet. The words then appear on this screen.';
 
 // The recovery words are offered only through this sheet and only on request: "Export recovery phrase" in the
-// settings, and the emergency link on the login screen (passkey-emergency-words.tsx), which works without
-// wallet-api. Nothing reminds of or requires this backup, on purpose (a business decision, not a defect; see "No forced
-// backup in the passkey wallet" in CONTRIBUTING.md).
+// settings of the open wallet. Nothing reminds of or requires this backup, on purpose (a business decision, not a
+// defect; see "No forced backup in the passkey wallet" in CONTRIBUTING.md).
 //
 // Every point is confirmed on its own before the words are even requested from the passkey.
 // The order runs from what the words are, to who may ask for them, to how they are kept, to the
@@ -82,7 +79,6 @@ const WARNINGS: { label: string; detail: string }[] = [
 
 export default function PasskeyWordsSheet({
   words,
-  afterWords,
   note,
   busy,
   returnFocus,
@@ -254,7 +250,6 @@ export default function PasskeyWordsSheet({
               </li>
             ))}
           </ol>
-          {afterWords}
           <div
             data-testid="passkey-recovery-reminder"
             role="note"
