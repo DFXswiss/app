@@ -1538,10 +1538,28 @@
       "description": "The review of a cancellation: what comes back, the new network fee and the fee paid so far"
     },
     {
+      "id": "home-outgoing-cancelling",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling",
+      "description": "A payment being cancelled (Cancelling…) and a cancelled payment (Cancelled), on the home page"
+    },
+    {
       "id": "tx-cancel-preparing",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
-      "unreachable": "Shows only while wallet-api prepares the cancellation; the fixture answers at once, and a held answer would photograph a spinner text the review replaces.",
-      "description": "Preparing the cancellation… and Sending the cancellation…"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-preparing",
+      "description": "Preparing the cancellation… while wallet-api prepares it"
+    },
+    {
+      "id": "tx-cancel-submit-refused",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-submit-refused",
+      "description": "wallet-api refused the signed cancellation; Try again only where it says the refusal is retryable"
+    },
+    {
+      "id": "tx-cancel-sending",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-sending",
+      "description": "Sending the cancellation… after the user confirmed it"
     },
     {
       "id": "tx-cancel-sent",

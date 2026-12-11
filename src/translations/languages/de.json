@@ -1174,7 +1174,6 @@
     "Preparing the cancellation…": "Stornierung wird vorbereitet…",
     "Sending the cancellation…": "Stornierung wird gesendet…",
     "The cancellation was sent. Its status is shown on this page.": "Die Stornierung wurde gesendet. Ihr Status steht auf dieser Seite.",
-    "Back to your wallet": "Zurück an deine Wallet",
     "New network fee": "Neue Netzwerkgebühr",
     "Network fee paid so far": "Bisher bezahlte Netzwerkgebühr",
     "A cancellation of this payment is being sent. It waits for confirmation.": "Eine Stornierung dieser Zahlung wird gesendet. Sie wartet auf Bestätigung.",
@@ -1185,10 +1184,12 @@
     "This payment is already confirmed and can no longer be cancelled.": "Diese Zahlung ist bereits bestätigt und kann nicht mehr storniert werden.",
     "This payment is still being sent. Please try again in a minute.": "Diese Zahlung wird noch gesendet. Bitte versuche es in einer Minute erneut.",
     "A cancellation of this payment is already being sent.": "Eine Stornierung dieser Zahlung wird bereits gesendet.",
-    "Another payment of this wallet uses the change of this payment. Please wait until it is confirmed.": "Eine andere Zahlung dieser Wallet verwendet das Wechselgeld dieser Zahlung. Bitte warte, bis sie bestätigt ist.",
     "This payment is too small to cancel: the network fee would take all of it.": "Diese Zahlung ist zu klein zum Stornieren: Die Netzwerkgebühr würde alles aufbrauchen.",
     "This payment was cancelled. The amount is back in your wallet.": "Diese Zahlung wurde storniert. Der Betrag ist zurück in deiner Wallet.",
-    "The prepared cancellation does not pay back to this wallet. Nothing was signed.": "Die vorbereitete Stornierung zahlt nicht an diese Wallet zurück. Es wurde nichts signiert."
+    "The prepared cancellation does not pay back to this wallet. Nothing was signed.": "Die vorbereitete Stornierung zahlt nicht an diese Wallet zurück. Es wurde nichts signiert.",
+    "Another payment already spends an output of this payment. Please wait until it is confirmed.": "Eine andere Zahlung gibt bereits einen Ausgang dieser Zahlung aus. Bitte warte, bis sie bestätigt ist.",
+    "Refund to your wallet": "Rückzahlung an deine Wallet",
+    "The cancellation may have been sent. Try again submits this same cancellation again.": "Die Stornierung wurde vielleicht gesendet. «Erneut versuchen» sendet dieselbe Stornierung noch einmal."
   },
   "screens/buy": {
     "You spend": "Du zahlst",

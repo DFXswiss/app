@@ -64,7 +64,7 @@ export const PASSKEY_ERROR_CANCEL_CONFIRMED = 'This payment is already confirmed
 export const PASSKEY_ERROR_CANCEL_NOT_SENT_YET = 'This payment is still being sent. Please try again in a minute.';
 export const PASSKEY_ERROR_CANCEL_PENDING = 'A cancellation of this payment is already being sent.';
 export const PASSKEY_ERROR_CANCEL_DESCENDANTS =
-  'Another payment of this wallet uses the change of this payment. Please wait until it is confirmed.';
+  'Another payment already spends an output of this payment. Please wait until it is confirmed.';
 export const PASSKEY_ERROR_CANCEL_TOO_SMALL =
   'This payment is too small to cancel: the network fee would take all of it.';
 export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The amount is back in your wallet.';

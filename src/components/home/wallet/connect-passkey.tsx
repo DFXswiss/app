@@ -134,6 +134,10 @@ export default function ConnectPasskey(
   const onWalletPage = isWalletArea(location.pathname);
   // Cancel payment of the home screen's Outgoing payments opens the transaction page with its review.
   const startCancel = (location.state as { cancel?: unknown } | null)?.cancel === true;
+  // Read once: the history entry loses it, so Back, Forward or a reload never opens the review (and prepares) again.
+  useEffect(() => {
+    if (startCancel) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+  }, [startCancel, location.pathname, location.search, navigate]);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);

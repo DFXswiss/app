@@ -20,17 +20,20 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate:
 let mockParams: { txid?: string } = {};
 // The page the form shows on: /login by default; the wallet-page cases set a /wallet path.
 let mockPathname = '/login';
+// The history state of the page: Cancel payment of the home screen hands `{ cancel: true }` to the transaction page.
+let mockState: unknown = null;
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: () => mockParams,
-  useLocation: () => ({ pathname: mockPathname }),
+  useLocation: () => ({ pathname: mockPathname, search: '', state: mockState }),
 }));
 
 jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
   __esModule: true,
-  default: ({ txid, onBack }: { txid: string; onBack: () => void }) => (
+  default: ({ txid, onBack, startCancel }: { txid: string; onBack: () => void; startCancel?: boolean }) => (
     <div data-testid="tx-detail">
       {txid}
+      {startCancel ? ' start-cancel' : ''}
       <button type="button" onClick={onBack}>
         tx-back
       </button>
@@ -218,8 +221,27 @@ describe('ConnectPasskey', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockParams = {};
+    mockState = null;
     setOpenPasskey(undefined);
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
+  });
+
+  it('hands Cancel payment of the home screen to the transaction page once and takes it out of the history', async () => {
+    mockParams = { txid: 'abc' };
+    mockPathname = '/wallet/tx/abc';
+    mockState = { cancel: true };
+    mockLogin.mockResolvedValue(session());
+    try {
+      await renderReady();
+      expect(mockNavigate).toHaveBeenCalledWith(
+        { pathname: '/wallet/tx/abc', search: '' },
+        { replace: true, state: null },
+      );
+      await click('Log in');
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc start-cancel');
+    } finally {
+      mockPathname = '/login';
+    }
   });
 
   it('unlocks on a transaction URL and then shows that transaction, with a way back to the wallet', async () => {

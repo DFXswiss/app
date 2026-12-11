@@ -1174,7 +1174,6 @@
     "Preparing the cancellation…": "Preparazione dell’annullamento…",
     "Sending the cancellation…": "Invio dell’annullamento…",
     "The cancellation was sent. Its status is shown on this page.": "L’annullamento è stato inviato. Il suo stato è indicato in questa pagina.",
-    "Back to your wallet": "Torna al tuo wallet",
     "New network fee": "Nuova commissione di rete",
     "Network fee paid so far": "Commissione di rete pagata finora",
     "A cancellation of this payment is being sent. It waits for confirmation.": "È in corso l’invio di un annullamento di questo pagamento. Attende la conferma.",
@@ -1185,10 +1184,12 @@
     "This payment is already confirmed and can no longer be cancelled.": "Questo pagamento è già confermato e non può più essere annullato.",
     "This payment is still being sent. Please try again in a minute.": "Questo pagamento è ancora in fase di invio. Riprova tra un minuto.",
     "A cancellation of this payment is already being sent.": "Un annullamento di questo pagamento è già in fase di invio.",
-    "Another payment of this wallet uses the change of this payment. Please wait until it is confirmed.": "Un altro pagamento di questo wallet usa il resto di questo pagamento. Attendi che sia confermato.",
     "This payment is too small to cancel: the network fee would take all of it.": "Questo pagamento è troppo piccolo per essere annullato: la commissione di rete lo consumerebbe tutto.",
     "This payment was cancelled. The amount is back in your wallet.": "Questo pagamento è stato annullato. L’importo è tornato nel tuo wallet.",
-    "The prepared cancellation does not pay back to this wallet. Nothing was signed.": "L’annullamento preparato non restituisce a questo wallet. Non è stato firmato nulla."
+    "The prepared cancellation does not pay back to this wallet. Nothing was signed.": "L’annullamento preparato non restituisce a questo wallet. Non è stato firmato nulla.",
+    "Another payment already spends an output of this payment. Please wait until it is confirmed.": "Un altro pagamento spende già un’uscita di questo pagamento. Attendi che sia confermato.",
+    "Refund to your wallet": "Rimborso al tuo wallet",
+    "The cancellation may have been sent. Try again submits this same cancellation again.": "L’annullamento potrebbe essere stato inviato. «Riprova» invia di nuovo lo stesso annullamento."
   },
   "screens/buy": {
     "You spend": "Si spende",

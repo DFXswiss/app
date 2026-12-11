@@ -1,0 +1,195 @@
+/**
+ * Cancel payment of the passkey wallet against the real wallet-api (switch `walletBitcoinCancel` of the app, on in
+ * dev.json and loc.json; wallet-api's feature `bitcoinCancel`, on only in its `dev` environment): an unconfirmed payment
+ * of the wallet is cancelled with a replacement that wallet-api prepares, the device signs, and the sync service sends;
+ * once a block holds the replacement the payment is gone and the coins are back. The device is a Chromium virtual
+ * authenticator with the PRF extension; the chain is the regtest chain of the harness (Bitcoin Core with full RBF).
+ *
+ * The cases run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003 against wallet-api
+ * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
+ * `bitcoinCancel` on. A run needs a wallet-api with the route `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`
+ * (DFXswiss/wallet-api#134; until it is merged, the `wallet_api` input of the Full-stack E2E workflow names it). The
+ * first case checks that before any screen.
+ *
+ * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
+ *
+ * What the tests plant: a payment from the funding wallet of the regtest chain to the wallet's receive address, and the
+ * blocks the tests mine. Outcomes are checked on the screen first, then where they land: wallet-api's outbox
+ * (`btc_outgoing_transaction`, `bitcoin_prepared_payment`) and the chain.
+ *
+ * Not covered here (docs/test-architecture.md): the race of a payment mined before its queued replacement
+ * (wallet-api's regtest test `bitcoin-cancel.regtest-spec.ts` stops its sync service for it, which this harness cannot
+ * do per test; the screen of the state `confirmedFirst` is in the visual gate), and hardware wallets.
+ */
+
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import {
+  backToDesk,
+  expectDesk,
+  installPrfAuthenticator,
+  openReceiveAddress,
+  openSendAmount,
+  registerWallet,
+  reloadUntilShown,
+} from './fixtures/passkey-wallet';
+import { blockCount, mempoolTxids, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
+import {
+  setWalletApiReachable,
+  waitFor,
+  waitForAccountSynced,
+  waitForChainTip,
+  walletAccountOfCredential,
+  walletApiGet,
+  walletDb,
+} from './fixtures/wallet-api';
+
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+/** The wallet-api of the DEV build: the one environment of the harness with `bitcoinCancel` on. */
+const ENV = 'dev';
+
+type Outbox = { txid: string; status: string; replaces_txid: string | null; amount: string; fee: string };
+
+const outbox = (accountId: string) =>
+  walletDb<Outbox>(
+    `SELECT txid, status, replaces_txid, amount::text, fee::text FROM btc_outgoing_transaction
+     WHERE wallet_account_id = $1 ORDER BY created_at`,
+    [accountId],
+    ENV,
+  );
+
+/** A funded wallet on the DEV build that sent 15 000 sats, unconfirmed: its account and the payment's txid. */
+async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{ accountId: string; txid: string }> {
+  await allowHostedNames(page);
+  const device = await installPrfAuthenticator(page);
+  await openWalletAt(page, await ensureLocalBuildPage(ENV));
+  await registerWallet(page, name);
+  const address = await openReceiveAddress(page);
+  await backToDesk(page, 'Receive');
+  await payTo(address, 200_000);
+  await mineBlocks(1);
+  await waitForChainTip(await blockCount(), 60_000, ENV);
+  const credentialId = await device.onlyCredentialId();
+  const account = await waitFor(
+    'wallet-api in DEV to store the passkey',
+    () => walletAccountOfCredential(credentialId, ENV),
+    (row) => row !== undefined,
+  );
+  const accountId = account!.wallet_account_id;
+  await waitForAccountSynced(accountId, 90_000, ENV);
+
+  const amount = await openSendAmount(page, await receiverAddress());
+  await amount.getByLabel('Amount (sats)').fill('15000');
+  await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
+  const done = page.getByTestId('passkey-send-done');
+  await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
+  const [sent] = await waitFor(
+    'the payment to be broadcast',
+    () => outbox(accountId),
+    (rows) => rows[0]?.status === 'broadcast',
+  );
+  expect(await mempoolTxids()).toContain(sent.txid);
+  await done.getByRole('button', { name: 'Done' }).click();
+  await expectDesk(page);
+  return { accountId, txid: sent.txid };
+}
+
+test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+  });
+
+  test('wallet-api in DEV has bitcoinCancel on', async () => {
+    const config = await walletApiGet('/v1/wallet/config', ENV);
+    expect((config.body as { features?: Record<string, boolean> }).features?.bitcoinCancel).toBe(true);
+  });
+
+  test('an unconfirmed payment is cancelled from the home screen: replaced in the mempool, then gone for good', async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    const { accountId, txid } = await walletWithUnconfirmedPayment(page, 'E2E cancel wallet');
+
+    // wallet-api says the payment can be cancelled: Outgoing payments offers it, and it opens the review.
+    const outgoing = page.getByTestId('passkey-outgoing');
+    await reloadUntilShown(page, outgoing.getByRole('button', { name: 'Cancel payment' }));
+    await outgoing.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}`));
+    const review = page.getByTestId('passkey-cancel-payment');
+    await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await review.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
+      timeout: 60_000,
+    });
+
+    // The node took the replacement and evicted the payment.
+    const [, replacement] = await waitFor(
+      'the replacement to be broadcast',
+      () => outbox(accountId),
+      (rows) => rows[1]?.replaces_txid === txid && rows[1]?.status === 'broadcast',
+    );
+    const mempool = await mempoolTxids();
+    expect(mempool).toContain(replacement.txid);
+    expect(mempool).not.toContain(txid);
+    await reloadUntilShown(
+      page,
+      page.getByText('A cancellation of this payment is being sent. It waits for confirmation.'),
+    );
+
+    // Once a block holds the replacement, the payment is replaced and its page says so with the refund.
+    await mineBlocks(1);
+    await waitFor(
+      'the payment to be replaced',
+      () => outbox(accountId),
+      (rows) => rows[0]?.status === 'replaced' && rows[1]?.status === 'confirmed',
+    );
+    await page.reload();
+    await expect(page.getByTestId('passkey-cancellation')).toContainText('This payment was cancelled.', {
+      timeout: 60_000,
+    });
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+  });
+
+  test('Keep payment releases the prepared cancellation, and a confirmed payment is cancelled no more', async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    const { accountId, txid } = await walletWithUnconfirmedPayment(page, 'E2E keep wallet');
+    const outgoing = page.getByTestId('passkey-outgoing');
+    await reloadUntilShown(page, outgoing.getByRole('button', { name: 'Cancel payment' }));
+    await outgoing.getByRole('button', { name: 'Cancel payment' }).click();
+    const review = page.getByTestId('passkey-cancel-payment');
+    await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await review.getByRole('button', { name: 'Keep payment' }).click();
+    await expect(review).toHaveCount(0);
+
+    // The prepared replacement is released at once: no live prepared payment replaces the payment, nothing was sent.
+    await waitFor(
+      'the prepared cancellation to be released',
+      () =>
+        walletDb<{ live: string }>(
+          `SELECT count(*)::text AS live FROM bitcoin_prepared_payment
+           WHERE wallet_account_id = $1 AND replaces_txid = $2 AND expires_at > now()`,
+          [accountId, txid],
+          ENV,
+        ),
+      (rows) => rows[0]?.live === '0',
+    );
+    expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
+
+    // The payment is mined: wallet-api answers it cannot be cancelled any more, and the page offers nothing.
+    await mineBlocks(1);
+    await waitFor(
+      'the payment to be confirmed',
+      () => outbox(accountId),
+      (rows) => rows[0]?.status === 'confirmed',
+    );
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+  });
+});

@@ -722,7 +722,46 @@ test.describe('Passkey cancel payment', () => {
     await shot(page, 'passkey-tx-cancel-review.png');
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible();
+    // The page reloaded wallet-api's answer: the cancellation is pending and the payment is no longer offered.
+    await expect(page.getByTestId('passkey-cancellation')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
     await shot(page, 'passkey-tx-cancel-sent.png');
+  });
+
+  test('shows the review while wallet-api prepares the cancellation', async ({ page }) => {
+    await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'hold' });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('Preparing the cancellation…', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-tx-cancel-preparing.png');
+  });
+
+  test('shows the review while the cancellation is sent', async ({ page }) => {
+    await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'ok', submit: 'hold' });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('Sending the cancellation…', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-tx-cancel-sending.png');
+  });
+
+  test('shows a cancellation whose submit wallet-api refused', async ({ page }) => {
+    await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'ok', submit: 'refused' });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment').getByRole('alert')).toBeVisible();
+    await shot(page, 'passkey-tx-cancel-submit-refused.png');
+  });
+
+  test('shows a payment being cancelled and a cancelled payment on the home page', async ({ page }) => {
+    const cancelling = sent({ txid: '5'.repeat(64), cancellable: false, cancellation: cancellation('pending') });
+    const cancelled = sent({ status: 'replaced', cancellable: false, cancellation: cancellation('cancelled') });
+    await openLoadedWallet(page, { account: { outgoing: [cancelling, cancelled] } });
+    const list = page.getByTestId('passkey-outgoing');
+    await expect(list.getByText('Cancelling…', { exact: true })).toBeVisible();
+    await expect(list.getByText('Cancelled', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-home-outgoing-cancelling.png');
   });
 
   test('shows the refusal of wallet-api in the review', async ({ page }) => {
