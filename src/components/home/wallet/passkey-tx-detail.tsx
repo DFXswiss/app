@@ -253,7 +253,8 @@ export default function PasskeyTxDetail({
           {t(cancelNote)}
         </p>
       )}
-      {cancellable && !reviewing && (
+      {/* Only from an answer read after the last close or send: a reload still on its way offers nothing. */}
+      {cancellable && !reviewing && loaded === attempt && (
         <button
           ref={cancelButton}
           type="button"

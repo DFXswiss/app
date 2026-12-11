@@ -234,6 +234,21 @@ describe('Cancel payment on the transaction page', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });
 
+  it('offers no Cancel payment from the answer before a sent cancellation while the reload is on its way', async () => {
+    await renderPage();
+    await openReview();
+    let reloaded: (value: unknown) => void = () => undefined;
+    mockReceiveAccount.mockReturnValueOnce(new Promise((done) => (reloaded = done)));
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+    await act(async () => reloaded(account(PENDING)));
+    await settle();
+    expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(CANCELLATION_TEXTS.pending);
+    expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+  });
+
   it('puts focus on the heading when the closed review leaves no Cancel payment', async () => {
     mockPrepare.mockRejectedValueOnce(
       new ApiException(409, 'PaymentConfirmed', 'PaymentConfirmed', undefined, false, undefined, 'x'),
@@ -294,6 +309,7 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByTestId('passkey-cancel-payment')).not.toBeInTheDocument();
+    await settle();
 
     // The SDK refuses a replacement that does not pay back to this wallet (and releases it itself).
     mockPrepare.mockRejectedValueOnce(Object.assign(new Error('mismatch'), { code: 'cancel-mismatch' }));
@@ -333,6 +349,7 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_NOT_SENT);
     expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await settle();
 
     mockSend.mockRejectedValueOnce(submitError('submit-refused', { retryable: true }));
     mockSubmit.mockRejectedValueOnce(new Error('boom'));
