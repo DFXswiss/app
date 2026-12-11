@@ -22,6 +22,7 @@ import type { Locator, Page } from '@playwright/test';
 import {
   apiGet,
   apiPut,
+  decryptPii,
   expect,
   gotoWithSession,
   loginAs,
@@ -446,17 +447,21 @@ test.describe('RealUnit area', () => {
 
   // The support log rows the API writes for a staff action on the quote (RealUnitStaffAuditService of DFXswiss/backend):
   // one `requested` row before the action and one with its outcome, on the quote's customer, with the clerk's verified
-  // name: 'E2E Test Staff' from loginAs, or 'E2E <role> Clearance' when ensureStaffKycClearance ran after it.
-  async function quoteAuditRows(quoteId: number): Promise<Array<{ message: string; clerk: string | null }>> {
-    return queryRows<{ message: string; clerk: string | null }>(
+  // name: 'E2E Test Staff' from loginAs, or 'E2E <role> Clearance' when ensureStaffKycClearance ran after it. The API
+  // stores support_log.message encrypted, so the rows are filtered after decryptPii, not in SQL.
+  async function quoteAuditRows(quoteId: number): Promise<Array<{ message: string | null; clerk: string | null }>> {
+    const rows = await queryRows<{ message: string | null; clerk: string | null }>(
       `SELECT l.message, l.clerk
          FROM support_log l
          JOIN "user" u ON u."userDataId" = l."userDataId"
          JOIN transaction_request t ON t."userId" = u.id
-        WHERE t.id = $1 AND l.type = 'SupportLog' AND l.message LIKE $2
+        WHERE t.id = $1 AND l.type = 'SupportLog'
         ORDER BY l.id`,
-      [quoteId, `RealUnit quote ${quoteId} %`],
+      [quoteId],
     );
+    return rows
+      .map((row) => ({ message: decryptPii(row.message), clerk: row.clerk }))
+      .filter((row) => row.message?.startsWith(`RealUnit quote ${quoteId} `));
   }
 
   // Deactivates the quote on its detail screen: the API answers 200, the app goes back to the quotes list, the seeded
