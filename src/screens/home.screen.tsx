@@ -192,10 +192,7 @@ function HomeScreenContent(): JSX.Element {
   const showsSignInPage = specialMode != null && specialMode !== SpecialMode.WALLET && currentPageId != null;
   const usesAuthSurface =
     walletDesign &&
-    (showsSignInPage ||
-      connectTo != null ||
-      unfilteredCurrentPage?.id === 'login' ||
-      isWalletChoicePage);
+    (showsSignInPage || connectTo != null || unfilteredCurrentPage?.id === 'login' || isWalletChoicePage);
 
   useEffect(() => {
     const isConnectAddress = connectTo?.type === WalletType.ADDRESS;

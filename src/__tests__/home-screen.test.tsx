@@ -772,30 +772,33 @@ describe('HomeScreen', () => {
     ['/login', 'Log in to DFX', 'Choose how to continue'],
     ['/login/wallet', 'Connect your wallet', 'Choose a wallet to continue'],
     ['/connect', 'Connect your wallet', 'Choose a wallet to continue'],
-  ])('shows the home service grid, not the sign-in card, after Back on the first page of %s', (path, title, subtitle) => {
-    mockState.homeFallback = true;
-    const view = setup(path, true);
+  ])(
+    'shows the home service grid, not the sign-in card, after Back on the first page of %s',
+    (path, title, subtitle) => {
+      mockState.homeFallback = true;
+      const view = setup(path, true);
 
-    // The card of the sign-in route from the first render on, never the service grid in it.
-    expect(mockState.layouts.length).toBeGreaterThan(0);
-    expect(mockState.layouts.every((layout) => layout.backButton === true)).toBe(true);
-    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
-    expect(screen.getByText(subtitle)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'To Child' })).not.toBeInTheDocument();
+      // The card of the sign-in route from the first render on, never the service grid in it.
+      expect(mockState.layouts.length).toBeGreaterThan(0);
+      expect(mockState.layouts.every((layout) => layout.backButton === true)).toBe(true);
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+      expect(screen.getByText(subtitle)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'To Child' })).not.toBeInTheDocument();
 
-    pressBack();
+      pressBack();
 
-    // The grid of /: the page's own description and image tiles, no heading or subtitle of a sign-in.
-    expect(view.container.querySelector('.dfx-wallet-auth')).toBeNull();
-    expect(screen.queryByRole('heading', { name: title })).not.toBeInTheDocument();
-    expect(screen.queryByText('Choose a wallet to continue')).not.toBeInTheDocument();
-    expect(screen.queryByText('Choose how to continue')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'To Child' })).not.toBeInTheDocument();
-    expect(screen.getByText('Home description')).toBeInTheDocument();
-    expect(imageClass(view.container, 'child.jpg')).toBe('cursor-pointer');
-    expect(image(view.container, 'https://example.invalid/home.jpg')).not.toBeNull();
-    expect(readLayout().backButton).toBe(false);
-  });
+      // The grid of /: the page's own description and image tiles, no heading or subtitle of a sign-in.
+      expect(view.container.querySelector('.dfx-wallet-auth')).toBeNull();
+      expect(screen.queryByRole('heading', { name: title })).not.toBeInTheDocument();
+      expect(screen.queryByText('Choose a wallet to continue')).not.toBeInTheDocument();
+      expect(screen.queryByText('Choose how to continue')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'To Child' })).not.toBeInTheDocument();
+      expect(screen.getByText('Home description')).toBeInTheDocument();
+      expect(imageClass(view.container, 'child.jpg')).toBe('cursor-pointer');
+      expect(image(view.container, 'https://example.invalid/home.jpg')).not.toBeNull();
+      expect(readLayout().backButton).toBe(false);
+    },
+  );
 
   it('keeps wallet filtering and source order in the labelled auth choices', () => {
     mockState.pages.wallets.tiles = [
