@@ -1177,7 +1177,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   session's row to now instead of waiting 12 hours; it does not prove the end of the token's own `exp`, which only the
   app's unit tests cover. They read the kept entry through the page, so a green run does not prove what a copy of a
   real browser profile on disk holds; that the browser's key alone does not open the words is a unit test of
-  `passkey-reload.ts` with real WebCrypto.
+  `passkey-reload.ts` with real WebCrypto. Both DEV cases keep wallet-api reachable: a reload while wallet-api cannot
+  answer or hangs (the entry stays, Log in shows after `RESTORE_CHECK_MS`) is covered only by the unit tests of
+  `passkey-reload.ts` and `connect-passkey.tsx`, and so is the reload of a password wallet (only its token is kept).
   `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
   Chromium's fake camera playing a video of the QR code of a fixed regtest address
   (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the

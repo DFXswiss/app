@@ -163,8 +163,8 @@ and visual tests build with `loc.json` and test a feature in the state it has th
 exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
 with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
 `walletPortfolio` on, and `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
-(and wallet-api's `sessionReloadSecret`, on in its `dev` environment). A pull request that changes `stg.json` or `dev.json` changes those cases with it where the
-switch matters to them.
+(and wallet-api's `sessionReloadSecret`, on in its `dev` environment). A pull request that changes `stg.json` or
+`dev.json` changes those cases with it where the switch matters to them.
 
 #### The DFX feature configuration model
 
@@ -1556,10 +1556,11 @@ also 403 while wallet-api's switch is off) removes the entry, no answer keeps it
 only after wallet-api accepted its token (`GET wallet/credentials`); an entry that ended, does not open, or whose token
 wallet-api refuses (a 4xx other than 408 and 429) is removed and the sign-in shows. When wallet-api cannot answer
 (network, 5xx, 408, 429, or no answer within `RESTORE_CHECK_MS`, 8 seconds per step, because the HTTP client has no
-timeout and the screen shows only a spinner while it waits) the entry stays and the sign-in shows. Each step of a restore that waits for wallet-api has its own limit: the token check, the reload
-secret of a PRF wallet, and the password part of a password wallet (seed state and device unlock together), so a
-restore waits at most 16 seconds; a late answer of the password part counts as stale and opens nothing. Every lock
-removes the entry and ends its session on
+timeout and the screen shows only a spinner while it waits) the entry stays and the sign-in shows. Each step of a
+restore that waits for wallet-api has its own limit: the token check, the reload secret of a PRF wallet, and the
+password part of a password wallet (seed state and device unlock together), so a restore waits at most 16 seconds; a
+late answer of the password part counts as stale and opens nothing. Every lock removes the entry and ends its session
+on
 wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block passkey, a DFX logout (`lockOpenPasskey`),
 also on a page that never opened the wallet (the sign-out is sent without waiting for its answer, so a wallet-api that
 hangs holds up no later restore or keep); a lock during a restore wins over it, and a newer sign-in replaces the

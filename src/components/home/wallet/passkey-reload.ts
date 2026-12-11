@@ -32,8 +32,9 @@ export const RELOAD_MAX_MS = 12 * 60 * 60 * 1000;
 // When the kept entry ends, in localStorage: no secret, only a time. It lets the app's start and a DFX logout know
 // without loading the wallet package whether this browser keeps an entry at all.
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
-// How long a restore waits for wallet-api's check of the kept token. The screen shows only a spinner meanwhile, and
-// the HTTP client has no timeout of its own: a wallet-api that hangs would otherwise hide the login. Past this time the restore counts as "wallet-api cannot answer": the entry stays, the login shows.
+// How long a restore waits for each answer of wallet-api. The screen shows only a spinner meanwhile, and the HTTP client
+// has no timeout of its own: a wallet-api that hangs would otherwise hide the login. Past this time the restore counts
+// as "wallet-api cannot answer": the entry stays, the login shows.
 export const RESTORE_CHECK_MS = 8000;
 // The version of the entry. Version 1 (words under the browser's key only) never left a review branch; an entry of
 // another version is removed.

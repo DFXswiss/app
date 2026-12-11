@@ -20,8 +20,9 @@
  * wallet-api's `wallet_session` row.
  *
  * Not covered here (docs/test-architecture.md): a copy of a real browser profile on disk (the test reads the entry
- * through the page), the end of the token's own `exp` (only the unit tests cover it), and a password wallet (its
- * reload needs no secret; the unit tests cover it).
+ * through the page), the end of the token's own `exp` (only the unit tests cover it), a reload while wallet-api cannot
+ * answer or hangs (the entry stays and Log in shows after RESTORE_CHECK_MS; the unit tests of passkey-reload.ts and
+ * connect-passkey.tsx cover it), and a password wallet (its reload needs no secret; the unit tests cover it).
  */
 
 import type { Page } from '@playwright/test';
