@@ -71,6 +71,10 @@
     "title": "Verkaufs-Infoseite",
     "description": "Sell-Info-Flow (/sell/info): Liegt der Betrag unter dem Minimum, zeigt die Seite den Mindestbetrag und den Button zum Schliessen. Verlangt das Angebot eine Verifizierung, zeigt sie den KYC-Hinweis mit dem Button zum KYC-Verfahren. Beide Varianten erscheinen ohne Zahlungsinformationen."
   },
+  "wallet-sell-bank-account-dialog": {
+    "title": "Wallet-Verkauf: Bankkonto hinzufügen",
+    "description": "Auf der Verkaufsseite des Passkey-Wallets (/wallet/sell) öffnet „Add or select your IBAN“ den Dialog „Select payment account“ auf Desktop und Mobil: eine deckende weisse Fläche mit Titel und Schliessen-Knopf über dem abgedunkelten Verkaufsformular, mit den Feldern IBAN und Kontobezeichnung und dem Button zum Hinzufügen des Bankkontos."
+  },
   "sell-bitcoin": {
     "title": "Bitcoin verkaufen",
     "description": "Sell-Flow für Bitcoin mit BTC-Betrag, CHF-Schätzung, Wechselkurs, synthetischem Auszahlungskonto und Zahlungsinformationen."
