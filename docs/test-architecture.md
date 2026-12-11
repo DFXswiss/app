@@ -2246,6 +2246,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     - "Add this YubiKey" with the registered YubiKey plugged in: the stand-in answers `InvalidStateError` for the
       excluded credential, the already-registered screen, no new row; "Try again" returns to the confirm screen and
       the touch signs in;
+    - a first registration whose answer is lost: `POST /v1/auth/hardwareKey/webAuthn/registration` reaches
+      `api-webauthn` (`route.fetch()`), the answer to the page is aborted. "Connection problem", exactly one
+      `WebAuthn`/`Active` row with the login row of the registration; "Try again" reads the status (no touch by
+      itself) and leads to "Confirm with your YubiKey", whose touch writes a second `hardware_key_login` row. The
+      browser's clock is held (`page.clock`), so the gate does not retry by itself first;
     - "Add this YubiKey" on the confirm screen of an account with a WebAuthn credential, cancelled at the prompt, then
       "Try again": no touch by itself, the confirm screen with both buttons, and its touch writes a login row of the
       registered credential, no new row;

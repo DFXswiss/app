@@ -2051,6 +2051,7 @@
     "Firmware": "Firmware",
     "This YubiKey is already registered": "Dieser YubiKey ist bereits registriert",
     "This YubiKey is already registered and cannot be registered again. Use another YubiKey or contact a DFX administrator.": "Dieser YubiKey ist bereits registriert und kann nicht noch einmal registriert werden. Verwende einen anderen YubiKey oder wende dich an einen DFX-Administrator.",
+    "This YubiKey is already registered. If it is your registered YubiKey, press \"Try again\" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.": "Dieser YubiKey ist bereits registriert. Wenn es dein registrierter YubiKey ist, drücke \"Erneut versuchen\", um dich damit anzumelden. Sonst verwende einen anderen YubiKey oder wende dich an einen DFX-Administrator.",
     "The staff area is not available for your account": "Der Mitarbeiterbereich ist für dein Konto nicht verfügbar",
     "Your account cannot use the staff area at the moment. Please contact a DFX administrator.": "Dein Konto kann den Mitarbeiterbereich im Moment nicht verwenden. Bitte wende dich an einen DFX-Administrator.",
     "The sign-in with your YubiKey did not go through": "Die Anmeldung mit deinem YubiKey hat nicht geklappt",

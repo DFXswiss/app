@@ -21,7 +21,8 @@
  * (the stored counter grows), "Add this YubiKey" from the confirm screen and from the wrong-key screen, a credential
  * that is not the account's (wrong-key screen), a cancelled prompt and "Try again" for a sign-in and a registration,
  * a cancelled "Add this YubiKey" from the confirm screen and from the wrong-key screen (back to the touch screen),
- * "Add this YubiKey" with the registered YubiKey (already registered), and the renewal by touch. One case keeps the api
+ * "Add this YubiKey" with the registered YubiKey (already registered), a stored registration whose answer the page
+ * never receives (connection problem, then "Try again" and the touch), and the renewal by touch. One case keeps the api
  * service behind the page: its WebAuthn routes answer HardwareKeyWebAuthnUnavailable (503), and the gate stays on its
  * explanation until the helper answers. A helper registration that the API refuses (HardwareKeyMismatch) inside the
  * sign-in ends on its own screen, and "Try again" runs the helper path again.
@@ -44,7 +45,13 @@ import {
   tokenClaims,
 } from './fixtures/hardware-key';
 import { testChainAttestation } from './fixtures/hardware-key-attestation';
-import { FakeYubiKey, plantWebAuthnKey, serveFakeWebAuthn, useWebAuthnApi } from './fixtures/hardware-key-webauthn';
+import {
+  FakeYubiKey,
+  plantWebAuthnKey,
+  serveFakeWebAuthn,
+  useWebAuthnApi,
+  webAuthnApiUrl,
+} from './fixtures/hardware-key-webauthn';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -586,6 +593,60 @@ test.describe('Staff hardware-key login', () => {
       await expectComplianceDashboard(page);
       expect(await keyCount(staff.account)).toBe(1);
       await expect.poll(() => loginCount(keyId)).toBe(1);
+    });
+
+    // the API stores the first key and signs the registration in, but its answer never reaches the page: a connection
+    // problem, and "Try again" reads the status, which names the stored credential, so the touch screen follows
+    test('without the helper, a lost answer of a stored registration leads to the touch, which signs in', async ({
+      page,
+    }) => {
+      const staff = await staffWithWebAuthn(page, 49);
+      // no re-check by itself: "Try again" is the step under test
+      await page.clock.install();
+      let answered: boolean | undefined;
+      await page.route(
+        '**/v1/auth/hardwareKey/webAuthn/registration',
+        async (route) => {
+          // the real API (api-webauthn) handles the registration; only its answer is lost on the way to the page
+          const answer = await route.fetch({ url: webAuthnApiUrl(route.request().url()) });
+          answered = answer.ok();
+          await route.abort('connectionreset');
+        },
+        { times: 1 },
+      );
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click({ timeout: 15000 });
+
+      await expect(page.getByRole('heading', { name: 'Connection problem' })).toBeVisible();
+      expect(answered).toBe(true);
+      expect(staff.webAuthn.created).toEqual([staff.webAuthn.key.id]);
+      // exactly one stored credential, Active, on the WebAuthn path
+      const stored = await queryRows<{ id: number; method: string; status: string }>(
+        'SELECT id, method, status FROM hardware_key WHERE "userDataId" = $1',
+        [staff.account],
+      );
+      expect(stored).toEqual([expect.objectContaining({ method: 'WebAuthn', status: 'Active' })]);
+      const keyId = stored[0].id;
+      // the registration signed in already: its login row
+      await expect.poll(() => loginCount(keyId)).toBe(1);
+      await expect(page.getByTestId('hardware-key-gate-content')).toHaveCount(0);
+
+      const status = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey/status'));
+      await page.getByRole('button', { name: 'Try again' }).click();
+
+      expect((await status).ok()).toBe(true);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible();
+      // "Try again" itself asked for no touch
+      expect(staff.webAuthn.created).toEqual([staff.webAuthn.key.id]);
+      expect(staff.webAuthn.asserted).toEqual([]);
+
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      await expectComplianceDashboard(page);
+      expect(staff.webAuthn.asserted).toEqual([staff.webAuthn.key.id]);
+      expect(await keyCount(staff.account)).toBe(1);
+      await expect.poll(() => loginCount(keyId)).toBe(2);
     });
 
     // a cancelled "Add this YubiKey" of an account with a WebAuthn credential is no one-way street: "Try again" reads

@@ -78,6 +78,19 @@ export interface HardwareKeyEnrollment {
   attestationIntermediate: string;
 }
 
+// One key as the API's HardwareKeyDto answers it to the staff member's own registration (no account, no person).
+export interface HardwareKey {
+  id: number;
+  status: HardwareKeyState;
+  path: HardwareKeyPath;
+  fingerprint: string;
+  publicKey: string;
+  firmware?: string;
+  serial?: number;
+  created: string;
+  lastUsed?: string;
+}
+
 // One key as the admin list shows it. Person, serial and firmware come from the account and the attestation.
 export interface StaffHardwareKey {
   id: number;
@@ -95,7 +108,7 @@ export interface StaffHardwareKey {
 }
 
 export interface HardwareKeyWebAuthnRegistrationResult {
-  key: StaffHardwareKey;
+  key: HardwareKey;
   accessToken: string;
 }
 
@@ -106,7 +119,7 @@ export function useHardwareKeyAuth(): {
   createLoginChallenge: () => Promise<HardwareKeyChallenge>;
   verifyLogin: (challenge: string, signature: string) => Promise<{ accessToken: string }>;
   createEnrollmentChallenge: () => Promise<HardwareKeyChallenge>;
-  enroll: (dto: HardwareKeyEnrollment) => Promise<StaffHardwareKey>;
+  enroll: (dto: HardwareKeyEnrollment) => Promise<HardwareKey>;
   createWebAuthnRegistrationOptions: () => Promise<HardwareKeyWebAuthnRegistrationOptions>;
   registerWebAuthn: (
     dto: HardwareKeyWebAuthnRegistration & { challenge: string },
@@ -136,7 +149,7 @@ export function useHardwareKeyAuth(): {
           skipAuthHandling: true,
         }),
       enroll: (dto: HardwareKeyEnrollment) =>
-        call<StaffHardwareKey>({ url: 'auth/hardwareKey', method: 'POST', data: dto, skipAuthHandling: true }),
+        call<HardwareKey>({ url: 'auth/hardwareKey', method: 'POST', data: dto, skipAuthHandling: true }),
       createWebAuthnRegistrationOptions: () =>
         call<HardwareKeyWebAuthnRegistrationOptions>({
           url: 'auth/hardwareKey/webAuthn/registration/options',

@@ -292,6 +292,12 @@ export async function serveFakeWebAuthn(page: Page, key: FakeYubiKey = new FakeY
   return state;
 }
 
+/** The URL of a request of the page on the API process with the WebAuthn origin (api-webauthn). */
+export function webAuthnApiUrl(pageUrl: string): string {
+  const url = new URL(pageUrl);
+  return `${WEBAUTHN_API_URL}${url.pathname}${url.search}`;
+}
+
 /**
  * Sends the API requests of this page to the API process with the WebAuthn origin (api-webauthn) instead of front-api,
  * whose API (the api service) has no WebAuthn origin. Both processes share the database. /v1/wallet stays on
@@ -301,7 +307,7 @@ export async function useWebAuthnApi(page: Page): Promise<void> {
   await page.route(`${PAGE_API_ORIGIN}/**`, async (route: Route) => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/v1/wallet')) return route.continue();
-    return route.continue({ url: `${WEBAUTHN_API_URL}${url.pathname}${url.search}` });
+    return route.continue({ url: webAuthnApiUrl(route.request().url()) });
   });
 }
 

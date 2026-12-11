@@ -71,6 +71,8 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   67: 'Compliance',
   68: 'Compliance',
   69: 'Compliance',
+  // 40 and 41 belong to cross-cutting.spec.ts
+  49: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

@@ -624,6 +624,12 @@ describe('HardwareKeyGate', () => {
       mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
       renderGate();
       expect(await heading('This YubiKey is already registered')).toBeInTheDocument();
+      // on the helper path it is never a key of the account to sign in with: no hint to sign in with "Try again"
+      expect(
+        screen.getByText(
+          'This YubiKey is already registered and cannot be registered again. Use another YubiKey or contact a DFX administrator.',
+        ),
+      ).toBeVisible();
     });
 
     it('keeps a refused registration on its screen instead of retrying by itself', async () => {
@@ -822,6 +828,12 @@ describe('HardwareKeyGate', () => {
 
       await click('Add this YubiKey');
       expect(await heading('This YubiKey is already registered')).toBeInTheDocument();
+      // it can be the account's own YubiKey whose registration answer got lost: "Try again" signs in with it
+      expect(
+        screen.getByText(
+          'This YubiKey is already registered. If it is your registered YubiKey, press "Try again" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.',
+        ),
+      ).toBeVisible();
     });
 
     // the API stored the key, but its answer got lost: no dead end between the register and the already-registered
