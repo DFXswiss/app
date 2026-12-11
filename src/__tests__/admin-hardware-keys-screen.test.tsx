@@ -212,6 +212,33 @@ describe('AdminHardwareKeysScreen', () => {
     expect(within(await section('Active keys')).getByText('SHA256:pending')).toBeInTheDocument();
   });
 
+  it('names the ssh-keygen check also for a key without a path (an API that knows PIV keys only)', async () => {
+    render(<AdminHardwareKeysScreen />);
+    fireEvent.click(within(await section('Waiting for approval')).getAllByRole('button', { name: 'Approve' })[1]);
+
+    const dialog = screen.getByRole('dialog', { name: 'Approve this YubiKey?' });
+    expect(within(dialog).getByText(/where ssh-keygen -lf shows it/)).toHaveTextContent('SHA256:mailonly');
+  });
+
+  it('asks to compare the code with the person in person or by phone for a pending WebAuthn key', async () => {
+    const webAuthnPending = { ...pendingKey, path: 'WebAuthn' as StaffHardwareKey['path'] };
+    answerLists([webAuthnPending], [activeKey]);
+    render(<AdminHardwareKeysScreen />);
+    fireEvent.click(within(await section('Waiting for approval')).getByRole('button', { name: 'Approve' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Approve this YubiKey?' });
+    // a WebAuthn credential has no ssh-keygen check
+    expect(
+      within(dialog).getByText(
+        'Only approve when you have compared this code with Test Person in person or by phone and Test Person confirms that they added this YubiKey (Browser (WebAuthn)) themselves: SHA256:pending. From then on, this YubiKey opens the staff area for Test Person.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/ssh-keygen/)).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm: Approve' }));
+    await waitFor(() => expect(mockAdmin.approveKey).toHaveBeenCalledWith(1));
+  });
+
   it('rejects a key, naming the person by mail when there is no name', async () => {
     render(<AdminHardwareKeysScreen />);
     const pending = within(await section('Waiting for approval'));
@@ -236,7 +263,7 @@ describe('AdminHardwareKeysScreen', () => {
     const dialog = screen.getByRole('dialog', { name: 'Revoke this key?' });
     expect(
       within(dialog).getByText(
-        'The key SHA256:active of #103 (Browser (WebAuthn)) stops working at once. The other keys of #103 stay active, also the same YubiKey on the other path, and must be revoked separately.',
+        'The key SHA256:active of #103 (Browser (WebAuthn)) stops working within half a minute. The other keys of #103 stay active, also the same YubiKey on the other path, and must be revoked separately.',
       ),
     ).toBeInTheDocument();
 

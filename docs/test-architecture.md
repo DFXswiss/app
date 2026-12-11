@@ -2178,7 +2178,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   run's FIDO test chain, x5c holding that certificate alone; authenticator data with the SHA-256 of the RP ID, flag UP
   without UV, the counter and the COSE key; assertions signed by the credential's own P-256 key with a growing
   counter). Unlike a browser, it also answers `get()` with a credential that `allowCredentials` does not name, which
-  the wrong-key case uses. Keys are planted in `hardware_key` as the starting state, one wallet per case:
+  the wrong-key case uses. A case can switch it to answer `NotAllowedError`, as a browser does for a cancelled or
+  timed-out prompt. Keys are planted in `hardware_key` as the starting state, one wallet per case:
   - a helper key (`plantHardwareKey`, `specs/fixtures/hardware-key-proof.ts`: method `PivSshSignature`, Pending,
     Active or Revoked, firmware `5.7.4`, a fixed serial, placeholder attestation and intermediate);
   - a WebAuthn credential of a stand-in YubiKey (`plantWebAuthnKey`: method `WebAuthn`, its credential id, its real
@@ -2205,8 +2206,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     slot certificate signed with that f9 key (`specs/fixtures/hardware-key-attestation.ts`). The API checks it, stores
     the key Active without an approval, and the gate signs in with it at once (enrollment, then login signature).
   - A revoked key: the person adds a new YubiKey through the helper as the first key again; the revoked row stays.
-  - A Pending key of the account and another plugged-in YubiKey: the API revokes the Pending row and stores the new key
-    Active, again without an approval.
+  - A Pending key of the account and another plugged-in YubiKey: the API stores the new key Active, again without an
+    approval, and leaves the Pending row `Pending`.
+  - The account's own Pending YubiKey plugged in, once as the only key of the account and once next to another active
+    key (the login answers `HardwareKeyPending`): the gate registers it through the helper and signs in. The same row
+    is `Active`, its `Registered` event goes from `Pending` to `Active`, and a `hardware_key_login` row exists; no
+    second row.
   - Another YubiKey than the registered one: with placeholder certificates the API refuses it as not genuine; the
     registered one then signs in with "Try again".
   - A registration the API refuses with `HardwareKeyAttestationInvalid` (placeholder certificates), which writes no
@@ -2228,7 +2233,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     - "Add this YubiKey" on the confirm screen of an account with a WebAuthn credential: the options exclude that
       credential, a second `WebAuthn`/`Active` row with its login row, the first credential unchanged;
     - the answer of a credential that is not the account's: `HardwareKeyNotRegistered` (403), the wrong-key screen
-      with "Add this YubiKey", no login row and no counter change.
+      with "Add this YubiKey", no login row and no counter change;
+    - "Add this YubiKey" on that wrong-key screen: a second `WebAuthn`/`Active` row for the touched YubiKey with its
+      login row, the registered credential unchanged;
+    - a cancelled prompt (the stand-in answers `NotAllowedError`), then "Try again": for a sign-in a
+      `hardware_key_login` row of the registered credential, for a first registration the new `WebAuthn`/`Active` row
+      with its login row;
+    - "Add this YubiKey" with the registered YubiKey plugged in: the stand-in answers `InvalidStateError` for the
+      excluded credential, the already-registered screen, no new row; "Try again" returns to the confirm screen and
+      the touch signs in;
+    - the renewal by touch: with the helper down, the browser's clock (`page.clock`) moves to shortly before the
+      proof runs out, the confirm screen opens over the page, and its touch writes a second `hardware_key_login` row
+      while the page stays loaded.
 
     One case keeps the `api` service behind the page (a helper key, no WebAuthn credential): its registration options
     answer `HardwareKeyWebAuthnUnavailable` (503), the explanation stays past the re-check of that screen without

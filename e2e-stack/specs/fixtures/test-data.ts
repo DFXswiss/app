@@ -61,6 +61,14 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   76: 'Admin',
   77: 'Compliance',
   78: 'RealUnit',
+  // 50 to 61 belong to auth.spec.ts
+  62: 'Compliance',
+  63: 'Compliance',
+  64: 'Compliance',
+  65: 'Compliance',
+  66: 'Compliance',
+  67: 'Compliance',
+  68: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

@@ -10,7 +10,8 @@
  *
  * Unlike a browser, the stand-in answers get() with the credential it holds even when allowCredentials does not name
  * it: the API then receives the answer of a credential that is not the account's, which is what the wrong-key case
- * checks. create() refuses a credential in excludeCredentials with InvalidStateError, as a YubiKey does.
+ * checks. create() refuses a credential in excludeCredentials with InvalidStateError, as a YubiKey does. In mode
+ * 'cancel' both answer NotAllowedError, as the browser does for a cancelled or timed-out prompt.
  */
 import type { Page, Route } from '@playwright/test';
 import {
@@ -192,6 +193,8 @@ type Answer = Registration | Assertion | { error: string };
 /** The YubiKey plugged in (a case may swap it while the page runs) and what the page asked of it. */
 export interface FakeWebAuthnState {
   key: FakeYubiKey;
+  // touch: the YubiKey answers; cancel: the prompt is cancelled or runs out, so the browser answers NotAllowedError
+  mode: 'touch' | 'cancel';
   created: string[]; // credential ids of the answered create() calls
   asserted: string[]; // credential ids of the answered get() calls
   requests: CeremonyRequest[];
@@ -209,11 +212,12 @@ function testChainAttestation(): { certificate: Buffer; key: KeyObject } {
  * before the first navigation.
  */
 export async function serveFakeWebAuthn(page: Page, key: FakeYubiKey = new FakeYubiKey()): Promise<FakeWebAuthnState> {
-  const state: FakeWebAuthnState = { key, created: [], asserted: [], requests: [] };
+  const state: FakeWebAuthnState = { key, mode: 'touch', created: [], asserted: [], requests: [] };
   const attestation = testChainAttestation();
 
   await page.exposeFunction('__e2eFakeYubiKey', (kind: 'create' | 'get', request: CeremonyRequest): Answer => {
     state.requests.push(request);
+    if (state.mode === 'cancel') return { error: 'NotAllowedError' };
     if (kind === 'create') {
       // a YubiKey that holds an excluded credential refuses a second one for the same account
       if (request.credentialIds.includes(state.key.id)) return { error: 'InvalidStateError' };

@@ -123,7 +123,8 @@ function useStepContent(gate: Gate): StepContent | undefined {
         title: t('The confirmation was cancelled'),
         text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
         primary: { label: t('Try again'), onClick: gate.retryTouch },
-        // after a cancelled registration "Try again" adds the YubiKey already
+        // after a cancelled registration "Try again" adds the YubiKey already, or (an account with a WebAuthn
+        // credential) returns to the touch screen, which offers both buttons
         secondary: gate.cancelledRegistration ? undefined : addKey,
       };
 

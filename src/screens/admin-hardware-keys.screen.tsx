@@ -103,10 +103,18 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
       case 'approve':
         return {
           title: t('Approve this YubiKey?'),
-          message: t(
-            'Only approve when {{person}} has read you this code from their own computer, where ssh-keygen -lf shows it for the public key of their YubiKey: {{fingerprint}}. From then on, this YubiKey opens the staff area for {{person}}.',
-            params,
-          ),
+          // ssh-keygen -lf shows the code of a PIV key only (a key without a path comes from an API that knows
+          // PIV keys only); a WebAuthn credential has no such local check
+          message:
+            key.path === HardwareKeyPath.WEBAUTHN
+              ? t(
+                  'Only approve when you have compared this code with {{person}} in person or by phone and {{person}} confirms that they added this YubiKey ({{path}}) themselves: {{fingerprint}}. From then on, this YubiKey opens the staff area for {{person}}.',
+                  params,
+                )
+              : t(
+                  'Only approve when {{person}} has read you this code from their own computer, where ssh-keygen -lf shows it for the public key of their YubiKey: {{fingerprint}}. From then on, this YubiKey opens the staff area for {{person}}.',
+                  params,
+                ),
           label: t('Approve'),
         };
       case 'reject':
@@ -118,9 +126,10 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
       case 'revoke':
         return {
           title: t('Revoke this key?'),
-          // per key: the same YubiKey on the other path is another key and stays active
+          // per key: the same YubiKey on the other path is another key and stays active. Every API process refreshes
+          // its list of active keys every 30 seconds, so the key stops working within half a minute
           message: t(
-            'The key {{fingerprint}} of {{person}} ({{path}}) stops working at once. The other keys of {{person}} stay active, also the same YubiKey on the other path, and must be revoked separately.',
+            'The key {{fingerprint}} of {{person}} ({{path}}) stops working within half a minute. The other keys of {{person}} stay active, also the same YubiKey on the other path, and must be revoked separately.',
             params,
           ),
           label: t('Revoke'),
