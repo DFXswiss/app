@@ -102,7 +102,7 @@ jest.mock('src/components/navigation', () => {
 });
 
 import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
-import { MutableRefObject, ReactNode, useLayoutEffect } from 'react';
+import { MutableRefObject, ReactNode, type JSX, useLayoutEffect } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Layout } from 'src/components/layout';
 import { LayoutConfig, LayoutConfigProvider, useLayoutConfigContext } from 'src/contexts/layout-config.context';
