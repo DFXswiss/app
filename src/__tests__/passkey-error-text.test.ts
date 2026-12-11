@@ -390,7 +390,10 @@ describe('texts', () => {
     ],
     [
       'passkey-payment.ts',
-      ['Open your passkey wallet first.', 'Another payment from this wallet is still being sent.'],
+      [
+        'Open your passkey wallet first.',
+        'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
+      ],
     ],
     [
       'passkey-password.tsx',

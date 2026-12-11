@@ -51,7 +51,8 @@ export const PASSKEY_ERROR_FRAMED =
   'The wallet does not open inside another page. Open it in its own tab to log in with your passkey.';
 export const PASSKEY_ERROR_WALLET_NAME = 'This wallet name cannot be used. Please choose another name.';
 export const PASSKEY_ERROR_PAYMENT_MISMATCH = 'The prepared payment does not match your request. Nothing was signed.';
-export const PASSKEY_ERROR_PAYMENT_IN_FLIGHT = 'Another payment from this wallet is still being sent.';
+export const PASSKEY_ERROR_PAYMENT_IN_FLIGHT =
+  'Another payment from your account is still being sent. Please wait until it is sent or has failed.';
 export const PASSKEY_ERROR_LOGIN_MISMATCH = 'The DFX login request does not match this wallet. Nothing was signed.';
 // The refusals of a password wallet (passkey-password.ts passkeyPasswordError); the desk throws them for the words.
 export const PASSKEY_ERROR_PASSWORD_WRONG = 'This password is not correct.';
@@ -204,6 +205,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   TooManyImportedSeeds: null,
   TooManySlots: null,
   WalletSelectorInvalid: null,
+  // wallet-api develop 12566e4: a 400 for a bad filter of the wallets list route. The app sends no filter today, so
+  // only an app error can cause it: the general sentence, and the code goes to the diagnostic.
+  WalletFilterInvalid: null,
   // Listed by @dfx.swiss/core 1.0.0-beta.4: a feature switched off in this environment, and the rate limits of the
   // portfolio, receipts, wallets, wallet seed, DFX history and co-signature routes.
   WalletFeatureDisabled: PASSKEY_ERROR_UNAVAILABLE,

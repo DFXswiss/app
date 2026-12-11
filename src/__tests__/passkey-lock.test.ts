@@ -1,6 +1,10 @@
 const mockClearChartCache = jest.fn();
+const mockClearPortfolioCache = jest.fn();
 jest.mock('../components/home/wallet/passkey-chart', () => ({
   clearChartCache: () => mockClearChartCache(),
+}));
+jest.mock('../components/home/wallet/passkey-portfolio', () => ({
+  clearPortfolioCache: () => mockClearPortfolioCache(),
 }));
 
 import { lastUnshownErrorCode, passkeyErrorMessage } from '../components/home/wallet/passkey-error-text';
@@ -10,10 +14,11 @@ import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/
 describe('lockOpenPasskey', () => {
   beforeEach(() => {
     mockClearChartCache.mockClear();
+    mockClearPortfolioCache.mockClear();
     setOpenPasskey(undefined);
   });
 
-  it('wipes the key ring, closes the session and drops the cached chart', () => {
+  it('wipes the key ring, closes the session and drops the cached chart and portfolio', () => {
     const wipe = jest.fn();
     setOpenPasskey({
       token: 'token',
@@ -26,6 +31,24 @@ describe('lockOpenPasskey', () => {
     expect(wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(mockClearChartCache).toHaveBeenCalledTimes(1);
+    expect(mockClearPortfolioCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('wipes the slot key of the further wallets with the key ring', () => {
+    const wipeKeys = jest.fn();
+    const wipeWallets = jest.fn();
+    setOpenPasskey({
+      token: 'token',
+      bitcoinNetwork: 'regtest',
+      keys: { wipe: wipeKeys } as unknown as NonNullable<OpenPasskey['keys']>,
+      wallets: { wipe: wipeWallets } as unknown as NonNullable<OpenPasskey['wallets']>,
+    });
+
+    lockOpenPasskey();
+
+    expect(wipeKeys).toHaveBeenCalledTimes(1);
+    expect(wipeWallets).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
   });
 
   it('drops the data key of a password wallet with its key ring', () => {
@@ -54,6 +77,7 @@ describe('lockOpenPasskey', () => {
     lockOpenPasskey();
     expect(getOpenPasskey()).toBeUndefined();
     expect(mockClearChartCache).toHaveBeenCalledTimes(2);
+    expect(mockClearPortfolioCache).toHaveBeenCalledTimes(2);
   });
 
   it("forgets the code of the last error that showed the general sentence, so the next wallet's diagnostic does not carry it", () => {

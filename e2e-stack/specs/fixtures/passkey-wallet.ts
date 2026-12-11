@@ -148,6 +148,26 @@ export function walletPage(page: Page, title: string): Locator {
   return page.getByRole('region', { name: title });
 }
 
+/**
+ * Reads the 12 recovery words of the open wallet as a visitor does (Settings › Export recovery phrase, every
+ * warning ticked), closes the dialog and Settings again, and returns them as one mnemonic.
+ */
+export async function recoveryWords(page: Page): Promise<string> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Export recovery phrase' }).click();
+  const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
+  await expect(warnings).toHaveCount(6);
+  for (const box of await warnings.all()) await box.check();
+  await page.getByRole('button', { name: 'Show recovery phrase' }).click();
+  const words = page.getByTestId('passkey-recovery-words').getByRole('listitem');
+  await expect(words).toHaveCount(12, { timeout: 30_000 });
+  const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
+  return mnemonic;
+}
+
 /** Opens Receive from the desk and returns the receive address it shows. */
 export async function openReceiveAddress(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
