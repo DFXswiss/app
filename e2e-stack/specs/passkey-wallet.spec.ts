@@ -22,13 +22,18 @@
  * passkey, wallet-api unreachable at login, a
  * passkey wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and
  * an invitation the server already has signing in no more on its own while a new invitation link does again, also
- * over an open DFX session of another account.
+ * over an open DFX session of another account, and the wallet's own pages /wallet/buy and /wallet/sell (the tiles
+ * open them, the wallet signs in with its own address, no address is shown, a reload keeps the page, a failed sign-in
+ * of the page is tried again, the IBAN is chosen in the sell page's dialog, a sell is paid by the wallet itself to the
+ * quoted deposit address, and a sell whose submission got no answer is kept across leaving the page and submitted
+ * again once with Try again).
  *
  * What the tests plant: in wallet-api a gap in the EUR price series (the failing price source) and, for the
  * receive-index case, a used-up budget of account requests (the wallet's own account request sent again until
  * wallet-api answers 429 AccountRateLimited); on the chain, the double-spend case spends the wallet's coins from the
  * node with the wallet's own key before the visitor confirms; the invitation cases add referrers and their invitation wallets to the
- * DFX database (fixtures/invitation.ts). The starting state of a payment test is a payment from the
+ * DFX database (fixtures/invitation.ts); the buy and sell cases set KYC level 50, a deposit limit and complete
+ * personal data on the account the wallet's own sign-in opened. The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
  * chain.
@@ -51,7 +56,10 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
-import { cleanupCreatedData } from './fixtures/factories';
+import type { Page } from '@playwright/test';
+import { queryRows } from './fixtures/db';
+import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete } from './fixtures/factories';
+import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -1306,3 +1314,329 @@ test.describe('Passkey wallet through an invitation link', () => {
     }
   });
 });
+
+// The wallet's own pages /wallet/buy and /wallet/sell: the tiles open them, the wallet signs in to DFX with its own
+// login address, the forms quote against the real DFX API on the wallet's chain (BitcoinRegtest in the stack), and no
+// blockchain address is shown on them. Planted starting state: the KYC level, personal data and deposit limit of the
+// account the wallet's sign-in opened (no public endpoint sets them), an unused BitcoinRegtest deposit address for
+// the sell (the stack seeds EVM deposits only and has no regtest node in the DFX API), and the IBAN added through the
+// API before a reload, so the session loads it.
+test.describe('Passkey wallet: own buy and sell pages', () => {
+  test.afterAll(async () => {
+    await cleanupCreatedData();
+  });
+
+  /** Every bech32 regtest, testnet or mainnet address the page shows as text. */
+  async function shownAddresses(page: Page): Promise<string[]> {
+    const text = await page.locator('main').innerText();
+    return text.match(/\b(bcrt1|bc1|tb1)[02-9ac-hj-np-z]{20,}\b/g) ?? [];
+  }
+
+  /** An unused BitcoinRegtest deposit of the DFX API: an address of the regtest receiver wallet. */
+  // A leftover unused one (an earlier run that failed before its quote) is removed first, so the API hands out this
+  // one; no accountIndex, so no unique index can collide; tracked, so cleanup removes it.
+  async function seedRegtestDeposit(): Promise<string> {
+    await queryRows(
+      `DELETE FROM deposit d WHERE d.blockchains = 'BitcoinRegtest'
+       AND NOT EXISTS (SELECT 1 FROM deposit_route r WHERE r."depositId" = d.id)`,
+    );
+    const address = await receiverAddress();
+    const [row] = await queryRows<{ id: number }>(
+      `INSERT INTO deposit (address, blockchains, created, updated)
+       VALUES ($1, 'BitcoinRegtest', NOW(), NOW()) RETURNING id`,
+      [address],
+    );
+    trackRow('deposit', row.id);
+    return address;
+  }
+
+  /** Opens the wallet's DFX account for trading: KYC, personal data, a limit and an IBAN, then reloads and unlocks. */
+  async function makeTradeReady(
+    page: Page,
+    address: string,
+    extraIbans: { iban: string; label: string }[] = [],
+  ): Promise<{ userId: number; userDataId: number }> {
+    const user = await waitForRow<{ id: number; userDataId: number }>(
+      `SELECT id, "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [address],
+      30000,
+    );
+    trackRow('user_data', user.userDataId);
+    await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    await ensurePersonalDataComplete(user.userDataId, {});
+    const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+    expect(jwt).toBeTruthy();
+    await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet trade BA' });
+    for (const extra of extraIbans) await createBankAccount(jwt as string, extra);
+    // The SDK loads the IBANs when a DFX session starts: a reload starts it again with the new IBAN.
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Log in' }).click();
+    return { userId: user.id, userDataId: user.userDataId };
+  }
+
+  function recordQuotes(page: Page, path: string): { depositAddress?: string }[] {
+    const quotes: { depositAddress?: string }[] = [];
+    page.on('response', async (response) => {
+      if (new URL(response.url()).pathname !== path || !response.ok()) return;
+      quotes.push((await response.json().catch(() => ({}))) as { depositAddress?: string });
+    });
+    return quotes;
+  }
+
+  test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await setWalletApiReachable(true);
+    await installPrfAuthenticator(page);
+    const signIns: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+        signIns.push((request.postDataJSON() as { address: string }).address);
+    });
+    await openWallet(page);
+    await registerWallet(page, 'E2E trade wallet');
+    // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
+    const address = await openReceiveAddress(page);
+
+    // Buy: the tile signs in and pushes the wallet's own page; the main app's /buy never opens.
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+    await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+    const buy = walletPage(page, 'Buy');
+    await expect(buy.getByRole('heading', { level: 1, name: 'Buy' })).toBeVisible();
+    await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
+    expect(signIns[0]).toBe(address);
+    await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 30_000 });
+    expect(await shownAddresses(page)).toEqual([]);
+
+    // Back returns to the QR page it was opened from.
+    await buy.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+
+    // With a tradable account the buy gets a real quote and an order on the wallet's own account.
+    await makeTradeReady(page, address);
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+    const buyQuotes = recordQuotes(page, '/v1/buy/paymentInfos');
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+    const quoted = walletPage(page, 'Buy');
+    await expect(quoted.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });
+    expect(buyQuotes.length).toBeGreaterThan(0);
+    expect(await shownAddresses(page)).toEqual([]);
+    await expect(quoted.getByTestId('receiving-address')).toHaveCount(0);
+    const confirmed = page.waitForResponse(
+      (response) =>
+        /\/v1\/buy\/paymentInfos\/\d+\/confirm$/.test(new URL(response.url()).pathname) &&
+        response.request().method() === 'PUT',
+      { timeout: 30_000 },
+    );
+    await quoted.getByRole('button', { name: 'Click here once you have issued the transfer' }).click();
+    expect((await confirmed).ok()).toBe(true);
+    await expect(quoted.getByText(/As soon as the transfer arrives in our bank account/).first()).toBeVisible({
+      timeout: 30_000,
+    });
+    // The order's route is on the wallet's chain, for the user whose address is the wallet's login address.
+    const order = await waitForRow<{ asset: string }>(
+      `SELECT a."uniqueName" AS asset FROM buy b JOIN asset a ON a.id = b."assetId"
+       JOIN "user" u ON u.id = b."userId" WHERE u.address = $1 ORDER BY b.id DESC LIMIT 1`,
+      [address],
+      20000,
+    );
+    expect(order.asset).toBe('BitcoinRegtest/BTC');
+    expect(await shownAddresses(page)).toEqual([]);
+    // Close of the completion (no mail yet: Finish without one) returns into the wallet.
+    await quoted.getByRole('button', { name: 'Finish' }).click();
+    await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
+    await expectDesk(page);
+
+    // Sell: the tile opens the wallet's own page; the quote names a deposit address the page never shows.
+    const deposit = await seedRegtestDeposit();
+    const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    const sell = walletPage(page, 'Sell');
+    await expect(sell.getByTestId('wallet-sell-info')).toContainText('Your wallet sends', { timeout: 60_000 });
+    await expect
+      .poll(() => sellQuotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 })
+      .toBe(true);
+    expect(await shownAddresses(page)).toEqual([]);
+    await expect(sell.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveCount(0);
+    await expect(sell.getByRole('button', { name: 'Complete transaction in your wallet' })).toBeVisible();
+
+    // A reload keeps the page: after the unlock it signs in on its own and shows the form again.
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/);
+    await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+    expect(await shownAddresses(page)).toEqual([]);
+  });
+
+  test('a sell on /wallet/sell is paid by the wallet itself to the quoted deposit address', async ({ page }) => {
+    test.setTimeout(420_000);
+    await setWalletApiReachable(true);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E sell wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payTo(address, 300_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    // The first visit signs the wallet in; the account then gets what a sell needs.
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    const deposit = await seedRegtestDeposit();
+    const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    await makeTradeReady(page, address);
+
+    const sell = walletPage(page, 'Sell');
+    await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
+
+    await sell.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+    await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
+    expect(await shownAddresses(page)).toEqual([]);
+
+    // wallet-api prepared, the device signed and the sync service broadcast the payment to the deposit address.
+    const [sent] = await waitFor(
+      'the sell payment to be broadcast',
+      () => outgoingTransactions(account!.wallet_account_id),
+      (rows) => rows[0]?.status === 'broadcast',
+    );
+    expect(sent.destination).toBe(deposit);
+    expect(await mempoolTxids()).toContain(sent.txid);
+    await mineBlocks(1);
+    await expect.poll(() => receivedSats(deposit, 1), { timeout: 60_000 }).toBeGreaterThan(0);
+
+    // Close returns to the wallet, not to the app's account page.
+    await page.getByRole('button', { name: 'Close' }).click();
+    await expect(page).toHaveURL(/\/wallet(\?|$)/);
+    await expectDesk(page);
+  });
+
+  test('a sell whose submission got no answer is kept, survives leaving the page and is submitted again once', async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    await setWalletApiReachable(true);
+    const device = await installPrfAuthenticator(page);
+    const signIns: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+        signIns.push((request.postDataJSON() as { address: string }).address);
+    });
+    await openWallet(page);
+    await registerWallet(page, 'E2E kept sell wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payTo(address, 300_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    // The DFX sign-in fails (the API does not hand out the message to sign). The tile signs in before it opens the
+    // page, so it stays on Send and says so there.
+    await page.route('**/v1/auth/signMessage*', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 503, message: 'Service Unavailable' }),
+      }),
+    );
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await expect(page.getByTestId('passkey-send-dfx')).toBeVisible({ timeout: 60_000 });
+    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/);
+
+    // Opened directly (a link inside the app, no reload), the sell page signs in on its own; that sign-in fails too:
+    // the page says so, the wallet is untouched, and Try again signs in with the wallet's address.
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/wallet/sell');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 30_000 });
+    const signInFailed = walletPage(page, 'Sell').getByTestId('passkey-trade-dfx');
+    await expect(signInFailed).toBeVisible({ timeout: 60_000 });
+    expect(signIns).toEqual([]);
+    await page.unroute('**/v1/auth/signMessage*');
+    await signInFailed.getByRole('button', { name: 'Try again' }).click();
+    await expect(signInFailed).toHaveCount(0, { timeout: 60_000 });
+    await expect.poll(() => signIns, { timeout: 60_000 }).toEqual([address]);
+
+    // Two IBANs on the account; the second one is chosen in the dialog the wallet's sell page opens.
+    const deposit = await seedRegtestDeposit();
+    const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    await makeTradeReady(page, address, [{ iban: TEST_COUNTERPARTY_IBAN, label: 'Wallet trade second BA' }]);
+    const sell = walletPage(page, 'Sell');
+    await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+    await sell
+      .getByRole('button')
+      .filter({ hasText: /Wallet trade BA|Add or select your IBAN/ })
+      .click();
+    const ibanDialog = page.locator('.dfx-wallet-modal-backdrop');
+    await expect(ibanDialog).toBeVisible();
+    await ibanDialog.getByText('Wallet trade second BA').click();
+    await expect(ibanDialog).toHaveCount(0);
+    await expect(sell.getByRole('button').filter({ hasText: 'Wallet trade second BA' })).toBeVisible();
+    await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
+
+    // wallet-api goes away the moment the signed payment is submitted: front-api answers 503 and nobody can tell
+    // whether it was sent. The page keeps that payment and offers only Try again.
+    let cut = false;
+    const submit = (url: URL) => url.pathname.endsWith('/bitcoin/BitcoinRegtest/submit');
+    await page.route(submit, async (route) => {
+      if (!cut && route.request().method() === 'POST') {
+        cut = true;
+        await setWalletApiReachable(false);
+      }
+      await route.continue();
+    });
+    try {
+      await sell.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      const kept = sell.getByTestId('sell-kept-payment');
+      await expect(kept).toContainText('The payment may have been sent.', { timeout: 90_000 });
+      await expect(kept).toContainText('Try again submits this same payment again.');
+      await expect(sell.getByTestId('sell-kept-order')).toContainText(ibanTextPattern(TEST_COUNTERPARTY_IBAN));
+    } finally {
+      await setWalletApiReachable(true);
+      await page.unroute(submit);
+    }
+    expect(cut).toBe(true);
+    expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+    const order = await sell.getByTestId('sell-kept-order').innerText();
+    expect(await shownAddresses(page)).toEqual([]);
+
+    // Leaving the page and coming back shows the same kept order, not a new form.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 30_000 });
+    const reopened = walletPage(page, 'Sell');
+    await expect(reopened.getByTestId('sell-kept-order')).toHaveText(order, { timeout: 60_000 });
+    await expect(reopened.getByTestId('wallet-sell-info')).toHaveCount(0);
+
+    // Try again submits the kept payment: exactly one transaction leaves the wallet, to the quoted deposit.
+    await reopened.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
+    const sent = await waitFor(
+      'the kept sell payment to be broadcast',
+      () => outgoingTransactions(account!.wallet_account_id),
+      (rows) => rows[0]?.status === 'broadcast',
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0].destination).toBe(deposit);
+    expect(await mempoolTxids()).toContain(sent[0].txid);
+  });
+});
+
+/** The IBAN as text, with or without the grouping spaces the page puts in. */
+function ibanTextPattern(iban: string): RegExp {
+  return new RegExp(iban.split('').join('\\s?'), 'i');
+}

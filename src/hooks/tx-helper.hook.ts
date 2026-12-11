@@ -2,8 +2,18 @@ import { Asset, Blockchain, Sell, Swap, useAuthContext, useSell, useSwap, useWal
 import BigNumber from 'bignumber.js';
 import { useMemo, useSyncExternalStore } from 'react';
 import { DFX_SESSION_MISMATCH, dfxLoginAddress } from '../components/home/wallet/passkey-dfx-account';
-import { PASSKEY_LOCKED, sendPasskeyPayment } from '../components/home/wallet/passkey-payment';
-import { getOpenPasskey, subscribeOpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  PASSKEY_LOCKED,
+  PASSKEY_PAYMENT_IN_FLIGHT,
+  passkeyResubmit,
+  sendPasskeyPayment,
+} from '../components/home/wallet/passkey-payment';
+import {
+  getOpenPasskey,
+  reserveSellPayment,
+  settleSellPayment,
+  subscribeOpenPasskey,
+} from '../components/home/wallet/passkey-session';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance, useBalanceContext } from '../contexts/balance.context';
 import { WalletType, useWalletContext } from '../contexts/wallet.context';
@@ -27,6 +37,9 @@ type SwapWithGasless = Swap & GaslessPaymentInfo;
 export interface TxHelperInterface {
   getBalances: (assets: Asset[], address: string, blockchain?: Blockchain) => Promise<AssetBalance[] | undefined>;
   sendTransaction: (tx: Sell | Swap) => Promise<string>;
+  // A passkey payment that failed after signing (submit-unknown or submit-refused) is submitted again as the same
+  // signed payment, never prepared anew (BitcoinSend's contract); it holds the wallet's payment slot meanwhile.
+  resubmitTransaction: (failure: unknown) => Promise<string>;
   // `order` names the kind of order when it matters for the wallet: the passkey wallet pays no swap.
   canSendTransaction: (order?: 'swap') => boolean;
 }
@@ -184,6 +197,24 @@ export function useTxHelper(): TxHelperInterface {
     }
   }
 
+  async function resubmitTransaction(failure: unknown): Promise<string> {
+    const session = getOpenPasskey();
+    if (!session?.keys) throw new Error(PASSKEY_LOCKED);
+    const slot: { operation?: Promise<{ txid: string }> } = {};
+    const operation = Promise.resolve().then(() => {
+      if (!reserveSellPayment(session, slot.operation as Promise<{ txid: string }>)) {
+        throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
+      }
+      return passkeyResubmit(failure);
+    });
+    slot.operation = operation;
+    try {
+      return (await operation).txid;
+    } finally {
+      settleSellPayment(session, operation);
+    }
+  }
+
   function canSendTransaction(order?: 'swap'): boolean {
     if (!activeWallet) return canClose;
 
@@ -211,7 +242,7 @@ export function useTxHelper(): TxHelperInterface {
     }
   }
   return useMemo(
-    () => ({ getBalances, sendTransaction, canSendTransaction }),
+    () => ({ getBalances, sendTransaction, resubmitTransaction, canSendTransaction }),
     [
       createTransactionMetaMask,
       createTransactionWalletConnect,

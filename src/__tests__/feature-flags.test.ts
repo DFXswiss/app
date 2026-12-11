@@ -119,6 +119,7 @@ describe('exactFeatureFlags', () => {
       hardwareWallets: false,
       walletCreateOnError: true,
       walletReload: true,
+      walletTradePages: false,
       optionalMails: true,
     };
 
@@ -141,6 +142,7 @@ describe('checkedFeatureFlags', () => {
       hardwareWallets: true,
       walletCreateOnError: false,
       walletReload: true,
+      walletTradePages: true,
       optionalMails: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -158,6 +160,7 @@ describe('checkedFeatureFlags', () => {
       hardwareWallets: true,
       walletCreateOnError: false,
       walletReload: true,
+      walletTradePages: true,
       optionalMails: false,
     });
     expect(flags).not.toBe(config);
@@ -261,6 +264,11 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletCreateOnError to true or false',
     ],
     [
+      'a configuration without the wallet trade pages switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletTradePages').map((name) => [name, true])),
+      'Feature configuration of test does not set walletTradePages to true or false',
+    ],
+    [
       'a configuration without the walletReload switch',
       {
         serviceNotice: true,
@@ -278,21 +286,8 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletReload to true or false',
     ],
     [
-      'a missing thirteenth switch',
-      {
-        serviceNotice: true,
-        passwordWallet: true,
-        walletManagement: true,
-        debugQuery: true,
-        walletInvitation: true,
-        pwaAppShell: true,
-        ultra: true,
-        walletPortfolio: true,
-        walletExit: true,
-        hardwareWallets: true,
-        walletCreateOnError: true,
-        walletReload: true,
-      },
+      'a configuration without the optional e-mails switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'optionalMails').map((name) => [name, true])),
       'Feature configuration of test does not set optionalMails to true or false',
     ],
     [
@@ -386,6 +381,7 @@ describe('checkedFeatureFlags', () => {
         hardwareWallets: false,
         walletCreateOnError: true,
         walletReload: true,
+        walletTradePages: true,
         optionalMails: true,
         passkey: true,
       },
