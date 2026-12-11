@@ -1541,8 +1541,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    // The page's DFX sign-in fails (the API does not hand out the message to sign): the page says so, the wallet is
-    // untouched, and Try again signs in with the wallet's address.
+    // The DFX sign-in fails (the API does not hand out the message to sign). The tile signs in before it opens the
+    // page, so it stays on Send and says so there.
     await page.route('**/v1/auth/signMessage*', (route) =>
       route.fulfill({
         status: 503,
@@ -1552,7 +1552,16 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     );
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
-    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    await expect(page.getByTestId('passkey-send-dfx')).toBeVisible({ timeout: 60_000 });
+    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/);
+
+    // Opened directly (a link inside the app, no reload), the sell page signs in on its own; that sign-in fails too:
+    // the page says so, the wallet is untouched, and Try again signs in with the wallet's address.
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/wallet/sell');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 30_000 });
     const signInFailed = walletPage(page, 'Sell').getByTestId('passkey-trade-dfx');
     await expect(signInFailed).toBeVisible({ timeout: 60_000 });
     expect(signIns).toEqual([]);

@@ -1078,11 +1078,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   sign-in open its DFX account, then sets KYC level 50, a deposit limit and complete personal data on it by SQL (no
   public endpoint sets them), adds the IBANs through `POST /v1/bankAccount` before a reload, and inserts one unused
   `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only. Two
-  failures are planted in the browser: the page's first DFX sign-in gets a 503 for its message to sign
-  (`page.route`), and the first submission of the signed sell payment switches wallet-api off for front-api
+  failures are planted in the browser: the DFX sign-in gets a 503 for its message to sign (`page.route`), first
+  at the To bank tile and then on the sell page opened directly by a link inside the app, and the first submission of the signed sell payment switches wallet-api off for front-api
   (`setWalletApiReachable(false)`) the moment the request leaves the page, so front-api answers 503. A
   green run proves that the tiles open the wallet pages on the wallet's chain, that the sign-in uses the wallet's own
-  address, that a failed sign-in of the page is tried again with Try again, that the IBAN is chosen in the sell page's
+  address, that a failed sign-in keeps the tile on Send, that a failed sign-in of the page is tried again with Try
+  again, that the IBAN is chosen in the sell page's
   dialog, that the real buy and sell quotes render without any address, that the confirmed buy order is a
   `BitcoinRegtest/BTC` route of the user of the wallet's login address, that both completions close into `/wallet`,
   that a reload keeps the page, that the wallet pays the sell to the quoted deposit address through wallet-api and
