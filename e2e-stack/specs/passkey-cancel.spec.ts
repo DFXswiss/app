@@ -43,6 +43,7 @@ import {
   walletAccountOfCredential,
   walletApiGet,
   walletDb,
+  whileWalletApiUnreachable,
 } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -157,6 +158,43 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
       timeout: 60_000,
     });
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+  });
+
+  test('a cancellation whose submit got no answer is submitted again with Try again, never a new one', async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    const { accountId, txid } = await walletWithUnconfirmedPayment(page, 'E2E cancel retry wallet');
+    const outgoing = page.getByTestId('passkey-outgoing');
+    await reloadUntilShown(page, outgoing.getByRole('button', { name: 'Cancel payment' }));
+    await outgoing.getByRole('button', { name: 'Cancel payment' }).click();
+    const review = page.getByTestId('passkey-cancel-payment');
+    await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
+
+    // The cancellation is prepared; wallet-api goes away before the signed one reaches it. front-api answers 503, so
+    // nobody can tell whether it was sent: the review says so and offers to submit this same cancellation again.
+    await whileWalletApiUnreachable(async () => {
+      await review.getByRole('button', { name: 'Cancel payment' }).click();
+      await expect(review.getByRole('alert')).toHaveText(
+        'The cancellation may have been sent. Try again submits this same cancellation again.',
+        { timeout: 90_000 },
+      );
+    }, ENV);
+    expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
+
+    // wallet-api is back: Try again submits the signed cancellation again.
+    await review.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
+      timeout: 60_000,
+    });
+    const rows = await waitFor(
+      'the replacement to be broadcast',
+      () => outbox(accountId),
+      (found) => found.some((row) => row.replaces_txid === txid && row.status === 'broadcast'),
+    );
+    const replacements = rows.filter((row) => row.replaces_txid === txid);
+    expect(replacements).toHaveLength(1);
+    expect(await mempoolTxids()).toContain(replacements[0].txid);
   });
 
   test('Keep payment releases the prepared cancellation, and a confirmed payment is cancelled no more', async ({

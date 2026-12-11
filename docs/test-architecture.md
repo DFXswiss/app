@@ -1221,8 +1221,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
   documented answers. Cancel payment (switch `walletBitcoinCancel`) runs in `e2e-stack/specs/passkey-cancel.spec.ts` on
   the DEV build against wallet-api in DEV, the one wallet-api of the harness with `bitcoinCancel` on: the replacement
-  replaces the payment in the mempool and in a block, Keep payment releases the prepared cancellation, and a confirmed
-  payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
+  replaces the payment in the mempool and in a block, Keep payment releases the prepared cancellation, a cancellation
+  whose submit got no answer (wallet-api cut off behind front-api) is submitted again with Try again and queued once,
+  and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
   (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
