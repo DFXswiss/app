@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyMiniCard } from './passkey-login-frame';
 import { normalizePasskeyWalletName, PASSKEY_WALLET_NAME_MAX, passkeyWalletNameError } from './passkey-wallet-name';
 
@@ -7,6 +8,13 @@ export const PASSKEY_WELCOME_HEADING = 'Welcome to your DFX wallet';
 export const PASSKEY_WELCOME_INTRO = 'We are now creating your new DFX wallet, secured with a passkey.';
 export const PASSKEY_WELCOME_WHAT = 'A passkey is a digital key that replaces passwords.';
 export const PASSKEY_WELCOME_SECURE = 'You log in to your wallet only with this passkey. DFX never sees your keys.';
+// Self-custody, informational only (gap analysis M-22): no question, no checkbox, no extra step and no reminder.
+// Creating the wallet never requires or nags for a backup (product owner decision, DFXswiss/app#1763).
+export const PASSKEY_WELCOME_CUSTODY = 'You alone hold your bitcoin. DFX can neither access it nor restore it.';
+export const PASSKEY_WELCOME_WORDS = 'You can find your 12 recovery words at any time under Settings → Security.';
+// The M-04 guide answers how to reach the funds with the 12 words; the help per loss case ("What happens if …") is
+// M-17 and does not exist yet, so the link says what its page is.
+export const PASSKEY_WELCOME_EXIT_LINK = 'How to open your wallet with your 12 words, without DFX';
 export const PASSKEY_WALLET_NAME_LABEL = 'Wallet name';
 export const PASSKEY_WALLET_NAME_HINT = '1 to {{max}} characters.';
 export const PASSKEY_CREATE_WALLET = 'Create wallet';
@@ -31,7 +39,7 @@ export default function PasskeyWelcome({
   onBack,
   nameError,
 }: PasskeyWelcomeProps): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, language } = useSettingsContext();
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
   const [touched, setTouched] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -83,6 +91,19 @@ export default function PasskeyWelcome({
         <span className="text-dfxGray-800">{t(PASSKEY_WELCOME_WHAT)}</span>{' '}
         <span className="text-dfxGray-800">{t(PASSKEY_WELCOME_SECURE)}</span>
       </p>
+
+      <div data-testid="passkey-welcome-custody" className="grid gap-2 text-left text-base leading-[1.5]">
+        <p className="text-dfxGray-800">{t(PASSKEY_WELCOME_CUSTODY)}</p>
+        <p className="text-dfxGray-800">{t(PASSKEY_WELCOME_WORDS)}</p>
+        <a
+          href={passkeyExitGuideUrl(language?.symbol)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="justify-self-start text-dfxBlue-800 underline focus-visible:outline focus-visible:outline-2"
+        >
+          {t(PASSKEY_WELCOME_EXIT_LINK)}
+        </a>
+      </div>
 
       <div className="grid gap-2 text-left">
         <label htmlFor="passkey-wallet-name" className="text-sm font-semibold leading-[1.43] text-dfxBlue-800">

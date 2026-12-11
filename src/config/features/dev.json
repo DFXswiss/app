@@ -9,5 +9,6 @@
   "ultra": true,
   "walletPortfolio": true,
   "walletExit": true,
-  "walletEmergencyWords": true
+  "walletEmergencyWords": true,
+  "hardwareWallets": true
 }

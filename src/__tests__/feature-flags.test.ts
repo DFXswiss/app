@@ -118,6 +118,7 @@ describe('exactFeatureFlags', () => {
       walletPortfolio: true,
       walletExit: false,
       walletEmergencyWords: true,
+      hardwareWallets: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -138,6 +139,7 @@ describe('checkedFeatureFlags', () => {
       walletPortfolio: false,
       walletExit: true,
       walletEmergencyWords: false,
+      hardwareWallets: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -153,6 +155,7 @@ describe('checkedFeatureFlags', () => {
       walletPortfolio: false,
       walletExit: true,
       walletEmergencyWords: false,
+      hardwareWallets: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -230,6 +233,23 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletPortfolio to true or false',
     ],
     [
+      'a missing twelfth switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletManagement: true,
+        walletBusinessHistory: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+        walletPortfolio: true,
+        walletExit: true,
+        walletEmergencyWords: true,
+      },
+      'Feature configuration of test does not set hardwareWallets to true or false',
+    ],
+    [
       'a switch that is not true or false',
       {
         serviceNotice: 'true',
@@ -241,6 +261,9 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: true,
         ultra: true,
         walletPortfolio: true,
+        walletExit: true,
+        walletEmergencyWords: true,
+        hardwareWallets: false,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
     ],
@@ -261,6 +284,9 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: null,
         ultra: true,
         walletPortfolio: true,
+        walletExit: true,
+        walletEmergencyWords: true,
+        hardwareWallets: false,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
     ],
@@ -278,6 +304,7 @@ describe('checkedFeatureFlags', () => {
         walletPortfolio: null,
         walletExit: true,
         walletEmergencyWords: true,
+        hardwareWallets: true,
       },
       'Feature configuration of test does not set walletPortfolio to true or false',
     ],
@@ -295,8 +322,27 @@ describe('checkedFeatureFlags', () => {
         walletPortfolio: true,
         walletExit: null,
         walletEmergencyWords: true,
+        hardwareWallets: true,
       },
       'Feature configuration of test does not set walletExit to true or false',
+    ],
+    [
+      'a null eleventh switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletManagement: true,
+        walletBusinessHistory: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+        walletPortfolio: true,
+        walletExit: true,
+        walletEmergencyWords: null,
+        hardwareWallets: false,
+      },
+      'Feature configuration of test does not set walletEmergencyWords to true or false',
     ],
     [
       'a null last switch',
@@ -311,9 +357,28 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
         walletExit: true,
-        walletEmergencyWords: null,
+        walletEmergencyWords: true,
+        hardwareWallets: null,
       },
-      'Feature configuration of test does not set walletEmergencyWords to true or false',
+      'Feature configuration of test does not set hardwareWallets to true or false',
+    ],
+    [
+      'a null first switch',
+      {
+        serviceNotice: null,
+        passwordWallet: true,
+        walletManagement: true,
+        walletBusinessHistory: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+        walletPortfolio: true,
+        walletExit: true,
+        walletEmergencyWords: true,
+        hardwareWallets: false,
+      },
+      'Feature configuration of test does not set serviceNotice to true or false',
     ],
     [
       'an unknown switch',
@@ -329,6 +394,7 @@ describe('checkedFeatureFlags', () => {
         walletPortfolio: true,
         walletExit: true,
         walletEmergencyWords: true,
+        hardwareWallets: false,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',
