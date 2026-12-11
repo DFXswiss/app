@@ -1,0 +1,716 @@
+// Partner customer overview: the commission summary, the customer list with the fee states the API reports,
+// paging, the details of a customer, the actions handed to the screen, every failure the component turns into
+// a message, a reload that fails without leaving the earlier list or sums on screen, and answers that arrive
+// after a reload or after the component is gone.
+
+const mockGetCustomers = jest.fn();
+const mockGetCustomer = jest.fn();
+const mockGetCommission = jest.fn();
+
+// The ESM package @dfx.swiss/react is not transformed by jest: keep the real hook module (enums, types) from
+// loading it through guarded-api.hook, and give the utils the component imports what they need at runtime.
+jest.mock('@dfx.swiss/react', () => ({ UserRole: {}, Utils: {} }));
+
+jest.mock('src/hooks/guarded-api.hook', () => ({
+  useGuardedApi: () => ({ call: jest.fn() }),
+}));
+
+jest.mock('src/hooks/partner-customer.hook', () => ({
+  ...jest.requireActual('src/hooks/partner-customer.hook'),
+  usePartnerCustomers: () => ({
+    getCustomers: mockGetCustomers,
+    getCustomer: mockGetCustomer,
+    getCommission: mockGetCommission,
+  }),
+}));
+
+jest.mock('src/components/error-hint', () => ({
+  ErrorHint: ({ message }: { message: string }) => <p data-testid="error-hint">{message}</p>,
+}));
+
+const API_OFF_KEY = 'The onboarding fee API is switched off.';
+const API_OFF_TRANSLATED = 'Die Onboarding-Gebühren-API ist ausgeschaltet.';
+
+const mockSettings = {
+  translate: (_namespace: string, key: string, params?: Record<string, string>) => {
+    const text = key === API_OFF_KEY ? API_OFF_TRANSLATED : key;
+    return params ? text.replace(/\{\{(\w+)\}\}/g, (_match, name) => params[name] ?? '') : text;
+  },
+};
+
+jest.mock('src/contexts/settings.context', () => ({
+  useSettingsContext: () => mockSettings,
+}));
+
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { PARTNER_CUSTOMER_PAGE_SIZE, PartnerCustomerOverview } from 'src/components/partner/partner-customer-overview';
+import {
+  PartnerCommissionState,
+  PartnerCommissionSummary,
+  PartnerCustomer,
+  PartnerCustomerDetail,
+  PartnerOnboardingFeeState,
+  PartnerTransactionState,
+} from 'src/hooks/partner-customer.hook';
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (e: unknown) => void } {
+  let resolve!: (value: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const DATE = '2026-12-01T10:00:00.000Z';
+
+const charged: PartnerCustomer = {
+  address: '0xcharged',
+  registered: DATE,
+  onboardingFee: {
+    state: PartnerOnboardingFeeState.CHARGED,
+    amount: 400,
+    chargeCount: 1,
+    charges: [{ transactionId: 210, date: DATE, amount: 400 }],
+  },
+  transactionCount: 2,
+  commissionEur: 4.75,
+  bonusChf: 103.12,
+};
+
+const assigned: PartnerCustomer = {
+  address: '0xassigned',
+  registered: DATE,
+  onboardingFee: { state: PartnerOnboardingFeeState.ASSIGNED, amount: 800, chargeCount: 0, charges: [] },
+  transactionCount: 0,
+  commissionEur: 0,
+  bonusChf: 0,
+};
+
+const none: PartnerCustomer = {
+  address: '0xnone',
+  registered: DATE,
+  onboardingFee: { state: PartnerOnboardingFeeState.NOT_ASSIGNED, chargeCount: 0, charges: [] },
+  transactionCount: 0,
+  commissionEur: 0,
+  bonusChf: 0,
+};
+
+const summary: PartnerCommissionSummary = {
+  totalChf: 123.12,
+  completeChf: 103.12,
+  openChf: 20,
+  failedChf: 0,
+  openCreditEur: 21,
+  commissions: [
+    {
+      id: 2,
+      date: DATE,
+      amountChf: 20,
+      state: PartnerCommissionState.CREATED,
+    },
+    {
+      id: 1,
+      date: DATE,
+      customerAddress: '0xcharged',
+      transactionId: 210,
+      amount: 0.00118,
+      asset: 'BTC',
+      amountChf: 103.12,
+      amountEur: 110,
+      state: PartnerCommissionState.COMPLETE,
+      outputDate: DATE,
+    },
+  ],
+};
+
+const detail: PartnerCustomerDetail = {
+  address: '0xcharged',
+  transactions: [
+    {
+      id: 220,
+      date: DATE,
+      inputAmount: 50,
+      inputAsset: 'EUR',
+      state: PartnerTransactionState.PENDING,
+      onboardingFeeCharged: false,
+    },
+    {
+      id: 210,
+      date: DATE,
+      inputAmount: 1000,
+      inputAsset: 'CHF',
+      state: PartnerTransactionState.PAID_OUT,
+      feeAmount: 412.5,
+      feeAsset: 'CHF',
+      feeAmountChf: 412.5,
+      onboardingFeeCharged: true,
+      commissionEur: 4.75,
+      outputDate: DATE,
+    },
+  ],
+  commissions: [summary.commissions[1]],
+};
+
+function renderOverview(props: Partial<Parameters<typeof PartnerCustomerOverview>[0]> = {}) {
+  const onAssign = jest.fn();
+  const onRemove = jest.fn();
+  const utils = render(
+    <PartnerCustomerOverview reloadKey={0} isSaving={false} onAssign={onAssign} onRemove={onRemove} {...props} />,
+  );
+  return { ...utils, onAssign, onRemove };
+}
+
+function customerItem(address: string): HTMLElement {
+  return screen.getByText(address, { selector: 'p' }).closest('li') as HTMLElement;
+}
+
+describe('PartnerCustomerOverview', () => {
+  beforeEach(() => {
+    mockGetCustomers.mockReset();
+    mockGetCustomer.mockReset();
+    mockGetCommission.mockReset();
+    mockGetCommission.mockResolvedValue(summary);
+  });
+
+  it('shows the commission summary and the customers with the fee state the API reports', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 3, customers: [charged, assigned, none] });
+
+    renderOverview();
+
+    expect(await screen.findByText('0xcharged', { selector: 'p' })).toBeInTheDocument();
+    expect(mockGetCustomers).toHaveBeenCalledWith(0, PARTNER_CUSTOMER_PAGE_SIZE);
+
+    expect(
+      within(customerItem('0xcharged')).getByText('Onboarding fee: Charged: CHF 400 on transaction 210 (01.12.2026)'),
+    ).toBeInTheDocument();
+    expect(
+      within(customerItem('0xcharged')).getByText('Buys: 2, commission: EUR 4.75, bonus: CHF 103.12'),
+    ).toBeInTheDocument();
+    expect(within(customerItem('0xcharged')).getByText('Registered on 01.12.2026')).toBeInTheDocument();
+    expect(
+      within(customerItem('0xassigned')).getByText('Onboarding fee: Assigned, not yet charged: CHF 800'),
+    ).toBeInTheDocument();
+    expect(within(customerItem('0xnone')).getByText('Onboarding fee: Not assigned')).toBeInTheDocument();
+    // Both actions are offered for every customer; the API decides whether there is a fee to remove.
+    expect(within(customerItem('0xnone')).getByRole('button', { name: 'Remove fee' })).toBeEnabled();
+    expect(within(customerItem('0xnone')).getByRole('button', { name: 'Set fee' })).toBeEnabled();
+    expect(screen.queryByText(/was charged/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+
+    expect(await screen.findByText('CHF 123.12', { selector: 'dd' })).toBeInTheDocument();
+    expect(screen.getByText('CHF 103.12', { selector: 'dd' })).toBeInTheDocument();
+    expect(screen.getByText('CHF 20.00', { selector: 'dd' })).toBeInTheDocument();
+    expect(screen.getByText('CHF 0.00', { selector: 'dd' })).toBeInTheDocument();
+    expect(screen.getByText('EUR 21.00')).toBeInTheDocument();
+    expect(screen.getByText('Referral credit payout')).toBeInTheDocument();
+    expect(screen.getByText('0xcharged', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('0.00118 BTC')).toBeInTheDocument();
+    expect(screen.getByText('Created')).toBeInTheDocument();
+    expect(screen.getByText('Complete')).toBeInTheDocument();
+  });
+
+  it('warns when the API reports more than one charge, and reports a charge without its transaction', async () => {
+    mockGetCustomers.mockResolvedValue({
+      total: 2,
+      customers: [
+        { ...charged, onboardingFee: { ...charged.onboardingFee, chargeCount: 2 } },
+        {
+          ...none,
+          address: '0xlegacy',
+          onboardingFee: { state: PartnerOnboardingFeeState.CHARGED, chargeCount: 1, charges: [] },
+        },
+      ],
+    });
+
+    renderOverview();
+
+    expect(await screen.findByText('The onboarding fee was charged 2 times.')).toBeInTheDocument();
+    expect(within(customerItem('0xlegacy')).getByText('Onboarding fee: Charged')).toBeInTheDocument();
+  });
+
+  it('shows a commission sum the API leaves out as unknown and the other sums normally', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 0, customers: [] });
+    mockGetCommission.mockResolvedValue({ ...summary, totalChf: undefined, openChf: undefined });
+
+    renderOverview();
+
+    expect(await screen.findByText('CHF 103.12', { selector: 'dd' })).toBeInTheDocument();
+    expect(screen.getByText('Total').nextElementSibling).toHaveTextContent(/^-$/);
+    expect(screen.getByText('Paid out', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^CHF 103\.12$/);
+    expect(screen.getByText('Open').nextElementSibling).toHaveTextContent(/^-$/);
+    expect(screen.getByText('Failed', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^CHF 0\.00$/);
+    expect(screen.getAllByText('-', { selector: 'dd' })).toHaveLength(2);
+    expect(screen.getByText('EUR 21.00')).toBeInTheDocument();
+  });
+
+  it('shows the bonus of a customer the API leaves out as unknown', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [{ ...none, bonusChf: undefined }] });
+
+    renderOverview();
+
+    const item = await waitFor(() => customerItem('0xnone'));
+    expect(within(item).getByText('Buys: 0, commission: EUR 0.00, bonus: -')).toBeInTheDocument();
+  });
+
+  it('shows a fee assigned after an earlier fee was charged together with that earlier charge', async () => {
+    const reassigned: PartnerCustomer = {
+      ...assigned,
+      address: '0xreassigned',
+      onboardingFee: {
+        state: PartnerOnboardingFeeState.ASSIGNED,
+        amount: 800,
+        chargeCount: 1,
+        charges: [{ transactionId: 210, date: DATE, amount: 400 }],
+      },
+    };
+    mockGetCustomers.mockResolvedValue({ total: 2, customers: [reassigned, assigned] });
+
+    renderOverview();
+
+    const item = await waitFor(() => customerItem('0xreassigned'));
+    // The assigned fee B is not yet charged; the earlier fee A was, on its transaction.
+    expect(within(item).getByText('Onboarding fee: Assigned, not yet charged: CHF 800')).toBeInTheDocument();
+    expect(
+      within(item).getByText('Onboarding fee: Charged: CHF 400 on transaction 210 (01.12.2026)'),
+    ).toBeInTheDocument();
+    // One charge is no repeated charge.
+    expect(within(item).queryByText(/was charged/)).toBeNull();
+    // A fee assigned without any earlier charge shows no charge.
+    expect(within(customerItem('0xassigned')).queryByText(/Charged:/)).toBeNull();
+    expect(
+      within(customerItem('0xassigned')).getByText('Onboarding fee: Assigned, not yet charged: CHF 800'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows a fee assigned after an earlier charge whose transaction the API does not report', async () => {
+    const reassignedWithoutCharge: PartnerCustomer = {
+      ...assigned,
+      address: '0xreassignedwithoutcharge',
+      onboardingFee: { state: PartnerOnboardingFeeState.ASSIGNED, amount: 800, chargeCount: 1, charges: [] },
+    };
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [reassignedWithoutCharge] });
+
+    renderOverview();
+
+    const item = await waitFor(() => customerItem('0xreassignedwithoutcharge'));
+    expect(within(item).getByText('Onboarding fee: Assigned, not yet charged: CHF 800')).toBeInTheDocument();
+    // The earlier charge is known by its count only, so the line names the state without amount or transaction.
+    expect(within(item).getByText('Onboarding fee: Charged')).toHaveTextContent(/^Onboarding fee: Charged$/);
+    expect(within(item).queryByText(/Charged:/)).toBeNull();
+    // One charge is no repeated charge.
+    expect(within(item).queryByText(/was charged/)).toBeNull();
+  });
+
+  it('shows every charge of a customer charged twice with different fees, in the order the API sends them', async () => {
+    // Fee A (CHF 400) was charged on transaction 210, then fee B (CHF 800) on transaction 230. The API sends the
+    // charges oldest first; the list shows them in that order and does not re-order them.
+    const chargedTwice: PartnerCustomer = {
+      ...charged,
+      address: '0xchargedtwice',
+      onboardingFee: {
+        state: PartnerOnboardingFeeState.CHARGED,
+        amount: 800,
+        chargeCount: 2,
+        charges: [
+          { transactionId: 210, date: DATE, amount: 400 },
+          { transactionId: 230, date: '2026-12-05T10:00:00.000Z', amount: 800 },
+        ],
+      },
+    };
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [chargedTwice] });
+
+    renderOverview();
+
+    const item = await waitFor(() => customerItem('0xchargedtwice'));
+    expect(within(item).getByText('Onboarding fee: Charged')).toBeInTheDocument();
+    expect(
+      within(item)
+        .getAllByRole('listitem')
+        .map((charge) => charge.textContent),
+    ).toEqual(['CHF 400 on transaction 210 (01.12.2026)', 'CHF 800 on transaction 230 (05.12.2026)']);
+    expect(within(item).getByText('The onboarding fee was charged 2 times.')).toBeInTheDocument();
+    // No one-line form that would name only one of the two charges.
+    expect(within(item).queryByText(/Charged:/)).toBeNull();
+  });
+
+  it('lists every earlier charge next to a fee assigned after two charged fees, in the order the API sends them', async () => {
+    // Two charges on the same date, sent by the API oldest first: the list keeps that order.
+    const reassignedTwice: PartnerCustomer = {
+      ...assigned,
+      address: '0xreassignedtwice',
+      onboardingFee: {
+        state: PartnerOnboardingFeeState.ASSIGNED,
+        amount: 900,
+        chargeCount: 2,
+        charges: [
+          { transactionId: 210, date: DATE, amount: 400 },
+          { transactionId: 230, date: DATE, amount: 800 },
+        ],
+      },
+    };
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [reassignedTwice] });
+
+    renderOverview();
+
+    const item = await waitFor(() => customerItem('0xreassignedtwice'));
+    expect(within(item).getByText('Onboarding fee: Assigned, not yet charged: CHF 900')).toBeInTheDocument();
+    expect(within(item).getByText('Onboarding fee: Charged')).toBeInTheDocument();
+    expect(
+      within(item)
+        .getAllByRole('listitem')
+        .map((charge) => charge.textContent),
+    ).toEqual(['CHF 400 on transaction 210 (01.12.2026)', 'CHF 800 on transaction 230 (01.12.2026)']);
+    expect(within(item).getByText('The onboarding fee was charged 2 times.')).toBeInTheDocument();
+  });
+
+  it('hands the address to the screen for setting and removing the fee, and offers neither while saving', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [assigned] });
+
+    const { onAssign, onRemove, rerender } = renderOverview();
+    const item = await waitFor(() => customerItem('0xassigned'));
+
+    fireEvent.click(within(item).getByRole('button', { name: 'Set fee' }));
+    fireEvent.click(within(item).getByRole('button', { name: 'Remove fee' }));
+
+    expect(onAssign).toHaveBeenCalledWith('0xassigned');
+    expect(onRemove).toHaveBeenCalledWith('0xassigned');
+
+    rerender(<PartnerCustomerOverview reloadKey={0} isSaving onAssign={onAssign} onRemove={onRemove} />);
+    expect(within(customerItem('0xassigned')).getByRole('button', { name: 'Set fee' })).toBeDisabled();
+    expect(within(customerItem('0xassigned')).getByRole('button', { name: 'Remove fee' })).toBeDisabled();
+  });
+
+  it('says so when the partner has no customers and no commission', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 0, customers: [] });
+    mockGetCommission.mockResolvedValue({ ...summary, commissions: [] });
+
+    renderOverview();
+
+    expect(await screen.findByText('You have no customers yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No commission yet.')).toBeInTheDocument();
+  });
+
+  it('loads the next page and appends it', async () => {
+    mockGetCustomers
+      .mockResolvedValueOnce({ total: 2, customers: [charged] })
+      .mockResolvedValueOnce({ total: 2, customers: [assigned] });
+
+    renderOverview();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+
+    expect(await screen.findByText('0xassigned', { selector: 'p' })).toBeInTheDocument();
+    expect(mockGetCustomers).toHaveBeenLastCalledWith(1, PARTNER_CUSTOMER_PAGE_SIZE);
+    expect(screen.getByText('0xcharged', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('reports a failed next page and clears the message when the next attempt succeeds', async () => {
+    mockGetCustomers
+      .mockResolvedValueOnce({ total: 2, customers: [charged] })
+      .mockRejectedValueOnce({ statusCode: 500, message: 'Database down' })
+      .mockResolvedValueOnce({ total: 2, customers: [assigned] });
+
+    renderOverview();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+
+    expect(await screen.findByText('Database down')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+
+    expect(await screen.findByText('0xassigned', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.queryByText('Database down')).toBeNull();
+    expect(mockGetCustomers).toHaveBeenLastCalledWith(1, PARTNER_CUSTOMER_PAGE_SIZE);
+  });
+
+  it('drops an earlier answer for a customer that was closed and opened again', async () => {
+    const first = deferred<PartnerCustomerDetail>();
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [charged] });
+    mockGetCustomer.mockReturnValueOnce(first.promise).mockResolvedValueOnce(detail);
+
+    renderOverview();
+    const item = await waitFor(() => customerItem('0xcharged'));
+    const toggle = (name: string) => fireEvent.click(within(item).getByRole('button', { name }));
+
+    // A slow first request, closed and asked again: the second answer shows.
+    toggle('Show details');
+    toggle('Hide details');
+    toggle('Show details');
+    expect(await within(item).findByText('Paid out')).toBeInTheDocument();
+
+    await act(async () => {
+      first.reject({ statusCode: 500, message: 'Late failure' });
+    });
+    expect(screen.queryByText('Late failure')).toBeNull();
+    expect(within(item).getByText('Paid out')).toBeInTheDocument();
+    expect(mockGetCustomer).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a late detail failure with its own customer', async () => {
+    const first = deferred<PartnerCustomerDetail>();
+    mockGetCustomers.mockResolvedValue({ total: 2, customers: [charged, assigned] });
+    mockGetCustomer.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ ...detail, address: '0xassigned' });
+
+    renderOverview();
+    const chargedItem = await waitFor(() => customerItem('0xcharged'));
+    fireEvent.click(within(chargedItem).getByRole('button', { name: 'Show details' }));
+    const assignedItem = customerItem('0xassigned');
+    fireEvent.click(within(assignedItem).getByRole('button', { name: 'Show details' }));
+    expect(await within(assignedItem).findByText('Paid out')).toBeInTheDocument();
+
+    await act(async () => {
+      first.reject({ statusCode: 500, message: 'Details of 0xcharged failed' });
+    });
+    expect(screen.queryByText('Details of 0xcharged failed')).toBeNull();
+
+    // Opening the first customer again asks again instead of keeping the failure.
+    mockGetCustomer.mockResolvedValueOnce(detail);
+    fireEvent.click(within(chargedItem).getByRole('button', { name: 'Show details' }));
+    expect(await within(chargedItem).findByText('Paid out')).toBeInTheDocument();
+    expect(mockGetCustomer).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows the buys and the commission of a customer and hides them again without a new request', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [charged] });
+    mockGetCustomer.mockResolvedValue({ ...detail, commissions: [] });
+
+    renderOverview();
+    const item = await waitFor(() => customerItem('0xcharged'));
+
+    fireEvent.click(within(item).getByRole('button', { name: 'Show details' }));
+
+    expect(await within(item).findByText('Paid out')).toBeInTheDocument();
+    expect(mockGetCustomer).toHaveBeenCalledWith('0xcharged');
+    // The de-CH thousands separator depends on the ICU data of Node, so build it like the component does.
+    const buyAmount = (1000).toLocaleString('de-CH', { maximumFractionDigits: 8 });
+    expect(within(item).getByText(`${buyAmount} CHF`)).toBeInTheDocument();
+    expect(within(item).getByText('Pending')).toBeInTheDocument();
+    expect(within(item).getByText('Fee: 412.5 CHF')).toBeInTheDocument();
+    expect(within(item).getByText('Fee: -')).toBeInTheDocument();
+    expect(within(item).getByText('Commission: EUR 4.75')).toBeInTheDocument();
+    expect(within(item).getByText('Commission: -')).toBeInTheDocument();
+    expect(within(item).getAllByText('Onboarding fee charged')).toHaveLength(1);
+    expect(within(item).getByText('No commission yet.')).toBeInTheDocument();
+
+    fireEvent.click(within(item).getByRole('button', { name: 'Hide details' }));
+    expect(within(item).queryByText('Paid out')).toBeNull();
+
+    fireEvent.click(within(item).getByRole('button', { name: 'Show details' }));
+    expect(await within(item).findByText('Paid out')).toBeInTheDocument();
+    expect(mockGetCustomer).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a customer without buys and with a commission', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [charged] });
+    mockGetCustomer.mockResolvedValue({
+      ...detail,
+      transactions: [],
+      commissions: [...detail.commissions, { id: 3, date: DATE, amount: 0.5, state: PartnerCommissionState.FAILED }],
+    });
+
+    renderOverview();
+    const item = await waitFor(() => customerItem('0xcharged'));
+    fireEvent.click(within(item).getByRole('button', { name: 'Show details' }));
+
+    expect(await within(item).findByText('No buys yet.')).toBeInTheDocument();
+    expect(within(item).getByText('CHF 103.12')).toBeInTheDocument();
+    expect(within(item).getByText('0.00118 BTC')).toBeInTheDocument();
+    // An amount without its asset, and a commission without a CHF value.
+    expect(within(item).getByText('0.5')).toBeInTheDocument();
+    expect(within(item).getByText('-')).toBeInTheDocument();
+    expect(within(item).getByText('Failed')).toBeInTheDocument();
+  });
+
+  it('shows a buy whose refund is approved but not yet sent as return pending', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [charged] });
+    mockGetCustomer.mockResolvedValue({
+      ...detail,
+      transactions: [{ ...detail.transactions[0], state: PartnerTransactionState.RETURN_PENDING }],
+    });
+
+    renderOverview();
+    const item = await waitFor(() => customerItem('0xcharged'));
+    fireEvent.click(within(item).getByRole('button', { name: 'Show details' }));
+
+    expect(await within(item).findByText('Return pending')).toBeInTheDocument();
+    expect(within(item).queryByText('Returned')).toBeNull();
+    expect(within(item).queryByText('Pending')).toBeNull();
+  });
+
+  it('reports failed details of a customer', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [charged] });
+    mockGetCustomer.mockRejectedValue({ statusCode: 404, message: 'Customer not found' });
+
+    renderOverview();
+    const item = await waitFor(() => customerItem('0xcharged'));
+    fireEvent.click(within(item).getByRole('button', { name: 'Show details' }));
+
+    expect(await within(item).findByText('Customer not found')).toBeInTheDocument();
+  });
+
+  it('translates the switched-off API and falls back to its own sentence for an error without a message', async () => {
+    mockGetCustomers.mockRejectedValue({ statusCode: 404, message: 'Not Found' });
+    mockGetCommission.mockRejectedValue({ statusCode: 500 });
+
+    renderOverview();
+
+    expect(await screen.findByText(API_OFF_TRANSLATED)).toBeInTheDocument();
+    expect(await screen.findByText('Failed to load your commission')).toBeInTheDocument();
+  });
+
+  it('reloads when the screen raises the key and drops the answers of the earlier load', async () => {
+    const first = deferred<{ total: number; customers: PartnerCustomer[] }>();
+    const firstCommission = deferred<PartnerCommissionSummary>();
+    mockGetCustomers.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ total: 1, customers: [assigned] });
+    mockGetCommission
+      .mockReturnValueOnce(firstCommission.promise)
+      .mockResolvedValueOnce({ ...summary, completeChf: 1 });
+
+    const { rerender, onAssign, onRemove } = renderOverview();
+    await waitFor(() => expect(mockGetCustomers).toHaveBeenCalledTimes(1));
+
+    rerender(<PartnerCustomerOverview reloadKey={1} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+    expect(await screen.findByText('0xassigned', { selector: 'p' })).toBeInTheDocument();
+    expect(await screen.findByText('CHF 1.00', { selector: 'dd' })).toBeInTheDocument();
+
+    await act(async () => {
+      first.resolve({ total: 1, customers: [charged] });
+      firstCommission.resolve(summary);
+    });
+    expect(screen.queryByText('0xcharged', { selector: 'p' })).toBeNull();
+    expect(screen.getByText('CHF 1.00', { selector: 'dd' })).toBeInTheDocument();
+  });
+
+  it('drops failures of an earlier load', async () => {
+    const first = deferred<{ total: number; customers: PartnerCustomer[] }>();
+    const firstCommission = deferred<PartnerCommissionSummary>();
+    mockGetCustomers.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ total: 0, customers: [] });
+    mockGetCommission.mockReturnValueOnce(firstCommission.promise).mockResolvedValueOnce(summary);
+
+    const { rerender, onAssign, onRemove } = renderOverview();
+    await waitFor(() => expect(mockGetCustomers).toHaveBeenCalledTimes(1));
+    rerender(<PartnerCustomerOverview reloadKey={1} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+    expect(await screen.findByText('You have no customers yet.')).toBeInTheDocument();
+
+    await act(async () => {
+      first.reject({ statusCode: 500, message: 'Old failure' });
+      firstCommission.reject({ statusCode: 500, message: 'Old commission failure' });
+    });
+    expect(screen.queryByTestId('error-hint')).toBeNull();
+  });
+
+  it('drops a next page and details that arrive after a reload', async () => {
+    const more = deferred<{ total: number; customers: PartnerCustomer[] }>();
+    const moreFailure = deferred<{ total: number; customers: PartnerCustomer[] }>();
+    const details = deferred<PartnerCustomerDetail>();
+    const detailFailure = deferred<PartnerCustomerDetail>();
+    mockGetCustomers
+      .mockResolvedValueOnce({ total: 3, customers: [charged] })
+      .mockReturnValueOnce(more.promise)
+      .mockResolvedValueOnce({ total: 3, customers: [charged] })
+      .mockReturnValueOnce(moreFailure.promise)
+      .mockResolvedValueOnce({ total: 3, customers: [charged] });
+    mockGetCustomer.mockReturnValueOnce(details.promise).mockReturnValueOnce(detailFailure.promise);
+
+    const { rerender, onAssign, onRemove } = renderOverview();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    fireEvent.click(within(customerItem('0xcharged')).getByRole('button', { name: 'Show details' }));
+    rerender(<PartnerCustomerOverview reloadKey={1} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+    await waitFor(() => expect(mockGetCustomers).toHaveBeenCalledTimes(3));
+
+    await act(async () => {
+      more.resolve({ total: 3, customers: [assigned] });
+      details.resolve(detail);
+    });
+    expect(screen.queryByText('0xassigned', { selector: 'p' })).toBeNull();
+    expect(screen.queryByText('Paid out', { selector: 'span' })).toBeNull();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    fireEvent.click(within(customerItem('0xcharged')).getByRole('button', { name: 'Show details' }));
+    rerender(<PartnerCustomerOverview reloadKey={2} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+    await waitFor(() => expect(mockGetCustomers).toHaveBeenCalledTimes(5));
+
+    await act(async () => {
+      moreFailure.reject({ statusCode: 500, message: 'Old page failure' });
+      detailFailure.reject({ statusCode: 500, message: 'Old detail failure' });
+    });
+    expect(screen.queryByTestId('error-hint')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Show more' })).toBeEnabled();
+  });
+
+  it('drops the earlier list when the reload of the customers fails, and pages again from the start', async () => {
+    const reload = deferred<{ total: number; customers: PartnerCustomer[] }>();
+    mockGetCustomers
+      .mockResolvedValueOnce({ total: 2, customers: [charged] })
+      .mockReturnValueOnce(reload.promise)
+      .mockResolvedValueOnce({ total: 2, customers: [assigned] });
+
+    const { rerender, onAssign, onRemove } = renderOverview();
+    expect(await screen.findByText('0xcharged', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument();
+
+    rerender(<PartnerCustomerOverview reloadKey={1} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+    await waitFor(() => expect(mockGetCustomers).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      reload.reject({ statusCode: 500, message: 'Reload failed' });
+    });
+
+    expect(await screen.findByText('Reload failed')).toBeInTheDocument();
+    expect(screen.queryByText('0xcharged', { selector: 'p' })).toBeNull();
+    expect(screen.queryByTestId('partner-customer')).toBeNull();
+    expect(screen.queryByText('You have no customers yet.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+
+    // The next reload asks for the first page again, not for the page after the dropped list.
+    rerender(<PartnerCustomerOverview reloadKey={2} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+    expect(await screen.findByText('0xassigned', { selector: 'p' })).toBeInTheDocument();
+    expect(mockGetCustomers).toHaveBeenLastCalledWith(0, PARTNER_CUSTOMER_PAGE_SIZE);
+    expect(screen.queryByText('Reload failed')).toBeNull();
+  });
+
+  it('drops the earlier commission sums when the reload of the commission fails', async () => {
+    const reload = deferred<PartnerCommissionSummary>();
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [none] });
+    mockGetCommission.mockResolvedValueOnce(summary).mockReturnValueOnce(reload.promise);
+
+    const { rerender, onAssign, onRemove } = renderOverview();
+    expect(await screen.findByText('CHF 123.12', { selector: 'dd' })).toBeInTheDocument();
+    expect(screen.getByText('Referral credit payout')).toBeInTheDocument();
+
+    rerender(<PartnerCustomerOverview reloadKey={1} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+    await waitFor(() => expect(mockGetCommission).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      reload.reject({ statusCode: 500, message: 'Commission reload failed' });
+    });
+
+    expect(await screen.findByText('Commission reload failed')).toBeInTheDocument();
+    expect(screen.queryByText('CHF 123.12', { selector: 'dd' })).toBeNull();
+    expect(screen.queryByText('EUR 21.00')).toBeNull();
+    expect(screen.queryByText('Referral credit payout')).toBeNull();
+    expect(screen.queryByText('Total')).toBeNull();
+    // The customer list of the same reload is still shown.
+    expect(await screen.findByText('0xnone', { selector: 'p' })).toBeInTheDocument();
+  });
+
+  it('changes nothing when the answers arrive after the overview is gone', async () => {
+    const list = deferred<{ total: number; customers: PartnerCustomer[] }>();
+    const commission = deferred<PartnerCommissionSummary>();
+    mockGetCustomers.mockReturnValue(list.promise);
+    mockGetCommission.mockReturnValue(commission.promise);
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const { unmount } = renderOverview();
+    unmount();
+
+    await act(async () => {
+      list.resolve({ total: 1, customers: [charged] });
+      commission.resolve(summary);
+    });
+
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+});

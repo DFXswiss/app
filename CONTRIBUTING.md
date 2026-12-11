@@ -161,9 +161,10 @@ and visual tests build with `loc.json` and test a feature in the state it has th
 `/sell` and `/swap`), so switching a feature on or off in Develop, Staging or Production changes only `dev.json`,
 `stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request. The
 exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
-with `stg.json` and `dev.json`, and `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
-`walletPortfolio` on. A pull request that changes `stg.json` or `dev.json` changes those cases with it where the
-switch matters to them.
+with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
+`walletPortfolio` on, and `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
+(and wallet-api's `sessionReloadSecret`, on in its `dev` environment). A pull request that changes `stg.json` or
+`dev.json` changes those cases with it where the switch matters to them.
 
 #### The DFX feature configuration model
 
@@ -225,6 +226,14 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- `walletReload` (a reload keeps the open passkey wallet, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)):
+  when it is off, nothing is kept, `/wallet` starts no restore and loads nothing of the wallet for it, no request goes
+  to `POST /v1/wallet/session/reload-secret`, and an entry an earlier build kept is removed at the start of the app;
+  `src/__tests__/passkey-reload.test.ts` and `src/__tests__/connect-passkey.test.tsx` test both positions. When the
+  app has it on and wallet-api has its switch `sessionReloadSecret` off (for example the full-stack harness, whose
+  wallet-api runs `loc`), the secret is refused with 403 and only a password wallet is kept; a wallet whose seed comes
+  from the passkey asks for the passkey after a reload, as before. Point 5 is not met for one request: a DFX logout in
+  a browser that kept an entry still ends that session with `POST /v1/wallet/logout` while the switch is off.
 - `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
   asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
   and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
@@ -912,6 +921,7 @@ and `DfxData`, which stay out) and the app's modules outside the wallet folder, 
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
 `walletApiBitcoinNetwork`, `WalletManagement`), the device store of a password wallet (`createDefaultKeyValueStore`),
+the key ring of the words a reload kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)),
 and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
 `useWalletContext`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
@@ -1518,6 +1528,82 @@ decision of the product owner:
    about 1000 EUR.
 2. DFX delivers bought coins to a passkey wallet above an amount X only when the
    receiving wallet has a sufficient backup.
+
+## Reload of the passkey wallet
+
+A page reload of `/wallet`, or a new tab of the same browser, keeps the open passkey wallet while its wallet-api
+session is valid, without a passkey prompt (owner directive of 2026-12-10; the session lifetime stays 12 hours, owner
+decision of 2026-12-11). The switch `walletReload` (on in `dev.json` and `loc.json`, off in `stg.json` and `prd.json`)
+decides it: while it is off nothing is kept, `/wallet` starts no restore and shows Log in at once, and an entry an
+earlier build kept is removed at the start of the app and its session ended. `src/components/home/wallet/passkey-reload.ts`
+keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyValueStore`, database `dfx-wallet`):
+
+- the wallet-api session token with the passkey id and the account id, and when the entry ends: the `exp` of the token,
+  at most 12 hours after the sign-in (wallet-api's session lifetime);
+- for a wallet whose seed comes from the passkey (PRF): its words, encrypted twice with AES-256-GCM (owner decision A of
+  2026-12-11): inside under the session's reload secret, which wallet-api hands out only while the session is live
+  (`POST wallet/session/reload-secret`, `WalletApi.sessionReloadSecret`, wallet-api switch `sessionReloadSecret`) and
+  which the page holds in memory only; outside under a key made for this session and kept as a non-extractable
+  `CryptoKey` (no script can read its bytes). Without the secret (wallet-api's switch off, the session refused,
+  wallet-api unreachable or slower than `RESTORE_CHECK_MS`) the words are not kept, and the next load asks for the
+  passkey;
+- for a password wallet: nothing of its seed. Its reload goes on as after its passkey sign-in: the data key the device
+  kept ("Keep the wallet unlocked"), otherwise the password step.
+
+Never stored: the words or the seed in plaintext, the reload secret, a private key, the password, the PRF output. A
+restore of a PRF wallet asks wallet-api for the secret after the token check; a refusal (a 4xx other than 408 and 429,
+also 403 while wallet-api's switch is off) removes the entry, no answer keeps it. A reload opens the entry
+only after wallet-api accepted its token (`GET wallet/credentials`); an entry that ended, does not open, or whose token
+wallet-api refuses (a 4xx other than 408 and 429) is removed and the sign-in shows. When wallet-api cannot answer
+(network, 5xx, 408, 429, or no answer within `RESTORE_CHECK_MS`, 8 seconds per step, because the HTTP client has no
+timeout and the screen shows only a spinner while it waits) the entry stays and the sign-in shows. Each step of a
+restore that waits for wallet-api has its own limit: the token check, the reload secret of a PRF wallet, and the
+password part of a password wallet (seed state and device unlock together), so a restore waits at most 16 seconds; a
+late answer of the password part counts as stale and opens nothing. Every lock removes the entry and ends its session
+on
+wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block passkey, a DFX logout (`lockOpenPasskey`),
+also on a page that never opened the wallet (the sign-out is sent without waiting for its answer, so a wallet-api that
+hangs holds up no later restore or keep); a lock during a restore wins over it, and a newer sign-in replaces the
+entry. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The timer
+of a session this page kept or restored removes only that session's entry and ends only that session, so a newer entry
+another tab kept stays; the timer of the app start reads the end again when it fires and waits for a later one. The
+localStorage key `dfx.wallet.reload.v1` holds only the end time of the entry, so a DFX logout and the start of the app
+load nothing of the wallet in a browser that keeps no entry. A sign-out removes this page's marker at once, before its
+queued removal runs, and a write still running for that session writes nothing (one that already reached the store
+removes what it wrote and sets no marker): a page that ends right after the sign-out (a reload) may never run the
+removal, and a restore opens no entry without its marker; it removes such an entry and ends its session. When the store
+still holds the entry of another session (this session's own write never reached it), the queued removal gives that
+entry its marker back, so it is not taken for signed out; a page that ends before that removal runs leaves that entry
+without its marker, and the next restore then ends that session as well (fails closed). A lock also ends the session
+this page kept when its entry had not been written yet. A lock
+while the password part of a restore runs (the seed
+state and the device unlock, after `restoreOpenPasskey` returned) wins as well: the screen compares `reloadRemovals()`
+and opens nothing.
+
+Not kept: the further wallets (switch `walletManagement`). They need the passkey's slot key, which comes from the
+passkey sign-in and stays in memory only; keeping it would widen what a copied profile opens (below). A restored session
+therefore has no `wallets`, and Settings offers "Manage wallets" again only after "Use another passkey" and a new
+passkey sign-in.
+
+What remains: the browser's key and the ciphertext lie in the same IndexedDB entry, and a copy of the browser profile
+holds both; it opens only the inner ciphertext. The words need the reload secret as well, which wallet-api hands out
+only to the live session and erases at sign-out and revocation (wallet-api README, "Reload secret"). Whoever copies
+the profile while the session is live and also holds its valid token can ask wallet-api for the secret until the
+session ends, as they could use the token itself; once the session has ended, the copy opens nothing. wallet-api keeps
+the secret of an expired session until the account's next call or sign-in, so a copy of wallet-api's database together
+with a copy of the profile can still open the words in that window; neither copy alone can.
+
+The kept token itself is the larger change: it lies in the IndexedDB entry in plaintext, as the session token of a
+signed-in web app does. A script running on the app's origin (cross-site scripting, a malicious extension with access
+to the page) can read it, ask wallet-api for the reload secret and use the browser's key: a non-extractable key cannot
+be exported, but it can be used. While the session is live such a script opens the words of a PRF wallet as a reload
+does, for up to 12 hours and on any page of the origin, also one that never opened the wallet, without the passkey. For
+a password wallet the token together with the data key "Keep the wallet unlocked" kept opens the wallet the same way,
+and so does a copy of the profile taken while the session is live. Without the feature such a script could only use
+the wallet of a tab that has it open. Signing out ("Use another passkey"), Block passkey and a DFX logout end this at
+once. A change that keeps the
+words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
+outlive the wallet-api session, or keeps it after a lock breaks this rule.
 
 ## Handbook
 

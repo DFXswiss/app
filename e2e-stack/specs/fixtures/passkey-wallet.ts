@@ -122,6 +122,28 @@ export async function loginWallet(page: Page): Promise<void> {
 }
 
 /**
+ * Settings › Use another passkey: ends the open wallet in this browser, also for the next load (the session a reload
+ * would open is removed), and the login form shows.
+ */
+export async function signOutWallet(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Use another passkey' }).click();
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * Counts the passkey sign-ins the page starts from now on: each one asks wallet-api for its challenge
+ * (`authenticate/begin`) before the browser's passkey prompt.
+ */
+export function countPasskeySignIns(page: Page): () => number {
+  let signIns = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/wallet/authenticate/begin')) signIns += 1;
+  });
+  return () => signIns;
+}
+
+/**
  * The desk loads the wallet when it opens and when the visitor asks for it: Settings › Reload data. A payment
  * that arrives later shows up after such a reload. Reloads, as a visitor would, until `shown` is visible; each
  * round waits for «Data reloaded.» and closes the sheet again.
