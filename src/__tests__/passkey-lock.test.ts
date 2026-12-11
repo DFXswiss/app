@@ -1,6 +1,10 @@
 const mockClearChartCache = jest.fn();
+const mockClearPortfolioCache = jest.fn();
 jest.mock('../components/home/wallet/passkey-chart', () => ({
   clearChartCache: () => mockClearChartCache(),
+}));
+jest.mock('../components/home/wallet/passkey-portfolio', () => ({
+  clearPortfolioCache: () => mockClearPortfolioCache(),
 }));
 
 const mockForgetOpenPasskey = jest.fn();
@@ -14,11 +18,12 @@ import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/
 describe('lockOpenPasskey', () => {
   beforeEach(() => {
     mockClearChartCache.mockClear();
+    mockClearPortfolioCache.mockClear();
     mockForgetOpenPasskey.mockClear();
     setOpenPasskey(undefined);
   });
 
-  it('wipes the key ring, closes the session, drops the cached chart and what a reload would open', () => {
+  it('wipes the key ring, closes the session, drops the cached chart and portfolio and what a reload would open', () => {
     const wipe = jest.fn();
     setOpenPasskey({
       token: 'token',
@@ -31,6 +36,7 @@ describe('lockOpenPasskey', () => {
     expect(wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(mockClearChartCache).toHaveBeenCalledTimes(1);
+    expect(mockClearPortfolioCache).toHaveBeenCalledTimes(1);
     expect(mockForgetOpenPasskey).toHaveBeenCalledTimes(1);
   });
 
@@ -61,6 +67,7 @@ describe('lockOpenPasskey', () => {
     lockOpenPasskey();
     expect(getOpenPasskey()).toBeUndefined();
     expect(mockClearChartCache).toHaveBeenCalledTimes(2);
+    expect(mockClearPortfolioCache).toHaveBeenCalledTimes(2);
     expect(mockForgetOpenPasskey).toHaveBeenCalledTimes(2);
   });
 });
