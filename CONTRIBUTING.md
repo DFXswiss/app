@@ -1030,14 +1030,16 @@ DFXswiss/packages. A change of them needs the owner's decision, written into thi
 3. The domain `app.dfx.swiss` is never given up, let lapse or put to another use. No code of a third party is ever
    hosted under it (no third-party script, widget or page served from it), and no other host that serves code lives
    below it (see [Staging](#staging)). Its host must always be able to serve static files under `/.well-known/` with
-   status 200 and without a redirect: later clients prove there that they belong to the RP ID (`assetlinks.json` for
-   Android, `apple-app-site-association` for iOS and macOS, `webauthn` for related origins). In this app Cloudflare
-   Pages serves a file of `public/` as it is; a path without a file gets the app shell (status 200, `text/html`)
-   through the last rule of `public/_redirects` (`/* /index.html 200`), so a missing `assetlinks.json` would look like
-   an answer. A path listed in `public/_routes.json` goes through `functions/[[path]].js`, which answers 404 instead of
-   the app shell. Today only `security.txt` is under `/.well-known/` and listed (`src/__tests__/security-txt.test.ts`);
-   a new file under `/.well-known/` comes with its entry in `_routes.json` and a test like that one, and no change to
-   `_redirects`, `_headers` or the Pages setup may redirect or shadow `/.well-known/`.
+   status 200, without a redirect and as `application/json`: later clients prove there that they belong to the RP ID
+   (`assetlinks.json` for Android, `apple-app-site-association` for iOS and macOS, `webauthn` for related origins). In
+   this app Cloudflare Pages serves a file of `public/` as it is; a path without a file gets the app shell (status 200,
+   `text/html`) through the last rule of `public/_redirects` (`/* /index.html 200`), so a missing `assetlinks.json`
+   would look like an answer. A path listed in `public/_routes.json` goes through `functions/[[path]].js`, which answers
+   404 instead of the app shell. Today only `security.txt` is under `/.well-known/` and listed
+   (`src/__tests__/security-txt.test.ts`); a new file under `/.well-known/` comes with its entry in `_routes.json`, an
+   entry in `public/_headers` that sets `Content-Type: application/json` where Pages does not derive it from the name
+   (`apple-app-site-association` and `webauthn` have no extension), and a test like that one that also checks the
+   content type. No change to `_redirects`, `_headers` or the Pages setup may redirect or shadow `/.well-known/`.
 4. Later clients join through the same RP ID, never through a new one: a browser extension with a host permission for
    the RP ID's host, an Android app through Digital Asset Links, an iOS or macOS app through Associated Domains, another
    web origin through Related Origin Requests. Each signs in with the same passkey and derives the same seed. A pull
