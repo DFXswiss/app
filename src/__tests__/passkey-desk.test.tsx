@@ -568,6 +568,42 @@ describe('PasskeyDesk', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/q1');
   });
 
+  it('opens Cancel payment of a payment wallet-api calls cancellable on its transaction page', async () => {
+    const original = FeatureFlags.walletBitcoinCancel;
+    (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
+    try {
+      const sent = {
+        txid: 'c1',
+        prepareId: 'prep-c1',
+        status: 'broadcast',
+        amount: 5000,
+        fee: 141,
+        destination: PAY,
+        createdAt: '2026-12-08T00:00:00.000Z',
+        broadcastAt: '2026-12-08T00:00:01.000Z',
+        confirmedAt: null,
+        blockHeight: null,
+        attempts: 1,
+        reason: null,
+        replacesTxid: null,
+        cancellable: true,
+        cancellation: null,
+      };
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+        ...(await account(2)(body)),
+        outgoing: [sent],
+      }));
+      open();
+      await renderDesk();
+      const list = await screen.findByTestId('passkey-outgoing');
+      mockNavigate.mockClear();
+      fireEvent.click(within(list).getByRole('button', { name: 'Cancel payment' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { cancel: true } });
+    } finally {
+      (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
+    }
+  });
+
   it('asks wallet-api again while it is still syncing, a bounded number of times, and stops on unmount', async () => {
     jest.useFakeTimers();
     try {

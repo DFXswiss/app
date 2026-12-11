@@ -239,6 +239,23 @@ describe('Cancel payment on the transaction page', () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
+  it('a confirmed cancellation whose submit answers after the page was left reloads nothing', async () => {
+    let sent: (value: unknown) => void = () => undefined;
+    mockSend.mockReturnValueOnce(new Promise((done) => (sent = done)));
+    const view = await renderPage();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await act(async () => sent({ txid: SIGNED.txid }));
+    await settle();
+    // The submitted cancellation is not released, and the left page does not reload wallet-api's answer.
+    expect(mockSend).toHaveBeenCalledWith(PREPARED);
+    expect(mockRelease).not.toHaveBeenCalled();
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(CANCEL_SENT)).not.toBeInTheDocument();
+  });
+
   it('shows wallet-api’s refusal and the device’s own refusal in the words of the wallet', async () => {
     mockPrepare.mockRejectedValueOnce(
       new ApiException(409, 'PaymentConfirmed', 'PaymentConfirmed', undefined, false, undefined, 'x'),
