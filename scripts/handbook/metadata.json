@@ -243,6 +243,10 @@
     "title": "Startseite: Wallet-Kachel",
     "description": "Die Toolbox der Startseite zeigt ohne ?feature=Passkey nur Kaufen, Verkaufen und Swap. Mit ?feature=Passkey steht nach Swap eine vierte Kachel «Wallet»; sie zeigt das eigene Bild mit der Aufschrift «WALLET» und öffnet /wallet mit der Passkey-Anmeldung. Auf /wallet selbst und in einem Iframe einer anderen Website erscheint die Kachel nicht. Nur die Kachel hängt am Parameter: /wallet selbst ist auch ohne ihn direkt erreichbar."
   },
+  "root-redirect": {
+    "title": "app.dfx.swiss öffnen",
+    "description": "Wer die nackte Adresse ohne Anmeldung öffnet, sieht die Login-Seite; angemeldet öffnet sich das Konto. Mit Parametern, mit einer Rücksprungadresse eines Partners, im Widget oder in einem Frame bleibt die Startseite mit den Service-Kacheln."
+  },
   "special-code-confirmation": {
     "title": "Spezialcode aus einem Link",
     "description": "Öffnet eine angemeldete Kundin einen Link mit ?special-code=…, erscheint über dem Bildschirm die Bestätigung «Special code» mit dem Hinweis, den Code nur bei vertrauenswürdigem Absender hinzuzufügen, und dem Code selbst. Erst «Add special code» fügt ihn dem Konto hinzu; während des Hinzufügens lädt die Schaltfläche, nach einer Ablehnung steht der Fehler der API in der Bestätigung. «Dismiss» verwirft den Code, ohne etwas zu senden. Der Code wird nie gespeichert und beim Login nicht mitgesendet."

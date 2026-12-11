@@ -15,7 +15,7 @@ test.describe('Responsive Design', () => {
     });
     const page = await context.newPage();
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('homepage-mobile.png', {
       maxDiffPixels: 5000,
@@ -63,7 +63,7 @@ test.describe('Responsive Design', () => {
     });
     const page = await context.newPage();
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('homepage-tablet.png', {
       maxDiffPixels: 5000,
@@ -96,7 +96,7 @@ test.describe('Responsive Design', () => {
     });
     const page = await context.newPage();
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('homepage-desktop.png', {
       maxDiffPixels: 5000,

@@ -892,11 +892,11 @@ test.describe('KYC area e2e', () => {
     );
   });
 
-  test('/kyc/log denies plain User role (useComplianceGuard, redirectPath default "/")', async ({ page }) => {
+  test('/kyc/log sends a plain User role to the account page', async ({ page }) => {
     const { jwt } = await loginAs('User');
     await gotoWithSession(page, '/kyc/log', jwt);
-    await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/', { timeout: 15000 });
-    expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/');
+    await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/account', { timeout: 15000 });
+    expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/account');
   });
 
   // ---------------------------------------------------------------------------
@@ -928,11 +928,11 @@ test.describe('KYC area e2e', () => {
     expect(download.suggestedFilename().length).toBeGreaterThan(0);
   });
 
-  test('/file/download denies plain User role (useComplianceGuard, redirectPath default "/")', async ({ page }) => {
+  test('/file/download sends a plain User role to the account page', async ({ page }) => {
     const { jwt } = await loginAs('User');
     await gotoWithSession(page, '/file/download', jwt);
-    await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/', { timeout: 15000 });
-    expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/');
+    await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/account', { timeout: 15000 });
+    expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/account');
   });
 
   // ---------------------------------------------------------------------------
