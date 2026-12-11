@@ -617,6 +617,16 @@ test.describe('Passkey transaction page', () => {
 // Further wallets (switch walletManagement, on in loc): GET /v1/wallet/wallets and the balance of each wallet
 // (POST account with its importId) are fixtures. These shots do not prove what wallet-api stores, encrypts or syncs.
 test.describe('Passkey wallet list', () => {
+  // The wallet list shots are about the settings and the wallets sheet, not the desk behind them: like the
+  // password shots of passkey-login.spec.ts they keep the balance chart that Staging and Production show
+  // (switch walletPortfolio off with the handbook flag of passkey-desk.tsx, which exists only outside
+  // production builds and can only switch off).
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
+    });
+  });
+
   function walletEntry(id: string, kind: string, patch: Record<string, unknown> = {}) {
     return {
       id,
