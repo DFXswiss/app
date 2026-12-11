@@ -1,6 +1,12 @@
 {
   "description": "Every user-visible state of the passkey wallet UI and the baseline that shows it. A state names a baseline (`<spec file>-<screenshot name>` without the `-chromium-linux.png` suffix) or, when no visitor can reach it, `unreachable` with the reason. scripts/checks/passkey-visual-catalog.mjs checks the catalog in the lint job.",
-  "specs": ["passkey-login.spec.ts", "passkey-wallet.spec.ts", "passkey-wallet-states.spec.ts", "wallet-entry.spec.ts"],
+  "specs": [
+    "passkey-emergency-words.spec.ts",
+    "passkey-login.spec.ts",
+    "passkey-wallet.spec.ts",
+    "passkey-wallet-states.spec.ts",
+    "wallet-entry.spec.ts"
+  ],
   "routes": {
     "/wallet": "desk-home",
     "/wallet/receive": "receive-bitcoin",
@@ -776,6 +782,54 @@
       "description": "Words gone after closing"
     },
     {
+      "id": "exit",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit",
+      "description": "Open your wallet outside DFX: guide link, warning and restore settings"
+    },
+    {
+      "id": "exit-desktop",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-desktop",
+      "description": "Open your wallet outside DFX as the centred dialog of a wide screen"
+    },
+    {
+      "id": "exit-watch",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-watch",
+      "description": "Watch-only section: hint, fingerprint and descriptors"
+    },
+    {
+      "id": "exit-segwit",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-segwit",
+      "description": "Change descriptor, SegWit account key and account key"
+    },
+    {
+      "id": "exit-qr",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-qr",
+      "description": "QR code of the descriptor"
+    },
+    {
+      "id": "exit-qr-segwit",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-qr-segwit",
+      "description": "QR code after choosing the SegWit account key"
+    },
+    {
+      "id": "exit-evm",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-evm",
+      "description": "MetaMask path while the EVM family is enabled"
+    },
+    {
+      "id": "exit-copied",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-copied",
+      "description": "Copied toast over the sheet"
+    },
+    {
       "id": "revoke",
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-revoke",
@@ -968,12 +1022,6 @@
       "description": "Amount without a value (desktop)"
     },
     {
-      "id": "desk-send-amount-zero",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-zero",
-      "description": "Amount 0: enter an amount above 0 sats (desktop)"
-    },
-    {
       "id": "desk-send-bank-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-bank-error",
@@ -1007,7 +1055,7 @@
       "id": "desk-send-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-error",
-      "description": "The payment could not be prepared (desktop)"
+      "description": "wallet-api refuses the amount: its message on the prepare-error notice (desktop)"
     },
     {
       "id": "desk-send-manual",
@@ -1097,7 +1145,7 @@
       "id": "phone-insufficient-funds",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-insufficient-funds",
-      "description": "That is more than you have (phone)"
+      "description": "wallet-api refuses the amount: its message on the prepare-error notice (phone)"
     },
     {
       "id": "phone-receive-bank-error",
@@ -1164,12 +1212,6 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-h667",
       "description": "Amount, 667 px high (phone)"
-    },
-    {
-      "id": "phone-send-amount-zero",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-zero",
-      "description": "Amount 0: enter an amount above 0 sats (phone)"
     },
     {
       "id": "phone-send-bank-error",
@@ -1326,6 +1368,78 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-unknown",
       "description": "The payment may have been sent (phone)"
+    },
+    {
+      "id": "home-outgoing",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing",
+      "description": "Payments wallet-api still sends or could not send, on the home page"
+    },
+    {
+      "id": "tx-sending",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sending",
+      "description": "A payment wallet-api still sends, on its transaction page"
+    },
+    {
+      "id": "receive-pending",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-pending",
+      "description": "Receive before wallet-api named a receive index: no address"
+    },
+    {
+      "id": "emergency-link",
+      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
+      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-login",
+      "description": "Login card with the calm emergency link to the recovery words"
+    },
+    {
+      "id": "emergency-service-down",
+      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
+      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-service-down",
+      "description": "Login without an answer from wallet-api: the service-down sentence and the highlighted emergency button"
+    },
+    {
+      "id": "emergency-warnings",
+      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
+      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-warnings",
+      "description": "Emergency words sheet: six warnings before the passkey is asked"
+    },
+    {
+      "id": "emergency-words-compare",
+      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
+      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-words-compare",
+      "description": "The 12 words and the first receive address to compare"
+    },
+    {
+      "id": "emergency-words-checked",
+      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
+      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-words-checked",
+      "description": "The 12 words and the first receive address this passkey opened on this device before"
+    },
+    {
+      "id": "emergency-dismissed",
+      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
+      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-dismissed",
+      "description": "Passkey prompt closed: no words"
+    },
+    {
+      "id": "emergency-prf",
+      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
+      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-prf",
+      "description": "Passkey without PRF: no words"
+    },
+    {
+      "id": "emergency-seed-mismatch",
+      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
+      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-seed-mismatch",
+      "description": "The cache entry of this passkey names another seed: no words"
+    },
+    {
+      "id": "emergency-failed",
+      "source": "src/components/home/wallet/passkey-emergency-words.tsx",
+      "baseline": "passkey-emergency-words.spec.ts-passkey-emergency-failed",
+      "description": "Any other failure of the export: no words"
     },
     {
       "id": "settings-wallets-entry",

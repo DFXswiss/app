@@ -115,6 +115,8 @@ describe('exactFeatureFlags', () => {
       pwaAppShell: false,
       ultra: false,
       walletPortfolio: true,
+      walletExit: false,
+      walletEmergencyWords: true,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -132,6 +134,8 @@ describe('checkedFeatureFlags', () => {
       pwaAppShell: true,
       ultra: true,
       walletPortfolio: false,
+      walletExit: true,
+      walletEmergencyWords: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -144,6 +148,8 @@ describe('checkedFeatureFlags', () => {
       pwaAppShell: true,
       ultra: true,
       walletPortfolio: false,
+      walletExit: true,
+      walletEmergencyWords: false,
     });
     expect(flags).not.toBe(config);
   });
@@ -239,6 +245,8 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: true,
         ultra: true,
         walletPortfolio: true,
+        walletExit: true,
+        walletEmergencyWords: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',
