@@ -827,13 +827,20 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   }
 
   /** An unused BitcoinRegtest deposit of the DFX API: an address of the regtest receiver wallet. */
+  // A leftover unused one (an earlier run that failed before its quote) is removed first, so the API hands out this
+  // one; no accountIndex, so no unique index can collide; tracked, so cleanup removes it.
   async function seedRegtestDeposit(): Promise<string> {
-    const address = await receiverAddress();
     await queryRows(
-      `INSERT INTO deposit (address, blockchains, "accountIndex", created, updated)
-       VALUES ($1, 'BitcoinRegtest', $2, NOW(), NOW())`,
-      [address, 800000 + Math.floor(Math.random() * 100000)],
+      `DELETE FROM deposit d WHERE d.blockchains = 'BitcoinRegtest'
+       AND NOT EXISTS (SELECT 1 FROM deposit_route r WHERE r."depositId" = d.id)`,
     );
+    const address = await receiverAddress();
+    const [row] = await queryRows<{ id: number }>(
+      `INSERT INTO deposit (address, blockchains, created, updated)
+       VALUES ($1, 'BitcoinRegtest', NOW(), NOW()) RETURNING id`,
+      [address],
+    );
+    trackRow('deposit', row.id);
     return address;
   }
 
@@ -906,25 +913,35 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(buyQuotes.length).toBeGreaterThan(0);
     expect(await shownAddresses(page)).toEqual([]);
     await expect(quoted.getByTestId('receiving-address')).toHaveCount(0);
+    const confirmed = page.waitForResponse(
+      (response) =>
+        /\/v1\/buy\/paymentInfos\/\d+\/confirm$/.test(new URL(response.url()).pathname) &&
+        response.request().method() === 'PUT',
+      { timeout: 30_000 },
+    );
     await quoted.getByRole('button', { name: 'Click here once you have issued the transfer' }).click();
+    expect((await confirmed).ok()).toBe(true);
     await expect(quoted.getByText(/As soon as the transfer arrives in our bank account/).first()).toBeVisible({
       timeout: 30_000,
     });
-    // The order's route belongs to the user whose address is the wallet's login address.
-    const order = await waitForRow<{ userId: number }>(
-      `SELECT "userId" AS "userId" FROM buy WHERE "userId" = $1 ORDER BY id DESC LIMIT 1`,
-      [user.userId],
+    // The order's route is on the wallet's chain, for the user whose address is the wallet's login address.
+    const order = await waitForRow<{ asset: string }>(
+      `SELECT a."uniqueName" AS asset FROM buy b JOIN asset a ON a.id = b."assetId"
+       JOIN "user" u ON u.id = b."userId" WHERE u.address = $1 ORDER BY b.id DESC LIMIT 1`,
+      [address],
       20000,
     );
-    expect(order.userId).toBe(user.userId);
+    expect(order.asset).toBe('BitcoinRegtest/BTC');
     expect(await shownAddresses(page)).toEqual([]);
+    // Close of the completion (no mail yet: Finish without one) returns into the wallet.
+    await quoted.getByRole('button', { name: 'Finish' }).click();
+    await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
+    await expectDesk(page);
 
     // Sell: the tile opens the wallet's own page; the quote names a deposit address the page never shows.
     const deposit = await seedRegtestDeposit();
     const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
-    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/send?lang=en`);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Log in' }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const sell = walletPage(page, 'Sell');

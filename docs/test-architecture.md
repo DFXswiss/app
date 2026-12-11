@@ -1064,9 +1064,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   public endpoint sets them), adds the IBAN through `POST /v1/bankAccount` before a reload, and inserts one unused
   `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only. A
   green run proves that the tiles open the wallet pages on the wallet's chain, that the sign-in uses the wallet's own
-  address, that the real buy and sell quotes render without any address, that the buy order belongs to the user of
-  the wallet's login address, that a reload keeps the page, and that the wallet pays the sell to the quoted deposit
-  address through wallet-api and the chain. It does not prove the KYC steps that reach level 50, a buy payout (the
+  address, that the real buy and sell quotes render without any address, that the confirmed buy order is a
+  `BitcoinRegtest/BTC` route of the user of the wallet's login address, that both completions close into `/wallet`,
+  that a reload keeps the page, and that the wallet pays the sell to the quoted deposit address through wallet-api and
+  the chain. It does not prove the KYC steps that reach level 50, a buy payout (the
   processing chain is off, see Known gaps), that the DFX API books the received sell, or the deposit pool of a
   deployed environment.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
