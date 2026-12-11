@@ -5,6 +5,8 @@ import {
   DESK_UNCONFIRMED,
   SEND_AMOUNT,
   SEND_DESTINATION,
+  SEND_FIAT_VALUE,
+  SEND_PREPARE_FIAT,
   deskOutgoing,
   fulfillJson,
   installLoginRoutes,
@@ -479,6 +481,26 @@ test.describe('Passkey receive and send states', () => {
     await review.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('Payment sent', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-done.png');
+  });
+
+  // Switch walletFiatValues (on in loc.json) with wallet-api's feature fiatValues on: the value of the typed amount in
+  // the display currency (CHF) below the field, and the values of the prepare answer on the review and the sent payment.
+  test('shows the fiat values of the amount, the review and the sent payment', async ({ page }) => {
+    await openLoadedWallet(page, { prepare: true, submit: 'ok', fiat: true });
+    const amount = await openSendAmount(page);
+    await amount.getByLabel('Amount (sats)').fill(String(SEND_AMOUNT));
+    await expect(amount.getByTestId('passkey-amount-fiat')).toHaveText(`≈ CHF ${SEND_FIAT_VALUE}`);
+    await shot(page, 'passkey-send-amount-fiat.png');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const review = page.getByTestId('passkey-send-review');
+    await expect(review.getByTestId('passkey-review-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.amount}`);
+    await expect(review.getByTestId('passkey-review-fee-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.fee}`);
+    await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+    await shot(page, 'passkey-send-review-fiat.png');
+    await review.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByText('Payment sent', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-send-done-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.amount}`);
+    await shot(page, 'passkey-send-done-fiat.png');
   });
 
   test('shows a payment that was already submitted', async ({ page }) => {

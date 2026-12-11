@@ -916,6 +916,81 @@ describe('PasskeyDesk', () => {
     expect(mockConnect).not.toHaveBeenCalled();
   });
 
+  describe('switch walletFiatValues', () => {
+    const original = FeatureFlags.walletFiatValues;
+    const getBtcValue = jest.fn();
+    const fiat = { chf: { amount: '0.08', fee: '0.11' }, eur: { amount: '0.09', fee: '0.12' }, stale: false };
+    type FiatPanelProps = SendPanelProps & {
+      fiat?: { currency: string; load?: (sats: string, currency: string) => Promise<{ value: string }> };
+    };
+
+    // One payment whose prepare answer carries `fiat`; resolves with the review the panel was asked to confirm.
+    async function reviewOfPayment(): Promise<Record<string, unknown>> {
+      mockPasskeySend.mockImplementationOnce(async (input: unknown, check: ReviewCheck) => {
+        const prepared = preparedFor(input);
+        await check({ ...prepared, prepare: { ...prepared.prepare, fiat } }, CHANGE);
+        return { txid: 'declined' };
+      });
+      const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+      let shown: Record<string, unknown> = {};
+      await act(async () => {
+        await send({ destination: PAY, amount: '100', feeRate: 'normal' }, async (review) => {
+          shown = review as Record<string, unknown>;
+          return false;
+        });
+      });
+      return shown;
+    }
+
+    beforeEach(() => {
+      getBtcValue.mockReset().mockResolvedValue({ value: '12.34' });
+      const base = mockUseWalletApi.getMockImplementation() as (token?: string) => Record<string, unknown>;
+      mockUseWalletApi.mockImplementation((token?: string) => ({ ...base(token), getBtcValue }));
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletFiatValues = original;
+    });
+
+    it('on: gives the send page the display currency and the value route, and the review the values of prepare', async () => {
+      FeatureFlags.walletFiatValues = true;
+      localStorage.setItem('dfx.wallet.currency', 'EUR');
+      open();
+      await renderDesk({}, '/wallet/send');
+      const props = mockSendPanel.mock.calls.at(-1)?.[0] as FiatPanelProps;
+      expect(props.fiat?.currency).toBe('EUR');
+      await expect(props.fiat?.load?.('150000', 'eur')).resolves.toEqual({ value: '12.34' });
+      expect(getBtcValue).toHaveBeenCalledWith('150000', 'eur');
+      expect(await reviewOfPayment()).toMatchObject({ amount: '100', fee: '141', fiat });
+    });
+
+    it('on with a client without the value route: no request, the review still has the values of prepare', async () => {
+      FeatureFlags.walletFiatValues = true;
+      const base = mockUseWalletApi.getMockImplementation() as (token?: string) => Record<string, unknown>;
+      mockUseWalletApi.mockImplementation((token?: string) => {
+        const { getBtcValue: _none, ...rest } = base(token);
+        return rest;
+      });
+      open();
+      await renderDesk({}, '/wallet/send');
+      const props = mockSendPanel.mock.calls.at(-1)?.[0] as FiatPanelProps;
+      expect(props.fiat).toEqual({ currency: 'CHF', load: undefined });
+      expect(await reviewOfPayment()).toMatchObject({ fiat });
+    });
+
+    it('off: no fiat for the send page, no request, and the review without the values of prepare', async () => {
+      FeatureFlags.walletFiatValues = false;
+      open();
+      await renderDesk({}, '/wallet/send');
+      const props = mockSendPanel.mock.calls.at(-1)?.[0] as FiatPanelProps;
+      expect(props.fiat).toBeUndefined();
+      const review = await reviewOfPayment();
+      expect(review).toMatchObject({ amount: '100', fee: '141' });
+      expect(review).not.toHaveProperty('fiat');
+      expect(getBtcValue).not.toHaveBeenCalled();
+    });
+  });
+
   describe('switch walletTradePages off (Staging, Production)', () => {
     const original = FeatureFlags.walletTradePages;
 
@@ -1834,7 +1909,9 @@ describe('PasskeyDesk', () => {
     expect(dialog).not.toHaveTextContent('AccountRateLimited');
     mockGetAccount.mockRejectedValueOnce(refusal('BadRequest'));
     await click('Reload data');
-    await waitFor(() => expect(dialog).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.'));
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.'),
+    );
     expect(dialog).not.toHaveTextContent('BadRequest');
   });
 
@@ -3234,7 +3311,9 @@ describe('PasskeyDesk', () => {
     await click(/Open your wallet outside DFX/);
     const settings = screen.getByRole('dialog', { name: 'Settings' });
     // An error of this device shows the general sentence (M-14), never its raw message.
-    expect(within(settings).getByRole('alert')).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
+    expect(within(settings).getByRole('alert')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
     expect(within(settings).getByRole('alert')).not.toHaveTextContent('The key ring has been wiped');
     expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
   });

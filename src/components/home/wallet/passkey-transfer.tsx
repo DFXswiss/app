@@ -24,6 +24,7 @@ import {
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { useSendPageStep } from './passkey-wallet-page';
+import { formatFiatValue, reviewFiat, useFiatValue, type PrepareFiat, type SendFiat } from './passkey-fiat-value';
 
 export type ReceiveFamily = 'evm' | 'bitcoin' | 'spark';
 export const RECEIVE_FAMILIES: ReceiveFamily[] = ['evm', 'bitcoin', 'spark'];
@@ -58,6 +59,8 @@ export interface SendReview {
   fee: number | string;
   feeRate: number | string;
   change: number | string;
+  // wallet-api's values of the amount and the fee (`fiat` of the prepare answer, switch walletFiatValues); display only.
+  fiat?: PrepareFiat;
 }
 
 export interface SendResult {
@@ -775,6 +778,7 @@ export function PasskeySendPanel({
   network,
   availableSats,
   dfxUnreachable = false,
+  fiat,
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   loadFees: () => Promise<SendFees>;
@@ -788,6 +792,8 @@ export function PasskeySendPanel({
   network?: PasskeyBitcoinNetwork;
   availableSats?: string;
   dfxUnreachable?: boolean;
+  // Switch walletFiatValues: the display currency and wallet-api's value route. Without it no fiat value shows.
+  fiat?: SendFiat;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const { copy, isCopying } = useClipboard();
@@ -909,6 +915,16 @@ export function PasskeySendPanel({
     if (!reportSendStep) return undefined;
     return () => reportSendStep(undefined);
   }, [reportSendStep]);
+
+  // The value of the typed amount in the display currency (switch walletFiatValues), asked only on the amount step:
+  // none while the amount is empty or invalid, or Send everything is on (`max` is no amount of sats).
+  const amountFiat = useFiatValue(fiat, stage === 'amount' || stage === 'preparing' ? satsAmount : undefined);
+  const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
+  const fiatLine = (value: string, className: string, testId: string) => (
+    <p className={`${className} text-sm leading-[1.43] tabular-nums text-dfxGray-800`} data-testid={testId}>
+      {formatFiatValue(value, (fiat as SendFiat).currency, locale)}
+    </p>
+  );
 
   useLayoutEffect(() => {
     if (!setSendBack) return undefined;
@@ -1245,6 +1261,7 @@ export function PasskeySendPanel({
   if (done) {
     const result = done.result;
     const review = done.review;
+    const doneFiat = fiatOf(review);
     return (
       <SendStageFrame
         scrollRef={scrollRef}
@@ -1275,6 +1292,7 @@ export function PasskeySendPanel({
             <p className="passkey-send-done-amount font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
               {review.amount} {t('sats')}
             </p>
+            {doneFiat ? fiatLine(doneFiat.amount, 'pt-1', 'passkey-send-done-fiat') : null}
           </div>
           {result.alreadySubmitted ? (
             <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
@@ -1354,10 +1372,26 @@ export function PasskeySendPanel({
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.
     const retryable = submitFailure !== undefined && paymentFailure(submitFailure).retry;
+    const shownFiat = review ? fiatOf(review) : undefined;
     const rows: [string, JSX.Element][] = review
       ? [
           [t('To'), <GroupedAddress key="to" address={review.destination} />],
-          [t('Network fee'), <span key="fee">{`${review.fee} ${t('sats')}`}</span>],
+          [
+            t('Network fee'),
+            shownFiat ? (
+              <span key="fee" className="grid justify-items-end">
+                <span>{`${review.fee} ${t('sats')}`}</span>
+                <span
+                  className="text-sm font-normal leading-[1.43] text-dfxGray-800"
+                  data-testid="passkey-review-fee-fiat"
+                >
+                  {formatFiatValue(shownFiat.fee, (fiat as SendFiat).currency, locale)}
+                </span>
+              </span>
+            ) : (
+              <span key="fee">{`${review.fee} ${t('sats')}`}</span>
+            ),
+          ],
         ]
       : [];
     return (
@@ -1400,6 +1434,7 @@ export function PasskeySendPanel({
               <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
                 {review.amount} {t('sats')}
               </p>
+              {shownFiat ? fiatLine(shownFiat.amount, 'pt-1', 'passkey-review-fiat') : null}
             </div>
             <fieldset disabled={busyReview} className="m-0 min-w-0 border-0 p-0">
               <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">{t('Network fee')}</legend>
@@ -1522,6 +1557,7 @@ export function PasskeySendPanel({
               </span>
             </label>
           )}
+          {amountFiat !== undefined ? fiatLine(amountFiat, '', 'passkey-amount-fiat') : null}
           {availableSats !== undefined && availableSats !== '' ? (
             <p className="text-sm leading-[1.43] text-dfxGray-800">
               {t('Available {{amount}} sats', { amount: availableSats })}

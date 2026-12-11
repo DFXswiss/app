@@ -1116,6 +1116,16 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The `/wallet/tx/:txid` case opens a synthetic 64-character txid without a passkey session and checks only that the unlock form appears on that URL. A green run of it does not prove that a login on that URL opens the transaction page or the not-found state against real data; `e2e-stack/specs/passkey-wallet.spec.ts` opens the page of a real regtest payment from the history.
 - **`src/__tests__/passkey-transfer.test.tsx`: send callback substitute.**
   The send callback is a test function that calls `confirm` with a fixed summary, and the resubmit callback is a `jest.fn`; a failed submit is an `Error` with the `code` (`submit-unknown`, `submit-refused`), a placeholder `prepared` and `signed`, and for a refusal a cause with a fixed message; a refusal for missing funds is an `Error` with wallet-api's code `InsufficientFunds` and a placeholder message. A green run proves the review, confirm, back, error, Try again and result states of the panel, and that Try again calls the resubmit with the kept failure and never the send callback again; it does not prove that the SDK verified the summary, signed the PSBT, that wallet-api broadcast it, or that the published SDK throws exactly that shape.
+- **`src/__tests__/passkey-fiat-value.test.tsx` and `src/__tests__/passkey-desk.test.tsx`: fiat value substitutes (switch `walletFiatValues`).**
+  The send panel gets a `jest.fn` as wallet-api's value route and hand-written `fiat` values of the prepare answer;
+  the desk test gives the replaced `useWalletApi` a `getBtcValue` stub and a prepared payment with `fiat`, and fake
+  timers drive the 300 ms wait. A green run proves which sats and currency the page asks for, when, that an older or
+  failed answer shows nothing and what each step shows; it does not prove wallet-api's values, its prices, a real
+  `@dfx.swiss/react` client with `getBtcValue`, or a real browser.
+- **`e2e/passkey-wallet-states.spec.ts`: fiat value fixtures.**
+  With `fiat: true` the fixtures answer `GET /v1/wallet/prices/btc/value` with a placeholder value and add placeholder
+  `fiat` to the prepare answer; without it the value route answers 403 `WalletFeatureDisabled`. A green run does not
+  prove a value wallet-api computes or a stored price.
 - **`src/__tests__/passkey-transfer.test.tsx`: clipboard-hook substitute.**
   `useClipboard` is a stub whose `copy` is a `jest.fn` and whose `isCopying` is a test-controlled flag; one case sets it to `true` to show the «Copied» label. A green run does not prove that the real hook writes the address to a clipboard, nor when it sets or clears `isCopying` (that hook is tested in `src/__tests__/clipboard.hook.test.ts`).
 - **`src/__tests__/passkey-payment.test.ts` and `src/__tests__/tx-helper-passkey.test.ts`: BitcoinSend substitute.**
