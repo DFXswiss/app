@@ -139,6 +139,11 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // The password rule of a new wallet password (minimum length), checked on the device; no request.
     'checkNewPassword',
     'PASSWORD_MIN_LENGTH',
+    // Add wallet: what a pasted, typed or scanned text is (addresses, extended public key, descriptor, private key,
+    // recovery words) and its preview, recognised on this device by pure functions; no data, no connection, no storage.
+    // A secret it recognises stays in memory; the preview never holds it.
+    'recognizeWalletImport',
+    'importPreview',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.

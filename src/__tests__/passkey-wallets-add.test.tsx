@@ -1,0 +1,644 @@
+const mockWalletAccount = jest.fn();
+const mockRecognize = jest.fn();
+const mockPreview = jest.fn();
+const mockCaptureMounts = jest.fn();
+// The package's recognition and preview are the package's own (DFXswiss/packages, tested there); here they answer what
+// each case needs. The real recognition with the real package and wallet-api runs in
+// e2e-stack/specs/passkey-wallets.spec.ts.
+jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: {},
+  looksLikePlaintextSecret: (input: string) =>
+    [
+      'cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy',
+      'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about',
+    ].includes(input.trim()),
+  recognizeWalletImport: (...args: unknown[]) => mockRecognize(...args),
+  importPreview: (...args: unknown[]) => mockPreview(...args),
+}));
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({ walletAccount: (...args: unknown[]) => mockWalletAccount(...args) }),
+}));
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_namespace: string, text: string, params?: Record<string, string>) =>
+      text.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => params?.[key] ?? ''),
+  }),
+}));
+// The recipient field of Send has its own tests (passkey-send-scan.test.tsx, passkey-recipient-capture.test.tsx); here
+// it hands on what a field of the stub holds, shows the host's notices and tiles, and counts its mounts (a new field
+// starts a new camera).
+jest.mock('../components/home/wallet/passkey-transfer', () => {
+  const { createElement, useEffect } = jest.requireActual('react');
+  return {
+    __esModule: true,
+    DangerNotice: ({ title, testId }: { title: string; testId?: string }) =>
+      createElement('p', { role: 'alert', 'data-testid': testId }, title),
+    PasskeyRecipientCapture: ({
+      onSelect,
+      notices,
+      tiles,
+      texts,
+    }: {
+      onSelect: (text: string) => void;
+      notices: unknown;
+      tiles: unknown;
+      texts: { hint: string };
+    }) => {
+      useEffect(() => {
+        mockCaptureMounts();
+      }, []);
+      return createElement(
+        'div',
+        { 'data-testid': 'capture' },
+        createElement('p', null, texts.hint),
+        notices,
+        createElement('input', { 'aria-label': 'Read text', id: 'read-text' }),
+        createElement(
+          'button',
+          { onClick: () => onSelect((globalThis.document.getElementById('read-text') as HTMLInputElement).value) },
+          'Hand on',
+        ),
+        tiles,
+      );
+    },
+  };
+});
+
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { OpenPasskey } from '../components/home/wallet/passkey-session';
+import { WALLET_LABELS_KEY } from '../components/home/wallet/passkey-wallet-labels';
+import type {
+  ManagedWallet,
+  WalletImportTarget,
+  WalletManagement,
+} from '../components/home/wallet/passkey-wallet-management';
+import PasskeyWalletsSheet, {
+  ADD_WALLET_TEXTS,
+  addManual,
+  addTarget,
+  NAME_IS_SECRET,
+  unsupportedMessage,
+  walletMessage,
+} from '../components/home/wallet/passkey-wallets-sheet';
+
+const WIF = 'cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy';
+const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const TPUB = 'tpubDCaccountkeyaccountkeyaccountkey';
+const DESCRIPTOR = 'wpkh([00000000/84h/1h/0h]tpubDCaccountkeyaccountkeyaccountkey/0/*)#abcdefgh';
+
+const passkey: ManagedWallet = {
+  wallet: {
+    id: 'passkey',
+    kind: 'passkey',
+    createdAt: '2026-12-08T00:00:00.000Z',
+    blockchains: ['BitcoinRegtest'],
+    watchOnly: false,
+    spendableScriptTypes: [],
+    readOnlyReason: null,
+    syncState: 'synced',
+    descriptor: null,
+    descriptors: [],
+    addresses: [],
+    secret: null,
+  } as unknown as ManagedWallet['wallet'],
+  name: null,
+  readable: true,
+};
+const lockedKey: ManagedWallet = {
+  wallet: { ...passkey.wallet, id: 'key-1', kind: 'private-key' } as ManagedWallet['wallet'],
+  name: null,
+  readable: false,
+};
+
+const session: OpenPasskey = { token: 'wallet-token', bitcoinNetwork: 'regtest' };
+const passwordSession = { ...session, password: {} } as unknown as OpenPasskey;
+
+function management() {
+  return {
+    list: jest.fn().mockResolvedValue([passkey]),
+    addAddresses: jest.fn(),
+    addExtendedKey: jest.fn(),
+    addDescriptor: jest.fn(),
+    addPrivateKey: jest.fn(),
+    addSeed: jest.fn(),
+    xpubCandidates: jest.fn(),
+    remove: jest.fn(),
+  };
+}
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (reason: unknown) => void = () => undefined;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+async function renderSheet(wallets: ReturnType<typeof management>, open: OpenPasskey = session) {
+  const view = render(
+    <PasskeyWalletsSheet session={open} wallets={wallets as unknown as WalletManagement} onClose={jest.fn()} />,
+  );
+  await screen.findByRole('list', { name: 'Wallets' });
+  return view;
+}
+
+// The Add wallet screen: the recipient field of Send.
+async function openAdd(wallets: ReturnType<typeof management>, open: OpenPasskey = session) {
+  const view = await renderSheet(wallets, open);
+  click('Add wallet');
+  return view;
+}
+
+async function handOn(text: string): Promise<void> {
+  fireEvent.change(screen.getByLabelText('Read text'), { target: { value: text } });
+  await act(async () => click('Hand on'));
+}
+
+describe('the texts and the calls of Add wallet', () => {
+  it('maps the descriptor and import codes of wallet-api and the package', () => {
+    expect(walletMessage({ code: 'DescriptorInvalid' })).toBe('This is not a valid descriptor.');
+    expect(walletMessage({ code: 'DescriptorChecksumInvalid' })).toBe(
+      'The checksum of this descriptor is wrong. Check that it was copied completely.',
+    );
+    expect(walletMessage({ code: 'DescriptorKindNotSupported' })).toBe(
+      'This kind of descriptor cannot be added. Multisig wallets are not supported yet.',
+    );
+    expect(walletMessage({ code: 'import-duplicate' })).toBe('This wallet is already in this account.');
+    expect(walletMessage({ code: 'import-registered-elsewhere' })).toBe('This wallet cannot be added to this account.');
+    expect(walletMessage({ code: 'import-limit-reached' })).toBe(
+      'This account already has the most wallets of this kind.',
+    );
+    expect(walletMessage({ code: 'import-unavailable-no-prf' })).toBe(
+      'This passkey cannot hold a wallet on this device.',
+    );
+    expect(walletMessage({ code: 'invalid-mnemonic' })).toBe(
+      'These recovery words are not valid. Check every word and its order.',
+    );
+  });
+
+  it('names why a recognised text cannot be added, and the general reason for one it does not know', () => {
+    expect(unsupportedMessage('extended-private-key')).toBe(
+      'This is a private extended key. It was not sent. Enter the extended public key instead.',
+    );
+    expect(unsupportedMessage('wrong-network')).toBe('This belongs to another network.');
+    expect(unsupportedMessage('descriptor-checksum')).toContain('checksum');
+    expect(unsupportedMessage('descriptor-not-supported')).toContain('Multisig');
+    expect(unsupportedMessage('descriptor-private-key')).toContain('It was not sent.');
+    expect(unsupportedMessage('seed-checksum')).toContain('recovery words are not valid');
+    expect(unsupportedMessage('too-many-addresses')).toBe('Enter 1 to 50 valid Bitcoin addresses.');
+    const general =
+      'This is not an address, key, descriptor or recovery words that can be added. Choose the type instead.';
+    expect(unsupportedMessage('unknown')).toBe(general);
+    expect(unsupportedMessage('compact-seed-qr' as never)).toBe(general);
+    expect(unsupportedMessage('constructor' as never)).toBe(general);
+  });
+
+  it('adds each recognised target with the call of its kind', async () => {
+    const wallets = management();
+    for (const method of ['addAddresses', 'addExtendedKey', 'addDescriptor', 'addPrivateKey', 'addSeed'] as const) {
+      wallets[method].mockResolvedValue({ id: method });
+    }
+    const run = (target: unknown, passphrase = '') =>
+      addTarget(wallets as unknown as WalletManagement, target as WalletImportTarget, 'Name', passphrase);
+    await expect(run({ kind: 'addresses', addresses: ['bcrt1qa'] })).resolves.toEqual({ id: 'addAddresses' });
+    expect(wallets.addAddresses).toHaveBeenCalledWith(['bcrt1qa']);
+    await run({ kind: 'xpub', extendedKey: TPUB, scriptType: 'tr' });
+    expect(wallets.addExtendedKey).toHaveBeenCalledWith(TPUB, 'tr');
+    await run({ kind: 'descriptor', descriptor: DESCRIPTOR, scriptType: 'wpkh' });
+    expect(wallets.addDescriptor).toHaveBeenCalledWith(DESCRIPTOR);
+    await run({ kind: 'private-key', wif: WIF });
+    expect(wallets.addPrivateKey).toHaveBeenCalledWith({ wif: WIF, name: 'Name' });
+    await run({ kind: 'seed', mnemonic: MNEMONIC, wordCount: 12 });
+    expect(wallets.addSeed).toHaveBeenLastCalledWith({ mnemonic: MNEMONIC, name: 'Name' });
+    await run({ kind: 'seed', mnemonic: MNEMONIC, wordCount: 12 }, 'extra');
+    expect(wallets.addSeed).toHaveBeenLastCalledWith({ mnemonic: MNEMONIC, passphrase: 'extra', name: 'Name' });
+  });
+
+  it('hands a kind entered by hand to the package as typed', async () => {
+    const wallets = management();
+    for (const method of ['addAddresses', 'addExtendedKey', 'addDescriptor', 'addPrivateKey', 'addSeed'] as const) {
+      wallets[method].mockResolvedValue({ id: method });
+    }
+    const run = (kind: Parameters<typeof addManual>[1], value: string, passphrase = '') =>
+      addManual(wallets as unknown as WalletManagement, kind, value, 'Name', passphrase);
+    await run('address', 'bcrt1qa, bcrt1qb');
+    expect(wallets.addAddresses).toHaveBeenCalledWith(['bcrt1qa', 'bcrt1qb']);
+    await run('xpub', ` ${TPUB} `);
+    expect(wallets.addExtendedKey).toHaveBeenCalledWith(` ${TPUB} `);
+    await run('descriptor', DESCRIPTOR);
+    expect(wallets.addDescriptor).toHaveBeenCalledWith(DESCRIPTOR);
+    await run('private-key', WIF);
+    expect(wallets.addPrivateKey).toHaveBeenCalledWith({ wif: WIF, name: 'Name' });
+    await run('seed', MNEMONIC);
+    expect(wallets.addSeed).toHaveBeenLastCalledWith({ mnemonic: MNEMONIC, name: 'Name' });
+    await run('seed', MNEMONIC, 'extra');
+    expect(wallets.addSeed).toHaveBeenLastCalledWith({ mnemonic: MNEMONIC, passphrase: 'extra', name: 'Name' });
+  });
+});
+
+describe('Add wallet with content recognition', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    mockWalletAccount.mockReset().mockResolvedValue({ balance: { total: 0 } });
+    mockRecognize.mockReset();
+    mockPreview.mockReset();
+    mockCaptureMounts.mockReset();
+  });
+
+  it('opens the recipient field of Send with the texts of a wallet and goes back to the list', async () => {
+    await openAdd(management());
+    expect(screen.getByRole('heading', { name: 'Add wallet' })).toBeInTheDocument();
+    expect(screen.getByText('Keys and recovery words never leave this device unencrypted.')).toBeInTheDocument();
+    expect(screen.getByText(ADD_WALLET_TEXTS.hint)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose type' })).toBeInTheDocument();
+    click('Back');
+    expect(screen.getByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+  });
+
+  it('says why a text cannot be added and starts a new field, and drops the reason with the next text', async () => {
+    const wallets = management();
+    await openAdd(wallets);
+    expect(mockCaptureMounts).toHaveBeenCalledTimes(1);
+    mockRecognize.mockReturnValueOnce({ kind: 'unsupported', reason: 'descriptor-not-supported' });
+    await handOn('wsh(multi(2,…))');
+    expect(mockRecognize).toHaveBeenCalledWith('wsh(multi(2,…))', 'regtest');
+    expect(screen.getByTestId('passkey-add-wallet-error')).toHaveTextContent(
+      'This kind of descriptor cannot be added. Multisig wallets are not supported yet.',
+    );
+    // The field stopped its camera when it handed the text on: a new one starts.
+    expect(mockCaptureMounts).toHaveBeenCalledTimes(2);
+    expect(wallets.addDescriptor).not.toHaveBeenCalled();
+
+    mockRecognize.mockReturnValueOnce({ kind: 'addresses', addresses: ['bcrt1qone'] });
+    mockPreview.mockReturnValueOnce({ kind: 'addresses', watchOnly: true, summary: ['1 address'] });
+    await handOn('bcrt1qone');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Recognised')).toBeInTheDocument();
+  });
+
+  it('confirms recognised addresses as watch-only and keeps their name on this device', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValueOnce([passkey]).mockResolvedValueOnce([passkey]);
+    wallets.addAddresses.mockResolvedValue({ id: 'addr-1' });
+    await openAdd(wallets);
+    const target = { kind: 'addresses', addresses: ['bcrt1qone', 'bcrt1qtwo'] };
+    mockRecognize.mockReturnValueOnce(target);
+    mockPreview.mockReturnValueOnce({ kind: 'addresses', watchOnly: true, summary: ['2 addresses', 'bcrt1qone…'] });
+    await handOn('bcrt1qone bcrt1qtwo');
+
+    expect(mockPreview).toHaveBeenCalledWith(target, 'regtest');
+    expect(screen.getByText('Addresses')).toBeInTheDocument();
+    expect(screen.getByText('Watch-only')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Preview' })).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByText('This wallet only shows its coins. Nothing can be sent from it.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).not.toBeRequired();
+    expect(screen.getByLabelText('Name')).toHaveFocus();
+    expect(screen.queryByLabelText('Passphrase (optional)')).not.toBeInTheDocument();
+
+    // A key as the name of a watch-only wallet is refused before anything is sent or kept.
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: WIF } });
+    click('Add wallet');
+    expect(screen.getByRole('alert')).toHaveTextContent(NAME_IS_SECRET);
+    expect(wallets.addAddresses).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' Shop till ' } });
+    await act(async () => click('Add wallet'));
+    expect(wallets.addAddresses).toHaveBeenCalledWith(['bcrt1qone', 'bcrt1qtwo']);
+    expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem(WALLET_LABELS_KEY) as string)).toEqual({ 'addr-1': 'Shop till' });
+    await waitFor(() => expect(wallets.list).toHaveBeenCalledTimes(2));
+  });
+
+  it('confirms a recognised private key, which needs its name and is encrypted with the passkey', async () => {
+    const wallets = management();
+    const adding = deferred<{ id: string }>();
+    wallets.addPrivateKey.mockReturnValue(adding.promise);
+    await openAdd(wallets);
+    mockRecognize.mockReturnValueOnce({ kind: 'private-key', wif: WIF });
+    mockPreview.mockReturnValueOnce({ kind: 'private-key', watchOnly: false, summary: ['bcrt1qkey…'] });
+    await handOn(WIF);
+
+    expect(screen.getByText('Private key')).toBeInTheDocument();
+    expect(screen.getByText('Can send')).toBeInTheDocument();
+    expect(
+      screen.getByText('The key is encrypted on this device with your passkey. DFX never sees it.'),
+    ).toBeInTheDocument();
+    // The key itself is never shown.
+    expect(document.body.innerHTML).not.toContain(WIF);
+    expect(screen.getByLabelText('Name')).toBeRequired();
+    expect(screen.getByRole('button', { name: 'Add wallet' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Paper key' } });
+    click('Add wallet');
+    expect(wallets.addPrivateKey).toHaveBeenCalledWith({ wif: WIF, name: 'Paper key' });
+    expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    await act(async () => adding.reject({ code: 'import-duplicate' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('This wallet is already in this account.');
+
+    // Back drops the recognised key: a new field opens.
+    click('Back');
+    expect(screen.getByTestId('capture')).toBeInTheDocument();
+    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
+  });
+
+  it('names the password as the factor of a password account', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([passkey, lockedKey]);
+    await openAdd(wallets, passwordSession);
+    click('Back');
+    expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('Not readable with this password');
+    click('Add wallet');
+    mockRecognize.mockReturnValueOnce({ kind: 'seed', mnemonic: MNEMONIC, wordCount: 12 });
+    mockPreview.mockReturnValueOnce({ kind: 'seed', watchOnly: false, summary: ['12 words'] });
+    await handOn(MNEMONIC);
+    expect(
+      screen.getByText('The key is encrypted on this device with your password. DFX never sees it.'),
+    ).toBeInTheDocument();
+  });
+
+  it('confirms recognised recovery words with an optional passphrase', async () => {
+    const wallets = management();
+    wallets.addSeed.mockResolvedValue({ id: 'seed-2' });
+    await openAdd(wallets);
+    mockRecognize.mockReturnValueOnce({ kind: 'seed', mnemonic: MNEMONIC, wordCount: 12 });
+    mockPreview.mockReturnValueOnce({ kind: 'seed', watchOnly: false, summary: ['12 words'] });
+    await handOn(MNEMONIC);
+    expect(screen.getByText('Recovery words')).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain('abandon');
+    const passphrase = screen.getByLabelText('Passphrase (optional)');
+    expect(passphrase).toHaveAttribute('type', 'text');
+    expect(passphrase).toHaveClass('[-webkit-text-security:disc]');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Old wallet' } });
+    fireEvent.change(passphrase, { target: { value: 'extra' } });
+    await act(async () => click('Add wallet'));
+    expect(wallets.addSeed).toHaveBeenCalledWith({ mnemonic: MNEMONIC, passphrase: 'extra', name: 'Old wallet' });
+    expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
+  });
+
+  it.each([
+    [
+      'a descriptor',
+      { kind: 'descriptor', descriptor: DESCRIPTOR, scriptType: 'wpkh' },
+      'Descriptor',
+      'addDescriptor',
+      [DESCRIPTOR],
+    ],
+    [
+      'an extended public key that tells its script type',
+      { kind: 'xpub', extendedKey: TPUB, scriptType: 'wpkh' },
+      'Extended public key',
+      'addExtendedKey',
+      [TPUB, 'wpkh'],
+    ],
+  ] as const)('confirms %s and adds it without a name', async (_label, target, title, method, args) => {
+    const wallets = management();
+    wallets[method].mockResolvedValue({ id: 'w-1' });
+    await openAdd(wallets);
+    mockRecognize.mockReturnValueOnce(target);
+    mockPreview.mockReturnValueOnce({ kind: target.kind, watchOnly: true, summary: ['wpkh'] });
+    await handOn('text');
+    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(wallets.xpubCandidates).not.toHaveBeenCalled();
+    await act(async () => click('Add wallet'));
+    expect(wallets[method]).toHaveBeenCalledWith(...args);
+    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
+  });
+
+  it('takes the one script type of an extended public key that is in use', async () => {
+    const wallets = management();
+    const answer = deferred<unknown>();
+    wallets.xpubCandidates.mockReturnValue(answer.promise);
+    await openAdd(wallets);
+    mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+    mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, summary: ['Taproot'] });
+    await handOn(TPUB);
+    expect(wallets.xpubCandidates).toHaveBeenCalledWith(TPUB);
+    expect(screen.getByRole('status')).toHaveTextContent('Checking which addresses of this key are in use…');
+    await act(async () =>
+      answer.resolve({
+        complete: true,
+        candidates: [
+          { scriptType: 'wpkh', descriptor: 'wpkh(…)', state: 'unused', txCount: 0, balance: { total: 0 } },
+          { scriptType: 'tr', descriptor: 'tr(…)', state: 'used', txCount: 3, balance: { total: 5000 } },
+        ],
+      }),
+    );
+    expect(mockPreview).toHaveBeenCalledWith({ kind: 'xpub', extendedKey: TPUB, scriptType: 'tr' }, 'regtest');
+    expect(screen.getByText('Extended public key')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['none is in use', ['unused', 'unused'], true],
+    ['several are in use', ['used', 'used'], true],
+    ['wallet-api still checks', ['used', 'syncing'], false],
+  ] as const)('lists the script types of an extended public key when %s', async (_label, states, complete) => {
+    const wallets = management();
+    wallets.xpubCandidates.mockResolvedValue({
+      complete,
+      candidates: [
+        { scriptType: 'wpkh', descriptor: 'wpkh(…)', state: states[0], txCount: 2, balance: { total: 150000000 } },
+        { scriptType: 'pkh', descriptor: 'pkh(…)', state: states[1], txCount: 1, balance: { total: 0 } },
+      ],
+    });
+    wallets.addExtendedKey.mockResolvedValue({ id: 'x-1' });
+    await openAdd(wallets);
+    mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+    await handOn(TPUB);
+    const list = await screen.findByRole('list', { name: 'Address types' });
+    const rows = within(list).getAllByRole('button');
+    expect(rows[0]).toHaveTextContent('Native SegWit (bc1q…)');
+    expect(rows[1]).toHaveTextContent('Legacy (1…)');
+    if (states[0] === 'used') expect(rows[0]).toHaveTextContent('In use · 1.5 BTC · 2 transactions');
+    else expect(rows[0]).toHaveTextContent('Not used yet');
+    if (states[1] === 'syncing') expect(rows[1]).toHaveTextContent('Still checking');
+    mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, summary: ['Legacy'] });
+    fireEvent.click(rows[1]);
+    expect(mockPreview).toHaveBeenCalledWith({ kind: 'xpub', extendedKey: TPUB, scriptType: 'pkh' }, 'regtest');
+    await act(async () => click('Add wallet'));
+    expect(wallets.addExtendedKey).toHaveBeenCalledWith(TPUB, 'pkh');
+  });
+
+  it('goes back from the script types to the field', async () => {
+    const wallets = management();
+    wallets.xpubCandidates.mockResolvedValue({
+      complete: true,
+      candidates: [{ scriptType: 'tr', descriptor: 'tr(…)', state: 'unused', txCount: 0, balance: { total: 0 } }],
+    });
+    await openAdd(wallets);
+    mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+    await handOn(TPUB);
+    expect(await screen.findByText('Taproot (bc1p…)')).toBeInTheDocument();
+    click('Back');
+    expect(screen.getByTestId('capture')).toBeInTheDocument();
+  });
+
+  it('says when wallet-api cannot check an extended public key and shows the field again', async () => {
+    const wallets = management();
+    wallets.xpubCandidates.mockRejectedValue({ code: 'WalletsRateLimited' });
+    await openAdd(wallets);
+    mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+    await handOn(TPUB);
+    expect(await screen.findByTestId('passkey-add-wallet-error')).toHaveTextContent(
+      'Too many changes. Please try again later.',
+    );
+    expect(screen.getByTestId('capture')).toBeInTheDocument();
+  });
+
+  it.each(['resolve', 'reject'] as const)(
+    'drops a check of an extended public key that answers (%s) after the user went back',
+    async (outcome) => {
+      const wallets = management();
+      const answer = deferred<unknown>();
+      wallets.xpubCandidates.mockReturnValue(answer.promise);
+      await openAdd(wallets);
+      mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+      await handOn(TPUB);
+      click('Back');
+      click('Back');
+      expect(screen.getByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+      await act(async () =>
+        outcome === 'resolve' ? answer.resolve({ complete: true, candidates: [] }) : answer.reject({ code: 'x' }),
+      );
+      expect(screen.getByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(['resolve', 'reject'] as const)(
+    'drops a check of an extended public key that answers (%s) after the sheet closed',
+    async (outcome) => {
+      const wallets = management();
+      const answer = deferred<unknown>();
+      wallets.xpubCandidates.mockReturnValue(answer.promise);
+      const view = await openAdd(wallets);
+      mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+      await handOn(TPUB);
+      view.unmount();
+      await act(async () =>
+        outcome === 'resolve' ? answer.resolve({ complete: true, candidates: [] }) : answer.reject({ code: 'x' }),
+      );
+      expect(mockPreview).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('Add wallet: choose the type by hand', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    mockWalletAccount.mockReset().mockResolvedValue({ balance: { total: 0 } });
+  });
+
+  async function openKinds(wallets: ReturnType<typeof management>) {
+    await openAdd(wallets);
+    click('Choose type');
+  }
+
+  it('lists the five kinds and goes back to the field', async () => {
+    await openKinds(management());
+    for (const kind of [
+      /Watch up to 50 Bitcoin addresses/,
+      /Watch a whole account/,
+      /output descriptor/,
+      /Add a private key \(WIF\)/,
+      /12 or 24 recovery words/,
+    ]) {
+      expect(screen.getByRole('button', { name: kind })).toBeInTheDocument();
+    }
+    click('Back');
+    expect(screen.getByTestId('capture')).toBeInTheDocument();
+  });
+
+  it('adds addresses typed and pasted, with a name kept on the device', async () => {
+    const wallets = management();
+    wallets.addAddresses.mockResolvedValue({ id: 'addr-1' });
+    const readText = jest.fn().mockResolvedValue('  bcrt1qpasted  ');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
+    await openKinds(wallets);
+    click(/Watch up to 50 Bitcoin addresses/);
+    expect(screen.getByLabelText('Name')).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Add wallet' })).toBeDisabled();
+    await act(async () => click('Paste'));
+    expect(screen.getByLabelText('Addresses, one per line')).toHaveValue('bcrt1qpasted');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Shop till' } });
+    await act(async () => click('Add wallet'));
+    expect(wallets.addAddresses).toHaveBeenCalledWith(['bcrt1qpasted']);
+    expect(JSON.parse(window.localStorage.getItem(WALLET_LABELS_KEY) as string)).toEqual({ 'addr-1': 'Shop till' });
+  });
+
+  it('says when paste is not available', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    await openKinds(management());
+    click(/Watch up to 50 Bitcoin addresses/);
+    await act(async () => click('Paste'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Paste is not available in this browser.');
+  });
+
+  it.each([
+    [/Watch a whole account/, 'Extended public key', 'addExtendedKey'],
+    [/output descriptor/, 'Descriptor', 'addDescriptor'],
+  ] as const)('refuses a secret in the %s field on the device', async (choice, label, method) => {
+    const wallets = management();
+    await openKinds(wallets);
+    click(choice);
+    fireEvent.change(screen.getByLabelText(label), { target: { value: WIF } });
+    click('Add wallet');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This is a secret, not a public key or address. It was not sent. Add it as a private key.',
+    );
+    expect(wallets[method]).not.toHaveBeenCalled();
+    // The package's refusal of a public value it cannot read.
+    wallets[method].mockRejectedValueOnce({ code: 'DescriptorInvalid' });
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'not-a-key' } });
+    await act(async () => click('Add wallet'));
+    expect(screen.getByRole('alert')).toHaveTextContent('This is not a valid descriptor.');
+    expect(screen.getByLabelText(label)).toHaveValue('not-a-key');
+    click('Back');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('adds a private key with a masked field and forgets it when the form is left', async () => {
+    const wallets = management();
+    wallets.addPrivateKey.mockResolvedValue({ id: 'key-3' });
+    await openKinds(wallets);
+    click(/Add a private key \(WIF\)/);
+    expect(
+      screen.getByText('The key is encrypted on this device with your passkey. DFX never sees it.'),
+    ).toBeInTheDocument();
+    const key = screen.getByLabelText('Private key (WIF)');
+    expect(key).toHaveAttribute('type', 'text');
+    expect(key).toHaveClass('[-webkit-text-security:disc]');
+    expect(key).toHaveAttribute('autocomplete', 'off');
+    expect(key).toHaveAttribute('data-1p-ignore', 'true');
+    fireEvent.change(key, { target: { value: WIF } });
+    click('Back');
+    click(/Add a private key \(WIF\)/);
+    expect(screen.getByLabelText('Private key (WIF)')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Private key (WIF)'), { target: { value: WIF } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Paper key' } });
+    await act(async () => click('Add wallet'));
+    expect(wallets.addPrivateKey).toHaveBeenCalledWith({ wif: WIF, name: 'Paper key' });
+    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
+    expect(document.body.innerHTML).not.toContain(WIF);
+  });
+
+  it('adds recovery words with a masked field and an optional passphrase', async () => {
+    const wallets = management();
+    wallets.addSeed.mockResolvedValue({ id: 'seed-3' });
+    await openKinds(wallets);
+    click(/12 or 24 recovery words/);
+    const words = screen.getByLabelText('Recovery words');
+    expect(words.tagName).toBe('TEXTAREA');
+    expect(words).toHaveClass('[-webkit-text-security:disc]');
+    expect(screen.getByLabelText('Name')).toBeRequired();
+    fireEvent.change(words, { target: { value: MNEMONIC } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Old wallet' } });
+    await act(async () => click('Add wallet'));
+    expect(wallets.addSeed).toHaveBeenCalledWith({ mnemonic: MNEMONIC, name: 'Old wallet' });
+    expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+  });
+});

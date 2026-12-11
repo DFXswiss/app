@@ -1,30 +1,38 @@
-import { looksLikePlaintextSecret } from '@dfx.swiss/wallet';
+import { importPreview, looksLikePlaintextSecret, recognizeWalletImport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
 import { passkeyMessage } from './passkey-host';
-import PasskeyQrScan from './passkey-qr-scan';
 import type { OpenPasskey } from './passkey-session';
 import PasskeySheet from './passkey-sheet';
+import { DangerNotice, PasskeyRecipientCapture, type RecipientCaptureTexts } from './passkey-transfer';
 import { dropWalletLabel, storeWalletLabel, walletLabels } from './passkey-wallet-labels';
 import type {
   ManagedWallet,
   ManagedWalletAddress,
   ManagedWalletKind as WalletKind,
   WalletBalanceAnswer,
+  WalletImportPreview,
+  WalletImportTarget,
+  WalletImportUnsupportedReason,
   WalletManagement,
+  XpubCandidate,
 } from './passkey-wallet-management';
 import { createWalletClient } from './wallet-client';
 
-type AddKind = 'address' | 'xpub' | 'private-key';
+// The kinds a wallet can be added as by hand ("Choose type").
+type AddKind = 'address' | 'xpub' | 'descriptor' | 'private-key' | 'seed';
 
 type View =
   | { name: 'list' }
   | { name: 'detail'; item: ManagedWallet }
   | { name: 'remove'; item: ManagedWallet }
   | { name: 'add' }
+  | { name: 'kinds' }
   | { name: 'input'; kind: AddKind }
-  | { name: 'scan'; kind: AddKind };
+  | { name: 'checking' }
+  | { name: 'candidates'; extendedKey: string; candidates: XpubCandidate[] }
+  | { name: 'confirm'; target: WalletImportTarget; preview: WalletImportPreview };
 
 type Balance =
   { state: 'loading' } | { state: 'ok'; total: number; complete: boolean } | { state: 'error'; message: string };
@@ -37,6 +45,15 @@ export const KIND_LABELS: Record<WalletKind, string> = {
   address: 'Addresses',
 };
 
+// What a recognised text is, as the confirmation names it.
+export const TARGET_LABELS: Record<WalletImportTarget['kind'], string> = {
+  addresses: 'Addresses',
+  xpub: 'Extended public key',
+  descriptor: 'Descriptor',
+  'private-key': 'Private key',
+  seed: 'Recovery words',
+};
+
 const ADD_KINDS: { kind: AddKind; title: string; text: string }[] = [
   { kind: 'address', title: 'Addresses', text: 'Watch up to 50 Bitcoin addresses. Watch-only: nothing can be sent.' },
   {
@@ -44,16 +61,81 @@ const ADD_KINDS: { kind: AddKind; title: string; text: string }[] = [
     title: 'Extended public key',
     text: 'Watch a whole account with its xpub, ypub or zpub. Watch-only: nothing can be sent.',
   },
+  {
+    kind: 'descriptor',
+    title: 'Descriptor',
+    text: 'Watch a wallet by its output descriptor. Watch-only: nothing can be sent.',
+  },
   { kind: 'private-key', title: 'Private key', text: 'Add a private key (WIF). It is encrypted on this device.' },
+  {
+    kind: 'seed',
+    title: 'Recovery words',
+    text: 'Add a wallet by its 12 or 24 recovery words. They are encrypted on this device.',
+  },
 ];
 
 const VALUE_LABELS: Record<AddKind, string> = {
   address: 'Addresses, one per line',
   xpub: 'Extended public key',
+  descriptor: 'Descriptor',
   'private-key': 'Private key (WIF)',
+  seed: 'Recovery words',
+};
+
+// The kinds whose value is a secret: masked, named (the name is encrypted with it), encrypted on this device.
+const SECRET_KINDS: AddKind[] = ['private-key', 'seed'];
+
+// The script types wallet-api answers for an extended public key whose type the key does not tell.
+export const SCRIPT_TYPE_LABELS: Record<XpubCandidate['scriptType'], string> = {
+  wpkh: 'Native SegWit (bc1q…)',
+  tr: 'Taproot (bc1p…)',
+  'sh-wpkh': 'Nested SegWit (3…)',
+  pkh: 'Legacy (1…)',
+};
+
+const CANDIDATE_STATES: Record<XpubCandidate['state'], string> = {
+  used: 'In use',
+  unused: 'Not used yet',
+  syncing: 'Still checking',
+};
+
+// The texts of the shared recipient field (Send's camera, Paste and Enter) on the Add wallet screen.
+export const ADD_WALLET_TEXTS: RecipientCaptureTexts = {
+  hint: 'Point the camera at the QR code of a wallet',
+  pasteInvalid: 'Nothing to paste',
+  pasteInvalidHint: 'Copy an address, a key or recovery words first, or enter it by hand.',
+  manualTitle: 'Enter wallet',
+  manualLabel: 'Address, key, descriptor or recovery words',
+  cameraOffHint: 'Allow the camera to scan a QR code, or paste or enter the wallet instead.',
+  cameraState: {
+    insecure: 'QR scanning needs a secure connection (HTTPS). Paste or enter the wallet instead.',
+    'no-camera': 'No camera was found. Paste or enter the wallet instead.',
+    unavailable: 'QR scanning is not available in this browser.',
+  },
 };
 
 const RATE_LIMITED = 'Too many attempts. Please wait a moment and try again.';
+const DESCRIPTOR_CHECKSUM = 'The checksum of this descriptor is wrong. Check that it was copied completely.';
+const DESCRIPTOR_KIND = 'This kind of descriptor cannot be added. Multisig wallets are not supported yet.';
+const SEED_INVALID = 'These recovery words are not valid. Check every word and its order.';
+
+// Why the package did not recognise a text as something that can be added (recognizeWalletImport), each with what the
+// user can do. Nothing of such a text was sent.
+export const UNSUPPORTED: Record<WalletImportUnsupportedReason, string> = {
+  'extended-private-key': 'This is a private extended key. It was not sent. Enter the extended public key instead.',
+  'wrong-network': 'This belongs to another network.',
+  'descriptor-checksum': DESCRIPTOR_CHECKSUM,
+  'descriptor-not-supported': DESCRIPTOR_KIND,
+  'descriptor-private-key':
+    'This descriptor holds a private key. It was not sent. Enter the descriptor with public keys only.',
+  'seed-checksum': SEED_INVALID,
+  'too-many-addresses': 'Enter 1 to 50 valid Bitcoin addresses.',
+  unknown: 'This is not an address, key, descriptor or recovery words that can be added. Choose the type instead.',
+};
+
+export function unsupportedMessage(reason: WalletImportUnsupportedReason): string {
+  return Object.prototype.hasOwnProperty.call(UNSUPPORTED, reason) ? UNSUPPORTED[reason] : UNSUPPORTED.unknown;
+}
 
 // wallet-api's codes (WalletApi) and the wallet package's codes (WalletManagement), each with what the user can do.
 const MESSAGES: Record<string, string> = {
@@ -92,6 +174,15 @@ const MESSAGES: Record<string, string> = {
   EncryptedSecretInvalid: 'The wallet could not be added. Please try again.',
   EncryptedSecretIdTaken: 'The wallet could not be added. Please try again.',
   BadRequest: 'The wallet could not be added. Please try again.',
+  // Descriptors (POST wallet/wallets/descriptor) and the recognition's import codes of the package.
+  DescriptorInvalid: 'This is not a valid descriptor.',
+  DescriptorChecksumInvalid: DESCRIPTOR_CHECKSUM,
+  DescriptorKindNotSupported: DESCRIPTOR_KIND,
+  'import-duplicate': 'This wallet is already in this account.',
+  'import-registered-elsewhere': 'This wallet cannot be added to this account.',
+  'import-limit-reached': 'This account already has the most wallets of this kind.',
+  'import-unavailable-no-prf': 'This passkey cannot hold a wallet on this device.',
+  'invalid-mnemonic': SEED_INVALID,
   // The balance of one wallet (`POST account` with `importId`).
   AccountRateLimited: RATE_LIMITED,
   DescriptorNotRegistered: 'This wallet no longer exists.',
@@ -101,7 +192,7 @@ const MESSAGES: Record<string, string> = {
   // Every session route.
   SessionInvalid: 'Your wallet session has ended. Lock the wallet and open it again.',
   SessionRequired: 'Your wallet session has ended. Lock the wallet and open it again.',
-  // The package's encryption on this device (addPrivateKey).
+  // The package's encryption on this device (addPrivateKey, addSeed).
   'webcrypto-unavailable': 'This browser cannot encrypt keys. Please use a current browser.',
   'invalid-prf-output': 'This passkey cannot encrypt keys on this device.',
   'invalid-encrypted-secret': 'This passkey cannot encrypt keys on this device.',
@@ -124,9 +215,59 @@ export function addressLines(text: string): string[] {
   return text.split(/[\s,;]+/).filter((line) => line !== '');
 }
 
-// The further wallets of the account (wallet-api walletManagement): the list with balances, adding addresses and
-// extended public keys (watch-only) and private keys, and removing one. Keys are checked and encrypted on this device
-// by the wallet package; only addresses, public keys and ciphertexts are sent.
+// Adds what the user chose: the recognised target of the confirmation, or the value of a kind entered by hand. The
+// wallet package checks the value and encrypts a private key and recovery words on this device; only addresses, public
+// keys, descriptors and ciphertexts are sent.
+export function addTarget(
+  wallets: WalletManagement,
+  target: WalletImportTarget,
+  name: string,
+  passphrase: string,
+): Promise<{ id: string }> {
+  switch (target.kind) {
+    case 'addresses':
+      return wallets.addAddresses(target.addresses);
+    case 'xpub':
+      return wallets.addExtendedKey(target.extendedKey, target.scriptType);
+    case 'descriptor':
+      return wallets.addDescriptor(target.descriptor);
+    case 'private-key':
+      return wallets.addPrivateKey({ wif: target.wif, name });
+    case 'seed':
+      return wallets.addSeed(
+        passphrase === '' ? { mnemonic: target.mnemonic, name } : { mnemonic: target.mnemonic, passphrase, name },
+      );
+  }
+}
+
+// The value of a kind entered by hand goes to the package as typed (addresses split into the list it takes); the
+// package checks it.
+export function addManual(
+  wallets: WalletManagement,
+  kind: AddKind,
+  value: string,
+  name: string,
+  passphrase: string,
+): Promise<{ id: string }> {
+  switch (kind) {
+    case 'address':
+      return wallets.addAddresses(addressLines(value));
+    case 'xpub':
+      return wallets.addExtendedKey(value);
+    case 'descriptor':
+      return wallets.addDescriptor(value);
+    case 'private-key':
+      return wallets.addPrivateKey({ wif: value, name });
+    case 'seed':
+      return wallets.addSeed(passphrase === '' ? { mnemonic: value, name } : { mnemonic: value, passphrase, name });
+  }
+}
+
+// The further wallets of the account (wallet-api walletManagement): the list with balances, adding a wallet and removing
+// one. Add wallet is the recipient field of Send (camera, Paste, Enter): the wallet package recognises what was read,
+// the sheet shows what it recognised for a confirmation, and "Choose type" keeps the entry by kind. Keys and recovery
+// words are checked and encrypted on this device by the wallet package; only addresses, public keys, descriptors and
+// ciphertexts are sent.
 export default function PasskeyWalletsSheet({
   session,
   wallets,
@@ -144,6 +285,8 @@ export default function PasskeyWalletsSheet({
   // Only the newest list and the balances of the newest round are shown; an older answer that arrives later is dropped.
   const listAttempt = useRef(0);
   const balanceRound = useRef(0);
+  // Only the newest recognition goes on: leaving the add screen while wallet-api checks an extended key drops its answer.
+  const checkAttempt = useRef(0);
   const content = useRef<HTMLDivElement>(null);
   const [client] = useState(() => createWalletClient());
   const [view, setView] = useState<View>({ name: 'list' });
@@ -154,6 +297,13 @@ export default function PasskeyWalletsSheet({
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
+  const [passphrase, setPassphrase] = useState('');
+  // A new field (and with it a new camera) after a recognition that cannot be added: the field stopped its camera
+  // when it handed the text on.
+  const [captureRound, setCaptureRound] = useState(0);
+  // A password account encrypts with the key of its password, a PRF account with its passkey (CONTRIBUTING.md, password
+  // wallets are equal to PRF wallets): the texts name the factor of the account.
+  const byPassword = session.password !== undefined;
 
   // The balance of each wallet in `ids` as wallet-api answers it, asked once per list, one request after the other
   // (wallet-api counts every request of the account against one budget shared with the wallet home). A wallet still
@@ -222,25 +372,62 @@ export default function PasskeyWalletsSheet({
       return;
     }
     const node = content.current as HTMLDivElement;
-    (node.querySelector<HTMLElement>('input') ?? (node.closest('[role="dialog"]') as HTMLElement)).focus();
+    (node.querySelector<HTMLElement>('input, textarea') ?? (node.closest('[role="dialog"]') as HTMLElement)).focus();
   }, [view]);
 
+  // Every step change drops what an earlier step held: a key or recovery words typed, pasted or read do not stay in
+  // memory after the step that showed them is left, and a running check of an extended key is not waited for.
   function show(next: View): void {
+    checkAttempt.current += 1;
     setError(undefined);
+    setValue('');
+    setPassphrase('');
+    if (next.name !== 'confirm' && next.name !== 'candidates' && next.name !== 'checking') setName('');
     setView(next);
   }
 
-  function startInput(kind: AddKind): void {
-    setName('');
-    setValue('');
-    show({ name: 'input', kind });
+  function confirmTarget(target: WalletImportTarget): void {
+    show({ name: 'confirm', target, preview: importPreview(target, session.bitcoinNetwork) });
+  }
+
+  // What the recipient field read, pasted or was given by hand. The package recognises it on this device; nothing is
+  // sent before the confirmation, except an extended public key whose script type the key does not tell: wallet-api
+  // checks which script type of it holds coins (`xpubCandidates`). Exactly one in use is taken; none or several are
+  // listed for the user to choose.
+  async function recognize(text: string): Promise<void> {
+    const found = recognizeWalletImport(text, session.bitcoinNetwork);
+    if (found.kind === 'unsupported') {
+      setError(unsupportedMessage(found.reason));
+      setCaptureRound((round) => round + 1);
+      return;
+    }
+    if (found.kind !== 'xpub' || found.scriptType !== undefined) {
+      confirmTarget(found);
+      return;
+    }
+    show({ name: 'checking' });
+    const attempt = checkAttempt.current;
+    try {
+      const answer = await wallets.xpubCandidates(found.extendedKey);
+      if (attempt !== checkAttempt.current || !mounted.current) return;
+      const used = answer.candidates.filter((candidate) => candidate.state === 'used');
+      if (answer.complete && used.length === 1) {
+        confirmTarget({ ...found, scriptType: used[0].scriptType });
+        return;
+      }
+      show({ name: 'candidates', extendedKey: found.extendedKey, candidates: answer.candidates });
+    } catch (caught) {
+      if (attempt !== checkAttempt.current || !mounted.current) return;
+      show({ name: 'add' });
+      setError(walletMessage(caught));
+    }
   }
 
   function walletName(item: ManagedWallet): string {
     const { kind, id } = item.wallet;
     if (kind === 'passkey') return t(KIND_LABELS.passkey);
     if (item.name) return item.name;
-    if (!item.readable) return t('Not readable with this passkey');
+    if (!item.readable) return t(byPassword ? 'Not readable with this password' : 'Not readable with this passkey');
     return labels[id] ?? t(KIND_LABELS[kind]);
   }
 
@@ -261,31 +448,27 @@ export default function PasskeyWalletsSheet({
     }
   }
 
-  async function add(kind: AddKind): Promise<void> {
+  // Adds a recognised target (the confirmation) or a kind entered by hand. A watch-only wallet's name stays on this
+  // device in plaintext, so a secret is refused as its name before anything is sent; a secret pasted into a watch-only
+  // field gets the secret's message, not "not an extended public key".
+  // `publicValue` is a value typed into a watch-only field by hand (an extended public key or a descriptor), which must
+  // not be a secret; addresses are checked by the package.
+  async function add(run: () => Promise<{ id: string }>, watchOnly: boolean, publicValue?: string): Promise<void> {
     const label = name.trim();
-    // Checked on this device before anything is sent: a watch-only wallet's name stays here in plaintext, and a secret
-    // pasted into the extended public key field gets the secret's message, not "not an extended public key".
-    if (kind !== 'private-key' && label !== '' && looksLikePlaintextSecret(label)) {
+    if (watchOnly && label !== '' && looksLikePlaintextSecret(label)) {
       setError(NAME_IS_SECRET);
       return;
     }
-    if (kind === 'xpub' && looksLikePlaintextSecret(value)) {
+    if (publicValue !== undefined && looksLikePlaintextSecret(publicValue)) {
       setError(walletMessage({ code: 'plaintext-secret-refused' }));
       return;
     }
     setBusy(true);
     setError(undefined);
     try {
-      const created =
-        kind === 'address'
-          ? await wallets.addAddresses(addressLines(value))
-          : kind === 'xpub'
-            ? await wallets.addExtendedKey(value)
-            : await wallets.addPrivateKey({ wif: value, name });
-      if (kind !== 'private-key' && label !== '') storeWalletLabel(created.id, label);
+      const created = await run();
+      if (watchOnly && label !== '') storeWalletLabel(created.id, label);
       setLabels(walletLabels());
-      setValue('');
-      setName('');
       show({ name: 'list' });
       if (mounted.current) void load();
     } catch (caught) {
@@ -328,38 +511,111 @@ export default function PasskeyWalletsSheet({
   const field =
     'mt-1 w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 py-3 text-base text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
   const badge = 'ml-2 inline-flex rounded-[6px] bg-dfxGray-400 px-2 py-[2px] align-middle text-xs font-semibold';
+  // Masked by style, not a password field: browsers ignore autocomplete="off" on password fields and offer to save the
+  // name and the secret as a login in their (synced) password manager.
+  const secretProps = {
+    autoComplete: 'off',
+    autoCapitalize: 'off',
+    autoCorrect: 'off',
+    spellCheck: false,
+    'data-1p-ignore': 'true',
+    'data-lpignore': 'true',
+    'data-form-type': 'other',
+  } as const;
   const alert = error ? (
     <p role="alert" className="my-3 break-words text-dfxRedBlue-400">
       {t(error)}
     </p>
   ) : null;
+  const encryptedText = t(
+    byPassword
+      ? 'The key is encrypted on this device with your password. DFX never sees it.'
+      : 'The key is encrypted on this device with your passkey. DFX never sees it.',
+  );
+
+  function nameField(required: boolean): JSX.Element {
+    return (
+      <label className="block text-sm font-semibold">
+        {t('Name')}
+        <input
+          className={field}
+          value={name}
+          maxLength={64}
+          autoComplete="off"
+          required={required}
+          aria-required={required}
+          disabled={busy}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+    );
+  }
+
+  function passphraseField(): JSX.Element {
+    return (
+      <label className="mt-4 block text-sm font-semibold">
+        {t('Passphrase (optional)')}
+        <input
+          className={`${field} [-webkit-text-security:disc]`}
+          type="text"
+          value={passphrase}
+          {...secretProps}
+          disabled={busy}
+          onChange={(event) => setPassphrase(event.target.value)}
+        />
+      </label>
+    );
+  }
 
   function body(): JSX.Element {
-    if (view.name === 'scan') {
-      const kind = view.kind;
-      return (
-        <PasskeyQrScan
-          onCancel={() => show({ name: 'input', kind })}
-          onResult={(text) => {
-            // Handed on as read, like the send flow does: wallet-api and the package judge what the code holds.
-            const scanned = text.trim();
-            setValue((current) =>
-              kind === 'address' && current.trim() !== '' ? `${current.trim()}\n${scanned}` : scanned,
-            );
-            show({ name: 'input', kind });
-          }}
-        />
-      );
-    }
     if (view.name === 'add') {
       return (
         <>
           <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">
             {t('Keys and recovery words never leave this device unencrypted.')}
           </p>
+          <PasskeyRecipientCapture
+            key={captureRound}
+            contained
+            multiline
+            texts={ADD_WALLET_TEXTS}
+            onSelect={(text) => void recognize(text)}
+            tileColumns={3}
+            notices={error ? <DangerNotice testId="passkey-add-wallet-error" title={t(error)} /> : null}
+            tiles={
+              <button
+                type="button"
+                onClick={() => show({ name: 'kinds' })}
+                className="grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] border border-dfxGray-500 bg-white px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] text-dfxBlue-800 break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800 passkey-send-tile"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="block h-6 w-6 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 6h16M4 12h16M4 18h10" />
+                </svg>
+                {t('Choose type')}
+              </button>
+            }
+          />
+          <button className={`${secondary} mt-5`} onClick={() => show({ name: 'list' })}>
+            {t('Back')}
+          </button>
+        </>
+      );
+    }
+    if (view.name === 'kinds') {
+      return (
+        <>
           <div className={card}>
             {ADD_KINDS.map((entry) => (
-              <button key={entry.kind} className={row} onClick={() => startInput(entry.kind)}>
+              <button key={entry.kind} className={row} onClick={() => show({ name: 'input', kind: entry.kind })}>
                 <span className="min-w-0 flex-1 text-base font-medium">
                   {t(entry.title)}
                   <small className={sub}>{t(entry.text)}</small>
@@ -367,71 +623,125 @@ export default function PasskeyWalletsSheet({
               </button>
             ))}
           </div>
-          <button className={`${secondary} mt-5`} onClick={() => show({ name: 'list' })}>
+          <button className={`${secondary} mt-5`} onClick={() => show({ name: 'add' })}>
             {t('Back')}
           </button>
         </>
       );
     }
-    if (view.name === 'input') {
-      const kind = view.kind;
-      const secret = kind === 'private-key';
+    if (view.name === 'checking') {
+      return (
+        <>
+          <p role="status" className="my-3 text-dfxBlue-400">
+            {t('Checking which addresses of this key are in use…')}
+          </p>
+          <button className={`${secondary} mt-5`} onClick={() => show({ name: 'add' })}>
+            {t('Back')}
+          </button>
+        </>
+      );
+    }
+    if (view.name === 'candidates') {
+      const { extendedKey, candidates } = view;
+      return (
+        <>
+          <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">
+            {t('This key does not tell which address type it uses. Choose the one of your wallet.')}
+          </p>
+          <ul className={card} aria-label={t('Address types')}>
+            {candidates.map((candidate) => (
+              <li key={candidate.scriptType} className="[&+li]:border-t [&+li]:border-dfxGray-400">
+                <button
+                  className={row}
+                  onClick={() => confirmTarget({ kind: 'xpub', extendedKey, scriptType: candidate.scriptType })}
+                >
+                  <span className="min-w-0 flex-1 text-base font-medium">
+                    {t(SCRIPT_TYPE_LABELS[candidate.scriptType])}
+                    <small className={sub}>
+                      {t(CANDIDATE_STATES[candidate.state])}
+                      {candidate.state === 'used'
+                        ? ` · ${formatBtc(candidate.balance.total)} · ${translate('screens/home', '{{count}} transactions', { count: String(candidate.txCount) })}`
+                        : ''}
+                    </small>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button className={`${secondary} mt-5`} onClick={() => show({ name: 'add' })}>
+            {t('Back')}
+          </button>
+        </>
+      );
+    }
+    if (view.name === 'confirm') {
+      const { target, preview } = view;
+      const watchOnly = preview.watchOnly;
+      const secret = !watchOnly;
       return (
         <div>
-          {secret && (
-            <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">
-              {t('The key is encrypted on this device with your passkey. DFX never sees it.')}
-            </p>
-          )}
-          <label className="block text-sm font-semibold">
-            {t('Name')}
-            <input
-              className={field}
-              value={name}
-              maxLength={64}
-              autoComplete="off"
-              required={secret}
-              aria-required={secret}
-              disabled={busy}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
+          <p className="text-sm text-dfxBlue-400">
+            {t('Recognised')}
+            <span className={badge}>{t(watchOnly ? 'Watch-only' : 'Can send')}</span>
+          </p>
+          <p className="mt-2 text-[20px] font-bold leading-[1.3]">{t(TARGET_LABELS[target.kind])}</p>
+          <ul className="mt-3 space-y-1 break-all font-mono text-sm" aria-label={t('Preview')}>
+            {preview.summary.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <p className="my-4 text-sm leading-[1.43] text-dfxBlue-400">
+            {watchOnly ? t('This wallet only shows its coins. Nothing can be sent from it.') : encryptedText}
+          </p>
+          {nameField(secret)}
+          {target.kind === 'seed' && passphraseField()}
+          {alert}
+          <button
+            type="button"
+            className={`${primary} mt-5`}
+            disabled={busy || (secret && name.trim() === '')}
+            onClick={() => void add(() => addTarget(wallets, target, name, passphrase), watchOnly)}
+          >
+            {busy ? t('Adding…') : t('Add wallet')}
+          </button>
+          <button type="button" className={`${secondary} mt-3`} disabled={busy} onClick={() => show({ name: 'add' })}>
+            {t('Back')}
+          </button>
+        </div>
+      );
+    }
+    if (view.name === 'input') {
+      const kind = view.kind;
+      const secret = SECRET_KINDS.includes(kind);
+      return (
+        <div>
+          {secret && <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">{encryptedText}</p>}
+          {nameField(secret)}
           <label className="mt-4 block text-sm font-semibold">
             {t(VALUE_LABELS[kind])}
-            {secret ? (
-              // Masked by style, not a password field: browsers ignore autocomplete="off" on password fields and offer
-              // to save the name and the key as a login in their (synced) password manager.
+            {kind === 'private-key' ? (
               <input
                 className={`${field} [-webkit-text-security:disc]`}
                 type="text"
                 value={value}
-                autoComplete="off"
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                data-1p-ignore="true"
-                data-lpignore="true"
-                data-form-type="other"
+                {...secretProps}
                 disabled={busy}
                 onChange={(event) => setValue(event.target.value)}
               />
             ) : (
               <textarea
-                className={`${field} min-h-[96px] break-all font-mono text-sm`}
+                className={`${field} min-h-[96px] break-all font-mono text-sm${kind === 'seed' ? ' [-webkit-text-security:disc]' : ''}`}
                 value={value}
-                autoComplete="off"
-                spellCheck={false}
+                {...secretProps}
                 disabled={busy}
                 onChange={(event) => setValue(event.target.value)}
               />
             )}
           </label>
+          {kind === 'seed' && passphraseField()}
           <div className="mt-3 flex gap-3">
             <button type="button" className={secondary} disabled={busy} onClick={() => void paste()}>
               {t('Paste')}
-            </button>
-            <button type="button" className={secondary} disabled={busy} onClick={() => show({ name: 'scan', kind })}>
-              {t('Scan QR code')}
             </button>
           </div>
           {alert}
@@ -439,20 +749,17 @@ export default function PasskeyWalletsSheet({
             type="button"
             className={`${primary} mt-5`}
             disabled={busy || value.trim() === '' || (secret && name.trim() === '')}
-            onClick={() => void add(kind)}
+            onClick={() =>
+              void add(
+                () => addManual(wallets, kind, value, name, passphrase),
+                !secret,
+                kind === 'xpub' || kind === 'descriptor' ? value : undefined,
+              )
+            }
           >
             {busy ? t('Adding…') : t('Add wallet')}
           </button>
-          <button
-            type="button"
-            className={`${secondary} mt-3`}
-            disabled={busy}
-            onClick={() => {
-              // A private key typed in does not stay in memory after the form is left.
-              setValue('');
-              show({ name: 'add' });
-            }}
-          >
+          <button type="button" className={`${secondary} mt-3`} disabled={busy} onClick={() => show({ name: 'kinds' })}>
             {t('Back')}
           </button>
         </div>
@@ -568,8 +875,11 @@ export default function PasskeyWalletsSheet({
     detail: 'Wallet',
     remove: 'Remove wallet',
     add: 'Add wallet',
+    kinds: 'Add wallet',
     input: 'Add wallet',
-    scan: 'Scan QR code',
+    checking: 'Add wallet',
+    candidates: 'Add wallet',
+    confirm: 'Add wallet',
   };
   // Escape and the backdrop do not close the sheet while an add or a removal runs: its result stays visible.
   return (
