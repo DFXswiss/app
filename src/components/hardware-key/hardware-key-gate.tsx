@@ -123,7 +123,8 @@ function useStepContent(gate: Gate): StepContent | undefined {
         title: t('The confirmation was cancelled'),
         text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
         primary: { label: t('Try again'), onClick: gate.retryTouch },
-        secondary: addKey,
+        // after a cancelled registration "Try again" adds the YubiKey already
+        secondary: gate.cancelledRegistration ? undefined : addKey,
       };
 
     case 'wrong-key':

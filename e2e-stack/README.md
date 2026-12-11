@@ -140,6 +140,17 @@ Relevant environment variables:
 | `E2E_PORT_FRONTEND`     | Host port for the frontend (default `3001`) — debugging only                                                    |
 | `E2E_WIDGET_URL`        | Internal URL of the widget host (default `http://frontend-widget`)                                              |
 
+## api-webauthn
+
+The WebAuthn fallback of the staff YubiKey login (`specs/hardware-key.spec.ts`) needs an API whose WebAuthn origin is
+the page the cases open, `http://localhost:3001`. The API takes that origin from the first entry of `SERVICES_URL`,
+which also builds every link it writes, so the `api` service keeps `http://frontend.e2e.test` there. `api-webauthn` is
+a second process of the same image on the same database (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`) with
+`http://localhost:3001` first. It trusts the root of a FIDO attestation test chain that `scripts/up.sh` generates per
+run (`scripts/fido-test-chain.mjs`, never committed) as `LOC_TEST_WEBAUTHN_ROOT_PEM`; the tests get the attestation
+certificate and key of that chain. Only the WebAuthn cases send their page's API requests there
+(`specs/fixtures/hardware-key-webauthn.ts`); every other spec talks to `api` through front-api.
+
 ## wallet-api
 
 The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below

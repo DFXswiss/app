@@ -10,7 +10,6 @@ import { FakeHardwareKey, tokenClaims } from './hardware-key-proof';
 import { HARDWARE_KEY_STAFF_WALLETS, HardwareKeyStaffWallet } from './test-data';
 
 export {
-  createFakeCredentialId,
   createFakeHardwareKey,
   deterministicHardwareKey,
   plantHardwareKey,
@@ -26,9 +25,9 @@ export interface StaffSession {
 
 /**
  * Like loginAs, for a staff role whose login may end in a pending account token, kept pending: the case runs the
- * guided proof itself. Each case uses its own wallet (index), because the keys of an account outlive a case: since
- * stage 1 an account adds any number of active keys (at most one pending, from before stage 1), so each case starts
- * from the key state of its own account.
+ * guided proof itself. Each case uses its own wallet (index), because the keys of an account outlive a case: an
+ * account adds any number of active keys (and holds at most one Pending key, which no registration writes), so each
+ * case starts from the key state of its own account.
  */
 export async function loginStaff(walletIndex: HardwareKeyStaffWallet): Promise<StaffSession> {
   const role = HARDWARE_KEY_STAFF_WALLETS[walletIndex];

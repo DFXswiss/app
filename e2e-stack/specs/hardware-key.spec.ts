@@ -1,20 +1,26 @@
 /**
- * Staff hardware-key login (YubiKey), stage 1: the staff sign-in screen (/hardware-key), the gate in front of the staff
- * areas and the admin page of the staff keys (/admin/hardware-keys), against the real API and database.
+ * Staff hardware-key login (YubiKey): the staff sign-in screen (/hardware-key), the gate in front of the staff areas and
+ * the admin page of the staff keys (/admin/hardware-keys), against the real API and database.
  *
  * The local signing helper is an external program on the staff Mac; fixtures/hardware-key.ts stands in for it with a
  * real Ed25519 key whose SSHSIG signatures the API verifies. When the helper answers, the gate proves the session by
  * itself: no button, no touch. A key of that helper is planted in hardware_key as the starting state where a case needs
- * one; a registration case gives the stand-in an attestation of this run's test chain. Each case uses its own wallet.
+ * one; a registration case gives the stand-in an attestation of this run's PIV test chain. Each case uses its own
+ * wallet.
  *
  * The WebAuthn fallback (helper not reachable) needs a secure context in the browser: on this stack's app host
- * (http://frontend.e2e.test, plain http on a host other than localhost) the browser offers no WebAuthn, and the gate
- * would stop at its browser check before asking the API. The WebAuthn cases therefore open the page through the
- * loopback forwarder (PASSKEY_PAGE_ORIGIN, http://localhost:3001), a secure context. The API takes its WebAuthn origin
- * from SERVICES_URL (http://frontend.e2e.test), which is neither https nor localhost, so it has none and answers its
- * WebAuthn routes with HardwareKeyWebAuthnUnavailable (503); these cases check that the gate then ends on an
- * explanation, not a dead end. No WebAuthn ceremony runs here: it is covered by the API's flow spec (virtual
- * authenticator) and the app's unit tests.
+ * (http://frontend.e2e.test, plain http on a host other than localhost) the browser offers no WebAuthn. The WebAuthn
+ * cases therefore open the page through the loopback forwarder (PASSKEY_PAGE_ORIGIN, http://localhost:3001), a secure
+ * context. The API takes its WebAuthn origin from the first entry of SERVICES_URL; the api service keeps
+ * http://frontend.e2e.test there (no WebAuthn origin) for the links of all other specs, so the WebAuthn ceremonies run
+ * against api-webauthn, a second process of the same API on the same database whose origin is http://localhost:3001
+ * (RP ID localhost) and which trusts the root of this run's FIDO test chain (compose.yml, scripts/fido-test-chain.mjs).
+ * fixtures/hardware-key-webauthn.ts sends the page's API requests there and stands in for the YubiKey only: it answers
+ * navigator.credentials with a packed attestation of that chain and with assertions of the credential's own key. Real
+ * ceremonies run through the gate, the API and the database: adding the first key with a touch, signing in with a touch
+ * (the stored counter grows), "Add this YubiKey" from the confirm screen, and a credential that is not the account's
+ * (wrong-key screen). One case keeps the api service behind the page: its WebAuthn routes answer
+ * HardwareKeyWebAuthnUnavailable (503), and the gate stays on its explanation until the helper answers.
  *
  * The staff sign-in and the admin page ask for the proof in every position of the API's hardwareKeyLogin switch (the
  * API's key administration refuses a session without it). The gate of the other staff areas asks only while the API
@@ -26,7 +32,6 @@ import type { Page } from '@playwright/test';
 import { apiGet, expect, gotoWithSession, normPath, openScreen, queryOne, test } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import {
-  createFakeCredentialId,
   createFakeHardwareKey,
   FakeHelperState,
   loginStaff,
@@ -35,6 +40,7 @@ import {
   tokenClaims,
 } from './fixtures/hardware-key';
 import { testChainAttestation } from './fixtures/hardware-key-attestation';
+import { FakeYubiKey, plantWebAuthnKey, serveFakeWebAuthn, useWebAuthnApi } from './fixtures/hardware-key-webauthn';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -113,6 +119,35 @@ async function openMenuEntry(page: Page, label: string): Promise<void> {
 
 async function loginRecorded(keyId: number): Promise<boolean> {
   return (await queryOne('SELECT id FROM hardware_key_login WHERE "hardwareKeyId" = $1', [keyId])) != null;
+}
+
+interface StoredWebAuthnKey {
+  id: number;
+  status: string;
+  method: string;
+  fingerprint: string;
+  signCount: string;
+}
+
+/** The WebAuthn credential of the account with this credential id, as the API stored it. */
+async function webAuthnKeyOf(account: number, key: FakeYubiKey): Promise<StoredWebAuthnKey | undefined> {
+  return queryOne<StoredWebAuthnKey>(
+    `SELECT id, status, method, fingerprint, "signCount" FROM hardware_key WHERE "userDataId" = $1 AND "credentialId" = $2`,
+    [account, key.id],
+  );
+}
+
+/**
+ * A staff session without the helper, whose page talks to the API process with the WebAuthn origin and whose YubiKey is
+ * the stand-in: the WebAuthn fallback of the gate with real ceremonies.
+ */
+async function staffWithWebAuthn(page: Page, walletIndex: HardwareKeyStaffWallet, plugged = new FakeYubiKey()) {
+  const session = await loginStaff(walletIndex);
+  await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
+  const webAuthn = await serveFakeWebAuthn(page, plugged);
+  await useWebAuthnApi(page);
+  await ensurePasskeyPage();
+  return { ...session, webAuthn };
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -213,7 +248,7 @@ test.describe('Staff hardware-key login', () => {
       expect(await keyCount(staff.account)).toBe(2);
     });
 
-    test('a key registered Pending before stage 1 is replaced by the plugged-in YubiKey, without an approval', async ({
+    test('a Pending key of the account is replaced by another plugged-in YubiKey, without an approval', async ({
       page,
     }) => {
       const staff = await staffWithHelper(page, 77, 'Pending');
@@ -232,8 +267,8 @@ test.describe('Staff hardware-key login', () => {
       expect(replacement?.status).toBe('Active');
     });
 
-    // adding a key is always free (owner decision 2026-12-10): the helper adds an unknown YubiKey to the account; the
-    // stand-in of this stack has no genuine attestation, so the API refuses it
+    // adding a key is always free: the helper adds an unknown YubiKey to the account; the stand-in of this case has no
+    // genuine attestation, so the API refuses it
     test('another YubiKey is added only when genuine, and the registered one signs in once plugged in', async ({
       page,
     }) => {
@@ -266,8 +301,11 @@ test.describe('Staff hardware-key login', () => {
       await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
     });
 
-    test('a key set up for the helper only is no dead end: the browser offers to add the YubiKey', async ({ page }) => {
+    // the page talks to the api service, which has no WebAuthn origin: the explanation holds (also past the re-check
+    // of the gate) until the helper answers, and the touch is never offered again in between
+    test('a key set up for the helper only is no dead end, also when the API has no WebAuthn', async ({ page }) => {
       const staff = await staffWithHelper(page, 96, 'Active', 'down');
+      await page.clock.install();
       await ensurePasskeyPage();
 
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
@@ -276,60 +314,131 @@ test.describe('Staff hardware-key login', () => {
       const options = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/registration/options'));
       await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
-      // the first factor may add a key to an account that has one (no HardwareKeyProofRequired); the API of this
-      // stack has no WebAuthn origin (SERVICES_URL is plain http on a host other than localhost), so it answers
-      // WebAuthnUnavailable
+      // the first factor may add a key to an account that has one (no HardwareKeyProofRequired); the api service has
+      // no WebAuthn origin (SERVICES_URL is plain http on a host other than localhost), so it answers WebAuthnUnavailable
       expect((await options).status()).toBe(503);
-      await expect(page.getByRole('heading', { name: 'This browser cannot use your YubiKey' })).toBeVisible();
+      const unsupported = page.getByRole('heading', { name: 'This browser cannot use your YubiKey' });
+      await expect(unsupported).toBeVisible();
+
+      // longer than the re-check of that screen (5 s): without the helper it stays, no touch is offered again
+      await page.clock.fastForward(12_000);
+      await expect(unsupported).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toHaveCount(0);
 
       // the helper starts: the gate continues by itself
       staff.helper.mode = 'ok';
+      await page.clock.fastForward(6_000);
       await expectComplianceDashboard(page);
       await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
     });
 
-    test('without the helper, an account without a key is offered the browser touch, not a dead end', async ({
+    test('without the helper, the first YubiKey is added with one touch and opens the staff area at once', async ({
       page,
     }) => {
-      const { jwt, account } = await loginStaff(70);
-      await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
-      await ensurePasskeyPage();
+      const staff = await staffWithWebAuthn(page, 70);
 
-      await gotoWithSession(page, SECURE_SIGN_IN, jwt);
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
       await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
-      const options = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/registration/options'));
+      await expect(page.getByText('Your account has no YubiKey yet.', { exact: false })).toBeVisible();
+      const registration = page.waitForResponse((r) =>
+        new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
+      );
       await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
-      // the API of this stack has no WebAuthn origin (SERVICES_URL is plain http on a host other than localhost)
-      expect((await options).status()).toBe(503);
-      await expect(page.getByRole('heading', { name: 'This browser cannot use your YubiKey' })).toBeVisible();
-      expect(await keyCount(account)).toBe(0);
+      // the API checked the packed attestation against this run's FIDO test chain and stored the credential Active
+      expect((await registration).ok()).toBe(true);
+      await expectComplianceDashboard(page);
+      expect(staff.webAuthn.created).toEqual([staff.webAuthn.key.id]);
+      expect(staff.webAuthn.requests[0]).toEqual(
+        expect.objectContaining({ rpId: 'localhost', origin: PASSKEY_PAGE_ORIGIN, credentialIds: [] }),
+      );
+      const stored = await webAuthnKeyOf(staff.account, staff.webAuthn.key);
+      if (!stored) throw new Error('the registration stored no key');
+      expect(stored.method).toBe('WebAuthn');
+      expect(stored.status).toBe('Active');
+      expect(stored.fingerprint).toBe(staff.webAuthn.key.fingerprint);
+      expect(await keyCount(staff.account)).toBe(1);
+      await expect.poll(() => loginRecorded(stored.id)).toBe(true);
+      // one touch: the registration signed the session in, no assertion followed
+      expect(staff.webAuthn.asserted).toEqual([]);
+    });
+
+    test('without the helper, a registered YubiKey signs in with a touch and its stored counter grows', async ({
+      page,
+    }) => {
+      const yubiKey = new FakeYubiKey();
+      const staff = await staffWithWebAuthn(page, 92, yubiKey);
+      const keyId = await plantWebAuthnKey(staff.account, yubiKey);
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
+      const verified = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/verify'));
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      expect((await verified).ok()).toBe(true);
+      await expectComplianceDashboard(page);
+      expect(staff.webAuthn.asserted).toEqual([yubiKey.id]);
+      expect(staff.webAuthn.requests[0].credentialIds).toEqual([yubiKey.id]);
+      await expect.poll(() => loginRecorded(keyId)).toBe(true);
+      // the counter of the touch (1) replaced the stored 0
+      expect(yubiKey.signCount).toBe(1);
+      expect(Number((await webAuthnKeyOf(staff.account, yubiKey))?.signCount)).toBe(1);
     });
 
     // adding a further YubiKey is always free: the confirm screen of an account with a WebAuthn credential offers it
-    test('without the helper, an account with a WebAuthn key may add another YubiKey from the confirm screen', async ({
+    test('without the helper, an account with a WebAuthn key adds another YubiKey from the confirm screen', async ({
       page,
     }) => {
-      const { jwt, account } = await loginStaff(90);
-      const webAuthnKeyId = await plantHardwareKey(account, createFakeHardwareKey(), 'Active', {
-        credentialId: createFakeCredentialId(),
-      });
-      await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
-      await ensurePasskeyPage();
+      const registered = new FakeYubiKey();
+      const plugged = new FakeYubiKey();
+      const staff = await staffWithWebAuthn(page, 90, plugged);
+      const registeredId = await plantWebAuthnKey(staff.account, registered);
 
-      await gotoWithSession(page, SECURE_SIGN_IN, jwt);
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
       await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
       await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toBeVisible();
-      const options = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/registration/options'));
       await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
-      // the first factor may add a key to an account that has one; the API of this stack has no WebAuthn origin
-      // (SERVICES_URL is plain http on a host other than localhost), so it answers WebAuthnUnavailable
-      expect((await options).status()).toBe(503);
-      await expect(page.getByRole('heading', { name: 'This browser cannot use your YubiKey' })).toBeVisible();
-      expect(await keyCount(account)).toBe(1);
-      expect(await keyStatus(webAuthnKeyId)).toBe('Active');
-      expect(await loginRecorded(webAuthnKeyId)).toBe(false);
+      await expectComplianceDashboard(page);
+      // the options excluded the credential of the account, which the plugged-in YubiKey does not hold
+      expect(staff.webAuthn.requests[0].credentialIds).toEqual([registered.id]);
+      expect(staff.webAuthn.created).toEqual([plugged.id]);
+      const added = await webAuthnKeyOf(staff.account, plugged);
+      if (!added) throw new Error('the registration stored no key');
+      expect(added.status).toBe('Active');
+      expect(added.method).toBe('WebAuthn');
+      await expect.poll(() => loginRecorded(added.id)).toBe(true);
+      // the registered key stays as it was
+      expect(await keyCount(staff.account)).toBe(2);
+      expect(await keyStatus(registeredId)).toBe('Active');
+      expect(await loginRecorded(registeredId)).toBe(false);
+    });
+
+    test("without the helper, a YubiKey that is not the account's ends on the wrong-key screen", async ({ page }) => {
+      const registered = new FakeYubiKey();
+      const foreign = new FakeYubiKey();
+      const staff = await staffWithWebAuthn(page, 91, foreign);
+      const registeredId = await plantWebAuthnKey(staff.account, registered);
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
+      const verified = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/verify'));
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      // the API knows no such credential of the account
+      const answer = await verified;
+      expect(answer.status()).toBe(403);
+      expect(await answer.text()).toContain('HardwareKeyNotRegistered');
+      await expect(page.getByRole('heading', { name: 'This is not your registered YubiKey' })).toBeVisible();
+      await expect(
+        page.getByText('The YubiKey you touched is not registered for your account.', { exact: false }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toBeVisible();
+      expect(staff.webAuthn.asserted).toEqual([foreign.id]);
+      expect(await webAuthnKeyOf(staff.account, foreign)).toBeUndefined();
+      expect(await loginRecorded(registeredId)).toBe(false);
+      expect(Number((await webAuthnKeyOf(staff.account, registered))?.signCount)).toBe(0);
+      await expect(page.getByTestId('hardware-key-gate-content')).toHaveCount(0);
     });
 
     test('a status error of the DFX YubiKey app asks to plug in the YubiKey and continues by itself', async ({
@@ -503,7 +612,7 @@ test.describe('Staff hardware-key login', () => {
       return page.getByRole('region', { name: list }).getByRole('row').filter({ hasText: fingerprint });
     }
 
-    test('approves a key registered Pending before stage 1 after the confirmation', async ({ page }) => {
+    test('approves a Pending key after the confirmation', async ({ page }) => {
       const pending = await plantStaffKey(83, 'Pending');
       await openAsProvenAdmin(page, 82);
 
@@ -516,7 +625,7 @@ test.describe('Staff hardware-key login', () => {
       await expect(rowOf(page, 'Active keys', pending.fingerprint)).toHaveCount(1);
     });
 
-    test('rejects a key registered Pending before stage 1 after the confirmation', async ({ page }) => {
+    test('rejects a Pending key after the confirmation', async ({ page }) => {
       const pending = await plantStaffKey(85, 'Pending');
       await openAsProvenAdmin(page, 84);
 

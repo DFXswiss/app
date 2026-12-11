@@ -42,8 +42,8 @@ function pathOf(key: StaffHardwareKey, t: (key: string) => string): string {
 }
 
 // Administration of the staff YubiKeys: revoke active keys (staff add their keys themselves, active at once), and
-// approve or reject the pending keys registered before stage 1. The session itself carries a hardware-key proof (the
-// route is behind the gate).
+// approve or reject the keys in status Pending (no registration writes that status; such a key waits for an admin
+// decision). The session itself carries a hardware-key proof (the route is behind the gate).
 export default function AdminHardwareKeysScreen(): JSX.Element {
   useAdminGuard();
   const { translate } = useSettingsContext();
@@ -104,7 +104,7 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
         return {
           title: t('Approve this YubiKey?'),
           message: t(
-            'Only approve when {{person}} has read you this code from their own screen: {{fingerprint}}. From then on, this YubiKey opens the staff area for {{person}}.',
+            'Only approve when {{person}} has read you this code from their own computer, where ssh-keygen -lf shows it for the public key of their YubiKey: {{fingerprint}}. From then on, this YubiKey opens the staff area for {{person}}.',
             params,
           ),
           label: t('Approve'),

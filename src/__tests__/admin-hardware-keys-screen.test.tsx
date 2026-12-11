@@ -200,7 +200,7 @@ describe('AdminHardwareKeysScreen', () => {
     expect(dialog).toHaveAttribute('data-destructive', 'false');
     expect(
       within(dialog).getByText(
-        'Only approve when Test Person has read you this code from their own screen: SHA256:pending. From then on, this YubiKey opens the staff area for Test Person.',
+        'Only approve when Test Person has read you this code from their own computer, where ssh-keygen -lf shows it for the public key of their YubiKey: SHA256:pending. From then on, this YubiKey opens the staff area for Test Person.',
       ),
     ).toBeInTheDocument();
 

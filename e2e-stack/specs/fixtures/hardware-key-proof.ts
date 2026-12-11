@@ -4,15 +4,7 @@
  * verifies. They cannot produce a Yubico attestation, so a key is planted in hardware_key as starting state instead
  * of being registered.
  */
-import {
-  createHash,
-  createPrivateKey,
-  createPublicKey,
-  generateKeyPairSync,
-  KeyObject,
-  randomBytes,
-  sign,
-} from 'crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, KeyObject, sign } from 'crypto';
 import { apiPost } from './api-client';
 import { queryOne } from './db';
 
@@ -80,37 +72,22 @@ function sshSignature(privateKey: KeyObject, publicBlob: Buffer, message: string
   return ['-----BEGIN SSH SIGNATURE-----', ...lines, '-----END SSH SIGNATURE-----'].join('\n');
 }
 
-/** A WebAuthn credential ID as the backend stores it (base64url, at most 512 characters). */
-export function createFakeCredentialId(): string {
-  return randomBytes(32).toString('base64url');
-}
-
 /**
- * Plants a key of the account as the starting state of a case (columns of the backend's hardware_key table). The
- * attestation columns hold placeholders: the attestation is checked at registration, which this row skips.
- *
- * Without webAuthn the row is a PIV key of the helper (method PivSshSignature, firmware and serial set). With webAuthn
- * it is a WebAuthn credential as migration AddHardwareKeyWebAuthn1797060000000 stores one: method 'WebAuthn',
- * "credentialId" (varchar 512), "signCount" (bigint) 0, firmware and serial NULL (a FIDO attestation names neither),
- * "aaguid" NULL. Nothing verifies its public key in a case that never completes a ceremony.
+ * Plants a PIV key of the helper (method PivSshSignature, firmware and serial set) as the starting state of a case
+ * (columns of the backend's hardware_key table). The attestation columns hold placeholders: the attestation is checked
+ * at registration, which this row skips. A WebAuthn credential is planted by plantWebAuthnKey
+ * (hardware-key-webauthn.ts), with the real public key of its stand-in YubiKey.
  */
 export async function plantHardwareKey(
   userDataId: number,
   key: FakeHardwareKey,
   status: 'Pending' | 'Active' | 'Rejected' | 'Revoked',
-  webAuthn?: { credentialId: string },
 ): Promise<number> {
-  const row = webAuthn
-    ? await queryOne<{ id: number }>(
-        `INSERT INTO hardware_key ("userDataId", fingerprint, "publicKey", method, "credentialId", "signCount", aaguid, firmware, serial, attestation, "attestationIntermediate", status)
-         VALUES ($1, $2, $3, 'WebAuthn', $4, 0, NULL, NULL, NULL, 'e2e placeholder', 'e2e placeholder', $5) RETURNING id`,
-        [userDataId, key.fingerprint, key.publicKey, webAuthn.credentialId, status],
-      )
-    : await queryOne<{ id: number }>(
-        `INSERT INTO hardware_key ("userDataId", fingerprint, "publicKey", firmware, serial, attestation, "attestationIntermediate", status)
-         VALUES ($1, $2, $3, '5.7.4', 31000001, 'e2e placeholder', 'e2e placeholder', $4) RETURNING id`,
-        [userDataId, key.fingerprint, key.publicKey, status],
-      );
+  const row = await queryOne<{ id: number }>(
+    `INSERT INTO hardware_key ("userDataId", fingerprint, "publicKey", firmware, serial, attestation, "attestationIntermediate", status)
+     VALUES ($1, $2, $3, '5.7.4', 31000001, 'e2e placeholder', 'e2e placeholder', $4) RETURNING id`,
+    [userDataId, key.fingerprint, key.publicKey, status],
+  );
   if (!row) throw new Error('planting the hardware key returned no row');
   return row.id;
 }

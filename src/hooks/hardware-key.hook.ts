@@ -30,7 +30,6 @@ export enum HardwareKeyErrorCode {
   REVOKED = 'HardwareKeyRevoked',
   CHALLENGE_INVALID = 'HardwareKeyChallengeInvalid', // unknown, expired, used or of another user
   SIGNATURE_INVALID = 'HardwareKeySignatureInvalid',
-  ALREADY_ACTIVE = 'HardwareKeyAlreadyActive',
   ALREADY_REGISTERED = 'HardwareKeyAlreadyRegistered',
   ATTESTATION_INVALID = 'HardwareKeyAttestationInvalid', // not a genuine YubiKey (or a synced passkey)
   PROOF_REQUIRED = 'HardwareKeyProofRequired', // an admin route needs a session proven with a key (adding a key never does)
@@ -56,7 +55,7 @@ export interface HardwareKeyStatus {
   keyState: HardwareKeyState;
   fingerprint?: string;
   proven: boolean;
-  // an API before stage 1 sends neither: the gate then reads the key state
+  // optional: an API that sends neither has PIV keys only, and the gate then reads the key state
   paths?: HardwareKeyPath[];
   nextStep?: HardwareKeyNextStep;
 }
