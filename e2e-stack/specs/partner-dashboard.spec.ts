@@ -2,7 +2,8 @@
  * /partner-dashboard — the real frontend signs the real API challenge and renders the real payment-summary response.
  * The injected EIP-1193 provider replaces the external extension; payment process rows are SQL-seeded because the
  * transaction-arrival jobs are disabled in this stack. Completed rows are SQL-dated relative to the run so the real
- * API proves its 30-, 90- and 365-day windows; one 400-day row must stay out of every result.
+ * API proves its 30-, 90- and 365-day windows; one 400-day row must stay out of every result. The harness opens the
+ * summary route (`!PartnerPaymentSummary` in DISABLED_PROCESSES of the api service in compose.yml).
  */
 
 import type { Page, Response } from '@playwright/test';
