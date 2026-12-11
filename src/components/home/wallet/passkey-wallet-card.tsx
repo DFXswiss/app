@@ -20,6 +20,10 @@ interface PasskeyWalletCardProps {
   testValue?: boolean;
   // Balance chart. The collapsed card leaves it out; Show wallet mounts it under the total.
   chart?: ReactNode;
+  // The portfolio chart shows at once, also on the collapsed card.
+  chartAlways?: boolean;
+  // wallet-api names no total while a wallet syncs: the card says so instead of "Not available yet".
+  syncing?: boolean;
   expanded: boolean;
   busy?: boolean;
   onExpandedChange: (expanded: boolean) => void;
@@ -37,6 +41,8 @@ export default function PasskeyWalletCard({
   currency,
   testValue,
   chart,
+  chartAlways,
+  syncing,
   expanded,
   busy,
   onExpandedChange,
@@ -107,7 +113,9 @@ export default function PasskeyWalletCard({
       >
         <span className="sr-only">{t('Total balance')} </span>
         {formatted === undefined ? (
-          <span className="mt-1 block text-lg font-semibold text-white/80">{t('Not available yet')}</span>
+          <span className="mt-1 block text-lg font-semibold text-white/80">
+            {t(syncing ? 'Syncing…' : 'Not available yet')}
+          </span>
         ) : (
           <span className="flex items-baseline gap-1 whitespace-nowrap">
             <span className="text-4xl font-bold leading-[1.1] sm:text-5xl">{formatted.slice(0, lastSeparator)}</span>
@@ -122,7 +130,7 @@ export default function PasskeyWalletCard({
           </span>
         )}
       </button>
-      {expanded && chart ? <div className="mt-[20px]">{chart}</div> : null}
+      {(expanded || chartAlways) && chart ? <div className="mt-[20px]">{chart}</div> : null}
       <button
         aria-expanded={expanded}
         aria-controls="passkey-wallet-details"
