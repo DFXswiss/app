@@ -435,21 +435,22 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     }
 
     // A reload keeps the open wallet without a passkey sign-in (walletReload is on in dev.json, and wallet-api in
-    // DEV hands out the session's reload secret; passkey-reload.spec.ts), and the name still shows.
+    // DEV hands out the session's reload secret; passkey-reload.spec.ts). The further wallets are not kept: they need
+    // the passkey's slot key, which only a passkey sign-in gives (CONTRIBUTING.md, "Reload of the passkey wallet"), so
+    // Settings offers no "Manage wallets" in the restored session.
     const signIns = countPasskeySignIns(page);
     await page.reload();
     await expectDesk(page);
     expect(signIns()).toBe(0);
-    await openWallets(page);
-    await expect(walletRow(page, name)).toBeVisible();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await expect(settings).toBeVisible();
+    await expect(settings.getByRole('button', { name: /^Manage wallets/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
 
-    // After signing out and a new passkey login the name comes back from the ciphertext, opened with the same
-    // passkey on this device.
-    await page
-      .getByRole('dialog', { name: 'Wallets' })
-      .getByRole('button', { name: 'Close', exact: true })
-      .first()
-      .click();
+    // After "Use another passkey" and a new passkey sign-in the name comes back from the ciphertext, opened with the
+    // same passkey on this device.
     await signOutWallet(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
