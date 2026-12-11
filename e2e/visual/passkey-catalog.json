@@ -345,33 +345,141 @@
     },
     {
       "id": "desk-home-loading",
-      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-loading",
-      "description": "Card and chart skeleton while the account loads"
+      "description": "Card and portfolio chart skeleton while the portfolio loads"
+    },
+    {
+      "id": "assets-loading",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-loading",
+      "description": "Asset list skeleton while the portfolio loads"
     },
     {
       "id": "desk-home-offline",
-      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-bitcoin-offline",
-      "description": "Chart not available and the error toast when the account fails"
+      "description": "The error toast when the account fails; the portfolio chart stays"
     },
     {
       "id": "desk-home-price",
-      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-empty-price",
-      "description": "Bitcoin price chart of an empty wallet"
+      "description": "Zero balance of an empty wallet"
     },
     {
       "id": "desk-home-period",
-      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-period",
       "description": "Another chart period chosen"
+    },
+    {
+      "id": "portfolio-drawn",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-start",
+      "description": "Portfolio chart on the collapsed card"
+    },
+    {
+      "id": "portfolio-syncing",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-syncing",
+      "description": "Syncing instead of a value while a wallet syncs"
+    },
+    {
+      "id": "card-syncing",
+      "source": "src/components/home/wallet/passkey-wallet-card.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-syncing",
+      "description": "Total balance says syncing instead of a zero"
+    },
+    {
+      "id": "assets-syncing",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-syncing",
+      "description": "Asset row that is still syncing"
+    },
+    {
+      "id": "portfolio-stale",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-stale",
+      "description": "Stale portfolio with the time of its last synchronization and stale prices"
+    },
+    {
+      "id": "portfolio-failed",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-portfolio-failed",
+      "description": "Chart not available when wallet-api cannot answer the portfolio"
+    },
+    {
+      "id": "assets-failed",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-portfolio-failed",
+      "description": "Assets not available"
+    },
+    {
+      "id": "portfolio-none",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-portfolio-none",
+      "description": "No history yet for an account without a wallet"
+    },
+    {
+      "id": "assets-none",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-portfolio-none",
+      "description": "No assets yet"
+    },
+    {
+      "id": "assets-registry",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-assets",
+      "description": "Several registry assets; a custom token is left out"
+    },
+    {
+      "id": "assets-fiat",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-fiat",
+      "description": "The EUR and CHF balances of the linked DFX account after the registry assets, shown as money"
+    },
+    {
+      "id": "portfolio-gaps",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-chart-gaps",
+      "description": "A history with points without a value: gaps, and a lone value drawn as a short level line"
+    },
+    {
+      "id": "desk-registry-off",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-registry-off",
+      "description": "Registry off in wallet-api: no asset list, the expanded wallet keeps the account's own rows"
+    },
+    {
+      "id": "balance-chart-loading",
+      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-loading",
+      "description": "Portfolio off: balance chart skeleton while the account loads"
+    },
+    {
+      "id": "balance-chart-error",
+      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-offline",
+      "description": "Portfolio off: balance chart not available when the account fails"
+    },
+    {
+      "id": "balance-chart-price",
+      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-price",
+      "description": "Portfolio off: Bitcoin price chart of an empty wallet"
+    },
+    {
+      "id": "balance-chart-drawn",
+      "source": "src/components/home/wallet/passkey-balance-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-period",
+      "description": "Portfolio off: balance chart of another period"
     },
     {
       "id": "desk-home-no-bitcoin",
       "source": "src/components/home/wallet/passkey-wallet-card.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-no-bitcoin",
-      "description": "Card without a chart when Bitcoin is off"
+      "description": "Card when Bitcoin is off: the portfolio chart stays"
     },
     {
       "id": "desk-expanded",
@@ -381,9 +489,9 @@
     },
     {
       "id": "desk-expanded-assets",
-      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-assets",
-      "description": "Several asset rows"
+      "description": "Several registry assets with the wallet details open"
     },
     {
       "id": "desk-expanded-receive-error",

@@ -113,6 +113,7 @@ describe('exactFeatureFlags', () => {
       walletInvitation: true,
       pwaAppShell: false,
       ultra: false,
+      walletPortfolio: true,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -128,6 +129,7 @@ describe('checkedFeatureFlags', () => {
       walletInvitation: false,
       pwaAppShell: true,
       ultra: true,
+      walletPortfolio: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -138,6 +140,7 @@ describe('checkedFeatureFlags', () => {
       walletInvitation: false,
       pwaAppShell: true,
       ultra: true,
+      walletPortfolio: false,
     });
     expect(flags).not.toBe(config);
   });
@@ -170,6 +173,18 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set ultra to true or false',
     ],
     [
+      'a missing seventh switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+      },
+      'Feature configuration of test does not set walletPortfolio to true or false',
+    ],
+    [
       'a switch that is not true or false',
       {
         serviceNotice: 'true',
@@ -178,6 +193,7 @@ describe('checkedFeatureFlags', () => {
         walletInvitation: true,
         pwaAppShell: true,
         ultra: true,
+        walletPortfolio: true,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
     ],
@@ -190,6 +206,7 @@ describe('checkedFeatureFlags', () => {
         walletInvitation: true,
         pwaAppShell: null,
         ultra: true,
+        walletPortfolio: true,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
     ],
@@ -202,6 +219,7 @@ describe('checkedFeatureFlags', () => {
         walletInvitation: true,
         pwaAppShell: true,
         ultra: true,
+        walletPortfolio: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',
