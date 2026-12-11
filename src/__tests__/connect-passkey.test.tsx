@@ -956,6 +956,7 @@ describe('ConnectPasskey error card with a way to a new wallet', () => {
     jest.clearAllMocks();
     mockParams = {};
     setOpenPasskey(undefined);
+    mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
     FeatureFlags.walletCreateOnError = true;
   });
 
