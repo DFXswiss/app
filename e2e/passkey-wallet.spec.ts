@@ -1137,6 +1137,79 @@ test.describe('Passkey wallet design', () => {
     await expect(page.getByRole('dialog', { name: 'Block passkey' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-revoke.png');
   });
+
+  test('shows the wallet-outside-DFX sheet and its watch-only QR code', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    await expect(dialog.getByRole('link', { name: 'Read the step-by-step guide' })).toBeVisible();
+    await expect(dialog.getByTestId('passkey-exit-multipath')).toContainText('/<0;1>/*)#');
+    await expect(page).toHaveScreenshot('passkey-wallet-exit.png');
+    // The heading goes to the top, then back down by the height of the sticky sheet title so it stays visible.
+    const watch = dialog.getByRole('heading', { name: 'Watch-only wallet' });
+    await watch.evaluate((element) => {
+      element.scrollIntoView({ block: 'start' });
+      element.closest('[role="dialog"]')?.scrollBy(0, -80);
+    });
+    await expect(watch).toBeInViewport();
+    await expect(dialog.getByTestId('passkey-exit-multipath')).toBeInViewport();
+    await expect(page).toHaveScreenshot('passkey-wallet-exit-watch.png');
+    const qr = dialog.getByTestId('passkey-exit-qr');
+    await qr.scrollIntoViewIfNeeded();
+    await expect(qr).toBeInViewport();
+    await expect(page).toHaveScreenshot('passkey-wallet-exit-qr.png');
+    // The change descriptor and the SegWit account key, then the QR code after choosing that key.
+    const segwit = dialog.getByTestId('passkey-exit-zpub');
+    await segwit.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await expect(segwit).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('passkey-wallet-exit-segwit.png');
+    const segwitLabel = 'SegWit account public key (Electrum, BlueWallet)';
+    await dialog.getByRole('button', { name: `Show QR code: ${segwitLabel}` }).click();
+    await expect(dialog.getByText(`QR code: ${segwitLabel}`)).toBeInViewport();
+    await expect(page).toHaveScreenshot('passkey-wallet-exit-qr-segwit.png');
+  });
+
+  test('shows the wallet-outside-DFX sheet as the centred dialog of a wide screen', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    await expect(dialog.getByRole('link', { name: 'Read the step-by-step guide' })).toBeVisible();
+    await expect(dialog.getByTestId('passkey-exit-address')).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-wallet-exit-desktop.png');
+  });
+
+  test('shows the copied toast over the wallet-outside-DFX sheet', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    await dialog.getByRole('button', { name: 'Copy: First receive address' }).click();
+    await expect(page.getByRole('status')).toHaveText('Copied');
+    await expect(page).toHaveScreenshot('passkey-wallet-exit-copied.png');
+  });
+
+  test('shows the MetaMask path on the wallet-outside-DFX sheet while EVM is enabled', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openDesk(page, 'unlocked', true);
+    // Registered after the desk routes, so it answers GET /v1/wallet/config first.
+    await page.route('**/v1/wallet/config', (route) =>
+      fulfillJson(route, { families: { bitcoin: true, evm: true, spark: false } }),
+    );
+    await registerThroughGuidance(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    const evm = dialog.getByText('Ethereum & EVM (MetaMask)');
+    await evm.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await expect(dialog.getByText("m/44'/60'/0'/0/i")).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('passkey-wallet-exit-evm.png');
+  });
 });
 
 test('wallet shows the wallet-api error when the Bitcoin account cannot be loaded', async ({ page }) => {

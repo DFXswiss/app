@@ -776,6 +776,54 @@
       "description": "Words gone after closing"
     },
     {
+      "id": "exit",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit",
+      "description": "Open your wallet outside DFX: guide link, warning and restore settings"
+    },
+    {
+      "id": "exit-desktop",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-desktop",
+      "description": "Open your wallet outside DFX as the centred dialog of a wide screen"
+    },
+    {
+      "id": "exit-watch",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-watch",
+      "description": "Watch-only section: hint, fingerprint and descriptors"
+    },
+    {
+      "id": "exit-segwit",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-segwit",
+      "description": "Change descriptor, SegWit account key and account key"
+    },
+    {
+      "id": "exit-qr",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-qr",
+      "description": "QR code of the descriptor"
+    },
+    {
+      "id": "exit-qr-segwit",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-qr-segwit",
+      "description": "QR code after choosing the SegWit account key"
+    },
+    {
+      "id": "exit-evm",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-evm",
+      "description": "MetaMask path while the EVM family is enabled"
+    },
+    {
+      "id": "exit-copied",
+      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-copied",
+      "description": "Copied toast over the sheet"
+    },
+    {
       "id": "revoke",
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-revoke",
