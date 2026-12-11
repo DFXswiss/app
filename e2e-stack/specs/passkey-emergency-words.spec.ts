@@ -7,7 +7,8 @@
  * First group: every request to `/v1/wallet/*` is refused at the network level (`page.route`), so a green run proves
  * that the export works with wallet-api down and sends it nothing. The cases of the source of truth: export without
  * network, a passkey prompt that ends without a passkey (the browser answers NotAllowedError, as for a closed
- * prompt), and an authenticator without PRF. The passkey is Chromium's virtual authenticator with the PRF wrapper of
+ * prompt), and an authenticator without PRF. The voluntary self-check of the words sheet (M-22) runs here as well, with
+ * one wrong choice, and sends no request at all. The passkey is Chromium's virtual authenticator with the PRF wrapper of
  * passkey-virtual-authenticator.ts (fixed PRF bytes), or without it for the case without PRF, created in the page
  * before the visit (the visitor's starting state, not the outcome).
  *
@@ -156,6 +157,89 @@ test.describe('passkey wallet: recovery words without wallet-api (M-03 part A)',
     const second = await exportWords(page);
     expect(second).toEqual(first);
     expect(requests).toEqual([]);
+  });
+
+  test('the voluntary self-check of the words sheet (M-22) works in the emergency dialog and sends nothing', async ({
+    page,
+  }) => {
+    await ensurePasskeyPage();
+    await installVirtualPasskey(page);
+    const walletRequests = await walletApiDown(page);
+    await openWallet(page);
+    await passkeyOnDevice(page);
+
+    // Requests in flight, followed from here on, so the check starts on a quiet page.
+    const inFlight = new Set<object>();
+    let lastActivity = Date.now();
+    const started = (request: object): void => {
+      inFlight.add(request);
+      lastActivity = Date.now();
+    };
+    const ended = (request: object): void => {
+      inFlight.delete(request);
+      lastActivity = Date.now();
+    };
+    page.on('request', started);
+    page.on('requestfinished', ended);
+    page.on('requestfailed', ended);
+
+    await confirmAndReveal(page);
+    const items = page.getByTestId('passkey-recovery-words').getByRole('listitem');
+    await expect(items).toHaveCount(12, { timeout: 20000 });
+    const words = (await items.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim());
+    await expect(page.getByTestId('passkey-emergency-address')).toContainText(COMPARE);
+
+    await expect.poll(() => inFlight.size === 0 && Date.now() - lastActivity >= 1_000, { timeout: 30_000 }).toBe(true);
+    const requests: string[] = [];
+    page.on('request', (request) => requests.push(request.url()));
+
+    await page.getByRole('button', { name: 'Check my words' }).click();
+    await expect(page.getByRole('heading', { name: 'Check your words' })).toBeVisible();
+    // The words are hidden while the check runs.
+    await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
+    const check = page.getByTestId('passkey-recovery-check');
+    const feedback = page.getByTestId('passkey-recovery-check-feedback');
+    const answered = async (legend: string): Promise<void> => {
+      await expect(async () => {
+        if (await check.isVisible()) expect((await check.locator('legend').innerText()).trim()).not.toBe(legend);
+      }).toPass();
+    };
+    await expect(check).toBeVisible();
+    const asked: number[] = [];
+    while (await check.isVisible()) {
+      const legend = (await check.locator('legend').innerText()).trim();
+      const position = Number(/(\d+)/.exec(legend)?.[1]);
+      expect(position).toBeGreaterThanOrEqual(1);
+      expect(position).toBeLessThanOrEqual(12);
+      expect(asked).not.toContain(position);
+      const expected = words[position - 1];
+      const options = (await check.getByRole('button').allInnerTexts()).map((text) => text.trim());
+      expect(options).toContain(expected);
+      for (const option of options) expect(words).toContain(option);
+      if (asked.length === 0) {
+        const wrong = options.find((option) => option !== expected) as string;
+        await check.getByRole('button', { name: wrong, exact: true }).click();
+        await expect(feedback).toHaveText('That is not right. Look at your paper again.');
+        await expect(check.locator('legend')).toHaveText(legend);
+      }
+      asked.push(position);
+      await check.getByRole('button', { name: expected, exact: true }).click();
+      await answered(legend);
+    }
+    expect(asked).toHaveLength(3);
+    await expect(page.getByTestId('passkey-recovery-check-passed')).toHaveText(
+      'You found every word, but not all at the first try. Correct those words on your paper.',
+    );
+    expect(requests, 'the self-check must not send anything').toEqual([]);
+    expect(walletRequests, 'the emergency export must not call wallet-api').toEqual([]);
+
+    // Back to the same words and their address, then Done closes the sheet without any further step.
+    await page.getByRole('button', { name: 'Show the words again' }).click();
+    await expect(items).toHaveCount(12);
+    expect((await items.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim())).toEqual(words);
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Check your words' })).toHaveCount(0);
   });
 
   test('a login without an answer from wallet-api highlights the way to the words', async ({ page }) => {

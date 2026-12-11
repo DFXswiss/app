@@ -288,8 +288,7 @@ function fundingTransaction(from: string): bitcoin.Transaction {
 }
 
 // A wallet-api prepare answer the SDK verifies: one input of the first offered address holding the
-// account's balance, with its previous transaction (`nonWitnessUtxo`: @dfx.swiss/wallet 1.x checks the
-// input amount against it), the destination and the change to the requested change address.
+// account's balance (with its previous transaction), the destination and the change to the requested change address.
 export function preparedPayment(raw: string | null): Record<string, unknown> {
   const request = parseBody(raw);
   const addresses = Array.isArray(request.addresses) ? (request.addresses as string[]) : [];

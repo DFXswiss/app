@@ -1,5 +1,7 @@
 import type { JSX } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { useNavigation } from '../../../hooks/navigation.hook';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
 
@@ -40,6 +42,7 @@ const icons = {
   another: 'M16 17l5-5-5-5M21 12H9M12 21H5a2 2 0 01-2-2V5a2 2 0 012-2h7',
   revoke: 'M12 3a9 9 0 110 18 9 9 0 010-18zM5.6 5.6l12.8 12.8',
   ultra: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
+  hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
 };
 
 function Icon({ path, danger = false }: { path: string; danger?: boolean }): JSX.Element {
@@ -82,6 +85,7 @@ function Chevron(): JSX.Element {
 
 export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): JSX.Element {
   const { translate, availableLanguages, language, changeLanguage } = useSettingsContext();
+  const { navigate } = useNavigation();
   const t = (key: string) => translate('screens/home', key);
   const choices = 'flex flex-wrap px-4 pb-3';
   const choice = (selected: boolean) =>
@@ -202,6 +206,17 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
             <span className={text}>
               {t('DFX Ultra')}
               <small className={sub}>{t('High-security wallet with 2 of 3 keys')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
+        {/* Switch hardwareWallets: without it there is no entry, as there is no route. */}
+        {FeatureFlags.hardwareWallets && (
+          <button className={row} disabled={props.busy} onClick={() => navigate('/wallet/hardware')}>
+            <Icon path={icons.hardware} />
+            <span className={text}>
+              {t('Hardware wallets')}
+              <small className={sub}>{t('Ledger, Trezor and BitBox02')}</small>
             </span>
             <Chevron />
           </button>
