@@ -589,8 +589,10 @@ export default function ConnectPasskey(
   async function claimTab(retry: boolean): Promise<'acquired' | 'busy'> {
     for (let attempt = 1; ; attempt += 1) {
       const answer = await claimWalletTab();
-      if (answer !== 'busy' || !retry || attempt >= RESTORE_CLAIM_TRIES || abandonedRef.current) return answer;
+      if (answer !== 'busy' || !retry || attempt >= RESTORE_CLAIM_TRIES) return answer;
       await new Promise((resolve) => setTimeout(resolve, RESTORE_CLAIM_WAIT_MS));
+      // Close or unmount during the wait: no further claim, so a screen that is gone starts no restore.
+      if (abandonedRef.current) return 'busy';
     }
   }
 

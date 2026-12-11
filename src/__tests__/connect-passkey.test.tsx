@@ -2590,7 +2590,8 @@ describe('ConnectPasskey after a reload', () => {
     } finally {
       spy.mockRestore();
     }
-    expect(mockClaim).toHaveBeenCalledTimes(2);
+    // No claim after the wait: the screen is gone, and no restore runs.
+    expect(mockClaim).toHaveBeenCalledTimes(1);
     expect(mockRestore).not.toHaveBeenCalled();
     expect(screen.queryByTestId('passkey-login-notice')).not.toBeInTheDocument();
   });
