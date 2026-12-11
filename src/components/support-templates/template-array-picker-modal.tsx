@@ -11,18 +11,13 @@ interface Props {
 
 export function TemplateArrayPickerModal({ isOpen, transactions, onSelect, onCancel }: Readonly<Props>): JSX.Element {
   return (
-    <Modal isOpen={isOpen} onClose={onCancel} variant="dialog">
-      <div className="bg-white rounded-lg shadow-lg p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-dfxBlue-800 font-semibold">Transaktion auswählen</h2>
-          <button
-            type="button"
-            className="text-dfxGray-700 hover:text-dfxBlue-800 text-xl leading-none"
-            onClick={onCancel}
-          >
-            ×
-          </button>
-        </div>
+    <Modal
+      isOpen={isOpen}
+      onClose={onCancel}
+      variant="dialog"
+      title={<h2 className="text-dfxBlue-800 font-semibold">Transaktion auswählen</h2>}
+    >
+      <div className="px-4 pb-4 flex flex-col gap-3">
         <p className="text-xs text-dfxGray-700">
           Die Vorlage enthält Platzhalter für eine Transaktion. Bitte wähle aus, welche verwendet werden soll.
         </p>

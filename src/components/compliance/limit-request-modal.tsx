@@ -109,7 +109,7 @@ export function LimitRequestModal({
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} variant="dialog">
-      <div className="bg-white rounded-lg shadow-sm p-6">
+      <div className="px-6 pb-6">
         <h2 className="text-lg font-semibold text-dfxBlue-800 mb-4 text-left">
           {translate('screens/support', 'Limit increase request')}
         </h2>

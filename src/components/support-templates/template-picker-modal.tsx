@@ -185,31 +185,28 @@ export function TemplatePickerModal({
   const finalButtonDisabled = !selected || (copyMode && copyButtonDisabled);
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} variant="dialog" maxWidthClass="max-w-6xl">
-      <div className="bg-white rounded-lg shadow-lg flex flex-col max-h-[85vh] w-full">
-        <div className="flex items-center justify-between p-4 border-b border-dfxGray-300">
-          <h2 className="text-dfxBlue-800 font-semibold flex items-center gap-2">
-            <span>Vorlage auswählen</span>
-            <label className="flex items-center gap-1 text-xs font-normal text-dfxBlue-800 cursor-pointer select-none">
-              <span>(</span>
-              <input
-                type="checkbox"
-                className="cursor-pointer"
-                checked={onlyOwn}
-                onChange={(e) => setOnlyOwn(e.target.checked)}
-              />
-              <span>Nur eigene)</span>
-            </label>
-          </h2>
-          <button
-            type="button"
-            className="text-dfxGray-700 hover:text-dfxBlue-800 text-xl leading-none"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </div>
-
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      variant="dialog"
+      maxWidthClass="max-w-6xl"
+      title={
+        <h2 className="text-dfxBlue-800 font-semibold flex items-center gap-2">
+          <span>Vorlage auswählen</span>
+          <label className="flex items-center gap-1 text-xs font-normal text-dfxBlue-800 cursor-pointer select-none">
+            <span>(</span>
+            <input
+              type="checkbox"
+              className="cursor-pointer"
+              checked={onlyOwn}
+              onChange={(e) => setOnlyOwn(e.target.checked)}
+            />
+            <span>Nur eigene)</span>
+          </label>
+        </h2>
+      }
+    >
+      <div className="flex flex-col max-h-[80vh] w-full border-t border-dfxGray-300">
         <div className="p-3 border-b border-dfxGray-300 flex flex-wrap items-center gap-2">
           <input
             type="text"

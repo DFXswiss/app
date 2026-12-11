@@ -1,16 +1,23 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MutableRefObject } from 'react';
+import { MutableRefObject, ReactNode } from 'react';
 import { Modal } from '../components/modal';
 import { LayoutContextProvider } from '../contexts/layout.context';
+
+// undefined: a render without the settings provider; otherwise the app's translate.
+let mockSettings: { translate: (ns: string, key: string) => string } | undefined;
+jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
 
 interface HarnessProps {
   isOpen: boolean;
   onClose?: () => void;
+  closable?: boolean;
   variant?: 'fullscreen' | 'dialog';
   attachRoot?: boolean;
   attachModalRoot?: boolean;
   className?: string;
   maxWidthClass?: string;
+  label?: string;
+  title?: ReactNode;
   providedModalRootRef?: MutableRefObject<HTMLDivElement | null>;
 }
 
@@ -18,6 +25,7 @@ function Harness({
   attachRoot = true,
   attachModalRoot = true,
   providedModalRootRef,
+  onClose = () => undefined,
   ...modalProps
 }: HarnessProps): JSX.Element {
   const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
@@ -29,7 +37,7 @@ function Harness({
       {attachRoot ? <div data-testid="portal-root" ref={rootRef} /> : null}
       {attachModalRoot ? <div data-testid="modal-root" ref={modalRootRef} /> : null}
       <LayoutContextProvider modalRootRef={modalRootRef} scrollRef={scrollRef} rootRef={rootRef}>
-        <Modal {...modalProps}>
+        <Modal onClose={onClose} {...modalProps}>
           <button type="button">Inside</button>
         </Modal>
       </LayoutContextProvider>
@@ -46,6 +54,7 @@ describe('Modal', () => {
   let rectSpy: jest.SpyInstance;
 
   beforeEach(() => {
+    mockSettings = undefined;
     resizeCallback = undefined;
     observe.mockReset();
     disconnect.mockReset();
@@ -144,6 +153,55 @@ describe('Modal', () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(backdrop as HTMLElement);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // The overlay contract (CONTRIBUTING.md, "Overlays"): every Modal has an opaque surface and a close control.
+  it.each(['dialog', 'fullscreen'] as const)('gives the %s an opaque surface and a close control', (variant) => {
+    const onClose = jest.fn();
+    render(<Harness isOpen onClose={onClose} variant={variant} label="Accounts" title={<h2>Accounts</h2>} />);
+
+    const surface = screen.getByRole('dialog', { name: 'Accounts' });
+    expect(surface).toHaveAttribute('aria-modal', 'true');
+    expect(surface).toHaveAttribute('data-testid', 'modal-surface');
+    // dialog: the surface itself is white; fullscreen: the layer that fills the page is.
+    const opaque = variant === 'dialog' ? surface : screen.getByTestId('modal-backdrop');
+    expect(opaque).toHaveClass('bg-white');
+    expect(screen.getByRole('heading', { name: 'Accounts' })).toBeInTheDocument();
+
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(surface).toContainElement(close);
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the close control in the language of the app', () => {
+    mockSettings = { translate: (ns, key) => `${ns}:${key}` };
+    render(<Harness isOpen variant="dialog" />);
+    expect(screen.getByRole('button', { name: 'general/actions:Close' })).toBeInTheDocument();
+  });
+
+  it('closes a dialog from the centring layer beside its surface', () => {
+    const onClose = jest.fn();
+    render(<Harness isOpen onClose={onClose} variant="dialog" />);
+
+    const centring = screen.getByTestId('modal-surface').parentElement as HTMLElement;
+    fireEvent.click(screen.getByTestId('modal-surface'));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(centring);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the close control visible but inert while it may not close', () => {
+    const onClose = jest.fn();
+    render(<Harness isOpen onClose={onClose} variant="dialog" closable={false} />);
+
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close).toBeDisabled();
+    fireEvent.click(close);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(screen.getByTestId('modal-backdrop'));
+    fireEvent.click(screen.getByTestId('modal-surface').parentElement as HTMLElement);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('keeps an open fullscreen modal at zero without an embedded modal root', () => {
