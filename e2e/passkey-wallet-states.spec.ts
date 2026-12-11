@@ -505,7 +505,10 @@ test.describe('Passkey sheet states', () => {
     await overrideAccount(page, failAccount);
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Reload data' }).click();
-    await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('alert')).toBeVisible();
+    // wallet-api's sentence, never its code.
+    await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('alert')).toHaveText(
+      'Your wallet was refreshed too often. Please try again in a minute.',
+    );
     await shot(page, 'passkey-settings-error.png');
   });
 

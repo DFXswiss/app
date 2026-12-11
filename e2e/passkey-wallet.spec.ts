@@ -1255,7 +1255,10 @@ test('wallet shows the wallet-api error when the Bitcoin account cannot be loade
   await expect(page.locator('li [title]')).toHaveCount(0);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 10000);
   releaseAccount();
-  await expect(page.getByRole('status')).toBeVisible();
+  // wallet-api's sentence, never its code.
+  await expect(page.getByRole('status')).toHaveText(
+    'Your wallet was refreshed too often. Please try again in a minute.',
+  );
   await expect(page.getByText('Not available yet').first()).toBeVisible();
   await expect(page).toHaveScreenshot('passkey-wallet-bitcoin-offline.png');
 });

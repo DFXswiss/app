@@ -543,6 +543,15 @@ test.describe('Passkey wallet with wallet-api', () => {
     await loginWallet(page);
     await refusalShown;
     await expect(page.getByText('AccountRateLimited')).toHaveCount(0);
+    // Reload data while wallet-api still refuses: the settings show the same sentence, never the code.
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await expect(settings).toContainText('Your wallet was refreshed too often. Please try again in a minute.', {
+      timeout: 30_000,
+    });
+    await expect(settings).not.toContainText('AccountRateLimited');
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
     const receive = walletPage(page, 'Receive');
     await expect(
