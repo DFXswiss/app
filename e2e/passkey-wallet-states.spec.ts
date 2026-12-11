@@ -685,6 +685,73 @@ test.describe('Passkey outgoing payments', () => {
   });
 });
 
+// Cancel payment (switch walletBitcoinCancel, on in loc): wallet-api's `cancellable` and `cancellation` of an
+// outgoing payment and its prepared replacement are fixtures; the SDK verifies and signs that replacement.
+test.describe('Passkey cancel payment', () => {
+  const TXID = '7'.repeat(64);
+  const sent = (change: Record<string, unknown> = {}) => ({
+    ...deskOutgoing(TXID, 'broadcast'),
+    broadcastAt: '2026-11-28T10:00:01.000Z',
+    replacesTxid: null,
+    cancellable: true,
+    cancellation: null,
+    ...change,
+  });
+  const cancellation = (state: string) => ({
+    txid: '6'.repeat(64),
+    state,
+    fee: 392,
+    refund: 99_608,
+    reason: state === 'failed' ? 'insufficient fee' : null,
+  });
+
+  test('offers Cancel payment for a payment wallet-api can cancel, on the home page', async ({ page }) => {
+    await openLoadedWallet(page, { account: { outgoing: [sent()] } });
+    const list = page.getByTestId('passkey-outgoing');
+    await expect(list.getByRole('button', { name: 'Cancel payment' })).toBeVisible();
+    await shot(page, 'passkey-home-outgoing-cancel.png');
+  });
+
+  test('shows the review of the cancellation with the new fee and the refund, and the sent cancellation', async ({
+    page,
+  }) => {
+    await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'ok', submit: 'ok' });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('New network fee', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-tx-cancel-review.png');
+    await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible();
+    await shot(page, 'passkey-tx-cancel-sent.png');
+  });
+
+  test('shows the refusal of wallet-api in the review', async ({ page }) => {
+    await openLoadedWallet(page, {
+      account: { outgoing: [sent()] },
+      cancel: { statusCode: 409, code: 'PaymentConfirmed', message: 'PaymentConfirmed', retryable: false },
+    });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await shot(page, 'passkey-tx-cancel-error.png');
+  });
+
+  for (const [state, status, name] of [
+    ['pending', 'broadcast', 'passkey-tx-cancel-pending.png'],
+    ['cancelled', 'replaced', 'passkey-tx-cancelled.png'],
+    ['confirmedFirst', 'confirmed', 'passkey-tx-cancel-confirmed-first.png'],
+    ['failed', 'broadcast', 'passkey-tx-cancel-failed.png'],
+  ] as const) {
+    test(`shows the cancellation state ${state} on the transaction page`, async ({ page }) => {
+      const row = sent({ status, cancellable: state === 'failed', cancellation: cancellation(state) });
+      await openLoadedWallet(page, { account: { outgoing: [row] } });
+      await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+      await expect(page.getByTestId('passkey-cancellation')).toBeVisible();
+      await shot(page, name);
+    });
+  }
+});
+
 // A device account as `GET wallet/wallets?kind=xpub&blockchain=BitcoinRegtest` answers it (wallet-api filters: only
 // the xpub wallets of the open network), with its account descriptor. A fixture: no device and no wallet-api derived it.
 // The page sends the filter as a query, so the route takes the path with or without one.

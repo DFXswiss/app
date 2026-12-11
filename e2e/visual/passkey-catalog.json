@@ -1526,6 +1526,60 @@
       "description": "A payment wallet-api still sends, on its transaction page"
     },
     {
+      "id": "home-outgoing-cancel",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel",
+      "description": "Cancel payment under a payment wallet-api can cancel, on the home page (walletBitcoinCancel)"
+    },
+    {
+      "id": "tx-cancel-review",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review",
+      "description": "The review of a cancellation: what comes back, the new network fee and the fee paid so far"
+    },
+    {
+      "id": "tx-cancel-preparing",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "unreachable": "Shows only while wallet-api prepares the cancellation; the fixture answers at once, and a held answer would photograph a spinner text the review replaces.",
+      "description": "Preparing the cancellation… and Sending the cancellation…"
+    },
+    {
+      "id": "tx-cancel-sent",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-sent",
+      "description": "The transaction page after the cancellation was submitted"
+    },
+    {
+      "id": "tx-cancel-error",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-error",
+      "description": "wallet-api refused the cancellation, in the words of the wallet"
+    },
+    {
+      "id": "tx-cancel-pending",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-pending",
+      "description": "A cancellation wallet-api still sends or that waits for a block"
+    },
+    {
+      "id": "tx-cancelled",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancelled",
+      "description": "A payment whose cancellation is in a block, with the refund"
+    },
+    {
+      "id": "tx-cancel-confirmed-first",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-confirmed-first",
+      "description": "A payment that reached a block before its cancellation"
+    },
+    {
+      "id": "tx-cancel-failed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-failed",
+      "description": "A cancellation the Bitcoin network refused, with Cancel payment again"
+    },
+    {
       "id": "trade-buy-connecting",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-trade-buy-connecting",

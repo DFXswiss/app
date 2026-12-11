@@ -130,7 +130,10 @@ export default function ConnectPasskey(
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
-  const onWalletPage = isWalletArea(useLocation().pathname);
+  const location = useLocation();
+  const onWalletPage = isWalletArea(location.pathname);
+  // Cancel payment of the home screen's Outgoing payments opens the transaction page with its review.
+  const startCancel = (location.state as { cancel?: unknown } | null)?.cancel === true;
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);
@@ -606,7 +609,7 @@ export default function ConnectPasskey(
   if (open && txid) {
     return (
       <StyledVerticalStack gap={2} center full>
-        <PasskeyTxDetail txid={txid} onBack={() => navigate(WALLET_ROOT)} />
+        <PasskeyTxDetail txid={txid} startCancel={startCancel} onBack={() => navigate(WALLET_ROOT)} />
       </StyledVerticalStack>
     );
   }

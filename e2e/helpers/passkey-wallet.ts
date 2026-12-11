@@ -330,7 +330,47 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
   };
 }
 
+const CANCEL_FEE = 392; // 4 sat/vB × 98 vB, at most 110 vB: one P2WPKH input, one P2WPKH output.
+
+// A wallet-api cancellation (`POST outgoing/:txid/cancel`, feature bitcoinCancel) the SDK verifies: the input of the
+// payment, the account's balance on the wallet's first receive address (with its previous transaction), paid back to
+// that address. A fixture: no wallet-api decided it and no node will see it.
+export function preparedCancel(txid: string, own: string): Record<string, unknown> {
+  const funding = fundingTransaction(own);
+  const inputTxid = funding.getId();
+  const refund = DESK_BALANCE_SATS - CANCEL_FEE;
+  const psbt = new bitcoin.Psbt({ network: REGTEST });
+  psbt.addInput({
+    hash: inputTxid,
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: bitcoin.address.toOutputScript(own, REGTEST), value: BigInt(DESK_BALANCE_SATS) },
+    nonWitnessUtxo: funding.toBuffer(),
+  });
+  psbt.addOutput({ address: own, value: BigInt(refund) });
+  return {
+    prepareId: '33333333-3333-4333-8333-333333333333',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    blockchain: 'BitcoinRegtest',
+    replacesTxid: txid,
+    psbt: psbt.toBase64(),
+    txid: bitcoin.Transaction.fromBuffer(psbt.data.globalMap.unsignedTx.toBuffer()).getId(),
+    refundAddress: own,
+    refund,
+    fee: CANCEL_FEE,
+    feeRate: 4,
+    vsize: 110,
+    originalFee: 282,
+    originalAmount: SEND_AMOUNT,
+    totalInput: DESK_BALANCE_SATS,
+    inputs: [{ txid: inputTxid, vout: 0, value: DESK_BALANCE_SATS, address: own }],
+    outputs: [{ address: own, value: refund, kind: 'destination' }],
+  };
+}
+
 export interface DeskRouteOptions {
+  // How `POST outgoing/:txid/cancel` answers: a cancellation the SDK accepts, or a refusal of wallet-api.
+  cancel?: 'ok' | Record<string, unknown>;
   // wallet-api error answer of prepare (status in `statusCode`).
   prepareError?: Record<string, unknown>;
   // Answer prepare with a payment the SDK accepts (see preparedPayment).
@@ -358,6 +398,8 @@ export const DESK_ACCOUNT_ID = '0b5c6f3e-2b1d-4c58-9d4c-0f4f8f5f7a11';
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
 export async function installDeskRoutes(page: Page, options: DeskRouteOptions = {}): Promise<void> {
   let preparedTxid = '';
+  // The wallet's first receive address, as the device sent it with the account request.
+  let firstReceive = '';
   const session = options.slotKey ? { ...DESK_SESSION, accountId: DESK_ACCOUNT_ID } : DESK_SESSION;
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
@@ -383,7 +425,15 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     }
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
+      firstReceive = postedReceiveAddresses(request.postData())?.[0] ?? firstReceive;
       return fulfillJson(route, deskAccountAnswer(request.postData(), options.account));
+    }
+    const cancel = /\/bitcoin\/BitcoinRegtest\/outgoing\/([0-9a-f]{64})\/cancel$/.exec(path);
+    if (method === 'POST' && cancel && options.cancel) {
+      if (options.cancel !== 'ok') return fulfillJson(route, options.cancel, Number(options.cancel.statusCode));
+      const prepared = preparedCancel(cancel[1], firstReceive);
+      preparedTxid = String(prepared.txid);
+      return fulfillJson(route, prepared, 201);
     }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) {
       if (options.feesFail) {

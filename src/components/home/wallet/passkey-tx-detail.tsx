@@ -1,6 +1,6 @@
-import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
+import type { WalletBitcoinCancellationState, WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   bitcoinExplorerTxUrl,
@@ -10,7 +10,8 @@ import {
   HISTORY_TITLES,
   type PasskeyBitcoinHistoryRow,
 } from './passkey-bitcoin';
-import { OUTGOING_TITLES } from './passkey-outgoing';
+import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
+import { CANCEL_PAYMENT, offersCancel, OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 
@@ -25,7 +26,21 @@ type View =
   | { status: 'loading' }
   | { status: 'error' }
   | { status: 'missing'; capped?: boolean }
-  | { status: 'found'; row: PasskeyBitcoinHistoryRow; sending?: WalletBitcoinOutgoing['status'] };
+  | {
+      status: 'found';
+      row: PasskeyBitcoinHistoryRow;
+      sending?: WalletBitcoinOutgoing['status'];
+      // wallet-api's outbox row of this payment, when it has one: its cancellation and whether it can be cancelled.
+      payment?: WalletBitcoinOutgoing;
+    };
+
+// wallet-api's state of the newest cancellation of a payment (`cancellation.state`), in the words of the wallet.
+export const CANCELLATION_TEXTS: Record<WalletBitcoinCancellationState, string> = {
+  pending: 'A cancellation of this payment is being sent. It waits for confirmation.',
+  cancelled: 'This payment was cancelled. {{amount}} came back to your wallet.',
+  confirmedFirst: 'This payment was confirmed before its cancellation. It was not cancelled.',
+  failed: 'The Bitcoin network refused the cancellation. The payment is still waiting for confirmation.',
+};
 
 // A payment wallet-api received but the chain does not show yet (or never will: rejected, failed) is not in the
 // history; its outbox row in the account answer describes it, with wallet-api's status. A payment wallet-api already
@@ -57,7 +72,16 @@ export function outgoingRow(payment: WalletBitcoinOutgoing): PasskeyBitcoinHisto
 
 // One entry of the passkey Bitcoin history. Everything shown comes from the wallet-api account
 // answer (POST /v1/wallet/bitcoin/:blockchain/account); the page only picks the row by its txid.
-export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack: () => void }): JSX.Element {
+export default function PasskeyTxDetail({
+  txid,
+  onBack,
+  startCancel = false,
+}: {
+  txid: string;
+  onBack: () => void;
+  // Opened from Cancel payment of the home screen: the review starts once wallet-api says the payment can be cancelled.
+  startCancel?: boolean;
+}): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const walletApi = useWalletApi(open?.token);
@@ -66,6 +90,10 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
   const [view, setView] = useState<View>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [copied, setCopied] = useState<string>();
+  // The review of Cancel payment is open; `cancelNote` says that the cancellation was sent.
+  const [reviewing, setReviewing] = useState(false);
+  const [cancelNote, setCancelNote] = useState<string>();
+  const autoReview = useRef(startCancel);
   const heading = useRef<HTMLHeadingElement>(null);
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
 
@@ -92,16 +120,16 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
       // wallet-api still sends.
       const rows: PasskeyBitcoinHistoryRow[] = answer.history;
       const row = rows.find((candidate) => candidate.txid === txid);
-      if (row) {
-        setView({ status: 'found', row });
-        return;
-      }
       const payment = [
         ...(answer.unresolvedPayment ? [answer.unresolvedPayment] : []),
         ...(answer.outgoing ?? []),
       ].find((candidate) => candidate.txid === txid);
+      if (row) {
+        setView({ status: 'found', row, payment });
+        return;
+      }
       if (payment) {
-        setView({ status: 'found', row: outgoingRow(payment), sending: payment.status });
+        setView({ status: 'found', row: outgoingRow(payment), sending: payment.status, payment });
         return;
       }
       // A capped history cannot say a txid is not this wallet's, only that it is not among the loaded rows.
@@ -119,6 +147,20 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
     if (view.status !== 'loading') heading.current?.focus();
   }, [view.status]);
 
+  // Opened from Cancel payment: the review opens once, when wallet-api answers that the payment can be cancelled.
+  const payment = view.status === 'found' ? view.payment : undefined;
+  const cancellable = payment !== undefined && offersCancel(payment);
+  // The send of the open wallet that prepares, signs and submits the cancellation (only while the review is open).
+  const cancelSend = useMemo(
+    () => (reviewing && open?.keys ? createWalletClient().bitcoinSend(open, open.keys) : undefined),
+    [reviewing, open],
+  );
+  useEffect(() => {
+    if (view.status === 'loading' || !autoReview.current) return;
+    autoReview.current = false;
+    if (cancellable) setReviewing(true);
+  }, [view.status, cancellable]);
+
   async function copyTxid(value: string): Promise<void> {
     try {
       if (!navigator.clipboard?.writeText) throw new Error();
@@ -134,7 +176,7 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
     'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
   const title =
     view.status === 'found'
-      ? t(view.sending ? OUTGOING_TITLES[view.sending] : HISTORY_TITLES[view.row.direction])
+      ? t(view.sending && view.payment ? outgoingTitle(view.payment) : HISTORY_TITLES[view.row.direction])
       : view.status === 'missing'
         ? t(TX_NOT_FOUND)
         : t('Transaction');
@@ -183,6 +225,41 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
           onCopy={(value) => void copyTxid(value)}
         />
       )}
+      {payment?.cancellation && (
+        <p role="status" className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3" data-testid="passkey-cancellation">
+          {t(CANCELLATION_TEXTS[payment.cancellation.state], { amount: formatBtc(payment.cancellation.refund) })}
+        </p>
+      )}
+      {cancelNote && (
+        <p role="status" className="mt-4 text-dfxGray-800">
+          {t(cancelNote)}
+        </p>
+      )}
+      {cancellable && !reviewing && (
+        <button
+          type="button"
+          className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
+          onClick={() => {
+            setCancelNote(undefined);
+            setReviewing(true);
+          }}
+        >
+          {t(CANCEL_PAYMENT)}
+        </button>
+      )}
+      {reviewing && cancelSend && (
+        <PasskeyCancelPayment
+          txid={txid}
+          send={cancelSend}
+          t={t}
+          onClose={() => setReviewing(false)}
+          onSent={() => {
+            setReviewing(false);
+            setCancelNote(CANCEL_SENT);
+            setAttempt((n) => n + 1);
+          }}
+        />
+      )}
     </main>
   );
 }
@@ -224,7 +301,11 @@ function TxFacts({
 }): JSX.Element {
   const explorer = bitcoinExplorerTxUrl(network, row.txid);
   const facts: Fact[] = [
-    { label: t('Status'), value: sending ? t(OUTGOING_TITLES[sending]) : txStatus(row, t), pending: !row.confirmed },
+    {
+      label: t('Status'),
+      value: sending ? t(OUTGOING_TITLES[sending]) : txStatus(row, t),
+      pending: !row.confirmed && sending !== 'replaced',
+    },
     {
       label: t('Date'),
       value:

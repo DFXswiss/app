@@ -239,6 +239,12 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   wallet-api runs `loc`), the secret is refused with 403 and only a password wallet is kept; a wallet whose seed comes
   from the passkey asks for the passkey after a reload, as before. Point 5 is not met for one request: a DFX logout in
   a browser that kept an entry still ends that session with `POST /v1/wallet/logout` while the switch is off.
+- `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): when it is off,
+  neither Outgoing payments on the home screen nor the transaction page shows Cancel payment, also for a row wallet-api
+  answers `cancellable`, a link from the home screen opens no review, and no request goes to
+  `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
+  while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
+  `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
 - `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
   asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
   and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
