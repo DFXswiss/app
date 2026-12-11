@@ -928,6 +928,16 @@ async function openBusinessEntry(page: Page, name: RegExp, heading: string): Pro
 }
 
 test.describe('Passkey business history', () => {
+  // The business history shots are about the history, its link notice, the exports and the entry pages, not the
+  // portfolio above them: they keep the balance-chart desk that Staging and Production show (switch walletPortfolio
+  // off with the handbook flag of passkey-desk.tsx, which exists only outside production builds and can only switch
+  // off), so the history stays inside the 844 px of the phone shot.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
+    });
+  });
+
   test('shows the merged history with a swap as one entry, a pending buy and an unassigned deposit', async ({
     page,
   }) => {
