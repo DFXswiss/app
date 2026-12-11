@@ -2043,48 +2043,110 @@ describe('SellScreen', () => {
     });
 
     it.each([
-      ['submit-unknown', 'The payment may have been sent.'],
-      ['submit-refused', 'The payment was refused.'],
-    ])('keeps a %s payment and submits that same payment again, never a new one', async (code, message) => {
-      const failure = { code, prepared: {}, signed: {} };
+      ['submit-unknown', {}, 'The payment may have been sent.', true],
+      [
+        'submit-refused',
+        { refusal: { userMessage: 'Please try again in a minute.', retryable: true } },
+        'Please try again in a minute.',
+        false,
+      ],
+    ])(
+      'keeps a %s payment wallet-api allows again and submits that same payment, never a new one',
+      async (code, refusal, message, hint) => {
+        const failure = { code, prepared: {}, signed: {}, ...refusal };
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockRejectedValue(failure);
+        mockResubmitTransaction.mockRejectedValueOnce({ ...failure, code: 'submit-unknown', refusal: undefined });
+        mockResubmitTransaction.mockResolvedValueOnce('resubmitted-txid');
+        renderWallet();
+        await flushQuote();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent(message);
+        // The hint that the same payment is submitted again belongs to an unknown outcome only.
+        if (hint) {
+          expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent(
+            'Try again submits this same payment again.',
+          );
+        } else {
+          expect(screen.getByTestId('sell-kept-payment')).not.toHaveTextContent('Try again submits this same payment');
+        }
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+        // Only the kept order shows: no field to change it and no new quote that could differ from it.
+        expect(screen.getByTestId('sell-kept-order')).toHaveTextContent(`0.001 BTC → ${bankAccount.iban} (CHF)`);
+        expect(screen.queryByTestId('input-amount')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('bank-account-selector')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('wallet-sell-info')).not.toBeInTheDocument();
+        const quotes = mockReceiveFor.mock.calls.length;
+        await flushQuote();
+        expect(mockReceiveFor).toHaveBeenCalledTimes(quotes);
+
+        // The first resubmit fails again: the newer failure is kept, still no new payment.
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+          await Promise.resolve();
+        });
+        expect(mockResubmitTransaction).toHaveBeenLastCalledWith(failure);
+        expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+          await Promise.resolve();
+        });
+        expect(mockResubmitTransaction).toHaveBeenCalledTimes(2);
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+        expect(screen.getByText('resubmitted-txid')).toBeInTheDocument();
+      },
+    );
+
+    it('keeps no payment wallet-api refused for good and shows its sentence with the form', async () => {
+      const onBusy = jest.fn();
+      const refused = {
+        code: 'submit-refused',
+        prepared: {},
+        signed: {},
+        refusal: { userMessage: 'This payment cannot be sent.', retryable: false },
+      };
       mockCanSendTransaction.mockReturnValue(true);
-      mockSendTransaction.mockRejectedValue(failure);
-      mockResubmitTransaction.mockRejectedValueOnce({ ...failure, code: 'submit-unknown' });
-      mockResubmitTransaction.mockResolvedValueOnce('resubmitted-txid');
+      mockSendTransaction.mockRejectedValue(refused);
+      render(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone, onBusy }} />);
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('This payment cannot be sent.');
+      expect(onBusy).toHaveBeenLastCalledWith(false);
+      expect(mockResubmitTransaction).not.toHaveBeenCalled();
+    });
+
+    it('drops a kept payment whose resubmit wallet-api refuses for good and brings the form back', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue({ code: 'submit-unknown', prepared: {}, signed: {} });
+      mockResubmitTransaction.mockRejectedValue({
+        code: 'submit-refused',
+        prepared: {},
+        signed: {},
+        refusal: { userMessage: 'This payment cannot be sent.', retryable: false },
+      });
       renderWallet();
       await flushQuote();
       await act(async () => {
         screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
         await Promise.resolve();
       });
-      expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent(message);
-      expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('Try again submits this same payment again.');
-      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-      // Only the kept order shows: no field to change it and no new quote that could differ from it.
-      expect(screen.getByTestId('sell-kept-order')).toHaveTextContent(`0.001 BTC → ${bankAccount.iban} (CHF)`);
-      expect(screen.queryByTestId('input-amount')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('bank-account-selector')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('wallet-sell-info')).not.toBeInTheDocument();
-      const quotes = mockReceiveFor.mock.calls.length;
-      await flushQuote();
-      expect(mockReceiveFor).toHaveBeenCalledTimes(quotes);
-
-      // The first resubmit fails again: the newer failure is kept, still no new payment.
+      expect(screen.getByTestId('sell-kept-payment')).toBeInTheDocument();
       await act(async () => {
         screen.getByRole('button', { name: 'Try again' }).click();
         await Promise.resolve();
       });
-      expect(mockResubmitTransaction).toHaveBeenLastCalledWith(failure);
-      expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
-
-      await act(async () => {
-        screen.getByRole('button', { name: 'Try again' }).click();
-        await Promise.resolve();
-      });
-      expect(mockResubmitTransaction).toHaveBeenCalledTimes(2);
-      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
-      expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
-      expect(screen.getByText('resubmitted-txid')).toBeInTheDocument();
+      await act(async () => undefined);
+      expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('This payment cannot be sent.');
     });
 
     it('holds the wallet Back while a payment that may be on its way is kept', async () => {

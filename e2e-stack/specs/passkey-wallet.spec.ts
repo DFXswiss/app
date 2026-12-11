@@ -21,8 +21,10 @@
  * passkey wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and
  * an invitation the server already has signing in no more on its own while a new invitation link does again, also
  * over an open DFX session of another account, and the wallet's own pages /wallet/buy and /wallet/sell (the tiles
- * open them, the wallet signs in with its own address, no address is shown, a reload keeps the page, and a sell is
- * paid by the wallet itself to the quoted deposit address).
+ * open them, the wallet signs in with its own address, no address is shown, a reload keeps the page, a failed sign-in
+ * of the page is tried again, the IBAN is chosen in the sell page's dialog, a sell is paid by the wallet itself to the
+ * quoted deposit address, and a sell whose submission got no answer is kept across leaving the page and submitted
+ * again once with Try again).
  *
  * What the tests plant: in wallet-api a gap in the EUR price series (the failing price source) and, for the
  * receive-index case, a used-up budget of account requests (the wallet's own account request sent again until
@@ -55,7 +57,7 @@ import {
 import type { Page } from '@playwright/test';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete } from './fixtures/factories';
-import { TEST_IBAN } from './fixtures/test-data';
+import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
 import {
   backToDesk,
   expectDesk,
@@ -1291,7 +1293,11 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   }
 
   /** Opens the wallet's DFX account for trading: KYC, personal data, a limit and an IBAN, then reloads and unlocks. */
-  async function makeTradeReady(page: Page, address: string): Promise<{ userId: number; userDataId: number }> {
+  async function makeTradeReady(
+    page: Page,
+    address: string,
+    extraIbans: { iban: string; label: string }[] = [],
+  ): Promise<{ userId: number; userDataId: number }> {
     const user = await waitForRow<{ id: number; userDataId: number }>(
       `SELECT id, "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
       [address],
@@ -1303,6 +1309,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
     expect(jwt).toBeTruthy();
     await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet trade BA' });
+    for (const extra of extraIbans) await createBankAccount(jwt as string, extra);
     // The SDK loads the IBANs when a DFX session starts: a reload starts it again with the new IBAN.
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
@@ -1454,4 +1461,115 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet(\?|$)/);
     await expectDesk(page);
   });
+
+  test('a sell whose submission got no answer is kept, survives leaving the page and is submitted again once', async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    await setWalletApiReachable(true);
+    const device = await installPrfAuthenticator(page);
+    const signIns: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+        signIns.push((request.postDataJSON() as { address: string }).address);
+    });
+    await openWallet(page);
+    await registerWallet(page, 'E2E kept sell wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payTo(address, 300_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    // The page's DFX sign-in fails (the API does not hand out the message to sign): the page says so, the wallet is
+    // untouched, and Try again signs in with the wallet's address.
+    await page.route('**/v1/auth/signMessage*', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 503, message: 'Service Unavailable' }),
+      }),
+    );
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    const signInFailed = walletPage(page, 'Sell').getByTestId('passkey-trade-dfx');
+    await expect(signInFailed).toBeVisible({ timeout: 60_000 });
+    expect(signIns).toEqual([]);
+    await page.unroute('**/v1/auth/signMessage*');
+    await signInFailed.getByRole('button', { name: 'Try again' }).click();
+    await expect(signInFailed).toHaveCount(0, { timeout: 60_000 });
+    await expect.poll(() => signIns, { timeout: 60_000 }).toEqual([address]);
+
+    // Two IBANs on the account; the second one is chosen in the dialog the wallet's sell page opens.
+    const deposit = await seedRegtestDeposit();
+    const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    await makeTradeReady(page, address, [{ iban: TEST_COUNTERPARTY_IBAN, label: 'Wallet trade second BA' }]);
+    const sell = walletPage(page, 'Sell');
+    await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+    await sell
+      .getByRole('button')
+      .filter({ hasText: /Wallet trade BA|Add or select your IBAN/ })
+      .click();
+    const ibanDialog = page.locator('.dfx-wallet-modal-backdrop');
+    await expect(ibanDialog).toBeVisible();
+    await ibanDialog.getByText('Wallet trade second BA').click();
+    await expect(ibanDialog).toHaveCount(0);
+    await expect(sell.getByRole('button').filter({ hasText: 'Wallet trade second BA' })).toBeVisible();
+    await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
+
+    // wallet-api goes away the moment the signed payment is submitted: front-api answers 503 and nobody can tell
+    // whether it was sent. The page keeps that payment and offers only Try again.
+    let cut = false;
+    const submit = (url: URL) => url.pathname.endsWith('/bitcoin/BitcoinRegtest/submit');
+    await page.route(submit, async (route) => {
+      if (!cut && route.request().method() === 'POST') {
+        cut = true;
+        await setWalletApiReachable(false);
+      }
+      await route.continue();
+    });
+    try {
+      await sell.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      const kept = sell.getByTestId('sell-kept-payment');
+      await expect(kept).toContainText('The payment may have been sent.', { timeout: 90_000 });
+      await expect(kept).toContainText('Try again submits this same payment again.');
+      await expect(sell.getByTestId('sell-kept-order')).toContainText(ibanTextPattern(TEST_COUNTERPARTY_IBAN));
+    } finally {
+      await setWalletApiReachable(true);
+      await page.unroute(submit);
+    }
+    expect(cut).toBe(true);
+    expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+    const order = await sell.getByTestId('sell-kept-order').innerText();
+    expect(await shownAddresses(page)).toEqual([]);
+
+    // Leaving the page and coming back shows the same kept order, not a new form.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 30_000 });
+    const reopened = walletPage(page, 'Sell');
+    await expect(reopened.getByTestId('sell-kept-order')).toHaveText(order, { timeout: 60_000 });
+    await expect(reopened.getByTestId('wallet-sell-info')).toHaveCount(0);
+
+    // Try again submits the kept payment: exactly one transaction leaves the wallet, to the quoted deposit.
+    await reopened.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
+    const sent = await waitFor(
+      'the kept sell payment to be broadcast',
+      () => outgoingTransactions(account!.wallet_account_id),
+      (rows) => rows[0]?.status === 'broadcast',
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0].destination).toBe(deposit);
+    expect(await mempoolTxids()).toContain(sent[0].txid);
+  });
 });
+
+/** The IBAN as text, with or without the grouping spaces the page puts in. */
+function ibanTextPattern(iban: string): RegExp {
+  return new RegExp(iban.split('').join('\\s?'), 'i');
+}

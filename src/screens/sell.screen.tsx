@@ -71,12 +71,7 @@ import {
   keepSellPayment,
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
-import {
-  PAYMENT_MAY_HAVE_BEEN_SENT,
-  PAYMENT_REFUSED,
-  PAYMENT_RESUBMIT_HINT,
-  submitFailureCode,
-} from '../components/home/wallet/passkey-submit';
+import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
 import { getKycErrorFromMessage } from '../util/api-error';
 import { displayWalletAddress } from '../util/lnurl';
 
@@ -680,6 +675,13 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
   // The kept payment is left only once it went through: any other answer keeps it (with a newer kept failure, or the
   // error shown in the kept view), because the earlier attempt may already be on its way. One run at a time; a second
   // click before the first renders busy does nothing.
+  // A payment wallet-api refused for good: its sentence on the wallet's page, the manual transfer on the app's /sell.
+  function finalFailureText(error: unknown): string {
+    return wallet
+      ? translate('screens/home', paymentFailure(error).text)
+      : translate('screens/sell', SELL_FAILED_MANUAL);
+  }
+
   async function resubmitKept(kept: KeptSellPayment): Promise<void> {
     if (resubmitting.current) return;
     resubmitting.current = true;
@@ -692,8 +694,16 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
       setConfirmedPaymentInfo(kept.paymentInfo);
       setTxDone(true);
     } catch (error) {
-      if (submitFailureCode(error)) setKeptPayment({ ...kept, failure: error });
-      else setKeptError(translate('screens/sell', WALLET_SELL_FAILED));
+      if (!submitFailureCode(error)) {
+        // No answer about this payment (another payment holds the wallet, the wallet closed): it stays kept.
+        setKeptError(translate('screens/sell', WALLET_SELL_FAILED));
+      } else if (paymentFailure(error).retry) {
+        setKeptPayment({ ...kept, failure: error });
+      } else {
+        // wallet-api refused it for good: nothing was sent, so the form comes back with wallet-api's sentence.
+        setKeptPayment(undefined);
+        setErrorMessage(finalFailureText(error));
+      }
     } finally {
       resubmitting.current = false;
       setIsProcessing(false);
@@ -727,9 +737,14 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
     } catch (error: any) {
       // User rejected in wallet - silently return, user stays on form
       if (error.code === 4001) return;
-      // A signed passkey payment that failed on submit is kept for the same payment again (see resubmitKept).
+      // A signed passkey payment that failed on submit is kept for the same payment again when wallet-api allows it
+      // (see resubmitKept); a final refusal sent nothing and ends here with wallet-api's sentence.
       if (submitFailureCode(error)) {
-        setKeptPayment({ failure: error, paymentInfo, iban: selectedBankAccount?.iban });
+        if (paymentFailure(error).retry) {
+          setKeptPayment({ failure: error, paymentInfo, iban: selectedBankAccount?.iban });
+        } else {
+          setErrorMessage(finalFailureText(error));
+        }
         return;
       }
       // Other errors - show message, user can click Retry to see deposit address for manual transfer (on the
@@ -802,15 +817,11 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
         // Only the kept order and its Try again: what the page shows is what Try again submits.
         <div className="flex w-full flex-col gap-4" data-testid="sell-kept-payment">
           <div role="alert" className="w-full text-left text-dfxRed-150">
-            <p className="font-semibold">
-              {translate(
-                'screens/home',
-                submitFailureCode(keptPayment.failure) === 'submit-refused'
-                  ? PAYMENT_REFUSED
-                  : PAYMENT_MAY_HAVE_BEEN_SENT,
-              )}
-            </p>
-            <p className="text-dfxBlue-800">{translate('screens/home', PAYMENT_RESUBMIT_HINT)}</p>
+            {/* wallet-api's sentence when it gave one (paymentFailure), as the wallet's own send shows it */}
+            <p className="font-semibold">{translate('screens/home', paymentFailure(keptPayment.failure).text)}</p>
+            {submitFailureCode(keptPayment.failure) === 'submit-unknown' && (
+              <p className="text-dfxBlue-800">{translate('screens/home', PAYMENT_RESUBMIT_HINT)}</p>
+            )}
           </div>
           {keptError && (
             <p className="w-full text-left text-dfxRed-150" data-testid="sell-kept-error">
