@@ -50,7 +50,8 @@ function recordTrezorFlowReports(page: Page): string[] {
   let signedIn = false;
   page.on('request', (request) => {
     const { pathname } = new URL(request.url());
-    if (!signedIn && request.method() === 'POST' && /\/v1\/(auth|log\/clientError)$/.test(pathname)) sent.push(pathname);
+    if (!signedIn && request.method() === 'POST' && /\/v1\/(auth|log\/clientError)$/.test(pathname))
+      sent.push(pathname);
   });
   page.on('response', (response) => {
     const { pathname } = new URL(response.url());
