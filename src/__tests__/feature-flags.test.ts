@@ -113,6 +113,7 @@ describe('exactFeatureFlags', () => {
       walletInvitation: true,
       pwaAppShell: false,
       ultra: false,
+      walletPortfolio: true,
       optionalMails: true,
     };
 
@@ -129,6 +130,7 @@ describe('checkedFeatureFlags', () => {
       walletInvitation: false,
       pwaAppShell: true,
       ultra: true,
+      walletPortfolio: false,
       optionalMails: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -140,6 +142,7 @@ describe('checkedFeatureFlags', () => {
       walletInvitation: false,
       pwaAppShell: true,
       ultra: true,
+      walletPortfolio: false,
       optionalMails: false,
     });
     expect(flags).not.toBe(config);
@@ -182,6 +185,19 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: true,
         ultra: true,
       },
+      'Feature configuration of test does not set walletPortfolio to true or false',
+    ],
+    [
+      'a missing eighth switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+        walletPortfolio: true,
+      },
       'Feature configuration of test does not set optionalMails to true or false',
     ],
     [
@@ -193,6 +209,7 @@ describe('checkedFeatureFlags', () => {
         walletInvitation: true,
         pwaAppShell: true,
         ultra: true,
+        walletPortfolio: true,
         optionalMails: true,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -206,6 +223,7 @@ describe('checkedFeatureFlags', () => {
         walletInvitation: true,
         pwaAppShell: null,
         ultra: true,
+        walletPortfolio: true,
         optionalMails: true,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
@@ -219,6 +237,7 @@ describe('checkedFeatureFlags', () => {
         walletInvitation: true,
         pwaAppShell: true,
         ultra: true,
+        walletPortfolio: true,
         optionalMails: true,
         passkey: true,
       },

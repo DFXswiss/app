@@ -5,5 +5,6 @@
   "walletInvitation": true,
   "pwaAppShell": true,
   "ultra": true,
+  "walletPortfolio": true,
   "optionalMails": true
 }
