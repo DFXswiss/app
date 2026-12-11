@@ -1534,6 +1534,9 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText('Auth & Account', { exact: true })).toBeVisible();
     await expect(page.getByText('Compliance Dashboard')).toBeVisible();
     await expect(page.getByText('(/compliance)')).toBeVisible();
+    const partnerDashboardLink = page.getByRole('link', { name: /Partner Dashboard.*\/partner-dashboard/u });
+    await expect(partnerDashboardLink).toBeVisible();
+    await expect(partnerDashboardLink).toHaveAttribute('href', '/partner-dashboard');
 
     // Extract link paths from the rendered DOM (the parenthetical path text)
     const linkPaths = await page.locator('a').evaluateAll((anchors) =>
@@ -1589,5 +1592,9 @@ test.describe('Compliance area (overview)', () => {
       });
     }
     expect(dead, `Sitemap has dead links not declared in App.tsx: ${dead.join(', ')}`).toEqual([]);
+
+    await partnerDashboardLink.click();
+    await expect(page).toHaveURL(/\/partner-dashboard$/u);
+    await expect(page.getByRole('button', { name: /sign in with wallet|mit wallet anmelden/i })).toBeVisible();
   });
 });

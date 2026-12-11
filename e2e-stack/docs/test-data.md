@@ -154,12 +154,12 @@ the "level 50 but no limit granted" case instead.
 
 ### `createTransaction(options?)`
 
-|             |                                                                                                                                                                                                                                                                                                                                  |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Path**    | **SQL** for process rows (creates user/routes via other factories as needed). `waiting_for_payment_buy` is **API**: `PUT /buy/paymentInfos` + confirm.                                                                                                                                                                           |
-| **Returns** | `{ transactionId?, uid, buyCryptoId?, buyFiatId?, bankTxId?, cryptoInputId?, buyId?, sellId?, userId?, userDataId?, remittanceInfo? }` (`transactionId` absent for `waiting_for_payment_buy`; `remittanceInfo` only for that state)                                                                                              |
-| **Options** | `state`: `completed_buy` (default) \| `pending_buy` \| `waiting_for_payment_buy` \| `completed_sell` \| `pending_sell` \| `bank_tx_only`; `userId` / `userDataId` / `jwt`; `buyId` / `sellId`; amounts / AML fields                                                                                                              |
-| **Why SQL** | In production, `buy_crypto` / `buy_fiat` are created by crons reacting to bank txs / crypto deposits. Here `DISABLED_PROCESSES` lists those jobs, so they do not run. There is no customer API to force a completed process row. `waiting_for_payment_buy` is reachable through the public confirm path, so it does not use SQL. |
+|             |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Path**    | **SQL** for process rows (creates user/routes via other factories as needed). `waiting_for_payment_buy` is **API**: `PUT /buy/paymentInfos` + confirm.                                                                                                                                                                                                                                                                                                                                            |
+| **Returns** | `{ transactionId?, uid, buyCryptoId?, buyFiatId?, bankTxId?, cryptoInputId?, buyId?, sellId?, swapId?, userId?, userDataId?, remittanceInfo? }` (`transactionId` absent for `waiting_for_payment_buy`; `remittanceInfo` only for that state)                                                                                                                                                                                                                                                      |
+| **Options** | `state`: `completed_buy` (default) \| `pending_buy` \| `waiting_for_payment_buy` \| `completed_sell` \| `pending_sell` \| `completed_swap` \| `bank_tx_only`; `userId` / `userDataId` / `jwt`; `buyId` / `sellId`; `inputAsset`; `sellOutputFiat` (sets the fiat on an automatically created sell route and the completed sell output; omitted keeps the CHF route default and sparse output); `swapInputAsset` (default `ETH`); `swapInputBlockchain` (default `Ethereum`); amounts / AML fields |
+| **Why SQL** | In production, `buy_crypto` / `buy_fiat` are created by crons reacting to bank txs / crypto deposits. Here `DISABLED_PROCESSES` lists those jobs, so they do not run. There is no customer API to force a completed process row. `waiting_for_payment_buy` is reachable through the public confirm path, so it does not use SQL.                                                                                                                                                                  |
 
 **Tables involved (completed buy)**
 
@@ -172,6 +172,13 @@ the "level 50 but no limit granted" case instead.
 1. `transaction`
 2. `crypto_input` — NOT NULL: `inTxId`, `amount`; embedded `addressAddress` / `addressBlockchain` / destination pair
 3. `buy_fiat` — NOT NULL: `transactionId`, `cryptoInputId`, `sellId` (sell relation required)
+
+**Tables involved (completed swap)**
+
+1. `deposit_route` — `Crypto` route, always SQL-seeded by the factory
+2. `transaction` — NOT NULL: `sourceType`, `uid`; `sourceType` `CryptoInput`, `type` `BuyCrypto`
+3. `crypto_input` — linked to the transaction
+4. `buy_crypto` — NOT NULL: `transactionId`; completed and linked by `cryptoInputId` and `cryptoRouteId` to the route
 
 ### `createBankTx(options?)`
 
@@ -249,6 +256,7 @@ The self-reference check is deliberately conservative for a key spanning several
   was never written.
 - `requireUnusedDeposit(blockchain)` — throws if no free deposit.
 - `ensurePersonalDataComplete(userDataId)` — SQL fill for `isDataComplete`.
+- `updateById(table, id, sets)` — SQL update for a starting row when no public API can create that state.
 - `e2eMail(tag?)`, `TEST_IBAN`, `TEST_COUNTERPARTY_IBAN`, `resetFactoryCounter()`.
 
 ---
@@ -271,17 +279,18 @@ The self-reference check is deliberately conservative for a key spanning several
 
 ### Transaction states attempted
 
-| State                                    | Supported? | Notes                                                                   |
-| ---------------------------------------- | ---------- | ----------------------------------------------------------------------- |
-| `completed_buy`                          | Yes (SQL)  | `buy_crypto` Complete + bank_tx + transaction                           |
-| `pending_buy`                            | Yes (SQL)  | Created / Pending AML                                                   |
-| `waiting_for_payment_buy`                | Yes (API)  | `PUT /buy/paymentInfos` + confirm; TransactionRequest WaitingForPayment |
-| `completed_sell`                         | Yes (SQL)  | Needs sell route + crypto_input + buy_fiat                              |
-| `pending_sell`                           | Yes (SQL)  | Same graph, incomplete flags                                            |
-| `bank_tx_only`                           | Yes (SQL)  | Unmatched bank booking for compliance screens                           |
-| Batched / PayingOut / liquidity pipeline | No         | Would need batch entities + LM pipeline crons                           |
-| Chargeback completed                     | No         | Needs fiat_output + multi-step support flow                             |
-| CheckoutTx-sourced buy                   | No         | External card provider                                                  |
+| State                                    | Supported? | Notes                                                                               |
+| ---------------------------------------- | ---------- | ----------------------------------------------------------------------------------- |
+| `completed_buy`                          | Yes (SQL)  | `buy_crypto` Complete + bank_tx + transaction                                       |
+| `pending_buy`                            | Yes (SQL)  | Created / Pending AML                                                               |
+| `waiting_for_payment_buy`                | Yes (API)  | `PUT /buy/paymentInfos` + confirm; TransactionRequest WaitingForPayment             |
+| `completed_sell`                         | Yes (SQL)  | Needs sell route + crypto_input + buy_fiat                                          |
+| `pending_sell`                           | Yes (SQL)  | Same graph, incomplete flags                                                        |
+| `completed_swap`                         | Yes (SQL)  | Always SQL-seeded Crypto route; swap unmounted; crypto_input + completed buy_crypto |
+| `bank_tx_only`                           | Yes (SQL)  | Unmatched bank booking for compliance screens                                       |
+| Batched / PayingOut / liquidity pipeline | No         | Would need batch entities + LM pipeline crons                                       |
+| Chargeback completed                     | No         | Needs fiat_output + multi-step support flow                                         |
+| CheckoutTx-sourced buy                   | No         | External card provider                                                              |
 
 ---
 

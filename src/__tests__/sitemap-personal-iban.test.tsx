@@ -67,6 +67,41 @@ describe('Sitemap personal-iban navigation', () => {
     });
   });
 
+  describe('switch partnerDashboard', () => {
+    const original = FeatureFlags.partnerDashboard;
+
+    afterEach(() => {
+      FeatureFlags.partnerDashboard = original;
+    });
+
+    function renderSitemap(): void {
+      render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <SitemapScreen />
+        </MemoryRouter>,
+      );
+    }
+
+    it('lists the partner dashboard under Partner while the switch is on', () => {
+      FeatureFlags.partnerDashboard = true;
+      renderSitemap();
+
+      const link = screen.getByRole('link', { name: 'Partner Dashboard (/partner-dashboard)' });
+      expect(link).toHaveAttribute('href', '/partner-dashboard');
+      expect(link.closest('div')).toHaveTextContent('Partner');
+    });
+
+    it('leaves the partner dashboard out while the switch is off', () => {
+      FeatureFlags.partnerDashboard = false;
+      renderSitemap();
+
+      expect(screen.queryByRole('link', { name: 'Partner Dashboard (/partner-dashboard)' })).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('link', { name: 'Partner Onboarding Fee (/partner/onboarding-fee)' }),
+      ).toBeInTheDocument();
+    });
+  });
+
   it('carries only personal-iban into the Buy link', () => {
     render(
       <MemoryRouter

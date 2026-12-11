@@ -36,7 +36,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   const webComponent = isWebComponent();
   const currentPath = normalizeRoute(pathname);
   const modeUsesDfxStyle = mode == null || FeatureTree.find((page) => page.id === mode)?.dfxStyle === true;
-  const isPartnerWorkspace = /^\/partner(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
+  const isPartnerWorkspace = /^\/partner(?:-dashboard)?(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
   const isMerchantPaymentLink =
     /^\/pl(?:\/|$)/i.test(pathname) && Boolean(new URLSearchParams(search).get('merchant'));
   const usesWalletDesign =

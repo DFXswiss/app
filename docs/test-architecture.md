@@ -155,6 +155,24 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `e2e-stack/specs/support-debug.spec.ts` writes `["SupportDebug"]` into the `disabledProcess` setting row as the
   starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
   answer for a switched-off endpoint, not how an operator switches it off in a deployed environment.
+- **The Partner Wallets visuals supply the wallet and the API answers themselves.** `e2e/partner-dashboard.spec.ts`
+  injects an EIP-1193 provider and fulfils `GET /v1/auth/challenge`, `POST /v1/auth/signIn` and
+  `GET /v2/kyc/client/payments/summary` with fixtures derived from the requested days, currency and granularity for
+  every captured data, loading, expiry and sign-in state, so a green run proves that the screen renders those answers,
+  not wallet-extension behaviour, company authentication, the API's summary calculation or tenant isolation.
+- **The full-stack Partner Wallets case seeds company wallets, customer links and payments by SQL.**
+  `e2e-stack/specs/partner-dashboard.spec.ts` signs the real API challenge with the injected EIP-1193 wallet fixture
+  (an ethers key in place of the extension). As starting state it inserts three dedicated company `wallet` rows (one
+  with two customers, one with a customer and a distinctive payment of another tenant, one without customers), points
+  the customers' `user.walletId` at them, and writes with `createTransaction` a completed CHF buy, completed CHF and EUR
+  sells, a completed USD buy, a completed swap without an amount, a pending sell and a row older than 365 days, each
+  with its `transaction.created` set 2, 40, 200 or 400 days back so the real API decides the 30-, 90- and 365-day
+  windows. For the load error and its retry it adds `PartnerPaymentSummary` to the `disabledProcess` setting row, waits
+  at most 75 seconds for the API to answer 503, and restores the row in a `finally`; every customer link, wallet and
+  tracked row is restored or removed afterwards. Out-of-order answers, a genuinely expired company session and the
+  switched-off build are covered only by the mocked tests. A green run does not prove a real extension, partner
+  onboarding, how payments arrive and are processed, the migration chain, or how an operator writes
+  `disabledProcess` in a deployed environment.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes
