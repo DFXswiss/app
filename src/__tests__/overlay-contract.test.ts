@@ -84,14 +84,19 @@ describe('overlay contract', () => {
     },
   );
 
-  it('opens every Modal with a way back', () => {
+  it('opens every Modal with a way back and an accessible name', () => {
     const withoutClose: string[] = [];
+    const withoutName: string[] = [];
     for (const { path, text } of files) {
       for (const match of text.matchAll(/<Modal\b([\s\S]*?)>/g)) {
         const props = match[1];
         if (!/\bonClose=\{/.test(props) || /\bonClose=\{\s*undefined\s*\}/.test(props)) withoutClose.push(path);
+        // A dialog needs its accessible name (Modal's type requires it too); a full-screen overlay may go without.
+        const isDialog = /\bvariant=/.test(props);
+        if (isDialog && (!/\blabel=/.test(props) || /\blabel=\{\s*undefined\s*\}/.test(props))) withoutName.push(path);
       }
     }
     expect(withoutClose).toEqual([]);
+    expect(withoutName).toEqual([]);
   });
 });

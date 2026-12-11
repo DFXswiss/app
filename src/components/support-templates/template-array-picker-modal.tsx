@@ -15,6 +15,7 @@ export function TemplateArrayPickerModal({ isOpen, transactions, onSelect, onCan
       isOpen={isOpen}
       onClose={onCancel}
       variant="dialog"
+      label="Transaktion auswählen"
       title={<h2 className="text-dfxBlue-800 font-semibold">Transaktion auswählen</h2>}
     >
       <div className="px-4 pb-4 flex flex-col gap-3">

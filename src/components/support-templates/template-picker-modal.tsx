@@ -162,19 +162,14 @@ export function TemplatePickerModal({
   const canPickArray = hasArrayTokens && (context.transactions?.length ?? 0) > 1 && selections.transactionId == null;
   const inEditMode = editedText !== undefined || (remainingTokens.length > 0 && !canPickArray);
 
+  // The action button is disabled without a selected template and, in copyMode, while placeholders remain open
+  // (finalButtonDisabled), so it runs only with a template and a complete text.
   function handleAction(): void {
-    if (!picked) return;
-    if (copyMode) {
-      if (canPickArray && !inEditMode) {
-        setArrayPickerOpen(true);
-        return;
-      }
-      if (remainingTokens.length > 0) return; // safety — button is disabled
-      onInsert(currentText);
-      onClose();
+    if (copyMode && canPickArray && !inEditMode) {
+      setArrayPickerOpen(true);
       return;
     }
-    onInsert(picked.text);
+    onInsert(copyMode ? currentText : pickedText);
     onClose();
   }
 
@@ -190,6 +185,7 @@ export function TemplatePickerModal({
       onClose={onClose}
       variant="dialog"
       maxWidthClass="max-w-6xl"
+      label="Vorlage auswählen"
       title={
         <h2 className="text-dfxBlue-800 font-semibold flex items-center gap-2">
           <span>Vorlage auswählen</span>

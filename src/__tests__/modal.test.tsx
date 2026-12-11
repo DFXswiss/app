@@ -26,8 +26,10 @@ function Harness({
   attachModalRoot = true,
   providedModalRootRef,
   onClose = () => undefined,
+  label = 'Test dialog',
+  unnamed = false,
   ...modalProps
-}: HarnessProps): JSX.Element {
+}: HarnessProps & { unnamed?: boolean }): JSX.Element {
   const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
   const modalRootRef: MutableRefObject<HTMLDivElement | null> = providedModalRootRef ?? { current: null };
   const scrollRef: MutableRefObject<HTMLDivElement | null> = { current: null };
@@ -37,9 +39,16 @@ function Harness({
       {attachRoot ? <div data-testid="portal-root" ref={rootRef} /> : null}
       {attachModalRoot ? <div data-testid="modal-root" ref={modalRootRef} /> : null}
       <LayoutContextProvider modalRootRef={modalRootRef} scrollRef={scrollRef} rootRef={rootRef}>
-        <Modal onClose={onClose} {...modalProps}>
-          <button type="button">Inside</button>
-        </Modal>
+        {unnamed ? (
+          // A full-screen overlay without a label, as the app's PDF and invitation forms open it.
+          <Modal onClose={onClose} isOpen={modalProps.isOpen}>
+            <button type="button">Inside</button>
+          </Modal>
+        ) : (
+          <Modal onClose={onClose} label={label} {...modalProps}>
+            <button type="button">Inside</button>
+          </Modal>
+        )}
       </LayoutContextProvider>
     </>
   );
@@ -171,6 +180,20 @@ describe('Modal', () => {
     const close = screen.getByRole('button', { name: 'Close' });
     expect(surface).toContainElement(close);
     fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['dialog', 'fullscreen'] as const)('names the %s by its label', (variant) => {
+    render(<Harness isOpen variant={variant} />);
+    expect(screen.getByRole('dialog', { name: 'Test dialog' })).toBeInTheDocument();
+  });
+
+  it('announces a full-screen overlay without a label as part of the page, still with its close control', () => {
+    const onClose = jest.fn();
+    render(<Harness isOpen unnamed onClose={onClose} />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('modal-surface')).not.toHaveAttribute('aria-modal');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

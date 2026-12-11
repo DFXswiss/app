@@ -34,7 +34,7 @@ export function ConfirmDialog({
       closable={!isLoading}
       variant="dialog"
       maxWidthClass="max-w-md"
-      label={title}
+      label={title ?? message}
     >
       <div className="px-6 pb-6">
         {title && <h2 className="text-lg font-semibold text-dfxBlue-800 mb-3 text-left">{title}</h2>}

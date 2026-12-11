@@ -1713,12 +1713,15 @@ reviewer checks each of them for every overlay a pull request adds or changes:
 through it: its `onClose` is required, it draws the opaque surface (`dialog`:
 a white card on a dimmed backdrop; `fullscreen`: a white page below the header),
 the header row with an optional `title` and the close control, Escape and the
-backdrop click. A caller brings only its content; `closable={false}` keeps the
-close control visible but inert while an action must not be left.
-`src/__tests__/overlay-contract.test.ts` (unit tests) refuses a hand-made overlay
-(`fixed inset-0`, `createPortal`, `aria-modal`) anywhere else in `src/` unless it
-is listed there with the reason it cannot use `Modal`, and checks that each
-listed one still has a dialog role, Escape and a Close control.
+backdrop click. A `dialog` requires its accessible name (`label`); a
+`fullscreen` overlay is announced as a dialog only with a `label`, otherwise as
+part of the page the header names. A caller brings only its content;
+`closable={false}` keeps the close control visible but inert while an action
+must not be left. `src/__tests__/overlay-contract.test.ts` (unit tests) refuses
+a hand-made overlay (`fixed inset-0`, `createPortal`, `aria-modal`) anywhere
+else in `src/` unless it is listed there with the reason it cannot use `Modal`,
+checks that each listed one still has a dialog role, Escape and a Close control,
+and that every `Modal` has an `onClose` and every dialog a `label`.
 
 The rule comes from the add-bank-account dialog of the wallet's sell page
 (#1905): the `dialog` variant of `Modal` left the surface and the close control

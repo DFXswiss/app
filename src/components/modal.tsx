@@ -8,21 +8,23 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 // overlay needs, so a caller cannot forget it: an opaque surface (nothing of the page behind shows through), a
 // visible close control, Escape, and for a dialog a click on the backdrop. `onClose` is therefore required.
 // src/__tests__/overlay-contract.test.ts refuses a hand-made overlay elsewhere in src/.
-interface ModalProps extends PropsWithChildren {
+interface ModalBaseProps extends PropsWithChildren {
   isOpen: boolean;
   // The way back. Called by the close button, Escape and (dialog) a click on the backdrop.
   onClose: () => void;
   // false while an action runs that must not be left: the close button is disabled, Escape and the backdrop do
   // nothing. The control stays visible.
   closable?: boolean;
-  variant?: 'fullscreen' | 'dialog';
   className?: string;
   maxWidthClass?: string;
-  // Accessible name of the dialog.
-  label?: string;
   // Shown in the header row, before the close control.
   title?: ReactNode;
 }
+
+// A dialog is announced as one and needs its accessible name. A full-screen overlay lies below the app header, which
+// names the page; with a label it is announced as a dialog of that name, without one as part of the page.
+type ModalProps = ModalBaseProps &
+  ({ variant: 'dialog'; label: string } | { variant?: 'fullscreen'; label?: string });
 
 export function Modal({
   isOpen,
@@ -135,8 +137,8 @@ export function Modal({
     >
       <div className="flex flex-grow justify-center h-full">
         <div
-          role="dialog"
-          aria-modal="true"
+          role={label ? 'dialog' : undefined}
+          aria-modal={label ? 'true' : undefined}
           aria-label={label}
           data-testid="modal-surface"
           className={`dfx-wallet-modal-surface w-full ${maxWidthClass} flex flex-grow flex-col p-4`}
