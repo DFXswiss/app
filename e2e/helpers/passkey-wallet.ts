@@ -364,6 +364,8 @@ export const SEND_PREPARE_FIAT = {
   usd: { amount: '135.35', fee: '0.40' },
   sourceTime: '2026-12-11T12:00:00.000Z',
   stale: false,
+  // The desk pays on BitcoinRegtest: wallet-api marks its values as test values.
+  testValue: true,
 };
 
 // The wallet account of a session with a slot key (DeskRouteOptions.slotKey).
@@ -438,6 +440,8 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         value: SEND_FIAT_VALUE,
         sourceTime: SEND_PREPARE_FIAT.sourceTime,
         stale: false,
+        // As wallet-api: a test network named in `blockchain` is a test value.
+        testValue: (url.searchParams.get('blockchain') ?? 'Bitcoin') !== 'Bitcoin',
       });
     }
     if (method === 'GET' && /price/i.test(path)) return fulfillJson(route, deskPriceHistory());

@@ -1183,7 +1183,14 @@ export default function PasskeyDesk({
           availableSats={account ? String(account.balance.total) : undefined}
           dfxUnreachable={noteKind === 'dfx'}
           fiat={
-            FeatureFlags.walletFiatValues ? { currency: currentSymbol, load: fiatValueLoader(walletApi) } : undefined
+            FeatureFlags.walletFiatValues
+              ? {
+                  currency: currentSymbol,
+                  load: fiatValueLoader(walletApi),
+                  // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
+                  blockchain: bitcoinBlockchain(network),
+                }
+              : undefined
           }
           onDone={() => {
             clearDeskSendProgress(getOpenPasskey());

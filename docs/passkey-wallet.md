@@ -303,6 +303,12 @@ liefert (Funktion aus, kein Kurs, Fehler), steht dort nichts, auch keine Fehlerm
 (`stale`) wird nicht eigens markiert: das Zeichen **≈** zeigt, dass der Wert nur ungefähr ist, und bezahlt wird in
 Sats. Ohne den Schalter sieht der Schritt aus wie oben, und die App fragt wallet-api nach keinem Wert.
 
+Die App nennt wallet-api dabei die Blockchain der Wallet (dieselbe wie für Gebühren und Vorbereitung). Antwortet
+wallet-api mit `testValue` (Münzen eines Testnetzes, `BitcoinTestnet4` oder `BitcoinRegtest`, zum Bitcoin-Kurs
+bewertet), steht unter dem Wert derselbe Hinweis wie auf der Wallet-Karte: **Test value at the Bitcoin price**. Das
+gilt auch für **Check the payment** und **Payment sent** (`testValue` in `fiat` der Vorbereitung). Ob ein Wert ein
+Testwert ist, entscheidet wallet-api, nicht die App nach dem Namen der Blockchain.
+
 ![Betragsseite mit dem Wert in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-amount-fiat-chromium-linux.png)
 
 Lehnt wallet-api den Betrag ab (zum Beispiel `InsufficientFunds` oder `AmountInvalid`), zeigt **Check the
@@ -330,7 +336,8 @@ Mit dem Schalter `walletFiatValues` steht unter dem grossen Betrag sein Wert in 
 Netzwerkgebühr in Sats deren Wert, etwa **≈ CHF 108.77** und **≈ CHF 0.32**. Beide Werte kommen aus `fiat` der
 Antwort von wallet-api auf die Vorbereitung; die App fragt dafür nichts nach. Fehlt `fiat` oder darin die
 Anzeigewährung, steht die Prüfung ohne Werte da, wie ohne den Schalter. Die Werte sind nur Anzeige: geprüft und
-signiert werden die Sats der PSBT.
+signiert werden die Sats der PSBT. Meldet wallet-api `testValue`, steht unter dem Wert des Betrags **Test value at the
+Bitcoin price** (siehe «Betrag»).
 
 ![Zahlungsprüfung mit den Werten von Betrag und Netzwerkgebühr in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-review-fiat-chromium-linux.png)
 
@@ -420,7 +427,7 @@ abgeschickt, bleibt der Satz **This payment was already submitted.**
 ![Payment sent bei 390×560](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h560-chromium-darwin.png)
 
 Mit dem Schalter `walletFiatValues` steht unter dem Betrag sein Wert in der Anzeigewährung aus derselben Antwort der
-Vorbereitung wie bei **Check the payment**.
+Vorbereitung wie bei **Check the payment**, bei einem Testwert mit **Test value at the Bitcoin price**.
 
 ![Payment sent mit dem Wert in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-fiat-chromium-linux.png)
 

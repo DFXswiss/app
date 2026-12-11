@@ -489,17 +489,19 @@ test.describe('Passkey receive and send states', () => {
     await openLoadedWallet(page, { prepare: true, submit: 'ok', fiat: true });
     const amount = await openSendAmount(page);
     await amount.getByLabel('Amount (sats)').fill(String(SEND_AMOUNT));
-    await expect(amount.getByTestId('passkey-amount-fiat')).toHaveText(`≈ CHF ${SEND_FIAT_VALUE}`);
+    // A regtest wallet: wallet-api marks the values as test values, shown with the hint of the wallet card.
+    const hint = 'Test value at the Bitcoin price';
+    await expect(amount.getByTestId('passkey-amount-fiat')).toHaveText(`≈ CHF ${SEND_FIAT_VALUE}${hint}`);
     await shot(page, 'passkey-send-amount-fiat.png');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
-    await expect(review.getByTestId('passkey-review-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.amount}`);
+    await expect(review.getByTestId('passkey-review-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}`);
     await expect(review.getByTestId('passkey-review-fee-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.fee}`);
     await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
     await shot(page, 'passkey-send-review-fiat.png');
     await review.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('Payment sent', { exact: true })).toBeVisible();
-    await expect(page.getByTestId('passkey-send-done-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.amount}`);
+    await expect(page.getByTestId('passkey-send-done-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}`);
     await shot(page, 'passkey-send-done-fiat.png');
   });
 

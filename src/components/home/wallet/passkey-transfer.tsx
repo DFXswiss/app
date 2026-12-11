@@ -25,6 +25,7 @@ import {
 import PasskeySheet from './passkey-sheet';
 import { useSendPageStep } from './passkey-wallet-page';
 import { formatFiatValue, reviewFiat, useFiatValue, type PrepareFiat, type SendFiat } from './passkey-fiat-value';
+import { TEST_VALUE_HINT } from './passkey-wallet-card';
 
 export type ReceiveFamily = 'evm' | 'bitcoin' | 'spark';
 export const RECEIVE_FAMILIES: ReceiveFamily[] = ['evm', 'bitcoin', 'spark'];
@@ -920,9 +921,15 @@ export function PasskeySendPanel({
   // none while the amount is empty or invalid, or Send everything is on (`max` is no amount of sats).
   const amountFiat = useFiatValue(fiat, stage === 'amount' || stage === 'preparing' ? satsAmount : undefined);
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
-  const fiatLine = (value: string, className: string, testId: string) => (
+  // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it.
+  const fiatLine = (value: string, testValue: boolean, className: string, testId: string) => (
     <p className={`${className} text-sm leading-[1.43] tabular-nums text-dfxGray-800`} data-testid={testId}>
       {formatFiatValue(value, (fiat as SendFiat).currency, locale)}
+      {testValue ? (
+        <span className="block" data-testid={`${testId}-test`}>
+          {t(TEST_VALUE_HINT)}
+        </span>
+      ) : null}
     </p>
   );
 
@@ -1292,7 +1299,7 @@ export function PasskeySendPanel({
             <p className="passkey-send-done-amount font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
               {review.amount} {t('sats')}
             </p>
-            {doneFiat ? fiatLine(doneFiat.amount, 'pt-1', 'passkey-send-done-fiat') : null}
+            {doneFiat ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat') : null}
           </div>
           {result.alreadySubmitted ? (
             <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
@@ -1434,7 +1441,7 @@ export function PasskeySendPanel({
               <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
                 {review.amount} {t('sats')}
               </p>
-              {shownFiat ? fiatLine(shownFiat.amount, 'pt-1', 'passkey-review-fiat') : null}
+              {shownFiat ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat') : null}
             </div>
             <fieldset disabled={busyReview} className="m-0 min-w-0 border-0 p-0">
               <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">{t('Network fee')}</legend>
@@ -1557,7 +1564,9 @@ export function PasskeySendPanel({
               </span>
             </label>
           )}
-          {amountFiat !== undefined ? fiatLine(amountFiat, '', 'passkey-amount-fiat') : null}
+          {amountFiat !== undefined
+            ? fiatLine(amountFiat.value, amountFiat.testValue, '', 'passkey-amount-fiat')
+            : null}
           {availableSats !== undefined && availableSats !== '' ? (
             <p className="text-sm leading-[1.43] text-dfxGray-800">
               {t('Available {{amount}} sats', { amount: availableSats })}

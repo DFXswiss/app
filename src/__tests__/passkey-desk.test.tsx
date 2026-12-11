@@ -921,7 +921,11 @@ describe('PasskeyDesk', () => {
     const getBtcValue = jest.fn();
     const fiat = { chf: { amount: '0.08', fee: '0.11' }, eur: { amount: '0.09', fee: '0.12' }, stale: false };
     type FiatPanelProps = SendPanelProps & {
-      fiat?: { currency: string; load?: (sats: string, currency: string) => Promise<{ value: string }> };
+      fiat?: {
+        currency: string;
+        blockchain?: string;
+        load?: (sats: string, currency: string, blockchain?: string) => Promise<{ value: string }>;
+      };
     };
 
     // One payment whose prepare answer carries `fiat`; resolves with the review the panel was asked to confirm.
@@ -959,8 +963,10 @@ describe('PasskeyDesk', () => {
       await renderDesk({}, '/wallet/send');
       const props = mockSendPanel.mock.calls.at(-1)?.[0] as FiatPanelProps;
       expect(props.fiat?.currency).toBe('EUR');
-      await expect(props.fiat?.load?.('150000', 'eur')).resolves.toEqual({ value: '12.34' });
-      expect(getBtcValue).toHaveBeenCalledWith('150000', 'eur');
+      // The blockchain the page names to wallet-api for its other calls (a regtest wallet here).
+      expect(props.fiat?.blockchain).toBe('BitcoinRegtest');
+      await expect(props.fiat?.load?.('150000', 'eur', 'BitcoinRegtest')).resolves.toEqual({ value: '12.34' });
+      expect(getBtcValue).toHaveBeenCalledWith('150000', 'eur', 'BitcoinRegtest');
       expect(await reviewOfPayment()).toMatchObject({ amount: '100', fee: '141', fiat });
     });
 
@@ -974,7 +980,7 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk({}, '/wallet/send');
       const props = mockSendPanel.mock.calls.at(-1)?.[0] as FiatPanelProps;
-      expect(props.fiat).toEqual({ currency: 'CHF', load: undefined });
+      expect(props.fiat).toEqual({ currency: 'CHF', load: undefined, blockchain: 'BitcoinRegtest' });
       expect(await reviewOfPayment()).toMatchObject({ fiat });
     });
 

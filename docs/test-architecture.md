@@ -1124,8 +1124,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `@dfx.swiss/react` client with `getBtcValue`, or a real browser.
 - **`e2e/passkey-wallet-states.spec.ts`: fiat value fixtures.**
   With `fiat: true` the fixtures answer `GET /v1/wallet/prices/btc/value` with a placeholder value and add placeholder
-  `fiat` to the prepare answer; without it the value route answers 403 `WalletFeatureDisabled`. A green run does not
-  prove a value wallet-api computes or a stored price.
+  `fiat` to the prepare answer, both with `testValue` as wallet-api answers it for the regtest wallet; without it the
+  value route answers 403 `WalletFeatureDisabled`. A green run does not prove a value wallet-api computes, a stored
+  price, or wallet-api's decision which blockchain is a test network.
 - **`src/__tests__/passkey-transfer.test.tsx`: clipboard-hook substitute.**
   `useClipboard` is a stub whose `copy` is a `jest.fn` and whose `isCopying` is a test-controlled flag; one case sets it to `true` to show the «Copied» label. A green run does not prove that the real hook writes the address to a clipboard, nor when it sets or clears `isCopying` (that hook is tested in `src/__tests__/clipboard.hook.test.ts`).
 - **`src/__tests__/passkey-payment.test.ts` and `src/__tests__/tx-helper-passkey.test.ts`: BitcoinSend substitute.**
