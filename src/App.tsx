@@ -15,6 +15,7 @@ import { OrderUIContextProvider } from './contexts/order-ui.context';
 import PaymentLinkPosContext from './contexts/payment-link-pos.context';
 import { PaymentLinkProvider } from './contexts/payment-link.context';
 import { RealunitContextProvider } from './contexts/realunit.context';
+import { SessionUserProvider } from './contexts/session-user.context';
 import { SettingsContextProvider } from './contexts/settings.context';
 import { WalletContextProvider } from './contexts/wallet.context';
 import { WindowContextProvider } from './contexts/window.context';
@@ -815,6 +816,7 @@ function App({ routerFactory, params }: AppProps) {
   return (
     <WindowContextProvider>
       <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
+        <SessionUserProvider>
         <BalanceContextProvider>
           <OrderUIContextProvider>
             <AppHandlingContextProvider
@@ -834,6 +836,7 @@ function App({ routerFactory, params }: AppProps) {
             </AppHandlingContextProvider>
           </OrderUIContextProvider>
         </BalanceContextProvider>
+        </SessionUserProvider>
       </DfxContextProvider>
     </WindowContextProvider>
   );
