@@ -29,7 +29,7 @@ interface TestPage {
   header?: string;
   description?: string;
   bottomImage?: string;
-  service?: string;
+  service?: 'buy' | 'sell' | 'swap';
   tiles: TestTile[];
 }
 
@@ -1291,9 +1291,25 @@ describe('HomeScreen page service', () => {
     setup('/');
 
     expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+    // The wallet tiles are not shown on the way.
+    expect(screen.queryByText(ONRAMPER_TEXT)).not.toBeInTheDocument();
+    expect(screen.getByText('loading')).toBeInTheDocument();
 
     redraw();
     expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips again when the customer returns to the page inside the same page load', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+    const first = setup('/');
+    first.unmount();
+    setup('/');
+
+    expect(mockNavigate.mock.calls).toEqual([
+      ['/buy', { replace: true }],
+      ['/buy', { replace: true }],
+    ]);
   });
 
   it('sends a session with an address straight to /buy when the link names no blockchain', () => {
@@ -1301,6 +1317,18 @@ describe('HomeScreen page service', () => {
     mockState.appParams = { mode: 'onramper' };
     setup('/');
 
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+  });
+
+  it('shows the wallet tiles when the link names an asset to receive without its blockchain', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'onramper', assetOut: 'BTC' };
+    const { container } = setup('/');
+
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    signIn(container, 'metamaskrabby');
     expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
   });
 
