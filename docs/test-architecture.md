@@ -1142,17 +1142,18 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   request again until wallet-api answers 429 `AccountRateLimited`) before it logs in; a green run reaches
   «The receive address is not known yet» only through that refused account request, and does not prove the
   screen for an account answer without `receiveIndex` or while the account is still syncing (`complete: false`).
-  The payment cases reach wallet-api's states `broadcast` and `confirmed` only: the regtest chain accepts every
-  payment the app makes at once (wallet-api spends only confirmed coins for it, so no unconfirmed chain can hold one
-  back), and only a reorg with a double spend or a full mempool would leave a payment `queued`, `rejected` or `failed`.
-  So a green run does not prove the rows **Being sent**, **Refused by the Bitcoin network** and **Could not be sent**
-  of **Outgoing payments**, the transaction page of a payment that is only in wallet-api's outbox (it proves the page
-  of a sent payment through its history row), a refusal after signing (`BroadcastRejected`, `BroadcastFailed`,
-  `submit-refused` with or without **Try again**; it proves **Try again** after a submission without an answer), or a
-  prepare refused with `PaymentUnresolved` while another payment is queued. The bank sale from the passkey wallet is
-  not exercised at all (see above), so neither is its refusal while a payment of the wallet is in flight. Jest
-  (`passkey-outgoing`, `passkey-tx-detail`, `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual
-  gate's fixtures cover these from wallet-api's documented answers.
+  The double-spend case spends the wallet's coins from the node with the wallet's own key (`tprv` from its recovery
+  words, in a descriptor wallet of the node) between **Check the payment** and **Confirm and send**, and mines the
+  spend; it proves the refusal after signing (`BroadcastRejected`, no **Try again**), the row **Refused by the Bitcoin
+  network** and the transaction page of a payment that is only in wallet-api's outbox, not another reason of the node.
+  A green run does not prove the row **Being sent** or a prepare refused with `PaymentUnresolved` while a payment is
+  queued: the sync service's broadcaster runs every 5 seconds and the harness has no switch for its node access, so
+  a check would race the job. It does not prove **Could not be sent** (`failed`), which wallet-api reaches only after
+  24 hours of tries, or a `submit-refused` that offers **Try again** (a retryable refusal of the submit). The bank sale
+  from the passkey wallet is not exercised at all (see above): the stack's API offers no Bitcoin sale on regtest, so
+  neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,
+  `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
+  documented answers.
   `e2e-stack/specs/passkey-wallets.spec.ts` runs the further wallets (switch `walletManagement`) the same way; the
   keys and addresses the visitor brings are made in the test. The QR scan of the import runs with Chromium's fake
   camera, which plays a video of the QR code of a key made in the test (`e2e-stack/specs/fixtures/qr-camera.ts`), so

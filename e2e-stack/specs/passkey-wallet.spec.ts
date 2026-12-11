@@ -21,7 +21,8 @@
  *
  * What the tests plant: in wallet-api a gap in the EUR price series (the failing price source) and, for the
  * receive-index case, a used-up budget of account requests (the wallet's own account request sent again until
- * wallet-api answers 429 AccountRateLimited); the invitation cases add referrers and their invitation wallets to the
+ * wallet-api answers 429 AccountRateLimited); on the chain, the double-spend case spends the wallet's coins from the
+ * node with the wallet's own key before the visitor confirms; the invitation cases add referrers and their invitation wallets to the
  * DFX database (fixtures/invitation.ts). The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
@@ -54,12 +55,21 @@ import {
   openReceiveAddress,
   openSendAmount,
   openWallet,
+  recoveryWords,
   registerWallet,
   reloadUntilShown,
   walletPage,
 } from './fixtures/passkey-wallet';
-import { regtestReceiveAddress } from './fixtures/bip84';
-import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
+import { regtestAccountTprv, regtestReceiveAddress } from './fixtures/bip84';
+import {
+  blockCount,
+  mempoolTxids,
+  mineBlocks,
+  payTo,
+  receivedSats,
+  receiverAddress,
+  spendAccountElsewhere,
+} from './fixtures/regtest';
 import {
   outgoingTransactions,
   registeredAddresses,
@@ -414,6 +424,72 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ amount: '15000', destination });
     expect(await mempoolTxids()).toContain(sent[0].txid);
+  });
+
+  test('a payment whose coins were spent elsewhere is refused by the Bitcoin network, after signing and later', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E double spend wallet');
+    const mnemonic = await recoveryWords(page);
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payTo(address, 200_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }));
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    const amount = await openSendAmount(page, await receiverAddress());
+    await amount.getByLabel('Amount (sats)').fill('15000');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const review = page.getByTestId('passkey-send-review');
+    await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
+
+    // wallet-api prepared the payment from the wallet's coin. Before the visitor confirms, the same coin is spent
+    // elsewhere with the wallet's own key (from its recovery words) and the spend is mined.
+    await spendAccountElsewhere(regtestAccountTprv(mnemonic), await receiverAddress());
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+
+    // wallet-api takes the signed payment; the node refuses it (its coin is spent), and wallet-api answers
+    // BroadcastRejected, final. The page shows its sentence after signing and offers no Try again.
+    await review.getByRole('button', { name: 'Confirm and send' }).click();
+    const failed = page.getByTestId('passkey-send-confirmed-error');
+    await expect(failed).toContainText(
+      'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
+      { timeout: 90_000 },
+    );
+    await expect(failed).not.toContainText('BroadcastRejected');
+    await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    const [rejected] = await waitFor(
+      'the payment to be rejected',
+      () => outgoingTransactions(account!.wallet_account_id),
+      (rows) => rows[0]?.status === 'rejected',
+    );
+
+    // On the home page the payment is listed as refused; it never reached the chain, so its page comes from
+    // wallet-api's outbox, with wallet-api's status and the time it was made.
+    // Back in the header of each send step (the region is named after the step's title) leads to the desk.
+    for (let step = 0; step < 4 && !(await page.getByRole('button', { name: 'Settings' }).isVisible()); step++) {
+      await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+      await page.waitForTimeout(300);
+    }
+    await expectDesk(page);
+    const refusedRow = page
+      .getByTestId('passkey-outgoing')
+      .getByRole('button')
+      .filter({ hasText: 'Refused by the Bitcoin network' });
+    await reloadUntilShown(page, refusedRow);
+    await refusedRow.click();
+    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${rejected.txid}`));
+    await expect(page.getByRole('heading', { level: 1, name: 'Refused by the Bitcoin network' })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText('Not yet in a block')).toHaveCount(0);
   });
 
   test('Receive shows no address while wallet-api has not named the receive index', async ({ page }) => {
