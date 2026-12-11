@@ -47,6 +47,13 @@ import { loginWallet, PASSKEY_PAGE_ORIGIN } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
 
+/** 12 new random recovery words, made here, independently of the app and of `@dfx.swiss/wallet`. */
+function randomMnemonic(): string {
+  const { mnemonic } = ethers.Wallet.createRandom();
+  if (!mnemonic) throw new Error('ethers made a wallet without recovery words');
+  return mnemonic.phrase;
+}
+
 /** Settings › Manage wallets › Add wallet: the recipient field of Send. */
 async function openAdd(page: Page): Promise<Locator> {
   await openWallets(page);
@@ -219,7 +226,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
   }) => {
     test.setTimeout(300_000);
     const { walletAccountId, sent } = await newWallet(page, 'E2E recognise words');
-    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    const mnemonic = randomMnemonic();
     const sheet = await openAdd(page);
 
     // Typed one word per line, as from a paper backup.
@@ -248,7 +255,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
   test('an output descriptor typed in is recognised and added as watch-only', async ({ page }) => {
     test.setTimeout(300_000);
     const { walletAccountId } = await newWallet(page, 'E2E recognise descriptor');
-    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    const mnemonic = randomMnemonic();
     const descriptor = withDescriptorChecksum(`wpkh([00000000/84'/1'/0']${regtestAccountTpub(mnemonic)}/0/*)`);
     const sheet = await openAdd(page);
 
@@ -274,7 +281,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     test.setTimeout(300_000);
     const { walletAccountId } = await newWallet(page, 'E2E recognise tpub list');
     // A new account: no script type of it has ever been used, so wallet-api cannot pick one and the visitor chooses.
-    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    const mnemonic = randomMnemonic();
     const sheet = await openAdd(page);
 
     await enter(sheet, regtestAccountTpub(mnemonic));
@@ -296,7 +303,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
   test('an extended public key whose one script type holds coins is taken without a question', async ({ page }) => {
     test.setTimeout(300_000);
     const { walletAccountId } = await newWallet(page, 'E2E recognise tpub used');
-    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    const mnemonic = randomMnemonic();
     // A payment to the first BIP-84 (Native SegWit) address of the account, confirmed and synced.
     await payTo(regtestReceiveAddress(mnemonic, 0), 25_000);
     await mineBlocks(1);
@@ -321,7 +328,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
   }) => {
     test.setTimeout(300_000);
     const { walletAccountId, sent } = await newWallet(page, 'E2E recognise refused');
-    const vprv = regtestAccountVprv(ethers.Wallet.createRandom().mnemonic.phrase);
+    const vprv = regtestAccountVprv(randomMnemonic());
     const sheet = await openAdd(page);
 
     await enter(sheet, 'not a wallet');
