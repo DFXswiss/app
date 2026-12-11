@@ -1143,7 +1143,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e-stack/specs/passkey-emergency-words.spec.ts` (M-03 part A) opens `/wallet` on the loc relying party through
   the forwarder with a Chromium virtual authenticator, creates a resident passkey with `navigator.credentials.create`
   in the page before the visitor's clicks (the starting state: a passkey already on the device), and refuses every
-  request to `/v1/wallet/*` with `page.route` (`connectionrefused`), like a wallet-api that is down. Three cases use
+  request to `/v1/wallet/*` with `page.route` (`connectionrefused`), like a wallet-api that is down. Four cases use
   the authenticator of `e2e-stack/specs/passkey-virtual-authenticator.ts` (fixed PRF bytes); the case without PRF
   adds a virtual authenticator without that wrapper and an init script that keeps the browser's `extension:prf`
   report true and reports user activation as active. A green run proves that the visitor reaches the 12 words, a
@@ -1151,7 +1151,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   same passkey gives the same words again; that the export sends no request to wallet-api; that a login without an
   answer from wallet-api highlights the link; that a prompt which ends without a passkey (no passkey on the device;
   the browser answers NotAllowedError) shows the closed-prompt message, no words, and reaches the words on the next
-  try; and that an authenticator without PRF output shows the no-PRF message and no words. A further case runs
+  try; that an authenticator without PRF output shows the no-PRF message and no words; and that the voluntary
+  self-check (M-22) in the emergency dialog hides the words, rejects a wrong choice, ends with the not-at-first-try
+  message, shows the same words again and sends no request at all. A further case runs
   against the harness's wallet-api (see "wallet-api in the harness"): the visitor creates a wallet with the PRF
   authenticator of `e2e-stack/specs/fixtures/passkey-wallet.ts`, reloads, and logs in while front-api's link to
   wallet-api is switched off (front-api answers 503); a green run proves that this outage highlights the link, that the words derive the
