@@ -32,7 +32,13 @@ import { ethers } from 'ethers';
 import { expect, test } from './fixtures';
 import { randomRegtestWif, regtestAccountVprv, regtestAccountVpub, regtestReceiveAddress } from './fixtures/bip84';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
+import {
+  countPasskeySignIns,
+  expectDesk,
+  installPrfAuthenticator,
+  registerWallet,
+  signOutWallet,
+} from './fixtures/passkey-wallet';
 import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -428,11 +434,28 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       ).toEqual([]);
     }
 
-    // A reload asks for the passkey (wallet-api's loc environment hands out no reload secret, so nothing is kept).
-    // After a new login the name comes back from the ciphertext, opened with the same passkey on this device.
+    // A reload keeps the open wallet without a passkey sign-in (walletReload is on in dev.json, and wallet-api in
+    // DEV hands out the session's reload secret; passkey-reload.spec.ts), and the name still shows.
+    const signIns = countPasskeySignIns(page);
+    await page.reload();
+    await expectDesk(page);
+    expect(signIns()).toBe(0);
+    await openWallets(page);
+    await expect(walletRow(page, name)).toBeVisible();
+
+    // After signing out and a new passkey login the name comes back from the ciphertext, opened with the same
+    // passkey on this device.
+    await page
+      .getByRole('dialog', { name: 'Wallets' })
+      .getByRole('button', { name: 'Close', exact: true })
+      .first()
+      .click();
+    await signOutWallet(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
+    await expectDesk(page);
+    expect(signIns()).toBe(1);
     await openWallets(page);
     await expect(walletRow(page, name)).toBeVisible();
   });

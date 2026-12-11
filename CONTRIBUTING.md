@@ -164,8 +164,8 @@ exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/
 with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
 `walletPortfolio` on, `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
 (and wallet-api's `sessionReloadSecret`, on in its `dev` environment), and `e2e-stack/specs/passkey-wallets.spec.ts`
-with `dev.json`, where it needs `walletManagement` on. A pull request that changes `stg.json` or `dev.json` changes
-those cases with it where the switch matters to them.
+with `dev.json`, where it needs `walletManagement` on and expects a reload to keep the wallet (`walletReload` on). A
+pull request that changes `stg.json` or `dev.json` changes those cases with it where the switch matters to them.
 
 #### The DFX feature configuration model
 
