@@ -162,6 +162,8 @@ function HomeScreenContent(): JSX.Element {
 
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
   const specialMode = getMode(pathname);
+  // A page that names its service (a partner page with wallet tiles of its own) continues there after a sign-in.
+  const pageTarget = currentPage?.service ? `/${currentPage.service}` : undefined;
   // A transaction page needs the passkey wallet, so it keeps the unlock form even after a DFX sign-in here.
   const walletTx = isWalletTxPath(pathname);
   // The DFX session of the passkey wallet (buy or sell hand-off) survives a reload, the key ring does not:
@@ -304,7 +306,9 @@ function HomeScreenContent(): JSX.Element {
         navigate('/');
 
       default:
-        const path = loginTarget(redirectPath, pathname) ?? (session?.address ? '/account' : undefined);
+        // A screen that asked to be returned to (for example the guard of /sell) wins over the page's service.
+        const path =
+          loginTarget(redirectPath ?? pageTarget, pathname) ?? (session?.address ? '/account' : undefined);
         path && navigate(path);
         break;
     }
