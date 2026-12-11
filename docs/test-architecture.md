@@ -1229,6 +1229,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `passkey-reload.ts` with real WebCrypto. Both DEV cases keep wallet-api reachable: a reload while wallet-api cannot
   answer or hangs (the entry stays, Log in shows after `RESTORE_CHECK_MS`) is covered only by the unit tests of
   `passkey-reload.ts` and `connect-passkey.tsx`, and so is the reload of a password wallet (only its token is kept).
+  The DEV case also opens a new tab while the first one holds the wallet and checks the other-tab view (one tab,
+  M-07); the reloads of these specs pass only because the restore asks for the tab claim again for about 3 seconds
+  (`RESTORE_CLAIM_TRIES`, `RESTORE_CLAIM_WAIT_MS`) until the page before the reload gave its Web Lock back. How long a
+  real browser takes for that is not proven; Jest covers the retries with shortened waits.
   `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
   Chromium's fake camera playing a video of the QR code of a fixed regtest address
   (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the

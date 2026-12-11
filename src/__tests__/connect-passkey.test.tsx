@@ -151,9 +151,9 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 
 import { RP_IDS } from '@dfx.swiss/wallet';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef, StrictMode, useLayoutEffect, useState, type JSX } from 'react';
-import ConnectPasskey from '../components/home/wallet/connect-passkey';
+import ConnectPasskey, { RESTORE_CLAIM_TRIES, RESTORE_CLAIM_WAIT_MS } from '../components/home/wallet/connect-passkey';
 import { FeatureFlags } from '../config/feature-flags';
 import {
   passkeyDismissed,
@@ -2520,15 +2520,33 @@ describe('ConnectPasskey after a reload', () => {
 
   // One open wallet per browser (M-07): a new tab of a browser whose wallet is open in another tab reopens nothing of
   // the kept session, it shows the other-tab view; Use here then signs in with the passkey.
+  // The waits between the claims of a restore, shortened: the claims and their order are what the cases check.
+  function shortClaimWaits(): jest.SpyInstance {
+    const realSetTimeout = global.setTimeout;
+    return jest
+      .spyOn(global, 'setTimeout')
+      .mockImplementation(((handler: () => void, ms?: number) =>
+        realSetTimeout(handler, ms === RESTORE_CLAIM_WAIT_MS ? 1 : ms)) as typeof setTimeout);
+  }
+
   it('restores nothing while another tab holds the wallet, and Use here signs in with the passkey', async () => {
-    mockClaim.mockResolvedValueOnce('busy');
+    mockClaim.mockResolvedValue('busy');
     mockRestore.mockResolvedValue(session());
-    await renderReady();
-    expect(mockClaim).toHaveBeenCalledTimes(1);
+    const spy = shortClaimWaits();
+    try {
+      await renderReady();
+      await waitFor(() =>
+        expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.'),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    // The restore asked again before it gave up: the page before a reload may still hold the claim for a moment.
+    expect(mockClaim).toHaveBeenCalledTimes(RESTORE_CLAIM_TRIES);
     expect(mockRestore).not.toHaveBeenCalled();
     expect(getOpenPasskey()).toBeUndefined();
-    expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.');
 
+    mockClaim.mockResolvedValue('acquired');
     const opened = session();
     mockLogin.mockResolvedValue(opened);
     await click('Use here');
@@ -2536,6 +2554,45 @@ describe('ConnectPasskey after a reload', () => {
     expect(mockLogin).toHaveBeenCalledTimes(1);
     expect(mockRestore).not.toHaveBeenCalled();
     expect(getOpenPasskey()).toBe(opened);
+  });
+
+  // A reload: the page before it gives its Web Lock back a moment after this page started.
+  it('reopens the kept wallet when the claim of the page before the reload is given back a moment later', async () => {
+    mockClaim.mockResolvedValueOnce('busy').mockResolvedValueOnce('busy').mockResolvedValue('acquired');
+    const opened = session();
+    mockRestore.mockResolvedValue(opened);
+    const spy = shortClaimWaits();
+    try {
+      await renderReady();
+      await waitFor(() => expect(getOpenPasskey()).toBe(opened));
+    } finally {
+      spy.mockRestore();
+    }
+    expect(mockClaim).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it('stops asking for the claim when the screen is closed while a restore waits for it', async () => {
+    mockClaim.mockResolvedValue('busy');
+    let release: () => void = () => undefined;
+    const realSetTimeout = global.setTimeout;
+    const spy = jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+      if (ms !== RESTORE_CLAIM_WAIT_MS) return realSetTimeout(handler, ms);
+      release = handler;
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout);
+    try {
+      await renderReady();
+      expect(mockClaim).toHaveBeenCalledTimes(1);
+      await click('Close');
+      await act(async () => release());
+    } finally {
+      spy.mockRestore();
+    }
+    expect(mockClaim).toHaveBeenCalledTimes(2);
+    expect(mockRestore).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('passkey-login-notice')).not.toBeInTheDocument();
   });
 
   it('opens the transaction of the reloaded URL with the kept wallet', async () => {

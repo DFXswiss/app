@@ -78,6 +78,11 @@ type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewher
 type WelcomeOrigin = 'choice' | 'unknown' | 'error';
 type CeremonyEntry = 'login' | 'authenticate' | 'register';
 
+// How often, and how far apart, the restore of a reload asks for the tab claim before it shows the other-tab view:
+// about 3 seconds for the page before the reload to give its Web Lock back.
+export const RESTORE_CLAIM_TRIES = 10;
+export const RESTORE_CLAIM_WAIT_MS = 300;
+
 const PASSKEY_DID_NOT_UNLOCK =
   'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
 
@@ -578,9 +583,21 @@ export default function ConnectPasskey(
     setView('error');
   }
 
+  // The tab claim of a ceremony. A restore right after a reload asks again a few times: the page before the reload
+  // gives its Web Lock back only after the browser ended it, which can come a moment after this page started, and the
+  // claim answers `busy` meanwhile although no other tab holds the wallet.
+  async function claimTab(retry: boolean): Promise<'acquired' | 'busy'> {
+    for (let attempt = 1; ; attempt += 1) {
+      const answer = await claimWalletTab();
+      if (answer !== 'busy' || !retry || attempt >= RESTORE_CLAIM_TRIES || abandonedRef.current) return answer;
+      await new Promise((resolve) => setTimeout(resolve, RESTORE_CLAIM_WAIT_MS));
+    }
+  }
+
   async function run(
     nextEntry: CeremonyEntry,
     action: (initialSession: OpenPasskey | undefined, step: number) => Promise<SheetView | undefined>,
+    restore = false,
   ): Promise<void> {
     if (busyRef.current) return;
     // Close, Cancel and unmount mark only the ceremony that was running. busyRef already blocks overlap.
@@ -596,7 +613,7 @@ export default function ConnectPasskey(
     let claimedHere = false;
     try {
       // One open wallet per browser: while another tab holds it, no ceremony runs and no key is derived here.
-      if ((await claimWalletTab()) === 'busy') {
+      if ((await claimTab(restore)) === 'busy') {
         if (!abandonedRef.current) setView('elsewhere');
         return;
       }
@@ -639,34 +656,38 @@ export default function ConnectPasskey(
   // preparing view has no Close meanwhile: Close there starts the wallet over, which would only run this check again.
   function startRestore(): void {
     setRestoring(true);
-    void run('login', async (initialSession, step) => {
-      const removals = reloadRemovals();
-      const restored = await restoreOpenPasskey();
-      if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
-      keptSessions.add(restored.token);
-      // The password part (seed state, device unlock) asks wallet-api again, and the HTTP client has no timeout: past
-      // RESTORE_CHECK_MS the restore gives up as when wallet-api cannot answer (the entry stays, Log in shows), and a
-      // late answer counts as stale, so a wallet the device unlocked late is wiped and locked.
-      let gaveUp = false;
-      const locked = () => reloadRemovals() !== removals || gaveUp;
-      const opening = remember(restored, initialSession, step, false, locked);
-      opening.catch(() => undefined);
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => {
-          gaveUp = true;
-          resolve(undefined);
-        }, RESTORE_CHECK_MS);
-      });
-      try {
-        return await Promise.race([opening, late]);
-      } catch (caught) {
-        if (locked()) return undefined;
-        throw caught;
-      } finally {
-        clearTimeout(timer);
-      }
-    }).finally(() => {
+    void run(
+      'login',
+      async (initialSession, step) => {
+        const removals = reloadRemovals();
+        const restored = await restoreOpenPasskey();
+        if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
+        keptSessions.add(restored.token);
+        // The password part (seed state, device unlock) asks wallet-api again, and the HTTP client has no timeout: past
+        // RESTORE_CHECK_MS the restore gives up as when wallet-api cannot answer (the entry stays, Log in shows), and a
+        // late answer counts as stale, so a wallet the device unlocked late is wiped and locked.
+        let gaveUp = false;
+        const locked = () => reloadRemovals() !== removals || gaveUp;
+        const opening = remember(restored, initialSession, step, false, locked);
+        opening.catch(() => undefined);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => {
+            gaveUp = true;
+            resolve(undefined);
+          }, RESTORE_CHECK_MS);
+        });
+        try {
+          return await Promise.race([opening, late]);
+        } catch (caught) {
+          if (locked()) return undefined;
+          throw caught;
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+      true,
+    ).finally(() => {
       if (!unmountedRef.current) setRestoring(false);
     });
   }
