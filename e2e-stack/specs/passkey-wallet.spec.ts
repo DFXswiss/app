@@ -535,7 +535,14 @@ test.describe('Passkey wallet with wallet-api', () => {
       status = answer.status();
     }
     expect(status).toBe(429);
+    // The home shows wallet-api's sentence for the refusal, never its code. The toast lasts four seconds, so the
+    // expectation runs from before the login on.
+    const refusalShown = expect(
+      page.getByText('Your wallet was refreshed too often. Please try again in a minute.').first(),
+    ).toBeVisible({ timeout: 30_000 });
     await loginWallet(page);
+    await refusalShown;
+    await expect(page.getByText('AccountRateLimited')).toHaveCount(0);
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
     const receive = walletPage(page, 'Receive');
     await expect(
