@@ -55,6 +55,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import ConnectPasskey from '../components/home/wallet/connect-passkey';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 import { FeatureFlags } from '../config/feature-flags';
@@ -63,15 +64,18 @@ const GENERIC = 'Something went wrong. Please try again.';
 
 async function renderReady(): Promise<void> {
   mockCheckPasskeyPlatform.mockResolvedValue({ available: true, prf: 'yes' });
+  // ConnectPasskey reads the route it is shown on (useLocation); the login form is the one on /login.
   render(
-    <ConnectPasskey
-      rootRef={createRef<HTMLDivElement>()}
-      wallet={'Passkey' as never}
-      isConnect={false}
-      onLogin={jest.fn()}
-      onCancel={jest.fn()}
-      onSwitch={jest.fn()}
-    />,
+    <MemoryRouter initialEntries={['/login']}>
+      <ConnectPasskey
+        rootRef={createRef<HTMLDivElement>()}
+        wallet={'Passkey' as never}
+        isConnect={false}
+        onLogin={jest.fn()}
+        onCancel={jest.fn()}
+        onSwitch={jest.fn()}
+      />
+    </MemoryRouter>,
   );
   await act(async () => undefined);
 }

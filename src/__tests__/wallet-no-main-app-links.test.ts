@@ -15,7 +15,8 @@ const WALLET_UI_FILE = /^(passkey-[\w-]+|connect-passkey|wallet-client)\.(ts|tsx
 // Expressions that name a wallet route: the route table of passkey-wallet-routes.ts and its helpers.
 const WALLET_TARGET = /^(WALLET_ROOT|WALLET_PATHS(\.\w+|\[.+\])|walletTxPath\([^)]*\))$/;
 
-// The only targets outside /wallet that stay, each with its reason. A new entry needs the owner's decision.
+// The only targets outside /wallet that stay, each with its reason. A new exit into the main app needs the owner's
+// decision; another site the check cannot read from a variable is declared here with the site it goes to.
 export const ALLOWED_EXITS: Record<string, string> = {
   // Buy and Sell hand off to /buy and /sell of the DFX API screens (type DfxPath). Their own wallet pages
   // /wallet/buy and /wallet/sell are the separate task "own pages /wallet/buy and /wallet/sell".
@@ -23,6 +24,9 @@ export const ALLOWED_EXITS: Record<string, string> = {
   'passkey-desk.tsx navigate(target, { replace: true })': 'Buy/Sell hand-off, handled by the buy/sell task',
   // A transaction opens on a public block explorer in a new tab: another site, not the main app.
   'passkey-tx-detail.tsx href={explorer}': 'external block explorer',
+  // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
+  // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
+  'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
 };
 
 function walletUiFiles(): string[] {

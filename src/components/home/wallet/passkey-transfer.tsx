@@ -12,6 +12,7 @@ import {
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
 import { PASSKEY_GENERIC_ERROR, passkeyMessage } from './passkey-host';
+import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import { PAYMENT_RESUBMIT_HINT, paymentFailure, paymentRefusal, submitFailureCode } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { useSendPageStep } from './passkey-wallet-page';
@@ -70,18 +71,10 @@ export type SendProgress =
   | { status: 'done'; input: SendInput; review: SendReview; result: SendResult }
   | { status: 'failed'; input: SendInput; review: SendReview; error: string };
 
-export interface DetectedBarcode {
-  rawValue: string;
-}
-
-export interface BarcodeDetectorLike {
-  detect: (source: CanvasImageSource) => Promise<DetectedBarcode[]>;
-}
-
-type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDetectorLike;
-
 const PASTE_UNAVAILABLE = 'Paste is not available in this browser.';
 const SCAN_UNAVAILABLE = 'QR scanning is not available in this browser.';
+const SCAN_INSECURE = 'QR scanning needs a secure connection (HTTPS). Paste or enter the address below.';
+const SCAN_NO_CAMERA = 'No camera was found. Paste or enter the address below.';
 const CAMERA_OFF = 'Camera access is off';
 const CAMERA_OFF_HINT = 'Allow the camera to scan a QR code, or paste or enter the address below.';
 const PASTE_INVALID = 'No Bitcoin address to paste';
@@ -647,16 +640,32 @@ export function PasskeyReceivePanel({
 }
 
 type SendStage = 'camera' | 'amount' | 'preparing' | 'review' | 'submitting' | 'review-error' | 'send-failed' | 'done';
-type CameraState = 'live' | 'denied' | 'unavailable';
+export type CameraState = 'live' | 'denied' | 'no-camera' | 'insecure' | 'unavailable';
 
-// The live stage mounts a video element, and the effect only starts when both that element and a
-// barcode constructor exist. Either gap is the same stop.
-export function cameraScanParts(
-  video: HTMLVideoElement | null,
-  detector: BarcodeDetectorCtor | undefined,
-): { video: HTMLVideoElement; Detector: BarcodeDetectorCtor } | undefined {
-  if (video === null || detector === undefined) return undefined;
-  return { video, Detector: detector };
+// The text of a camera that cannot scan for a reason no permission can change. Denied has its own block with
+// Allow camera; live has none.
+export const CAMERA_STATE_TEXT: Record<Exclude<CameraState, 'live' | 'denied'>, string> = {
+  insecure: SCAN_INSECURE,
+  'no-camera': SCAN_NO_CAMERA,
+  unavailable: SCAN_UNAVAILABLE,
+};
+
+// Why this page cannot open a camera before it asks for one. A page without a secure context (plain HTTP) has no
+// `navigator.mediaDevices` at all; a secure page without it, or without getUserMedia, runs in a browser or webview
+// that has no camera access for pages.
+export function cameraSupport(
+  devices: MediaDevices | undefined,
+  secureContext: boolean | undefined,
+): 'insecure' | 'unavailable' | undefined {
+  if (devices?.getUserMedia !== undefined) return undefined;
+  return secureContext === false ? 'insecure' : 'unavailable';
+}
+
+// A refused getUserMedia: no camera at all (or none that fits) is not a question of permission. Everything else
+// (NotAllowedError, SecurityError, a camera in use) can change, so it offers Allow camera again.
+export function cameraErrorState(error: unknown): 'no-camera' | 'denied' {
+  const name = (error as { name?: unknown } | null | undefined)?.name;
+  return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'no-camera' : 'denied';
 }
 
 // A frame is stale once the scan effect has stopped or stopScan has cancelled it.
@@ -1045,6 +1054,7 @@ export function PasskeySendPanel({
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | undefined>(undefined);
+  const decoderRef = useRef<QrDecoder | undefined>(undefined);
   const frameIdRef = useRef<number | undefined>(undefined);
   const cancelledRef = useRef(true);
   const scanGenRef = useRef(0);
@@ -1083,25 +1093,11 @@ export function PasskeySendPanel({
 
   useEffect(() => {
     if (!cameraOpen) return;
-    const detectorCtor = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
-    const parts = cameraScanParts(videoRef.current, detectorCtor);
-    if (parts === undefined) {
-      stopScan();
-      setCameraState('unavailable');
-      return;
-    }
-    const { video, Detector } = parts;
+    // onScan sets the reader and the stream before it opens the camera, and the camera stage renders the video with
+    // cameraOpen; every way out of that stage runs stopScan first.
+    const video = videoRef.current as HTMLVideoElement;
+    const decode = decoderRef.current as QrDecoder;
     const media = streamRef.current as MediaStream;
-    let detector: BarcodeDetectorLike;
-    try {
-      detector = new Detector({ formats: ['qr_code'] });
-    } catch {
-      // A build can throw after the stream is open (no qr_code, or a partial implementation).
-      // Stop that stream and use the same fallback as a missing constructor.
-      stopScan();
-      setCameraState('unavailable');
-      return;
-    }
     try {
       video.srcObject = media;
     } catch {
@@ -1112,8 +1108,7 @@ export function PasskeySendPanel({
       if (scanFrameStale(alive, cancelledRef.current)) return;
       let found: string | undefined;
       try {
-        const codes = await detector.detect(video);
-        found = codes.find((code) => code.rawValue.trim() !== '')?.rawValue;
+        found = await decode(video);
       } catch {
         // A failed frame does not close a camera that can recover on the next one.
       }
@@ -1161,25 +1156,32 @@ export function PasskeySendPanel({
 
   async function onScan(): Promise<void> {
     stopScan();
-    const Detector = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
     const devices = navigator.mediaDevices;
-    if (Detector === undefined || devices === undefined || devices.getUserMedia === undefined) {
-      setCameraState('unavailable');
+    const unsupported = cameraSupport(devices, (globalThis as { isSecureContext?: boolean }).isSecureContext);
+    if (unsupported !== undefined) {
+      setCameraState(unsupported);
       return;
     }
     const generation = scanGenRef.current;
     let media: MediaStream;
     try {
       media = await devices.getUserMedia({ video: { facingMode: 'environment' } });
-    } catch {
+    } catch (error) {
       if (generation !== scanGenRef.current) return;
-      setCameraState('denied');
+      setCameraState(cameraErrorState(error));
       return;
     }
     if (generation !== scanGenRef.current) {
       media.getTracks().forEach((track) => track.stop());
       return;
     }
+    // Every browser with a camera can scan: its own BarcodeDetector where it reads QR codes, jsQR otherwise.
+    const decode = await qrDecoder((globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector);
+    if (generation !== scanGenRef.current) {
+      media.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    decoderRef.current = decode;
     cancelledRef.current = false;
     streamRef.current = media;
     setCameraState('live');
@@ -1565,9 +1567,9 @@ export function PasskeySendPanel({
             data-testid="passkey-send-camera-off"
             className="passkey-camera-off relative z-10 m-auto grid max-w-[300px] justify-items-center gap-3 px-5 text-center"
           >
-            {cameraState === 'unavailable' ? (
+            {cameraState !== 'denied' ? (
               <p role="status" className="passkey-camera-text text-base font-semibold leading-[1.3]">
-                {t(SCAN_UNAVAILABLE)}
+                {t(CAMERA_STATE_TEXT[cameraState])}
               </p>
             ) : (
               <>
