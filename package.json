@@ -51,6 +51,7 @@
     "i18next-browser-languagedetector": "^7.1.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
+    "jsqr": "1.4.0",
     "jwt-decode": "^4.0.0",
     "ledger-bitcoin": "^0.2.3",
     "libphonenumber-js": "^1.12.33",

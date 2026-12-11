@@ -1368,6 +1368,132 @@
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "unreachable": "Needs a connected device (or a device emulator) to show the address on, which the visual run has none of.",
       "description": "The address check on the device: comparing, same address, another address"
+    },
+    {
+      "id": "settings-wallets-entry",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-settings-entry",
+      "description": "The settings of a session that names its account, with the Wallets group and Manage wallets"
+    },
+    {
+      "id": "wallets-list",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list",
+      "description": "The wallets of the account with kinds, watch-only marks and balances, one still syncing"
+    },
+    {
+      "id": "wallets-list-states",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list-states",
+      "description": "Wallets this passkey cannot read, a wallet whose sync failed and a balance refused over the account budget (AccountRateLimited)"
+    },
+    {
+      "id": "wallets-list-loading",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list-loading",
+      "description": "The wallet list while GET /v1/wallet/wallets runs"
+    },
+    {
+      "id": "wallets-list-error",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list-error",
+      "description": "wallet-api refused the list, with Try again"
+    },
+    {
+      "id": "wallets-detail",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail",
+      "description": "A watch-only wallet with its balance, account key and first address"
+    },
+    {
+      "id": "wallets-remove",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-remove",
+      "description": "The confirmation to remove a watch-only wallet"
+    },
+    {
+      "id": "wallets-detail-passkey",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail-passkey",
+      "description": "The passkey wallet's own entry: its balance is on the wallet home, and it has no Remove wallet"
+    },
+    {
+      "id": "wallets-removing",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-removing",
+      "description": "The removal while wallet-api runs it: Removing… and Cancel disabled"
+    },
+    {
+      "id": "wallets-adding",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-adding",
+      "description": "A new wallet while it is added: Adding… and the fields disabled"
+    },
+    {
+      "id": "wallets-detail-partly-spendable",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail-partly-spendable",
+      "description": "A wallet whose coins are partly of a script type that cannot be sent from here (ScriptTypeNotSpendable)"
+    },
+    {
+      "id": "wallets-remove-key",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-remove-key",
+      "description": "The confirmation to remove a wallet with a key or recovery words, with the backup warning"
+    },
+    {
+      "id": "wallets-remove-refused",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-remove-refused",
+      "description": "wallet-api refused the removal: a payment of the wallet is not final (WalletPaymentPending)"
+    },
+    {
+      "id": "wallets-add",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add",
+      "description": "The kinds of a new wallet: addresses, extended public key, private key"
+    },
+    {
+      "id": "wallets-input-address",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-address",
+      "description": "Addresses typed in, with a name kept on the device"
+    },
+    {
+      "id": "wallets-input-error",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-error",
+      "description": "A key the wallet package refuses on the device"
+    },
+    {
+      "id": "wallets-input-private-key",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-private-key",
+      "description": "The private key form with its masked field and the encryption note"
+    },
+    {
+      "id": "qr-scan-starting",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-starting",
+      "description": "The camera stage of the import while the camera starts"
+    },
+    {
+      "id": "qr-scan-live",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan",
+      "description": "The camera stage of the import while it reads"
+    },
+    {
+      "id": "qr-scan-denied",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-denied",
+      "description": "The camera stage when the camera is not allowed"
+    },
+    {
+      "id": "qr-scan-unavailable",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-unavailable",
+      "description": "The camera stage when this device has no camera or the page may not use it"
     }
   ]
 }
