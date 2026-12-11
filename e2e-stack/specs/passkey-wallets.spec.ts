@@ -397,6 +397,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       ).toEqual([]);
     }
 
+    // A reload asks for the passkey (wallet-api's loc environment hands out no reload secret, so nothing is kept).
     // After a new login the name comes back from the ciphertext, opened with the same passkey on this device.
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });

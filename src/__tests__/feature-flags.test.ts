@@ -118,6 +118,7 @@ describe('exactFeatureFlags', () => {
       walletExit: false,
       hardwareWallets: false,
       walletCreateOnError: true,
+      walletReload: true,
       optionalMails: true,
     };
 
@@ -139,6 +140,7 @@ describe('checkedFeatureFlags', () => {
       walletExit: true,
       hardwareWallets: true,
       walletCreateOnError: false,
+      walletReload: true,
       optionalMails: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -155,6 +157,7 @@ describe('checkedFeatureFlags', () => {
       walletExit: true,
       hardwareWallets: true,
       walletCreateOnError: false,
+      walletReload: true,
       optionalMails: false,
     });
     expect(flags).not.toBe(config);
@@ -258,7 +261,24 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletCreateOnError to true or false',
     ],
     [
-      'a missing twelfth switch',
+      'a configuration without the walletReload switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletManagement: true,
+        debugQuery: false,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+        walletPortfolio: true,
+        walletExit: true,
+        hardwareWallets: true,
+        walletCreateOnError: true,
+      },
+      'Feature configuration of test does not set walletReload to true or false',
+    ],
+    [
+      'a missing thirteenth switch',
       {
         serviceNotice: true,
         passwordWallet: true,
@@ -271,6 +291,7 @@ describe('checkedFeatureFlags', () => {
         walletExit: true,
         hardwareWallets: true,
         walletCreateOnError: true,
+        walletReload: true,
       },
       'Feature configuration of test does not set optionalMails to true or false',
     ],
@@ -288,6 +309,7 @@ describe('checkedFeatureFlags', () => {
         walletExit: true,
         hardwareWallets: false,
         walletCreateOnError: true,
+        walletReload: true,
         optionalMails: true,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -306,6 +328,7 @@ describe('checkedFeatureFlags', () => {
         walletExit: true,
         hardwareWallets: false,
         walletCreateOnError: true,
+        walletReload: true,
         optionalMails: true,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
@@ -324,6 +347,7 @@ describe('checkedFeatureFlags', () => {
         walletExit: true,
         hardwareWallets: null,
         walletCreateOnError: true,
+        walletReload: true,
         optionalMails: true,
       },
       'Feature configuration of test does not set hardwareWallets to true or false',
@@ -342,6 +366,7 @@ describe('checkedFeatureFlags', () => {
         walletExit: true,
         hardwareWallets: false,
         walletCreateOnError: true,
+        walletReload: true,
         optionalMails: true,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -360,6 +385,7 @@ describe('checkedFeatureFlags', () => {
         walletExit: true,
         hardwareWallets: false,
         walletCreateOnError: true,
+        walletReload: true,
         optionalMails: true,
         passkey: true,
       },
