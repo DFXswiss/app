@@ -2216,6 +2216,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     registered one then signs in with "Try again".
   - A registration the API refuses with `HardwareKeyAttestationInvalid` (placeholder certificates), which writes no
     key.
+  - A registration the API refuses inside the helper sign-in: an active helper key, another YubiKey plugged in whose
+    attestation names a third key. The login answers `HardwareKeyNotRegistered`, the registration
+    `HardwareKeyMismatch` (400): "The YubiKey could not be registered", no new `hardware_key` row, no login row. "Try
+    again" runs the helper path again and, with the registered YubiKey plugged in, signs in.
   - A missing YubiKey, and a helper whose status route fails: both ask to plug in the YubiKey and continue by
     themselves.
   - A helper that refuses the signature with an error status: its own screen, asked again only with "Try again".
@@ -2242,6 +2246,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     - "Add this YubiKey" with the registered YubiKey plugged in: the stand-in answers `InvalidStateError` for the
       excluded credential, the already-registered screen, no new row; "Try again" returns to the confirm screen and
       the touch signs in;
+    - "Add this YubiKey" on the confirm screen of an account with a WebAuthn credential, cancelled at the prompt, then
+      "Try again": no touch by itself, the confirm screen with both buttons, and its touch writes a login row of the
+      registered credential, no new row;
+    - "Add this YubiKey" on the wrong-key screen, cancelled at the prompt, then "Try again": the confirm screen with
+      both buttons, no wrong-key screen and no new row; the touch of the registered YubiKey signs in;
     - the renewal by touch: with the helper down, the browser's clock (`page.clock`) moves to shortly before the
       proof runs out, the confirm screen opens over the page, and its touch writes a second `hardware_key_login` row
       while the page stays loaded.

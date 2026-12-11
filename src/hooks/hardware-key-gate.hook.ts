@@ -50,9 +50,11 @@ export type HardwareKeyGateStep =
   | 'session-expired' // the sign-in ran out: sign in again
   | 'error'; // network or API error, or a refusal with its own explanation
 
-// network: retried by itself; registration: the API refused the key; not-yubikey: the key is no genuine YubiKey (or a
-// synced passkey); already-registered: the key belongs to a registration already; blocked: the account may not use
-// the staff area; signature: the API refused the answer; helper-denied: the local helper refused to sign
+// network: a connection problem, also an answer without a code or a server error (5xx) of a registration, retried by
+// itself; registration: the API refused the key with a reason (4xx); not-yubikey: the key is no genuine YubiKey (or a
+// synced passkey); already-registered: the key belongs to a registration already (maybe this account's, whose answer
+// got lost); blocked: the account may not use the staff area; signature: the API refused the answer; helper-denied:
+// the local helper refused to sign
 export type HardwareKeyGateErrorKind =
   'network' | 'registration' | 'not-yubikey' | 'already-registered' | 'blocked' | 'signature' | 'helper-denied';
 
@@ -71,7 +73,8 @@ interface GateState {
   // the account has an active key (on another path): the WebAuthn registration adds one for this browser
   accountHasKey?: boolean;
   errorKind?: HardwareKeyGateErrorKind;
-  // 'cancelled': the cancelled touch was a registration, so "Try again" adds the YubiKey already
+  // 'cancelled': the cancelled touch was a registration. "Try again" touches for the registration again; for an account
+  // with a WebAuthn credential it reads the status instead, so the touch screen returns
   cancelledRegistration?: boolean;
 }
 
@@ -278,6 +281,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
             webAuthnUnavailable.current = true;
             return update({ step: 'unsupported' });
           case 'registered':
+            // the browser holds a credential of this YubiKey already, maybe from a registration whose answer got lost:
+            // "Try again" reads the status, which leads to the touch screen once the API stored the key
+            retryAction.current = 'run';
             return update({ step: 'error', errorKind: 'already-registered' });
           default:
             return update({ step: 'error', errorKind: action === 'register' ? 'registration' : 'signature' });
@@ -333,14 +339,19 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         case HardwareKeyErrorCode.NOT_REQUIRED:
           return update({ step: 'open', renewal: false });
         case HardwareKeyErrorCode.ALREADY_REGISTERED:
+          // as for the browser's refusal above: the status tells whether the key is one of the account's now
+          retryAction.current = 'run';
           return update({ step: 'error', errorKind: 'already-registered' });
         case HardwareKeyErrorCode.USER_INACTIVE:
           return update({ step: 'error', errorKind: 'blocked' });
       }
 
       if (apiError?.statusCode === 401) return update({ step: 'session-expired' });
-      if (action === 'register') return update({ step: 'error', errorKind: 'registration' });
-      // a connection problem after a touch is retried by reading the status, never by asking for a touch by itself
+      // no answer of the API (no code) or a server error: the request may or may not have gone through
+      const lostAnswer = !apiError?.code || Number(apiError.statusCode) >= 500;
+      if (action === 'register' && !lostAnswer) return update({ step: 'error', errorKind: 'registration' });
+      // a connection problem after a touch is retried by reading the status, never by asking for a touch by itself; for
+      // a registration the status also tells whether the API stored the key before its answer got lost
       if (afterTouch) retryAction.current = 'run';
       update({ step: 'error', errorKind: 'network' });
     },

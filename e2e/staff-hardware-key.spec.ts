@@ -364,7 +364,11 @@ test.describe('Staff hardware-key gate', () => {
   });
 
   test('12 the registration through the DFX YubiKey app was refused', async ({ page }) => {
-    await openGate(page, { keyState: 'None', enroll: 500 }, 'Der YubiKey konnte nicht registriert werden');
+    await openGate(
+      page,
+      { keyState: 'None', enroll: 400, enrollCode: 'HardwareKeyMismatch' },
+      'Der YubiKey konnte nicht registriert werden',
+    );
     await shot(page, 'hardware-key-12-registration-error.png');
   });
 
