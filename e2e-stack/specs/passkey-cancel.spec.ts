@@ -135,10 +135,15 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     const mempool = await mempoolTxids();
     expect(mempool).toContain(replacement.txid);
     expect(mempool).not.toContain(txid);
-    await reloadUntilShown(
-      page,
-      page.getByText('A cancellation of this payment is being sent. It waits for confirmation.'),
-    );
+    // The transaction page has no Reload data: it reloaded wallet-api's answer after the submit, and a page reload
+    // reads it again until the sync service has seen the replacement.
+    await expect(async () => {
+      await page.reload();
+      await expect(page.getByTestId('passkey-cancellation')).toContainText(
+        'A cancellation of this payment is being sent. It waits for confirmation.',
+        { timeout: 10_000 },
+      );
+    }).toPass({ timeout: 90_000 });
 
     // Once a block holds the replacement, the payment is replaced and its page says so with the refund.
     await mineBlocks(1);
@@ -188,8 +193,12 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
       () => outbox(accountId),
       (rows) => rows[0]?.status === 'confirmed',
     );
+    // The page has loaded wallet-api's answer (the Status of the confirmed payment) before nothing is asserted.
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Status', { exact: true }).locator('xpath=following-sibling::dd')).toContainText(
+      /^Confirmed/,
+      { timeout: 60_000 },
+    );
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
   });
 });
