@@ -117,6 +117,7 @@ describe('exactFeatureFlags', () => {
       ultra: false,
       walletPortfolio: true,
       walletExit: false,
+      walletEmergencyWords: true,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -136,6 +137,7 @@ describe('checkedFeatureFlags', () => {
       ultra: true,
       walletPortfolio: false,
       walletExit: true,
+      walletEmergencyWords: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -150,6 +152,7 @@ describe('checkedFeatureFlags', () => {
       ultra: true,
       walletPortfolio: false,
       walletExit: true,
+      walletEmergencyWords: false,
     });
     expect(flags).not.toBe(config);
   });
@@ -274,8 +277,26 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: null,
         walletExit: true,
+        walletEmergencyWords: true,
       },
       'Feature configuration of test does not set walletPortfolio to true or false',
+    ],
+    [
+      'a null tenth switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletManagement: true,
+        walletBusinessHistory: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+        walletPortfolio: true,
+        walletExit: null,
+        walletEmergencyWords: true,
+      },
+      'Feature configuration of test does not set walletExit to true or false',
     ],
     [
       'a null last switch',
@@ -289,9 +310,10 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: true,
         ultra: true,
         walletPortfolio: true,
-        walletExit: null,
+        walletExit: true,
+        walletEmergencyWords: null,
       },
-      'Feature configuration of test does not set walletExit to true or false',
+      'Feature configuration of test does not set walletEmergencyWords to true or false',
     ],
     [
       'an unknown switch',
@@ -306,6 +328,7 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
         walletExit: true,
+        walletEmergencyWords: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',

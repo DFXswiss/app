@@ -8,5 +8,6 @@
   "pwaAppShell": true,
   "ultra": true,
   "walletPortfolio": true,
-  "walletExit": true
+  "walletExit": true,
+  "walletEmergencyWords": true
 }
