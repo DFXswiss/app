@@ -11,10 +11,11 @@
  *
  * Admin and SuperAdmin inherit the Partner role for these endpoints (backend PR #6857). The API grants
  * them the capability without attribution (attributesCustomerToCaller false): the screen leaves out
- * the referral-code sentence, and the DB assertions prove that the customer's usedRef stays as it was
- * while the fee is set and removed. The Partner endpoints are not KYC-gated (RoleGuard(PARTNER) has no
- * entry role in KycGatedRoles), so these accounts need no staff KYC clearance here; loginAs still sets
- * the verified name the API records as the clerk.
+ * the referral-code sentence, and the DB assertions prove that the customer's usedRef and status stay
+ * as they were (an NA customer stays NA) while the fee is set and removed, both audited with the
+ * caller's verified name as the clerk. The API's staff path on these endpoints requires the staff KYC
+ * clearance (otherwise 403 STAFF_KYC_REQUIRED and the capability is not available): global.setup.ts
+ * seeds it for the Admin and SuperAdmin role wallets, and loginAs sets their verified name.
  *
  * Preconditions written here: the partner account gets a `ref` by SQL (the API only assigns one on
  * its own KYC path). The 409 case starts from a customer that another key-account manager already
@@ -507,10 +508,17 @@ test.describe('Partner onboarding fee', () => {
       // The same starting state as the Partner cases: an NA account with an NA user.
       await queryRows(`UPDATE "user" SET status = 'NA' WHERE id = $1`, [customer.userId]);
       await queryRows(`UPDATE user_data SET status = 'NA' WHERE id = $1`, [customer.userDataId]);
-      const before = await queryOne<{ usedRef: string | null }>(`SELECT "usedRef" FROM "user" WHERE id = $1`, [
-        customer.userId,
-      ]);
+      // The customer's referrer and status as the API must leave them: a staff caller neither becomes
+      // the referrer nor activates the customer.
+      const customerState = () =>
+        queryOne<{ usedRef: string | null; status: string; accountStatus: string }>(
+          `SELECT u."usedRef", u.status, ud.status AS "accountStatus"
+           FROM "user" u JOIN user_data ud ON ud.id = u."userDataId" WHERE u.id = $1`,
+          [customer.userId],
+        );
+      const before = await customerState();
       if (!before) throw new Error(`the customer's user row ${customer.userId} must exist`);
+      expect(before).toMatchObject({ status: 'NA', accountStatus: 'NA' });
 
       // Enter through the real navigation: the API grants the capability, so the menu offers the entry.
       await openScreen(page, '/account', jwt);
@@ -563,21 +571,21 @@ test.describe('Partner onboarding fee', () => {
         return (row.individualFees ?? '').split(';').filter(Boolean);
       };
 
-      // The referrer stays what it was: a staff caller never becomes the customer's referrer.
-      const afterAssign = await queryOne<{ usedRef: string | null }>(`SELECT "usedRef" FROM "user" WHERE id = $1`, [
-        customer.userId,
-      ]);
-      expect(afterAssign?.usedRef).toBe(before.usedRef);
-
-      // The assignment is audited with the caller's verified name as the clerk.
-      const log = await waitForMatchingRow<{ id: number; message: string | null }>(
+      // The assignment is audited with the caller's verified name as the clerk and names the unchanged
+      // referrer.
+      const setLog = await waitForMatchingRow<{ id: number; message: string | null }>(
         `SELECT id, message FROM support_log
          WHERE "userDataId" = $1 AND clerk = $2`,
         [customer.userDataId, 'E2E Test Staff'],
-        (row) => decryptPii(row.message)?.startsWith('Onboarding fee') ?? false,
+        (row) =>
+          decryptPii(row.message) ===
+          `Onboarding fee set for user ${customer.userId}; usedRef unchanged (${before.usedRef})`,
         20000,
       );
-      trackRow('support_log', log.id);
+      trackRow('support_log', setLog.id);
+
+      // Referrer and status stay what they were: no attribution, no activation.
+      expect(await customerState()).toEqual(before);
 
       // Remove the fee again through the UI.
       const remove = removeSection(page);
@@ -602,10 +610,17 @@ test.describe('Partner onboarding fee', () => {
         })
         .toBe(false);
 
-      const afterRemove = await queryOne<{ usedRef: string | null }>(`SELECT "usedRef" FROM "user" WHERE id = $1`, [
-        customer.userId,
-      ]);
-      expect(afterRemove?.usedRef).toBe(before.usedRef);
+      // The removal is audited with the clerk too.
+      const removeLog = await waitForMatchingRow<{ id: number; message: string | null }>(
+        `SELECT id, message FROM support_log
+         WHERE "userDataId" = $1 AND clerk = $2`,
+        [customer.userDataId, 'E2E Test Staff'],
+        (row) => decryptPii(row.message)?.startsWith('Onboarding fee removed: ') ?? false,
+        20000,
+      );
+      trackRow('support_log', removeLog.id);
+
+      expect(await customerState()).toEqual(before);
     });
   }
 
