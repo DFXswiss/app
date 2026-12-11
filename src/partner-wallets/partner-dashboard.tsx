@@ -1,5 +1,5 @@
 import type { PaymentSummary } from '@dfx.swiss/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import logo from '../static/assets/logo-dark.svg';
 import { dashboardCopy, LOCALES } from './copy';
 import { formatMoney, formatNumber, hasDisplayData } from './data';

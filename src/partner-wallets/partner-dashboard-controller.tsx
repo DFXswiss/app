@@ -1,6 +1,6 @@
 import type { PaymentSummary, PaymentSummaryQuery } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { type JSX, useCallback, useMemo, useRef, useState } from 'react';
 import logo from 'src/static/assets/logo-dark.svg';
 import { hasUserRejectedCode } from 'src/util/user-rejection';
 import { dashboardCopy } from './copy';

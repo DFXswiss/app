@@ -949,10 +949,14 @@ test.describe('Partner Wallets dashboard', () => {
       if (new URL(request.url()).pathname === '/v2/kyc/client/payments/summary') summaryRequests += 1;
     });
     const challenge = page.waitForResponse(
-      (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/auth/signIn',
+      (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/auth/challenge',
     );
     await page.getByRole('button', { name: 'Sign in with wallet' }).click();
-    expect((await challenge).status()).toBe(400);
+    const challengeResponse = await challenge;
+    expect(new URL(challengeResponse.url()).searchParams.get('address')?.toLowerCase()).toBe(
+      unregisteredCompanyWallet.address.toLowerCase(),
+    );
+    expect(challengeResponse.status()).toBe(400);
     await expect(page.getByRole('alert')).toHaveText('This address is not linked to a partner account.');
     expect(summaryRequests).toBe(0);
   });

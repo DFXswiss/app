@@ -1,4 +1,5 @@
 import { useKycClient } from '@dfx.swiss/react';
+import type { JSX } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useMetaMask } from 'src/hooks/wallets/metamask.hook';

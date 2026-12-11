@@ -128,10 +128,11 @@ async function installRoutes(page: Page, scenario: Scenario): Promise<() => void
     const { pathname: path } = url;
     const method = request.method();
     if (method === 'GET' && path in BOOTSTRAP) return json(route, BOOTSTRAP[path]);
-    if (method === 'GET' && (path.startsWith('/v1/auth/signIn') || path.toLowerCase().includes('challenge'))) {
+    // AuthApi.getCompanyChallenge of the SDK: GET auth/challenge?address=… answers { challenge }.
+    if (method === 'GET' && path === '/v1/auth/challenge') {
       return scenario === 'not-registered'
         ? json(route, { statusCode: 400, message: 'Not registered' }, 400)
-        : json(route, 'visual challenge');
+        : json(route, { challenge: 'visual challenge' });
     }
     if (method === 'POST' && path === '/v1/auth/signIn') {
       return scenario === 'failed'
