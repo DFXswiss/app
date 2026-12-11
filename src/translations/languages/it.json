@@ -893,7 +893,6 @@
     "App temporarily unavailable": "App temporaneamente non disponibile",
     "Emergency: show recovery words": "Emergenza: mostrare le parole di recupero",
     "The DFX service is not reachable right now. Your Bitcoin is safe. You can still show your words.": "Il servizio DFX al momento non è raggiungibile. I bitcoin sono al sicuro. Le parole si possono comunque mostrare.",
-    "First receive address": "Primo indirizzo di ricezione",
     "Compare this address with the receive address of your wallet. If it is different, these words belong to another passkey.": "Confrontare questo indirizzo con l’indirizzo di ricezione del wallet. Se è diverso, queste parole appartengono a un’altra passkey.",
     "This passkey opened this wallet on this device before. This is its first receive address.": "Questa passkey ha già aperto questo wallet su questo dispositivo. Questo è il suo primo indirizzo di ricezione.",
     "The passkey prompt was closed. No words were shown.": "La richiesta della passkey è stata chiusa. Non è stata mostrata nessuna parola.",
