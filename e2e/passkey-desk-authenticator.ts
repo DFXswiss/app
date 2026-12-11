@@ -6,7 +6,10 @@ export const DESK_CREDENTIAL_BYTES = Array.from({ length: 32 }, (_, index) => in
 /** Fixed 32-byte PRF output. Registration, login and the recovery words derive from it. */
 export const DESK_PRF_BYTES = Array.from({ length: 32 }, (_, index) => (index * 7 + 3) & 255);
 
-/** Fixed second PRF output, answered when a ceremony asks for it: the slot key of imported wallets derives from it. */
+/**
+ * Fixed second PRF output: the key of the passkey's slots of encrypted secrets (private keys of the wallet list,
+ * imported seeds).
+ */
 export const DESK_PRF_SECOND_BYTES = Array.from({ length: 32 }, (_, index) => (index * 11 + 5) & 255);
 
 export function deskBase64Url(bytes: number[]): string {
@@ -21,9 +24,11 @@ export async function installDeskAuthenticator(
   page: Page,
   getReturnsPrf: boolean,
   dismissFirstGet = false,
+  // Also answer the second PRF output (only the wallet list's private keys need it).
+  prfSecondBytes?: number[],
 ): Promise<void> {
   await page.addInitScript(
-    ({ credentialBytes, prfBytes, prfSecondBytes, withPrf, dismissFirstGet: dismissGet }) => {
+    ({ credentialBytes, prfBytes, secondBytes, withPrf, dismissFirstGet: dismissGet }) => {
       const flag = '__passkeyPlatformReady';
 
       function bufferFrom(bytes: number[]): ArrayBuffer {
@@ -41,17 +46,9 @@ export async function installDeskAuthenticator(
 
       const rawId = bufferFrom(credentialBytes);
       const prf = new Uint8Array(bufferFrom(prfBytes));
-      const prfSecond = new Uint8Array(bufferFrom(prfSecondBytes));
       const id = base64Url(rawId);
 
-      // The second PRF output only when the ceremony asks for it (`eval.second`), as an authenticator answers.
-      function asksSecond(options: unknown): boolean {
-        const extensions = (options as { publicKey?: { extensions?: { prf?: { eval?: { second?: unknown } } } } })
-          ?.publicKey?.extensions;
-        return extensions?.prf?.eval?.second !== undefined;
-      }
-
-      function credential(kind: 'create' | 'get', includePrf: boolean, second = false): PublicKeyCredential {
+      function credential(kind: 'create' | 'get', includePrf: boolean): PublicKeyCredential {
         const response =
           kind === 'create'
             ? {
@@ -75,9 +72,10 @@ export async function installDeskAuthenticator(
             includePrf
               ? {
                   prf: {
-                    results: second
-                      ? { first: new Uint8Array(prf), second: new Uint8Array(prfSecond) }
-                      : { first: new Uint8Array(prf) },
+                    results: {
+                      first: new Uint8Array(prf),
+                      ...(secondBytes ? { second: new Uint8Array(bufferFrom(secondBytes)) } : {}),
+                    },
                   },
                 }
               : {},
@@ -109,10 +107,10 @@ export async function installDeskAuthenticator(
         // A browser that refuses the override still has the click's own activation.
       }
 
-      const create = (options?: unknown) => Promise.resolve(credential('create', true, asksSecond(options)));
+      const create = () => Promise.resolve(credential('create', true));
       let firstGet = dismissGet;
       // A spec sets window.__deskGetMode to keep the next prompts open ('hold') or to dismiss them ('fail').
-      const get = (options?: unknown) => {
+      const get = () => {
         const mode = (window as unknown as { __deskGetMode?: 'hold' | 'fail' }).__deskGetMode;
         if (mode === 'hold') return new Promise<never>(() => undefined);
         if (mode === 'fail') {
@@ -126,7 +124,7 @@ export async function installDeskAuthenticator(
             new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError'),
           );
         }
-        return Promise.resolve(credential('get', withPrf, asksSecond(options)));
+        return Promise.resolve(credential('get', withPrf));
       };
       const credentials = navigator.credentials;
       if (credentials) {
@@ -139,7 +137,7 @@ export async function installDeskAuthenticator(
     {
       credentialBytes: DESK_CREDENTIAL_BYTES,
       prfBytes: DESK_PRF_BYTES,
-      prfSecondBytes: DESK_PRF_SECOND_BYTES,
+      secondBytes: prfSecondBytes ?? null,
       withPrf: getReturnsPrf,
       dismissFirstGet,
     },

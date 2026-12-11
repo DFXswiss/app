@@ -224,6 +224,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
       // A dropped result takes its key ring and the slot key of its imported wallets with it.
       result.keys?.wipe();
       result.imports?.wipe();
+      result.wallets?.wipe();
       return undefined;
     }
     if (result.keys) {

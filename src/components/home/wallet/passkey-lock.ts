@@ -8,6 +8,7 @@ import { getOpenPasskey, setOpenPasskey } from './passkey-session';
 export function lockOpenPasskey(): void {
   const open = getOpenPasskey();
   open?.keys?.wipe();
+  open?.wallets?.wipe();
   open?.password?.lock();
   // Opened imported seeds and the passkey's slot key go too (M-03 part B).
   open?.imports?.wipe();

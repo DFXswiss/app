@@ -292,7 +292,8 @@ async function shot(page: Page, name: string): Promise<void> {
 
 async function openWallet(page: Page, options: ImportRouteOptions = {}): Promise<ImportRouteState> {
   await page.setViewportSize(MOBILE);
-  await openDesk(page, 'unlocked', true);
+  // The second PRF output gives the slot key the imported wallets need.
+  await openDesk(page, 'unlocked', true, { slotKey: true });
   const state = await installImportRoutes(page, options);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();

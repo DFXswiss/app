@@ -109,11 +109,13 @@ describe('exactFeatureFlags', () => {
     const config = {
       serviceNotice: true,
       passwordWallet: false,
+      walletManagement: false,
       debugQuery: false,
       walletInvitation: true,
       pwaAppShell: false,
       ultra: false,
       walletPortfolio: true,
+      walletExit: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -125,22 +127,26 @@ describe('checkedFeatureFlags', () => {
     const config = {
       serviceNotice: false,
       passwordWallet: true,
+      walletManagement: true,
       debugQuery: false,
       walletInvitation: false,
       pwaAppShell: true,
       ultra: true,
       walletPortfolio: false,
+      walletExit: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
     expect(flags).toEqual({
       serviceNotice: false,
       passwordWallet: true,
+      walletManagement: true,
       debugQuery: false,
       walletInvitation: false,
       pwaAppShell: true,
       ultra: true,
       walletPortfolio: false,
+      walletExit: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -155,28 +161,41 @@ describe('checkedFeatureFlags', () => {
     [
       'a missing third switch',
       { serviceNotice: true, passwordWallet: true },
-      'Feature configuration of test does not set debugQuery to true or false',
+      'Feature configuration of test does not set walletManagement to true or false',
     ],
     [
       'a missing fourth switch',
-      { serviceNotice: true, passwordWallet: true, debugQuery: true },
-      'Feature configuration of test does not set walletInvitation to true or false',
+      { serviceNotice: true, passwordWallet: true, walletManagement: true },
+      'Feature configuration of test does not set debugQuery to true or false',
     ],
     [
       'a missing fifth switch',
-      { serviceNotice: true, passwordWallet: true, debugQuery: true, walletInvitation: true },
+      { serviceNotice: true, passwordWallet: true, walletManagement: true, debugQuery: true },
+      'Feature configuration of test does not set walletInvitation to true or false',
+    ],
+    [
+      'a missing sixth switch',
+      { serviceNotice: true, passwordWallet: true, walletManagement: true, debugQuery: true, walletInvitation: true },
       'Feature configuration of test does not set pwaAppShell to true or false',
     ],
     [
       'a configuration without the Ultra switch',
-      { serviceNotice: true, passwordWallet: true, debugQuery: true, walletInvitation: true, pwaAppShell: true },
-      'Feature configuration of test does not set ultra to true or false',
-    ],
-    [
-      'a missing seventh switch',
       {
         serviceNotice: true,
         passwordWallet: true,
+        walletManagement: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+      },
+      'Feature configuration of test does not set ultra to true or false',
+    ],
+    [
+      'a missing eighth switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletManagement: true,
         debugQuery: true,
         walletInvitation: true,
         pwaAppShell: true,
@@ -189,6 +208,7 @@ describe('checkedFeatureFlags', () => {
       {
         serviceNotice: 'true',
         passwordWallet: true,
+        walletManagement: true,
         debugQuery: true,
         walletInvitation: true,
         pwaAppShell: true,
@@ -202,6 +222,7 @@ describe('checkedFeatureFlags', () => {
       {
         serviceNotice: true,
         passwordWallet: true,
+        walletManagement: true,
         debugQuery: true,
         walletInvitation: true,
         pwaAppShell: null,
@@ -215,11 +236,13 @@ describe('checkedFeatureFlags', () => {
       {
         serviceNotice: true,
         passwordWallet: true,
+        walletManagement: true,
         debugQuery: true,
         walletInvitation: true,
         pwaAppShell: true,
         ultra: true,
         walletPortfolio: true,
+        walletExit: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',

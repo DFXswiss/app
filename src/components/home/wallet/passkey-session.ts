@@ -1,5 +1,6 @@
 import type { ImportedWallets, KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import type { WalletManagement } from './passkey-wallet-management';
 
 // The open passkey stays in this tab. It is not written to localStorage, sessionStorage or a cookie.
 // Keys, the wallet session token, and any in-flight payment disappear when the tab closes.
@@ -25,6 +26,9 @@ export interface OpenPasskey {
   imports?: ImportedWallets;
   // Base64url id of the passkey whose slot key `imports` holds; the revoke warning names the imports only it opens.
   slotCredentialId?: string;
+  // Further wallets of the account (switch walletManagement). Holds this passkey's slot key in memory only; a lock or
+  // sign-out wipes it. Absent while the switch is off.
+  wallets?: WalletManagement;
 }
 
 export function sameSession(a: OpenPasskey | undefined, b: OpenPasskey): boolean {
