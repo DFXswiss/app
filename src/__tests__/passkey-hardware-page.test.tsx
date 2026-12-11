@@ -40,6 +40,8 @@ const SAFARI: PlatformNavigator = {
   userAgent:
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
 };
+const ANDROID_AGENT =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 
 const XPUB =
   'xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V';
@@ -47,6 +49,31 @@ const ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 // The private master key of the BIP-32 test vector 1 (public test data, no funds).
 const XPRV =
   'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi';
+
+const CONNECTING = 'Unlock your device, open the Bitcoin app and confirm on the device.';
+const LEDGER_STEPS = [
+  'Connect your Ledger with your computer',
+  'Unlock your Ledger with its PIN',
+  'Open the Bitcoin app on your Ledger',
+  'Click on "Connect with USB" and choose your Ledger in the browser window',
+  'Confirm on your Ledger when it asks you to',
+];
+const TREZOR_STEPS = [
+  'Connect your Trezor with your computer',
+  'Click on "Connect with USB" and choose your Trezor in the browser window',
+  'Follow the steps in the Trezor Connect website',
+  'Confirm on your Trezor when it asks you to',
+];
+const BITBOX_STEPS = [
+  'Connect your BitBox02 with your computer',
+  'Click on "Connect with USB" and choose your BitBox02 in the browser window',
+  'Enter your password on your BitBox',
+  'Confirm the pairing code',
+];
+const BITBOX_PAIRING_STEPS = [
+  'Check that the pairing code below matches the one displayed on your BitBox',
+  'Confirm the pairing code on your BitBox',
+];
 
 function session(network: OpenPasskey['bitcoinNetwork'] = 'mainnet', token = 'token'): OpenPasskey {
   return { token, bitcoinNetwork: network };
@@ -105,6 +132,48 @@ function signer(answer: string | null = ORIGIN_KEY): FakeSigner & DeviceSigner {
 
 let opened = signer();
 
+// The two steps of the page: the device selection, then the guide of the chosen device.
+function devices(): HTMLElement {
+  return screen.getByRole('group', { name: 'Devices' });
+}
+
+function deviceChoice(name: string): HTMLElement {
+  return within(devices()).getByRole('button', { name: new RegExp(`^${name}`) });
+}
+
+function choose(name: string): HTMLElement {
+  fireEvent.click(deviceChoice(name));
+  return guideOf(name);
+}
+
+function guideOf(name: string): HTMLElement {
+  return screen.getByRole('region', { name: `Connect your ${name}` });
+}
+
+function steps(guide: HTMLElement): (string | null)[] {
+  return within(within(guide).getByRole('list', { name: 'Steps' }))
+    .getAllByRole('listitem')
+    .map((step) => step.textContent);
+}
+
+function back(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+}
+
+// Chooses the device and connects it; the connect has ended when this returns.
+async function connectDevice(name: string): Promise<HTMLElement> {
+  const guide = choose(name);
+  await act(async () => fireEvent.click(within(guide).getByRole('button', { name: 'Connect with USB' })));
+  return guide;
+}
+
+// Chooses the device and starts its connect, which goes on.
+function startConnect(name: string): HTMLElement {
+  const guide = choose(name);
+  fireEvent.click(within(guide).getByRole('button', { name: 'Connect with USB' }));
+  return guide;
+}
+
 describe('PasskeyHardwarePage', () => {
   let getWallets: jest.Mock;
   let createXpubWallet: jest.Mock;
@@ -124,36 +193,96 @@ describe('PasskeyHardwarePage', () => {
     setOpenPasskey(undefined);
   });
 
-  it('asks to open the wallet first while no passkey is open', () => {
+  it('starts with the device selection in the wallet selection design, with the logo of each device', () => {
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+
+    expect(screen.getByRole('region', { name: 'Choose your hardware wallet' })).toBeInTheDocument();
+    const group = devices();
+    expect(group).toHaveClass('dfx-wallet-auth-choices');
+    const choices = within(group).getAllByRole('button');
+    expect(choices.map((choice) => choice.textContent)).toEqual(['Ledger›', 'Trezor›', 'BitBox02›']);
+    expect(choices.map((choice) => choice.getAttribute('data-hardware-device'))).toEqual([
+      'ledger',
+      'trezor',
+      'bitbox02',
+    ]);
+    expect(choices.map((choice) => choice.querySelector('img')?.getAttribute('src'))).toEqual([
+      '/images/wallets/ledger.svg',
+      '/images/wallets/trezor.svg',
+      '/images/wallets/bitbox.svg',
+    ]);
+    // Nothing connects from the selection, and no guide shows before a device is chosen.
+    expect(screen.queryByRole('button', { name: 'Connect with USB' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Steps' })).not.toBeInTheDocument();
+    expect(mockOpenDevice).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Ledger', LEDGER_STEPS, '/images/wallets/ledger.svg'],
+    ['Trezor', TREZOR_STEPS, '/images/wallets/trezor.svg'],
+    ['BitBox02', BITBOX_STEPS, '/images/wallets/bitbox.svg'],
+  ])('guides through connecting a %s after it is chosen', (name, expected, logo) => {
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+
+    const guide = choose(name);
+    expect(steps(guide)).toEqual(expected);
+    expect(guide.querySelector('img')).toHaveAttribute('src', logo);
+    expect(within(guide).getByRole('button', { name: 'Connect with USB' })).toBeEnabled();
+    // The selection gives way to the guide, and its heading takes the focus.
+    expect(screen.queryByRole('group', { name: 'Devices' })).not.toBeInTheDocument();
+    expect(within(guide).getByRole('heading', { name: `Connect your ${name}` })).toHaveFocus();
+  });
+
+  it('returns from the guide to the selection with Back, and leaves the page with Back from the selection', () => {
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+
+    choose('Trezor');
+    back();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'Connect your Trezor' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Choose your hardware wallet' })).toHaveFocus();
+    expect(steps(choose('BitBox02'))).toEqual(BITBOX_STEPS);
+
+    back();
+    back();
+    expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+  });
+
+  it('asks to open the wallet first while no passkey is open, and guides without a connect button', () => {
     render(<PasskeyHardwarePage platform={CHROME} />);
 
     expect(screen.getByText('Open your wallet first to add a hardware wallet.')).toBeInTheDocument();
-    // The devices this browser reaches are named, but nothing connects before the wallet is open.
-    const devices = screen.getByRole('list', { name: 'Devices' });
-    expect(
-      within(devices)
-        .getAllByRole('heading')
-        .map((heading) => heading.textContent),
-    ).toEqual(['Ledger', 'Trezor', 'BitBox02']);
-    expect(within(devices).queryByRole('button')).not.toBeInTheDocument();
+    // The devices this browser reaches are offered, but nothing connects before the wallet is open.
+    expect(within(devices()).getAllByRole('button')).toHaveLength(3);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    const guide = choose('Ledger');
+    expect(steps(guide)).toEqual(LEDGER_STEPS);
+    expect(within(guide).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByText('Open your wallet first to add a hardware wallet.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open wallet' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    back();
+    back();
     expect(mockNavigate.mock.calls).toEqual([['/wallet'], ['/wallet']]);
     expect(getWallets).not.toHaveBeenCalled();
   });
 
-  it('explains every device on a browser that cannot reach one', async () => {
+  it('names a device this browser cannot reach in the selection and explains it in the guide', async () => {
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={SAFARI} />);
 
-    const devices = screen.getByRole('list', { name: 'Devices' });
-    expect(
-      within(devices).getAllByText(
+    expect(within(devices()).getAllByText('Not available in this browser')).toHaveLength(3);
+    for (const name of ['Ledger', 'Trezor', 'BitBox02']) {
+      const guide = choose(name);
+      expect(guide).toHaveTextContent(
         'Safari cannot connect to a hardware wallet. Open the wallet in Chrome, Edge or Brave.',
-      ),
-    ).toHaveLength(3);
-    expect(within(devices).queryByRole('button')).not.toBeInTheDocument();
+      );
+      expect(within(guide).queryByRole('list', { name: 'Steps' })).not.toBeInTheDocument();
+      expect(within(guide).queryByRole('button')).not.toBeInTheDocument();
+      back();
+    }
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
   });
 
@@ -162,11 +291,10 @@ describe('PasskeyHardwarePage', () => {
     render(<PasskeyHardwarePage />);
 
     // jsdom has neither WebHID nor WebUSB.
-    expect(
-      screen.getAllByText(
-        'This browser cannot connect to this device. Open the wallet in a current version of Chrome, Edge or Brave.',
-      ),
-    ).toHaveLength(3);
+    expect(within(devices()).getAllByText('Not available in this browser')).toHaveLength(3);
+    expect(choose('Trezor')).toHaveTextContent(
+      'This browser cannot connect to this device. Open the wallet in a current version of Chrome, Edge or Brave.',
+    );
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
   });
 
@@ -178,7 +306,9 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'Hardware wallets are not available in this version of the wallet yet.',
     );
-    expect(screen.queryByRole('button', { name: 'Connect with USB' })).not.toBeInTheDocument();
+    const guide = choose('Ledger');
+    expect(steps(guide)).toEqual(LEDGER_STEPS);
+    expect(within(guide).queryByRole('button', { name: 'Connect with USB' })).not.toBeInTheDocument();
     expect(mockOpenDevice).not.toHaveBeenCalled();
   });
 
@@ -209,6 +339,12 @@ describe('PasskeyHardwarePage', () => {
     fireEvent.click(second);
     expect(second).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('hardware-receive-address')).not.toBeInTheDocument();
+
+    // The guide of a device shows only the accounts that device is connected for: none yet.
+    choose('Ledger');
+    expect(screen.queryByRole('region', { name: 'Your hardware wallet accounts' })).not.toBeInTheDocument();
+    back();
+    expect(screen.getByRole('region', { name: 'Your hardware wallet accounts' })).toBeInTheDocument();
   });
 
   it('shows no account section while wallet-api holds no device account', async () => {
@@ -219,14 +355,15 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.queryByRole('region', { name: 'Your hardware wallet accounts' })).not.toBeInTheDocument();
   });
 
-  it('says when the accounts cannot be loaded', async () => {
+  it('says when the accounts cannot be loaded, in the selection and in the guide', async () => {
     getWallets.mockRejectedValue(new Error('500'));
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Your hardware wallet accounts could not be loaded. Try again later.',
-    );
+    const text = 'Your hardware wallet accounts could not be loaded. Try again later.';
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    choose('Ledger');
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
   });
 
   it('drops an answer for a session that is no longer open', async () => {
@@ -260,14 +397,13 @@ describe('PasskeyHardwarePage', () => {
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
 
-    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
     const connecting = deferred<typeof opened>();
     mockOpenDevice.mockReturnValueOnce(connecting.promise);
-    fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' }));
-    expect(within(ledger).getByRole('status')).toHaveTextContent(
-      'Unlock your device, open the Bitcoin app and confirm on the device.',
-    );
+    const ledger = startConnect('Ledger');
+    expect(within(ledger).getByRole('status')).toHaveTextContent(CONNECTING);
     expect(within(ledger).getByRole('button', { name: 'Connect with USB' })).toBeDisabled();
+    // The guide cannot be left while the device connects.
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
     await act(async () => connecting.resolve(opened));
 
     expect(mockOpenDevice).toHaveBeenCalledWith(
@@ -283,6 +419,11 @@ describe('PasskeyHardwarePage', () => {
     // The registration is sent without a read of the list before it; the list is read again after it.
     expect(getWallets).toHaveBeenCalledTimes(2);
     expect(getWallets.mock.invocationCallOrder[1]).toBeGreaterThan(createXpubWallet.mock.invocationCallOrder[0]);
+    // The guide ends with the connected account and the check of its address on the device.
+    expect(within(ledger).getByRole('status')).toHaveTextContent(
+      'Your Ledger is connected. Check the address on the device before you use it.',
+    );
+    expect(screen.getByRole('region', { name: 'Your hardware wallet accounts' })).toBeInTheDocument();
     expect(screen.getByTestId('hardware-receive-address')).toHaveTextContent(ADDRESS);
     expect(mockCloseDevice).not.toHaveBeenCalled();
 
@@ -309,6 +450,15 @@ describe('PasskeyHardwarePage', () => {
     device.showAddress.mockRejectedValueOnce(new DeviceTransportError('cancelled', 'x'));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' })));
     expect(screen.getByRole('alert')).toHaveTextContent('No device was selected. Connect your device and try again.');
+
+    // Back to the selection: the account stays listed there, its device still connected for the check.
+    back();
+    expect(screen.getByRole('group', { name: 'Devices' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check the address on the device' })).toBeEnabled();
+    // Another device's guide shows no account of the Ledger and no connected note.
+    const trezor = choose('Trezor');
+    expect(within(trezor).queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Your hardware wallet accounts' })).not.toBeInTheDocument();
   });
 
   // wallet-api decides whether an account key is registered already: the page sends it and shows the refusal of a key it
@@ -320,8 +470,7 @@ describe('PasskeyHardwarePage', () => {
     render(<PasskeyHardwarePage platform={CHROME} />);
     await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
 
-    const trezor = screen.getByRole('heading', { name: 'Trezor' }).closest('li') as HTMLElement;
-    await act(async () => fireEvent.click(within(trezor).getByRole('button', { name: 'Connect with USB' })));
+    const trezor = await connectDevice('Trezor');
 
     expect(mockOpenDevice).toHaveBeenCalledWith(
       'trezor',
@@ -337,6 +486,11 @@ describe('PasskeyHardwarePage', () => {
     expect(mockCloseDevice).toHaveBeenCalledWith(opened);
     expect(getWallets).toHaveBeenCalledTimes(1);
     expect(getWallets).toHaveBeenCalledWith({ kind: 'xpub', blockchain: 'BitcoinTestnet4' });
+    // The error belongs to the guide of the Trezor: another device's guide does not show it.
+    back();
+    expect(within(choose('Ledger')).queryByRole('alert')).not.toBeInTheDocument();
+    back();
+    expect(within(choose('Trezor')).getByRole('alert')).toHaveTextContent('This account is already in your wallet.');
   });
 
   // A device registered before (another visit, a reload): wallet-api answers its existing xpub wallet (200,
@@ -352,7 +506,7 @@ describe('PasskeyHardwarePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Receive' }));
     expect(screen.getByText('Connect the device of this account to check the address on it.')).toBeInTheDocument();
 
-    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: 'Connect with USB' })[0]));
+    await connectDevice('Ledger');
 
     expect(createXpubWallet).toHaveBeenCalledTimes(1);
     expect(mockCloseDevice).not.toHaveBeenCalled();
@@ -367,22 +521,29 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.getByText('The device shows the same address.')).toBeInTheDocument();
   });
 
-  it('shows the BitBox02 pairing code while the device waits for its confirmation', async () => {
+  it('shows the BitBox02 pairing code and its steps while the device waits for its confirmation', async () => {
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
 
     const pairing = deferred<typeof opened>();
+    let pairingCode: ((code: string) => void) | undefined;
     mockOpenDevice.mockImplementationOnce((_device, _transport, options: { onPairingCode: (code: string) => void }) => {
-      options.onPairingCode('ABCD EFGH');
+      pairingCode = options.onPairingCode;
       return pairing.promise;
     });
-    const bitbox = screen.getByRole('heading', { name: 'BitBox02' }).closest('li') as HTMLElement;
-    fireEvent.click(within(bitbox).getByRole('button', { name: 'Connect with USB' }));
+    const bitbox = startConnect('BitBox02');
+    // Before the device shows its code the guide keeps its connect steps.
+    expect(steps(bitbox)).toEqual(BITBOX_STEPS);
+    expect(within(bitbox).getByRole('status')).toHaveTextContent(CONNECTING);
+
+    act(() => pairingCode?.('ABCD EFGH'));
+    expect(steps(bitbox)).toEqual(BITBOX_PAIRING_STEPS);
     expect(within(bitbox).getByRole('status')).toHaveTextContent(
       'Check that your device shows this pairing code, then confirm it there: ABCD EFGH',
     );
     await act(async () => pairing.resolve(opened));
+    expect(steps(bitbox)).toEqual(BITBOX_STEPS);
   });
 
   it('closes the device and asks wallet-api nothing when the signer holds no account', async () => {
@@ -391,8 +552,7 @@ describe('PasskeyHardwarePage', () => {
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
 
-    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
-    await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' })));
+    const ledger = await connectDevice('Ledger');
 
     expect(mockCloseDevice).toHaveBeenCalledWith(opened);
     expect(within(ledger).getByRole('alert')).toHaveTextContent('The account could not be added. Try again.');
@@ -406,13 +566,15 @@ describe('PasskeyHardwarePage', () => {
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
 
-    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
-    await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' })));
+    const ledger = await connectDevice('Ledger');
 
     expect(within(ledger).getByRole('alert')).toHaveTextContent(
       'Another app is using the device. Close Ledger Live, BitBoxApp or Trezor Suite and try again.',
     );
     expect(mockCloseDevice).not.toHaveBeenCalled();
+    // The guide stays open with its steps, so the visitor can try again.
+    expect(steps(ledger)).toEqual(LEDGER_STEPS);
+    expect(within(ledger).getByRole('button', { name: 'Connect with USB' })).toBeEnabled();
   });
 
   // No seed and no private key leaves the device: a signer that answers anything but a public account key is
@@ -427,8 +589,7 @@ describe('PasskeyHardwarePage', () => {
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
 
-    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
-    await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' })));
+    const ledger = await connectDevice('Ledger');
 
     expect(within(ledger).getByRole('alert')).toHaveTextContent('The account could not be added. Try again.');
     expect(getWallets).toHaveBeenCalledTimes(1);
@@ -446,8 +607,7 @@ describe('PasskeyHardwarePage', () => {
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
 
-    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
-    await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' })));
+    await connectDevice('Ledger');
 
     expect(createXpubWallet).toHaveBeenCalledTimes(1);
     const [request] = createXpubWallet.mock.calls[0];
@@ -461,17 +621,12 @@ describe('PasskeyHardwarePage', () => {
   });
 
   // No device stays held by this tab after the page or the open wallet is left.
-  async function connectLedger(): Promise<void> {
-    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
-    await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' })));
-  }
-
   it('closes the connected device when the page is left', async () => {
     const device = opened;
     setOpenPasskey(session());
     const { unmount } = render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
-    await connectLedger();
+    await connectDevice('Ledger');
     expect(mockCloseDevice).not.toHaveBeenCalled();
 
     unmount();
@@ -479,17 +634,21 @@ describe('PasskeyHardwarePage', () => {
     expect(mockCloseDevice.mock.calls).toEqual([[device]]);
   });
 
-  it('closes the connected device when the open wallet changes', async () => {
+  it('closes the connected device when the open wallet changes, and starts again at the selection', async () => {
     const device = opened;
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
-    await connectLedger();
+    await connectDevice('Ledger');
 
     act(() => setOpenPasskey(session('mainnet', 'other')));
 
     expect(mockCloseDevice.mock.calls).toEqual([[device]]);
     expect(screen.queryByRole('button', { name: 'Check the address on the device' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Connect your Ledger' })).not.toBeInTheDocument();
+    expect(devices()).toBeInTheDocument();
+    // The new session's selection does not take the focus from the page: the visitor did not change the step.
+    expect(screen.getByRole('heading', { name: 'Choose your hardware wallet' })).not.toHaveFocus();
   });
 
   it('closes a held device before it connects it again, and keeps one device per account', async () => {
@@ -505,22 +664,26 @@ describe('PasskeyHardwarePage', () => {
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
 
-    await connectLedger();
+    const ledger = await connectDevice('Ledger');
     expect(mockCloseDevice).not.toHaveBeenCalled();
     // The same Ledger again: the tab closes it first, so the device can be opened.
-    await connectLedger();
+    await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' })));
     expect(mockCloseDevice.mock.calls).toEqual([[first]]);
     expect(mockCloseDevice.mock.invocationCallOrder[0]).toBeLessThan(mockOpenDevice.mock.invocationCallOrder[1]);
 
     // A Trezor with the same seed answers the same account: the Ledger stays untouched until the account is known,
     // then only the device connected last stays open for it.
-    const trezorItem = screen.getByRole('heading', { name: 'Trezor' }).closest('li') as HTMLElement;
-    await act(async () => fireEvent.click(within(trezorItem).getByRole('button', { name: 'Connect with USB' })));
+    back();
+    await connectDevice('Trezor');
     expect(mockCloseDevice.mock.calls).toEqual([[first], [again]]);
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' })));
     expect(trezor.showAddress).toHaveBeenCalledWith(0, 0);
     expect(again.showAddress).not.toHaveBeenCalled();
+    // The account now belongs to the Trezor: the Ledger's guide no longer shows it.
+    back();
+    choose('Ledger');
+    expect(screen.queryByRole('region', { name: 'Your hardware wallet accounts' })).not.toBeInTheDocument();
   });
 
   it('closes the device of a connect that ends after the page was left', async () => {
@@ -530,8 +693,7 @@ describe('PasskeyHardwarePage', () => {
     setOpenPasskey(session());
     const { unmount } = render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
-    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
-    fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' }));
+    startConnect('Ledger');
 
     unmount();
     expect(mockCloseDevice).not.toHaveBeenCalled();
@@ -550,7 +712,7 @@ describe('PasskeyHardwarePage', () => {
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
-    await connectLedger();
+    await connectDevice('Ledger');
     expect(createXpubWallet).toHaveBeenCalledTimes(1);
 
     act(() => setOpenPasskey(session('mainnet', 'other')));
@@ -569,7 +731,7 @@ describe('PasskeyHardwarePage', () => {
     setOpenPasskey(session());
     const { unmount } = render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
-    await connectLedger();
+    await connectDevice('Ledger');
     expect(createXpubWallet).toHaveBeenCalledTimes(1);
 
     unmount();
@@ -579,19 +741,20 @@ describe('PasskeyHardwarePage', () => {
     expect(mockCloseDevice.mock.calls).toEqual([[device]]);
   });
 
-  it('keeps the connected device when the same session only changes its receive index', async () => {
+  it('keeps the connected device and the guide when the same session only changes its receive index', async () => {
     getWallets.mockResolvedValue({ items: [wallet()] });
     const open = session();
     setOpenPasskey(open);
     render(<PasskeyHardwarePage platform={CHROME} />);
     await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
-    await connectLedger();
+    await connectDevice('Ledger');
     const reads = getWallets.mock.calls.length;
 
     act(() => updateOpenPasskey(open, { receiveIndex: 1 }));
 
     expect(mockCloseDevice).not.toHaveBeenCalled();
     expect(getWallets).toHaveBeenCalledTimes(reads);
+    expect(guideOf('Ledger')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check the address on the device' })).toBeEnabled();
   });
 
@@ -603,8 +766,7 @@ describe('PasskeyHardwarePage', () => {
     setOpenPasskey(open);
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
-    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
-    fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' }));
+    startConnect('Ledger');
 
     act(() => updateOpenPasskey(open, { addressLimitReached: true }));
     // The list read after the registration, for the same session, shows the new account.
@@ -627,14 +789,16 @@ describe('PasskeyHardwarePage', () => {
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
-    const bitbox = screen.getByRole('heading', { name: 'BitBox02' }).closest('li') as HTMLElement;
-    fireEvent.click(within(bitbox).getByRole('button', { name: 'Connect with USB' }));
+    startConnect('BitBox02');
 
     act(() => setOpenPasskey(session('mainnet', 'other')));
     await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(2));
-    // A pairing code of the connect the wallet left is not shown in the new session.
+    // The new session starts at the selection; a pairing code of the connect the wallet left is not shown in it.
+    expect(devices()).toBeInTheDocument();
     act(() => pairingCode?.('ABCD EFGH'));
     expect(screen.queryByText(/ABCD EFGH/)).not.toBeInTheDocument();
+    const bitbox = choose('BitBox02');
+    expect(steps(bitbox)).toEqual(BITBOX_STEPS);
     await act(async () => connecting.resolve(device));
 
     expect(mockCloseDevice.mock.calls).toEqual([[device]]);
@@ -651,10 +815,10 @@ describe('PasskeyHardwarePage', () => {
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
-    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
-    fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' }));
+    startConnect('Ledger');
 
     act(() => setOpenPasskey(session('mainnet', 'other')));
+    const ledger = choose('Ledger');
     await act(async () => connecting.reject(new DeviceTransportError('cancelled', 'x')));
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -668,8 +832,7 @@ describe('PasskeyHardwarePage', () => {
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalled());
 
-    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
-    await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' })));
+    const ledger = await connectDevice('Ledger');
 
     expect(within(ledger).getByRole('alert')).toHaveTextContent('The account could not be added. Try again.');
     expect(mockCloseDevice).toHaveBeenCalledWith(opened);
@@ -691,24 +854,23 @@ describe('PasskeyHardwarePage', () => {
       setOpenPasskey(session());
       render(<PasskeyHardwarePage platform={CHROME} />);
       await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
-      const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
-      fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' }));
+      startConnect('Ledger');
 
       await act(async () => setOpenPasskey(session('mainnet', 'other')));
       // The new session starts clean, and a connect started there shows its own status.
-      const trezor = screen.getByRole('heading', { name: 'Trezor' }).closest('li') as HTMLElement;
-      fireEvent.click(within(trezor).getByRole('button', { name: 'Connect with USB' }));
+      const trezor = startConnect('Trezor');
       expect(within(trezor).getByRole('status')).toBeInTheDocument();
 
       await act(async () => settle(old, oldDevice));
 
-      expect(within(trezor).getByRole('status')).toHaveTextContent(
-        'Unlock your device, open the Bitcoin app and confirm on the device.',
-      );
+      expect(within(trezor).getByRole('status')).toHaveTextContent(CONNECTING);
       expect(within(trezor).getByRole('button', { name: 'Connect with USB' })).toBeDisabled();
-      expect(within(ledger).queryByRole('alert')).not.toBeInTheDocument();
+      expect(within(trezor).queryByRole('alert')).not.toBeInTheDocument();
       await act(async () => current.resolve(opened));
-      expect(within(trezor).queryByRole('status')).not.toBeInTheDocument();
+      expect(within(trezor).queryByText(CONNECTING)).not.toBeInTheDocument();
+      // The Ledger of the session before shows nothing either.
+      back();
+      expect(within(choose('Ledger')).queryByRole('alert')).not.toBeInTheDocument();
     },
   );
 
@@ -719,7 +881,7 @@ describe('PasskeyHardwarePage', () => {
     render(<PasskeyHardwarePage platform={CHROME} />);
     await waitFor(() => expect(getWallets).toHaveBeenCalledWith({ kind: 'xpub', blockchain: 'BitcoinTestnet4' }));
 
-    await connectLedger();
+    await connectDevice('Ledger');
 
     expect(createXpubWallet).toHaveBeenCalledWith({
       blockchain: 'BitcoinTestnet4',
@@ -729,22 +891,40 @@ describe('PasskeyHardwarePage', () => {
   });
 
   it('offers no Ledger on Android while the page may not use Bluetooth', () => {
-    const android: PlatformNavigator = {
-      userAgent:
-        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-      usb: {},
-      bluetooth: {},
-    };
+    const android: PlatformNavigator = { userAgent: ANDROID_AGENT, usb: {}, bluetooth: {} };
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={android} policy={{ allowsFeature: (feature) => feature !== 'bluetooth' }} />);
 
-    expect(screen.queryByRole('button', { name: 'Connect with Bluetooth' })).not.toBeInTheDocument();
-    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
+    expect(deviceChoice('Ledger')).toHaveTextContent('Not available in this browser');
+    expect(deviceChoice('Trezor')).not.toHaveTextContent('Not available in this browser');
+    expect(deviceChoice('BitBox02')).toHaveTextContent('Not available in this browser');
+    const ledger = choose('Ledger');
+    expect(within(ledger).queryByRole('button', { name: 'Connect with Bluetooth' })).not.toBeInTheDocument();
     expect(ledger).toHaveTextContent(
       'This device cannot be connected from a browser on Android. Open the wallet on a computer with Chrome, Edge or Brave.',
     );
-    const trezor = screen.getByRole('heading', { name: 'Trezor' }).closest('li') as HTMLElement;
+    back();
+    const trezor = choose('Trezor');
     expect(within(trezor).getByRole('button', { name: 'Connect with USB' })).toBeInTheDocument();
+    expect(steps(trezor)).toEqual(TREZOR_STEPS);
+  });
+
+  it('guides a Ledger over Bluetooth on Android where the page may use it', async () => {
+    const android: PlatformNavigator = { userAgent: ANDROID_AGENT, usb: {}, bluetooth: {} };
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={android} policy={{ allowsFeature: () => true }} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+
+    const ledger = choose('Ledger');
+    expect(steps(ledger)).toEqual([
+      'Switch on Bluetooth and your Ledger',
+      'Unlock your Ledger with its PIN',
+      'Open the Bitcoin app on your Ledger',
+      'Click on "Connect with Bluetooth" and choose your Ledger in the browser window',
+      'Confirm on your Ledger when it asks you to',
+    ]);
+    await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with Bluetooth' })));
+    expect(mockOpenDevice).toHaveBeenCalledWith('ledger', 'bluetooth', expect.anything());
   });
 
   it('starts a new session without the error, the chosen account or the address check of the one before', async () => {
@@ -752,12 +932,12 @@ describe('PasskeyHardwarePage', () => {
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
     await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
-    await connectLedger();
+    await connectDevice('Ledger');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' })));
     expect(screen.getByText('The device shows the same address.')).toBeInTheDocument();
     mockOpenDevice.mockRejectedValueOnce(new DeviceTransportError('busy', 'in use'));
-    const trezor = screen.getByRole('heading', { name: 'Trezor' }).closest('li') as HTMLElement;
-    await act(async () => fireEvent.click(within(trezor).getByRole('button', { name: 'Connect with USB' })));
+    back();
+    const trezor = await connectDevice('Trezor');
     expect(within(trezor).getByRole('alert')).toBeInTheDocument();
 
     getWallets.mockRejectedValueOnce(new Error('500'));
@@ -765,7 +945,9 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Your hardware wallet accounts could not be loaded. Try again later.',
     );
-    expect(within(trezor).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(choose('Trezor')).queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    back();
 
     await act(async () => setOpenPasskey(session('mainnet', 'third')));
     // The load error of the session before is gone, and no account is chosen.
@@ -784,7 +966,7 @@ describe('PasskeyHardwarePage', () => {
     setOpenPasskey(session());
     render(<PasskeyHardwarePage platform={CHROME} />);
     await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
-    await connectLedger();
+    await connectDevice('Ledger');
     const checking = deferred<string>();
     device.showAddress.mockReturnValueOnce(checking.promise);
     fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' }));

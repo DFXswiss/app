@@ -1451,43 +1451,97 @@
       "id": "hardware-closed",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-closed",
-      "description": "/wallet/hardware before the wallet is open: the devices this browser reaches and the way to open the wallet"
+      "description": "/wallet/hardware before the wallet is open: the device selection and the way to open the wallet (phone)"
+    },
+    {
+      "id": "hardware-closed-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-closed-desktop",
+      "description": "/wallet/hardware before the wallet is open: the device selection and the way to open the wallet (desktop)"
     },
     {
       "id": "hardware-open",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
-      "description": "/wallet/hardware of an open wallet, opened from the settings: the connect buttons and the device accounts of wallet-api"
+      "description": "/wallet/hardware of an open wallet, opened from the settings: the device selection and the device accounts of wallet-api (phone)"
+    },
+    {
+      "id": "hardware-open-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open-desktop",
+      "description": "/wallet/hardware of an open wallet: the device selection and the device accounts of wallet-api (desktop)"
     },
     {
       "id": "hardware-unsupported",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-unsupported",
-      "description": "/wallet/hardware in Firefox: the reason instead of a connect button"
+      "description": "/wallet/hardware in Firefox: every device of the selection is marked as not available in this browser"
+    },
+    {
+      "id": "hardware-unsupported-guide",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-unsupported-guide",
+      "description": "/wallet/hardware in Firefox, Ledger chosen: the reason instead of the steps and the connect button"
     },
     {
       "id": "hardware-devices",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
-      "description": "The connect buttons of the devices this browser reaches (shown in hardware-open)"
+      "description": "The device selection with the logos of the devices (shown in hardware-open)"
+    },
+    {
+      "id": "wallet-choice",
+      "source": "src/components/home/wallet/passkey-wallet-choice.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
+      "description": "A row of the wallet selection, shared with the login screen (the devices of hardware-open)"
+    },
+    {
+      "id": "hardware-guide-ledger",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-guide-ledger",
+      "description": "The guide of a chosen Ledger: its steps and the connect button (phone)"
+    },
+    {
+      "id": "hardware-guide-ledger-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-guide-ledger-desktop",
+      "description": "The guide of a chosen Ledger: its steps and the connect button (desktop)"
+    },
+    {
+      "id": "hardware-guide-trezor",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-guide-trezor",
+      "description": "The guide of a chosen Trezor: its steps with Trezor Connect and the connect button"
+    },
+    {
+      "id": "hardware-guide-bitbox",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-guide-bitbox",
+      "description": "The guide of a chosen BitBox02: its steps with the pairing code and the connect button"
     },
     {
       "id": "hardware-connecting",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "unreachable": "Needs a connected Ledger, Trezor or BitBox02 (or a device emulator), which the visual run has none of.",
-      "description": "A device is asked to unlock and confirm"
+      "description": "The guide while a device is asked to unlock and confirm"
     },
     {
       "id": "hardware-pairing",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "unreachable": "Needs a connected BitBox02 (or a device emulator), which the visual run has none of.",
-      "description": "The BitBox02 pairing code to compare"
+      "description": "The guide of a BitBox02 with its pairing steps and the pairing code to compare"
     },
     {
       "id": "hardware-connect-error",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "unreachable": "Needs a device chooser answered by a person or a device emulator, which the visual run has none of.",
-      "description": "A device did not connect, or its account could not be added"
+      "description": "The guide after a device did not connect, or its account could not be added"
+    },
+    {
+      "id": "hardware-connected",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs a connected Ledger, Trezor or BitBox02 (or a device emulator), which the visual run has none of.",
+      "description": "The guide after the connect: the connected note and the account of the device with its address check"
     },
     {
       "id": "hardware-accounts",

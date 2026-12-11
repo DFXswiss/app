@@ -721,17 +721,26 @@ const HARDWARE_WALLETS = {
 };
 
 // /wallet/hardware (switch hardwareWallets, on in loc.json). The pinned @dfx.swiss/react has the wallet management
-// calls, so an open wallet offers the devices this Chromium reaches and lists the device accounts of wallet-api. The
-// states of a connected device (connecting, pairing, a connect error, the address check) need a device, which the
-// visual run has none of; e2e/visual/passkey-catalog.json lists them as unreachable.
+// calls, so an open wallet offers the devices this Chromium reaches and lists the device accounts of wallet-api. The page
+// starts with the device selection in the design of the login screen's wallet selection; a chosen device opens its
+// guide with the steps and the connect button. The states of a connected device (connecting, pairing, a connect error,
+// the connected guide, the address check) need a device, which the visual run has none of;
+// e2e/visual/passkey-catalog.json lists them as unreachable.
+const DESKTOP = { width: 1280, height: 720 };
+
 test.describe('Hardware wallets', () => {
-  test('shows the hardware wallets before the wallet is open', async ({ page }) => {
+  test('shows the device selection before the wallet is open', async ({ page }) => {
     await page.setViewportSize(MOBILE);
     await installLoginRoutes(page);
     await page.goto('/wallet/hardware?lang=en');
     await expect(page.getByText('Open your wallet first to add a hardware wallet.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'BitBox02' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Devices' }).getByRole('button')).toHaveCount(3);
+    await expect(page.getByRole('button', { name: 'BitBox02' })).toBeVisible();
     await shot(page, 'passkey-hardware-closed.png');
+
+    await page.setViewportSize(DESKTOP);
+    await expect(page.getByRole('button', { name: 'BitBox02' })).toBeVisible();
+    await shot(page, 'passkey-hardware-closed-desktop.png');
   });
 
   test('opens the hardware wallets of an open wallet from the settings, with its device accounts', async ({ page }) => {
@@ -741,8 +750,13 @@ test.describe('Hardware wallets', () => {
     await page.getByRole('button', { name: /Hardware wallets/ }).click();
     await expect(page.getByRole('region', { name: 'Your hardware wallet accounts' })).toBeVisible();
     await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Devices' }).getByRole('button')).toHaveCount(3);
+    await expect(page.getByRole('group', { name: 'Devices' }).getByRole('button')).toHaveCount(3);
     await shot(page, 'passkey-hardware-open.png');
+
+    await page.setViewportSize(DESKTOP);
+    await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-hardware-open-desktop.png');
+    await page.setViewportSize(MOBILE);
 
     // Receive shows the address wallet-api derived; without a connected device it cannot be checked here.
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
@@ -750,6 +764,39 @@ test.describe('Hardware wallets', () => {
       'bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk',
     );
     await shot(page, 'passkey-hardware-receive.png');
+  });
+
+  test('guides through connecting the chosen device, and Back returns to the selection', async ({ page }) => {
+    await openLoadedWallet(page);
+    await page.route(HARDWARE_WALLETS_ROUTE, (route) => fulfillJson(route, HARDWARE_WALLETS));
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Hardware wallets/ }).click();
+    await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
+
+    for (const [device, file] of [
+      ['Ledger', 'passkey-hardware-guide-ledger.png'],
+      ['Trezor', 'passkey-hardware-guide-trezor.png'],
+      ['BitBox02', 'passkey-hardware-guide-bitbox.png'],
+    ]) {
+      await page.getByRole('group', { name: 'Devices' }).getByRole('button', { name: device }).click();
+      const guide = page.getByRole('region', { name: `Connect your ${device}` });
+      await expect(guide.getByRole('list', { name: 'Steps' }).getByRole('listitem').first()).toHaveText(
+        `Connect your ${device} with your computer`,
+      );
+      await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+      await shot(page, file);
+      if (device === 'Ledger') {
+        await page.setViewportSize(DESKTOP);
+        await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+        await shot(page, 'passkey-hardware-guide-ledger-desktop.png');
+        await page.setViewportSize(MOBILE);
+      }
+      await page.getByRole('button', { name: 'Back' }).click();
+      await expect(page.getByRole('group', { name: 'Devices' })).toBeVisible();
+    }
+    // Back from the selection leaves the page for the wallet.
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet(\?|$)/);
   });
 
   test('says when the device accounts cannot be loaded', async ({ page }) => {
@@ -773,9 +820,20 @@ test.describe('Hardware wallets', () => {
       await installLoginRoutes(page);
       await page.goto('/wallet/hardware?lang=en');
       await expect(
-        page.getByText('Firefox cannot connect to a hardware wallet. Open the wallet in Chrome, Edge or Brave.'),
+        page.getByRole('group', { name: 'Devices' }).getByText('Not available in this browser', { exact: true }),
       ).toHaveCount(3);
       await shot(page, 'passkey-hardware-unsupported.png');
+
+      await page
+        .getByRole('group', { name: 'Devices' })
+        .getByRole('button', { name: /^Ledger/ })
+        .click();
+      await expect(
+        page
+          .getByRole('region', { name: 'Connect your Ledger' })
+          .getByText('Firefox cannot connect to a hardware wallet. Open the wallet in Chrome, Edge or Brave.'),
+      ).toBeVisible();
+      await shot(page, 'passkey-hardware-unsupported-guide.png');
     });
   });
 });
