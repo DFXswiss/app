@@ -5,6 +5,7 @@ import { useLocation, useRouteError, useSearchParams } from 'react-router-dom';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { isChunkLoadError, isEmbedded, reloadOnceForChunkError, reportClientError } from 'src/util/client-error';
+import { isWalletArea, WALLET_ROOT } from '../components/home/wallet/passkey-wallet-routes';
 import { useSettingsContext } from '../contexts/settings.context';
 
 export interface ErrorScreenState {
@@ -58,6 +59,7 @@ export default function ErrorScreen(): JSX.Element {
   // customer. Telling them to reload is then the only way out: the support screen is lazy-loaded
   // like every other, so it would fail on the very same chunk and leave them going in circles.
   const needsManualReload = !error && isEmbedded() && isChunkLoadError(routeError);
+  const walletArea = isWalletArea(pathname);
 
   // This screen is the router's errorElement, so it is the only place where the error that broke
   // the render is still available. Report it before it is discarded — otherwise the failure exists
@@ -103,7 +105,15 @@ export default function ErrorScreen(): JSX.Element {
           </p>
         </div>
 
-        {!needsManualReload && (
+        {!needsManualReload && walletArea && (
+          // The wallet is a product of its own: its error page leads back into the wallet, not to the main app.
+          <StyledButton
+            label={translate('screens/home', 'Back to wallet')}
+            color={StyledButtonColor.GRAY_OUTLINE}
+            onClick={() => navigate(WALLET_ROOT)}
+          />
+        )}
+        {!needsManualReload && !walletArea && (
           <StyledButton
             icon={IconVariant.HELP}
             label={translate('navigation/links', 'Support')}

@@ -5,6 +5,7 @@ import {
   DESK_UNCONFIRMED,
   SEND_AMOUNT,
   SEND_DESTINATION,
+  deskOutgoing,
   fulfillJson,
   installLoginRoutes,
   openDesk,
@@ -96,8 +97,15 @@ async function overrideAccount(page: Page, answer?: (route: Route) => Promise<vo
 const failAccount = (route: Route) =>
   fulfillJson(
     route,
-    { statusCode: 502, code: 'OutboundRequestFailed', message: 'The Bitcoin node did not answer.' },
-    502,
+    {
+      // wallet-api's refusal as it answers it: the code as message, the sentence for the user, the retry hint.
+      statusCode: 429,
+      code: 'AccountRateLimited',
+      message: 'AccountRateLimited',
+      userMessage: 'Your wallet was refreshed too often. Please try again in a minute.',
+      retryable: true,
+    },
+    429,
   );
 
 function historyRows(count: number): DeskHistoryRow[] {
@@ -392,6 +400,16 @@ test.describe('Passkey receive and send states', () => {
     await shot(page, 'passkey-receive-evm.png');
   });
 
+  test('shows no address on the receive page before wallet-api named a receive index', async ({ page }) => {
+    await openWallet(page, { account: { noReceiveIndex: true } });
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await expect(
+      page.getByText('The receive address is not known yet. Please try again in a few seconds.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
+    await shot(page, 'passkey-receive-pending.png');
+  });
+
   test('shows the reused-address hint on the receive page', async ({ page }) => {
     await openWallet(page, { account: { allUsed: true } });
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
@@ -487,7 +505,10 @@ test.describe('Passkey sheet states', () => {
     await overrideAccount(page, failAccount);
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Reload data' }).click();
-    await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('alert')).toBeVisible();
+    // wallet-api's sentence, never its code.
+    await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('alert')).toHaveText(
+      'Your wallet was refreshed too often. Please try again in a minute.',
+    );
     await shot(page, 'passkey-settings-error.png');
   });
 
@@ -611,6 +632,122 @@ test.describe('Passkey transaction page', () => {
     await navigateInApp(page, `/wallet/tx/${'0'.repeat(64)}?feature=Passkey`);
     await expect(page.getByText(/not in the loaded history/)).toBeVisible();
     await shot(page, 'passkey-tx-missing-capped.png');
+  });
+
+  test('shows a payment wallet-api still sends on its transaction page', async ({ page }) => {
+    const queued = deskOutgoing('9'.repeat(64), 'queued');
+    await openLoadedWallet(page, { account: { unresolvedPayment: queued, outgoing: [queued] } });
+    await navigateInApp(page, `/wallet/tx/${'9'.repeat(64)}?feature=Passkey`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
+    await shot(page, 'passkey-tx-sending.png');
+  });
+});
+
+test.describe('Passkey outgoing payments', () => {
+  test('lists the payments wallet-api still sends or could not send on the home page', async ({ page }) => {
+    const queued = deskOutgoing('9'.repeat(64), 'queued');
+    await openLoadedWallet(page, {
+      account: { unresolvedPayment: queued, outgoing: [queued, deskOutgoing('8'.repeat(64), 'rejected')] },
+    });
+    const list = page.getByTestId('passkey-outgoing');
+    await expect(list.getByText('Being sent', { exact: true })).toBeVisible();
+    await expect(list.getByText('Refused by the Bitcoin network', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-home-outgoing.png');
+  });
+});
+
+// A device account as `GET wallet/wallets?kind=xpub&blockchain=BitcoinRegtest` answers it (wallet-api filters: only
+// the xpub wallets of the open network), with its account descriptor. A fixture: no device and no wallet-api derived it.
+// The page sends the filter as a query, so the route takes the path with or without one.
+const HARDWARE_WALLETS_ROUTE = /\/v1\/wallet\/wallets(\?.*)?$/;
+const HARDWARE_TPUB =
+  'tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M';
+const HARDWARE_WALLETS = {
+  items: [
+    {
+      id: '0b7c2d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d',
+      kind: 'xpub',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      blockchains: ['BitcoinRegtest'],
+      watchOnly: true,
+      spendableScriptTypes: [],
+      readOnlyReason: 'WatchOnly',
+      syncState: 'synced',
+      descriptor: `wpkh([f23a9c01/84h/1h/0h]${HARDWARE_TPUB}/<0;1>/*)`,
+      descriptors: [],
+      addresses: [
+        {
+          blockchain: 'BitcoinRegtest',
+          address: 'bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk',
+          scriptType: 'wpkh',
+          descriptor: null,
+          chain: 0,
+          index: 0,
+          syncing: false,
+        },
+      ],
+      secret: null,
+    },
+  ],
+};
+
+// /wallet/hardware (switch hardwareWallets, on in loc.json). The pinned @dfx.swiss/react has the wallet management
+// calls, so an open wallet offers the devices this Chromium reaches and lists the device accounts of wallet-api. The
+// states of a connected device (connecting, pairing, a connect error, the address check) need a device, which the
+// visual run has none of; e2e/visual/passkey-catalog.json lists them as unreachable.
+test.describe('Hardware wallets', () => {
+  test('shows the hardware wallets before the wallet is open', async ({ page }) => {
+    await page.setViewportSize(MOBILE);
+    await installLoginRoutes(page);
+    await page.goto('/wallet/hardware?lang=en');
+    await expect(page.getByText('Open your wallet first to add a hardware wallet.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'BitBox02' })).toBeVisible();
+    await shot(page, 'passkey-hardware-closed.png');
+  });
+
+  test('opens the hardware wallets of an open wallet from the settings, with its device accounts', async ({ page }) => {
+    await openLoadedWallet(page);
+    await page.route(HARDWARE_WALLETS_ROUTE, (route) => fulfillJson(route, HARDWARE_WALLETS));
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Hardware wallets/ }).click();
+    await expect(page.getByRole('region', { name: 'Your hardware wallet accounts' })).toBeVisible();
+    await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Devices' }).getByRole('button')).toHaveCount(3);
+    await shot(page, 'passkey-hardware-open.png');
+
+    // Receive shows the address wallet-api derived; without a connected device it cannot be checked here.
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await expect(page.getByTestId('hardware-receive-address')).toHaveText(
+      'bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk',
+    );
+    await shot(page, 'passkey-hardware-receive.png');
+  });
+
+  test('says when the device accounts cannot be loaded', async ({ page }) => {
+    await openLoadedWallet(page);
+    await page.route(HARDWARE_WALLETS_ROUTE, (route) =>
+      fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Failed' }, 500),
+    );
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Hardware wallets/ }).click();
+    await expect(
+      page.getByText('Your hardware wallet accounts could not be loaded. Try again later.', { exact: true }),
+    ).toBeVisible();
+    await shot(page, 'passkey-hardware-load-error.png');
+  });
+
+  test.describe('in a browser without device access', () => {
+    test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0' });
+
+    test('explains why no device can connect', async ({ page }) => {
+      await page.setViewportSize(MOBILE);
+      await installLoginRoutes(page);
+      await page.goto('/wallet/hardware?lang=en');
+      await expect(
+        page.getByText('Firefox cannot connect to a hardware wallet. Open the wallet in Chrome, Edge or Brave.'),
+      ).toHaveCount(3);
+      await shot(page, 'passkey-hardware-unsupported.png');
+    });
   });
 });
 

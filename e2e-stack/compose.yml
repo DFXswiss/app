@@ -470,6 +470,26 @@ services:
       start_period: 20s
     restart: "no"
 
+  # The link between front-api-dev and wallet-api-dev, as wallet-link is for the loc pair: every request passes
+  # unchanged, and its control port switches the link off for the outage case of passkey-portfolio.spec.ts, which
+  # runs on the DEV build because only wallet-api in DEV has the portfolio switches on.
+  wallet-link-dev:
+    build:
+      context: ./images/wallet-link
+    networks:
+      - sandbox
+    environment:
+      WALLET_LINK_UPSTREAM: http://wallet-api-dev:3000
+    depends_on:
+      wallet-api-dev:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3999/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
   # The sync service of wallet-api-dev: same chain (electrs) and price mock as wallet-sync, its own database.
   wallet-sync-dev:
     image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
@@ -559,11 +579,11 @@ services:
       - sandbox
     environment:
       <<: *front-api-hosted-env
-      WALLET_API_URL: http://wallet-api-dev:3000
+      WALLET_API_URL: http://wallet-link-dev:3000
     depends_on:
       api:
         condition: service_healthy
-      wallet-api-dev:
+      wallet-link-dev:
         condition: service_healthy
     healthcheck: *front-api-hosted-health
     restart: "no"

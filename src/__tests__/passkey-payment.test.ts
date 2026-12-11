@@ -1,10 +1,17 @@
 const mockSend = jest.fn();
 const mockSubmit = jest.fn();
-const mockBitcoinSend = jest.fn((_session: unknown, _keys: unknown) => ({ send: mockSend, submit: mockSubmit }));
+const mockReceiveAccount = jest.fn();
+const mockBitcoinSend = jest.fn((_session: unknown, _keys: unknown) => ({
+  send: mockSend,
+  submit: mockSubmit,
+  receiveAccount: mockReceiveAccount,
+}));
 
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ bitcoinSend: mockBitcoinSend }),
 }));
+// passkey-submit reads the generic text of passkey-host, which names the package's relying parties.
+jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 import {
   PASSKEY_LOCKED,
@@ -14,6 +21,7 @@ import {
   sendAmount,
   sendPasskeyPayment,
 } from '../components/home/wallet/passkey-payment';
+import { RECEIVE_MISMATCH, RECEIVE_PENDING } from '../components/home/wallet/passkey-bitcoin';
 import { FEE_RATE_TOO_HIGH, FEE_TOO_HIGH, PAYMENT_MISMATCH } from '../components/home/wallet/passkey-send-review';
 import {
   getDeskSend,
@@ -30,6 +38,18 @@ import {
 // wallet's own receive addresses, the current one of which is the change address.
 const DEPOSIT = `bcrt1q${'d'.repeat(38)}`;
 const own = (index: number) => `bcrt1q${'o'.repeat(37)}${index}`;
+
+// wallet-api's answer to the receive addresses: the watched window (max(5, index + 5)) and the receive index.
+function receiveAnswer(receiveIndex: number, fields: Record<string, unknown> = {}) {
+  const size = Math.max(5, receiveIndex + 5);
+  return {
+    addresses: Array.from({ length: size }, (_, index) => ({ address: own(index), used: index < receiveIndex })),
+    receiveIndex,
+    receiveAddress: own(receiveIndex),
+    receiveAddressReused: false,
+    ...fields,
+  };
+}
 
 // What BitcoinSend hands to confirm(): the prepare response (with the fee rate wallet-api reports) and
 // the verified PSBT summary: the payment to the deposit address and the rest back to the own change
@@ -62,7 +82,13 @@ describe('passkey payment', () => {
     // CRA's Jest config resets mock implementations before each test.
     mockSend.mockReset();
     mockSubmit.mockReset();
-    mockBitcoinSend.mockImplementation(() => ({ send: mockSend, submit: mockSubmit }));
+    mockReceiveAccount.mockReset();
+    mockReceiveAccount.mockImplementation(async () => receiveAnswer(0));
+    mockBitcoinSend.mockImplementation(() => ({
+      send: mockSend,
+      submit: mockSubmit,
+      receiveAccount: mockReceiveAccount,
+    }));
     const pending = getDeskSend();
     if (pending?.operation) {
       if (pending.kind === 'desk') settleDeskSend(pending.session, pending.operation, undefined);
@@ -258,8 +284,9 @@ describe('passkey payment', () => {
     await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)).resolves.toBe('sent-normal');
   });
 
-  it('uses the discovered receive index and hands its change address to the confirm callback', async () => {
-    setOpenPasskey({ ...session, receiveIndex: 2, bitcoinNetwork: 'mainnet' });
+  it("offers wallet-api's watched addresses, changes to the answered receive index and hands it to confirm", async () => {
+    mockReceiveAccount.mockImplementation(async () => receiveAnswer(2));
+    setOpenPasskey({ ...session, bitcoinNetwork: 'mainnet' });
     const confirm = jest.fn(async () => false);
     const sample = { summary: 'psbt' };
     mockSend.mockImplementation(async (_params: unknown, check: Confirm) => {
@@ -342,5 +369,39 @@ describe('passkey payment', () => {
       await expect(passkeyResubmit(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
       expect(mockBitcoinSend).not.toHaveBeenCalled();
     });
+  });
+
+  it('keeps the last receive index for an answer without one and refuses when none is known', async () => {
+    const withoutIndex = { addresses: [{ address: own(0) }, { address: own(1) }] };
+    mockReceiveAccount.mockImplementation(async () => withoutIndex);
+    mockSend.mockImplementation(async () => ({ txid: 'kept' }));
+    setOpenPasskey({ ...session, receiveIndex: 1 });
+    await expect(passkeySend({ destination: 'x', amount: '5', feeRate: 'fast' }, async () => true)).resolves.toEqual({
+      txid: 'kept',
+    });
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ addresses: [own(0), own(1)], changeAddress: own(1) });
+
+    mockSend.mockClear();
+    setOpenPasskey({ ...session, receiveIndex: undefined });
+    await expect(passkeySend({ destination: 'x', amount: '5', feeRate: 'fast' }, async () => true)).rejects.toThrow(
+      RECEIVE_PENDING,
+    );
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('refuses a receive index outside the scanned addresses or an address this device does not derive', async () => {
+    setOpenPasskey(session);
+    for (const answer of [
+      receiveAnswer(0, { receiveIndex: 50, receiveAddress: undefined }),
+      receiveAnswer(0, { receiveIndex: 1.5, receiveAddress: undefined }),
+      receiveAnswer(0, { receiveIndex: -1, receiveAddress: undefined }),
+      receiveAnswer(2, { receiveAddress: DEPOSIT }),
+    ]) {
+      mockReceiveAccount.mockImplementation(async () => answer);
+      await expect(passkeySend({ destination: 'x', amount: '5', feeRate: 'fast' }, async () => true)).rejects.toThrow(
+        RECEIVE_MISMATCH,
+      );
+    }
+    expect(mockSend).not.toHaveBeenCalled();
   });
 });
