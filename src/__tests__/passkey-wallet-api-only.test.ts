@@ -220,11 +220,13 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
     '@dfx.swiss/core': new Set(['DfxHttpClient', 'WalletApi']),
     // The wallet's own objects on that WalletApi: sign-in, passkey ceremonies, their cache and its RP ID, Bitcoin sending, and the
     // password wallet of a passkey without PRF (its seed as a ciphertext on wallet-api), and the device store (IndexedDB,
-    // no request) where that wallet's non-extractable data key stays for at most seven days.
+    // no request) where that wallet's non-extractable data key stays for at most seven days. KeyRing derives the keys of
+    // the words a reload kept (passkey-reload.ts), on the device and without a request, as the sign-in derives them.
     '@dfx.swiss/wallet': new Set([
       'BitcoinSend',
       'createDefaultKeyValueStore',
       'CredentialCache',
+      'KeyRing',
       'PasskeyCeremonies',
       'PasswordWallet',
       'WalletApiAuth',
