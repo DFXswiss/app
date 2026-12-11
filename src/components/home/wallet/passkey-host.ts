@@ -39,8 +39,8 @@ export function passkeySeedMismatch(error: unknown): boolean {
   return error instanceof Error && error.message === PASSKEY_SEED_MISMATCH;
 }
 
-// The page host is not the relying party of its environment (for example a DEV or STG host while the installed
-// wallet package still names the retired hosts): the browser would refuse the ceremony, so none starts.
+// The page host is not the relying party of its environment (a host the installed wallet package does not name):
+// the browser would refuse the ceremony, so none starts.
 export const PASSKEY_WRONG_HOST = 'The wallet is not available on this host.';
 
 export type PasskeyPlatformView = 'pending' | 'in-app' | 'os-old' | 'wrong-host' | 'blocked' | 'ready';

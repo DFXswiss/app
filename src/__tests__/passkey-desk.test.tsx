@@ -178,6 +178,7 @@ import PasskeyDesk, {
   enabledFamilies,
   followPortfolio,
 } from '../components/home/wallet/passkey-desk';
+import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -1992,7 +1993,9 @@ describe('PasskeyDesk', () => {
     expect(dialog).not.toHaveTextContent('AccountRateLimited');
     mockGetAccount.mockRejectedValueOnce(refusal('BadRequest'));
     await click('Reload data');
-    await waitFor(() => expect(dialog).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.'));
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.'),
+    );
     expect(dialog).not.toHaveTextContent('BadRequest');
   });
 
@@ -3249,6 +3252,24 @@ describe('PasskeyDesk', () => {
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
   });
 
+  // The end of the wallet-api session follows the closed session (passkey-guard.test.ts).
+  it('signs out: locks the wallet with the sign-out sentence and ends the passkey DFX session', async () => {
+    const keys = ring();
+    open(keys);
+    mockDisconnect.mockRejectedValueOnce(new Error('offline'));
+    await renderDesk();
+    await click('Settings');
+    expect(screen.getByRole('button', { name: 'Sign out' })).toHaveTextContent(
+      'Locks the wallet. Your passkey opens it again.',
+    );
+    await click('Sign out');
+    expect(keys.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(getWalletLockReason()).toBe('signed-out');
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+    setWalletLockReason(undefined);
+  });
+
   it('revokes with the wallet token, closes the wallet and reports it', async () => {
     const keys = ring();
     // The desk works on the live session, which carries the discovered receive index after loading.
@@ -3392,7 +3413,9 @@ describe('PasskeyDesk', () => {
     await click(/Open your wallet outside DFX/);
     const settings = screen.getByRole('dialog', { name: 'Settings' });
     // An error of this device shows the general sentence (M-14), never its raw message.
-    expect(within(settings).getByRole('alert')).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
+    expect(within(settings).getByRole('alert')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
     expect(within(settings).getByRole('alert')).not.toHaveTextContent('The key ring has been wiped');
     expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
   });
