@@ -1,3 +1,30 @@
+// Like every app test, the ES module @dfx.swiss/wallet is replaced; this stand-in keeps the contract of its self-check
+// helpers (distinct ascending 1-based positions, the asked word among other words of the list, exact comparison) and
+// is deterministic. The helpers themselves are tested in DFXswiss/packages (recovery-challenge.test.ts).
+// A plain function, not jest.fn: the app's Jest setup resets mock implementations before each test.
+const mockPickCalls: [string[], number][] = [];
+function mockPickRecoveryChallenge(words: string[], count: number): number[] {
+  mockPickCalls.push([words, count]);
+  return [2, 5, 11]
+    .filter((position) => position <= words.length)
+    .concat([1, 2, 3])
+    .slice(0, count)
+    .sort((a, b) => a - b);
+}
+jest.mock('@dfx.swiss/wallet', () => ({
+  RECOVERY_CHALLENGE_SIZE: 3,
+  pickRecoveryChallenge: (words: string[], count: number) => mockPickRecoveryChallenge(words, count),
+  recoveryWordOptions: (words: string[], position: number) => {
+    const answer = words[position - 1];
+    const others = Array.from(new Set(words))
+      .filter((word) => word !== answer)
+      .slice(0, 3);
+    others.splice(position % (others.length + 1), 0, answer);
+    return others;
+  },
+  checkRecoveryWord: (words: string[], position: number, answer: string) => words[position - 1] === answer,
+}));
+
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyRevokeSheet from '../components/home/wallet/passkey-revoke-sheet';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
@@ -15,7 +42,8 @@ let mockLanguage: (typeof mockLanguages)[number] | undefined = mockLanguages[0];
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
-    translate: (_namespace: string, text: string) => text,
+    translate: (_namespace: string, text: string, values?: Record<string, string>) =>
+      text.replace(/{{(\w+)}}/g, (match, key: string) => values?.[key] ?? match),
     availableLanguages: mockLanguages,
     language: mockLanguage,
     changeLanguage: mockChangeLanguage,
@@ -228,6 +256,183 @@ describe('Passkey wallet dialogs', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
       expect(props.onClose).toHaveBeenCalledTimes(2);
+    });
+
+    const twelve = [
+      'abandon',
+      'ability',
+      'able',
+      'about',
+      'above',
+      'absent',
+      'absorb',
+      'abstract',
+      'absurd',
+      'abuse',
+      'access',
+      'accident',
+    ];
+
+    function revealWords(props: ReturnType<typeof sheetProps>, words: string[] = twelve) {
+      const view = render(<PasskeyWordsSheet {...props} words={words} />);
+      screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+      fireEvent.click(revealButton());
+      return view;
+    }
+
+    // fireEvent.click does not move focus; a browser focuses the clicked button first.
+    function clickFocused(element: HTMLElement): void {
+      element.focus();
+      expect(element).toHaveFocus();
+      fireEvent.click(element);
+    }
+
+    function askedPosition(): number {
+      const legend = within(screen.getByTestId('passkey-recovery-check')).getByText(/^Word no\. \d+\?$/);
+      return Number((legend.textContent as string).replace(/\D/g, ''));
+    }
+
+    function options(): HTMLElement[] {
+      return within(screen.getByTestId('passkey-recovery-check')).getAllByRole('button');
+    }
+
+    it('offers the self-check next to Done and closes without it', () => {
+      const props = sheetProps();
+      revealWords(props);
+      const offer = screen.getByText('Would you like to check that you wrote them down correctly?');
+      const start = screen.getByRole('button', { name: 'Check my words' });
+      expect(start).toHaveAttribute('aria-describedby', offer.id);
+      expect(screen.getByTestId('passkey-recovery-words')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(props.onDone).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('passkey-recovery-check')).not.toBeInTheDocument();
+    });
+
+    it('asks three positions by choice, hides the words, and says when an answer is wrong or right', () => {
+      const props = sheetProps();
+      revealWords(props);
+      // A real click focuses the button first; the button is gone afterwards, so the new heading must take focus.
+      clickFocused(screen.getByRole('button', { name: 'Check my words' }));
+      expect(mockPickCalls[mockPickCalls.length - 1]).toEqual([twelve, 3]);
+      expect(screen.getByRole('heading', { name: 'Check your words' })).toHaveFocus();
+      expect(
+        screen.getByText(
+          'Look at your paper, not at a screen, and choose the word at each position. You can stop at any time.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('');
+
+      const asked: number[] = [];
+      for (let step = 0; step < 3; step++) {
+        const position = askedPosition();
+        asked.push(position);
+        const right = twelve[position - 1];
+        const choices = options().map((option) => option.textContent as string);
+        expect(choices).toHaveLength(4);
+        expect(new Set(choices).size).toBe(4);
+        expect(choices).toContain(right);
+        choices.forEach((choice) => expect(twelve).toContain(choice));
+
+        const wrong = options().find((option) => option.textContent !== right) as HTMLElement;
+        fireEvent.click(wrong);
+        expect(screen.getByRole('status')).toHaveTextContent('That is not right. Look at your paper again.');
+        expect(askedPosition()).toBe(position);
+        // A second wrong answer puts a new node into the live region, so it is announced again.
+        const first = screen.getByText('That is not right. Look at your paper again.');
+        fireEvent.click(wrong);
+        expect(screen.getByText('That is not right. Look at your paper again.')).not.toBe(first);
+
+        fireEvent.click(options().find((option) => option.textContent === right) as HTMLElement);
+        if (step < 2) {
+          expect(screen.getByRole('status')).toHaveTextContent('Correct.');
+          expect(screen.getByText(/^Word no\. \d+\?$/)).toHaveFocus();
+        }
+      }
+      expect(new Set(asked).size).toBe(3);
+      expect([...asked].sort((a, b) => a - b)).toEqual(asked);
+      expect(screen.queryByTestId('passkey-recovery-check')).not.toBeInTheDocument();
+      // Wrong choices were made on the way, so the end does not claim that every word was right.
+      expect(screen.getByTestId('passkey-recovery-check-passed')).toHaveTextContent(
+        'You found every word, but not all at the first try. Correct those words on your paper.',
+      );
+      expect(screen.queryByText('All words you checked are correct.')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passkey-recovery-check-passed')).toHaveFocus();
+      expect(screen.getByRole('status')).toHaveTextContent('');
+      expect(props.onDone).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(props.onDone).toHaveBeenCalledTimes(1);
+    });
+
+    it('says all checked words are correct only when every first choice was right', () => {
+      revealWords(sheetProps());
+      fireEvent.click(screen.getByRole('button', { name: 'Check my words' }));
+      for (let step = 0; step < 3; step++) {
+        const right = twelve[askedPosition() - 1];
+        fireEvent.click(options().find((option) => option.textContent === right) as HTMLElement);
+      }
+      expect(screen.getByTestId('passkey-recovery-check-passed')).toHaveTextContent(
+        'All words you checked are correct.',
+      );
+    });
+
+    it('stops the check at any point: back to the words, or Done', () => {
+      const props = sheetProps();
+      revealWords(props);
+      clickFocused(screen.getByRole('button', { name: 'Check my words' }));
+      expect(screen.getByRole('heading', { name: 'Check your words' })).toHaveFocus();
+      clickFocused(screen.getByRole('button', { name: 'Show the words again' }));
+      expect(screen.queryByTestId('passkey-recovery-check')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('1 abandon');
+      expect(screen.getByRole('heading', { name: 'Your 12 recovery words' })).toHaveFocus();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Check my words' }));
+      expect(screen.getByTestId('passkey-recovery-check')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(props.onDone).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks every word of a list shorter than three and locks the check while busy', () => {
+      const props = sheetProps();
+      const view = revealWords(props, ['wolf', 'moon']);
+      fireEvent.click(screen.getByRole('button', { name: 'Check my words' }));
+      expect(mockPickCalls[mockPickCalls.length - 1]).toEqual([['wolf', 'moon'], 2]);
+      expect(askedPosition()).toBe(1);
+      expect(
+        options()
+          .map((option) => option.textContent)
+          .sort(),
+      ).toEqual(['moon', 'wolf']);
+
+      view.rerender(<PasskeyWordsSheet {...props} words={['wolf', 'moon']} busy />);
+      options().forEach((option) => expect(option).toBeDisabled());
+      expect(screen.getByRole('button', { name: 'Show the words again' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+
+      view.rerender(<PasskeyWordsSheet {...props} words={['wolf', 'moon']} />);
+      fireEvent.click(screen.getByRole('button', { name: 'wolf' }));
+      expect(askedPosition()).toBe(2);
+      fireEvent.click(screen.getByRole('button', { name: 'moon' }));
+      expect(screen.getByTestId('passkey-recovery-check-passed')).toBeInTheDocument();
+    });
+
+    it('disables the offer while busy and drops a running check when the words are requested again', () => {
+      const props = sheetProps();
+      const view = revealWords(props);
+      view.rerender(<PasskeyWordsSheet {...props} words={twelve} busy />);
+      expect(screen.getByRole('button', { name: 'Check my words' })).toBeDisabled();
+      view.rerender(<PasskeyWordsSheet {...props} words={twelve} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Check my words' }));
+      expect(screen.getByTestId('passkey-recovery-check')).toBeInTheDocument();
+
+      // The desk drops the words; a new reveal shows the words again, not the old check.
+      view.rerender(<PasskeyWordsSheet {...props} words={undefined} note="export failed" />);
+      expect(screen.queryByTestId('passkey-recovery-check')).not.toBeInTheDocument();
+      fireEvent.click(revealButton());
+      view.rerender(<PasskeyWordsSheet {...props} words={twelve} />);
+      expect(screen.getByTestId('passkey-recovery-words')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-recovery-check')).not.toBeInTheDocument();
     });
 
     it('asks the password of a password wallet before the words and does not keep it', () => {

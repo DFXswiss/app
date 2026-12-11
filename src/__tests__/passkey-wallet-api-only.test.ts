@@ -125,6 +125,12 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // The voluntary recovery-word self-check (gap analysis M-22): pure functions on the word list on the device, no
+    // network and no storage.
+    'checkRecoveryWord',
+    'pickRecoveryChallenge',
+    'RECOVERY_CHALLENGE_SIZE',
+    'recoveryWordOptions',
     // Pure and offline: public watch-only data of the unlocked key ring (M-04, packages#296).
     'bitcoinAccountDescriptor',
     'bitcoinSegwitAccountKey',

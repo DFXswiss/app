@@ -776,6 +776,66 @@
       "description": "The words, mobile"
     },
     {
+      "id": "words-check",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-check",
+      "description": "Voluntary self-check: first position with four choices"
+    },
+    {
+      "id": "words-check-mobile",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-check",
+      "description": "Self-check, mobile"
+    },
+    {
+      "id": "words-check-wrong",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-check-wrong",
+      "description": "Self-check after a wrong choice"
+    },
+    {
+      "id": "words-check-wrong-mobile",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-check-wrong",
+      "description": "Wrong choice, mobile"
+    },
+    {
+      "id": "words-check-right",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-check-right",
+      "description": "Self-check after a right choice, next position"
+    },
+    {
+      "id": "words-check-right-mobile",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-check-right",
+      "description": "Right choice, mobile"
+    },
+    {
+      "id": "words-check-missed",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-check-missed",
+      "description": "Self-check ended with at least one wrong choice"
+    },
+    {
+      "id": "words-check-missed-mobile",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-check-missed",
+      "description": "Ended with a wrong choice, mobile"
+    },
+    {
+      "id": "words-check-passed",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-check-passed",
+      "description": "Self-check ended with every choice right at once"
+    },
+    {
+      "id": "words-check-passed-mobile",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-check-passed",
+      "description": "Every choice right, mobile"
+    },
+    {
       "id": "words-closed",
       "source": "src/components/home/wallet/passkey-words-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-hidden",
