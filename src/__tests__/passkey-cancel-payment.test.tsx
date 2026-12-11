@@ -185,9 +185,11 @@ describe('Cancel payment on the transaction page', () => {
     fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
     expect(screen.getByText(CANCEL_SENDING)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: CANCEL_CONFIRM })).not.toBeInTheDocument();
+    // The submit was made before its answer is given.
+    await act(async () => undefined);
+    expect(mockSend).toHaveBeenCalledWith(PREPARED);
     await act(async () => sent({ txid: SIGNED.txid }));
     await settle();
-    expect(mockSend).toHaveBeenCalledWith(PREPARED);
     expect(mockRelease).not.toHaveBeenCalled();
     expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
     expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(CANCELLATION_TEXTS.pending);
@@ -290,12 +292,14 @@ describe('Cancel payment on the transaction page', () => {
     const view = await renderPage();
     await openReview();
     fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    // The submit is in flight when the page is left.
+    await act(async () => undefined);
+    expect(mockSend).toHaveBeenCalledWith(PREPARED);
     expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
     view.unmount();
     await act(async () => sent({ txid: SIGNED.txid }));
     await settle();
     // The submitted cancellation is not released, and the left page does not reload wallet-api's answer.
-    expect(mockSend).toHaveBeenCalledWith(PREPARED);
     expect(mockRelease).not.toHaveBeenCalled();
     expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(CANCEL_SENT)).not.toBeInTheDocument();
