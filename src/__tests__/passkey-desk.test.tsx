@@ -762,6 +762,18 @@ describe('PasskeyDesk', () => {
     expect(totalButton()).toHaveTextContent('12.00 CHF');
   });
 
+  it('drops a wallet failure that arrives after the wallet was closed', async () => {
+    let fail: (reason: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)));
+    open();
+    await renderDesk();
+    // Closed with no newer session: the failing load is still the newest one, but its session is gone.
+    await act(async () => setOpenPasskey(undefined));
+    await act(async () => fail(new Error('late offline')));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-chart-error')).not.toBeInTheDocument();
+  });
+
   it('drops wallet data that arrives after the session changed', async () => {
     let finish: (value: unknown) => void = () => undefined;
     mockGetConfig.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
@@ -1158,6 +1170,58 @@ describe('PasskeyDesk', () => {
     });
     await browse('/wallet');
   }
+
+  it('paints only the newest account answer when an older load answers or fails after it', async () => {
+    const queued = {
+      txid: 'q'.repeat(64),
+      prepareId: 'prep-q',
+      status: 'queued',
+      amount: 5000,
+      fee: 141,
+      destination: PAY,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: null,
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 0,
+      reason: null,
+    };
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+
+    // The reload after the first send waits for its answer; the reload after the second send answers first.
+    const older: Array<{ resolve: (value: unknown) => void; reject: (reason: unknown) => void }> = [];
+    const holdOnce = () =>
+      mockGetAccount.mockImplementationOnce(() => new Promise((resolve, reject) => older.push({ resolve, reject })));
+    holdOnce();
+    await sendFromPanel();
+    mockGetAccount.mockImplementationOnce(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+      ...(await account(2)(body)),
+      unresolvedPayment: queued,
+      outgoing: [queued],
+    }));
+    await sendFromPanel();
+    expect(await screen.findByTestId('passkey-outgoing')).toHaveTextContent('Being sent');
+
+    // The older answer arrives last, without the payment: the desk keeps the newer one.
+    await act(async () => older[0].resolve(await account(2)({ receiveAddresses: mockReceiveAddresses })));
+    expect(screen.getByTestId('passkey-outgoing')).toHaveTextContent('Being sent');
+
+    // An older load that fails after a newer one reports nothing either.
+    holdOnce();
+    await sendFromPanel();
+    mockGetAccount.mockImplementationOnce(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+      ...(await account(2)(body)),
+      outgoing: [queued],
+    }));
+    await sendFromPanel();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await act(async () => older[1].reject(new Error('late failure')));
+    expect(screen.queryByTestId('passkey-chart-error')).not.toBeInTheDocument();
+    expect(totalButton()).toHaveTextContent('12.00 CHF');
+    expect(screen.getByTestId('passkey-outgoing')).toBeInTheDocument();
+  });
 
   it('drops the total and fiat row as soon as a reload or a send starts, while discovery still runs', async () => {
     open();

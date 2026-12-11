@@ -340,6 +340,8 @@ export default function PasskeyDesk({
   const wordsKeys = useRef<KeyRing | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const accountTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Counts the account loads of this desk; see loadWallet.
+  const accountLoad = useRef(0);
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
   const currentPage = useRef(page);
@@ -480,16 +482,30 @@ export default function PasskeyDesk({
   // the gap-limit scan, answers balance, history, the unresolved and outgoing payments, and chooses the receive index;
   // this device checks that index and derives the address itself. The watched addresses then feed the balance
   // history (total and chart, see the effect below). While wallet-api is still syncing, the desk asks again.
+  // Only the newest load may paint or schedule: the poll while wallet-api syncs and the reload after a failed payment
+  // can overlap, and an older answer arriving last would show a state from before the newer one. A load that a newer
+  // one replaced ends quietly, also when it fails.
   async function loadWallet(session: OpenPasskey, attempt = 0): Promise<void> {
     clearAccountTimer();
+    const load = ++accountLoad.current;
+    const newest = () => load === accountLoad.current;
+    try {
+      await loadAccount(session, attempt, newest);
+    } catch (caught) {
+      if (newest()) throw caught;
+    }
+  }
+
+  async function loadAccount(session: OpenPasskey, attempt: number, newest: () => boolean): Promise<void> {
     const api = walletApiRef.current;
     const config = await api.getConfig();
-    if (!isLive(session)) return;
+    if (!newest() || !isLive(session)) return;
     const enabled = enabledFamilies(config);
     setFamilies(enabled);
     if (!enabled.includes('bitcoin') || !canUseKeys(session)) return;
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
     const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
+    if (!newest()) return;
     const receiveIndex = answeredReceiveIndex(session.keys, answer);
     // Stored on the session even when this desk is gone, so a later payment still uses this receive index. An answer
     // without an index keeps the last one.
