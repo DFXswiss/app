@@ -1208,6 +1208,12 @@
       "description": "The payment was refused (desktop)"
     },
     {
+      "id": "desk-send-submit-refused-reason",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-submit-refused-reason",
+      "description": "The payment was refused, with the reason of its code (desktop)"
+    },
+    {
       "id": "desk-send-submit-unknown",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-submit-unknown",
@@ -1434,6 +1440,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-refused",
       "description": "The payment was refused (phone)"
+    },
+    {
+      "id": "phone-send-submit-refused-reason",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-refused-reason",
+      "description": "The payment was refused, with the reason of its code (phone)"
     },
     {
       "id": "phone-send-submit-unknown",

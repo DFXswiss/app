@@ -767,6 +767,29 @@ test.describe('Passkey wallet', () => {
         await shootFitted(page, sendShot(viewport.tag, `send-${submit.mode}`), review);
       });
     }
+
+    test(`names the reason of a refused submit without wallet-api's sentence at ${viewport.width}×${viewport.height}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await installHandbookSend(page, 'submit-refused-reason');
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const amount = await openSendAmount(page);
+      await amount.getByLabel('Amount (sats)').fill('15000');
+      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      const review = page.getByTestId('passkey-send-review');
+      await review.getByRole('button', { name: 'Confirm and send' }).click();
+      const notice = page.getByTestId('passkey-send-confirmed-error');
+      await expect(notice).toContainText('The payment was refused.');
+      await expect(notice).toContainText('This payment has expired. Nothing was sent. Please start it again.');
+      await expect(notice).not.toContainText('PrepareExpired');
+      // No sentence of wallet-api, so no retryable flag: a refusal of its own is final.
+      await expect(review.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+      await expect(review.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+      await shootFitted(page, sendShot(viewport.tag, 'send-submit-refused-reason'), review);
+    });
   }
 
   for (const viewport of [

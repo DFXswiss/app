@@ -548,6 +548,7 @@ type HandbookSendMode =
   | 'confirmed-error'
   | 'submit-unknown'
   | 'submit-refused'
+  | 'submit-refused-reason'
   | 'insufficient';
 
 // Replaces only the desk send callback. wallet-api still answers fees; nothing is signed or broadcast.
@@ -598,6 +599,14 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
             userMessage: 'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
             retryable: true,
           },
+        });
+      }
+      if (next === 'submit-refused-reason') {
+        // A refusal without wallet-api's sentence: the BitcoinSubmitError keeps wallet-api's ApiException as the
+        // cause, here PrepareExpired (410), whose text the notice shows as the reason line (M-14).
+        throw Object.assign(new Error('wallet-api refused the transaction'), {
+          code: 'submit-refused',
+          cause: Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' }),
         });
       }
       if (next === 'sending') return new Promise(() => undefined);
