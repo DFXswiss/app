@@ -338,10 +338,10 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
   `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links and `RealUnitCustomerExport` for the RealUnit customer export (the comment
-  there names each with its reason). When you change it,
-  update in the same pull request every place that names the enabled processes: its comment there, the same list in
-  `env/api.env`, this README,
+  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export and
+  `PartnerPaymentSummary` for the Partner Wallets dashboard (the comment there names each with its reason). When you
+  change it, update in the same pull request every place that names the enabled processes: its comment there, the
+  same list in `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
   `DISABLED_PROCESSES` and the process names). A stale list there claims a coverage the run does
   not have (#1684).
