@@ -201,6 +201,9 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   and the receipt and export buttons show, and a receipt or export answered with 403 `WalletFeatureDisabled` shows as
   a failed download. `src/__tests__/passkey-business-history.test.tsx` and
   `src/__tests__/passkey-business-detail.test.tsx` test both positions.
+- `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" and the sheet
+  cannot open; it has no route and no backend request of its own (the data are derived on the device), and
+  `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
 - `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both

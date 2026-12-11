@@ -127,6 +127,9 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // Pure and offline: public watch-only data of the unlocked key ring (M-04, packages#296).
+    'bitcoinAccountDescriptor',
+    'bitcoinSegwitAccountKey',
     // A pure check of a text on this device (is it a key or recovery words?): no data, no connection.
     'looksLikePlaintextSecret',
     // The password rule of a new wallet password (minimum length), checked on the device; no request.

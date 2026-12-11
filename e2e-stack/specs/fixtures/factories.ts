@@ -1480,9 +1480,18 @@ export async function createPaymentLink(
       ],
       ['Sell', true, 0, deposit.id, user.id, TEST_IBAN, fiatId, bankDataId, 0, 0],
     );
+    // A route the API creates has its label row (`route`); the pay request names it (`link.route.route.label` in
+    // PaymentLinkService.createPayRequest) and fails without one.
+    const labelId = await insertReturningId('route', ['label'], [`e2e-route-${tag}`]);
+    await queryRows(`UPDATE deposit_route SET "routeId" = $1 WHERE id = $2`, [labelId, routeId]);
   }
 
-  const uniqueId = `pl${tag}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 32);
+  // The API's format (Util.createUniqueId): prefix, underscore, lower-case characters. The lnurlp forwarder
+  // tells a payment link from a Lightning deposit by the `pl_` / `plp_` prefix.
+  const uniqueId = `pl_${tag}`
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 32);
   const paymentLinkId = await insertReturningId(
     'payment_link',
     ['routeId', 'uniqueId', 'status', 'mode', 'webhookFailCount', 'label', 'externalId'],
@@ -1492,7 +1501,10 @@ export async function createPaymentLink(
   let paymentId: number | undefined;
   const amount = options.amount ?? 25;
   const fiatId = await resolveFiatId(options.currency ?? 'CHF');
-  const paymentUid = `plp${tag}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 32);
+  const paymentUid = `plp_${tag}`
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 32);
   const expiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
   paymentId = await insertReturningId(
     'payment_link_payment',
@@ -1501,6 +1513,22 @@ export async function createPaymentLink(
   );
 
   return { paymentLinkId, uniqueId, paymentId, routeId };
+}
+
+/**
+ * Opens the account's Lightning payment routes to anonymous invoices, as DFX staff do for a merchant: the setting
+ * `allowAnonymousInvoices` lives in `user_data.paymentLinksConfig`, and no customer endpoint writes it. Since
+ * DFXswiss/backend#6213 the public screens /invoice and /stickers find a route only when its owner has it.
+ */
+export async function openToAnonymousInvoices(userDataId: number): Promise<void> {
+  const row = await queryOne<{ paymentLinksConfig: string | null }>(
+    `SELECT "paymentLinksConfig" FROM user_data WHERE id = $1`,
+    [userDataId],
+  );
+  const config = row?.paymentLinksConfig ? JSON.parse(row.paymentLinksConfig) : {};
+  await updateById('user_data', userDataId, {
+    paymentLinksConfig: JSON.stringify({ ...config, allowAnonymousInvoices: true }),
+  });
 }
 
 // ---------------------------------------------------------------------------
