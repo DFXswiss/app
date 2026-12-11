@@ -10,7 +10,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useHardwareKeyAdminGuard } from 'src/hooks/guard.hook';
+import { useAdminGuard } from 'src/hooks/guard.hook';
 import { HardwareKeyPath, HardwareKeyState, StaffHardwareKey, useHardwareKeyAdmin } from 'src/hooks/hardware-key.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { formatSwissDateTime } from 'src/util/utils';
@@ -43,10 +43,9 @@ function pathOf(key: StaffHardwareKey, t: (key: string) => string): string {
 
 // Administration of the staff YubiKeys: revoke active keys (staff add their keys themselves, active at once), and
 // approve or reject the keys in status Pending (no registration writes that status; such a key waits for an admin
-// decision). The session itself carries a hardware-key proof (the route is behind the gate). Admin and SuperAdmin,
-// as the API's hardware-key administration.
+// decision). The session itself carries a hardware-key proof (the route is behind the gate).
 export default function AdminHardwareKeysScreen(): JSX.Element {
-  useHardwareKeyAdminGuard();
+  useAdminGuard();
   const { translate } = useSettingsContext();
   const t = (key: string, params?: Record<string, string>) => translate(NS, key, params);
   useLayoutOptions({ title: t('Hardware keys'), backButton: true, noMaxWidth: true });
@@ -121,9 +120,10 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
         return {
           title: t('Revoke this key?'),
           // per key: the same YubiKey on the other path is another key and stays active. Every API process refreshes
-          // its list of active keys every 30 seconds, so the key stops working within half a minute
+          // its list of active keys; the API refuses a revoked key within 45 seconds in every process, so the dialog
+          // says "within a minute"
           message: t(
-            'The key {{fingerprint}} of {{person}} ({{path}}) stops working within half a minute. The other keys of {{person}} stay active, also the same YubiKey on the other path, and must be revoked separately.',
+            'The key {{fingerprint}} of {{person}} ({{path}}) stops working within a minute. The other keys of {{person}} stay active, also the same YubiKey on the other path, and must be revoked separately.',
             params,
           ),
           label: t('Revoke'),

@@ -64,10 +64,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
   ),
 }));
 
-jest.mock('src/hooks/guard.hook', () => ({
-  SUPPORT_DASHBOARD_ROLES: ['Admin', 'Compliance', 'Support'],
-  HARDWARE_KEY_ADMIN_ROLES: ['Admin', 'SuperAdmin'],
-}));
+jest.mock('src/hooks/guard.hook', () => ({ SUPPORT_DASHBOARD_ROLES: ['Admin', 'Compliance', 'Support'] }));
 
 jest.mock('src/contexts/app-handling.context', () => ({
   CloseType: { CANCEL: 'cancel' },
@@ -501,9 +498,8 @@ describe('Navigation', () => {
       expect(linkLabels().filter((label) => staffLinks.includes(label))).toEqual(expected);
     });
 
-    // the API admits Admin and SuperAdmin to its hardware-key administration
-    it.each(['Admin', 'SuperAdmin'])('links %s to the hardware-key administration', (role) => {
-      mockSession = { role };
+    it('links an Admin to the hardware-key administration', () => {
+      mockSession = { role: 'Admin' };
       renderNavigation({ title: 'Login' });
       openMenu();
 

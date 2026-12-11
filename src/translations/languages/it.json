@@ -2030,7 +2030,7 @@
     "The YubiKey {{fingerprint}} of {{person}} will not open the staff area.": "La YubiKey {{fingerprint}} di {{person}} non aprirà l'area del personale.",
     "Reject": "Rifiuta",
     "Revoke this key?": "Revocare questa chiave?",
-    "The key {{fingerprint}} of {{person}} ({{path}}) stops working within half a minute. The other keys of {{person}} stay active, also the same YubiKey on the other path, and must be revoked separately.": "La chiave {{fingerprint}} di {{person}} ({{path}}) smette di funzionare entro mezzo minuto. Le altre chiavi di {{person}} restano attive, anche la stessa YubiKey sull'altro percorso, e vanno revocate separatamente.",
+    "The key {{fingerprint}} of {{person}} ({{path}}) stops working within a minute. The other keys of {{person}} stay active, also the same YubiKey on the other path, and must be revoked separately.": "La chiave {{fingerprint}} di {{person}} ({{path}}) smette di funzionare entro un minuto. Le altre chiavi di {{person}} restano attive, anche la stessa YubiKey sull'altro percorso, e vanno revocate separatamente.",
     "Revoke": "Revoca",
     "The hardware keys could not be loaded.": "Non è stato possibile caricare le chiavi hardware.",
     "The change could not be saved. The lists show the current state; please try again.": "Non è stato possibile salvare la modifica. Gli elenchi mostrano lo stato attuale; riprova.",

@@ -2030,7 +2030,7 @@
     "The YubiKey {{fingerprint}} of {{person}} will not open the staff area.": "Der YubiKey {{fingerprint}} von {{person}} öffnet den Mitarbeiterbereich nicht.",
     "Reject": "Ablehnen",
     "Revoke this key?": "Diesen Schlüssel sperren?",
-    "The key {{fingerprint}} of {{person}} ({{path}}) stops working within half a minute. The other keys of {{person}} stay active, also the same YubiKey on the other path, and must be revoked separately.": "Der Schlüssel {{fingerprint}} von {{person}} ({{path}}) funktioniert innerhalb einer halben Minute nicht mehr. Die anderen Schlüssel von {{person}} bleiben aktiv, auch derselbe YubiKey auf dem anderen Weg, und müssen einzeln gesperrt werden.",
+    "The key {{fingerprint}} of {{person}} ({{path}}) stops working within a minute. The other keys of {{person}} stay active, also the same YubiKey on the other path, and must be revoked separately.": "Der Schlüssel {{fingerprint}} von {{person}} ({{path}}) funktioniert innerhalb einer Minute nicht mehr. Die anderen Schlüssel von {{person}} bleiben aktiv, auch derselbe YubiKey auf dem anderen Weg, und müssen einzeln gesperrt werden.",
     "Revoke": "Sperren",
     "The hardware keys could not be loaded.": "Die Hardware-Schlüssel konnten nicht geladen werden.",
     "The change could not be saved. The lists show the current state; please try again.": "Die Änderung konnte nicht gespeichert werden. Die Listen zeigen den aktuellen Stand; bitte versuche es erneut.",

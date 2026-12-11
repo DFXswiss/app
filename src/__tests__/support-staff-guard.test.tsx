@@ -3,7 +3,6 @@
 // API's canManagePartnerOnboardingFee capability instead of a role. useDebugQueryGuard is pinned against the API's
 // RoleGuard(UserRole.DEBUG) hierarchy (Debug, Support, Compliance, Admin, SuperAdmin). useSupportStaffGuard is pinned against
 // SUPPORT_DASHBOARD_ROLES by asserting MARKETING is rejected while ADMIN/COMPLIANCE/SUPPORT pass.
-// useHardwareKeyAdminGuard is pinned against the API's hardware-key administration (Admin, SuperAdmin).
 
 let mockIsLoggedIn = true;
 let mockIsInitialized = true;
@@ -47,12 +46,10 @@ import { UserRole } from '@dfx.swiss/react';
 import { SessionUserProvider } from 'src/contexts/session-user.context';
 import {
   DEBUG_QUERY_ROLES,
-  HARDWARE_KEY_ADMIN_ROLES,
   useAddressGuard,
   useAdminGuard,
   useComplianceGuard,
   useDebugQueryGuard,
-  useHardwareKeyAdminGuard,
   useKycLevelGuard,
   usePartnerOnboardingFeeGuard,
   useRealunitGuard,
@@ -260,37 +257,6 @@ describe('guard.hook', () => {
     it('does not navigate while it is inactive', () => {
       mockSession = { role: 'User', address: '0x1' };
       renderHook(() => useDebugQueryGuard('/', false));
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-  });
-
-  // The admin page of the staff YubiKeys: the API admits Admin and SuperAdmin to its hardware-key administration
-  describe('useHardwareKeyAdminGuard', () => {
-    it('admits exactly the roles of the API hardware-key administration', () => {
-      expect(HARDWARE_KEY_ADMIN_ROLES).toEqual(['Admin', 'SuperAdmin']);
-    });
-
-    it.each([['Admin'], ['SuperAdmin']])('does not navigate for %s', (role) => {
-      mockSession = { role, address: '0x1' };
-      renderHook(() => useHardwareKeyAdminGuard());
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    it.each([['Compliance'], ['Support'], ['Debug'], ['User']])('navigates for %s', (role) => {
-      mockSession = { role, address: '0x1' };
-      renderHook(() => useHardwareKeyAdminGuard('/denied'));
-      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
-    });
-
-    it('navigates to the home page when not logged in', () => {
-      mockIsLoggedIn = false;
-      renderHook(() => useHardwareKeyAdminGuard());
-      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
-    });
-
-    it('does not navigate while it is inactive', () => {
-      mockSession = { role: 'User', address: '0x1' };
-      renderHook(() => useHardwareKeyAdminGuard('/', false));
       expect(mockNavigate).not.toHaveBeenCalled();
     });
   });

@@ -1,5 +1,5 @@
 import { useAuthContext, UserRole, useSessionContext, useUserContext } from '@dfx.swiss/react';
-import { HARDWARE_KEY_ADMIN_ROLES, SUPPORT_DASHBOARD_ROLES } from 'src/hooks/guard.hook';
+import { SUPPORT_DASHBOARD_ROLES } from 'src/hooks/guard.hook';
 import {
   DfxIcon,
   IconColor,
@@ -338,7 +338,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role && HARDWARE_KEY_ADMIN_ROLES.includes(session.role) && (
+              {session?.role === UserRole.ADMIN && (
                 <NavigationLink
                   icon={IconVariant.SETTINGS}
                   label={translate('screens/hardware-key', 'Hardware keys')}

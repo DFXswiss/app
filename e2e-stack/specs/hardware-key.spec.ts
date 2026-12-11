@@ -601,7 +601,8 @@ test.describe('Staff hardware-key login', () => {
       page,
     }) => {
       const staff = await staffWithWebAuthn(page, 49);
-      // no re-check by itself: "Try again" is the step under test
+      // no re-check by itself: "Try again" is the step under test, so the clock is paused once the page is open
+      // (install() alone keeps it running in real time); the helper stand-in refuses at once and needs no timer
       await page.clock.install();
       let answered: boolean | undefined;
       await page.route(
@@ -616,6 +617,7 @@ test.describe('Staff hardware-key login', () => {
       );
 
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await page.clock.pauseAt(new Date(Date.now() + 1000));
       await page.getByRole('button', { name: 'Add this YubiKey' }).click({ timeout: 15000 });
 
       await expect(page.getByRole('heading', { name: 'Connection problem' })).toBeVisible();
