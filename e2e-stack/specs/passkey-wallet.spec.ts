@@ -51,7 +51,6 @@ import {
   openReceiveAddress,
   openSendAmount,
   openWallet,
-  PASSKEY_PAGE_ORIGIN,
   registerWallet,
   reloadUntilShown,
   walletPage,
