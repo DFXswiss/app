@@ -8,6 +8,7 @@ import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
+import RootRoute from './components/root-route';
 import { AppHandlingContextProvider, AppParams, CloseMessageData } from './contexts/app-handling.context';
 import { BalanceContextProvider } from './contexts/balance.context';
 import { OrderUIContextProvider } from './contexts/order-ui.context';
@@ -163,7 +164,7 @@ export const Routes = [
     children: [
       {
         index: true,
-        element: <HomeScreen />,
+        element: <RootRoute />,
       },
       {
         path: 'account',

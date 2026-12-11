@@ -2,8 +2,9 @@
 // with new params) must NOT recreate the router or re-navigate to the service's home route.
 // Mounts the REAL App component (the shared engine behind MainWidget/MainLib) with a REAL
 // createMemoryRouter, capturing the created router instance via a spy routerFactory. Every
-// context provider App.tsx renders directly, plus the two non-lazy screens it statically
-// imports (HomeScreen, ErrorScreen), is mocked to a trivial pass-through/stub — this test is
+// context provider App.tsx renders directly, plus the statically imported components it renders
+// here (among them RootRoute, HomeScreen and ErrorScreen), is mocked to a trivial pass-through/stub —
+// this test is
 // scoped to App.tsx's own router-lifecycle logic, not to any screen's business logic. Other
 // lazy-loaded screens are never required (React.lazy only imports on actual navigation, and
 // this test never navigates to a route that resolves to one).
@@ -85,6 +86,11 @@ jest.mock('../components/deleted-address-notice', () => ({
 
 jest.mock('../components/layout-wrapper', () => ({
   LayoutWrapper: ({ children }: any) => children,
+}));
+
+jest.mock('../components/root-route', () => ({
+  __esModule: true,
+  default: () => <div data-testid="root-route">root</div>,
 }));
 
 jest.mock('../screens/home.screen', () => ({

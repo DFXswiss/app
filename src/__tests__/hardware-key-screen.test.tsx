@@ -27,6 +27,7 @@ jest.mock('src/components/hardware-key/hardware-key-gate', () => ({
 }));
 
 import { render, screen } from '@testing-library/react';
+import type { JSX } from 'react';
 import HardwareKeyScreen, { STAFF_HOME } from 'src/screens/hardware-key.screen';
 import { HARDWARE_KEY_ROLES } from 'src/util/hardware-key-session';
 
@@ -53,7 +54,7 @@ describe('HardwareKeyScreen', () => {
     },
   );
 
-  it('sends the RealUnit role to the home page while the RealUnit dashboard leaves it out', () => {
+  it('sends the RealUnit role to the root while the RealUnit dashboard leaves it out', () => {
     mockSession = { role: 'RealUnit' };
     render(<HardwareKeyScreen />);
     expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true });
@@ -67,13 +68,13 @@ describe('HardwareKeyScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/realunit', { replace: true });
   });
 
-  it('goes to the home page for a role without a staff screen', () => {
+  it('goes to the root for a role without a staff screen', () => {
     mockSession = { role: 'User' };
     render(<HardwareKeyScreen />);
     expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true });
   });
 
-  it('goes to the home page for a session without role', () => {
+  it('goes to the root for a session without role', () => {
     mockSession = undefined;
     render(<HardwareKeyScreen />);
     expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true });

@@ -248,7 +248,7 @@ describe('guard.hook', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
     });
 
-    it('navigates to the home page when not logged in', () => {
+    it('navigates to the root when not logged in', () => {
       mockIsLoggedIn = false;
       renderHook(() => useDebugQueryGuard());
       expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });

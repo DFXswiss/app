@@ -35,8 +35,8 @@ async function run(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Run' }).click();
 }
 
-async function expectRedirectedHome(page: Page, message: string): Promise<void> {
-  await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/');
+async function expectRedirectedAccount(page: Page, message: string): Promise<void> {
+  await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/account');
 }
 
 /** The answer of the API to a query, sent directly; polls while the process map is changing. */
@@ -61,21 +61,21 @@ test.describe('Support debug query', () => {
     await cleanupCreatedData();
   });
 
-  test('/support/debug sends a customer back to the home page', async ({ page }) => {
+  test('/support/debug sends a customer to the account page', async ({ page }) => {
     const customer = await createUser({ tag: 'debug-query-customer', language: 'EN' });
 
     await gotoWithSession(page, PATH, customer.jwt);
 
-    await expectRedirectedHome(page, 'a customer may not open the debug query');
+    await expectRedirectedAccount(page, 'a customer may not open the debug query');
   });
 
-  test('/support/debug sends a RealUnit staff member back to the home page', async ({ page }) => {
+  test('/support/debug sends a RealUnit staff member to the account page', async ({ page }) => {
     // RealUnit is staff, but not above Debug in the API's role hierarchy
     const { jwt } = await loginAs('RealUnit');
 
     await gotoWithSession(page, PATH, jwt);
 
-    await expectRedirectedHome(page, 'RealUnit may not open the debug query');
+    await expectRedirectedAccount(page, 'RealUnit may not open the debug query');
   });
 
   for (const role of ['Debug', 'Support', 'Compliance', 'Admin'] as TestRole[]) {

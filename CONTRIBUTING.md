@@ -201,6 +201,9 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/App.tsx`), so neither the screen nor a device SDK loads and no wallet-api request is made, and the wallet
   settings show no entry; `src/__tests__/app-routes.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test
   both positions.
+- `rootLoginRedirect`: when it is off, the root shows the home screen for every visitor; it has no route, menu entry or
+  request of its own. Back on the first page of `/login`, `/login/wallet` or `/connect` still opens the home screen at
+  `/`; `src/__tests__/root-route.test.tsx` and `src/__tests__/home-screen.test.tsx` test both positions and Back.
 - `passwordWallet`: when it is off, a passkey wallet session without keys gets the old answer "This passkey did not
   unlock the wallet" without the app asking `GET /v1/wallet/seed`, a registration does not ask wallet-api for a
   password account, and no password step shows; `src/__tests__/connect-passkey.test.tsx` tests both positions. When

@@ -372,19 +372,56 @@ test.describe('Auth area e2e', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // / — HomeScreen root (feature-tree page id falls back to FeatureTree[0] = 'home')
+  // / — bare top-level root redirects by session; a query keeps the HomeScreen root
   // ---------------------------------------------------------------------------
 
-  test('/ renders home service tiles (buy/sell/swap) when logged out', async ({ page }) => {
+  test('/ redirects a signed-out visitor to the login screen', async ({ page }) => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
 
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
+  });
+
+  test('/?lang=en keeps the home service tiles for a signed-out visitor', async ({ page }) => {
+    await page.goto('/?lang=en');
+    await page.waitForLoadState('networkidle');
+
     expect(normPath(new URL(page.url()).pathname)).toBe('/');
-    // Root page uses dfxStyle hero copy + home tiles (img fragments from feature-tree).
     await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
     await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
     await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
     await expect(page.locator('img[src*="swap"]')).toBeVisible();
+  });
+
+  test('a root query keeps the home screen after parameter removal and browser Back', async ({ page }) => {
+    await page.goto('/?lang=en');
+    await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => new URL(page.url()).search).toBe('');
+
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await page.locator('#dfx-navigation-menu').getByText('Buy', { exact: true }).click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).not.toBe('/');
+    await page.goBack();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/');
+    await expect(page.locator('img[src*="dfx.swiss/images/app/"]').first()).toBeAttached({ timeout: 15000 });
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
+  });
+
+  test('/ redirects a visitor who signed in through the UI to the account screen', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const { walletName } = await createInvitationWallet('root-account-redirect');
+    const customer = await createUser({ tag: 'root-account-redirect', language: 'EN' });
+    await signInByMailThroughInvitation(page, walletName, required(customer.mail, 'existing customer mail'));
+
+    await page.goto('/');
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/account');
+    await expect(page.getByText('Account', { exact: true }).first()).toBeVisible({ timeout: 15000 });
   });
 
   // ---------------------------------------------------------------------------
@@ -1312,8 +1349,14 @@ test.describe('Auth area e2e', () => {
     await page.goto(`${frontend}/?feature=Passkey&lang=en`);
     await expect(page.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
 
+    // A bare root in a frame stays on the start page instead of redirecting to login.
+    let app = await framed(`${frontend}/`);
+    await expect(app.locator('img[src*="dfx.swiss/images/app/"]').first()).toBeAttached({ timeout: 20000 });
+    await expect(app.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
+    expect(normPath(new URL(appFrame().url()).pathname)).toBe('/');
+
     // Framed: the start page shows its services but neither the Wallet tile nor the menu entry Wallet.
-    let app = await framed(`${frontend}/?feature=Passkey&lang=en`);
+    app = await framed(`${frontend}/?feature=Passkey&lang=en`);
     // The service tiles load their pictures from dfx.swiss, which this harness answers empty: attached, not visible.
     await expect(app.locator('img[src*="dfx.swiss/images/app/"]').first()).toBeAttached({ timeout: 20000 });
     await expect(app.getByAltText('Wallet', { exact: true })).toHaveCount(0);
