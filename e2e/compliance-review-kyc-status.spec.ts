@@ -687,21 +687,26 @@ test.describe('Compliance review KYC and AML actions', () => {
       fullPage: true,
     });
 
-    await page
-      .locator('select')
-      .filter({ has: page.locator('option[value="Akzeptiert"]') })
-      .selectOption('Akzeptiert');
+    const decision = page.locator('select').filter({ has: page.locator('option[value="Akzeptiert"]') });
+    await decision.selectOption('Akzeptiert');
     await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
 
+    // the screenshot is the viewport: the chosen decision has to be in it
+    await decision.scrollIntoViewIfNeeded();
+    await expect(decision).toBeInViewport();
     await expect(page).toHaveScreenshot('compliance-review-bank-data-customer-accept.png', {
       fullPage: true,
     });
 
     const saveButton = page.getByRole('button', { name: 'Speichern', exact: true });
     await saveButton.click();
-    await expect(page.getByText('Bank data could not be updated')).toBeVisible();
+    const saveError = page.getByText('Bank data could not be updated');
+    await expect(saveError).toBeVisible();
     await expect(saveButton).toBeEnabled();
 
+    // the error hint sits above the panel: it has to be in the viewport the screenshot takes
+    await saveError.scrollIntoViewIfNeeded();
+    await expect(saveError).toBeInViewport();
     await expect(page).toHaveScreenshot('compliance-review-bank-data-customer-save-error.png', {
       fullPage: true,
     });
