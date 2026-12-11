@@ -37,6 +37,11 @@ jest.mock('../contexts/window.context', () => ({
   useWindowContext: () => ({}),
 }));
 
+jest.mock('../contexts/session-user.context', () => ({
+  SessionUserProvider: ({ children }: any) => children,
+  useSessionUser: () => ({}),
+}));
+
 jest.mock('../contexts/balance.context', () => ({
   BalanceContextProvider: ({ children }: any) => children,
   useBalanceContext: () => ({ getBalances: () => [], readBalances: () => undefined, hasBalance: false }),
