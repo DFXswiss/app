@@ -696,9 +696,22 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The partner onboarding-fee full-stack cases write the role, the ref and the starting status
   themselves.** `e2e-stack/specs/partner.spec.ts` elevates the Partner wallet's role by SQL (via
   `loginAs`), writes the partner's `ref` by SQL and restores it afterwards, sets the customer's status
-  to `NA` by SQL, and for the conflict case writes the customer's `usedRef` to another ref by SQL. A
-  green run does not prove how an account becomes a Partner, how a partner gets its ref, or how a
-  customer becomes attributed to another referrer.
+  to `NA` by SQL, and for the conflict case and the customer-overview case writes a customer's `usedRef`
+  to another ref by SQL. A green run does not prove how an account becomes a Partner, how a partner gets
+  its ref, or how a customer becomes attributed to another referrer. The customer-overview case with a
+  charged fee writes its starting state by SQL after the fee was assigned through the screen: a paid-out
+  buy (`createTransaction`), the buy's referral columns (`usedRef`, `refFactor`, `refProvision`,
+  `amountInEur`), a used `fee_claim` of the onboarding fee and a `Complete` bonus `ref_reward` of the
+  partner, and it attributes 20 further customers to the partner's ref by SQL for the second page. A green
+  run does not prove that the buy processing, the fee booking or the reward jobs write these rows; it proves
+  what the overview shows for them.
+- **The partner customer-overview visual answers every API call itself.** `e2e/partner-customer-overview.spec.ts`
+  builds a JWT with role `Partner`, answers `GET /v1/partner/onboardingFee/amounts`, `GET /v1/partner/customers`,
+  `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers, buys and commissions
+  (fake addresses, ids 92101 and up), answers the bootstrap GETs, `/v2/user` (with the capabilities
+  `canManagePartnerOnboardingFee` and `canViewPartnerCustomerOverview` granted) and the client-error report
+  `POST /v1/log/clientError`, and asserts that no other request was made. A green run proves how the overview renders those answers, not that the API reports these states for
+  any customer, nor that the API grants the capabilities to a Partner.
 - **The settings verification-call visual spec answers GET /v2/user itself.**
   `e2e/settings-verification-call.spec.ts` fulfils `/v2/user` with three synthetic kyc payloads
   (`phoneCallAccepted` unset / true / false) and fulfils the Settings bootstrap GETs
@@ -1139,50 +1152,6 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   After the words are shown, the recovery shot replaces `crypto.getRandomValues` in the page with one that returns zero bytes, so the self-check always asks positions 1, 2 and 3 and offers the choices in one order (desktop and mobile); a green run does not prove the random positions and choices a user gets.
 - **`e2e/passkey-login.spec.ts` and `src/__tests__/passkey-welcome.test.tsx`: the welcome help link is not followed.**
   Both check only the `href` of «How to open your wallet with your 12 words, without DFX» (`https://docs.dfx.swiss/<language>/wallet-exit.html`) and its new-tab attributes, and so does the full-stack case of `e2e-stack/specs/passkey-wallet.spec.ts`; a green run does not prove that docs.dfx.swiss serves that page.
-- **The emergency recovery-word full-stack cases plant a passkey and refuse wallet-api.**
-  `e2e-stack/specs/passkey-emergency-words.spec.ts` (M-03 part A) opens `/wallet` on the loc relying party through
-  the forwarder with a Chromium virtual authenticator, creates a resident passkey with `navigator.credentials.create`
-  in the page before the visitor's clicks (the starting state: a passkey already on the device), and refuses every
-  request to `/v1/wallet/*` with `page.route` (`connectionrefused`), like a wallet-api that is down. Four cases use
-  the authenticator of `e2e-stack/specs/passkey-virtual-authenticator.ts` (fixed PRF bytes); the case without PRF
-  adds a virtual authenticator without that wrapper and an init script that keeps the browser's `extension:prf`
-  report true and reports user activation as active. A green run proves that the visitor reaches the 12 words, a
-  `bcrt1q` first receive address and the text to compare it through the six confirmations and the passkey; that the
-  same passkey gives the same words again; that the export sends no request to wallet-api; that a login without an
-  answer from wallet-api highlights the link; that a prompt which ends without a passkey (no passkey on the device;
-  the browser answers NotAllowedError) shows the closed-prompt message, no words, and reaches the words on the next
-  try; that an authenticator without PRF output shows the no-PRF message and no words; and that the voluntary
-  self-check (M-22) in the emergency dialog hides the words, rejects a wrong choice, ends with the not-at-first-try
-  message, shows the same words again and sends no request at all. A further case runs
-  against the harness's wallet-api (see "wallet-api in the harness"): the visitor creates a wallet with the PRF
-  authenticator of `e2e-stack/specs/fixtures/passkey-wallet.ts`, reloads, and logs in while front-api's link to
-  wallet-api is switched off (front-api answers 503); a green run proves that this outage highlights the link, that the words derive the
-  wallet's shown receive address, that the address is confirmed from the credential cache the registration wrote,
-  and that the export sends wallet-api nothing. It does not prove the words a real phone or laptop authenticator's
-  PRF output derives, a cancel click in the browser's own passkey dialog, a slow or half-answering wallet-api, or the
-  other-seed message, which needs a cache entry of another seed (handbook shots and unit tests only).
-- **`e2e/passkey-emergency-words.spec.ts`: fixtures, refused wallet-api and the fixed authenticator.**
-  The handbook shots of the emergency words answer bootstrap GETs with fixtures, `/v2/**` with 401 and refuse every
-  `/v1/wallet/*` request; the passkey is the in-page authenticator of `e2e/passkey-desk-authenticator.ts` (also
-  dismissing its first prompt, or without PRF), one shot replaces `navigator.credentials.get` with a stub that
-  answers nothing, and two shots write a credential-cache entry for the fixed passkey into `localStorage` before the
-  visit (with this seed's first address, or with an address of another seed). A green run does not prove a real
-  API, a real authenticator, a real cache written by a login, or a real wallet-api outage.
-- **`src/__tests__/passkey-emergency-words.test.tsx`: settings, wallet-package and wallet-client substitutes.**
-  `useSettingsContext` returns the key as its translation, `@dfx.swiss/wallet` is a hand-written `RP_IDS` table and
-  `createWalletClient().exportRecovery` is a `jest.fn` that resolves fixed words and a fixed address, rejects with
-  hand-made errors, or stays pending. A green run proves when the export is asked for, which text each outcome shows
-  and that late answers are dropped; it does not prove the real SDK export, a real passkey prompt or a real
-  translation at runtime (the catalogs are checked in the same file).
-- **`src/__tests__/connect-passkey-emergency.test.tsx`: login-screen substitutes.**
-  The settings, navigation, app-handling and router hooks, the component library, `@dfx.swiss/wallet`, the wallet
-  client (`login`, `register` as `jest.fn`), the desk, the transaction page and the emergency words component (a stub
-  that shows its `highlighted` flag) are replaced. A green run proves where the login screen offers the emergency
-  words and when it highlights them; it does not prove the real component, a real ceremony or a real network error.
-- **`src/__tests__/wallet-client-export-recovery.test.ts`: SDK substitutes.**
-  `WalletApiAuth`, `CredentialCache`, `PasskeyCeremonies`, `BitcoinSend`, `DfxHttpClient`, `WalletApi` and
-  `walletEnvForHost` are replaced. A green run proves that the client hands the emergency export to
-  `WalletApiAuth.exportRecovery` without a session or a credential; it does not prove the real SDK.
 - **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
   `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
   the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.
@@ -1214,7 +1183,16 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   from the passkey wallet is not exercised at all (see above): the stack's API offers no Bitcoin sale on regtest, so
   neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,
   `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
-  documented answers.
+  documented answers. A reload that keeps the wallet (switch `walletReload`) runs in
+  `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
+  harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the
+  passkey and nothing of the words is kept. The DEV case of a session wallet-api ended sets `expires_at` of that
+  session's row to now instead of waiting 12 hours; it does not prove the end of the token's own `exp`, which only the
+  app's unit tests cover. They read the kept entry through the page, so a green run does not prove what a copy of a
+  real browser profile on disk holds; that the browser's key alone does not open the words is a unit test of
+  `passkey-reload.ts` with real WebCrypto. Both DEV cases keep wallet-api reachable: a reload while wallet-api cannot
+  answer or hangs (the entry stays, Log in shows after `RESTORE_CHECK_MS`) is covered only by the unit tests of
+  `passkey-reload.ts` and `connect-passkey.tsx`, and so is the reload of a password wallet (only its token is kept).
   `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
   Chromium's fake camera playing a video of the QR code of a fixed regtest address
   (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the
