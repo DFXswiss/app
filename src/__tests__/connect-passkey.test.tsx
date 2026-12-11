@@ -2600,6 +2600,8 @@ describe('ConnectPasskey after a reload', () => {
     expect(ring.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+    // The entry stays for the next load (passkey-reload.ts), so its session is not ended on wallet-api.
+    expect(mockEndSession).not.toHaveBeenCalled();
   });
 
   // On a wallet page Close starts the wallet over, which would only run the same check again: none while it runs.
@@ -2631,6 +2633,7 @@ describe('ConnectPasskey after a reload', () => {
     await act(async () => kept.resolve(session(ring)));
     expect(ring.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
+    expect(mockEndSession).not.toHaveBeenCalled();
   });
 
   it('opens a kept password wallet with the data key of this device, without passkey or password', async () => {
@@ -2654,6 +2657,12 @@ describe('ConnectPasskey after a reload', () => {
     await renderReady();
     expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
     expect(mockLogin).not.toHaveBeenCalled();
+
+    // Cancel leaves the password step; the entry stays for the next load, so the kept session is not ended.
+    await click('Cancel');
+    expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+    expect(mockEndSession).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalled();
   });
 
   // A DFX logout (lockOpenPasskey removes the kept entry) while the password part of a restore waits wins: nothing
@@ -2670,6 +2679,8 @@ describe('ConnectPasskey after a reload', () => {
     expect(getOpenPasskey()).toBeUndefined();
     expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    // The lock removed the entry and ended the session itself (lockOpenPasskey); the screen ends nothing.
+    expect(mockEndSession).not.toHaveBeenCalled();
   });
 
   it('wipes and locks a kept password wallet the device opened after a lock came meanwhile', async () => {
@@ -2715,6 +2726,8 @@ describe('ConnectPasskey after a reload', () => {
       expect(mockUnlockFromDevice).not.toHaveBeenCalled();
       expect(getOpenPasskey()).toBeUndefined();
       expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+      // wallet-api did not answer in time: the entry stays for the next load, its session is not ended.
+      expect(mockEndSession).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
     }
@@ -2772,6 +2785,7 @@ describe('ConnectPasskey after a reload', () => {
     mockSeedState.mockRejectedValue(new Error('network'));
     await renderReady();
     expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(mockEndSession).not.toHaveBeenCalled();
     const opened = session();
     mockLogin.mockResolvedValue(opened);
     await click('Try again');

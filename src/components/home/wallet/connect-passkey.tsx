@@ -116,26 +116,42 @@ interface PasswordStep {
   pending: RefObject<boolean>;
 }
 
+// The tokens of the sessions a reload reopened (passkey-reload.ts). Such a session belongs to the entry this browser
+// keeps: when its restore gives up (wallet-api did not answer in time, Close, the screen left) or its password step is
+// left, the entry stays for the next load, as passkey-reload.ts documents, so wallet-api does not end it here. A lock
+// removes the entry and ends the session itself (lockOpenPasskey).
+const keptSessions = new Set<string>();
+
+// Ends a session that does not open the wallet on wallet-api, unless a reload reopened it (keptSessions).
+function endUnlessKept(session: OpenPasskey): void {
+  if (!keptSessions.has(session.token)) endWalletSession(session);
+}
+
 // Leaves the password step without opening the wallet (Cancel, unmount, a seed mismatch, another tab): wallet-api
 // ends the locked session, as every login that does not open the wallet, and the step gives back its tab claim. An
 // answer that is still out ends the session when it is in (submitPassword), so no request runs on an ended session.
 function leavePasswordStep(step: PasswordStep): void {
   const locked = step.locked.current;
   step.locked.current = undefined;
-  if (locked && !step.pending.current) endWalletSession(locked);
+  if (locked && !step.pending.current) endUnlessKept(locked);
   if (step.claim.current) {
     step.claim.current = false;
     releaseWalletTab();
   }
 }
 
-// Drops a session that does not open the wallet: its key ring, the keys of its further wallets and the data key of
-// its password wallet go, and wallet-api ends it.
-function discardSession(session: OpenPasskey): void {
+// Wipes what a session that does not open the wallet holds: its key ring, the keys of its further wallets and the
+// data key of its password wallet.
+function wipeSession(session: OpenPasskey): void {
   session.keys?.wipe();
   session.wallets?.wipe();
   session.password?.lock();
-  endWalletSession(session);
+}
+
+// Drops a session that does not open the wallet: it is wiped, and wallet-api ends it (unless a reload reopened it).
+function discardSession(session: OpenPasskey): void {
+  wipeSession(session);
+  endUnlessKept(session);
 }
 
 // The page for another browser. The address bar no longer shows an invitation the page came with (it lives in this
@@ -294,10 +310,12 @@ export default function ConnectPasskey(
 
   // Opens the wallet with a session that holds its key ring, unless another tab took the wallet over while the passkey
   // prompt (or the password) was open: then the session is dropped and ended on wallet-api, and the wallet stays with
-  // the other tab. Every caller has dropped a stale session (a given-up ceremony, a newer session) already.
+  // the other tab, also a session a reload reopened. Every caller has dropped a stale session (a given-up ceremony, a
+  // newer session) already.
   function openSession(session: OpenPasskey): boolean {
     if (!holdsWalletTab()) {
-      discardSession(session);
+      wipeSession(session);
+      endWalletSession(session);
       tabLostRef.current = true;
       return false;
     }
@@ -339,7 +357,7 @@ export default function ConnectPasskey(
       return await passwordStep(result, stale, registered);
     } catch (caught) {
       // A failed seed state (a rate limit, the network) or a seed mismatch of the device unlock ends the login.
-      endWalletSession(result);
+      endUnlessKept(result);
       throw caught;
     }
   }
@@ -368,7 +386,7 @@ export default function ConnectPasskey(
         throw caught;
       });
       if (stale()) {
-        endWalletSession(result);
+        endUnlessKept(result);
         return undefined;
       }
       if (state?.seedProtection === 'password') {
@@ -386,7 +404,7 @@ export default function ConnectPasskey(
             return undefined;
           }
           if (stale()) {
-            endWalletSession(result);
+            endUnlessKept(result);
             return undefined;
           }
         }
@@ -402,7 +420,7 @@ export default function ConnectPasskey(
         return state.walletSeed ? 'password-unlock' : 'password-set';
       }
     }
-    endWalletSession(result);
+    endUnlessKept(result);
     setSheetError(PASSKEY_DID_NOT_UNLOCK);
     return undefined;
   }
@@ -460,7 +478,7 @@ export default function ConnectPasskey(
         // Unmount marks the step abandoned as well (layout cleanup); a session that opened meanwhile dropped the step.
         // The session the step left ends now.
         if (stale()) {
-          endWalletSession(session);
+          endUnlessKept(session);
           return;
         }
         // The seed is stored already: another device set it meanwhile, or an earlier try of this device stored it and
@@ -489,7 +507,8 @@ export default function ConnectPasskey(
       });
   }
 
-  // Cancel of the password step: the locked session never opens the wallet, so it ends on wallet-api.
+  // Cancel of the password step: the locked session never opens the wallet, so it ends on wallet-api (unless a reload
+  // reopened it: its entry stays for the next load).
   function cancelPassword(): void {
     abandonedRef.current = true;
     dropLockedSession();
@@ -624,6 +643,7 @@ export default function ConnectPasskey(
       const removals = reloadRemovals();
       const restored = await restoreOpenPasskey();
       if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
+      keptSessions.add(restored.token);
       // The password part (seed state, device unlock) asks wallet-api again, and the HTTP client has no timeout: past
       // RESTORE_CHECK_MS the restore gives up as when wallet-api cannot answer (the entry stays, Log in shows), and a
       // late answer counts as stale, so a wallet the device unlocked late is wiped and locked.
