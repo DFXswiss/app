@@ -211,6 +211,7 @@
     "dotenv": "^17.2.3",
     "postcss": "^8.4.19",
     "prettier": "^3.9.6",
+    "qr.js": "0.0.0",
     "react-app-rewired": "^2.2.1",
     "serve": "^14.2.1",
     "source-map-explorer": "^2.5.3",
