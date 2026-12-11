@@ -18,11 +18,16 @@ import type {
   WalletImportUnsupportedReason,
   WalletManagement,
   XpubCandidate,
+  XpubCandidates,
 } from './passkey-wallet-management';
 import { createWalletClient } from './wallet-client';
 
 // The kinds a wallet can be added as by hand ("Choose type").
 type AddKind = 'address' | 'xpub' | 'descriptor' | 'private-key' | 'seed';
+
+// Where the check of an extended public key stands: wallet-api still reads some script types and the list is asked
+// again (`running`), it took longer than the sheet waits (`stopped`), or every script type is read (`done`).
+type CandidatesCheck = 'running' | 'stopped' | 'done';
 
 type View =
   | { name: 'list' }
@@ -31,19 +36,36 @@ type View =
   | { name: 'add' }
   | { name: 'kinds' }
   | { name: 'input'; kind: AddKind }
-  | { name: 'checking' }
-  | { name: 'candidates'; extendedKey: string; candidates: XpubCandidate[] }
+  // `manual`: the key was typed into the extended public key field of "Choose type", where Back returns.
+  | { name: 'checking'; manual: boolean }
+  | {
+      name: 'candidates';
+      extendedKey: string;
+      candidates: XpubCandidate[];
+      check: CandidatesCheck;
+      manual: boolean;
+    }
   | { name: 'confirm'; target: WalletImportTarget; preview: WalletImportPreview };
 
 // One add: what it calls on the wallet management it is given (the session's, or the one with the password key).
 type AddRun = (wallets: WalletManagement) => Promise<{ id: string }>;
 
-// An add that waits for the password of a password session, with the name it keeps on the device.
-interface PendingAdd {
-  run: AddRun;
+// What waits for the password of a password session: an add, with the name it keeps on the device, or (without `run`)
+// only the names of the keys and recovery words of the list.
+interface PendingPassword {
+  run?: AddRun;
   watchOnly: boolean;
   label: string;
 }
+
+// wallet-api reads the script types of an extended public key in the background and answers `complete: false` until it
+// has read them all; it asks to be asked again at most every 5 seconds. The sheet asks again that often, up to
+// CANDIDATES_MAX_POLLS times (about a minute), then stops and says so.
+export const CANDIDATES_POLL_MS = 5_000;
+export const CANDIDATES_MAX_POLLS = 12;
+export const CANDIDATES_RUNNING = 'Some address types are still being checked. This list updates by itself.';
+export const CANDIDATES_STOPPED =
+  'Checking this key takes longer than usual. Choose an address type that was checked, or go back and try again later.';
 
 type Balance =
   { state: 'loading' } | { state: 'ok'; total: number; complete: boolean } | { state: 'error'; message: string };
@@ -216,6 +238,12 @@ const MESSAGES: Record<string, string> = {
 // the key this device kept, or after a password change) asks for the password in place and then goes on with the add.
 export const PASSWORD_FOR_KEY = 'Enter the password of this wallet. The key or recovery words are encrypted with it.';
 
+// Such a session cannot read the names of the keys and recovery words of the list either: the list says so and asks
+// for the password, instead of calling them not readable.
+export const PASSWORD_FOR_NAMES = 'Enter the password of this wallet to show the names of its keys and recovery words.';
+export const NAME_NEEDS_PASSWORD = 'Enter the password to show its name';
+export const ENTER_PASSWORD = 'Enter password';
+
 // The name of a watch-only wallet is kept on this device in plaintext, so it must not be a key or recovery words.
 export const NAME_IS_SECRET = 'The name looks like a key or recovery words. It was not saved. Choose another name.';
 
@@ -241,9 +269,11 @@ export function previewBadge(preview: WalletImportPreview): string {
 }
 
 // The lines of the confirmation, from the package's preview fields (never a secret): a text key with its values and,
-// where there is one, the value shown as data.
+// where there is one, the value shown as data. The package derives the first address of recovery words without a
+// passphrase: with a passphrase (`withPassphrase`) the wallet has other addresses, so that line is left out.
 export function previewLines(
   preview: WalletImportPreview,
+  withPassphrase = false,
 ): [label: string, value: string | undefined, values: Record<string, string> | undefined][] {
   const lines: [string, string | undefined, Record<string, string> | undefined][] = [];
   if (preview.wordCount !== undefined) {
@@ -258,7 +288,8 @@ export function previewLines(
   }
   if (preview.scriptType !== undefined) lines.push([SCRIPT_TYPE_LABELS[preview.scriptType], undefined, undefined]);
   if (preview.keyShort !== undefined) lines.push(['Key', preview.keyShort, undefined]);
-  if (preview.firstAddress !== undefined) lines.push(['First address', shortMiddle(preview.firstAddress), undefined]);
+  if (preview.firstAddress !== undefined && !withPassphrase)
+    lines.push(['First address', shortMiddle(preview.firstAddress), undefined]);
   return lines;
 }
 
@@ -334,6 +365,16 @@ export default function PasskeyWalletsSheet({
   const balanceRound = useRef(0);
   // Only the newest recognition goes on: leaving the add screen while wallet-api checks an extended key drops its answer.
   const checkAttempt = useRef(0);
+  // The wait before the check of an extended public key asks wallet-api again; a step change and the close end it.
+  const pollTimer = useRef<ReturnType<typeof setTimeout>>();
+  // The wallet management every call of the sheet goes to: the session's, until the password of a password session
+  // replaces it with one that holds the password key (unlockAndAdd). The old one is wiped then, so a list, an add or a
+  // removal that ran on it would read no names; this ref keeps them on the newest one, also before the open session
+  // hands the new one back as the `wallets` prop.
+  const current = useRef(wallets);
+  useEffect(() => {
+    current.current = wallets;
+  }, [wallets]);
   const content = useRef<HTMLDivElement>(null);
   const [client] = useState(() => createWalletClient());
   const [view, setView] = useState<View>({ name: 'list' });
@@ -351,7 +392,10 @@ export default function PasskeyWalletsSheet({
   // A password account encrypts with the key of its password, a PRF account with its passkey (CONTRIBUTING.md, password
   // wallets are equal to PRF wallets): the texts name the factor of the account.
   const byPassword = session.password !== undefined;
-  const [askPassword, setAskPassword] = useState<PendingAdd>();
+  // A password session whose further wallets hold no password key (opened with the key this device kept, or after a
+  // password change): the names of keys and recovery words wait for the password, they are not "not readable".
+  const [withoutKey, setWithoutKey] = useState(byPassword && session.walletsWithoutKey === true);
+  const [askPassword, setAskPassword] = useState<PendingPassword>();
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState<string>();
 
@@ -392,7 +436,7 @@ export default function PasskeyWalletsSheet({
     setItems(undefined);
     setError(undefined);
     try {
-      const list: ManagedWallet[] = await wallets.list();
+      const list: ManagedWallet[] = await current.current.list();
       if (attempt !== listAttempt.current) return;
       setItems(list);
       if (!mounted.current) return;
@@ -411,10 +455,12 @@ export default function PasskeyWalletsSheet({
     void load();
     return () => {
       mounted.current = false;
+      stopPolling();
     };
   }, []);
 
   // Each step replaces the content: the cursor goes to its first field, else to the dialog, so it stays in the sheet.
+  // A step that only updates itself (the script types while wallet-api reads them) keeps the cursor where it is.
   const firstView = useRef(true);
   useEffect(() => {
     if (firstView.current) {
@@ -423,12 +469,18 @@ export default function PasskeyWalletsSheet({
     }
     const node = content.current as HTMLDivElement;
     (node.querySelector<HTMLElement>('input, textarea') ?? (node.closest('[role="dialog"]') as HTMLElement)).focus();
-  }, [view]);
+  }, [view.name]);
+
+  function stopPolling(): void {
+    clearTimeout(pollTimer.current);
+    pollTimer.current = undefined;
+  }
 
   // Every step change drops what an earlier step held: a key or recovery words typed, pasted or read do not stay in
   // memory after the step that showed them is left, and a running check of an extended key is not waited for.
   function show(next: View): void {
     checkAttempt.current += 1;
+    stopPolling();
     setError(undefined);
     setValue('');
     setPassphrase('');
@@ -442,34 +494,65 @@ export default function PasskeyWalletsSheet({
 
   // What the recipient field read, pasted or was given by hand. The package recognises it on this device; nothing is
   // sent before the confirmation, except an extended public key whose script type the key does not tell: wallet-api
-  // checks which script type of it holds coins (`xpubCandidates`). Exactly one in use is taken; none or several are
-  // listed for the user to choose.
-  async function recognize(text: string): Promise<void> {
+  // checks which script type of it holds coins (checkCandidates).
+  function recognize(text: string): void {
     const found = recognizeWalletImport(text, session.bitcoinNetwork);
     if (found.kind === 'unsupported') {
       setError(unsupportedMessage(found.reason));
       setCaptureRound((round) => round + 1);
       return;
     }
-    if (found.kind !== 'xpub' || found.scriptType !== undefined) {
-      confirmTarget(found);
+    if (found.kind === 'xpub' && found.scriptType === undefined) {
+      void checkCandidates(found.extendedKey, false);
       return;
     }
-    show({ name: 'checking' });
+    confirmTarget(found);
+  }
+
+  // The script types of an extended public key whose script type the key does not tell, as wallet-api reads them
+  // (`xpubCandidates`), for the recognition and for a key typed into the extended public key field alike. While
+  // wallet-api still reads some (`complete: false`) the list shows them, a script type still being read cannot be chosen,
+  // and wallet-api is asked again every CANDIDATES_POLL_MS, up to CANDIDATES_MAX_POLLS times. Once every script type is
+  // read, exactly one in use is taken without a question (the owner's choice for this flow; wallet-api names no
+  // suggestion of its own yet), and none or several are listed for the user to choose. Back, another step and the close
+  // end the check: no answer of it is shown afterwards and no request follows.
+  async function checkCandidates(extendedKey: string, manual: boolean): Promise<void> {
+    show({ name: 'checking', manual });
     const attempt = checkAttempt.current;
-    try {
-      const answer = await wallets.xpubCandidates(found.extendedKey);
-      if (attempt !== checkAttempt.current || !mounted.current) return;
-      const used = answer.candidates.filter((candidate) => candidate.state === 'used');
-      if (answer.complete && used.length === 1) {
-        confirmTarget({ ...found, scriptType: used[0].scriptType });
+    const left = () => attempt !== checkAttempt.current || !mounted.current;
+    for (let poll = 0; ; poll += 1) {
+      let answer: XpubCandidates;
+      try {
+        answer = await current.current.xpubCandidates(extendedKey);
+      } catch (caught) {
+        if (left()) return;
+        show(manual ? { name: 'input', kind: 'xpub' } : { name: 'add' });
+        setError(walletMessage(caught));
         return;
       }
-      show({ name: 'candidates', extendedKey: found.extendedKey, candidates: answer.candidates });
-    } catch (caught) {
-      if (attempt !== checkAttempt.current || !mounted.current) return;
-      show({ name: 'add' });
-      setError(walletMessage(caught));
+      if (left()) return;
+      if (answer.complete) {
+        const used = answer.candidates.filter((candidate) => candidate.state === 'used');
+        if (used.length === 1) {
+          confirmTarget({ kind: 'xpub', extendedKey, scriptType: used[0].scriptType });
+        } else {
+          setView({ name: 'candidates', extendedKey, candidates: answer.candidates, check: 'done', manual });
+        }
+        return;
+      }
+      const stopped = poll >= CANDIDATES_MAX_POLLS;
+      setView({
+        name: 'candidates',
+        extendedKey,
+        candidates: answer.candidates,
+        check: stopped ? 'stopped' : 'running',
+        manual,
+      });
+      if (stopped) return;
+      await new Promise<void>((resolve) => {
+        pollTimer.current = setTimeout(resolve, CANDIDATES_POLL_MS);
+      });
+      pollTimer.current = undefined;
     }
   }
 
@@ -477,7 +560,10 @@ export default function PasskeyWalletsSheet({
     const { kind, id } = item.wallet;
     if (kind === 'passkey') return t(KIND_LABELS.passkey);
     if (item.name) return item.name;
-    if (!item.readable) return t(byPassword ? 'Not readable with this password' : 'Not readable with this passkey');
+    if (!item.readable) {
+      if (!byPassword) return t('Not readable with this passkey');
+      return t(withoutKey ? NAME_NEEDS_PASSWORD : 'Not readable with this password');
+    }
     return labels[id] ?? t(KIND_LABELS[kind]);
   }
 
@@ -516,7 +602,7 @@ export default function PasskeyWalletsSheet({
     setBusy(true);
     setError(undefined);
     try {
-      finishAdd(await run(wallets), watchOnly, label);
+      finishAdd(await run(current.current), watchOnly, label);
     } catch (caught) {
       // A password account whose session holds no password key is asked for its password in place; the add goes on
       // with it (unlockAndAdd). A PRF session gets the code's message.
@@ -531,6 +617,29 @@ export default function PasskeyWalletsSheet({
     }
   }
 
+  // An extended public key typed into its field of "Choose type": a key whose script type it does not tell goes through
+  // the same check of its script types as a recognised one (checkCandidates), never added without one. A key that tells
+  // its script type is added with it; anything else goes to the package as typed, which names what is wrong.
+  function addExtendedKeyByHand(): void {
+    const label = name.trim();
+    if (label !== '' && looksLikePlaintextSecret(label)) {
+      setError(NAME_IS_SECRET);
+      return;
+    }
+    if (looksLikePlaintextSecret(value)) {
+      setError(walletMessage({ code: 'plaintext-secret-refused' }));
+      return;
+    }
+    const found = recognizeWalletImport(value, session.bitcoinNetwork);
+    if (found.kind !== 'xpub') {
+      void add((wallets) => addManual(wallets, 'xpub', value, name, passphrase), true, value);
+    } else if (found.scriptType === undefined) {
+      void checkCandidates(found.extendedKey, true);
+    } else {
+      void add((wallets) => addTarget(wallets, found, name, passphrase), true, value);
+    }
+  }
+
   function finishAdd(created: { id: string }, watchOnly: boolean, label: string): void {
     if (watchOnly && label !== '') storeWalletLabel(created.id, label);
     setLabels(walletLabels());
@@ -538,11 +647,13 @@ export default function PasskeyWalletsSheet({
     if (mounted.current) void load();
   }
 
-  // The password a password session entered for an add: the client derives its key (only GET wallet/seed goes out),
-  // the further wallets with that key replace the old ones in the open session, and the add runs again with them. A
-  // wrong password stays in the prompt with its message; the password itself is not kept.
+  // The password a password session entered for an add or for the names of the list: the client derives its key (only
+  // GET wallet/seed goes out), the further wallets with that key replace the old ones in the open session, and the add
+  // runs again with them, or the list is loaded again with them. A wrong password stays in the prompt with its message;
+  // the password itself is not kept. When the open session changed meanwhile (locked, signed out, another login), the
+  // new wallets are not put into any session: they are wiped at once, so the password key does not stay in memory.
   async function unlockAndAdd(password: string): Promise<void> {
-    const pending = askPassword as PendingAdd;
+    const pending = askPassword as PendingPassword;
     setPasswordBusy(true);
     setPasswordError(undefined);
     let next: WalletManagement;
@@ -553,9 +664,19 @@ export default function PasskeyWalletsSheet({
       setPasswordBusy(false);
       return;
     }
-    updateOpenPasskey(session, { wallets: next });
     setAskPassword(undefined);
     setPasswordBusy(false);
+    if (!updateOpenPasskey(session, { wallets: next, walletsWithoutKey: false })) {
+      next.wipe();
+      return;
+    }
+    current.current = next;
+    setWithoutKey(false);
+    if (!pending.run) {
+      show({ name: 'list' });
+      if (mounted.current) void load();
+      return;
+    }
     setBusy(true);
     try {
       finishAdd(await pending.run(next), pending.watchOnly, pending.label);
@@ -571,7 +692,7 @@ export default function PasskeyWalletsSheet({
     setBusy(true);
     setError(undefined);
     try {
-      await wallets.remove(id).catch((caught: unknown) => {
+      await current.current.remove(id).catch((caught: unknown) => {
         const code = (caught as { code?: unknown } | undefined)?.code;
         if (code !== 'WalletNotFound' && code !== 'wallet-not-found') throw caught;
       });
@@ -659,7 +780,9 @@ export default function PasskeyWalletsSheet({
     if (askPassword) {
       return (
         <>
-          <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">{t(PASSWORD_FOR_KEY)}</p>
+          <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">
+            {t(askPassword.run ? PASSWORD_FOR_KEY : PASSWORD_FOR_NAMES)}
+          </p>
           <PasskeyPasswordForm
             mode="unlock"
             busy={passwordBusy}
@@ -683,7 +806,7 @@ export default function PasskeyWalletsSheet({
             contained
             multiline
             texts={ADD_WALLET_TEXTS}
-            onSelect={(text) => void recognize(text)}
+            onSelect={recognize}
             tileColumns={3}
             notices={error ? <DangerNotice testId="passkey-add-wallet-error" title={t(error)} /> : null}
             tiles={
@@ -733,30 +856,37 @@ export default function PasskeyWalletsSheet({
         </>
       );
     }
-    if (view.name === 'checking') {
-      return (
-        <>
-          <p role="status" className="my-3 text-dfxBlue-400">
-            {t('Checking which addresses of this key are in use…')}
-          </p>
-          <button className={`${secondary} mt-5`} onClick={() => show({ name: 'add' })}>
-            {t('Back')}
-          </button>
-        </>
-      );
-    }
-    if (view.name === 'candidates') {
-      const { extendedKey, candidates } = view;
+    if (view.name === 'checking' || view.name === 'candidates') {
+      const back: View = view.manual ? { name: 'input', kind: 'xpub' } : { name: 'add' };
+      if (view.name === 'checking') {
+        return (
+          <>
+            <p role="status" className="my-3 text-dfxBlue-400">
+              {t('Checking which addresses of this key are in use…')}
+            </p>
+            <button className={`${secondary} mt-5`} onClick={() => show(back)}>
+              {t('Back')}
+            </button>
+          </>
+        );
+      }
+      const { extendedKey, candidates, check } = view;
       return (
         <>
           <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">
             {t('This key does not tell which address type it uses. Choose the one of your wallet.')}
           </p>
+          {check !== 'done' && (
+            <p role="status" className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">
+              {t(check === 'running' ? CANDIDATES_RUNNING : CANDIDATES_STOPPED)}
+            </p>
+          )}
           <ul className={card} aria-label={t('Address types')}>
             {candidates.map((candidate) => (
               <li key={candidate.scriptType} className="[&+li]:border-t [&+li]:border-dfxGray-400">
                 <button
-                  className={row}
+                  className={`${row} disabled:opacity-50`}
+                  disabled={candidate.state === 'syncing'}
                   onClick={() => confirmTarget({ kind: 'xpub', extendedKey, scriptType: candidate.scriptType })}
                 >
                   <span className="min-w-0 flex-1 text-base font-medium">
@@ -772,7 +902,7 @@ export default function PasskeyWalletsSheet({
               </li>
             ))}
           </ul>
-          <button className={`${secondary} mt-5`} onClick={() => show({ name: 'add' })}>
+          <button className={`${secondary} mt-5`} onClick={() => show(back)}>
             {t('Back')}
           </button>
         </>
@@ -790,7 +920,7 @@ export default function PasskeyWalletsSheet({
           </p>
           <p className="mt-2 text-[20px] font-bold leading-[1.3]">{t(TARGET_LABELS[target.kind])}</p>
           <ul className="mt-3 space-y-1 text-sm" aria-label={t('Preview')}>
-            {previewLines(preview).map(([label, value, values]) => (
+            {previewLines(preview, target.kind === 'seed' && passphrase !== '').map(([label, value, values]) => (
               <li key={label}>
                 <span className="text-dfxBlue-400">{translate('screens/home', label, values)}</span>
                 {value !== undefined && <span className="ml-2 break-all font-mono">{value}</span>}
@@ -812,7 +942,7 @@ export default function PasskeyWalletsSheet({
             type="button"
             className={`${primary} mt-5`}
             disabled={busy || (secret && name.trim() === '')}
-            onClick={() => void add((current) => addTarget(current, target, name, passphrase), watchOnly)}
+            onClick={() => void add((wallets) => addTarget(wallets, target, name, passphrase), watchOnly)}
           >
             {busy ? t('Adding…') : t('Add wallet')}
           </button>
@@ -862,11 +992,13 @@ export default function PasskeyWalletsSheet({
             className={`${primary} mt-5`}
             disabled={busy || value.trim() === '' || (secret && name.trim() === '')}
             onClick={() =>
-              void add(
-                (current) => addManual(current, kind, value, name, passphrase),
-                !secret,
-                kind === 'xpub' || kind === 'descriptor' ? value : undefined,
-              )
+              kind === 'xpub'
+                ? addExtendedKeyByHand()
+                : void add(
+                    (wallets) => addManual(wallets, kind, value, name, passphrase),
+                    !secret,
+                    kind === 'descriptor' ? value : undefined,
+                  )
             }
           >
             {busy ? t('Adding…') : t('Add wallet')}
@@ -971,6 +1103,17 @@ export default function PasskeyWalletsSheet({
               </li>
             ))}
           </ul>
+        )}
+        {withoutKey && items?.some((item) => !item.readable) && (
+          <button
+            className={`${secondary} mt-5`}
+            onClick={() => {
+              setPasswordError(undefined);
+              setAskPassword({ watchOnly: false, label: '' });
+            }}
+          >
+            {t(ENTER_PASSWORD)}
+          </button>
         )}
         <button className={`${primary} mt-5`} onClick={() => show({ name: 'add' })}>
           {t('Add wallet')}

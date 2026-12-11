@@ -1057,6 +1057,23 @@ test.describe('Passkey wallet list', () => {
     await shot(page, 'passkey-wallets-adding.png');
   });
 
+  // The removal of a wallet is reached from the list as before; the new Add wallet screen does not change it.
+  test('shows a removal wallet-api refuses while a payment of the wallet is not final', async ({ page }) => {
+    const dialog = await openWallets(page);
+    await page.route('**/v1/wallet/wallets/*/delete', (route) =>
+      fulfillJson(route, { statusCode: 409, code: 'WalletPaymentPending', message: 'WalletPaymentPending' }, 409),
+    );
+    await dialog.getByRole('button', { name: /0\.5 BTC/ }).click();
+    await page.getByRole('button', { name: 'Remove wallet' }).click();
+    const remove = page.getByRole('dialog', { name: 'Remove wallet' });
+    await remove.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(remove.getByRole('alert')).toHaveText(
+      'A payment of this wallet is not final yet. Please try again later.',
+    );
+    await expect(remove.getByRole('button', { name: 'Remove', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-wallets-remove-refused.png');
+  });
+
   test('shows the Add wallet screen, the field typed by hand and a text that cannot be added', async ({ page }) => {
     await stubCamera(page);
     const add = await openAdd(page);

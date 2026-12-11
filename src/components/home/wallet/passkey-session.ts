@@ -27,6 +27,10 @@ export interface OpenPasskey {
   // of the passkey or of the password in memory only; a lock, a sign-out or a password change wipes it. Absent while
   // the switch is off.
   wallets?: WalletManagement;
+  // The further wallets of a password session hold no password key: the session was opened with the key this device
+  // kept, or the password was changed. They add watch-only wallets; names of keys and recovery words and adding one wait
+  // until the password is entered (the wallets sheet asks for it and replaces `wallets`).
+  walletsWithoutKey?: boolean;
 }
 
 export function sameSession(a: OpenPasskey | undefined, b: OpenPasskey): boolean {
@@ -56,13 +60,15 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
   if (dropOutcome) publishDeskSend();
 }
 
-// Applies a change only while the same session is still open, so a late answer never lands on a newer login.
+// Applies a change only while the same session is still open, so a late answer never lands on a newer login. Answers
+// whether it was applied, so a caller can drop what it brought (a key) when it was not.
 export function updateOpenPasskey(
   session: OpenPasskey,
-  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused' | 'wallets'>>,
-): void {
-  if (!current || !sameSession(current, session)) return;
+  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused' | 'wallets' | 'walletsWithoutKey'>>,
+): boolean {
+  if (!current || !sameSession(current, session)) return false;
   setOpenPasskey({ ...current, ...patch });
+  return true;
 }
 
 export function subscribeOpenPasskey(listener: () => void): () => void {

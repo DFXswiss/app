@@ -43,7 +43,7 @@ import {
   walletAddresses,
   walletRow,
 } from './fixtures/further-wallets';
-import { PASSKEY_PAGE_ORIGIN } from './fixtures/passkey-wallet';
+import { loginWallet, PASSKEY_PAGE_ORIGIN } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
 
@@ -155,6 +155,58 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     expect(stored.kind).toBe('private-key');
     expect(await walletAddresses(stored.id)).toContain(key.address);
     for (const secret of [key.wif, key.privateKeyHex, password]) {
+      expect(
+        sent.filter((request) => carries(request, secret)),
+        `a request carried ${secret.slice(0, 6)}…`,
+      ).toEqual([]);
+    }
+  });
+
+  // The device-kept key opens the seed, not the password key: the session's further wallets hold no key. Adding a key
+  // asks for the password in place, the sheet derives the password key and goes on with the add on the new further
+  // wallets, and the list then reads the key's name with them.
+  test('a password account opened with the key this device kept asks for the password in place; the added key shows its name', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const password = `E2E password ${Date.now()}`;
+    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise kept key', password, true);
+    // Sign out locks the wallet; the passkey sign-in opens it again with the key this device kept, without the password.
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await loginWallet(page);
+    await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
+
+    const key = randomRegtestWif();
+    const name = `Kept key ${Date.now()}`;
+    const sheet = await openAdd(page);
+    await enter(sheet, key.wif);
+    await expect(sheet.getByText('Can send')).toBeVisible();
+    await sheet.getByLabel('Name').fill(name);
+    await sheet.getByRole('button', { name: 'Add wallet' }).click();
+
+    // The prompt in place: nothing was stored before the password.
+    await expect(
+      sheet.getByText('Enter the password of this wallet. The key or recovery words are encrypted with it.'),
+    ).toBeVisible({ timeout: 30_000 });
+    expect(await accountWallets(walletAccountId)).toEqual([]);
+    await sheet.getByLabel('Password', { exact: true }).fill(password);
+    await sheet.getByRole('button', { name: 'Unlock' }).click();
+
+    await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 60_000 });
+    await expect(walletRow(page, name)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('list', { name: 'Wallets' })).not.toContainText('Not readable');
+    await expect(page.getByRole('list', { name: 'Wallets' })).not.toContainText('Enter the password to show its name');
+
+    const [stored] = await waitFor(
+      'the private-key wallet added after the password',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
+    expect(stored.kind).toBe('private-key');
+    expect(await walletAddresses(stored.id)).toContain(key.address);
+    for (const secret of [key.wif, key.privateKeyHex, password, name]) {
       expect(
         sent.filter((request) => carries(request, secret)),
         `a request carried ${secret.slice(0, 6)}…`,

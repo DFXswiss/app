@@ -86,8 +86,15 @@ import PasskeyWalletsSheet, {
   ADD_WALLET_TEXTS,
   addManual,
   addTarget,
+  CANDIDATES_MAX_POLLS,
+  CANDIDATES_POLL_MS,
+  CANDIDATES_RUNNING,
+  CANDIDATES_STOPPED,
+  ENTER_PASSWORD,
   NAME_IS_SECRET,
+  NAME_NEEDS_PASSWORD,
   PASSWORD_FOR_KEY,
+  PASSWORD_FOR_NAMES,
   previewBadge,
   previewLines,
   unsupportedMessage,
@@ -136,7 +143,13 @@ function management() {
     addSeed: jest.fn(),
     xpubCandidates: jest.fn(),
     remove: jest.fn(),
+    wipe: jest.fn(),
   };
+}
+
+// One script type of wallet-api's answer for an extended public key.
+function candidate(scriptType: string, state: string, txCount = 0, total = 0) {
+  return { scriptType, descriptor: `${scriptType}(…)`, state, txCount, balance: { total } };
 }
 
 function deferred<T>() {
@@ -292,6 +305,19 @@ describe('the confirmation of a recognised wallet', () => {
       ['Key', 'tpubDCac...ntkey1', undefined],
     ]);
     expect(previewLines({ kind: 'xpub', watchOnly: true, canSend: false })).toEqual([]);
+  });
+
+  // The package derives the first address of recovery words without a passphrase: with one, it is not their address.
+  it('leaves out the first address of recovery words that come with a passphrase', () => {
+    const preview = {
+      kind: 'seed' as const,
+      watchOnly: false,
+      canSend: true,
+      wordCount: 12,
+      firstAddress: 'bcrt1qfirstaddressfirstaddress',
+    };
+    expect(previewLines(preview, true)).toEqual([['{{count}} recovery words', undefined, { count: '12' }]]);
+    expect(previewLines(preview, false)).toHaveLength(2);
   });
 });
 
@@ -453,7 +479,7 @@ describe('Add wallet with content recognition', () => {
 
     beforeEach(() => {
       mockPasswordWallets.mockReset();
-      mockUpdateOpenPasskey.mockReset();
+      mockUpdateOpenPasskey.mockReset().mockReturnValue(true);
     });
 
     it('asks for the password in place, derives its key and goes on with the add', async () => {
@@ -493,7 +519,7 @@ describe('Add wallet with content recognition', () => {
       click('Unlock');
       expect(screen.getByText('Securing your wallet. This can take a few seconds…')).toBeInTheDocument();
       await act(async () => derived.resolve(next));
-      expect(mockUpdateOpenPasskey).toHaveBeenCalledWith(passwordSession, { wallets: next });
+      expect(mockUpdateOpenPasskey).toHaveBeenCalledWith(passwordSession, { wallets: next, walletsWithoutKey: false });
       expect(next.addPrivateKey).toHaveBeenCalledWith({ wif: WIF, name: 'Paper key' });
       expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
       expect(document.body.innerHTML).not.toContain('correct horse battery');
@@ -519,6 +545,51 @@ describe('Add wallet with content recognition', () => {
       expect(mockPasswordWallets).not.toHaveBeenCalled();
     });
 
+    // The wallets of the password replace the old ones, which passwordWallets wiped: the list after the add, and every
+    // later call of the sheet, runs on the new ones, so the key just added shows its name.
+    it('loads the list after the password with the new wallets, never the wiped old ones', async () => {
+      const wallets = management();
+      await lockedAdd(wallets);
+      expect(wallets.list).toHaveBeenCalledTimes(1);
+      const next = management();
+      const named: ManagedWallet = { ...lockedKey, name: 'Paper key', readable: true };
+      next.addPrivateKey.mockResolvedValue({ id: 'key-1' });
+      next.list.mockResolvedValue([passkey, named]);
+      next.remove.mockResolvedValue(undefined);
+      mockPasswordWallets.mockResolvedValueOnce(next);
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      await act(async () => click('Unlock'));
+
+      await waitFor(() => expect(next.list).toHaveBeenCalledTimes(1));
+      expect(wallets.list).toHaveBeenCalledTimes(1);
+      const list = await screen.findByRole('list', { name: 'Wallets' });
+      expect(list).toHaveTextContent('Paper key');
+      expect(list).not.toHaveTextContent('Not readable');
+
+      // A removal afterwards goes to the new wallets as well.
+      fireEvent.click(within(list).getByRole('button', { name: /Paper key/ }));
+      click('Remove wallet');
+      await act(async () => click('Remove'));
+      expect(next.remove).toHaveBeenCalledWith('key-1');
+      expect(wallets.remove).not.toHaveBeenCalled();
+    });
+
+    // Small fix of the review: the old wallets are wiped before the session is asked; when it changed meanwhile, the
+    // new ones with the password key are wiped too and nothing is added.
+    it('wipes the new wallets and adds nothing when the session changed while the password was checked', async () => {
+      const wallets = management();
+      await lockedAdd(wallets);
+      const next = management();
+      mockPasswordWallets.mockResolvedValueOnce(next);
+      mockUpdateOpenPasskey.mockReturnValueOnce(false);
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      await act(async () => click('Unlock'));
+      expect(next.wipe).toHaveBeenCalledTimes(1);
+      expect(next.addPrivateKey).not.toHaveBeenCalled();
+      expect(next.list).not.toHaveBeenCalled();
+      expect(screen.queryByText(PASSWORD_FOR_KEY)).not.toBeInTheDocument();
+    });
+
     it('keeps the name of a watch-only wallet entered by hand on the device after the password', async () => {
       // A watch-only add never needs the key; the prompt keeps the name of whatever add waits for it.
       const wallets = management();
@@ -537,6 +608,86 @@ describe('Add wallet with content recognition', () => {
       expect(next.addDescriptor).toHaveBeenCalledWith(DESCRIPTOR);
       expect(JSON.parse(window.localStorage.getItem(WALLET_LABELS_KEY) as string)).toEqual({ 'd-1': 'Watch' });
     });
+
+    // Opened with the key this device kept, or after a password change: the session's wallets hold no password key, so
+    // the names of keys and recovery words wait for the password instead of being called not readable.
+    it('asks for the password to show the names of a session whose wallets hold no password key', async () => {
+      const wallets = management();
+      wallets.list.mockResolvedValue([passkey, lockedKey]);
+      await renderSheet(wallets, { ...passwordSession, walletsWithoutKey: true });
+      const list = screen.getByRole('list', { name: 'Wallets' });
+      expect(list).toHaveTextContent(NAME_NEEDS_PASSWORD);
+      expect(list).not.toHaveTextContent('Not readable');
+
+      click(ENTER_PASSWORD);
+      expect(screen.getByText(PASSWORD_FOR_NAMES)).toBeInTheDocument();
+      expect(screen.getByLabelText('Password')).toHaveFocus();
+      click('Back');
+      expect(screen.getByRole('list', { name: 'Wallets' })).toBeInTheDocument();
+
+      click(ENTER_PASSWORD);
+      const next = management();
+      next.list.mockResolvedValue([passkey, { ...lockedKey, name: 'Paper key', readable: true }]);
+      mockPasswordWallets.mockResolvedValueOnce(next);
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      await act(async () => click('Unlock'));
+      expect(mockUpdateOpenPasskey).toHaveBeenCalledWith(expect.objectContaining({ walletsWithoutKey: true }), {
+        wallets: next,
+        walletsWithoutKey: false,
+      });
+      expect(await screen.findByRole('list', { name: 'Wallets' })).toHaveTextContent('Paper key');
+      expect(screen.queryByRole('button', { name: ENTER_PASSWORD })).not.toBeInTheDocument();
+      expect(wallets.list).toHaveBeenCalledTimes(1);
+    });
+
+    it('loads no list with the password of the names once the sheet closed', async () => {
+      const wallets = management();
+      wallets.list.mockResolvedValue([passkey, lockedKey]);
+      const view = await renderSheet(wallets, { ...passwordSession, walletsWithoutKey: true });
+      click(ENTER_PASSWORD);
+      const derived = deferred<unknown>();
+      const next = management();
+      mockPasswordWallets.mockReturnValueOnce(derived.promise);
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      click('Unlock');
+      view.unmount();
+      await act(async () => derived.resolve(next));
+      expect(next.list).not.toHaveBeenCalled();
+    });
+
+    it('offers no password for the names when every wallet of such a session is readable', async () => {
+      const wallets = management();
+      await renderSheet(wallets, { ...passwordSession, walletsWithoutKey: true });
+      expect(screen.queryByRole('button', { name: ENTER_PASSWORD })).not.toBeInTheDocument();
+    });
+
+    it('calls a name another password encrypted not readable once the session holds the password key', async () => {
+      const wallets = management();
+      wallets.list.mockResolvedValue([passkey, lockedKey]);
+      await renderSheet(wallets, { ...passwordSession, walletsWithoutKey: false });
+      expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('Not readable with this password');
+      expect(screen.queryByRole('button', { name: ENTER_PASSWORD })).not.toBeInTheDocument();
+    });
+  });
+
+  // The sheet follows the session's newest wallets also when the open session hands new ones in.
+  it('sends every later call to the wallets of the newest props', async () => {
+    const first = management();
+    const second = management();
+    second.addAddresses.mockResolvedValue({ id: 'addr-2' });
+    const view = await renderSheet(first);
+    view.rerender(
+      <PasskeyWalletsSheet session={session} wallets={second as unknown as WalletManagement} onClose={jest.fn()} />,
+    );
+    click('Add wallet');
+    click('Choose type');
+    click(/Watch up to 50 Bitcoin addresses/);
+    fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone' } });
+    await act(async () => click('Add wallet'));
+    expect(second.addAddresses).toHaveBeenCalledWith(['bcrt1qone']);
+    await waitFor(() => expect(second.list).toHaveBeenCalledTimes(1));
+    expect(first.addAddresses).not.toHaveBeenCalled();
+    expect(first.list).toHaveBeenCalledTimes(1);
   });
 
   it('names the password as the factor of a password account', async () => {
@@ -559,15 +710,25 @@ describe('Add wallet with content recognition', () => {
     wallets.addSeed.mockResolvedValue({ id: 'seed-2' });
     await openAdd(wallets);
     mockRecognize.mockReturnValueOnce({ kind: 'seed', mnemonic: MNEMONIC, wordCount: 12 });
-    mockPreview.mockReturnValueOnce({ kind: 'seed', watchOnly: false, canSend: true });
+    mockPreview.mockReturnValueOnce({
+      kind: 'seed',
+      watchOnly: false,
+      canSend: true,
+      wordCount: 12,
+      firstAddress: 'bcrt1qfirstaddressfirstaddress',
+    });
     await handOn(MNEMONIC);
     expect(screen.getByText('Recovery words')).toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain('abandon');
+    expect(screen.getByRole('list', { name: 'Preview' })).toHaveTextContent('First address');
     const passphrase = screen.getByLabelText('Passphrase (optional)');
     expect(passphrase).toHaveAttribute('type', 'text');
     expect(passphrase).toHaveClass('[-webkit-text-security:disc]');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Old wallet' } });
     fireEvent.change(passphrase, { target: { value: 'extra' } });
+    // The first address the package derived without the passphrase is not the wallet's: it is no longer shown.
+    expect(screen.getByRole('list', { name: 'Preview' })).not.toHaveTextContent('First address');
+    expect(screen.getByRole('list', { name: 'Preview' })).toHaveTextContent('12 recovery words');
     await act(async () => click('Add wallet'));
     expect(wallets.addSeed).toHaveBeenCalledWith({ mnemonic: MNEMONIC, passphrase: 'extra', name: 'Old wallet' });
     expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
@@ -627,13 +788,12 @@ describe('Add wallet with content recognition', () => {
   });
 
   it.each([
-    ['none is in use', ['unused', 'unused'], true],
-    ['several are in use', ['used', 'used'], true],
-    ['wallet-api still checks', ['used', 'syncing'], false],
-  ] as const)('lists the script types of an extended public key when %s', async (_label, states, complete) => {
+    ['none is in use', ['unused', 'unused']],
+    ['several are in use', ['used', 'used']],
+  ] as const)('lists the script types of an extended public key when %s', async (_label, states) => {
     const wallets = management();
     wallets.xpubCandidates.mockResolvedValue({
-      complete,
+      complete: true,
       candidates: [
         { scriptType: 'wpkh', descriptor: 'wpkh(…)', state: states[0], txCount: 2, balance: { total: 150000000 } },
         { scriptType: 'pkh', descriptor: 'pkh(…)', state: states[1], txCount: 1, balance: { total: 0 } },
@@ -649,7 +809,8 @@ describe('Add wallet with content recognition', () => {
     expect(rows[1]).toHaveTextContent('Legacy (1…)');
     if (states[0] === 'used') expect(rows[0]).toHaveTextContent('In use · 1.5 BTC · 2 transactions');
     else expect(rows[0]).toHaveTextContent('Not used yet');
-    if (states[1] === 'syncing') expect(rows[1]).toHaveTextContent('Still checking');
+    // Every script type is read: nothing says the list still updates.
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
     mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, canSend: false });
     fireEvent.click(rows[1]);
     expect(mockPreview).toHaveBeenCalledWith({ kind: 'xpub', extendedKey: TPUB, scriptType: 'pkh' }, 'regtest');
@@ -721,10 +882,161 @@ describe('Add wallet with content recognition', () => {
   );
 });
 
+// wallet-api reads the script types of an extended public key in the background (`complete: false` until it has read
+// them all) and asks to be asked again at most every 5 seconds.
+describe('the check of an extended public key while wallet-api still reads it', () => {
+  const reading = (complete: boolean, second: string) => ({
+    complete,
+    candidates: [candidate('wpkh', 'used', 2, 150000000), candidate('pkh', second)],
+  });
+
+  async function checkKey(wallets: ReturnType<typeof management>) {
+    const view = await openAdd(wallets);
+    mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+    await handOn(TPUB);
+    return view;
+  }
+
+  async function wait(ms: number): Promise<void> {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  }
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    mockWalletAccount.mockReset().mockResolvedValue({ balance: { total: 0 } });
+    mockRecognize.mockReset();
+    mockPreview.mockReset();
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('asks again every 5 seconds, keeps a script type still being read from being chosen and decides only once complete', async () => {
+    const wallets = management();
+    wallets.xpubCandidates
+      .mockResolvedValueOnce(reading(false, 'syncing'))
+      .mockResolvedValueOnce(reading(false, 'syncing'))
+      .mockResolvedValueOnce(reading(true, 'unused'));
+    await checkKey(wallets);
+
+    // One script type is in use, but wallet-api has not read them all: nothing is taken yet.
+    const rows = within(screen.getByRole('list', { name: 'Address types' })).getAllByRole('button');
+    expect(rows[0]).toBeEnabled();
+    expect(rows[1]).toBeDisabled();
+    expect(rows[1]).toHaveTextContent('Still checking');
+    expect(screen.getByRole('status')).toHaveTextContent(CANDIDATES_RUNNING);
+    expect(mockPreview).not.toHaveBeenCalled();
+    const focused = document.activeElement;
+
+    await wait(CANDIDATES_POLL_MS - 1);
+    expect(wallets.xpubCandidates).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(wallets.xpubCandidates).toHaveBeenCalledTimes(2);
+    expect(wallets.xpubCandidates).toHaveBeenLastCalledWith(TPUB);
+    // The update keeps the cursor where it was.
+    expect(document.activeElement).toBe(focused);
+    expect(mockPreview).not.toHaveBeenCalled();
+
+    // Complete with exactly one script type in use: that one is taken.
+    mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, canSend: false });
+    await wait(CANDIDATES_POLL_MS);
+    expect(wallets.xpubCandidates).toHaveBeenCalledTimes(3);
+    expect(mockPreview).toHaveBeenCalledWith({ kind: 'xpub', extendedKey: TPUB, scriptType: 'wpkh' }, 'regtest');
+    expect(screen.getByText('Recognised')).toBeInTheDocument();
+    await wait(CANDIDATES_POLL_MS * 3);
+    expect(wallets.xpubCandidates).toHaveBeenCalledTimes(3);
+  });
+
+  it('lets the user choose a script type already read while the others are still being read', async () => {
+    const wallets = management();
+    wallets.xpubCandidates.mockResolvedValue(reading(false, 'syncing'));
+    wallets.addExtendedKey.mockResolvedValue({ id: 'x-1' });
+    await checkKey(wallets);
+    mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, canSend: false });
+    fireEvent.click(within(screen.getByRole('list', { name: 'Address types' })).getAllByRole('button')[0]);
+    expect(mockPreview).toHaveBeenCalledWith({ kind: 'xpub', extendedKey: TPUB, scriptType: 'wpkh' }, 'regtest');
+    // Choosing ends the check: no further request.
+    await wait(CANDIDATES_POLL_MS * 2);
+    expect(wallets.xpubCandidates).toHaveBeenCalledTimes(1);
+    await act(async () => click('Add wallet'));
+    expect(wallets.addExtendedKey).toHaveBeenCalledWith(TPUB, 'wpkh');
+  });
+
+  it('lists the script types once complete when several are in use', async () => {
+    const wallets = management();
+    wallets.xpubCandidates
+      .mockResolvedValueOnce(reading(false, 'syncing'))
+      .mockResolvedValueOnce(reading(true, 'used'));
+    await checkKey(wallets);
+    await wait(CANDIDATES_POLL_MS);
+    const rows = within(screen.getByRole('list', { name: 'Address types' })).getAllByRole('button');
+    expect(rows[1]).toBeEnabled();
+    expect(rows[1]).toHaveTextContent('In use');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(mockPreview).not.toHaveBeenCalled();
+  });
+
+  it('stops asking after the longest wait and says so', async () => {
+    const wallets = management();
+    wallets.xpubCandidates.mockResolvedValue(reading(false, 'syncing'));
+    await checkKey(wallets);
+    for (let poll = 1; poll <= CANDIDATES_MAX_POLLS; poll += 1) {
+      await wait(CANDIDATES_POLL_MS);
+      expect(wallets.xpubCandidates).toHaveBeenCalledTimes(poll + 1);
+    }
+    expect(screen.getByRole('status')).toHaveTextContent(CANDIDATES_STOPPED);
+    await wait(CANDIDATES_POLL_MS * 5);
+    expect(wallets.xpubCandidates).toHaveBeenCalledTimes(CANDIDATES_MAX_POLLS + 1);
+    // The script type still being read stays out of reach; the one read can still be chosen.
+    const rows = within(screen.getByRole('list', { name: 'Address types' })).getAllByRole('button');
+    expect(rows[1]).toBeDisabled();
+    expect(rows[0]).toBeEnabled();
+  });
+
+  it('stops asking when the user goes back', async () => {
+    const wallets = management();
+    wallets.xpubCandidates.mockResolvedValue(reading(false, 'syncing'));
+    await checkKey(wallets);
+    click('Back');
+    expect(screen.getByTestId('capture')).toBeInTheDocument();
+    await wait(CANDIDATES_POLL_MS * 3);
+    expect(wallets.xpubCandidates).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops asking when the sheet closes', async () => {
+    const wallets = management();
+    wallets.xpubCandidates.mockResolvedValue(reading(false, 'syncing'));
+    const view = await checkKey(wallets);
+    view.unmount();
+    await wait(CANDIDATES_POLL_MS * 3);
+    expect(wallets.xpubCandidates).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the field with the reason when a later check fails', async () => {
+    const wallets = management();
+    wallets.xpubCandidates
+      .mockResolvedValueOnce(reading(false, 'syncing'))
+      .mockRejectedValueOnce({ code: 'WalletsRateLimited' });
+    await checkKey(wallets);
+    await wait(CANDIDATES_POLL_MS);
+    expect(screen.getByTestId('passkey-add-wallet-error')).toHaveTextContent(
+      'Too many changes. Please try again later.',
+    );
+    expect(screen.getByTestId('capture')).toBeInTheDocument();
+  });
+});
+
 describe('Add wallet: choose the type by hand', () => {
   beforeEach(() => {
     window.localStorage.clear();
     mockWalletAccount.mockReset().mockResolvedValue({ balance: { total: 0 } });
+    // The package recognises nothing by default: a value typed by hand goes to the package as typed.
+    mockRecognize.mockReset().mockReturnValue({ kind: 'unsupported', reason: 'unknown' });
+    mockPreview.mockReset();
   });
 
   async function openKinds(wallets: ReturnType<typeof management>) {
@@ -793,6 +1105,92 @@ describe('Add wallet: choose the type by hand', () => {
     expect(screen.getByLabelText(label)).toHaveValue('not-a-key');
     click('Back');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  // A key typed into the extended public key field whose script type it does not tell is never added without one: it
+  // goes through the same check of its script types as a recognised key.
+  describe('an extended public key typed by hand', () => {
+    async function typeKey(wallets: ReturnType<typeof management>, key: string, label = '') {
+      await openKinds(wallets);
+      click(/Watch a whole account/);
+      if (label !== '') fireEvent.change(screen.getByLabelText('Name'), { target: { value: label } });
+      fireEvent.change(screen.getByLabelText('Extended public key'), { target: { value: key } });
+    }
+
+    it('checks the script types of a key that does not tell its own and adds the chosen one with its name', async () => {
+      const wallets = management();
+      wallets.xpubCandidates.mockResolvedValue({
+        complete: true,
+        candidates: [candidate('wpkh', 'used', 1, 1000), candidate('tr', 'used', 2, 2000)],
+      });
+      wallets.addExtendedKey.mockResolvedValue({ id: 'x-7' });
+      await typeKey(wallets, TPUB, 'Cold storage');
+      mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+      await act(async () => click('Add wallet'));
+      expect(mockRecognize).toHaveBeenCalledWith(TPUB, 'regtest');
+      expect(wallets.xpubCandidates).toHaveBeenCalledWith(TPUB);
+      expect(wallets.addExtendedKey).not.toHaveBeenCalled();
+
+      mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, canSend: false, scriptType: 'tr' });
+      fireEvent.click(
+        within(screen.getByRole('list', { name: 'Address types' })).getByRole('button', { name: /Taproot/ }),
+      );
+      expect(screen.getByLabelText('Name')).toHaveValue('Cold storage');
+      await act(async () => click('Add wallet'));
+      expect(wallets.addExtendedKey).toHaveBeenCalledWith(TPUB, 'tr');
+      expect(JSON.parse(window.localStorage.getItem(WALLET_LABELS_KEY) as string)).toEqual({ 'x-7': 'Cold storage' });
+    });
+
+    it('adds a key that tells its script type with it, without asking wallet-api', async () => {
+      const wallets = management();
+      wallets.addExtendedKey.mockResolvedValue({ id: 'x-8' });
+      await typeKey(wallets, 'vpubKEY');
+      mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: 'vpubKEY', scriptType: 'wpkh' });
+      await act(async () => click('Add wallet'));
+      expect(wallets.xpubCandidates).not.toHaveBeenCalled();
+      expect(wallets.addExtendedKey).toHaveBeenCalledWith('vpubKEY', 'wpkh');
+    });
+
+    it('goes back to the field from the check and from the script types', async () => {
+      const wallets = management();
+      const answer = deferred<unknown>();
+      wallets.xpubCandidates.mockReturnValueOnce(answer.promise).mockResolvedValueOnce({
+        complete: true,
+        candidates: [candidate('wpkh', 'unused')],
+      });
+      await typeKey(wallets, TPUB);
+      mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+      click('Add wallet');
+      expect(screen.getByRole('status')).toHaveTextContent('Checking which addresses of this key are in use…');
+      click('Back');
+      expect(screen.getByLabelText('Extended public key')).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('Extended public key'), { target: { value: TPUB } });
+      mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+      await act(async () => click('Add wallet'));
+      expect(screen.getByRole('list', { name: 'Address types' })).toBeInTheDocument();
+      click('Back');
+      expect(screen.getByLabelText('Extended public key')).toBeInTheDocument();
+    });
+
+    it('shows the field with the reason when wallet-api cannot check the key', async () => {
+      const wallets = management();
+      wallets.xpubCandidates.mockRejectedValue({ code: 'ExtendedKeyInvalid' });
+      await typeKey(wallets, TPUB);
+      mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+      await act(async () => click('Add wallet'));
+      expect(screen.getByLabelText('Extended public key')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('This is not an account extended public key.');
+    });
+
+    it('refuses a secret as the name before anything is checked', async () => {
+      const wallets = management();
+      await typeKey(wallets, TPUB, WIF);
+      click('Add wallet');
+      expect(screen.getByRole('alert')).toHaveTextContent(NAME_IS_SECRET);
+      expect(mockRecognize).not.toHaveBeenCalled();
+      expect(wallets.xpubCandidates).not.toHaveBeenCalled();
+    });
   });
 
   it('adds a private key with a masked field and forgets it when the form is left', async () => {

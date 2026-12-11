@@ -63,19 +63,20 @@ export function walletRow(page: Page, name: string) {
 
 /**
  * A new passkey wallet, every request of the page recorded: with the PRF authenticator, or with `password` a password
- * wallet of a passkey without PRF.
+ * wallet of a passkey without PRF (with `keepUnlocked`, kept unlocked on this device).
  */
 export async function newWallet(
   page: Page,
   name: string,
   password?: string,
+  keepUnlocked = false,
 ): Promise<{ walletAccountId: string; sent: string[] }> {
   const device =
     password === undefined ? await installPrfAuthenticator(page) : await installAuthenticatorWithoutPrf(page);
   const sent = recordRequests(page);
   await openWallet(page);
   if (password === undefined) await registerWallet(page, name);
-  else await registerPasswordWallet(page, name, password);
+  else await registerPasswordWallet(page, name, password, keepUnlocked);
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
     'wallet-api to store the passkey',

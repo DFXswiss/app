@@ -369,6 +369,13 @@ const addedHomeKeys = [
   'Key',
   'First address',
   'Enter the password of this wallet. The key or recovery words are encrypted with it.',
+  // A password session whose further wallets hold no password key, and the check of an extended key that wallet-api
+  // still reads.
+  'Enter the password of this wallet to show the names of its keys and recovery words.',
+  'Enter the password to show its name',
+  'Enter password',
+  'Some address types are still being checked. This list updates by itself.',
+  'Checking this key takes longer than usual. Choose an address type that was checked, or go back and try again later.',
 ];
 
 // Network names and the fee unit read the same in every language.
