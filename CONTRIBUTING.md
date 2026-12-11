@@ -195,6 +195,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
+- `walletManagement` (the wallet list and the import of addresses, extended public keys and private keys): when it is
+  off, the session builds no `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet
+  cannot open and no request goes to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
+  tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it.
 - `walletInvitation`: while it is off, the app reads no `invite` from the URL, the widget attributes or the stored
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
   `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
@@ -885,16 +889,17 @@ the review. It allows the wallet files only a fixed list of named imports from `
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
-`walletApiBitcoinNetwork`), the device store of a password wallet (`createDefaultKeyValueStore`), and
+`walletApiBitcoinNetwork`, `WalletManagement`), the device store of a password wallet (`createDefaultKeyValueStore`),
+and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
 `useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
 `WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
 `return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in
 `wallet-client.ts`. Of other npm packages it allows only `react`, `react-router-dom`, `bignumber.js`,
-`@dfx.swiss/react-components` and `jsqr` (the QR decoder of `passkey-qr-decoder.ts` for browsers without a
-`BarcodeDetector` that reads QR codes: a pure function over the pixels of a camera frame, without any connection); any
-other package fails. Type-only imports are free. `import()` and `require` may load
+`@dfx.swiss/react-components` and `jsqr` (a pure QR decoding function over camera pixels, for the import and the send
+page of `passkey-qr-decoder.ts` where the browser has no `BarcodeDetector` that reads QR codes); any other package
+fails. Type-only imports are free. `import()` and `require` may load
 only allowed npm packages and wallet files; at runtime the DFX packages and the app's modules always fail, as does a
 computed module name. Also failing are `require` used other than as a direct call (`require.context`),
 `module.require`, webpack's own runtime (`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*`
