@@ -1167,8 +1167,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   build it. What is replaced: the four hosted names (`stg-app.dfx.swiss`, `dev-app.dfx.swiss`, `stg.api.dfx.swiss`,
   `dev.api.dfx.swiss`) resolve only in the browser of the tests container, to `e2e-stack/images/tls-edge`, whose
   certificate comes from a certificate authority made for the run and trusted by that browser only; front-api runs once per
-  environment (`front-api-stg`, `front-api-dev`, the same image as `front-api`), and non-wallet paths go to the
-  harness's DFX API in `loc`. A green run does not prove
+  environment (`front-api-stg`, `front-api-dev`, the same image as `front-api`), front-api-dev reaches wallet-api in
+  DEV through `e2e-stack/images/wallet-link` (`wallet-link-dev`, which only the outage case of
+  `passkey-portfolio.spec.ts` switches off), and non-wallet paths go to the harness's DFX API in `loc`. A green run
+  does not prove
   the deployed hosts (Cloudflare Pages, the real front-api, wallet-api and its configuration on STG and DEV), a
   publicly trusted certificate, or the production relying party `app.dfx.swiss`. The localhost cases serve the
   production build of `scripts/build.sh stg` and `dev` on ports 3002 and 3003, not the development server of
