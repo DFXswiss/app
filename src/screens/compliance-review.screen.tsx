@@ -89,13 +89,20 @@ export default function ComplianceReviewScreen(): JSX.Element {
   }
   const { containerRef, splitPercent, handleSplitDrag } = useSplitPane();
 
-  // The error and the save lock a handler may still set when its answer arrives: none after an account switch.
-  function ownAttempt(): { setError: (message?: string) => void; release: () => void } {
+  // The error, the data and the save lock a handler may still set when its answer arrives: none after an account switch.
+  function ownAttempt(): {
+    setError: (message?: string) => void;
+    setData: (fresh: ComplianceUserData) => void;
+    release: () => void;
+  } {
     const attempt = accountSwitchRef.current;
     const isCurrent = (): boolean => accountSwitchRef.current === attempt;
     return {
       setError: (message?: string) => {
         if (isCurrent()) setError(message);
+      },
+      setData: (fresh: ComplianceUserData) => {
+        if (isCurrent()) setData(fresh);
       },
       release: () => {
         if (isCurrent()) setIsSaving(false);
@@ -325,7 +332,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
         const message = e instanceof Error ? e.message : typeof e === 'string' ? e : 'Unknown error';
         own.setError(`KYC status could not be changed to Check: ${message}`);
         try {
-          setData(await getUserData(+userDataId));
+          own.setData(await getUserData(+userDataId));
         } catch (reloadError: unknown) {
           const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
           own.setError(`KYC status could not be changed to Check: ${message}. Reload failed: ${reloadMessage}`);
@@ -387,7 +394,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Error resetting';
         try {
-          if (userDataId) setData(await getUserData(+userDataId));
+          if (userDataId) own.setData(await getUserData(+userDataId));
           own.setError(message);
         } catch (reloadError: unknown) {
           const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
@@ -440,7 +447,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Error resetting';
         try {
-          if (userDataId) setData(await getUserData(+userDataId));
+          if (userDataId) own.setData(await getUserData(+userDataId));
           own.setError(message);
         } catch (reloadError: unknown) {
           const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';

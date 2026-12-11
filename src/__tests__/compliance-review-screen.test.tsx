@@ -1085,6 +1085,33 @@ describe('bank data actions', () => {
     expect(mockReviewProps?.isSaving).toBe(false);
   });
 
+  // Staff screens, late answers: an error path that reloads the account it started on writes nothing onto the account
+  // the clerk has opened since.
+  it('keeps the next account on screen when a KYC status change of the previous one fails late', async () => {
+    const view = await renderLoaded();
+    let failLate!: (reason: unknown) => void;
+    mockSetKycStatusCheck.mockImplementationOnce(() => new Promise((_, reject) => (failLate = reject)));
+    let late!: Promise<void>;
+    act(() => {
+      late = mockHeaderProps?.onSetKycStatusCheck() ?? Promise.resolve();
+    });
+    await waitFor(() => expect(mockSetKycStatusCheck).toHaveBeenCalledTimes(1));
+
+    mockRouteId = '43';
+    mockGetUserData.mockResolvedValueOnce({ ...mockData(), userData: { ...mockData().userData, id: 43 } });
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-43')).toBeInTheDocument();
+
+    await act(async () => {
+      failLate(new Error('late failure'));
+      await late;
+    });
+    expect(mockGetUserData).toHaveBeenLastCalledWith(42);
+    expect(screen.getByText('account-43')).toBeInTheDocument();
+    expect(screen.queryByText('account-42')).not.toBeInTheDocument();
+    expect(screen.queryByText(/late failure/)).not.toBeInTheDocument();
+  });
+
   it.each([
     ['approve', new Error('approve failed'), 'approve failed'],
     ['approve', 'approve failed', 'Error approving'],
