@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { REALUNIT_DASHBOARD_ROLES, REALUNIT_QUOTES_ROLES } from '../config/realunit-dashboard-roles';
 import { useSessionUser } from '../contexts/session-user.context';
 import { useWalletContext } from '../contexts/wallet.context';
-import { partnerOnboardingFeeCapability } from '../util/onboarding-fee-capability.util';
+import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.util';
 import { useNavigation } from './navigation.hook';
 
 export function useAddressGuard(redirectPath = '/', isActive = true) {
@@ -63,7 +63,7 @@ export function usePartnerOnboardingFeeGuard(redirectPath = '/', isActive = true
 
   useEffect(() => {
     if (!isActive || !isInitialized) return;
-    const denied = user && !partnerOnboardingFeeCapability(user).available;
+    const denied = user && !onboardingFeeCapabilities(user).canManagePartnerOnboardingFee;
     if (!isLoggedIn || denied) navigate(redirectPath, { setRedirect: true });
   }, [user, isLoggedIn, isInitialized, navigate, isActive]);
 }
