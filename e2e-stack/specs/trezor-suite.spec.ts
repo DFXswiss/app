@@ -8,7 +8,6 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, normPath, queryOne, test, waitForRow } from './fixtures';
-import { recordAuthAndErrorReports } from './fixtures/injected-wallet';
 import {
   serveSuiteDesktop,
   serveSuiteWebRefusingHandshake,
@@ -39,6 +38,27 @@ async function choose(page: Page, fieldLabel: string, optionText: string): Promi
   await page.getByRole('button', { name: optionText }).click();
 }
 
+/**
+ * Records the sign-in and client-error POSTs of the Trezor flow: those the page sends until the API accepts its sign-in.
+ * After the sign-in the app opens /buy, where a new, unverified user gets the KYC notice, which the buy screen reports as
+ * a client error (`QuoteError`) a moment later; that report belongs to the buy screen, not to the Trezor flow, and
+ * whether it arrives before an assertion depends only on timing. The browser sends it only after it has read the answer
+ * to the sign-in, and Playwright reports the events of a page in order, so it is never recorded here.
+ */
+function recordTrezorFlowReports(page: Page): string[] {
+  const sent: string[] = [];
+  let signedIn = false;
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (!signedIn && request.method() === 'POST' && /\/v1\/(auth|log\/clientError)$/.test(pathname)) sent.push(pathname);
+  });
+  page.on('response', (response) => {
+    const { pathname } = new URL(response.url());
+    if (response.request().method() === 'POST' && /\/v1\/auth$/.test(pathname) && response.ok()) signedIn = true;
+  });
+  return sent;
+}
+
 async function expectSignedIn(page: Page, address: string): Promise<void> {
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')), { timeout: 30000 })
@@ -52,7 +72,7 @@ test.describe('Trezor through Trezor Suite', () => {
     test.setTimeout(120000);
 
     const suite = await serveSuiteDesktop(page);
-    const sent = recordAuthAndErrorReports(page);
+    const sent = recordTrezorFlowReports(page);
     const chosen = trezorBitcoinAddress(btcPath(3));
 
     await openTrezor(page, 'Bitcoin');
@@ -76,7 +96,7 @@ test.describe('Trezor through Trezor Suite', () => {
     test.setTimeout(120000);
 
     const suite = await serveSuiteDesktop(page);
-    const sent = recordAuthAndErrorReports(page);
+    const sent = recordTrezorFlowReports(page);
     const address = trezorEthereumAddress(ethPath(0));
 
     await openTrezor(page, 'Arbitrum');
@@ -95,7 +115,7 @@ test.describe('Trezor through Trezor Suite', () => {
     test.setTimeout(120000);
 
     const suite = await serveSuiteDesktop(page, 'close');
-    const sent = recordAuthAndErrorReports(page);
+    const sent = recordTrezorFlowReports(page);
 
     await openTrezor(page, 'Bitcoin');
     await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
@@ -122,7 +142,7 @@ test.describe('Trezor through Trezor Suite', () => {
     // The user leaves the Suite dialog of the first call open, goes back and starts again; Suite then takes longer
     // than the 20 s Connect would wait for an answer to a cancel before closing the socket.
     const suite = await serveSuiteDesktop(page, 'slow');
-    const sent = recordAuthAndErrorReports(page);
+    const sent = recordTrezorFlowReports(page);
     const address = trezorBitcoinAddress(btcPath(0));
 
     await openTrezor(page, 'Bitcoin');
@@ -152,7 +172,7 @@ test.describe('Trezor through Trezor Suite', () => {
 
     // no Suite desktop: nothing answers 127.0.0.1:21335, so Connect falls back to Suite Web, which refuses
     const requested = await serveSuiteWebRefusingHandshake(page);
-    const sent = recordAuthAndErrorReports(page);
+    const sent = recordTrezorFlowReports(page);
 
     await openTrezor(page, 'Bitcoin');
     await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
