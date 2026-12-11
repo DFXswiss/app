@@ -261,25 +261,13 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
   }
 
-  async function handleBankDataApprove(bankDataId: number, clerk: string): Promise<void> {
+  // One audited operation: PUT bankData/:id writes the decision and its KYC log entry, with the clerk of the session,
+  // in one database transaction, so the screen sends no log of its own.
+  async function handleBankDataApprove(bankDataId: number): Promise<void> {
     setIsSaving(true);
     setError(undefined);
     try {
       await updateBankData(bankDataId, { manualApproved: true, approved: true, status: 'Completed' });
-      if (userDataId) {
-        await createKycLog(
-          +userDataId,
-          buildKycLogMessage({
-            description: 'BankData',
-            clerk,
-            results: [
-              { table: 'bankData', column: 'approved', value: 'true' },
-              { table: 'bankData', column: 'manualApproved', value: 'true' },
-              { table: 'bankData', column: 'status', value: 'Completed' },
-            ],
-          }),
-        );
-      }
       await loadData();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Error approving');
@@ -288,25 +276,11 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
   }
 
-  async function handleBankDataReject(bankDataId: number, clerk: string): Promise<void> {
+  async function handleBankDataReject(bankDataId: number): Promise<void> {
     setIsSaving(true);
     setError(undefined);
     try {
       await updateBankData(bankDataId, { manualApproved: false, approved: false, status: 'Failed' });
-      if (userDataId) {
-        await createKycLog(
-          +userDataId,
-          buildKycLogMessage({
-            description: 'BankData',
-            clerk,
-            results: [
-              { table: 'bankData', column: 'approved', value: 'false' },
-              { table: 'bankData', column: 'manualApproved', value: 'false' },
-              { table: 'bankData', column: 'status', value: 'Failed' },
-            ],
-          }),
-        );
-      }
       await loadData();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Error rejecting');

@@ -47,8 +47,8 @@ interface FreigabeProps {
 }
 
 interface BankProps {
-  onApprove: (bankDataId: number, clerk: string) => Promise<void>;
-  onReject: (bankDataId: number, clerk: string) => Promise<void>;
+  onApprove: (bankDataId: number) => Promise<void>;
+  onReject: (bankDataId: number) => Promise<void>;
 }
 
 interface AmlProps {
@@ -277,10 +277,10 @@ jest.mock('src/components/compliance/bank-data-panel', () => ({
     mockBankHistory.push(props);
     return (
       <div>
-        <button type="button" onClick={() => void props.onApprove(11, 'Clerk')}>
+        <button type="button" onClick={() => void props.onApprove(11)}>
           bank-approve
         </button>
-        <button type="button" onClick={() => void props.onReject(11, 'Clerk')}>
+        <button type="button" onClick={() => void props.onReject(11)}>
           bank-reject
         </button>
       </div>
@@ -990,22 +990,26 @@ describe('bank data actions', () => {
     mockTabParam = 'bankDataReview';
   });
 
-  it('approves and rejects with audit logs', async () => {
+  // One audited operation: the API writes the decision and its KYC log, so the screen sends one request and no log.
+  it('approves and rejects in one request each and reloads, without a log of its own', async () => {
     await renderLoaded();
-    await invoke(() => mockBankProps?.onApprove(11, 'Clerk') ?? Promise.resolve());
+    const loads = mockGetUserData.mock.calls.length;
+    await invoke(() => mockBankProps?.onApprove(11) ?? Promise.resolve());
     expect(mockUpdateBankData).toHaveBeenCalledWith(11, {
       manualApproved: true,
       approved: true,
       status: 'Completed',
     });
-    expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.stringContaining('BankData'));
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
 
-    await invoke(() => mockBankProps?.onReject(11, 'Clerk') ?? Promise.resolve());
+    await invoke(() => mockBankProps?.onReject(11) ?? Promise.resolve());
     expect(mockUpdateBankData).toHaveBeenLastCalledWith(11, {
       manualApproved: false,
       approved: false,
       status: 'Failed',
     });
+    expect(mockUpdateBankData).toHaveBeenCalledTimes(2);
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1016,8 +1020,8 @@ describe('bank data actions', () => {
   ])('handles %s failure', async (action, reason, message) => {
     await renderLoaded();
     mockUpdateBankData.mockRejectedValueOnce(reason);
-    if (action === 'approve') await invoke(() => mockBankProps?.onApprove(11, 'Clerk') ?? Promise.resolve());
-    else await invoke(() => mockBankProps?.onReject(11, 'Clerk') ?? Promise.resolve());
+    if (action === 'approve') await invoke(() => mockBankProps?.onApprove(11) ?? Promise.resolve());
+    else await invoke(() => mockBankProps?.onReject(11) ?? Promise.resolve());
     expectError(message);
   });
 });
@@ -1467,15 +1471,15 @@ describe('empty route callbacks', () => {
     expect(mockGenerateOnboardingPdf).not.toHaveBeenCalled();
   });
 
-  it('skips review and bank logs', async () => {
+  it('skips the review log on an empty route and sends no bank log', async () => {
     mockTabParam = 'bankDataReview';
     const bankView = await renderLoaded();
     const bankIndex = mockBankHistory.length;
     await changeToEmptyRoute(bankView);
     const bankProps = mockBankHistory[bankIndex];
     expect(bankProps).toBeDefined();
-    await invoke(() => bankProps.onApprove(11, 'Clerk'));
-    await invoke(() => bankProps.onReject(11, 'Clerk'));
+    await invoke(() => bankProps.onApprove(11));
+    await invoke(() => bankProps.onReject(11));
     expect(mockCreateKycLog).not.toHaveBeenCalled();
     bankView.unmount();
 

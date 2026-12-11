@@ -10,8 +10,9 @@ import { StaffIdentityBlock } from './staff-identity';
 interface BankDataReviewPanelProps {
   bankDatas: BankDataInfo[];
   userData: UserDataDetail;
-  onApprove: (bankDataId: number, clerk: string) => Promise<void>;
-  onReject: (bankDataId: number, clerk: string) => Promise<void>;
+  // The API stamps the decision with the verified name of the session; the panel only shows it.
+  onApprove: (bankDataId: number) => Promise<void>;
+  onReject: (bankDataId: number) => Promise<void>;
   isSaving: boolean;
 }
 
@@ -122,27 +123,28 @@ function BankDataEntry({
 }: {
   entry: BankDataInfo;
   verifiedName: string;
-  onApprove: (id: number, clerk: string) => Promise<void>;
-  onReject: (id: number, clerk: string) => Promise<void>;
+  onApprove: (id: number) => Promise<void>;
+  onReject: (id: number) => Promise<void>;
   isSaving: boolean;
 }): JSX.Element {
+  // The API refuses a decision of a session without a verified name, so the form only saves once the editor is known.
   const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
   // Only undecided rows reach this form (ManualReview or an unchecked customer row), so it starts without a decision.
   const [decision, setDecision] = useState<DecisionValue>('');
   const [isProcessing, setIsProcessing] = useState(false);
   const nameMismatch = verifiedName && entry.name && verifiedName.toLowerCase() !== entry.name.toLowerCase();
 
-  async function runDecision(action: (id: number, clerk: string) => Promise<void>, editor: string): Promise<void> {
+  async function runDecision(action: (id: number) => Promise<void>): Promise<void> {
     setIsProcessing(true);
     try {
-      await action(entry.id, editor);
+      await action(entry.id);
     } finally {
       setIsProcessing(false);
     }
   }
 
   const action = decision === 'Akzeptiert' ? onApprove : decision === 'Abgelehnt' ? onReject : undefined;
-  const handleSave = action && clerk ? () => void runDecision(action, clerk) : undefined;
+  const handleSave = action && clerk ? () => void runDecision(action) : undefined;
 
   return (
     <div className="flex flex-col gap-4">

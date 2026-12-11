@@ -186,7 +186,7 @@ describe('BankDataReviewPanel', () => {
     expect(screen.getAllByTestId('unchecked-customer-bank-data')).toHaveLength(1);
   });
 
-  it('approves an unchecked customer row with the editor name', async () => {
+  it('approves an unchecked customer row once the editor is known', async () => {
     const { onApprove, onReject } = renderPanel([customerRow()]);
 
     expect(screen.getByTestId('unchecked-customer-bank-data')).toHaveTextContent(UNCHECKED_LABEL);
@@ -203,7 +203,7 @@ describe('BankDataReviewPanel', () => {
     onApprove.mockReturnValueOnce(pending.promise);
     fireEvent.click(saveButton());
 
-    expect(onApprove).toHaveBeenCalledWith(7, 'Ada Lovelace');
+    expect(onApprove).toHaveBeenCalledWith(7);
     expect(onReject).not.toHaveBeenCalled();
     expect(saveButton()).toHaveTextContent('Speichern...');
     expect(saveButton()).toBeDisabled();
@@ -213,7 +213,7 @@ describe('BankDataReviewPanel', () => {
     expect(saveButton()).toBeEnabled();
   });
 
-  it('rejects an unchecked customer row with the editor name', async () => {
+  it('rejects an unchecked customer row once the editor is known', async () => {
     const { onApprove, onReject } = renderPanel([customerRow()]);
 
     fireEvent.change(decisionSelect(), { target: { value: 'Abgelehnt' } });
@@ -222,7 +222,7 @@ describe('BankDataReviewPanel', () => {
       fireEvent.click(saveButton());
     });
 
-    expect(onReject).toHaveBeenCalledWith(7, 'Ada Lovelace');
+    expect(onReject).toHaveBeenCalledWith(7);
     expect(onApprove).not.toHaveBeenCalled();
   });
 
@@ -237,13 +237,13 @@ describe('BankDataReviewPanel', () => {
     await act(async () => {
       fireEvent.click(saveButton());
     });
-    expect(onApprove).toHaveBeenCalledWith(8, 'Ada Lovelace');
+    expect(onApprove).toHaveBeenCalledWith(8);
 
     fireEvent.change(decisionSelect(), { target: { value: 'Abgelehnt' } });
     await act(async () => {
       fireEvent.click(saveButton());
     });
-    expect(onReject).toHaveBeenCalledWith(8, 'Ada Lovelace');
+    expect(onReject).toHaveBeenCalledWith(8);
 
     fireEvent.change(decisionSelect(), { target: { value: '' } });
     expect(decisionSelect()).toHaveClass('bg-white');

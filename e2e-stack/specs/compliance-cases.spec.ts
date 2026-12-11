@@ -219,6 +219,16 @@ test.describe('Compliance area (cases)', () => {
     );
     expect(after.status).toBe('Completed');
     expect(after.approved).toBe(true);
+    // The API writes the decision's KYC log itself, with the verified name of the Compliance session.
+    await waitForMatchingRow<{ id: number; comment: string | null }>(
+      `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (row) =>
+        /^Services - BankData; Editor: .+; result: bankData-approved-true, bankData-manualApproved-true, bankData-status-Completed$/.test(
+          decryptPii(row.comment) ?? '',
+        ),
+      15000,
+    );
   });
 
   // -------------------------------------------------------------------------

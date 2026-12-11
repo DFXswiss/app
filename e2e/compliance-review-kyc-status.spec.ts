@@ -208,12 +208,6 @@ async function installSyntheticApi(
       return;
     }
 
-    if (request.method() === 'POST' && path === '/v1/kyc/admin/log') {
-      mutations.push({ method: request.method(), path, body: request.postDataJSON() as unknown });
-      await fulfillJson(route, null);
-      return;
-    }
-
     if (request.method() === 'PUT' && path === '/v1/buyCrypto/130504/amlCheck/reviewReset') {
       const body = request.postDataJSON() as unknown;
       mutations.push({ method: request.method(), path, body });
