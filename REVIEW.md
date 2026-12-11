@@ -105,11 +105,11 @@ and a full-stack case that does not end at a paused answer (see
 
 ## CI start rule
 
-A pull request held Ready whose newest light checks (`Lint and Markdown format`, `Build and test`) are skipped must
-not be merged. GitHub counts a skipped check as passing, and the A38 guard holds a Ready set by hand by a write
-collaborator (or on a pull request of a write author) even on a skipped run; a skipped run is no evidence. Someone
-sets the label `ci`, or pushes a commit while it is not a draft, and the light checks end with `success` first. See
-[When CI starts](CONTRIBUTING.md#when-ci-starts).
+No CI before Review 1: a pull request whose newest light checks (`Lint and Markdown format`, `Build and test`) on its
+final head did not run and end with `success` must not be merged. They start after the Review 1 comment for that head
+(a draft also needs the label `ci`) or by a person's hand; a skipped run is no evidence, although GitHub counts it as
+passing. Reject a change that lets any workflow take a runner on a pull request before Review 1, outside the release
+pull requests. See [CI start rule](CONTRIBUTING.md#ci-start-rule).
 
 ## Visual baselines
 

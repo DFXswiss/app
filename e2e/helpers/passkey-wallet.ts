@@ -1,6 +1,7 @@
 import { expect, type Page, type Route } from '@playwright/test';
 import * as bitcoin from 'bitcoinjs-lib';
 import { DESK_CREDENTIAL_BYTES, deskBase64Url, installDeskAuthenticator } from '../passkey-desk-authenticator';
+import { portfolioRoute, type PortfolioFixture } from './passkey-portfolio';
 
 // Fixtures of the passkey wallet state screenshots (passkey-wallet-states.spec.ts; passkey-login.spec.ts and
 // passkey-wallet.spec.ts use helpers/passkey-spec.ts).
@@ -279,6 +280,8 @@ export interface DeskRouteOptions {
   feesFail?: boolean;
   // The account holds an address of another seed.
   foreignAddress?: boolean;
+  // How the pre-computed portfolio answers (default `synced`; `empty` with account.empty).
+  portfolio?: PortfolioFixture;
 }
 
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
@@ -291,6 +294,8 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     const path = url.pathname;
     const method = request.method();
     if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, options.config ?? BITCOIN_ONLY);
+    const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
+    if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
     if (method === 'POST' && path.endsWith('/register/finish')) return fulfillJson(route, DESK_SESSION);
     if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);

@@ -214,7 +214,7 @@ from the checkout every time; there is no prebuilt image of them.
   address outside the wallet and what arrived there.
 - `fixtures/wallet-api.ts`: queries wallet-api's database (`walletDb`, `walletAccountOfCredential`,
   `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
-  `waitForAccountSynced`, `waitForSyncJobError`), and switches the outside world:
+  `waitForAccountSynced`, `waitForSyncJobSuccess`, `waitForSyncJobError`), and switches the outside world:
   `whileWalletApiUnreachable(run)` makes front-api's connection to wallet-api fail for the duration of
   `run` (the browser gets front-api's 503 `wallet-api unavailable`), and
   `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
