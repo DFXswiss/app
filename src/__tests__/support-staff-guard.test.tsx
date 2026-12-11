@@ -11,7 +11,10 @@ let mockSession: { role?: string; address?: string } | undefined = { role: 'Admi
 type MockUser = { kyc: { level: number }; capabilities?: object };
 let mockUser: MockUser | undefined = { kyc: { level: 50 } };
 const mockNavigate = jest.fn();
-const mockReloadUser = jest.fn();
+// The SessionUserProvider's own loads of the user (SDK useUser().getUser), settled by the tests.
+// The implementation is set in resetDefaults: the Jest setup resets mock implementations before each test.
+const mockFetches: { resolve: (user: MockUser) => void }[] = [];
+const mockGetUser = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   UserRole: {
@@ -26,7 +29,8 @@ jest.mock('@dfx.swiss/react', () => ({
   },
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn }),
   useAuthContext: () => ({ session: mockSession }),
-  useUserContext: () => ({ user: mockUser, isUserLoading: mockIsUserLoading, reloadUser: mockReloadUser }),
+  useUserContext: () => ({ user: mockUser, isUserLoading: mockIsUserLoading }),
+  useUser: () => ({ getUser: mockGetUser }),
 }));
 
 jest.mock('src/contexts/wallet.context', () => ({
@@ -37,7 +41,7 @@ jest.mock('src/hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { UserRole } from '@dfx.swiss/react';
 import { SessionUserProvider } from 'src/contexts/session-user.context';
 import {
@@ -62,7 +66,13 @@ function resetDefaults(): void {
   mockSession = { role: UserRole.ADMIN, address: '0xabc' };
   mockUser = { kyc: { level: 50 } };
   mockNavigate.mockClear();
-  mockReloadUser.mockClear();
+  mockFetches.length = 0;
+  mockGetUser.mockReset().mockImplementation(
+    () =>
+      new Promise<MockUser>((resolve) => {
+        mockFetches.push({ resolve });
+      }),
+  );
 }
 
 describe('guard.hook', () => {
@@ -264,86 +274,76 @@ describe('guard.hook', () => {
       });
     }
 
-    it('redirects after a switch from a Partner to a User once the user of the new session is loaded', () => {
+    // The provider's load of the user for the session with the given number (0 = the first one).
+    async function answer(index: number, user: MockUser): Promise<void> {
+      await act(async () => mockFetches[index].resolve(user));
+    }
+
+    it('redirects after a switch from a Partner to a User once the user of the new session is loaded', async () => {
       mockSession = { role: UserRole.PARTNER, address: '0xa' };
-      mockUser = withCapability(true);
       const view = renderPartnerGuard('/denied');
+      await answer(0, withCapability(true));
       expect(mockNavigate).not.toHaveBeenCalled();
 
-      // The SDK still holds the Partner's user: no decision on it, a reload starts.
+      // The Partner's user no longer counts; the User's load is still running: no decision.
       mockSession = { role: UserRole.USER, address: '0xb' };
       view.rerender();
-      expect(mockReloadUser).toHaveBeenCalledTimes(1);
-      mockIsUserLoading = true;
-      view.rerender();
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
       expect(mockNavigate).not.toHaveBeenCalled();
 
-      mockUser = withCapability(false);
-      mockIsUserLoading = false;
-      view.rerender();
+      await answer(1, withCapability(false));
       expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
     });
 
-    it('does not redirect after a switch from a User to an Admin while the user of the new session loads', () => {
+    it('does not redirect after a switch from a User to an Admin, also when the User answer comes late', async () => {
       mockSession = { role: UserRole.USER, address: '0xb' };
-      mockUser = withCapability(false);
       const view = renderPartnerGuard();
-      expect(mockNavigate).toHaveBeenCalledTimes(1);
-      mockNavigate.mockClear();
 
-      // The User's refused capability is still in the SDK; it must not send the Admin away.
+      // The User's load runs across the switch and answers first: it must not send the Admin away.
       mockSession = { role: UserRole.ADMIN, address: '0xc' };
       view.rerender();
-      expect(mockReloadUser).toHaveBeenCalledTimes(1);
-      mockIsUserLoading = true;
-      view.rerender();
-      mockUser = withCapability(true, false);
-      mockIsUserLoading = false;
-      view.rerender();
+      await answer(0, withCapability(false));
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await answer(1, withCapability(true, false));
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
     it.each([
       ['a Partner-like caller (attributed)', true],
       ['an Admin-like caller (not attributed)', false],
-    ])('does not navigate for %s the API grants the capability', (_label, attributes) => {
+    ])('does not navigate for %s the API grants the capability', async (_label, attributes) => {
       mockSession = { role: UserRole.USER, address: '0x1' };
-      mockUser = withCapability(true, attributes);
       renderPartnerGuard();
+      await answer(0, withCapability(true, attributes));
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('navigates when the API reports the capability as not available', () => {
+    it('navigates when the API reports the capability as not available', async () => {
       mockSession = { role: UserRole.PARTNER, address: '0x1' };
-      mockUser = withCapability(false);
       renderPartnerGuard('/denied');
+      await answer(0, withCapability(false));
       expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
     });
 
-    it('navigates when the API answer carries no capability', () => {
+    it('navigates when the API answer carries no capability', async () => {
       mockSession = { role: UserRole.PARTNER, address: '0x1' };
-      mockUser = { kyc: { level: 50 } };
       renderPartnerGuard();
+      await answer(0, { kyc: { level: 50 } });
       expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
     });
 
     it('navigates when not logged in', () => {
       mockIsLoggedIn = false;
-      mockUser = undefined;
       renderPartnerGuard();
       expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
     });
 
-    it('does not navigate while the user is loading', () => {
-      mockIsUserLoading = true;
+    it('does not navigate while the user of the session is loading', () => {
+      // The SDK's own user context holds a refusing user; the guard does not read it.
       mockUser = withCapability(false);
       renderPartnerGuard();
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    it('does not navigate while no user is loaded yet', () => {
-      mockUser = undefined;
-      renderPartnerGuard();
+      expect(mockGetUser).toHaveBeenCalledTimes(1);
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
@@ -354,9 +354,9 @@ describe('guard.hook', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('does not navigate while it is inactive', () => {
-      mockUser = withCapability(false);
+    it('does not navigate while it is inactive', async () => {
       renderPartnerGuard('/', false);
+      await answer(0, withCapability(false));
       expect(mockNavigate).not.toHaveBeenCalled();
     });
   });

@@ -1,21 +1,42 @@
-// SessionUserProvider: reloads the SDK user when the session changes while logged in and hands out
-// only the user loaded for the current session, so nothing decides on the previous session's data.
+// SessionUserProvider: loads the user once per session through the SDK's user fetch and hands out
+// only an answer requested for the current session, so nothing decides on another session's data.
+// Every fetch is held in a deferred promise and settled by the test, so the order of the answers is
+// the test's choice (#1702).
 
 type MockSession = { address?: string; user?: number; account: number; role: string };
 
+interface Deferred {
+  resolve: (user: object) => void;
+  reject: (reason: unknown) => void;
+}
+
 let mockIsLoggedIn = true;
 let mockSession: MockSession | undefined;
-let mockUser: object | undefined;
-let mockIsUserLoading = false;
-const mockReloadUser = jest.fn();
+// The SDK's own user context: still holds and loads the previous session's user. The provider must
+// not take anything from it.
+let mockSdkUser: object | undefined;
+let mockSdkUserLoading = false;
+const mockFetches: Deferred[] = [];
+// The implementation is set in beforeEach: the Jest setup resets mock implementations before each test.
+const mockGetUser = jest.fn();
+
+function holdFetches(): void {
+  mockGetUser.mockImplementation(
+    () =>
+      new Promise<object>((resolve, reject) => {
+        mockFetches.push({ resolve, reject });
+      }),
+  );
+}
 
 jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ session: mockSession }),
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn }),
-  useUserContext: () => ({ user: mockUser, isUserLoading: mockIsUserLoading, reloadUser: mockReloadUser }),
+  useUser: () => ({ getUser: mockGetUser }),
+  useUserContext: () => ({ user: mockSdkUser, isUserLoading: mockSdkUserLoading }),
 }));
 
-import { render, renderHook, screen } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import { SessionUserProvider, sessionIdentity, useSessionUser } from 'src/contexts/session-user.context';
 
 const partnerSession: MockSession = { address: '0xa', user: 1, account: 1, role: 'Partner' };
@@ -40,13 +61,23 @@ function shown(): string | null {
   return screen.getByTestId('user').textContent;
 }
 
+async function answer(index: number, user: object): Promise<void> {
+  await act(async () => mockFetches[index].resolve(user));
+}
+
+async function fail(index: number): Promise<void> {
+  await act(async () => mockFetches[index].reject(new Error('Network error')));
+}
+
 describe('SessionUserProvider', () => {
   beforeEach(() => {
     mockIsLoggedIn = true;
     mockSession = partnerSession;
-    mockUser = partnerUser;
-    mockIsUserLoading = false;
-    mockReloadUser.mockReset();
+    mockSdkUser = partnerUser;
+    mockSdkUserLoading = false;
+    mockFetches.length = 0;
+    mockGetUser.mockReset();
+    holdFetches();
   });
 
   it('names a session by address, user, account and role', () => {
@@ -58,138 +89,155 @@ describe('SessionUserProvider', () => {
     expect(result.current.user).toBeUndefined();
   });
 
-  it('hands out the user already loaded for the session it meets on mount, without a reload', () => {
-    render(tree());
-    expect(shown()).toBe('partner user');
-    expect(mockReloadUser).not.toHaveBeenCalled();
-  });
-
-  it('hands out no user while logged out', () => {
+  it('loads nothing and hands out no user while logged out', () => {
     mockIsLoggedIn = false;
     render(tree());
     expect(shown()).toBe('none');
+    expect(mockGetUser).not.toHaveBeenCalled();
   });
 
-  it('hands out no user while logged in without a session', () => {
+  it('loads nothing and hands out no user while logged in without a session', () => {
     mockSession = undefined;
     render(tree());
     expect(shown()).toBe('none');
+    expect(mockGetUser).not.toHaveBeenCalled();
   });
 
-  it('waits for the load that runs when it mounts', () => {
-    mockIsUserLoading = true;
-    const view = render(tree());
+  it('loads the user of the session it meets and hands it out once it answered, not the SDK user before', async () => {
+    render(tree());
+    expect(mockGetUser).toHaveBeenCalledTimes(1);
     expect(shown()).toBe('none');
 
-    mockUser = { name: 'reloaded' };
-    mockIsUserLoading = false;
-    view.rerender(tree());
-    expect(shown()).toBe('reloaded');
-    expect(mockReloadUser).not.toHaveBeenCalled();
+    await answer(0, { name: 'loaded' });
+    expect(shown()).toBe('loaded');
   });
 
-  it('leaves the load at login to the SDK and hands the user out once it arrived', () => {
+  it('loads the user at login', async () => {
     mockIsLoggedIn = false;
-    mockUser = undefined;
     const view = render(tree());
 
     mockIsLoggedIn = true;
     view.rerender(tree());
-    expect(mockReloadUser).not.toHaveBeenCalled();
+    expect(mockGetUser).toHaveBeenCalledTimes(1);
     expect(shown()).toBe('none');
 
-    mockIsUserLoading = true;
-    view.rerender(tree());
-    mockUser = partnerUser;
-    mockIsUserLoading = false;
-    view.rerender(tree());
+    await answer(0, partnerUser);
     expect(shown()).toBe('partner user');
   });
 
-  it('reloads the user on a switch while logged in and hides the old one until the new one arrived', () => {
+  it('loads again on a switch while logged in and hides the old user until the new one answered', async () => {
+    const view = render(tree());
+    await answer(0, partnerUser);
+    expect(shown()).toBe('partner user');
+
+    mockSession = userSession;
+    view.rerender(tree());
+    expect(mockGetUser).toHaveBeenCalledTimes(2);
+    expect(shown()).toBe('none');
+
+    await answer(1, plainUser);
+    expect(shown()).toBe('plain user');
+  });
+
+  // (a) of Review 2: the switch comes while the previous session's load still runs.
+  it('drops the answer of a load that ran across a switch when it arrives first', async () => {
+    mockSdkUserLoading = true;
     const view = render(tree());
 
     mockSession = userSession;
     view.rerender(tree());
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    await answer(0, partnerUser);
     expect(shown()).toBe('none');
 
-    // A render before the load started changes nothing.
-    view.rerender(tree());
-    expect(shown()).toBe('none');
-
-    mockIsUserLoading = true;
-    view.rerender(tree());
-    expect(shown()).toBe('none');
-
-    mockUser = plainUser;
-    mockIsUserLoading = false;
-    view.rerender(tree());
+    await answer(1, plainUser);
     expect(shown()).toBe('plain user');
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
   });
 
-  it('reloads when only the role of the session changes', () => {
+  // (b) of Review 2: the previous session's load answers in the very render of the switch.
+  it('does not hand out the previous answer in the render of the switch', async () => {
     const view = render(tree());
+
+    await act(async () => {
+      mockFetches[0].resolve(partnerUser);
+      mockSdkUserLoading = true;
+      mockSession = userSession;
+      view.rerender(tree());
+    });
+    expect(shown()).toBe('none');
+
+    await answer(1, plainUser);
+    expect(shown()).toBe('plain user');
+  });
+
+  it('keeps the new answer when the old one arrives after it', async () => {
+    const view = render(tree());
+    mockSession = userSession;
+    view.rerender(tree());
+
+    await answer(1, plainUser);
+    expect(shown()).toBe('plain user');
+    await answer(0, partnerUser);
+    expect(shown()).toBe('plain user');
+  });
+
+  it('hands out no user when the load fails, also not the previous one', async () => {
+    const view = render(tree());
+    await answer(0, partnerUser);
+
+    mockSession = userSession;
+    view.rerender(tree());
+    await fail(1);
+    expect(shown()).toBe('none');
+  });
+
+  it('loads again when only the role of the session changes', async () => {
+    const view = render(tree());
+    await answer(0, partnerUser);
+
     mockSession = { ...partnerSession, role: 'Admin' };
     view.rerender(tree());
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    expect(mockGetUser).toHaveBeenCalledTimes(2);
     expect(shown()).toBe('none');
   });
 
-  it('keeps the old user hidden when the reload brings no new user', () => {
+  it('waits for a new answer when a session comes back', async () => {
     const view = render(tree());
-    mockSession = userSession;
-    view.rerender(tree());
-    mockIsUserLoading = true;
-    view.rerender(tree());
-    mockIsUserLoading = false;
-    view.rerender(tree());
-    expect(shown()).toBe('none');
-  });
+    await answer(0, partnerUser);
 
-  it('keeps waiting when the load ends without a user', () => {
-    const view = render(tree());
-    mockSession = userSession;
-    view.rerender(tree());
-    mockIsUserLoading = true;
-    mockUser = undefined;
-    view.rerender(tree());
-    mockIsUserLoading = false;
-    view.rerender(tree());
-    expect(shown()).toBe('none');
-  });
-
-  it('waits again when the session comes back before its user was reloaded', () => {
-    const view = render(tree());
     mockSession = userSession;
     view.rerender(tree());
     mockSession = partnerSession;
     view.rerender(tree());
-    expect(mockReloadUser).toHaveBeenCalledTimes(2);
+    expect(mockGetUser).toHaveBeenCalledTimes(3);
     expect(shown()).toBe('none');
+
+    await answer(2, { name: 'partner again' });
+    expect(shown()).toBe('partner again');
   });
 
-  it('hands out a user that changes within the same session without a reload', () => {
+  it('does not load again while the session stays the same', async () => {
     const view = render(tree());
-    mockUser = { name: 'updated' };
+    await answer(0, partnerUser);
+    mockSdkUser = { name: 'sdk update' };
     view.rerender(tree());
-    expect(shown()).toBe('updated');
-    expect(mockReloadUser).not.toHaveBeenCalled();
+    expect(mockGetUser).toHaveBeenCalledTimes(1);
+    expect(shown()).toBe('partner user');
   });
 
-  it('drops the user at logout and does not hand out a later user of no session', () => {
+  it('drops the user at logout and an answer that arrives afterwards', async () => {
     const view = render(tree());
     mockIsLoggedIn = false;
     view.rerender(tree());
     expect(shown()).toBe('none');
 
-    mockIsUserLoading = true;
-    view.rerender(tree());
-    mockIsUserLoading = false;
-    mockUser = plainUser;
-    view.rerender(tree());
+    await answer(0, partnerUser);
     expect(shown()).toBe('none');
-    expect(mockReloadUser).not.toHaveBeenCalled();
+  });
+
+  it('drops an answer that arrives after the provider is gone', async () => {
+    const view = render(tree());
+    view.unmount();
+    await answer(0, partnerUser);
+    expect(mockGetUser).toHaveBeenCalledTimes(1);
   });
 });

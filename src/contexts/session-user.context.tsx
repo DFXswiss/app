@@ -1,16 +1,18 @@
-import { useAuthContext, User, useSessionContext, useUserContext } from '@dfx.swiss/react';
-import { createContext, PropsWithChildren, useContext, useEffect, useRef, useState } from 'react';
+import { useAuthContext, User, useSessionContext, useUser } from '@dfx.swiss/react';
+import { createContext, PropsWithChildren, useContext, useEffect, useState } from 'react';
 
-// The API computes a user's capabilities from the role of the session that loads it. The SDK loads
-// the user again only when the login state flips: a switch of the session while logged in (another
-// address of the account, a new login on top of the old one) keeps the user of the previous session,
-// capabilities included. This provider closes that gap. It reloads the user whenever the identity of
-// the session changes while logged in, and hands the user out only once a load that started after
-// the change has finished with a new user. Until then it hands out no user, so nothing decides on the
-// previous session's data. It holds no access rule: the API decides, this only keeps the data fresh.
+// The API computes a user's capabilities from the role of the session that loads it. The SDK's user
+// context loads the user again only when the login state flips: a switch of the session while logged
+// in (another address of the account, a new login on top of the old one) keeps the user of the
+// previous session, capabilities included, and its single loading flag cannot tell whose load is
+// running. This provider therefore loads the user itself, once per session: the SDK's user fetch
+// reads the session token when it is called, the answer is tagged with the session it was requested
+// for, and only an answer for the current session is handed out. Until it arrived, after a failed
+// load and after a switch, no user is handed out, so nothing decides on another session's data. It
+// holds no access rule: the API decides, this only keeps the data of the right session.
 
 interface SessionUserInterface {
-  // The SDK user loaded for the current session, undefined while it is not (yet) known.
+  // The user loaded for the current session, undefined while it is not (yet) known.
   user?: User;
 }
 
@@ -25,52 +27,43 @@ export function sessionIdentity(session: { address?: string; user?: number; acco
   return JSON.stringify([session.address, session.user, session.account, session.role]);
 }
 
-interface PendingLoad {
+interface SessionAnswer {
   key: string;
-  userAtStart?: User;
-  sawLoading: boolean;
+  // The SDK types an empty answer as undefined; it hands out no user.
+  user?: User;
 }
 
 export function SessionUserProvider({ children }: PropsWithChildren): JSX.Element {
   const { session } = useAuthContext();
   const { isLoggedIn } = useSessionContext();
-  const { user, isUserLoading, reloadUser } = useUserContext();
+  const { getUser } = useUser();
 
   const key = isLoggedIn && session ? sessionIdentity(session) : undefined;
-
-  // A user already loaded and at rest when the provider mounts belongs to the session it meets; any
-  // other session met on mount is waited for like a login.
-  const [loadedKey, setLoadedKey] = useState(() => (user && !isUserLoading ? key : undefined));
-  const previousKeyRef = useRef(loadedKey);
-  const pendingRef = useRef<PendingLoad>();
+  const [answer, setAnswer] = useState<SessionAnswer>();
 
   useEffect(() => {
-    const previousKey = previousKeyRef.current;
-    previousKeyRef.current = key;
-    if (key === previousKey) return;
-
-    // The user of the session left behind no longer counts, also if that session comes back.
-    setLoadedKey(undefined);
-    pendingRef.current = undefined;
+    // An answer of a session left behind no longer counts, also if that session comes back.
+    setAnswer(undefined);
     if (key === undefined) return;
 
-    pendingRef.current = { key, userAtStart: user, sawLoading: false };
-    // A login (no previous session) is reloaded by the SDK itself; a switch while logged in is not.
-    if (previousKey !== undefined) reloadUser();
+    // The request belongs to this session; the cleanup runs when the session changes (or the
+    // provider goes), so a later answer of it is dropped.
+    let isCurrent = true;
+    getUser()
+      .then((user) => {
+        if (isCurrent) setAnswer({ key, user });
+      })
+      .catch(() => {
+        // A failed load hands out no user; the next session change loads again.
+      });
+    return () => {
+      isCurrent = false;
+    };
   }, [key]);
 
-  useEffect(() => {
-    const pending = pendingRef.current;
-    if (!pending) return;
-    if (isUserLoading) {
-      pending.sawLoading = true;
-    } else if (pending.sawLoading && user && user !== pending.userAtStart) {
-      pendingRef.current = undefined;
-      setLoadedKey(pending.key);
-    }
-  }, [isUserLoading, user]);
-
-  const value = { user: key !== undefined && loadedKey === key ? user : undefined };
+  // The answer is checked against the session of this render too: in the render of a switch, before
+  // the effect cleared it, the previous session's answer is already withheld.
+  const value = { user: answer && answer.key === key ? answer.user : undefined };
 
   return <SessionUserContext.Provider value={value}>{children}</SessionUserContext.Provider>;
 }
