@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
+import { expect, imagesLoaded, test, type Locator, type Page, type Route } from './visual/fixtures';
 import {
   DESK_RECEIVED,
   DESK_SENT,
@@ -728,6 +728,12 @@ const HARDWARE_WALLETS = {
 // e2e/visual/passkey-catalog.json lists them as unreachable.
 const DESKTOP = { width: 1280, height: 720 };
 
+// The device logos are pictures of the app: each shot waits until they are loaded and decoded.
+async function hardwareShot(page: Page, name: string): Promise<void> {
+  await imagesLoaded(page);
+  await shot(page, name);
+}
+
 test.describe('Hardware wallets', () => {
   test('shows the device selection before the wallet is open', async ({ page }) => {
     await page.setViewportSize(MOBILE);
@@ -736,11 +742,11 @@ test.describe('Hardware wallets', () => {
     await expect(page.getByText('Open your wallet first to add a hardware wallet.', { exact: true })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Devices' }).getByRole('button')).toHaveCount(3);
     await expect(page.getByRole('button', { name: 'BitBox02' })).toBeVisible();
-    await shot(page, 'passkey-hardware-closed.png');
+    await hardwareShot(page, 'passkey-hardware-closed.png');
 
     await page.setViewportSize(DESKTOP);
     await expect(page.getByRole('button', { name: 'BitBox02' })).toBeVisible();
-    await shot(page, 'passkey-hardware-closed-desktop.png');
+    await hardwareShot(page, 'passkey-hardware-closed-desktop.png');
   });
 
   test('opens the hardware wallets of an open wallet from the settings, with its device accounts', async ({ page }) => {
@@ -751,11 +757,11 @@ test.describe('Hardware wallets', () => {
     await expect(page.getByRole('region', { name: 'Your hardware wallet accounts' })).toBeVisible();
     await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Devices' }).getByRole('button')).toHaveCount(3);
-    await shot(page, 'passkey-hardware-open.png');
+    await hardwareShot(page, 'passkey-hardware-open.png');
 
     await page.setViewportSize(DESKTOP);
     await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
-    await shot(page, 'passkey-hardware-open-desktop.png');
+    await hardwareShot(page, 'passkey-hardware-open-desktop.png');
     await page.setViewportSize(MOBILE);
 
     // Receive shows the address wallet-api derived; without a connected device it cannot be checked here.
@@ -763,7 +769,7 @@ test.describe('Hardware wallets', () => {
     await expect(page.getByTestId('hardware-receive-address')).toHaveText(
       'bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk',
     );
-    await shot(page, 'passkey-hardware-receive.png');
+    await hardwareShot(page, 'passkey-hardware-receive.png');
   });
 
   test('guides through connecting the chosen device, and Back returns to the selection', async ({ page }) => {
@@ -784,11 +790,11 @@ test.describe('Hardware wallets', () => {
         `Connect your ${device} with your computer`,
       );
       await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
-      await shot(page, file);
+      await hardwareShot(page, file);
       if (device === 'Ledger') {
         await page.setViewportSize(DESKTOP);
         await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
-        await shot(page, 'passkey-hardware-guide-ledger-desktop.png');
+        await hardwareShot(page, 'passkey-hardware-guide-ledger-desktop.png');
         await page.setViewportSize(MOBILE);
       }
       await page.getByRole('button', { name: 'Back' }).click();
@@ -809,7 +815,7 @@ test.describe('Hardware wallets', () => {
     await expect(
       page.getByText('Your hardware wallet accounts could not be loaded. Try again later.', { exact: true }),
     ).toBeVisible();
-    await shot(page, 'passkey-hardware-load-error.png');
+    await hardwareShot(page, 'passkey-hardware-load-error.png');
   });
 
   test.describe('in a browser without device access', () => {
@@ -822,7 +828,7 @@ test.describe('Hardware wallets', () => {
       await expect(
         page.getByRole('group', { name: 'Devices' }).getByText('Not available in this browser', { exact: true }),
       ).toHaveCount(3);
-      await shot(page, 'passkey-hardware-unsupported.png');
+      await hardwareShot(page, 'passkey-hardware-unsupported.png');
 
       await page
         .getByRole('group', { name: 'Devices' })
@@ -833,7 +839,7 @@ test.describe('Hardware wallets', () => {
           .getByRole('region', { name: 'Connect your Ledger' })
           .getByText('Firefox cannot connect to a hardware wallet. Open the wallet in Chrome, Edge or Brave.'),
       ).toBeVisible();
-      await shot(page, 'passkey-hardware-unsupported-guide.png');
+      await hardwareShot(page, 'passkey-hardware-unsupported-guide.png');
     });
   });
 });
