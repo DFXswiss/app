@@ -293,7 +293,9 @@ export default function PaymentRoutesScreen(): JSX.Element {
     <>
       {apiError && apiError !== 'permission denied' ? (
         <ErrorHint message={apiError} />
-      ) : userPaymentLinksConfigLoading || isUserLoading || !isInitialized ? (
+      ) : (userPaymentLinksConfigLoading && !updateGlobalConfig) || isUserLoading || !isInitialized ? (
+        // The context also loads the configuration while it saves it: the open default configuration form stays
+        // mounted then, so it keeps the user's values and can show the error of a failed save.
         <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : updateGlobalConfig ? (
         <PaymentLinkForm

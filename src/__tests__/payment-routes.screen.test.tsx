@@ -1673,6 +1673,37 @@ describe('PaymentRoutesScreen default configuration', () => {
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
   });
 
+  it('keeps the open form, its values and the error while the configuration loads during a failed save', async () => {
+    // the context of @dfx.swiss/react sets userPaymentLinksConfigLoading while it saves the configuration
+    const save = deferred<void>();
+    mockUpdateUserPaymentLinksConfig.mockReturnValueOnce(save.promise);
+    const { rerender } = renderScreen();
+
+    click(screen.getAllByText('Edit configuration')[0]);
+    type('configPaymentTimeout', '90');
+    await press('Save');
+
+    setContext({ userPaymentLinksConfigLoading: true });
+    rerender(<PaymentRoutesScreen />);
+    expect(lastLayout().title).toBe('Default configuration');
+    expect(screen.getByLabelText('configPaymentTimeout')).toHaveValue('90');
+
+    setContext({ userPaymentLinksConfigLoading: false });
+    rerender(<PaymentRoutesScreen />);
+    await act(async () => save.reject({ message: 'Invalid config' }));
+
+    expect(lastLayout().title).toBe('Default configuration');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Invalid config');
+    expect(screen.getByLabelText('configPaymentTimeout')).toHaveValue('90');
+  });
+
+  it('shows the spinner while the configuration loads and no form is open', () => {
+    setContext({ userPaymentLinksConfigLoading: true });
+    renderScreen();
+
+    expect(screen.queryAllByText('Edit configuration')).toHaveLength(0);
+  });
+
   it('leaves a failed save with cancel and shows the routes without the error', async () => {
     mockUpdateUserPaymentLinksConfig.mockRejectedValueOnce({ message: 'Invalid config' });
     renderScreen();
