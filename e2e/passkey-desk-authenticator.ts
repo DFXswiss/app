@@ -6,6 +6,9 @@ export const DESK_CREDENTIAL_BYTES = Array.from({ length: 32 }, (_, index) => in
 /** Fixed 32-byte PRF output. Registration, login and the recovery words derive from it. */
 export const DESK_PRF_BYTES = Array.from({ length: 32 }, (_, index) => (index * 7 + 3) & 255);
 
+/** Fixed second PRF output: the key of the passkey's slots of encrypted secrets (private keys of the wallet list). */
+export const DESK_PRF_SECOND_BYTES = Array.from({ length: 32 }, (_, index) => (index * 11 + 5) & 255);
+
 export function deskBase64Url(bytes: number[]): string {
   return Buffer.from(bytes).toString('base64url');
 }
@@ -18,9 +21,11 @@ export async function installDeskAuthenticator(
   page: Page,
   getReturnsPrf: boolean,
   dismissFirstGet = false,
+  // Also answer the second PRF output (only the wallet list's private keys need it).
+  prfSecondBytes?: number[],
 ): Promise<void> {
   await page.addInitScript(
-    ({ credentialBytes, prfBytes, withPrf, dismissFirstGet: dismissGet }) => {
+    ({ credentialBytes, prfBytes, secondBytes, withPrf, dismissFirstGet: dismissGet }) => {
       const flag = '__passkeyPlatformReady';
 
       function bufferFrom(bytes: number[]): ArrayBuffer {
@@ -60,7 +65,17 @@ export async function installDeskAuthenticator(
           type: 'public-key',
           authenticatorAttachment: 'platform',
           response,
-          getClientExtensionResults: () => (includePrf ? { prf: { results: { first: new Uint8Array(prf) } } } : {}),
+          getClientExtensionResults: () =>
+            includePrf
+              ? {
+                  prf: {
+                    results: {
+                      first: new Uint8Array(prf),
+                      ...(secondBytes ? { second: new Uint8Array(bufferFrom(secondBytes)) } : {}),
+                    },
+                  },
+                }
+              : {},
         } as unknown as PublicKeyCredential;
       }
 
@@ -119,6 +134,7 @@ export async function installDeskAuthenticator(
     {
       credentialBytes: DESK_CREDENTIAL_BYTES,
       prfBytes: DESK_PRF_BYTES,
+      secondBytes: prfSecondBytes ?? null,
       withPrf: getReturnsPrf,
       dismissFirstGet,
     },

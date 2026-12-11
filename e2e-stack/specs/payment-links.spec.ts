@@ -24,6 +24,7 @@ import {
   expect,
   normPath,
   openScreen,
+  openToAnonymousInvoices,
   PARTNER_RETURN_URI,
   queryOne,
   queryRows,
@@ -170,6 +171,15 @@ async function routeVisibleInSection(page: Page, heading: string, idText: string
   await expect(card).toBeVisible();
 }
 
+/** The card "Route <id>" of the Sell section, scoped to its heading like routeVisibleInSection. */
+function sellCard(page: Page, idText: string) {
+  return page
+    .locator('h2', { hasText: 'Sell' })
+    .locator('xpath=following-sibling::div')
+    .filter({ hasText: idText })
+    .first();
+}
+
 /** Fetch the PaymentLinkDto (with real server-computed lnurl) for a factory-created link. */
 async function fetchPaymentLinkDto(jwt: string, uniqueId: string, paymentLinkId: number): Promise<PaymentLinkDto> {
   // Prefer list endpoint then match — linkId query accepts uniqueId or numeric id depending on API.
@@ -207,9 +217,9 @@ async function fetchPaymentLinkDto(jwt: string, uniqueId: string, paymentLinkId:
 
 /**
  * A payment link whose quote the API prices and hands EVM payment details for: the API's lnurlp forwarder routes a link
- * id with the `pl_` prefix only (LnUrlForwardService.PAYMENT_LINK_PREFIX) and a payment-link answer reads the label of
- * the route behind the sell route, so the factory's link gets both, as a link the API creates has them. `standards`
- * replaces the link's standards (default: OpenCryptoPay only). Returns the `lightning=` parameter of the pay page.
+ * id with the `pl_` prefix only (LnUrlForwardService.PAYMENT_LINK_PREFIX), which the factory's link id already carries
+ * (its route also has the label row a payment-link answer reads). `standards` replaces the link's standards (default:
+ * OpenCryptoPay only). Returns the `lightning=` parameter of the pay page.
  */
 async function payableLink(
   tag: string,
@@ -219,15 +229,8 @@ async function payableLink(
   const pl = await createPaymentLink(user.jwt, { tag, amount: 10, label: `e2e-${tag}` });
   if (!pl.paymentId || !pl.routeId) throw new Error('payableLink: the factory created no payment or route');
 
-  const uniqueId = `pl_${pl.uniqueId}`;
-  const route = await queryOne<{ id: number }>(`INSERT INTO route (label) VALUES ($1) RETURNING id`, [
-    `e2e-${pl.uniqueId}`,
-  ]);
-  if (!route) throw new Error('payableLink: failed to insert the route label');
-  trackRow('route', route.id);
-  await queryRows(`UPDATE deposit_route SET "routeId" = $1 WHERE id = $2`, [route.id, pl.routeId]);
-  await queryRows(`UPDATE payment_link SET "uniqueId" = $1, config = $2 WHERE id = $3`, [
-    uniqueId,
+  const uniqueId = pl.uniqueId;
+  await queryRows(`UPDATE payment_link SET config = $1 WHERE id = $2`, [
     standards ? JSON.stringify({ standards }) : null,
     pl.paymentLinkId,
   ]);
@@ -251,7 +254,10 @@ async function createPaymentLinkPayment(paymentLinkId: number, tag: string): Pro
      VALUES ($1, $2, 'Pending', 10, $3, 'Single', $4, 0, false) RETURNING id`,
     [
       paymentLinkId,
-      `plp${tag}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 32),
+      `plp_${tag}`
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '')
+        .slice(0, 32),
       fiat.id,
       new Date(Date.now() + 24 * 60 * 60 * 1000),
     ],
@@ -288,6 +294,22 @@ async function addressOfQuote(quoteUniqueId: string): Promise<string | undefined
     [quoteUniqueId],
   );
   return row?.address;
+}
+
+/**
+ * Asserts that a pay request answer carries a quote for the pending payment of `amount`, with the Lightning BTC amount
+ * PaymentLinkService.createPayRequest requires of every quote.
+ */
+async function expectPayRequestWithQuote(response: { json: () => Promise<unknown> }, amount: number): Promise<void> {
+  const body = (await response.json()) as {
+    quote?: { id?: string };
+    requestedAmount?: { amount?: number };
+    transferAmounts?: { method: string; assets: { asset: string }[] }[];
+  };
+  expect(body.quote?.id, 'the pay request carries a quote').toBeTruthy();
+  expect(Number(body.requestedAmount?.amount)).toBe(amount);
+  const lightning = body.transferAmounts?.find((transfer) => transfer.method === 'Lightning');
+  expect(lightning?.assets.map((asset) => asset.asset)).toContain('BTC');
 }
 
 const IN_APP_USER_AGENT =
@@ -941,13 +963,6 @@ test.describe('Payment links: EVM payment to the own address of the quote', () =
 
 test.describe.configure({ mode: 'serial' });
 
-// The e2e API runs with ENVIRONMENT=loc, whose product switches `paymentLinks` and `lightning` are on on the API's
-// develop branch, as in production. The cases with this mark still wait for the fixes their runs need:
-// DFXswiss/app#1809 removes the mark together with them (the reason text below is older). Declared in
-// docs/test-architecture.md (reality declaration, payment links).
-const PAYMENT_LINKS_PENDING =
-  'payment links and Lightning are off in the e2e API (loc) until DFXswiss/backend#6730; DFXswiss/app#1809 runs this case';
-
 test.describe('Payment links / routes / invoice', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -969,7 +984,8 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/routes: empty user sees empty-state copy', async ({ page }) => {
-    test.fixme(true, PAYMENT_LINKS_PENDING);
+    // GET /v1/route leaves out `swap` while swap is off (loc); the payment routes context of @dfx.swiss/react
+    // (1.12.0-beta.6, DFXswiss/packages#317) reads a list it leaves out as no routes.
     const user = await createUser({ tag: 'pl-routes-empty', language: 'EN', kycLevel: 30, completePersonalData: true });
 
     await openScreen(page, '/routes', user.jwt);
@@ -982,7 +998,6 @@ test.describe('Payment links / routes / invoice', () => {
   test('/routes: buy, sell, payment link and pending payment appear; Create Payment Link stays hidden', async ({
     page,
   }) => {
-    test.fixme(true, PAYMENT_LINKS_PENDING);
     const user = await createUser({ tag: 'pl-routes-mixed', language: 'EN', kycLevel: 30, completePersonalData: true });
     const buy = await createBuy(user.jwt);
     const { sellId } = await createSell(user.jwt, { blockchain: 'Ethereum' });
@@ -1009,9 +1024,13 @@ test.describe('Payment links / routes / invoice', () => {
     // Buy + sell route cards (title is "Route <id>" — numeric id is language-stable).
     await routeVisibleInSection(page, 'Buy', `Route ${buy.buyId}`);
     await routeVisibleInSection(page, 'Sell', `Route ${sellId}`);
-    // Payment link's own Lightning sell route is also a sell card (same section).
+    // The Ethereum sell route has its deposit, so its card names the deposit blockchain.
+    await expect(sellCard(page, `Route ${sellId}`)).toContainText('Ethereum');
+    // The payment link's own Lightning route is no sell card: the API's loc configuration keeps Lightning out of its
+    // sell chains (`sellBlockchains`), so GET /v1/route lists it only under the payment links below.
     if (pl.routeId) {
-      await routeVisibleInSection(page, 'Sell', `Route ${pl.routeId}`);
+      const sellSection = page.locator('h2', { hasText: 'Sell' }).locator('xpath=following-sibling::div');
+      await expect(sellSection.getByText(`Route ${pl.routeId}`, { exact: true })).toHaveCount(0);
     }
 
     // Payment Links section + card content unique to this screen.
@@ -1059,7 +1078,6 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/pl: valid lightning param renders merchant display from a real payment link', async ({ page }) => {
-    test.fixme(true, PAYMENT_LINKS_PENDING);
     const user = await createUser({ tag: 'pl-pay-view', language: 'EN', kycLevel: 30, completePersonalData: true });
     const externalId = 'e2e-pl-view-x';
     const pl = await createPaymentLink(user.jwt, {
@@ -1090,22 +1108,28 @@ test.describe('Payment links / routes / invoice', () => {
     // fetchPayRequest code path, reachable via Api.url which IS correctly wired to
     // http://api:3000 in this harness). Matching externalId + amount + currency makes
     // PaymentLinkService.createInvoice return this exact existing link instead of creating a
-    // new one (see payment-link.service.ts createInvoice `matchingLink` branch).
+    // new one (see payment-link.service.ts createInvoice `matchingLink` branch). The browser has no
+    // session, so the API serves these params only while the owner is open to anonymous invoices;
+    // without that it refuses with 403 before it looks at the link.
+    await openToAnonymousInvoices(user.userDataId);
+    const payRequest = page.waitForResponse(
+      (response) => response.url().includes('/paymentLink/payment') && response.request().method() === 'GET',
+    );
     await page.goto(`/pl?routeId=${pl.routeId}&externalId=${encodeURIComponent(externalId)}&amount=22&currency=CHF`);
     await waitForPublicPath(page, '/pl');
 
-    // The real, verified rendering in this harness: PaymentLinkService.createPayRequest finds
-    // the pending payment and builds a quote, but quote generation needs a live BTC transfer
-    // amount (GET .../paymentLink/payment returns 404 "No BTC transfer amount found" here,
-    // confirmed directly against the API) -- the exact "live price-based payment infos" gap
-    // documented in test-data.md (outbound HTTP is mocked under ENVIRONMENT=loc). The frontend
-    // still renders correctly for that response shape: no `quote` key and no "payment complete"
-    // message resolve to NoPaymentLinkPaymentStatus.NO_PAYMENT, and PaymentStatusTile shows its
-    // real "NO PAYMENT ACTIVE" copy -- screen-specific content proving /pl rendered.
-    await expect(page.getByText('NO PAYMENT ACTIVE', { exact: true })).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText(/Tell the cashier that you want to pay with crypto/i)).toBeVisible();
+    // The answer this case is about, not any refusal: PaymentLinkService.createPayRequest finds the
+    // link and its pending payment and builds a quote with the Lightning BTC amount it requires
+    // (the Lightning process is on in compose.yml).
+    const payResponse = await payRequest;
+    expect(payResponse.status(), 'GET /paymentLink/payment must answer with a quote').toBe(200);
+    await expectPayRequestWithQuote(payResponse, 22);
 
-    // The DB row is unaffected by the quote failure and remains the source of truth.
+    // The pending payment with its quote shows the payment details, not the "no payment" tile.
+    await expect(page.getByText('Payment details', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('NO PAYMENT ACTIVE', { exact: true })).toHaveCount(0);
+
+    // The DB row stays the pending payment the quote was built for.
     if (pl.paymentId) {
       const pay = await queryOne<{ amount: number; status: string }>(
         `SELECT amount, status FROM payment_link_payment WHERE id = $1`,
@@ -1119,7 +1143,6 @@ test.describe('Payment links / routes / invoice', () => {
   test('/pl: the real lightning= URL from GET /paymentLink now resolves through the tests-container forwarder', async ({
     page,
   }) => {
-    test.fixme(true, PAYMENT_LINKS_PENDING);
     // Previously fixme'd: LightningHelper.createLnurlp/createEncodedLnurlp build the lnurl from
     // Config.url(), which under ENVIRONMENT=loc is hardcoded to `http://localhost:<port>`
     // (api/src/config/config.ts `url()`) -- correct for a single-machine local dev setup, and
@@ -1134,14 +1157,22 @@ test.describe('Payment links / routes / invoice', () => {
     const dto = await fetchPaymentLinkDto(user.jwt, pl.uniqueId, pl.paymentLinkId);
     expect(dto.lnurl, 'API must return a bech32 lnurl for the link').toBeTruthy();
 
+    const payRequest = page.waitForResponse(
+      (response) => response.url().includes('/lnurlp/') && response.request().method() === 'GET',
+    );
     await page.goto(`/pl?lightning=${encodeURIComponent(dto.lnurl)}`);
     await waitForPublicPath(page, '/pl');
 
-    // No "Failed to fetch" anymore -- the real lnurl resolves, and rendering lands on the same
-    // documented pricing boundary as the invoice-param test above (live BTC/Lightning pricing is
-    // unavailable under ENVIRONMENT=loc's mocked outbound HTTP, test-data.md), not a network error.
+    // GET /lnurlp/:id of a payment link answers with the quote of its pending payment.
+    const payResponse = await payRequest;
+    expect(payResponse.status(), 'GET /lnurlp/:id must answer with a quote').toBe(200);
+    await expectPayRequestWithQuote(payResponse, 19);
+
+    // No "Failed to fetch" anymore -- the real lnurl resolves, and the page shows the same pending
+    // payment as the invoice-param test above, not a network error.
     await expect(page.getByText('Failed to fetch', { exact: false })).toHaveCount(0);
-    await expect(page.getByText('NO PAYMENT ACTIVE', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Payment details', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('NO PAYMENT ACTIVE', { exact: true })).toHaveCount(0);
 
     if (pl.paymentId) {
       const pay = await queryOne<{ amount: number; status: string }>(
@@ -1287,7 +1318,6 @@ test.describe('Payment links / routes / invoice', () => {
         ? '/pl/assign: blank Lightning link with externalId is assigned by its uniqueId, narrowed by externalId'
         : '/pl/assign: blank Lightning link without externalId (NULL) is assigned by its uniqueId alone',
       async ({ page }) => {
-        test.fixme(true, PAYMENT_LINKS_PENDING);
         // The "not assigned" -> /pl/assign redirect requires a payment_link whose status is
         // PaymentLinkStatus.UNASSIGNED (api/src/subdomains/core/payment-link/services/
         // payment-link.service.ts handleNoPendingPayment) with no pending payment. No application
@@ -1301,8 +1331,8 @@ test.describe('Payment links / routes / invoice', () => {
         // - The Sell route's optional `Route.label` relation (Sell.route, nullable: true in
         //   sell.entity.ts) must be a real row: PaymentLinkService.createDefaultErrorResponse reads
         //   `paymentLink.route.route.label` with no null guard, so any Sell route without one --
-        //   which includes every route the createSell/createPaymentLink factories produce, since
-        //   neither sets it -- crashes any payment-link error response (not assigned / payment
+        //   which is only a route built by hand with SQL like this one (the API's createSell and
+        //   the createPaymentLink factory write it) -- crashes any payment-link error response (not assigned / payment
         //   complete / no pending payment) with `500 Cannot read properties of null (reading
         //   'label')` instead of the intended 4xx. That looks like a genuine null-safety gap in the
         //   application, not a harness limitation; a base `route` row is inserted here purely to
@@ -1467,7 +1497,6 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/pl/pos: unauthenticated (lightning only) shows Authenticate', async ({ page }) => {
-    test.fixme(true, PAYMENT_LINKS_PENDING);
     // Reachable now via the tests-container forwarder (commit "Forward localhost:3000 to the
     // api service in the tests container") -- uses the real, unmodified lnurl GET /paymentLink
     // hands out for a factory-created Lightning link, same as the /pl real-lnurl test above, no
@@ -1495,24 +1524,12 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test.fixme('/pl/pos: with a real access key shows Create Payment and proves a UI-driven payment', async () => {
-    // Re-checked after the tests-container forwarder (commit "Forward localhost:3000 to the
-    // api service in the tests container") and the price_rule freshness fix (commit "Give
-    // staff sessions clearance and seed the data the API expects to already exist") -- both
-    // landed, but this specific gap is unrelated to either and is still open, reproduced fresh
-    // directly against the API with curl on this run: `GET /paymentLink/payment` for a route
-    // with a real Pending payment still answers `404 No BTC transfer amount found`, and
-    // price_rule rows carry the container's own boot timestamp (not stale), so the remaining
-    // blocker is not price staleness -- it looks like Lightning/BTC quote generation itself has
-    // no live counterpart under ENVIRONMENT=loc's mocked outbound HTTP, independent of the
-    // price_rule table.
-    //
-    // PaymentPosContext.checkAuthentication calls GET paymentLink/history with
-    // `externalLinkId: payRequest?.externalId`. `externalId` is only ever present on the
-    // SUCCESS payRequest DTO (PaymentLinkService.createPayRequest, built after
-    // paymentQuoteService.createQuote succeeds) -- the 404 error-shaped response this harness
-    // gets instead has no `externalId` field at all, so the request is sent as literally
-    // `externalLinkId=undefined` and never authenticates. The reachable unauthenticated state
-    // is covered by the passing test above instead.
+    // Not written yet. Since the stack switches the Lightning process on, `GET /paymentLink/payment`
+    // answers a route with a real Pending payment with its quote (see the /pl cases above), so the
+    // success DTO with `externalId` that PaymentPosContext.checkAuthentication sends to
+    // GET paymentLink/history is reachable; the case with the access key, Create Payment and the
+    // payment it drives has not been written and run yet. Declared in docs/test-architecture.md.
+    // The unauthenticated state is covered by the passing test above.
   });
 
   // =========================================================================
@@ -1611,13 +1628,16 @@ test.describe('Payment links / routes / invoice', () => {
   // =========================================================================
 
   test('/invoice: valid recipient is accepted; invalid recipient shows not-recognized message', async ({ page }) => {
-    test.fixme(true, PAYMENT_LINKS_PENDING);
     const user = await createUser({ tag: 'pl-invoice', language: 'EN', kycLevel: 30, completePersonalData: true });
     // getPaymentRecipient -> DepositRouteService.getPaymentRoute requires the route's deposit
     // blockchain to be exactly Lightning (same restriction as the ad-hoc invoice endpoint used
     // by /pl/assign above) -- a plain createSell (Ethereum) route 404s here, so use a Lightning
     // route via createPaymentLink instead, same as the other Lightning-only screens in this file.
     const pl = await createPaymentLink(user.jwt, { tag: 'pl-invoice', label: 'e2e-invoice-recipient' });
+    // /invoice is anonymous: since DFXswiss/backend#6213 GET /paymentLink/recipient shows a route to an anonymous
+    // caller only while its owner is open to anonymous invoices, a setting DFX staff store in the account's
+    // paymentLinksConfig (no customer endpoint writes it). Without it the API answers 404 for every route.
+    await openToAnonymousInvoices(user.userDataId);
 
     await page.goto('/invoice');
     await waitForPublicPath(page, '/invoice');
