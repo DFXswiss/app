@@ -7,7 +7,14 @@
  * capability the API returns with the user. The API attributes the named address to the logged-in
  * partner's ref as part of the assignment; the DB assertions below prove that attribution, the fee
  * on the account and its removal. A plain User, whom the API does not grant the capability, must be
- * redirected away from the route.
+ * redirected away from the route and has no menu entry.
+ *
+ * Admin and SuperAdmin inherit the Partner role for these endpoints (backend PR #6857). The API grants
+ * them the capability without attribution (attributesCustomerToCaller false): the screen leaves out
+ * the referral-code sentence, and the DB assertions prove that the customer's usedRef stays as it was
+ * while the fee is set and removed. The Partner endpoints are not KYC-gated (RoleGuard(PARTNER) has no
+ * entry role in KycGatedRoles), so these accounts need no staff KYC clearance here; loginAs still sets
+ * the verified name the API records as the clerk.
  *
  * Preconditions written here: the partner account gets a `ref` by SQL (the API only assigns one on
  * its own KYC path). The 409 case starts from a customer that another key-account manager already
@@ -105,6 +112,15 @@ function removeSection(page: Page): Locator {
   return sectionOf(page, 'Remove onboarding fee');
 }
 
+const INTRO = 'Enter the wallet address of your customer and the onboarding fee.';
+const REFERRAL_SENTENCE = 'The customer is attributed to your referral code.';
+const PARTNER_INTRO = `${INTRO} ${REFERRAL_SENTENCE}`;
+
+/** The entry "Onboarding fee" of the open navigation menu. */
+function onboardingFeeMenuEntry(page: Page): Locator {
+  return page.locator('#dfx-navigation-menu').getByText('Onboarding fee', { exact: true });
+}
+
 /** Type the customer address and the amount into the assign form, the way a partner does. */
 async function fillAssignForm(assign: Locator, address: string, amount: string): Promise<void> {
   await styledInput(assign, 'Customer address').fill(address);
@@ -148,6 +164,8 @@ test.describe('Partner onboarding fee', () => {
     await expect(page.getByRole('button', { name: /^(Logout|Login)$/ })).toBeHidden({ timeout: 10000 });
 
     await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20000 });
+    // The API attributes a Partner's customers to the Partner's ref, so the screen says so.
+    await expect(page.getByText(PARTNER_INTRO, { exact: true })).toBeVisible();
 
     const assign = assignSection(page);
     // The amount comes from the quick pick, not from typing: the click must fill the input, and the
@@ -476,8 +494,129 @@ test.describe('Partner onboarding fee', () => {
     expect(afterUserData).toEqual(beforeUserData);
   });
 
-  test('redirects a plain User away from the Partner screen', async ({ page }) => {
+  for (const role of ['Admin', 'SuperAdmin'] as const) {
+    test(`${role} assigns and removes an onboarding fee without becoming the referrer`, async ({ page }) => {
+      const { jwt } = await loginAs(role);
+
+      const customer = await createUser({
+        tag: `staff-onboarding-fee-${role.toLowerCase()}`,
+        kycLevel: 30,
+        completePersonalData: true,
+        language: 'EN',
+      });
+      // The same starting state as the Partner cases: an NA account with an NA user.
+      await queryRows(`UPDATE "user" SET status = 'NA' WHERE id = $1`, [customer.userId]);
+      await queryRows(`UPDATE user_data SET status = 'NA' WHERE id = $1`, [customer.userDataId]);
+      const before = await queryOne<{ usedRef: string | null }>(`SELECT "usedRef" FROM "user" WHERE id = $1`, [
+        customer.userId,
+      ]);
+      if (!before) throw new Error(`the customer's user row ${customer.userId} must exist`);
+
+      // Enter through the real navigation: the API grants the capability, so the menu offers the entry.
+      await openScreen(page, '/account', jwt);
+      await openNavMenu(page);
+      await onboardingFeeMenuEntry(page).click();
+
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: `the ${role} menu entry must open /partner/onboarding-fee`,
+          timeout: 15000,
+        })
+        .toBe(normPath('/partner/onboarding-fee'));
+      await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20000 });
+
+      // The API does not attribute the customer to a staff caller, so the screen does not claim it.
+      await expect(page.getByText(INTRO, { exact: true })).toBeVisible();
+      await expect(page.getByText(REFERRAL_SENTENCE)).toHaveCount(0);
+
+      const assign = assignSection(page);
+      await fillAssignForm(assign, customer.address, '400');
+      const putResponse = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
+      );
+      const assignButton = assign.getByRole('button', { name: 'Assign', exact: true });
+      await expect(assignButton).toBeEnabled({ timeout: 10000 });
+      await assignButton.click();
+      const put = await putResponse;
+      expect(put.status()).toBe(200);
+      expect(put.request().postDataJSON()).toEqual({ address: customer.address, amount: 400 });
+
+      await expect(
+        page.getByText(`Onboarding fee of CHF 400 assigned to ${customer.address}.`, { exact: true }),
+      ).toBeVisible({ timeout: 20000 });
+
+      // The fee is on the account, written by the real API.
+      const fee = await waitForRow<{ id: number }>(
+        `SELECT f.id FROM user_data ud
+         JOIN fee f ON f.id = ANY(string_to_array(NULLIF(ud."individualFees", ''), ';')::int[])
+         WHERE ud.id = $1 AND f.label = 'Onboarding Fixed 400' AND f.fixed = 400 AND f.active = true`,
+        [customer.userDataId],
+        20000,
+      );
+      const feeIds = async (): Promise<string[]> => {
+        const row = await queryOne<{ individualFees: string | null }>(
+          `SELECT "individualFees" FROM user_data WHERE id = $1`,
+          [customer.userDataId],
+        );
+        if (!row) throw new Error(`the customer's user_data row ${customer.userDataId} must still exist`);
+        return (row.individualFees ?? '').split(';').filter(Boolean);
+      };
+
+      // The referrer stays what it was: a staff caller never becomes the customer's referrer.
+      const afterAssign = await queryOne<{ usedRef: string | null }>(`SELECT "usedRef" FROM "user" WHERE id = $1`, [
+        customer.userId,
+      ]);
+      expect(afterAssign?.usedRef).toBe(before.usedRef);
+
+      // The assignment is audited with the caller's verified name as the clerk.
+      const log = await waitForMatchingRow<{ id: number; message: string | null }>(
+        `SELECT id, message FROM support_log
+         WHERE "userDataId" = $1 AND clerk = $2`,
+        [customer.userDataId, 'E2E Test Staff'],
+        (row) => decryptPii(row.message)?.startsWith('Onboarding fee') ?? false,
+        20000,
+      );
+      trackRow('support_log', log.id);
+
+      // Remove the fee again through the UI.
+      const remove = removeSection(page);
+      await styledInput(remove, 'Customer address').fill(customer.address);
+      await remove.getByRole('button', { name: 'Remove', exact: true }).click();
+      await expect(page.getByText(`Remove the onboarding fee of ${customer.address}?`, { exact: true })).toBeVisible();
+
+      const deleteResponse = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'DELETE' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
+      );
+      await page.getByRole('button', { name: 'Remove', exact: true }).click();
+      expect((await deleteResponse).status()).toBe(200);
+      await expect(page.getByText(`Onboarding fee of ${customer.address} removed.`, { exact: true })).toBeVisible({
+        timeout: 20000,
+      });
+
+      await expect
+        .poll(async () => (await feeIds()).includes(String(fee.id)), {
+          timeout: 20000,
+          message: 'the onboarding fee id must be gone from user_data.individualFees',
+        })
+        .toBe(false);
+
+      const afterRemove = await queryOne<{ usedRef: string | null }>(`SELECT "usedRef" FROM "user" WHERE id = $1`, [
+        customer.userId,
+      ]);
+      expect(afterRemove?.usedRef).toBe(before.usedRef);
+    });
+  }
+
+  test('redirects a plain User away from the Partner screen and offers no menu entry', async ({ page }) => {
     const { jwt } = await loginAs('User');
+
+    // No entry in the menu: the API does not grant a plain User the capability.
+    await openScreen(page, '/account', jwt);
+    await openNavMenu(page);
+    await expect(page.locator('#dfx-navigation-menu').getByText('Settings', { exact: true })).toBeVisible();
+    await expect(onboardingFeeMenuEntry(page)).toHaveCount(0);
 
     await gotoWithSession(page, '/partner/onboarding-fee', jwt);
     await page.waitForLoadState('networkidle');
