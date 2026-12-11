@@ -142,12 +142,16 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(field).toHaveAccessibleDescription('1 to 45 sat/vB');
     const apply = screen.getByRole('button', { name: 'Apply' });
     expect(apply).toBeDisabled();
+    // Grey while disabled: the wallet shell would paint a blue button in its accent also when it is disabled.
+    expect(apply).toHaveClass('bg-dfxGray-400');
+    expect(apply).not.toHaveClass('bg-dfxBlue-800');
     // Enter in the empty field prepares nothing either.
     fireEvent.submit(field.closest('form') as HTMLFormElement);
     expect(send).toHaveBeenCalledTimes(1);
     // Digits only; the bounds are wallet-api's, so a number above them is kept as typed.
     fireEvent.change(field, { target: { value: '1a2.' } });
     expect(field).toHaveValue('12');
+    expect(apply).toHaveClass('bg-dfxBlue-800', 'text-white');
     fireEvent.click(apply);
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     expect(send).toHaveBeenNthCalledWith(
@@ -209,6 +213,8 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
     // The fee choice stays with the refused rate in its field, so another one can be applied at once.
     expect(screen.getByRole('button', { name: /Custom/ })).toHaveAttribute('aria-pressed', 'true');
+    // The refused rate is no rate of a payment: it stays in the field, not under Custom.
+    expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent(/^Custom$/);
     const field = screen.getByLabelText('Fee rate (sat/vB)');
     expect(field).toHaveValue('400');
     fireEvent.change(field, { target: { value: '12' } });

@@ -734,6 +734,7 @@ test.describe('Passkey wallet', () => {
       await expect(notice).not.toContainText('Nothing was sent. Try again.');
       await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
       await expect(field).toHaveValue('40');
+      await expect(review.getByRole('button', { name: /Custom/ })).toHaveText('Custom');
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-refused'), review);
     });

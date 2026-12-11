@@ -842,6 +842,7 @@ export function PasskeySendPanel({
     progress !== undefined && isCustomFeeRate(progress.input.feeRate) ? String(progress.input.feeRate.custom) : '',
   );
   const customHintId = useId();
+  const customFieldId = useId();
   const [fees, setFees] = useState<SendFees>();
   const [feesFailed, setFeesFailed] = useState(false);
   const [stage, setStage] = useState<SendStage>(() => {
@@ -1509,7 +1510,8 @@ export function PasskeySendPanel({
                     }`}
                   >
                     <span className="block font-semibold">{t('Custom')}</span>
-                    {isCustomFeeRate(feeRate) ? (
+                    {/* The rate of the prepared payment; a refused rate has none and stays only in the field. */}
+                    {isCustomFeeRate(feeRate) && review ? (
                       <small className="block text-sm font-normal leading-[1.43]">
                         {t('{{rate}} sat/vB', { rate: feeRate.custom })}
                       </small>
@@ -1518,39 +1520,46 @@ export function PasskeySendPanel({
                 ) : null}
               </div>
               {customFeeOn && customOpen && stage !== 'send-failed' ? (
+                // Label and wallet-api's bounds share the first row, field and Apply the second, so the review still
+                // fits a 1280×720 desktop with the field open.
                 <form
-                  className="passkey-custom-fee mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2"
+                  className="passkey-custom-fee mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1"
                   onSubmit={(event) => {
                     event.preventDefault();
                     applyCustom();
                   }}
                 >
-                  <label className="grid min-w-0 gap-1">
-                    <span className="text-sm font-semibold leading-[1.43] text-dfxBlue-800">
-                      {t('Fee rate (sat/vB)')}
-                    </span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      value={customEntry}
-                      aria-describedby={fees?.custom ? customHintId : undefined}
-                      onChange={(event) => setCustomEntry(event.target.value.replace(/\D/g, ''))}
-                      className="min-h-[48px] w-full min-w-0 rounded-[12px] border border-dfxGray-500 bg-white px-3 text-base font-semibold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
-                    />
+                  <label htmlFor={customFieldId} className="text-sm font-semibold leading-[1.43] text-dfxBlue-800">
+                    {t('Fee rate (sat/vB)')}
                   </label>
+                  {fees?.custom ? (
+                    <p id={customHintId} className="text-right text-sm leading-[1.43] text-dfxGray-800">
+                      {t('{{min}} to {{max}} sat/vB', { min: fees.custom.min, max: fees.custom.max })}
+                    </p>
+                  ) : (
+                    <span aria-hidden="true" />
+                  )}
+                  <input
+                    id={customFieldId}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={customEntry}
+                    aria-describedby={fees?.custom ? customHintId : undefined}
+                    onChange={(event) => setCustomEntry(event.target.value.replace(/\D/g, ''))}
+                    className="min-h-[48px] w-full min-w-0 rounded-[12px] border border-dfxGray-500 bg-white px-3 text-base font-semibold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+                  />
+                  {/* The colours follow the state: the wallet shell paints every bg-dfxBlue-800 text-white button in
+                      its accent, also a disabled one (wallet-design.css). */}
                   <button
                     type="submit"
                     disabled={customEntry === ''}
-                    className="min-h-[48px] rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800"
+                    className={`min-h-[48px] rounded-[12px] px-4 text-base font-semibold ${
+                      customEntry === '' ? 'bg-dfxGray-400 text-dfxGray-800' : 'bg-dfxBlue-800 text-white'
+                    }`}
                   >
                     {t('Apply')}
                   </button>
-                  {fees?.custom ? (
-                    <p id={customHintId} className="col-span-2 text-sm leading-[1.43] text-dfxGray-800">
-                      {t('{{min}} to {{max}} sat/vB', { min: fees.custom.min, max: fees.custom.max })}
-                    </p>
-                  ) : null}
                 </form>
               ) : null}
             </fieldset>
