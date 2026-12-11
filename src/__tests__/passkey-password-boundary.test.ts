@@ -332,6 +332,8 @@ describe('password wallet: wallet-api never receives the password, the words or 
     expect(Buffer.from(outside).toString('hex')).toBe(Buffer.from(inside).toString('hex'));
     const otherSalt = await argon2idOutsideSandbox(password, new Uint8Array(16).fill(8), options);
     expect(Buffer.from(otherSalt).toString('hex')).not.toBe(Buffer.from(inside).toString('hex'));
+    const otherPassword = await argon2idOutsideSandbox(new TextEncoder().encode(NEW_PASSWORD), salt, options);
+    expect(Buffer.from(otherPassword).toString('hex')).not.toBe(Buffer.from(inside).toString('hex'));
     await expect(argon2idOutsideSandbox(password, salt, { ...options, t: 0 })).rejects.toThrow('Argon2id worker');
   });
 
