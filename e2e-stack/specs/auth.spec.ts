@@ -413,7 +413,7 @@ test.describe('Auth area e2e', () => {
     await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toBeVisible();
   });
 
-  test('Back on /login shows the home service grid, not the login card with Buy, Sell and Swap', async ({ page }) => {
+  test('Back on /login leaves for /, never Buy, Sell and Swap inside the login card', async ({ page }) => {
     await page.goto('/login?lang=en');
     await page.waitForLoadState('networkidle');
 
@@ -424,12 +424,19 @@ test.describe('Auth area e2e', () => {
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     // The grid of /: hero copy and image tiles. No sign-in heading or wallet prompt above the actions.
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/');
     await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
     await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
     await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Choose a wallet to continue', { exact: true })).toHaveCount(0);
     await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+
+    // A tile tapped from there follows the rules of /: Buy opens its asset grid, not a sign-in card.
+    await page.locator('[data-dfx-tile="buy"]').click();
+    await expect(page.locator('[data-dfx-tile="bitcoin"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
   test('command-line wallet login on /login signs the text the API issues and continues to /buy', async ({ page }) => {

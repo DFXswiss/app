@@ -186,13 +186,12 @@ function HomeScreenContent(): JSX.Element {
   // surface only drops its frame then, so the connect screen stays mounted when the wallet opens or
   // closes (a revoked wallet keeps its notice on the login card).
   const openWallet = openPasskey != null && connectTo?.type === WalletType.PASSKEY;
-  // A sign-in route (/login, /login/mail, /login/wallet, /connect) draws its card only while it shows a page of
-  // its own. Back on its first page empties the page stack, and the feature tree then answers with the home
-  // service grid (Buy, Sell, Swap): those are actions, no sign-in step, so they keep the grid they have on /.
-  const showsSignInPage = specialMode != null && specialMode !== SpecialMode.WALLET && currentPageId != null;
   const usesAuthSurface =
     walletDesign &&
-    (showsSignInPage || connectTo != null || unfilteredCurrentPage?.id === 'login' || isWalletChoicePage);
+    ((specialMode != null && specialMode !== SpecialMode.WALLET) ||
+      connectTo != null ||
+      unfilteredCurrentPage?.id === 'login' ||
+      isWalletChoicePage);
 
   useEffect(() => {
     const isConnectAddress = connectTo?.type === WalletType.ADDRESS;
@@ -273,6 +272,11 @@ function HomeScreenContent(): JSX.Element {
       connectTo || !CustodyAssets.includes(appParams.assetOut ?? '')
         ? goBack()
         : setConnectTo({ type: WalletType.ADDRESS });
+    } else if (specialMode && pages.size === 1) {
+      // Back on the first page of a sign-in route (/login, /login/wallet, /connect) leaves the route for /.
+      // Emptying the stack here would show the home service grid (Buy, Sell, Swap) inside the sign-in card,
+      // titled by the route, and every page tapped from there as well.
+      navigate('/', { replace: true });
     } else if (currentPageId) {
       setPages((p) => p.pop((i) => getPage(i.page, i.allowedTiles)?.tiles.length === 1));
     }

@@ -198,7 +198,8 @@ test.describe('Login wallet selection', () => {
     await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
-    // The grid of /: hero copy and image tiles, no sign-in heading or wallet prompt above the actions.
+    // Back leaves /login for /: hero copy and image tiles, no sign-in heading or wallet prompt above the actions.
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
     await expect(page.getByText(/Access\s*DFX/i)).toBeVisible();
     await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="sell"]')).toBeVisible();
