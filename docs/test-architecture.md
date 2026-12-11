@@ -2219,8 +2219,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `public/_headers` (`no-cache` on `/service-worker.js`), the 404 of `public/_routes.json` for a missing worker, or the
   Pages rewrite of `/wallet`.
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
-  (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
-  (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, which checks nothing about the worker. A green run
+  (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`) and DEV (`frontend-dev`), both
+  with the switch on, for `passkey-wallet-hosted.spec.ts`, which checks nothing about the worker. A green run
   does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
   the unit tests of `src/pwa/` cover those paths without a browser.
 

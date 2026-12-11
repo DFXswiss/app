@@ -1113,10 +1113,10 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
   Other browsers keep the viewport as it is, because there the limit would also stop zooming with two fingers.
 
 The switch is on in every environment file today. With the switch off, a page registers nothing and keeps its
-viewport, and the worker of that build answers nothing, deletes its caches and unregisters itself, so switching it off also removes a worker an
-earlier build installed. Every start of a top-level page of that build also unregisters any worker of the app and
-deletes the caches above, whether a worker still controls the page or not: an old worker that still controls an open
-page can keep files again after it was unregistered, and the next start removes them.
+viewport, and the worker of that build answers nothing, deletes its caches and unregisters itself, so switching it off
+also removes a worker an earlier build installed. Every start of a top-level page of that build also unregisters any
+worker of the app and deletes the caches above, whether a worker still controls the page or not: an old worker that
+still controls an open page can keep files again after it was unregistered, and the next start removes them.
 
 The worker and the wallet client rule: the worker is not a wallet file, no wallet file imports it or its
 registration, and it carries no wallet datum, because it never keeps or answers a request to wallet-api or the DFX
