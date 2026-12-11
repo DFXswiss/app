@@ -99,10 +99,23 @@ interface KycStepFixture {
   created: string;
 }
 
-// Fixtures may drop the account type, carry KYC steps or AML comments, which the base fixture does not
-type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' | 'transactions'> & {
+interface BankDataFixture {
+  id: number;
+  iban: string;
+  name: string;
+  type: string;
+  status: string | null;
+  approved: boolean | null;
+  active: boolean;
+  created: string;
+  alternatives?: { id: number; userDataId: number; name?: string; verifiedName?: string; type?: string }[];
+}
+
+// Fixtures may drop the account type, carry KYC steps, bank data or AML comments, which the base fixture does not
+type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' | 'transactions' | 'bankDatas'> & {
   userData: Omit<typeof complianceFixture.userData, 'accountType'> & { accountType?: string };
   kycSteps: KycStepFixture[];
+  bankDatas: BankDataFixture[];
   transactions: (Omit<
     (typeof complianceFixture.transactions)[number],
     | 'buyCryptoId'
@@ -122,10 +135,13 @@ type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' 
 async function installSyntheticApi(
   page: Page,
   fixtureSource: ComplianceFixture = complianceFixture,
+  // How many bank data decisions the synthetic API refuses before it accepts one.
+  { failedBankDataUpdates = 0 }: { failedBankDataUpdates?: number } = {},
 ): Promise<{ unexpectedRequests: string[]; mutations: { method: string; path: string; body: unknown }[] }> {
   const unexpectedRequests: string[] = [];
   const mutations: { method: string; path: string; body: unknown }[] = [];
   const currentFixture = structuredClone(fixtureSource);
+  let bankDataRefusalsLeft = failedBankDataUpdates;
 
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
@@ -163,6 +179,37 @@ async function installSyntheticApi(
       const body = request.postDataJSON() as unknown;
       mutations.push({ method: request.method(), path, body });
       currentFixture.userData.kycStatus = 'Check';
+      await fulfillJson(route, null);
+      return;
+    }
+
+    const bankDataMatch = /^\/v1\/bankData\/(\d+)$/.exec(path);
+    if (request.method() === 'PUT' && bankDataMatch) {
+      const body = request.postDataJSON() as { status: string; approved: boolean; manualApproved: boolean };
+      mutations.push({ method: request.method(), path, body });
+      if (bankDataRefusalsLeft > 0) {
+        bankDataRefusalsLeft -= 1;
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: 400, message: 'Bank data could not be updated' }),
+        });
+        return;
+      }
+      const row = currentFixture.bankDatas.find((b) => b.id === Number(bankDataMatch[1]));
+      if (row) Object.assign(row, { status: body.status, approved: body.approved });
+      await fulfillJson(route, null);
+      return;
+    }
+
+    // A shown error is reported to the API (useReportDisplayedError), here after the refused bank data decision.
+    if (request.method() === 'POST' && path === '/v1/log/clientError' && failedBankDataUpdates > 0) {
+      await fulfillJson(route, null);
+      return;
+    }
+
+    if (request.method() === 'POST' && path === '/v1/kyc/admin/log') {
+      mutations.push({ method: request.method(), path, body: request.postDataJSON() as unknown });
       await fulfillJson(route, null);
       return;
     }
@@ -597,6 +644,83 @@ test.describe('Compliance review KYC and AML actions', () => {
       fullPage: true,
     });
 
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('shows the decision form for customer-entered bank data without status', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+
+    // The customer entered the IBAN; the API never checks type User, so the row has no status and no decision.
+    const bankDataFixture: ComplianceFixture = {
+      ...structuredClone(complianceFixture),
+      transactions: [],
+      kycSteps: [],
+      bankDatas: [
+        {
+          id: 92725,
+          iban: 'CH9300762011623852957',
+          name: 'T Customer',
+          type: 'User',
+          status: null,
+          approved: null,
+          active: true,
+          created: '2026-11-20T09:15:00.000Z',
+          // Another account already holds this IBAN approved: the panel asks its two questions in a yellow box.
+          alternatives: [
+            { id: 81234, userDataId: 322191, name: 'T Customer', verifiedName: 'Tina Customer', type: 'User' },
+          ],
+        },
+      ],
+    };
+
+    // The first save is refused, so the screen shows the save error; the second one is accepted.
+    const { unexpectedRequests } = await installSyntheticApi(page, bankDataFixture, {
+      failedBankDataUpdates: 1,
+    });
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=bankDataReview`);
+
+    await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toBeVisible();
+    await expect(page.getByText('Die Bank-Daten werden:')).toBeVisible();
+    await expect(
+      page.getByText(/Handelt es sich bei "Test Customer" und "T Customer" um die selbe Person/),
+    ).toBeVisible();
+    await expect(page.getByText('Alternative bankData mit gleicher IBAN:')).toBeVisible();
+    await expect(page.getByText(/Handelt es sich bei "Test Customer" und "Tina Customer" wirklich/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeDisabled();
+
+    await expect(page).toHaveScreenshot('compliance-review-bank-data-customer-unchecked.png', {
+      fullPage: true,
+    });
+
+    await page
+      .locator('select')
+      .filter({ has: page.locator('option[value="Akzeptiert"]') })
+      .selectOption('Akzeptiert');
+    await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
+
+    await expect(page).toHaveScreenshot('compliance-review-bank-data-customer-accept.png', {
+      fullPage: true,
+    });
+
+    const saveButton = page.getByRole('button', { name: 'Speichern', exact: true });
+    await saveButton.click();
+    await expect(page.getByText('Bank data could not be updated')).toBeVisible();
+    await expect(saveButton).toBeEnabled();
+
+    await expect(page).toHaveScreenshot('compliance-review-bank-data-customer-save-error.png', {
+      fullPage: true,
+    });
+
+    await saveButton.click();
+    await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible();
+    await expect(page.getByText('Bank data could not be updated')).toHaveCount(0);
+
+    await expect(page).toHaveScreenshot('compliance-review-bank-data-customer-saved.png', {
+      fullPage: true,
+    });
+
+    // What the decision wrote is checked by the full-stack case in e2e-stack/specs/compliance-cases.spec.ts.
     expect(unexpectedRequests).toEqual([]);
   });
 });

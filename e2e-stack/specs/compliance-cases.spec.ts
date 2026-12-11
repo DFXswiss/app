@@ -36,6 +36,7 @@ import {
   createKycStep,
   createTransaction,
   createUser,
+  syntheticSwissIban,
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
@@ -169,7 +170,9 @@ test.describe('Compliance area (cases)', () => {
     // Ensure verifiedName aligns with bank data name to avoid mismatch UI noise
     await queryRows(`UPDATE user_data SET "verifiedName" = $1 WHERE id = $2`, ['E2E Tester', customer.userDataId]);
 
-    const ba = await createBankAccount(customer.jwt, { iban: TEST_IBAN, label: 'E2E ManualReview BA' });
+    // The case approves the row, and an approved IBAN belongs to one account only: a fresh IBAN, not TEST_IBAN.
+    const iban = syntheticSwissIban();
+    const ba = await createBankAccount(customer.jwt, { iban, label: 'E2E ManualReview BA' });
     await queryRows(
       `UPDATE bank_data
        SET status = 'ManualReview', type = 'User', name = $1, approved = false
@@ -195,7 +198,7 @@ test.describe('Compliance area (cases)', () => {
 
     await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Checks', { exact: true })).toBeVisible();
-    await expect(page.getByText(ibanTextPattern(TEST_IBAN)).first()).toBeVisible();
+    await expect(page.getByText(ibanTextPattern(iban)).first()).toBeVisible();
 
     await page
       .getByText('Die Bank-Daten werden:', { exact: true })
@@ -217,6 +220,78 @@ test.describe('Compliance area (cases)', () => {
     expect(after.status).toBe('Completed');
     expect(after.approved).toBe(true);
   });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — customer-entered bank data (type User, no status): approve / reject via UI
+  // -------------------------------------------------------------------------
+
+  for (const [decision, expected] of [
+    ['Akzeptiert', { status: 'Completed', approved: true, manualApproved: true }],
+    ['Abgelehnt', { status: 'Failed', approved: false, manualApproved: false }],
+  ] as const) {
+    test(`/compliance/user/:id/kyc decides customer-entered bank data without status via UI: ${decision}`, async ({
+      page,
+    }) => {
+      const { jwt, userId } = await loginAs('Compliance');
+      await ensureStaffReady(userId);
+
+      const customer = await createUser({ tag: 'cmp-kyc-bd-user', kycLevel: 30, completePersonalData: true });
+      await queryRows(`UPDATE user_data SET "verifiedName" = $1 WHERE id = $2`, ['E2E Tester', customer.userDataId]);
+
+      // The customer enters the IBAN through the API, as on the account page. The API's verification job never
+      // checks type User, so the starting state is the one it leaves: no status and no decision. Each case takes a
+      // fresh IBAN: an approved IBAN belongs to one account only, and no other account's row may share it.
+      const iban = syntheticSwissIban();
+      const ba = await createBankAccount(customer.jwt, { iban, label: `E2E customer BA ${decision}` });
+      await queryRows(
+        `UPDATE bank_data SET type = 'User', status = NULL, approved = NULL, "manualApproved" = NULL, name = $1
+         WHERE id = $2`,
+        ['M E2E Tester', ba.bankAccountId],
+      );
+
+      await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+      await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+      const bankTab = page.getByRole('button', { name: /BankData Review/ });
+      await expect(bankTab).toBeVisible({ timeout: 15000 });
+      await bankTab.click();
+
+      await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toBeVisible({
+        timeout: 15000,
+      });
+      await expect(page.getByText(ibanTextPattern(iban)).first()).toBeVisible();
+      // No other account holds this IBAN, so the row offers no alternatives.
+      await expect(page.getByText('Alternative bankData mit gleicher IBAN:')).toHaveCount(0);
+      // The strict name match of the API fails for this sender name; the screen shows the mismatch question.
+      await expect(page.getByText(/Handelt es sich bei "E2E Tester" und "M E2E Tester"/)).toBeVisible();
+
+      await page
+        .getByText('Die Bank-Daten werden:', { exact: true })
+        .locator('xpath=following-sibling::select')
+        .selectOption(decision);
+      const saveBtn = page.getByRole('button', { name: 'Speichern', exact: true });
+      await expect(saveBtn).toBeEnabled({ timeout: 5000 });
+      await saveBtn.click();
+
+      const after = await waitForRow<{ status: string; approved: boolean; manualApproved: boolean }>(
+        `SELECT status, approved, "manualApproved" FROM bank_data WHERE id = $1 AND status = $2`,
+        [ba.bankAccountId, expected.status],
+        20000,
+      );
+      expect(after).toEqual(expected);
+      await waitForMatchingRow<{ id: number; comment: string | null }>(
+        `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`,
+        [customer.userDataId],
+        (row) =>
+          (decryptPii(row.comment) ?? '').includes(
+            `result: bankData-approved-${expected.approved}, bankData-manualApproved-${expected.manualApproved}, ` +
+              `bankData-status-${expected.status}`,
+          ),
+        15000,
+      );
+      // A decided row is no longer offered for a decision.
+      await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible({ timeout: 15000 });
+    });
+  }
 
   // -------------------------------------------------------------------------
   // /compliance/user/:id/kyc — BuyFiat AML reset via UI + DB and KYC log proof

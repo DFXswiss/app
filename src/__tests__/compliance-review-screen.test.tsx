@@ -1285,6 +1285,14 @@ describe('tab badges, colors and panels', () => {
     ['failed', [mockBank('Failed')], 'bg-dfxRed-100/20', null],
     ['completed', [mockBank('Completed')], 'bg-dfxGreen-100/20', null],
     ['manual review', [mockBank('ManualReview')], 'bg-dfxGray-300', '1'],
+    // A customer-entered row without status can be decided in the panel, but it is no pending review: no badge.
+    // As parsed from the API, which sends `"approved": null` for it.
+    [
+      'unchecked customer',
+      [JSON.parse(JSON.stringify({ ...mockBank(), type: 'User', approved: null })) as BankDataInfo],
+      'bg-dfxGreen-100/20',
+      null,
+    ],
   ])('renders the bank tab for %s rows', async (_name, bankDatas, color, badge) => {
     await renderLoaded(mockData({ bankDatas }));
     const button = tab('BankData Review');

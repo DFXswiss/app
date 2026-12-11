@@ -229,6 +229,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart that Staging and Production show; a production build ignores it.
+- `complianceCustomerBankData`: when it is off, the BankData Review tab of the compliance review lists only bank data
+  in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
+  no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
+  own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
