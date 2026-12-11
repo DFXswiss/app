@@ -10,14 +10,15 @@ import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyAssetList from './passkey-asset-list';
 import PasskeyBalanceChart from './passkey-balance-chart';
 import {
+  answeredReceiveIndex,
   bitcoinBlockchain,
   bitcoinLabel,
-  discoverAccount,
   formatBtc,
   historyItems,
   walletTxPath,
   type PasskeyBitcoinBlockchain,
 } from './passkey-bitcoin';
+import PasskeyOutgoing from './passkey-outgoing';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
@@ -33,6 +34,7 @@ import { exitDetails, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_GENERIC_ERROR, passkeyMessage, walletEnvForHost } from './passkey-host';
+import { walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
@@ -124,6 +126,10 @@ type DfxPath = '/buy' | '/sell';
 type DfxMode = 'push' | 'replace';
 
 const TOAST_DURATION_MS = 4000;
+// While wallet-api says the account is still syncing (`complete: false`), the desk asks again, a bounded number of
+// times; the answer it has stays on screen as the last known state.
+export const ACCOUNT_RETRY_MS = 5000;
+export const ACCOUNT_RETRIES = 12;
 const SEND_IN_FLIGHT = 'Sending…';
 export const ADDRESS_REUSE_HINT =
   'All Bitcoin addresses of this wallet are used. This address is shown again; payments to a reused address are easier to link to you.';
@@ -140,7 +146,7 @@ function claimSendToast(progress: SendProgress): boolean {
 }
 
 type WalletApiHook = ReturnType<typeof useWalletApi>;
-type BitcoinAccount = Awaited<ReturnType<WalletApiHook['getBitcoinAccount']>>;
+type BitcoinAccount = Awaited<ReturnType<ReturnType<WalletClient['bitcoinSend']>['receiveAccount']>>;
 type WalletConfig = Awaited<ReturnType<WalletApiHook['getConfig']>>;
 type DiagnosticPayload = Parameters<WalletClient['diagnostics']>[1];
 type NoteKind = 'message' | 'refresh' | 'status' | 'diagnostics' | 'receive' | 'dfx';
@@ -340,6 +346,9 @@ export default function PasskeyDesk({
   const wordsGeneration = useRef(0);
   const wordsKeys = useRef<KeyRing | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const accountTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Counts the account loads of this desk; see loadWallet.
+  const accountLoad = useRef(0);
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
   const currentPage = useRef(page);
@@ -358,6 +367,13 @@ export default function PasskeyDesk({
     if (toastTimer.current !== undefined) {
       clearTimeout(toastTimer.current);
       toastTimer.current = undefined;
+    }
+  }
+
+  function clearAccountTimer(): void {
+    if (accountTimer.current !== undefined) {
+      clearTimeout(accountTimer.current);
+      accountTimer.current = undefined;
     }
   }
 
@@ -427,6 +443,7 @@ export default function PasskeyDesk({
       wordsGeneration.current += 1;
       wordsKeys.current = undefined;
       clearToastTimer();
+      clearAccountTimer();
       unsubscribe();
     };
   }, []);
@@ -468,28 +485,52 @@ export default function PasskeyDesk({
     }
   }
 
-  // Families, then the Bitcoin account with the device's gap-limit discovery. wallet-api answers
-  // balance, used flags and history; the device only chooses which of its addresses to ask about.
-  // The discovered addresses then feed the balance history (total and chart, see the effect below).
-  async function loadWallet(session: OpenPasskey): Promise<void> {
+  // Families, then the Bitcoin account of the wallet's receive addresses (BitcoinSend.receiveAccount): wallet-api runs
+  // the gap-limit scan, answers balance, history, the unresolved and outgoing payments, and chooses the receive index;
+  // this device checks that index and derives the address itself. The watched addresses then feed the balance
+  // history (total and chart, see the effect below). While wallet-api is still syncing, the desk asks again.
+  // Only the newest load may paint or schedule: the poll while wallet-api syncs and the reload after a failed payment
+  // can overlap, and an older answer arriving last would show a state from before the newer one. A load that a newer
+  // one replaced ends quietly, also when it fails.
+  async function loadWallet(session: OpenPasskey, attempt = 0): Promise<void> {
+    clearAccountTimer();
+    const load = ++accountLoad.current;
+    const newest = () => load === accountLoad.current;
+    try {
+      await loadAccount(session, attempt, newest);
+    } catch (caught) {
+      if (newest()) throw caught;
+    }
+  }
+
+  async function loadAccount(session: OpenPasskey, attempt: number, newest: () => boolean): Promise<void> {
     const api = walletApiRef.current;
     const config = await api.getConfig();
-    if (!isLive(session)) return;
+    if (!newest() || !isLive(session)) return;
     const enabled = enabledFamilies(config);
     setFamilies(enabled);
     if (!enabled.includes('bitcoin') || !canUseKeys(session)) return;
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
-    const found = await discoverAccount(session.keys, session.receiveIndex ?? 0, (addresses) =>
-      api.getBitcoinAccount(blockchain, { addresses }),
-    );
-    // Stored on the session even when this desk is gone, so a later payment still uses this receive index.
-    updateOpenPasskey(session, {
-      receiveIndex: found.receiveIndex,
-      addressLimitReached: found.addressLimitReached || undefined,
-    });
+    const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
+    if (!newest()) return;
+    const receiveIndex = answeredReceiveIndex(session.keys, answer);
+    // Stored on the session even when this desk is gone, so a later payment still uses this receive index. An answer
+    // without an index keeps the last one.
+    if (receiveIndex !== undefined) {
+      updateOpenPasskey(session, {
+        receiveIndex,
+        receiveAddressReused: answer.receiveAddressReused === true || undefined,
+      });
+    }
     if (!isLive(session)) return;
-    setAccount(found.account);
-    setChartSource({ blockchain, addresses: found.addresses, session });
+    setAccount(answer);
+    setChartSource({ blockchain, addresses: answer.addresses.map((row) => row.address), session });
+    if (answer.complete === false && attempt < ACCOUNT_RETRIES) {
+      accountTimer.current = setTimeout(() => {
+        accountTimer.current = undefined;
+        if (isLive(session)) loadWallet(session, attempt + 1).catch(() => undefined);
+      }, ACCOUNT_RETRY_MS);
+    }
   }
 
   // A wallet that could not load has no balance history: the chart says so instead of loading forever.
@@ -520,6 +561,12 @@ export default function PasskeyDesk({
       markChartFailed(session);
       throw caught;
     }
+  }
+
+  // After a payment request ends, sent or not: the account answer of the open session shows wallet-api's state.
+  function reloadOpenWallet(): void {
+    const session = getOpenPasskey();
+    if (session) reloadWallet(session).catch(() => undefined);
   }
 
   // Buy and sell stay on the DFX API. The bank tile signs in with the passkey login address and then
@@ -579,7 +626,7 @@ export default function PasskeyDesk({
     setRegistry(undefined);
     setPortfolioDisabled(false);
     loadWallet(session).catch((caught) => {
-      if (markChartFailed(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
+      if (markChartFailed(session)) displayToast(translate('screens/home', walletAnswerText(caught)));
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {
       addressSyncStarted.add(session.keys);
@@ -775,7 +822,7 @@ export default function PasskeyDesk({
   const readReceive = (family: ReceiveFamily): string => {
     const session = getOpenPasskey();
     if (!session?.keys) throw new Error('locked');
-    return receiveAddress(session.keys, family, session.receiveIndex ?? 0);
+    return receiveAddress(session.keys, family, session.receiveIndex);
   };
   // develop's sendReview requires the own change address passkeySend names. #1725's desk called
   // sendReview with the form input alone; that no longer typechecks.
@@ -810,8 +857,7 @@ export default function PasskeyDesk({
       if (held) {
         settleDeskSend(paymentSession, operation, { status: 'done', input, review: held.review, result: sent });
       }
-      const session = getOpenPasskey();
-      if (session) reloadWallet(session).catch(() => undefined);
+      reloadOpenWallet();
       return sent;
     } catch (caught) {
       if (held) {
@@ -821,6 +867,8 @@ export default function PasskeyDesk({
           review: held.review,
           error: paymentErrorText(caught),
         });
+        // wallet-api may hold the payment although the answer was lost: its account answer says so at once.
+        reloadOpenWallet();
       }
       throw caught;
     }
@@ -831,22 +879,25 @@ export default function PasskeyDesk({
     const paymentSession = getOpenPasskey();
     if (!paymentSession) throw new Error(PASSKEY_LOCKED);
     const slot: { operation?: Promise<SendResult> } = {};
+    let held = false;
     const operation = Promise.resolve().then(() => {
       const reserved = slot.operation as Promise<SendResult>;
       if (!reserveDeskSend(paymentSession, reserved, { status: 'submitting', input, review })) {
         throw new Error(SEND_IN_FLIGHT);
       }
+      held = true;
       return passkeyResubmit(failure);
     });
     slot.operation = operation;
     try {
       const sent = await operation;
       settleDeskSend(paymentSession, operation, { status: 'done', input, review, result: sent });
-      const session = getOpenPasskey();
-      if (session) reloadWallet(session).catch(() => undefined);
+      reloadOpenWallet();
       return sent;
     } catch (caught) {
       settleDeskSend(paymentSession, operation, { status: 'failed', input, review, error: paymentErrorText(caught) });
+      // As after the first attempt: wallet-api may hold the resubmitted payment although the answer was lost.
+      if (held) reloadOpenWallet();
       throw caught;
     }
   };
@@ -909,7 +960,7 @@ export default function PasskeyDesk({
           const label = receiveLabel[family];
           try {
             if (receiveError === family) throw new Error();
-            return { family, label, address: receiveAddress(sessionKeys, family, open.receiveIndex ?? 0) };
+            return { family, label, address: receiveAddress(sessionKeys, family, open.receiveIndex) };
           } catch (caught) {
             return { family, label, error: t(passkeyMessage(caught)) };
           }
@@ -951,7 +1002,7 @@ export default function PasskeyDesk({
   // Every address discovery may query is used: the last one is shown again instead of an address
   // the app could neither see in the balance nor spend.
   const reuseHint = (testId: string) =>
-    open.addressLimitReached === true && bitcoinEnabled ? (
+    open.receiveAddressReused === true && bitcoinEnabled ? (
       <p data-testid={testId} className="px-4 pb-3 text-sm text-dfxGray-800">
         {t(ADDRESS_REUSE_HINT)}
       </p>
@@ -1177,6 +1228,13 @@ export default function PasskeyDesk({
           </div>
         </section>
       )}
+      {account && !history ? (
+        <PasskeyOutgoing
+          unresolved={account.unresolvedPayment ?? undefined}
+          outgoing={account.outgoing ?? []}
+          onOpen={(txid) => navigate(walletTxPath(txid))}
+        />
+      ) : null}
       <PasskeyBusinessHistory
         onOpen={(id) => navigate(walletTxPath(id))}
         reload={historyReload}
@@ -1220,7 +1278,10 @@ export default function PasskeyDesk({
           onPassword={open.password ? () => openSheet('password') : undefined}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
-              await reloadWallet(session);
+              // wallet-api's sentence for a refused account answer, never its code.
+              await reloadWallet(session).catch((caught: unknown) => {
+                throw new Error(walletAnswerText(caught));
+              });
               if (isCurrent()) setNote(t('Data reloaded.'), 'refresh');
             })
           }

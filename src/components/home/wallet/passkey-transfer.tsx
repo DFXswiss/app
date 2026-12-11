@@ -5,32 +5,27 @@ import { useClipboard } from '../../../hooks/clipboard.hook';
 import { QrBasic } from '../../payment/qr-code';
 import {
   bitcoinAddressHint,
-  coveredIndex,
   parseSats,
+  RECEIVE_PENDING,
   receiveAddress as bitcoinReceiveAddress,
   shortMiddle,
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
 import { PASSKEY_GENERIC_ERROR, passkeyMessage } from './passkey-host';
-import {
-  PAYMENT_MAY_HAVE_BEEN_SENT,
-  PAYMENT_REFUSED,
-  PAYMENT_RESUBMIT_HINT,
-  refusalDetail,
-  submitFailureCode,
-} from './passkey-submit';
+import { PAYMENT_RESUBMIT_HINT, paymentFailure, paymentRefusal, submitFailureCode } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { useSendPageStep } from './passkey-wallet-page';
 
 export type ReceiveFamily = 'evm' | 'bitcoin' | 'spark';
 export const RECEIVE_FAMILIES: ReceiveFamily[] = ['evm', 'bitcoin', 'spark'];
 
-// Bitcoin uses the device's BIP-84 receive index from discovery, never beyond the last address the
-// account query covers; EVM and Spark have one address each.
-export function receiveAddress(keys: KeyRing, family: ReceiveFamily, bitcoinIndex = 0): string {
+// Bitcoin uses the receive index wallet-api answered (checked on this device, see answeredReceiveIndex); before it
+// named one, no address is guessed. EVM and Spark have one address each.
+export function receiveAddress(keys: KeyRing, family: ReceiveFamily, bitcoinIndex?: number): string {
   if (family === 'evm') return keys.evm(0).address;
   if (family === 'spark') return keys.sparkIdentity().address;
-  return bitcoinReceiveAddress(keys, coveredIndex(bitcoinIndex));
+  if (bitcoinIndex === undefined) throw new Error(RECEIVE_PENDING);
+  return bitcoinReceiveAddress(keys, bitcoinIndex);
 }
 
 export type FeeChoice = 'fast' | 'normal' | 'slow';
@@ -65,19 +60,9 @@ export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Pr
 // Submits the signed transaction of a payment that failed after signing again (passkeyResubmit).
 export type ResubmitPayment = (failure: unknown, input: SendInput, review: SendReview) => Promise<SendResult>;
 
-// wallet-api's documented code (WalletApiErrorCode of @dfx.swiss/core) for a payment the wallet cannot fund.
-const INSUFFICIENT_FUNDS = 'InsufficientFunds';
-
-// The text of a payment error: the two documented submit codes and wallet-api's InsufficientFunds by their code
-// (BitcoinSubmitError.code, ApiException.code), any other error by its message.
+// The text of a payment error: wallet-api's sentence for the user where it sent one (see paymentFailure).
 export function paymentErrorText(error: unknown): string {
-  const code = submitFailureCode(error);
-  if (code === 'submit-unknown') return PAYMENT_MAY_HAVE_BEEN_SENT;
-  if (code === 'submit-refused') return PAYMENT_REFUSED;
-  if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === INSUFFICIENT_FUNDS) {
-    return INSUFFICIENT_FUNDS;
-  }
-  return passkeyMessage(error);
+  return paymentFailure(error).text;
 }
 
 export type SendProgress =
@@ -101,10 +86,7 @@ const CAMERA_OFF = 'Camera access is off';
 const CAMERA_OFF_HINT = 'Allow the camera to scan a QR code, or paste or enter the address below.';
 const PASTE_INVALID = 'No Bitcoin address to paste';
 const PASTE_INVALID_HINT = 'Copy a Bitcoin address first, or enter it by hand.';
-const ZERO_AMOUNT = 'Enter an amount above 0 sats.';
 const SEND_ALL_NOTE = 'The network fee is taken from the amount.';
-const OVER_FUNDS = 'That is more than you have.';
-const OVER_FUNDS_HINT = 'Enter a smaller amount, or use Send everything.';
 const PREPARE_FAILED = 'The payment could not be prepared';
 const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
 
@@ -588,77 +570,77 @@ export function PasskeyReceivePanel({
         </div>
       ) : null}
       <div className="passkey-receive-fit">
-          {address !== undefined ? (
-            <div className="passkey-receive-card" data-testid="passkey-receive-card">
-              <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-                {address !== '' ? <QrBasic data={address} frame={false} /> : null}
-              </div>
-              <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={address}>
-                {addressGroups(address).map((group, index) => (
-                  <span key={`${index}:${group}`}>{group}</span>
-                ))}
-              </p>
+        {address !== undefined ? (
+          <div className="passkey-receive-card" data-testid="passkey-receive-card">
+            <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
+              {address !== '' ? <QrBasic data={address} frame={false} /> : null}
             </div>
-          ) : null}
-          {dfxUnreachable ? (
-            <DangerNotice
-              testId="passkey-receive-dfx"
-              title={translate('screens/home', 'DFX could not be reached')}
-              hint={translate('screens/home', 'Your wallet is fine. Try again in a moment.')}
-            />
-          ) : null}
-          <div
-            className="passkey-receive-tiles justify-center"
-            data-columns={address !== undefined && typeof share === 'function' ? 3 : 2}
-          >
-            {address !== undefined ? (
-              <button type="button" onClick={() => copy(address)} className={`passkey-receive-tile ${RECEIVE_TILE}`}>
-                <svg
-                  viewBox="0 0 24 24"
-                  className={TILE_ICON}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M9 9h10v10H9zM5 15V5h10" />
-                </svg>
-                {translate('screens/home', isCopying ? 'Copied' : 'Copy')}
-              </button>
-            ) : null}
-            {address !== undefined && typeof share === 'function' ? (
-              <button
-                type="button"
-                onClick={() => void share.call(navigator, { text: address }).catch(() => undefined)}
-                className={`passkey-receive-tile ${RECEIVE_TILE}`}
+            <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={address}>
+              {addressGroups(address).map((group, index) => (
+                <span key={`${index}:${group}`}>{group}</span>
+              ))}
+            </p>
+          </div>
+        ) : null}
+        {dfxUnreachable ? (
+          <DangerNotice
+            testId="passkey-receive-dfx"
+            title={translate('screens/home', 'DFX could not be reached')}
+            hint={translate('screens/home', 'Your wallet is fine. Try again in a moment.')}
+          />
+        ) : null}
+        <div
+          className="passkey-receive-tiles justify-center"
+          data-columns={address !== undefined && typeof share === 'function' ? 3 : 2}
+        >
+          {address !== undefined ? (
+            <button type="button" onClick={() => copy(address)} className={`passkey-receive-tile ${RECEIVE_TILE}`}>
+              <svg
+                viewBox="0 0 24 24"
+                className={TILE_ICON}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  className={TILE_ICON}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
-                </svg>
-                {translate('screens/home', 'Share')}
-              </button>
-            ) : null}
+                <path d="M9 9h10v10H9zM5 15V5h10" />
+              </svg>
+              {translate('screens/home', isCopying ? 'Copied' : 'Copy')}
+            </button>
+          ) : null}
+          {address !== undefined && typeof share === 'function' ? (
             <button
               type="button"
-              onClick={() => onBuy?.()}
-              disabled={buyDisabled || address === undefined}
+              onClick={() => void share.call(navigator, { text: address }).catch(() => undefined)}
               className={`passkey-receive-tile ${RECEIVE_TILE}`}
             >
-              <BankMark />
-              {translate('screens/home', 'Bank purchase')}
+              <svg
+                viewBox="0 0 24 24"
+                className={TILE_ICON}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
+              </svg>
+              {translate('screens/home', 'Share')}
             </button>
-          </div>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => onBuy?.()}
+            disabled={buyDisabled || address === undefined}
+            className={`passkey-receive-tile ${RECEIVE_TILE}`}
+          >
+            <BankMark />
+            {translate('screens/home', 'Bank purchase')}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -713,27 +695,19 @@ function sendStepHeading(stage: SendStage): { heading: 'Send' | 'Check the payme
   return { heading: 'Send', inset: true };
 }
 
-// The text paymentErrorText gives a refusal for missing funds; 'Insufficient funds' is an error without a code.
-function insufficientFunds(message: string): boolean {
-  return message === INSUFFICIENT_FUNDS || message === 'Insufficient funds';
-}
-
 function DangerNotice({
   title,
   hint,
   testId,
-  id,
   extra,
 }: {
   title: string;
   hint?: string;
   testId?: string;
-  id?: string;
   extra?: string;
 }): JSX.Element {
   return (
     <div
-      id={id}
       role="alert"
       data-testid={testId}
       className="passkey-danger-notice grid w-full grid-cols-[auto_1fr] items-start gap-3 rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]"
@@ -816,7 +790,7 @@ export function PasskeySendPanel({
   const [stage, setStage] = useState<SendStage>(() => {
     if (progress?.status === 'submitting') return 'submitting';
     if (progress?.status === 'done') return 'done';
-    if (progress?.status === 'failed') return insufficientFunds(progress.error) ? 'amount' : 'send-failed';
+    if (progress?.status === 'failed') return 'send-failed';
     return 'camera';
   });
   const [review, setReview] = useState<SendReview | undefined>(progress?.review);
@@ -829,6 +803,9 @@ export function PasskeySendPanel({
   // The failure of a payment that failed after signing, while this page holds it: Try again submits its signed
   // transaction again. A restored outcome (remount) carries only its text and offers no retry.
   const [submitFailure, setSubmitFailure] = useState<unknown>();
+  // A refused prepare that wallet-api calls final (`retryable: false`, for example InsufficientFunds): the same request
+  // cannot succeed, so the page offers no Try again; its sentence says what to do.
+  const [prepareFinal, setPrepareFinal] = useState(false);
   const [pasteState, setPasteState] = useState<'invalid' | 'unavailable'>();
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraState, setCameraState] = useState<CameraState>('live');
@@ -837,7 +814,6 @@ export function PasskeySendPanel({
   const confirmedRef = useRef(false);
   const sendGenerationRef = useRef(0);
   const amountInputRef = useRef<HTMLInputElement>(null);
-  const sendErrorId = useId();
   const feeHelpId = useId();
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -865,7 +841,7 @@ export function PasskeySendPanel({
       setReview(progress.review);
       setResult(undefined);
       setSendError(progress.error);
-      setStage(insufficientFunds(progress.error) ? 'amount' : 'send-failed');
+      setStage('send-failed');
     }
     progressStatusRef.current = progress?.status;
   }, [progress]);
@@ -888,8 +864,6 @@ export function PasskeySendPanel({
     };
   }, []);
 
-  const trimmedAmount = amount.trim();
-  const zeroAmount = !sendMax && /^0+$/.test(trimmedAmount);
   const satsAmount = sendMax ? 'max' : parseSats(amount);
   const canContinue = destination.trim() !== '' && satsAmount !== undefined && stage === 'amount';
 
@@ -898,7 +872,8 @@ export function PasskeySendPanel({
 
   useEffect(() => {
     if (stage === 'amount' || stage === 'preparing') amountInputRef.current?.focus();
-    else if (stage === 'review' || stage === 'review-error' || stage === 'send-failed') reviewHeadingRef.current?.focus();
+    else if (stage === 'review' || stage === 'review-error' || stage === 'send-failed')
+      reviewHeadingRef.current?.focus();
     else if (stage === 'done') doneHeadingRef.current?.focus();
   }, [stage]);
 
@@ -936,7 +911,10 @@ export function PasskeySendPanel({
     const fit = (): void => {
       const style = getComputedStyle(input);
       const room =
-        input.clientWidth - paddingPx(style.paddingLeft) - paddingPx(style.paddingRight) - paddingPx(style.borderLeftWidth) -
+        input.clientWidth -
+        paddingPx(style.paddingLeft) -
+        paddingPx(style.paddingRight) -
+        paddingPx(style.borderLeftWidth) -
         paddingPx(style.borderRightWidth);
       if (!(room > 0)) {
         input.style.removeProperty('font-size');
@@ -989,16 +967,13 @@ export function PasskeySendPanel({
     } catch (caught) {
       if (generation !== sendGenerationRef.current) return;
       setRefreshingReview(false);
-      const message = paymentErrorText(caught);
-      setSendError(message);
-      if (insufficientFunds(message)) {
-        confirmedRef.current = false;
-        setStage('amount');
-      } else if (confirmedRef.current) {
+      setSendError(paymentErrorText(caught));
+      if (confirmedRef.current) {
         if (submitFailureCode(caught)) setSubmitFailure(caught);
         setStage('send-failed');
       } else {
         setReview(undefined);
+        setPrepareFinal(paymentRefusal(caught)?.retryable === false);
         setStage('review-error');
       }
     }
@@ -1028,7 +1003,11 @@ export function PasskeySendPanel({
   // Try again after a failure that kept the signed payment: submit() of that payment, never a new send().
   async function retrySubmit(retry: ResubmitPayment, failed: SendReview): Promise<void> {
     const generation = ++sendGenerationRef.current;
-    const input: SendInput = { destination: destination.trim(), amount: (sendMax ? 'max' : parseSats(amount)) as string, feeRate };
+    const input: SendInput = {
+      destination: destination.trim(),
+      amount: (sendMax ? 'max' : parseSats(amount)) as string,
+      feeRate,
+    };
     setSendError(undefined);
     setStage('submitting');
     try {
@@ -1258,7 +1237,13 @@ export function PasskeySendPanel({
       >
         <div className="passkey-send-done-content grid grid-cols-1 flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
           <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
-            <svg viewBox="0 0 24 24" className="passkey-send-done-check h-9 w-9" fill="none" stroke="currentColor" strokeWidth="2.25">
+            <svg
+              viewBox="0 0 24 24"
+              className="passkey-send-done-check h-9 w-9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+            >
               <path d="M5 12l5 5 9-10" />
             </svg>
           </span>
@@ -1283,7 +1268,10 @@ export function PasskeySendPanel({
               [
                 [
                   t('To'),
-                  <span key="to" className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
+                  <span
+                    key="to"
+                    className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
+                  >
                     {shortMiddle(review.destination)}
                   </span>,
                 ],
@@ -1291,7 +1279,10 @@ export function PasskeySendPanel({
                 [
                   t('Transaction'),
                   <span key="tx" className="flex min-w-0 items-center justify-end gap-2">
-                    <span data-testid="passkey-send-txid" className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
+                    <span
+                      data-testid="passkey-send-txid"
+                      className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
+                    >
                       {shortMiddle(result.txid)}
                     </span>
                     <button
@@ -1344,7 +1335,9 @@ export function PasskeySendPanel({
   if (stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed') {
     const busyReview = stage === 'submitting' || refreshingReview;
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_GENERIC_ERROR ? t(sendError) : undefined;
-    const failureCode = submitFailureCode(submitFailure);
+    // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
+    // outcome is not known); a final refusal offers none.
+    const retryable = submitFailure !== undefined && paymentFailure(submitFailure).retry;
     const rows: [string, JSX.Element][] = review
       ? [
           [t('To'), <GroupedAddress key="to" address={review.destination} />],
@@ -1370,7 +1363,7 @@ export function PasskeySendPanel({
           <DangerNotice
             testId="passkey-send-review-error"
             title={t(PREPARE_FAILED)}
-            hint={t(PREPARE_FAILED_HINT)}
+            hint={prepareFinal ? undefined : t(PREPARE_FAILED_HINT)}
             extra={checkMessage}
           />
         ) : null}
@@ -1378,8 +1371,8 @@ export function PasskeySendPanel({
           <DangerNotice
             testId="passkey-send-confirmed-error"
             title={t(sendError as string)}
-            hint={failureCode === 'submit-unknown' ? t(PAYMENT_RESUBMIT_HINT) : undefined}
-            extra={failureCode === 'submit-refused' ? refusalDetail(submitFailure) : undefined}
+            // The hint explains Try again where the outcome is unknown; wallet-api's own sentence says what to do.
+            hint={submitFailureCode(submitFailure) === 'submit-unknown' ? t(PAYMENT_RESUBMIT_HINT) : undefined}
           />
         ) : null}
         {review ? (
@@ -1390,9 +1383,7 @@ export function PasskeySendPanel({
               </p>
             </div>
             <fieldset disabled={busyReview} className="m-0 min-w-0 border-0 p-0">
-              <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">
-                {t('Network fee')}
-              </legend>
+              <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">{t('Network fee')}</legend>
               <div className="passkey-review-speeds grid grid-cols-3 gap-0 rounded-[16px] bg-dfxGray-300 p-1">
                 {FEE_CHOICES.map((choice) => (
                   <button
@@ -1416,7 +1407,9 @@ export function PasskeySendPanel({
                 ))}
               </div>
             </fieldset>
-            {feesFailed ? <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Fee estimates are not available.')}</p> : null}
+            {feesFailed ? (
+              <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Fee estimates are not available.')}</p>
+            ) : null}
             <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
               {rows.map(([label, value]) => (
                 <div
@@ -1432,15 +1425,17 @@ export function PasskeySendPanel({
         ) : null}
         <div className={`passkey-review-actions ${actions}`}>
           {stage === 'review-error' ? (
-            <button
-              type="button"
-              className={primary}
-              onClick={() => void prepareSend(feeRate, sendMax ? 'max' : (parseSats(amount) as string))}
-            >
-              {t('Try again')}
-            </button>
+            prepareFinal ? null : (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => void prepareSend(feeRate, sendMax ? 'max' : (parseSats(amount) as string))}
+              >
+                {t('Try again')}
+              </button>
+            )
           ) : stage === 'send-failed' ? (
-            failureCode && resubmit ? (
+            retryable && resubmit ? (
               <button
                 type="button"
                 className={primary}
@@ -1463,10 +1458,6 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'amount' || stage === 'preparing') {
-    const overFunds = sendError !== undefined && insufficientFunds(sendError);
-    const describedBy = [zeroAmount || overFunds ? sendErrorId : undefined, feesFailed ? feeHelpId : undefined]
-      .filter((id): id is string => id !== undefined)
-      .join(' ');
     return (
       <SendStageFrame
         scrollRef={scrollRef}
@@ -1497,8 +1488,7 @@ export function PasskeySendPanel({
                 ref={amountInputRef}
                 inputMode="numeric"
                 aria-label={t('Amount (sats)')}
-                aria-invalid={zeroAmount || overFunds ? true : undefined}
-                aria-describedby={describedBy || undefined}
+                aria-describedby={feesFailed ? feeHelpId : undefined}
                 value={amount}
                 disabled={stage === 'preparing'}
                 placeholder="0"
@@ -1514,15 +1504,9 @@ export function PasskeySendPanel({
             </label>
           )}
           {availableSats !== undefined && availableSats !== '' ? (
-            <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Available {{amount}} sats', { amount: availableSats })}</p>
-          ) : null}
-          {zeroAmount ? (
-            <p id={sendErrorId} role="alert" className="text-sm text-[#ae445f]">
-              {t(ZERO_AMOUNT)}
+            <p className="text-sm leading-[1.43] text-dfxGray-800">
+              {t('Available {{amount}} sats', { amount: availableSats })}
             </p>
-          ) : null}
-          {overFunds ? (
-            <DangerNotice id={sendErrorId} title={t(OVER_FUNDS)} hint={t(OVER_FUNDS_HINT)} testId="passkey-send-amount-over" />
           ) : null}
         </div>
         <button
@@ -1589,7 +1573,11 @@ export function PasskeySendPanel({
               <>
                 <strong className="passkey-camera-text text-base font-semibold">{t(CAMERA_OFF)}</strong>
                 <p className="text-sm leading-[1.43]">{t(CAMERA_OFF_HINT)}</p>
-                <button type="button" className="min-h-[44px] rounded-[12px] bg-white px-4 text-sm font-semibold text-dfxBlue-800" onClick={() => void onScan()}>
+                <button
+                  type="button"
+                  className="min-h-[44px] rounded-[12px] bg-white px-4 text-sm font-semibold text-dfxBlue-800"
+                  onClick={() => void onScan()}
+                >
                   {t('Allow camera')}
                 </button>
               </>
@@ -1636,20 +1624,20 @@ export function PasskeySendPanel({
           disabled={sellBusy}
           className={`${RECEIVE_TILE} passkey-send-tile`}
         >
-            <svg
-              viewBox="0 0 24 24"
-              className={TILE_ICON}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
-            </svg>
-            {t('Paste')}
-          </button>
+          <svg
+            viewBox="0 0 24 24"
+            className={TILE_ICON}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
+          </svg>
+          {t('Paste')}
+        </button>
         <button
           ref={enterButtonRef}
           type="button"

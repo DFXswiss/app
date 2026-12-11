@@ -1166,12 +1166,6 @@
       "description": "Amount without a value (desktop)"
     },
     {
-      "id": "desk-send-amount-zero",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-zero",
-      "description": "Amount 0: enter an amount above 0 sats (desktop)"
-    },
-    {
       "id": "desk-send-bank-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-bank-error",
@@ -1205,7 +1199,7 @@
       "id": "desk-send-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-error",
-      "description": "The payment could not be prepared (desktop)"
+      "description": "wallet-api refuses the amount: its message on the prepare-error notice (desktop)"
     },
     {
       "id": "desk-send-manual",
@@ -1283,7 +1277,7 @@
       "id": "phone-insufficient-funds",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-insufficient-funds",
-      "description": "That is more than you have (phone)"
+      "description": "wallet-api refuses the amount: its message on the prepare-error notice (phone)"
     },
     {
       "id": "phone-receive-bank-error",
@@ -1350,12 +1344,6 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-h667",
       "description": "Amount, 667 px high (phone)"
-    },
-    {
-      "id": "phone-send-amount-zero",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-zero",
-      "description": "Amount 0: enter an amount above 0 sats (phone)"
     },
     {
       "id": "phone-send-bank-error",
@@ -1500,6 +1488,24 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-unknown",
       "description": "The payment may have been sent (phone)"
+    },
+    {
+      "id": "home-outgoing",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing",
+      "description": "Payments wallet-api still sends or could not send, on the home page"
+    },
+    {
+      "id": "tx-sending",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sending",
+      "description": "A payment wallet-api still sends, on its transaction page"
+    },
+    {
+      "id": "receive-pending",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-pending",
+      "description": "Receive before wallet-api named a receive index: no address"
     },
     {
       "id": "emergency-link",

@@ -1055,8 +1055,18 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   Some of the stubs above return a promise the test answers or rejects later (`getConfig`, `getBitcoinAccount`, `getBitcoinBalanceHistory`, `syncAddresses`, `credentials`, `diagnostics`), `disconnect` rejects once, and `dfx.wallet.currency` is preset in jsdom's `localStorage`. One test clicks three settings rows inside one `act()`, so the later clicks land before React renders the busy state, and one clicks the card's Settings button behind the open words sheet, which jsdom does not make inert. A green run proves the desk's guards against a second run, a closed sheet, a replaced session and a changed ring in these orders, that «Reload data» and the reload after a send show no total or fiat row from before them from the moment they start (also while `getConfig` and discovery are still open) until the fresh balance history arrives, that such a reload which fails shows «Chart not available» and still no older total, and that the in-memory chart cache is empty after «Use another passkey» and takes no late answer of an older source or an ended session; it does not prove that a real browser can deliver such clicks, the real timing of wallet-api answers, or real browser storage.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
+- **`src/__tests__/passkey-outgoing.test.tsx`: settings-context substitute.**
+  `useSettingsContext` wraps every key in guillemets, and the payments are fixed rows in the shape of wallet-api's
+  `outgoing`. A green run proves which statuses the list shows, their order and that a row opens its page; it does not
+  prove that the real wallet-api lists a payment or moves its status.
+- **Receive scan in the fixtures.**
+  `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-payment.test.ts`, `src/__tests__/passkey-tx-detail.test.tsx`
+  and the gate fixtures (`e2e/helpers/passkey-wallet.ts`, `e2e/helpers/passkey-spec.ts`) answer
+  `BitcoinSend.receiveAccount()` with an emulation of wallet-api's receive scan: of the sent addresses they watch
+  max(5, used + 5), name the receive index after the last used one and whether every address is used. A green run does
+  not prove the real scan; wallet-api tests it against its database.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: wallet-api account substitute.**
-  `useWalletApi` is a stub whose `getConfig` and `getBitcoinAccount` answer fixed rows with `txid`, `confirmed`, `height`, `time`, `confirmations`, `netAmount`, `fee` and `direction`, with `historyComplete` true, false or left out, and the key ring derives fake `bc1qaddress<n>` addresses. A green run does not prove that the real wallet-api caps a history and sets `historyComplete: false`, nor that the real wallet-api returns those fields, those types or that confirmation count, nor that the published SDK types the history row that way.
+  `BitcoinSend.receiveAccount()` of the wallet client is a stub that answers fixed history rows with `txid`, `confirmed`, `height`, `time`, `confirmations`, `netAmount`, `fee` and `direction`, with `historyComplete` true, false or left out, and with `outgoing` and `unresolvedPayment` entries with the statuses `queued`, `rejected` and `confirmed`; `useWalletApi` only answers `getConfig`, and the key ring derives fake `bc1qaddress<n>` addresses. A green run does not prove that the real wallet-api caps a history and sets `historyComplete: false`, returns those fields, those types or that confirmation count, lists a payment in `outgoing` or `unresolvedPayment` or moves its status, nor that the published SDK types the answer that way.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: settings-context and clipboard substitutes.**
   `useSettingsContext` returns the key with `{{count}}` filled in and a fixed `en-US` locale, and `navigator.clipboard` is replaced by a stub that resolves, rejects or is missing. A green run does not prove a real translation, the date format of another locale, or that a real browser grants clipboard access.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: block-explorer links are not followed.**
@@ -1104,7 +1114,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   a broadcast. It does not prove a prepared, verified, signed or submitted payment, and it does
   not prove a PSBT the SDK accepts for the fixed ring.
 - **`e2e/passkey-wallet.spec.ts`: Bitcoin account error.**
-  The offline shot answers `bitcoin/BitcoinRegtest/account` with 502 `OutboundRequestFailed`; a green run does not prove the real service returns it.
+  The offline shot answers `bitcoin/BitcoinRegtest/account` with wallet-api's refusal 429 `AccountRateLimited` in its real shape (`message` the code, `userMessage`, `retryable`), and the toast shows the sentence; a green run does not prove when the real service answers it.
 - **`e2e/passkey-wallet.spec.ts`: paused clock.**
   The offline shot holds the account response and pauses Playwright's clock before releasing it; a green run does not prove how long a real browser shows the toast.
 - **`e2e/passkey-login.spec.ts`, `e2e/passkey-wallet.spec.ts` and `e2e/wallet-entry.spec.ts`: viewport expansion.**
@@ -1182,7 +1192,25 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   from the wallet) is not exercised by these cases yet. The case with a failing price source
   deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
   does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
-  to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api.
+  to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api. The
+  case with a submission that got no answer switches wallet-link off the same way between Confirm and the submit,
+  so the outcome is unknown; it does not prove a submission that reached wallet-api and only lost its answer. The
+  receive-index case uses up the account's real budget of account requests (it sends the wallet's own account
+  request again until wallet-api answers 429 `AccountRateLimited`) before it logs in; a green run reaches
+  «The receive address is not known yet» only through that refused account request, and does not prove the
+  screen for an account answer without `receiveIndex` or while the account is still syncing (`complete: false`).
+  The double-spend case spends the wallet's coins from the node with the wallet's own key (`tprv` from its recovery
+  words, in a descriptor wallet of the node) between **Check the payment** and **Confirm and send**, and mines the
+  spend; it proves the refusal after signing (`BroadcastRejected`, no **Try again**), the row **Refused by the Bitcoin
+  network** and the transaction page of a payment that is only in wallet-api's outbox, not another reason of the node.
+  A green run does not prove the row **Being sent** or a prepare refused with `PaymentUnresolved` while a payment is
+  queued: the sync service's broadcaster runs every 5 seconds and the harness has no switch for its node access, so
+  a check would race the job. It does not prove **Could not be sent** (`failed`), which wallet-api reaches only after
+  24 hours of tries, or a `submit-refused` that offers **Try again** (a retryable refusal of the submit). The bank sale
+  from the passkey wallet is not exercised at all (see above): the stack's API offers no Bitcoin sale on regtest, so
+  neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,
+  `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
+  documented answers.
   `e2e-stack/specs/passkey-wallets.spec.ts` runs the further wallets (switch `walletManagement`) the same way; the
   keys and addresses the visitor brings are made in the test. The QR scan of the import runs with Chromium's fake
   camera, which plays a video of the QR code of a key made in the test (`e2e-stack/specs/fixtures/qr-camera.ts`), so
