@@ -89,6 +89,7 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
 }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
   PASSKEY_LOCKED: 'Open your passkey wallet first.',
+  PASSKEY_PAYMENT_IN_FLIGHT: 'Another payment from this wallet is still being sent.',
   passkeySend: (...args: unknown[]) => mockPasskeySend(...args),
   passkeyResubmit: (...args: unknown[]) => mockPasskeyResubmit(...args),
 }));
@@ -185,6 +186,7 @@ import {
 } from '../components/home/wallet/passkey-session';
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
+import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
@@ -416,6 +418,7 @@ describe('PasskeyDesk', () => {
     // the portfolio cases below switch it on.
     FeatureFlags.walletPortfolio = false;
     jest.useRealTimers();
+    resetUnshownErrorCode();
     setOpenPasskey(undefined);
     const pendingSend = getDeskSend();
     if (pendingSend?.operation) {
@@ -741,7 +744,7 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTitle('0x00000000000000000000000000000000000000e0')).toBeInTheDocument();
     expect(screen.getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
     expect(screen.getByText('Lightning (Spark)').parentElement).toHaveTextContent(
-      'Something went wrong. Please try again.',
+      'Something went wrong. Your bitcoin is safe. Please try again.',
     );
   });
 
@@ -772,11 +775,12 @@ describe('PasskeyDesk', () => {
   });
 
   it('reports load and address registration failures as a toast', async () => {
-    mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
-    mockClient.syncAddresses.mockRejectedValueOnce(new Error('sync offline'));
+    mockGetConfig.mockRejectedValueOnce({ statusCode: 0, message: 'Network error: config offline' });
+    mockClient.syncAddresses.mockRejectedValueOnce({ statusCode: 0, message: 'Network error: sync offline' });
     open();
     await renderDesk();
-    expect(screen.getByRole('status')).toHaveTextContent(/offline/);
+    expect(screen.getByRole('status')).toHaveTextContent('The wallet service cannot be reached right now.');
+    expect(screen.queryByText(/offline/)).not.toBeInTheDocument();
     expect(totalButton()).toHaveTextContent('Not available yet');
     expect(mockGetBalanceHistory).not.toHaveBeenCalled();
     // Without a wallet there is no balance history: Show wallet says so instead of loading forever.
@@ -1830,15 +1834,15 @@ describe('PasskeyDesk', () => {
     expect(dialog).not.toHaveTextContent('AccountRateLimited');
     mockGetAccount.mockRejectedValueOnce(refusal('BadRequest'));
     await click('Reload data');
-    await waitFor(() => expect(dialog).toHaveTextContent('Something went wrong. Please try again.'));
+    await waitFor(() => expect(dialog).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.'));
     expect(dialog).not.toHaveTextContent('BadRequest');
   });
 
   it('shows a load failure as a toast on a subpage too', async () => {
-    mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
+    mockGetConfig.mockRejectedValueOnce({ statusCode: 502, message: 'config offline' });
     open();
     await renderDesk({}, '/wallet/receive');
-    expect(screen.getByRole('status')).toHaveTextContent('config offline');
+    expect(screen.getByRole('status')).toHaveTextContent('The wallet service cannot be reached right now.');
   });
 
   it('wires the send panel to wallet-api fees and the SDK send, then reloads the account', async () => {
@@ -2236,17 +2240,19 @@ describe('PasskeyDesk', () => {
       await Promise.resolve();
     });
     await browse('/wallet');
-    const rejection = expect(payment).rejects.toThrow('Broadcast failed');
-    await act(async () => fail(new Error('Broadcast failed')));
+    const rejection = expect(payment).rejects.toThrow('BroadcastFailed');
+    await act(async () =>
+      fail(Object.assign(new Error('BroadcastFailed'), { statusCode: 502, code: 'BroadcastFailed' })),
+    );
     await rejection;
-    expect(screen.getByRole('status')).toHaveTextContent('Broadcast failed');
+    expect(screen.getByRole('status')).toHaveTextContent('The payment was not sent. Please start it again.');
 
     await browse('/wallet/send/address');
     const restored = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
     expect(restored.progress).toMatchObject({
       status: 'failed',
       input: { destination: PAY, amount: '1', feeRate: 'normal' },
-      error: 'Broadcast failed',
+      error: 'The payment was not sent. Please start it again.',
     });
   });
 
@@ -2284,7 +2290,9 @@ describe('PasskeyDesk', () => {
 
     // While the resubmit holds the slot, another resubmit is refused and submits nothing.
     await act(async () => {
-      await expect(props.resubmit(failure, input, review)).rejects.toThrow('Sending…');
+      await expect(props.resubmit(failure, input, review)).rejects.toThrow(
+        'Another payment from this wallet is still being sent.',
+      );
     });
     expect(mockPasskeyResubmit).toHaveBeenCalledTimes(1);
 
@@ -2495,22 +2503,28 @@ describe('PasskeyDesk', () => {
     });
     view.unmount();
     expect(getOpenPasskey()?.token).toBe('wallet-token');
-    const rejection = expect(payment).rejects.toThrow('Broadcast failed');
-    await act(async () => fail(new Error('Broadcast failed')));
+    const rejection = expect(payment).rejects.toThrow('BroadcastFailed');
+    await act(async () =>
+      fail(Object.assign(new Error('BroadcastFailed'), { statusCode: 502, code: 'BroadcastFailed' })),
+    );
     await rejection;
 
     view = await renderDesk({}, '/wallet');
-    expect(screen.getByRole('status')).toHaveTextContent('Broadcast failed');
+    expect(screen.getByRole('status')).toHaveTextContent('The payment was not sent. Please start it again.');
     expect(actionButton('Receive')).toBeEnabled();
     expect(actionButton('Send')).toBeEnabled();
     view.unmount();
     view = await renderDesk({}, '/wallet');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(screen.queryByText('Broadcast failed')).not.toBeInTheDocument();
+    expect(screen.queryByText('The payment was not sent. Please start it again.')).not.toBeInTheDocument();
 
     await browse('/wallet/send/address');
     const restored = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    expect(restored.progress).toMatchObject({ status: 'failed', input, error: 'Broadcast failed' });
+    expect(restored.progress).toMatchObject({
+      status: 'failed',
+      input,
+      error: 'The payment was not sent. Please start it again.',
+    });
     await browse('/wallet');
     await click('Send');
     expect(pathname()).toBe('/wallet/send');
@@ -2674,14 +2688,14 @@ describe('PasskeyDesk', () => {
     await act(async () => setOpenPasskey(undefined));
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
     await expect(send({ destination: 'other', amount: '2', feeRate: 'fast' }, async () => true)).rejects.toThrow(
-      'Sending…',
+      'Another payment from this wallet is still being sent.',
     );
     await act(async () => {
       open(ring(), { token: 'other' });
     });
     expect((mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps).progress).toBeUndefined();
     await expect(send({ destination: 'third', amount: '3', feeRate: 'slow' }, async () => true)).rejects.toThrow(
-      'Sending…',
+      'Another payment from this wallet is still being sent.',
     );
     expect(mockPasskeySend).toHaveBeenCalledTimes(1);
     expect(getDeskSend()?.session.token).toBe('wallet-token');
@@ -2859,7 +2873,10 @@ describe('PasskeyDesk', () => {
     expect(within(dialog).getByRole('alert')).toHaveTextContent('This password is not correct.');
 
     await reveal();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
+    expect(within(dialog).queryByText('offline')).not.toBeInTheDocument();
 
     await reveal();
     expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
@@ -2922,14 +2939,16 @@ describe('PasskeyDesk', () => {
   });
 
   it('keeps the warnings with the error when the export fails and lets the customer retry', async () => {
-    mockClient.exportMnemonic.mockRejectedValueOnce(new Error('PasskeyInvalid')).mockResolvedValueOnce(['alpha']);
+    mockClient.exportMnemonic
+      .mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'))
+      .mockResolvedValueOnce(['alpha']);
     open();
     await renderDesk();
     await click('Settings');
     await click(/Export recovery phrase/);
     await confirmWarningsAndReveal();
     const dialog = wordsDialog();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('PasskeyInvalid');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The passkey was not confirmed. Please try again.');
     expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
     within(dialog)
       .getAllByRole('checkbox')
@@ -2996,11 +3015,69 @@ describe('PasskeyDesk', () => {
 
   it('shows a settings failure inside the open dialog', async () => {
     open();
-    mockClient.credentials.mockRejectedValue(new Error('SessionRequired'));
+    mockClient.credentials.mockRejectedValue({ statusCode: 401, code: 'SessionRequired', message: 'SessionRequired' });
     await renderDesk();
     await click('Settings');
     await click('Check passkey status');
-    expect(screen.getByRole('alert')).toHaveTextContent('SessionRequired');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your wallet session has ended. Please log in again.');
+    expect(screen.queryByText('SessionRequired')).not.toBeInTheDocument();
+  });
+
+  it('records the code of the last failure that showed the general sentence, never on the screen', async () => {
+    open();
+    mockClient.credentials.mockRejectedValueOnce({ statusCode: 409, code: 'SomethingNew', message: 'SomethingNew' });
+    mockClient.diagnostics.mockResolvedValue(undefined);
+    mockCheckPasskeyPlatform.mockResolvedValue({ available: true, prf: 'unknown' });
+    await renderDesk();
+    await click('Settings');
+    await click('Check passkey status');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
+    expect(screen.queryByText('SomethingNew')).not.toBeInTheDocument();
+    await click('Record a diagnostic');
+    expect(mockClient.diagnostics.mock.calls.map((call) => call[1])).toEqual([
+      { stage: 'Capability', outcome: 'completed', recorded: true },
+      { stage: 'Error', outcome: 'failed', errorName: 'SomethingNew', recorded: true },
+    ]);
+    expect(screen.getByRole('button', { name: 'Record a diagnostic' })).toHaveTextContent('Diagnostic recorded.');
+    // The code goes into one diagnostic only.
+    await click('Record a diagnostic');
+    expect(mockClient.diagnostics).toHaveBeenCalledTimes(3);
+    expect(mockClient.diagnostics.mock.calls[2][1]).toEqual({
+      stage: 'Capability',
+      outcome: 'completed',
+      recorded: true,
+    });
+  });
+
+  it('forgets an unshown code when the wallet closes for another passkey', async () => {
+    open();
+    mockClient.credentials.mockRejectedValueOnce({ statusCode: 409, code: 'SomethingNew', message: 'SomethingNew' });
+    await renderDesk();
+    await click('Settings');
+    await click('Check passkey status');
+    expect(lastUnshownErrorCode()).toBe('SomethingNew');
+    await click('Use another passkey');
+    expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+
+  it('says the address was not copied when the browser refuses the clipboard', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = jest.fn().mockRejectedValue(new DOMException('Write permission denied.', 'NotAllowedError'));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      open();
+      await renderDesk();
+      await click('Show wallet');
+      await click('Copy address Bitcoin Regtest');
+      expect(writeText).toHaveBeenCalledWith('bcrt1qreceiveaddress2');
+      expect(screen.getByRole('status')).toHaveTextContent('Clipboard is not available.');
+      expect(screen.queryByText('The passkey was not confirmed. Please try again.')).not.toBeInTheDocument();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
   });
 
   it('ends the wallet and the passkey DFX session for another passkey', async () => {
@@ -3088,13 +3165,13 @@ describe('PasskeyDesk', () => {
 
   it('keeps the revoke dialog with the error and does not end a replaced session', async () => {
     open();
-    mockClient.revoke.mockRejectedValueOnce(new Error('PasskeyInvalid'));
+    mockClient.revoke.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
     await renderDesk();
     await click('Settings');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
-    expect(screen.getByRole('alert')).toHaveTextContent('PasskeyInvalid');
+    expect(screen.getByRole('alert')).toHaveTextContent('The passkey was not confirmed. Please try again.');
 
     mockClient.revoke.mockImplementationOnce(async () => {
       open(ring(), { token: 'replaced' });
@@ -3156,7 +3233,9 @@ describe('PasskeyDesk', () => {
     await click('Settings');
     await click(/Open your wallet outside DFX/);
     const settings = screen.getByRole('dialog', { name: 'Settings' });
-    expect(within(settings).getByRole('alert')).toHaveTextContent('The key ring has been wiped');
+    // An error of this device shows the general sentence (M-14), never its raw message.
+    expect(within(settings).getByRole('alert')).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
+    expect(within(settings).getByRole('alert')).not.toHaveTextContent('The key ring has been wiped');
     expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
   });
 
@@ -3521,7 +3600,7 @@ describe('PasskeyDesk', () => {
     expect(within(page('Send Bitcoin to an address')).getByRole('button', { name: 'Bank account' })).toBeDisabled();
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
     await expect(send({ destination: 'd', amount: '1', feeRate: 'fast' }, async () => true)).rejects.toThrow(
-      'Sending…',
+      'Another payment from this wallet is still being sent.',
     );
     expect(mockPasskeySend).not.toHaveBeenCalled();
     expect(getDeskSend()?.operation).toBe(sellOperation);
@@ -3603,7 +3682,13 @@ describe('PasskeyDesk', () => {
       mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
       const session = open();
       await renderDesk();
-      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Signature rejected'));
+      // M-14: an error without a code of its own shows the general sentence, never its raw message.
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'Something went wrong. Your bitcoin is safe. Please try again.',
+        ),
+      );
+      expect(screen.queryByText(/Signature rejected/)).not.toBeInTheDocument();
       expect(mockConnect).toHaveBeenCalledTimes(1);
 
       await click('Receive');

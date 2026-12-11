@@ -26,6 +26,7 @@ import PasskeyWelcome, { PasskeyCreating } from './passkey-welcome';
 import type { PasskeyHistory } from './passkey-wallet-history';
 import {
   passkeyDismissed,
+  passkeyMessage,
   passkeyOsTooOld,
   passkeyPlatformView,
   passkeyPrfUnsupported,
@@ -36,7 +37,6 @@ import {
   PASSKEY_COPY_LINK,
   PASSKEY_CREATE,
   PASSKEY_EXISTING,
-  PASSKEY_GENERIC_ERROR,
   PASSKEY_IN_APP_BODY,
   PASSKEY_IN_APP_HEADING,
   PASSKEY_IN_APP_IOS,
@@ -53,6 +53,7 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
+import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
 import { RESTORE_CHECK_MS, reloadRemovals, restoreOpenPasskey } from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
@@ -64,6 +65,8 @@ type CeremonyEntry = 'login' | 'authenticate' | 'register';
 
 const PASSKEY_DID_NOT_UNLOCK =
   'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
+
+const OWN_PLACE_TEXTS = [PASSKEY_UNKNOWN_HEADING, PASSKEY_WALLET_NAME_REJECTED];
 
 declare global {
   interface Window {
@@ -343,7 +346,7 @@ export default function ConnectPasskey(
           setView('error');
           return;
         }
-        setPasswordError(passkeyPasswordError(caught) ?? PASSKEY_GENERIC_ERROR);
+        setPasswordError(passkeyPasswordError(caught) ?? passkeyMessage(caught));
       })
       .finally(() => {
         busyRef.current = false;
@@ -387,8 +390,8 @@ export default function ConnectPasskey(
     }
     // A registration of a passkey without PRF while wallet-api has its switch passwordWallet off is refused with 403
     // WalletFeatureDisabled (the package drops the new passkey): this passkey cannot hold a wallet here.
-    // Both answers below belong to the password wallet: with its switch off the screen keeps the generic error, as
-    // before the switch existed (wallet-api's own 429 of the passkey routes included).
+    // Both answers below belong to the password wallet: with its switch off the screen keeps the sentence of the error's
+    // code or the general sentence, as before the switch existed (wallet-api's own 429 of the passkey routes included).
     const registrationRefused =
       FeatureFlags.passwordWallet &&
       nextEntry === 'register' &&
@@ -398,7 +401,11 @@ export default function ConnectPasskey(
       setView('error');
       return;
     }
-    if (FeatureFlags.passwordWallet && passkeyPasswordRateLimited(caught)) {
+    // The password wallet's rate limit is read by its status (429); a 429 that carries another code of its own
+    // (ChallengeRateLimited) keeps the sentence of that code below.
+    const code = passkeyErrorCode(caught);
+    const seedRateLimit = code === undefined || code === 'WalletSeedRateLimited';
+    if (FeatureFlags.passwordWallet && seedRateLimit && passkeyPasswordRateLimited(caught)) {
       setSheetError(PASSKEY_PASSWORD_RATE_LIMITED);
       setView('error');
       return;
@@ -408,7 +415,11 @@ export default function ConnectPasskey(
       setView('error');
       return;
     }
-    setSheetError(PASSKEY_GENERIC_ERROR);
+    // A known code (wallet-api unreachable, too many attempts, …) names what happened; anything else shows the
+    // general sentence of the wallet, never the raw message. The unknown-passkey and wallet-name texts belong to their own card
+    // and field above, so they do not stand here for another ceremony.
+    const text = passkeyLoginErrorText(caught);
+    setSheetError(text === undefined || OWN_PLACE_TEXTS.includes(text) ? PASSKEY_ERROR_FALLBACK : text);
     setView('error');
   }
 
@@ -507,7 +518,7 @@ export default function ConnectPasskey(
     );
   }
 
-  // "Open a new account" first shows the welcome step; the passkey prompt only opens from its button.
+  // "Create a new wallet" first shows the welcome step; the passkey prompt only opens from its button.
   // No forced backup, on purpose: creating the wallet neither asks for nor chases a backup of the recovery
   // words, and the wallet is usable at once. Whether to transact without a backup is the user's decision.
   // This is a business decision, not a defect; see "No forced backup in the passkey wallet" in CONTRIBUTING.md.
@@ -782,12 +793,9 @@ export default function ConnectPasskey(
   }
 
   if (view === 'error') {
-    const message =
-      sheetError === PASSKEY_PRF_UNSUPPORTED ||
-      sheetError === PASSKEY_SEED_MISMATCH ||
-      sheetError === PASSKEY_PASSWORD_RATE_LIMITED
-        ? sheetError
-        : PASSKEY_GENERIC_ERROR;
+    // applyCeremonyError and the password step set the sentence together with this view (also the password rate
+    // limit and the seed mismatch); a retry clears it only while the preparing card shows.
+    const message = sheetError as string;
     return (
       <PasskeyFlowFrame
         variant="start"
