@@ -1026,8 +1026,9 @@ passkey wallet over instead of showing the home grid (so Close shows there only 
 on a screen that would only show itself again), and the logo of the wallet card links to `/wallet`.
 `src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
-and `/sell`, which moves to own wallet pages in a task of its own, and the block explorer, another site. A new exit
-needs the owner's decision.
+and `/sell`, which moves to own wallet pages in a task of its own, and two other sites the check cannot read from a
+variable: the block explorer and the exit guide on docs.dfx.swiss of "Open your wallet outside DFX". A new exit into
+the main app needs the owner's decision.
 
 ## Installable app
 
