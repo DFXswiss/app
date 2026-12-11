@@ -16,6 +16,7 @@ import { isWebComponent } from '../util/web-component-mode';
 import { InfoBannerComponent } from './info-banner';
 import { Navigation } from './navigation';
 import { ServiceNoticeBanner } from './service-notice-banner';
+import { SpecialCodeConfirmation } from './special-code-confirmation';
 import '../wallet-design.css';
 
 export function Layout({ children }: PropsWithChildren): JSX.Element {
@@ -117,6 +118,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
             data-dfx-padding={noPadding || borderless ? 'none' : 'default'}
           >
             <ServiceNoticeBanner />
+            <SpecialCodeConfirmation />
             {usesWalletDesign && title && !hasPageHeading && <h1 className="dfx-wallet-page-heading">{title}</h1>}
             {usesWalletDesign && isTradeStart && (
               <TradeNavigation currentPath={currentPath} title={title} />

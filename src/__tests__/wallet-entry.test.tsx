@@ -39,6 +39,7 @@ const mockParamsState = {
   wallets: undefined as string | undefined,
   blockchain: undefined as string | undefined,
   assetOut: undefined as string | undefined,
+  invite: undefined as string | undefined,
 };
 let mockSupports = true;
 let mockMissingPage = false;
@@ -196,6 +197,7 @@ function resetWorld(): void {
   mockWalletState.activeWallet = undefined;
   mockParamsState.mode = undefined;
   mockParamsState.wallets = undefined;
+  mockParamsState.invite = undefined;
   mockParamsState.blockchain = undefined;
   mockParamsState.assetOut = undefined;
   mockSupports = true;
@@ -470,6 +472,17 @@ describe('/wallet passkey entry', () => {
         expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
         view.unmount();
       }
+    });
+
+    // the tab does not see the frame's storage: the link carries the invitation the frame came with
+    it('carries the invitation of a framed wallet page into the link to its own tab', () => {
+      mockParamsState.invite = 'Partner & Co';
+      renderAt('/wallet');
+
+      expect(screen.getByRole('link', { name: 'Open in its own tab' })).toHaveAttribute(
+        'href',
+        `${appOrigin()}/wallet?invite=Partner%20%26%20Co`,
+      );
     });
 
     it('opens no passkey form for an open passkey or the DFX session of the passkey wallet', () => {

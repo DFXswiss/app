@@ -69,6 +69,48 @@ describe('useHardwareKeyAuth', () => {
       skipAuthHandling: true,
     });
   });
+
+  it('asks for the WebAuthn options of a registration and of a login', async () => {
+    const { result } = renderHook(() => useHardwareKeyAuth());
+    await result.current.createWebAuthnRegistrationOptions();
+    await result.current.createWebAuthnLoginOptions();
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'auth/hardwareKey/webAuthn/registration/options',
+      method: 'POST',
+      skipAuthHandling: true,
+    });
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'auth/hardwareKey/webAuthn/challenge',
+      method: 'POST',
+      skipAuthHandling: true,
+    });
+  });
+
+  it('sends the WebAuthn registration and assertion', async () => {
+    const registration = { challenge: 'w1', credentialId: 'id', clientDataJSON: 'cd', attestationObject: 'ao' };
+    const assertion = {
+      challenge: 'w2',
+      credentialId: 'id',
+      clientDataJSON: 'cd',
+      authenticatorData: 'ad',
+      signature: 's',
+    };
+    const { result } = renderHook(() => useHardwareKeyAuth());
+    await result.current.registerWebAuthn(registration);
+    await result.current.verifyWebAuthnLogin(assertion);
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'auth/hardwareKey/webAuthn/registration',
+      method: 'POST',
+      data: registration,
+      skipAuthHandling: true,
+    });
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'auth/hardwareKey/webAuthn/verify',
+      method: 'POST',
+      data: assertion,
+      skipAuthHandling: true,
+    });
+  });
 });
 
 describe('useHardwareKeyAdmin', () => {

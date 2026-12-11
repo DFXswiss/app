@@ -1,9 +1,14 @@
 const mockStartStandaloneApp = jest.fn();
 const mockReportWebVitals = jest.fn();
 const mockLoadFont = jest.fn();
+const mockStartInstallableApp = jest.fn();
 
 jest.mock('../util/boot-standalone', () => ({
   startStandaloneApp: (...args: unknown[]) => mockStartStandaloneApp(...args),
+}));
+
+jest.mock('../pwa/installable-app', () => ({
+  startInstallableApp: (...args: unknown[]) => mockStartInstallableApp(...args),
 }));
 
 jest.mock('../reportWebVitals', () => ({
@@ -24,6 +29,22 @@ describe('index', () => {
     mockStartStandaloneApp.mockClear();
     mockReportWebVitals.mockClear();
     mockLoadFont.mockClear();
+    mockStartInstallableApp.mockClear();
+  });
+
+  it('starts the installable app after the app and before reportWebVitals, without arguments', () => {
+    jest.isolateModules(() => {
+      require('../index');
+    });
+
+    expect(mockStartInstallableApp).toHaveBeenCalledTimes(1);
+    expect(mockStartInstallableApp).toHaveBeenCalledWith();
+    expect(mockStartStandaloneApp.mock.invocationCallOrder[0]).toBeLessThan(
+      mockStartInstallableApp.mock.invocationCallOrder[0],
+    );
+    expect(mockStartInstallableApp.mock.invocationCallOrder[0]).toBeLessThan(
+      mockReportWebVitals.mock.invocationCallOrder[0],
+    );
   });
 
   it('calls startStandaloneApp then reportWebVitals on module load', () => {
