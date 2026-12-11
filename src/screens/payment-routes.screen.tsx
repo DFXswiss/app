@@ -122,7 +122,6 @@ export default function PaymentRoutesScreen(): JSX.Element {
   const { createPosLink } = usePaymentRoutes();
   const paymentLinkRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  const [error, setError] = useState<string>();
   const [deleteRoute, setDeleteRoute] = useState<DeletePaymentRoute>();
   const [isDeletingRoute, setIsDeletingRoute] = useState<string[]>([]);
   const [isUpdatingPaymentLink, setIsUpdatingPaymentLink] = useState<string[]>([]);
@@ -167,10 +166,6 @@ export default function PaymentRoutesScreen(): JSX.Element {
     cancelPaymentLinkPayment(id).finally(() => {
       setIsUpdatingPaymentLink((prev) => prev.filter((i) => i !== id));
     });
-  }
-
-  async function updatePaymentLinksConfig(data: any) {
-    await updateUserPaymentLinksConfig(data.config).catch((e: ApiError) => setError(e.message ?? 'Unknown error'));
   }
 
   async function renamePaymentLink(id: string, label: string) {
@@ -235,7 +230,7 @@ export default function PaymentRoutesScreen(): JSX.Element {
       context.drawImage(img, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL('image/png');
       const a = document.createElement('a');
-      const filename = `${user?.accountId}_${link.externalId || link.id}`.replace(' ', '_').toLowerCase();
+      const filename = `${user?.accountId}_${link.externalId || link.id}`.replace(/ /g, '_').toLowerCase();
       a.download = filename;
       a.href = dataUrl;
       a.click();
@@ -296,9 +291,8 @@ export default function PaymentRoutesScreen(): JSX.Element {
 
   return (
     <>
-      {(apiError && apiError !== 'permission denied') || error ? (
-        // the condition above guarantees that one of the two is set
-        <ErrorHint message={(apiError ?? error) as string} />
+      {apiError && apiError !== 'permission denied' ? (
+        <ErrorHint message={apiError} />
       ) : userPaymentLinksConfigLoading || isUserLoading || !isInitialized ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : updateGlobalConfig ? (
@@ -308,9 +302,9 @@ export default function PaymentRoutesScreen(): JSX.Element {
             paymentLinkId: undefined,
           }}
           onClose={() => setUpdateGlobalConfig(false)}
+          // A failed save throws into the form, which shows the error and stays open for another try or Cancel.
           onSubmit={async (data) => {
-            await updatePaymentLinksConfig(data);
-            setUpdateGlobalConfig(false);
+            await updateUserPaymentLinksConfig(data.config);
           }}
         />
       ) : showPaymentLinkForm ? (
