@@ -255,13 +255,13 @@ function HomeScreenContent(): JSX.Element {
   }, [appParams.mode, appParams.wallets, specialMode]);
 
   useEffect(() => {
-    if (
-      currentPage?.id.includes('wallets') &&
-      appParams.blockchain &&
-      session?.blockchains.includes(appParams.blockchain as Blockchain) &&
-      !specialMode
-    )
-      start();
+    // A requested blockchain has to be one of the session. Without one, only a page that names its service starts
+    // on its own, for a session that has an address.
+    const sessionFits = appParams.blockchain
+      ? session?.blockchains.includes(appParams.blockchain as Blockchain)
+      : pageTarget != null && session?.address != null;
+
+    if ((currentPage?.id.includes('wallets') || pageTarget) && sessionFits && !specialMode) start();
   }, [currentPage, session, appParams, specialMode]);
 
   // tile handling
