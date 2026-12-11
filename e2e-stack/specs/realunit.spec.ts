@@ -446,7 +446,7 @@ test.describe('RealUnit area', () => {
 
   // The support log rows the API writes for a staff action on the quote (RealUnitStaffAuditService of DFXswiss/backend):
   // one `requested` row before the action and one with its outcome, on the quote's customer, with the clerk's verified
-  // name. loginAs sets that name to 'E2E Test Staff'.
+  // name: 'E2E Test Staff' from loginAs, or 'E2E <role> Clearance' when ensureStaffKycClearance ran after it.
   async function quoteAuditRows(quoteId: number): Promise<Array<{ message: string; clerk: string | null }>> {
     return queryRows<{ message: string; clerk: string | null }>(
       `SELECT l.message, l.clerk
@@ -461,7 +461,7 @@ test.describe('RealUnit area', () => {
 
   // Deactivates the quote on its detail screen: the API answers 200, the app goes back to the quotes list, the seeded
   // row holds the time of the deactivation and the support log names the clerk who requested it.
-  async function expectDeactivated(page: Page, quoteId: number): Promise<void> {
+  async function expectDeactivated(page: Page, quoteId: number, clerk: string): Promise<void> {
     const deactivated = page.waitForResponse(
       (response) =>
         response.request().method() === 'PUT' &&
@@ -486,8 +486,8 @@ test.describe('RealUnit area', () => {
     expect(row.deactivatedAt, 'the deactivation is stored').not.toBeNull();
 
     expect(await quoteAuditRows(quoteId), 'the support log names the clerk of the deactivation').toEqual([
-      { message: `RealUnit quote ${quoteId} deactivate requested`, clerk: 'E2E Test Staff' },
-      { message: `RealUnit quote ${quoteId} deactivate accepted`, clerk: 'E2E Test Staff' },
+      { message: `RealUnit quote ${quoteId} deactivate requested`, clerk },
+      { message: `RealUnit quote ${quoteId} deactivate accepted`, clerk },
     ]);
   }
 
@@ -524,7 +524,7 @@ test.describe('RealUnit area', () => {
 
     await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toBeVisible();
-    await expectDeactivated(page, quoteId);
+    await expectDeactivated(page, quoteId, 'E2E Test Staff');
 
     assertNoErrors(pageErrors, consoleErrors);
   });
@@ -548,7 +548,8 @@ test.describe('RealUnit area', () => {
 
     await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toHaveCount(0);
-    await expectDeactivated(page, quoteId);
+    // ensureStaffKycClearance above replaced the verified name loginAs set.
+    await expectDeactivated(page, quoteId, 'E2E Support Clearance');
 
     assertNoErrors(pageErrors, consoleErrors);
   });
