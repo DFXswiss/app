@@ -1151,35 +1151,66 @@ describe('Add wallet: choose the type by hand', () => {
       expect(wallets.addExtendedKey).toHaveBeenCalledWith('vpubKEY', 'wpkh');
     });
 
-    it('goes back to the field from the check and from the script types', async () => {
+    // Back from the check, the script types and the confirmation returns to the key field with the typed key and name.
+    it('goes back to the key field with the key and the name from the check, the script types and the confirmation', async () => {
       const wallets = management();
       const answer = deferred<unknown>();
-      wallets.xpubCandidates.mockReturnValueOnce(answer.promise).mockResolvedValueOnce({
+      wallets.xpubCandidates.mockReturnValueOnce(answer.promise).mockResolvedValue({
         complete: true,
-        candidates: [candidate('wpkh', 'unused')],
+        candidates: [candidate('wpkh', 'used', 1, 10), candidate('tr', 'used', 1, 10)],
       });
-      await typeKey(wallets, TPUB);
+      const typed = ` ${TPUB} `;
+      await typeKey(wallets, typed, 'Cold storage');
+      const expectKeyField = () => {
+        expect(screen.getByLabelText('Extended public key')).toHaveValue(typed);
+        expect(screen.getByLabelText('Name')).toHaveValue('Cold storage');
+        expect(screen.queryByTestId('capture')).not.toBeInTheDocument();
+      };
+
       mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
       click('Add wallet');
       expect(screen.getByRole('status')).toHaveTextContent('Checking which addresses of this key are in use…');
       click('Back');
-      expect(screen.getByLabelText('Extended public key')).toBeInTheDocument();
+      expectKeyField();
 
-      fireEvent.change(screen.getByLabelText('Extended public key'), { target: { value: TPUB } });
       mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
       await act(async () => click('Add wallet'));
       expect(screen.getByRole('list', { name: 'Address types' })).toBeInTheDocument();
       click('Back');
-      expect(screen.getByLabelText('Extended public key')).toBeInTheDocument();
-    });
+      expectKeyField();
 
-    it('shows the field with the reason when wallet-api cannot check the key', async () => {
-      const wallets = management();
-      wallets.xpubCandidates.mockRejectedValue({ code: 'ExtendedKeyInvalid' });
-      await typeKey(wallets, TPUB);
       mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
       await act(async () => click('Add wallet'));
-      expect(screen.getByLabelText('Extended public key')).toBeInTheDocument();
+      mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, canSend: false, scriptType: 'tr' });
+      fireEvent.click(
+        within(screen.getByRole('list', { name: 'Address types' })).getByRole('button', { name: /Taproot/ }),
+      );
+      expect(screen.getByText('Recognised')).toBeInTheDocument();
+      click('Back');
+      expectKeyField();
+    });
+
+    it('goes back from the confirmation of a key taken without a question to the key field', async () => {
+      const wallets = management();
+      wallets.xpubCandidates.mockResolvedValue({ complete: true, candidates: [candidate('wpkh', 'used', 1, 10)] });
+      await typeKey(wallets, TPUB, 'Cold storage');
+      mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+      mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, canSend: false, scriptType: 'wpkh' });
+      await act(async () => click('Add wallet'));
+      expect(screen.getByText('Recognised')).toBeInTheDocument();
+      click('Back');
+      expect(screen.getByLabelText('Extended public key')).toHaveValue(TPUB);
+      expect(screen.getByLabelText('Name')).toHaveValue('Cold storage');
+    });
+
+    it('keeps the typed key and name with the reason when wallet-api cannot check the key', async () => {
+      const wallets = management();
+      wallets.xpubCandidates.mockRejectedValue({ code: 'ExtendedKeyInvalid' });
+      await typeKey(wallets, TPUB, 'Cold storage');
+      mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
+      await act(async () => click('Add wallet'));
+      expect(screen.getByLabelText('Extended public key')).toHaveValue(TPUB);
+      expect(screen.getByLabelText('Name')).toHaveValue('Cold storage');
       expect(screen.getByRole('alert')).toHaveTextContent('This is not an account extended public key.');
     });
 

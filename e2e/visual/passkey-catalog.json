@@ -278,6 +278,18 @@
       "description": "Add wallet of a password account opened with the key this device kept: the password asked in place before a key is added"
     },
     {
+      "id": "password-wallets-locked",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-wallets-locked",
+      "description": "The Wallets list of a password session without its password key: a key's name waits for the password, with Enter password"
+    },
+    {
+      "id": "password-wallets-names",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-wallets-names",
+      "description": "The password asked for the names of the keys and recovery words of the list alone"
+    },
+    {
       "id": "password-change-failed",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-change-failed",
@@ -1752,6 +1764,18 @@
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-candidates",
       "description": "The script types of an extended public key with their use, to choose one"
+    },
+    {
+      "id": "wallets-candidates-checking",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-candidates-checking",
+      "description": "The script types while wallet-api still checks one (complete false): the list updates by itself, that one cannot be chosen"
+    },
+    {
+      "id": "wallets-candidates-stopped",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-candidates-stopped",
+      "description": "The script types after the sheet stopped asking: the check takes longer than usual"
     },
     {
       "id": "wallets-kinds",

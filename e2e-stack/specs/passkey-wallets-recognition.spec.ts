@@ -221,6 +221,97 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     }
   });
 
+  // A session whose further wallets hold no password key names the keys of the list after the password, not "not
+  // readable": opened with the key this device kept (a), and after a password change (b).
+  test.describe('the names of a password account whose session holds no password key', () => {
+    /** Adds a recognised private key with its name in a session that holds the password key: no prompt. */
+    async function addKey(page: Page, walletAccountId: string, name: string) {
+      const key = randomRegtestWif();
+      const sheet = await openAdd(page);
+      await enter(sheet, key.wif);
+      await sheet.getByLabel('Name').fill(name);
+      await submitAdd(page);
+      await expect(walletRow(page, name)).toBeVisible();
+      await waitFor(
+        'the private-key wallet',
+        () => accountWallets(walletAccountId),
+        (r) => r.length === 1,
+      );
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: 'Wallets' })).toBeHidden();
+      return key;
+    }
+
+    /** Wallets: the key's name waits for the password; Enter password shows it. */
+    async function namesAfterPassword(page: Page, password: string, name: string) {
+      await openWallets(page);
+      const list = page.getByRole('list', { name: 'Wallets' });
+      await expect(list).toContainText('Enter the password to show its name');
+      await expect(list).not.toContainText(name);
+      await expect(list).not.toContainText('Not readable');
+      const dialog = page.getByRole('dialog', { name: 'Wallets' });
+      await dialog.getByRole('button', { name: 'Enter password' }).click();
+      await expect(
+        dialog.getByText('Enter the password of this wallet to show the names of its keys and recovery words.'),
+      ).toBeVisible();
+      await dialog.getByLabel('Password', { exact: true }).fill(password);
+      await dialog.getByRole('button', { name: 'Unlock' }).click();
+      await expect(walletRow(page, name)).toBeVisible({ timeout: 60_000 });
+      await expect(list).not.toContainText('Enter the password to show its name');
+      await expect(dialog.getByRole('button', { name: 'Enter password' })).toHaveCount(0);
+    }
+
+    function expectNotSent(sent: string[], secrets: string[]) {
+      for (const secret of secrets) {
+        expect(
+          sent.filter((request) => carries(request, secret)),
+          `a request carried ${secret.slice(0, 6)}…`,
+        ).toEqual([]);
+      }
+    }
+
+    test('(a) opened with the key this device kept: the list asks for the password, then shows the name', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const password = `E2E password ${Date.now()}`;
+      const name = `Named key ${Date.now()}`;
+      const { walletAccountId, sent } = await newWallet(page, 'E2E names kept key', password, true);
+      const key = await addKey(page, walletAccountId, name);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('button', { name: 'Sign out' }).click();
+      await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await loginWallet(page);
+      await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
+
+      await namesAfterPassword(page, password, name);
+      expectNotSent(sent, [key.wif, key.privateKeyHex, password, name]);
+    });
+
+    test('(b) after a password change: the list asks for the new password, then shows the name', async ({ page }) => {
+      test.setTimeout(300_000);
+      const password = `E2E password ${Date.now()}`;
+      const changed = `E2E changed ${Date.now()}`;
+      const name = `Named key ${Date.now()}`;
+      const { walletAccountId, sent } = await newWallet(page, 'E2E names changed password', password);
+      const key = await addKey(page, walletAccountId, name);
+
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('button', { name: 'Change password' }).click();
+      const change = page.getByRole('dialog', { name: 'Change password' });
+      await change.getByLabel('Current password').fill(password);
+      await change.getByLabel('New password').fill(changed);
+      await change.getByLabel('Confirm password').fill(changed);
+      await change.getByRole('button', { name: 'Change password' }).click();
+      await expect(change.getByText('The password was changed.')).toBeVisible({ timeout: 60_000 });
+      await change.getByRole('button', { name: 'Close' }).last().click();
+      await expect(change).toBeHidden();
+
+      await namesAfterPassword(page, changed, name);
+      expectNotSent(sent, [key.wif, key.privateKeyHex, password, changed, name]);
+    });
+  });
+
   test('recovery words typed in are recognised and added as a wallet of their own; they are never sent', async ({
     page,
   }) => {

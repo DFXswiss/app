@@ -37,16 +37,17 @@ type View =
   | { name: 'add' }
   | { name: 'kinds' }
   | { name: 'input'; kind: AddKind }
-  // `manual`: the key was typed into the extended public key field of "Choose type", where Back returns.
-  | { name: 'checking'; manual: boolean }
+  // `manual`: the key as it was typed into the extended public key field of "Choose type", where Back (and a failed
+  // check) returns with that key and the name; absent for a key the recipient field read.
+  | { name: 'checking'; manual?: string }
   | {
       name: 'candidates';
       extendedKey: string;
       candidates: XpubCandidate[];
       check: CandidatesCheck;
-      manual: boolean;
+      manual?: string;
     }
-  | { name: 'confirm'; target: WalletImportTarget; preview: WalletImportPreview };
+  | { name: 'confirm'; target: WalletImportTarget; preview: WalletImportPreview; manual?: string };
 
 // One add: what it calls on the wallet management it is given (the session's, or the one with the password key).
 type AddRun = (wallets: WalletManagement) => Promise<{ id: string }>;
@@ -489,8 +490,22 @@ export default function PasskeyWalletsSheet({
     setView(next);
   }
 
-  function confirmTarget(target: WalletImportTarget): void {
-    show({ name: 'confirm', target, preview: importPreview(target, session.bitcoinNetwork) });
+  function confirmTarget(target: WalletImportTarget, manual?: string): void {
+    show({ name: 'confirm', target, preview: importPreview(target, session.bitcoinNetwork), manual });
+  }
+
+  // Back from the check, the script types and the confirmation of an extended public key: to the field that gave the
+  // key. A key typed under "Choose type" comes back in its field with the name typed beside it (a public key, no
+  // secret); a key the recipient field read goes back to the recipient field.
+  function backToKey(manual: string | undefined): void {
+    if (manual === undefined) {
+      show({ name: 'add' });
+      return;
+    }
+    const label = name;
+    show({ name: 'input', kind: 'xpub' });
+    setValue(manual);
+    setName(label);
   }
 
   // What the recipient field read, pasted or was given by hand. The package recognises it on this device; nothing is
@@ -504,7 +519,7 @@ export default function PasskeyWalletsSheet({
       return;
     }
     if (found.kind === 'xpub' && found.scriptType === undefined) {
-      void checkCandidates(found.extendedKey, false);
+      void checkCandidates(found.extendedKey);
       return;
     }
     confirmTarget(found);
@@ -517,7 +532,7 @@ export default function PasskeyWalletsSheet({
   // read, exactly one in use is taken without a question (the owner's choice for this flow; wallet-api names no
   // suggestion of its own yet), and none or several are listed for the user to choose. Back, another step and the close
   // end the check: no answer of it is shown afterwards and no request follows.
-  async function checkCandidates(extendedKey: string, manual: boolean): Promise<void> {
+  async function checkCandidates(extendedKey: string, manual?: string): Promise<void> {
     show({ name: 'checking', manual });
     const attempt = checkAttempt.current;
     const left = () => attempt !== checkAttempt.current || !mounted.current;
@@ -527,7 +542,7 @@ export default function PasskeyWalletsSheet({
         answer = await current.current.xpubCandidates(extendedKey);
       } catch (caught) {
         if (left()) return;
-        show(manual ? { name: 'input', kind: 'xpub' } : { name: 'add' });
+        backToKey(manual);
         setError(walletMessage(caught));
         return;
       }
@@ -535,7 +550,7 @@ export default function PasskeyWalletsSheet({
       if (answer.complete) {
         const used = answer.candidates.filter((candidate) => candidate.state === 'used');
         if (used.length === 1) {
-          confirmTarget({ kind: 'xpub', extendedKey, scriptType: used[0].scriptType });
+          confirmTarget({ kind: 'xpub', extendedKey, scriptType: used[0].scriptType }, manual);
         } else {
           setView({ name: 'candidates', extendedKey, candidates: answer.candidates, check: 'done', manual });
         }
@@ -635,7 +650,7 @@ export default function PasskeyWalletsSheet({
     if (found.kind !== 'xpub') {
       void add((wallets) => addManual(wallets, 'xpub', value, name, passphrase), true, value);
     } else if (found.scriptType === undefined) {
-      void checkCandidates(found.extendedKey, true);
+      void checkCandidates(found.extendedKey, value);
     } else {
       void add((wallets) => addTarget(wallets, found, name, passphrase), true, value);
     }
@@ -858,14 +873,14 @@ export default function PasskeyWalletsSheet({
       );
     }
     if (view.name === 'checking' || view.name === 'candidates') {
-      const back: View = view.manual ? { name: 'input', kind: 'xpub' } : { name: 'add' };
+      const back = () => backToKey(view.manual);
       if (view.name === 'checking') {
         return (
           <>
             <p role="status" className="my-3 text-dfxBlue-400">
               {t('Checking which addresses of this key are in use…')}
             </p>
-            <button className={`${secondary} mt-5`} onClick={() => show(back)}>
+            <button className={`${secondary} mt-5`} onClick={back}>
               {t('Back')}
             </button>
           </>
@@ -888,7 +903,9 @@ export default function PasskeyWalletsSheet({
                 <button
                   className={`${row} disabled:opacity-50`}
                   disabled={candidate.state === 'syncing'}
-                  onClick={() => confirmTarget({ kind: 'xpub', extendedKey, scriptType: candidate.scriptType })}
+                  onClick={() =>
+                    confirmTarget({ kind: 'xpub', extendedKey, scriptType: candidate.scriptType }, view.manual)
+                  }
                 >
                   <span className="min-w-0 flex-1 text-base font-medium">
                     {t(SCRIPT_TYPE_LABELS[candidate.scriptType])}
@@ -903,7 +920,7 @@ export default function PasskeyWalletsSheet({
               </li>
             ))}
           </ul>
-          <button className={`${secondary} mt-5`} onClick={() => show(back)}>
+          <button className={`${secondary} mt-5`} onClick={back}>
             {t('Back')}
           </button>
         </>
@@ -947,7 +964,7 @@ export default function PasskeyWalletsSheet({
           >
             {busy ? t('Adding…') : t('Add wallet')}
           </button>
-          <button type="button" className={`${secondary} mt-3`} disabled={busy} onClick={() => show({ name: 'add' })}>
+          <button type="button" className={`${secondary} mt-3`} disabled={busy} onClick={() => backToKey(view.manual)}>
             {t('Back')}
           </button>
         </div>

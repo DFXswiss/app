@@ -628,27 +628,23 @@ test.describe('Passkey login', () => {
     await page.getByLabel('Confirm password').fill('correct horse battery');
     await page.getByRole('button', { name: 'Set password' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
+    const entry = (id: string, kind: string, secret: unknown = null) => ({
+      id,
+      kind,
+      createdAt: '2026-12-08T08:00:00.000Z',
+      blockchains: ['BitcoinRegtest'],
+      watchOnly: false,
+      spendableScriptTypes: ['wpkh'],
+      readOnlyReason: null,
+      syncState: 'synced',
+      descriptor: null,
+      descriptors: [],
+      addresses: [],
+      secret,
+    });
+    const items: unknown[] = [entry('passkey', 'passkey')];
     await page.route('**/v1/wallet/wallets', (route) =>
-      route.request().method() === 'GET'
-        ? fulfillJson(route, {
-            items: [
-              {
-                id: 'passkey',
-                kind: 'passkey',
-                createdAt: '2026-12-08T08:00:00.000Z',
-                blockchains: ['BitcoinRegtest'],
-                watchOnly: false,
-                spendableScriptTypes: ['wpkh'],
-                readOnlyReason: null,
-                syncState: 'synced',
-                descriptor: null,
-                descriptors: [],
-                addresses: [],
-                secret: null,
-              },
-            ],
-          })
-        : route.fallback(),
+      route.request().method() === 'GET' ? fulfillJson(route, { items }) : route.fallback(),
     );
     await openSettings(page);
     await page.getByRole('button', { name: /Manage wallets/ }).click();
@@ -689,6 +685,46 @@ test.describe('Passkey login', () => {
     ).toBeVisible();
     await expect(add.getByLabel('Password', { exact: true })).toBeFocused();
     await expect(page).toHaveScreenshot('passkey-login-password-wallets-password.png', { fullPage: true });
+
+    // The same session lists a private key of the account: without the password key its name waits for the password
+    // ("Enter the password to show its name" and Enter password, never "not readable"), and Enter password asks for
+    // it for the names alone. The ciphertext is a fixture no key opens; its balance is a fixture too.
+    await page.keyboard.press('Escape');
+    await expect(add).toBeHidden();
+    items.push(
+      entry('7a1e9c02-4b3d-4f6a-8e15-2c9d0b7f6a31', 'private-key', {
+        payload: { v: 1, nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'AAAA' },
+        slots: [],
+      }),
+    );
+    await page.route('**/v1/wallet/bitcoin/BitcoinRegtest/account', (route) =>
+      JSON.parse(route.request().postData() ?? '{}').importId
+        ? fulfillJson(route, {
+            blockchain: 'BitcoinRegtest',
+            tipHeight: 120,
+            balance: { confirmed: 2500000, unconfirmed: 0, total: 2500000 },
+            addresses: [],
+            utxos: [],
+            history: [],
+            historyLimit: 1,
+            historyComplete: true,
+            complete: true,
+          })
+        : route.fallback(),
+    );
+    await openSettings(page);
+    await page.getByRole('button', { name: /Manage wallets/ }).click();
+    const wallets = page.getByRole('dialog', { name: 'Wallets' });
+    await expect(wallets.getByRole('list', { name: 'Wallets' })).toContainText('Enter the password to show its name');
+    await expect(wallets.getByRole('button', { name: 'Enter password' })).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-login-password-wallets-locked.png', { fullPage: true });
+
+    await wallets.getByRole('button', { name: 'Enter password' }).click();
+    await expect(
+      wallets.getByText('Enter the password of this wallet to show the names of its keys and recovery words.'),
+    ).toBeVisible();
+    await expect(wallets.getByLabel('Password', { exact: true })).toBeFocused();
+    await expect(page).toHaveScreenshot('passkey-login-password-wallets-names.png', { fullPage: true });
   });
 
   test('changes the password of a password wallet with the passkey step-up', async ({ page }) => {

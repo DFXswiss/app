@@ -1132,44 +1132,91 @@ test.describe('Passkey wallet list', () => {
     await expect(add.getByRole('status')).toHaveText('Checking which addresses of this key are in use…');
     await shot(page, 'passkey-wallets-checking.png');
 
-    answer = (route) =>
-      fulfillJson(route, {
-        complete: true,
-        candidates: [
-          {
-            scriptType: 'wpkh',
-            descriptor: `wpkh(${HARDWARE_TPUB}/0/*)`,
-            state: 'used',
-            txCount: 4,
-            balance: { confirmed: 50000000, unconfirmed: 0, total: 50000000 },
-          },
-          {
-            scriptType: 'tr',
-            descriptor: `tr(${HARDWARE_TPUB}/0/*)`,
-            state: 'used',
-            txCount: 1,
-            balance: { confirmed: 120000, unconfirmed: 0, total: 120000 },
-          },
-          {
-            scriptType: 'sh-wpkh',
-            descriptor: `sh(wpkh(${HARDWARE_TPUB}/0/*))`,
-            state: 'unused',
-            txCount: 0,
-            balance: { confirmed: 0, unconfirmed: 0, total: 0 },
-          },
-          {
-            scriptType: 'pkh',
-            descriptor: `pkh(${HARDWARE_TPUB}/0/*)`,
-            state: 'syncing',
-            txCount: 0,
-            balance: { confirmed: 0, unconfirmed: 0, total: 0 },
-          },
-        ],
-      });
+    // Complete (wallet-api has read every script type): several are in use, so the user chooses.
+    answer = (route) => fulfillJson(route, candidatesAnswer(true, 'unused'));
     await add.getByRole('button', { name: 'Back' }).click();
     await enterText(add, HARDWARE_TPUB);
     await expect(add.getByRole('list', { name: 'Address types' }).getByRole('button')).toHaveCount(4);
+    for (const type of await add.getByRole('list', { name: 'Address types' }).getByRole('button').all()) {
+      await expect(type).toBeEnabled();
+    }
+    await expect(add.getByRole('status')).toHaveCount(0);
     await shot(page, 'passkey-wallets-candidates.png');
+  });
+
+  // wallet-api's answer for HARDWARE_TPUB: two script types in use, one unused, and the last one `pkh` in `last`
+  // (`syncing` only while `complete` is false, as wallet-api's contract says).
+  function candidatesAnswer(complete: boolean, last: 'unused' | 'syncing') {
+    return {
+      complete,
+      candidates: [
+        {
+          scriptType: 'wpkh',
+          descriptor: `wpkh(${HARDWARE_TPUB}/0/*)`,
+          state: 'used',
+          txCount: 4,
+          balance: { confirmed: 50000000, unconfirmed: 0, total: 50000000 },
+        },
+        {
+          scriptType: 'tr',
+          descriptor: `tr(${HARDWARE_TPUB}/0/*)`,
+          state: 'used',
+          txCount: 1,
+          balance: { confirmed: 120000, unconfirmed: 0, total: 120000 },
+        },
+        {
+          scriptType: 'sh-wpkh',
+          descriptor: `sh(wpkh(${HARDWARE_TPUB}/0/*))`,
+          state: 'unused',
+          txCount: 0,
+          balance: { confirmed: 0, unconfirmed: 0, total: 0 },
+        },
+        {
+          scriptType: 'pkh',
+          descriptor: `pkh(${HARDWARE_TPUB}/0/*)`,
+          state: last,
+          txCount: 0,
+          balance: { confirmed: 0, unconfirmed: 0, total: 0 },
+        },
+      ],
+    };
+  }
+
+  // While wallet-api still reads a script type (`complete: false`) the list says it updates by itself, asks again every
+  // 5 seconds and keeps that script type out of reach; after the longest wait (12 more answers) it stops and says so.
+  // The page clock runs the waits.
+  test('shows the script types while wallet-api still checks one and after the sheet stopped asking', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await stubCamera(page);
+    const add = await openAdd(page);
+    let asked = 0;
+    await page.route('**/v1/wallet/wallets/xpub/candidates', (route) => {
+      asked += 1;
+      return fulfillJson(route, candidatesAnswer(false, 'syncing'));
+    });
+    await enterText(add, HARDWARE_TPUB);
+    const types = add.getByRole('list', { name: 'Address types' });
+    await expect(types.getByRole('button')).toHaveCount(4);
+    await expect(add.getByRole('status')).toHaveText(
+      'Some address types are still being checked. This list updates by itself.',
+    );
+    await expect(types.getByRole('button', { name: /Legacy/ })).toBeDisabled();
+    await expect(types.getByRole('button', { name: /Native SegWit/ })).toBeEnabled();
+    await shot(page, 'passkey-wallets-candidates-checking.png');
+
+    for (let poll = 1; poll <= 12; poll += 1) {
+      await page.clock.fastForward(5_000);
+      await expect.poll(() => asked).toBe(poll + 1);
+    }
+    await expect(add.getByRole('status')).toHaveText(
+      'Checking this key takes longer than usual. Choose an address type that was checked, or go back and try again later.',
+    );
+    await expect(types.getByRole('button', { name: /Legacy/ })).toBeDisabled();
+    await shot(page, 'passkey-wallets-candidates-stopped.png');
+    await page.clock.fastForward(30_000);
+    expect(asked).toBe(13);
   });
 
   test('shows the kinds of a new wallet and their forms', async ({ page }) => {
