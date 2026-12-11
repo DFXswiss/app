@@ -377,8 +377,9 @@ export interface DeskRouteOptions {
   // Answer prepare with a payment the SDK accepts (see preparedPayment).
   prepare?: boolean;
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
-  // or no answer at all (the payment stays at "Sending…").
-  submit?: 'ok' | 'already' | 'refused' | 'hold';
+  // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
+  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation.
+  submit?: 'ok' | 'already' | 'refused' | 'hold' | 'other-txid' | 'retryable' | 'expired';
   config?: WalletConfigFixture;
   account?: DeskAccountOptions;
   // Fee estimates fail.
@@ -493,6 +494,19 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       if (options.submit === 'hold') return;
       if (options.submit === 'refused') {
         return fulfillJson(route, { statusCode: 400, code: 'TransactionRejected', message: 'Rejected' }, 400);
+      }
+      if (options.submit === 'other-txid') return fulfillJson(route, { txid: '0'.repeat(64) });
+      if (options.submit === 'retryable') {
+        const body = { statusCode: 409, code: 'PaymentUnresolved', message: 'PaymentUnresolved' };
+        return fulfillJson(
+          route,
+          { ...body, userMessage: 'Another payment is still being sent.', retryable: true },
+          409,
+        );
+      }
+      if (options.submit === 'expired') {
+        const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
+        return fulfillJson(route, { ...body, userMessage: 'This payment has expired.', retryable: false }, 410);
       }
       return fulfillJson(route, {
         txid: preparedTxid,

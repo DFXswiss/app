@@ -1577,7 +1577,25 @@
       "id": "tx-cancel-submit-refused",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-submit-refused",
-      "description": "wallet-api refused the signed cancellation; Try again only where it says the refusal is retryable"
+      "description": "wallet-api refused the signed cancellation with a final refusal: not sent, no Try again"
+    },
+    {
+      "id": "tx-cancel-may-be-sent",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-may-be-sent",
+      "description": "The submit of the cancellation got no clear answer: it may have been sent, Try again submits the same one"
+    },
+    {
+      "id": "tx-cancel-submit-retryable",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-submit-retryable",
+      "description": "wallet-api refused the signed cancellation for now (retryable): not sent, with Try again"
+    },
+    {
+      "id": "tx-cancel-expired",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-expired",
+      "description": "The prepared cancellation expired before its submit: nothing was sent"
     },
     {
       "id": "tx-cancel-sending",

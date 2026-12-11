@@ -750,9 +750,40 @@ test.describe('Passkey cancel payment', () => {
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
-    await expect(page.getByTestId('passkey-cancel-payment').getByRole('alert')).toBeVisible();
+    await expect(page.getByTestId('passkey-cancel-payment').getByRole('alert')).toHaveText(
+      'The cancellation was not sent. The payment is still waiting for confirmation.',
+    );
     await shot(page, 'passkey-tx-cancel-submit-refused.png');
   });
+
+  for (const [submit, name, text] of [
+    [
+      'other-txid',
+      'passkey-tx-cancel-may-be-sent.png',
+      'The cancellation may have been sent. Try again submits this same cancellation again.',
+    ],
+    [
+      'retryable',
+      'passkey-tx-cancel-submit-retryable.png',
+      'The cancellation was not sent. The payment is still waiting for confirmation.',
+    ],
+    [
+      'expired',
+      'passkey-tx-cancel-expired.png',
+      'This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.',
+    ],
+  ] as const) {
+    test(`shows a cancellation whose submit ended as ${submit}`, async ({ page }) => {
+      await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'ok', submit });
+      await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+      await page.getByRole('button', { name: 'Cancel payment' }).click();
+      const review = page.getByTestId('passkey-cancel-payment');
+      await review.getByRole('button', { name: 'Cancel payment' }).click();
+      await expect(review.getByRole('alert')).toHaveText(text);
+      await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(submit === 'expired' ? 0 : 1);
+      await shot(page, name);
+    });
+  }
 
   test('shows a payment being cancelled and a cancelled payment on the home page', async ({ page }) => {
     const cancelling = sent({ txid: '5'.repeat(64), cancellable: false, cancellation: cancellation('pending') });
