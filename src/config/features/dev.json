@@ -11,5 +11,6 @@
   "hardwareWallets": true,
   "walletCreateOnError": true,
   "walletReload": true,
-  "walletTradePages": true
+  "walletTradePages": true,
+  "staffHardwareKey": true
 }

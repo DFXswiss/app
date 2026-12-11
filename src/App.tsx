@@ -579,11 +579,15 @@ export const Routes = [
         element: withSuspense(<PartnerOnboardingFeeScreen />),
       },
       {
+        // staff sign-in with a YubiKey (switch staffHardwareKey): while it is off, the path answers like an unknown one
         path: 'hardware-key',
+        loader: () => featureRoute('staffHardwareKey'),
         element: withSuspense(<HardwareKeyScreen />),
       },
       {
         path: 'admin/hardware-keys',
+        // switch staffHardwareKey: while it is off, the path answers like an unknown one, so no key is registered
+        loader: () => featureRoute('staffHardwareKey'),
         // the API's hardware-key administration needs a proven session even while the proof is not enforced yet
         element: withSuspense(
           <HardwareKeyGate proofFor={['Admin']}>

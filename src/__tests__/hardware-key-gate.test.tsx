@@ -92,6 +92,7 @@ jest.mock('src/util/hardware-key-webauthn', () => ({
 }));
 
 import { HardwareKeyGate } from 'src/components/hardware-key/hardware-key-gate';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { forgetHardwareKeyStatus, HARDWARE_KEY_POLL_MS } from 'src/hooks/hardware-key-gate.hook';
 import { HardwareKeyHelperError, HELPER_PROBE_TIMEOUT_MS } from 'src/util/hardware-key-helper';
 import { HardwareKeyWebAuthnError } from 'src/util/hardware-key-webauthn';
@@ -274,6 +275,47 @@ describe('HardwareKeyGate', () => {
       renderGate();
       expect(await screen.findByRole('status', { name: 'Loading' })).toBeInTheDocument();
       expect(screen.queryByText('staff tool 0')).not.toBeInTheDocument();
+    });
+  });
+
+  // Switch staffHardwareKey off (Staging, Production until it is switched on): every staff screen opens as when the
+  // API does not require the proof, without a request to the hardware-key routes and without the local helper.
+  describe('switch staffHardwareKey', () => {
+    const original = FeatureFlags.staffHardwareKey;
+
+    afterEach(() => {
+      FeatureFlags.staffHardwareKey = original;
+    });
+
+    it('opens the screen of a staff session without its proof at once while the switch is off', () => {
+      FeatureFlags.staffHardwareKey = false;
+      renderGate();
+
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' });
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(mockLayoutOptions).not.toHaveBeenCalled();
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+      expect(mockHelper.getHelperStatus).not.toHaveBeenCalled();
+    });
+
+    it('opens a screen that asks a role for the proof before the API requires it while the switch is off', () => {
+      FeatureFlags.staffHardwareKey = false;
+      renderGate(jwt({ role: 'Admin', exp: inSeconds(3600) }), true, ['Admin']);
+
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+      expect(mockApi.verifyLogin).not.toHaveBeenCalled();
+    });
+
+    it('asks a staff session that still needs its proof for it while the switch is on', async () => {
+      FeatureFlags.staffHardwareKey = true;
+      renderGate();
+
+      expect(screen.queryByText('staff tool 0')).not.toBeInTheDocument();
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalled();
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -338,6 +338,40 @@ describe('App routes', () => {
     });
   });
 
+  describe('switch staffHardwareKey', () => {
+    const original = FeatureFlags.staffHardwareKey;
+
+    afterEach(() => {
+      FeatureFlags.staffHardwareKey = original;
+    });
+
+    function loadRoute(path: string): unknown {
+      const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => unknown;
+      return loader({ request: new Request(`https://app.example/${path}`), params: {} });
+    }
+
+    const paths = ['hardware-key', 'admin/hardware-keys'];
+
+    it.each(paths)('opens /%s while the switch is on', (path) => {
+      FeatureFlags.staffHardwareKey = true;
+
+      expect(loadRoute(path)).toBeNull();
+    });
+
+    it.each(paths)('answers /%s like an unknown path while the switch is off', (path) => {
+      FeatureFlags.staffHardwareKey = false;
+
+      let thrown: unknown;
+      try {
+        loadRoute(path);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('switch debugQuery', () => {
     const original = FeatureFlags.debugQuery;
 

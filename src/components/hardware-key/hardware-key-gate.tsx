@@ -6,6 +6,7 @@ import {
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
 import { PropsWithChildren, ReactNode, useEffect, useRef } from 'react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { HardwareKeyGate as Gate, HardwareKeyGateStep, useHardwareKeyGate } from 'src/hooks/hardware-key-gate.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -17,7 +18,22 @@ const NS = 'screens/hardware-key';
 // the next step and without a dead end. When the proof runs out while the screen is open, the screen stays
 // mounted (hidden) behind the gate, so the person continues where they were.
 // proofFor: roles that need the proof on this screen even while the API does not require it yet.
-export function HardwareKeyGate({ children, proofFor = [] }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
+// Switch staffHardwareKey off: the screen opens as when the API does not require the proof (the same open content,
+// without a request to the hardware-key routes and without proofFor).
+export function HardwareKeyGate({ children, proofFor }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
+  if (!FeatureFlags.staffHardwareKey) return <OpenContent>{children}</OpenContent>;
+  return <ProofGate proofFor={proofFor}>{children}</ProofGate>;
+}
+
+function OpenContent({ children }: PropsWithChildren): JSX.Element {
+  return (
+    <div style={{ display: 'contents' }} data-testid="hardware-key-gate-content">
+      {children}
+    </div>
+  );
+}
+
+function ProofGate({ children, proofFor = [] }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
   const gate = useHardwareKeyGate(proofFor);
   const isOpen = gate.step === 'open';
 

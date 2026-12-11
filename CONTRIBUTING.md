@@ -213,6 +213,16 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
+- `staffHardwareKey` (staff sign-in with a YubiKey): while it is off, the routes `/hardware-key` and
+  `/admin/hardware-keys` answer 404 like an unknown path (`featureRoute` in `src/App.tsx`), so neither screen mounts
+  and no key is registered, the menu shows neither "Hardware keys" nor "Staff sign-in", the sitemap lists neither page,
+  and `HardwareKeyGate` opens every staff screen as when the API does not require the proof, without a request to the
+  hardware-key routes or to the local helper (also on `/admin/hardware-keys`'s forced proof for Admin, which is
+  unreachable then). `src/__tests__/app-routes.test.tsx`, `src/__tests__/navigation.test.tsx`,
+  `src/__tests__/sitemap-personal-iban.test.tsx` and `src/__tests__/hardware-key-gate.test.tsx` test both positions.
+  On in `dev` and `loc`, so the full-stack and visual cases of the staff sign-in run; off in `stg` and `prd` until a
+  configuration pull request switches it on. While it is off and the API requires the proof, staff requests are
+  refused by the API itself; switch it on before the API enforces the proof in that environment.
 - `walletManagement` (the wallet list and the import of addresses, extended public keys and private keys): when it is
   off, the session builds no `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet
   cannot open and no request goes to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
