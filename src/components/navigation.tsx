@@ -17,11 +17,13 @@ import { REALUNIT_DASHBOARD_ROLES } from '../config/realunit-dashboard-roles';
 import { Urls } from '../config/urls';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
+import { useSessionUser } from '../contexts/session-user.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import { readHardwareKeySession } from '../util/hardware-key-session';
+import { partnerOnboardingFeeCapability } from '../util/onboarding-fee-capability.util';
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
@@ -184,6 +186,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
   const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
   const { hasCustody } = useUserContext();
+  const { user } = useSessionUser();
   const { isLoggedIn, logout: apiLogout } = useSessionContext();
   const { session, getAuthToken } = useAuthContext();
   const { rootRef } = useLayoutContext();
@@ -317,7 +320,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role === UserRole.PARTNER && (
+              {partnerOnboardingFeeCapability(user).available && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/partner', 'Onboarding fee')}

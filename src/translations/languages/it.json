@@ -1854,7 +1854,8 @@
   },
   "screens/partner": {
     "Onboarding fee": "Commissione di onboarding",
-    "Enter the wallet address of your customer and the onboarding fee. The customer is attributed to your referral code.": "Inserisci l'indirizzo del wallet del tuo cliente e la commissione di onboarding. Il cliente viene attribuito al tuo codice di referenza.",
+    "Enter the wallet address of your customer and the onboarding fee.": "Inserisci l'indirizzo del wallet del tuo cliente e la commissione di onboarding.",
+    "The customer is attributed to your referral code.": "Il cliente viene attribuito al tuo codice di referenza.",
     "Assign onboarding fee": "Assegna la commissione di onboarding",
     "Customer address": "Indirizzo del cliente",
     "Onboarding fee (CHF)": "Commissione di onboarding (CHF)",
