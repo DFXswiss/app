@@ -2,7 +2,7 @@ import { expect, test, type Page } from './visual/fixtures';
 import { BTC, CHF, EUR, fulfillJson } from './helpers/handbook-api-fixtures';
 
 /**
- * Handbook baselines of the fiat balance order page (/fiat-balance): the deposit details, the buy, sell and payout
+ * Handbook baselines of the fiat balance order page (/wallet/fiat-balance): the deposit details, the buy, sell and payout
  * forms, a placed order, a sale ready to pay and a refusal that asks for the verification.
  *
  * The frontend is real, while every API answer is a synthetic fixture: these screenshots do not prove a login, an
@@ -148,9 +148,12 @@ async function installRoutes(page: Page, answers: Answers = {}): Promise<string[
 async function open(page: Page, action: string, currency: string, answers: Answers = {}): Promise<string[]> {
   await page.setViewportSize(MOBILE);
   const unexpected = await installRoutes(page, answers);
-  await page.goto(`/fiat-balance?action=${action}&currency=${currency}&lang=en&session=${encodeURIComponent(TOKEN)}`, {
-    waitUntil: 'domcontentloaded',
-  });
+  await page.goto(
+    `/wallet/fiat-balance?action=${action}&currency=${currency}&lang=en&session=${encodeURIComponent(TOKEN)}`,
+    {
+      waitUntil: 'domcontentloaded',
+    },
+  );
   return unexpected;
 }
 

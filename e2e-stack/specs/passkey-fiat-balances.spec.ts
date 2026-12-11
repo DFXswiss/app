@@ -6,7 +6,7 @@
  * DFX API with the passkey and opens the order page there. The device is the Chromium virtual authenticator with the
  * PRF extension (fixtures/passkey-wallet.ts), as in passkey-wallet.spec.ts.
  *
- * Owns no route: /wallet is claimed by auth.spec.ts and /fiat-balance by fiat-balance.spec.ts.
+ * Owns no route: /wallet is claimed by auth.spec.ts and /wallet/fiat-balance by fiat-balance.spec.ts.
  *
  * What the tests plant: nothing. The starting state is a wallet the test registers through the screen; the outcome is
  * read on the screen first, then where it lands (wallet-api's tables, the DFX API's answer the page received).
@@ -100,7 +100,7 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
 
     // The order page was opened with the DFX session of the passkey login: the API answered the route itself, with
     // its refusal for an unverified account, not with a missing session.
-    await expect(page).toHaveURL(/\/fiat-balance\?action=deposit&currency=EUR$/, { timeout: 60_000 });
+    await expect(page).toHaveURL(/\/wallet\/fiat-balance\?action=deposit&currency=EUR$/, { timeout: 60_000 });
     const response = await answer;
     expect(response.status()).toBeGreaterThanOrEqual(400);
     expect(response.status()).not.toBe(401);

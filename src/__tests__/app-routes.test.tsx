@@ -8,7 +8,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { PropsWithChildren, type JSX } from 'react';
 import { LoaderFunctionArgs, RouteObject } from 'react-router-dom';
-import { WALLET_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
+import { WALLET_ROUTES, WALLET_SCREEN_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
 
 type AppModule = typeof import('../App');
 
@@ -164,12 +164,17 @@ describe('App routes', () => {
     const shipped = FeatureFlags.fiatBalances;
     try {
       FeatureFlags.fiatBalances = true;
-      expect(await load('fiat-balance', 'https://app.example/fiat-balance?action=deposit&currency=EUR')).toBeNull();
+      expect(
+        await load('wallet/fiat-balance', 'https://app.example/wallet/fiat-balance?action=deposit&currency=EUR'),
+      ).toBeNull();
 
       FeatureFlags.fiatBalances = false;
-      const response = await load('fiat-balance', 'https://app.example/fiat-balance?action=deposit&currency=EUR');
+      const response = await load(
+        'wallet/fiat-balance',
+        'https://app.example/wallet/fiat-balance?action=deposit&currency=EUR',
+      );
       expect(response.status).toBe(302);
-      expect(response.headers.get('Location')).toBe('/');
+      expect(response.headers.get('Location')).toBe('/wallet');
     } finally {
       FeatureFlags.fiatBalances = shipped;
     }
@@ -188,8 +193,11 @@ describe('App routes', () => {
     );
     const wallet = findRoute(Routes as RouteObject[], 'wallet');
 
-    expect([...declared].sort()).toEqual(WALLET_ROUTES.map((route) => route.slice(1)).sort());
-    for (const path of declared) {
+    // The wallet pages with a screen of their own (WALLET_SCREEN_ROUTES) are wallet routes too, but not desk pages.
+    expect([...declared].sort()).toEqual(
+      [...WALLET_ROUTES, ...WALLET_SCREEN_ROUTES].map((route) => route.slice(1)).sort(),
+    );
+    for (const path of WALLET_ROUTES.map((route) => route.slice(1))) {
       expect((findRoute(Routes as RouteObject[], path).element as JSX.Element).type).toBe(
         (wallet.element as JSX.Element).type,
       );

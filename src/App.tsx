@@ -4,6 +4,7 @@ import { Router } from '@remix-run/router';
 import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
+import { WALLET_ROOT } from './components/home/wallet/passkey-wallet-routes';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
@@ -148,7 +149,7 @@ setupLanguages();
 
 // The fiat balance orders exist only while their switch is on; otherwise the route answers with the home page.
 export function fiatBalanceLoader(): Response | null {
-  return FeatureFlags.fiatBalances ? null : redirect('/');
+  return FeatureFlags.fiatBalances ? null : redirect(WALLET_ROOT);
 }
 
 export const Routes = [
@@ -234,6 +235,14 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // Orders of the EUR and CHF balances of the passkey wallet (WALLET_FIAT_BALANCE), a wallet page with its own
+        // screen. While the fiatBalances switch is off the page does not exist: the route sends every visit to the
+        // wallet.
+        path: 'wallet/fiat-balance',
+        loader: fiatBalanceLoader,
+        element: withSuspense(<FiatBalanceScreen />),
+      },
+      {
         path: 'connect',
         element: <HomeScreen />,
       },
@@ -260,13 +269,6 @@ export const Routes = [
       {
         path: 'buy/personal-iban',
         element: withSuspense(<PersonalIbanScreen />),
-      },
-      {
-        // Orders of the EUR and CHF balances of the passkey wallet. While the fiatBalances switch is off the page
-        // does not exist: the route sends every visit home.
-        path: 'fiat-balance',
-        loader: fiatBalanceLoader,
-        element: withSuspense(<FiatBalanceScreen />),
       },
       {
         path: 'sell',

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyFiatBalances, {
   WALLET_FEATURE_DISABLED,
-  fiatOrderPath,
+  fiatOrderSearch,
   loadFiatBalances,
   type FiatBalances,
 } from '../components/home/wallet/passkey-fiat-balances';
@@ -198,8 +198,8 @@ describe('loadFiatBalances', () => {
   });
 });
 
-describe('fiatOrderPath', () => {
+describe('fiatOrderSearch', () => {
   it('names the action and the currency of the order page', () => {
-    expect(fiatOrderPath('payout', 'CHF')).toBe('/fiat-balance?action=payout&currency=CHF');
+    expect(fiatOrderSearch('payout', 'CHF')).toBe('?action=payout&currency=CHF');
   });
 });

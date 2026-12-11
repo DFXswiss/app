@@ -13,7 +13,7 @@ const WALLET_DIR = join(__dirname, '..', 'components', 'home', 'wallet');
 const WALLET_UI_FILE = /^(passkey-[\w-]+|connect-passkey|wallet-client)\.(ts|tsx)$/;
 
 // Expressions that name a wallet route: the route table of passkey-wallet-routes.ts and its helpers.
-const WALLET_TARGET = /^(WALLET_ROOT|WALLET_PATHS(\.\w+|\[.+\])|walletTxPath\([^)]*\))$/;
+const WALLET_TARGET = /^(WALLET_ROOT|WALLET_FIAT_BALANCE|WALLET_PATHS(\.\w+|\[.+\])|walletTxPath\([^)]*\))$/;
 
 // The only targets outside /wallet that stay, each with its reason. A new entry needs the owner's decision.
 export const ALLOWED_EXITS: Record<string, string> = {
@@ -52,6 +52,13 @@ function literalAllowed(value: string): boolean {
 function targetAllowed(node: ts.Expression, source: ts.SourceFile): boolean {
   if (isLiteral(node)) return literalAllowed(node.text);
   if (ts.isNumericLiteral(node) || ts.isPrefixUnaryExpression(node)) return true; // history steps: navigate(-1)
+  // A router location ({ pathname, search }) goes where its pathname goes; without a literal pathname it is not known.
+  if (ts.isObjectLiteralExpression(node)) {
+    const pathname = node.properties.find(
+      (property) => ts.isPropertyAssignment(property) && property.name.getText(source) === 'pathname',
+    );
+    return pathname !== undefined && targetAllowed((pathname as ts.PropertyAssignment).initializer, source);
+  }
   return WALLET_TARGET.test(node.getText(source));
 }
 
@@ -161,6 +168,9 @@ describe('the passkey wallet has no way into the main app', () => {
     ['navigate renamed when destructured', 'const { navigate: go } = useNavigation()'],
     ["react-router's own navigate", 'const go = useNavigate()'],
     ['a router navigate handed on', 'const go = router.navigate'],
+    ['a router location in the main app', "navigate({ pathname: '/buy', search: '?a=1' })"],
+    ['a router location without a pathname', "navigate({ search: '?a=1' })"],
+    ['a router location with a computed pathname', 'navigate({ pathname: next })'],
   ])('reports %s', (_name, code) => {
     expect(findExits('mutant.tsx', `export const x = () => { ${code}; };`)).toHaveLength(1);
   });
@@ -178,6 +188,8 @@ describe('the passkey wallet has no way into the main app', () => {
     ['a history state without a URL', 'history.replaceState({ open: true }, "")'],
     ['a router link inside the wallet', '<Link to={WALLET_PATHS.send}>Send</Link>'],
     ['another site', "<a href='https://mempool.space/tx/1'>tx</a>"],
+    ['the fiat order page', 'navigate({ pathname: WALLET_FIAT_BALANCE, search })'],
+    ['a router location inside the wallet', "navigate({ pathname: '/wallet/receive' })"],
   ])('accepts %s', (_name, code) => {
     expect(findExits('mutant.tsx', `export const x = () => { ${code}; };`)).toEqual([]);
   });

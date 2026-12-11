@@ -1,5 +1,5 @@
 /**
- * Fiat balance orders: /fiat-balance (switch fiatBalances, on in loc).
+ * Fiat balance orders: /wallet/fiat-balance (switch fiatBalances, on in loc).
  *
  * The browser drives the real order page against the real DFX API and its database: the deposit details of a
  * currency, the refusal without verification, a buy and a payout that the API refuses without an available balance,
@@ -57,8 +57,8 @@ test.describe('Fiat balance orders', () => {
 
   test('shows the deposit details of a currency without choosing an asset', async ({ page }) => {
     const user = await verifiedUser('fiat-deposit');
-    await gotoWithSession(page, '/fiat-balance?action=deposit&currency=EUR', user.jwt);
-    expect(normPath(new URL(page.url()).pathname)).toBe('/fiat-balance');
+    await gotoWithSession(page, '/wallet/fiat-balance?action=deposit&currency=EUR', user.jwt);
+    expect(normPath(new URL(page.url()).pathname)).toBe('/wallet/fiat-balance');
 
     const details = page.getByTestId('fiat-deposit-details');
     await expect(details).toBeVisible({ timeout: 15000 });
@@ -70,7 +70,7 @@ test.describe('Fiat balance orders', () => {
 
   test('asks an unverified customer to complete the verification', async ({ page }) => {
     const user = await createUser({ walletIndex: nextWalletIndex(), tag: 'fiat-kyc', kycLevel: 0, language: 'EN' });
-    await gotoWithSession(page, '/fiat-balance?action=deposit&currency=CHF', user.jwt);
+    await gotoWithSession(page, '/wallet/fiat-balance?action=deposit&currency=CHF', user.jwt);
 
     await expect(page.getByText('Please complete your verification first.')).toBeVisible({ timeout: 15000 });
     await page.getByRole('button', { name: 'Complete verification' }).click();
@@ -79,7 +79,7 @@ test.describe('Fiat balance orders', () => {
 
   test('refuses a buy from an empty balance and places no order', async ({ page }) => {
     const user = await verifiedUser('fiat-buy-empty');
-    await gotoWithSession(page, '/fiat-balance?action=buy&currency=CHF', user.jwt);
+    await gotoWithSession(page, '/wallet/fiat-balance?action=buy&currency=CHF', user.jwt);
 
     const asset = page.getByLabel('Asset', { exact: true });
     await expect(asset.locator('option')).not.toHaveCount(1, { timeout: 15000 });
@@ -105,7 +105,7 @@ test.describe('Fiat balance orders', () => {
   test('refuses a payout from an empty balance to the own bank account', async ({ page }) => {
     const user = await verifiedUser('fiat-payout-empty');
     await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Fiat payout' });
-    await gotoWithSession(page, '/fiat-balance?action=payout&currency=CHF', user.jwt);
+    await gotoWithSession(page, '/wallet/fiat-balance?action=payout&currency=CHF', user.jwt);
 
     const account = page.getByLabel('Bank account');
     await expect(account.locator('option')).toHaveCount(2, { timeout: 15000 });
@@ -131,7 +131,7 @@ test.describe('Fiat balance orders', () => {
 
   test('places a sale into the balance and shows the deposit address of the API', async ({ page }) => {
     const user = await verifiedUser('fiat-sell');
-    await gotoWithSession(page, '/fiat-balance?action=sell&currency=EUR', user.jwt);
+    await gotoWithSession(page, '/wallet/fiat-balance?action=sell&currency=EUR', user.jwt);
 
     const asset = page.getByLabel('Asset', { exact: true });
     await expect(asset.locator('option')).not.toHaveCount(1, { timeout: 15000 });

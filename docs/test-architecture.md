@@ -1074,10 +1074,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   (`e2e/helpers/passkey-wallet.ts`, `e2e/helpers/passkey-spec.ts`, `e2e/wallet-entry.spec.ts`) answers 403
   `WalletFeatureDisabled`, so those baselines show no balance section. A green run does not prove a wallet-api answer.
 - **`e2e/fiat-balance.spec.ts`: offline order fixtures.**
-  The session is an unsigned token and every API answer of `/fiat-balance` is a fixture. A green run does not prove a
+  The session is an unsigned token and every API answer of `/wallet/fiat-balance` is a fixture. A green run does not prove a
   login, an order, a refusal of the DFX API or a payment.
 - **`e2e-stack/specs/fiat-balance.spec.ts`: no credited balance.**
-  The stack credits no balance, so the cases open `/fiat-balance` with a real signed-in session and stop at the API's
+  The stack credits no balance, so the cases open `/wallet/fiat-balance` with a real signed-in session and stop at the API's
   refusal of a buy and a payout from an empty balance. A green run does not prove the wallet's balance section (see the
   next entry), a buy or payout the API accepts, the payment of a sale from the passkey wallet, or the paused answer of
   the fiat balance routes.

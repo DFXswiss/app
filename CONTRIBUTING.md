@@ -230,7 +230,7 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart that Staging and Production show; a production build ignores it.
 - `fiatBalances`: when it is off, the passkey wallet shows no EUR and CHF balance section and asks wallet-api for none,
-  and the route `/fiat-balance` sends every visit home; `src/__tests__/passkey-desk.test.tsx` and
+  and the route `/wallet/fiat-balance` sends every visit to the wallet; `src/__tests__/passkey-desk.test.tsx` and
   `src/__tests__/app-routes.test.tsx` test both positions. Switching it on in Staging or Production needs the
   regulatory and contractual check of the fiat balance function first.
 
@@ -889,7 +889,7 @@ There is one exception, decided by the owner on 2026-12-01 and drawn narrowly: t
 not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.ts`) and the app's existing buy and
 sell flows run against it. The owner's order for the EUR and CHF balances (section 8 of the wallet requirements)
 extends it to their orders
-(deposit, buy from the balance, sell into the balance, payout; `/fiat-balance`, `src/screens/fiat-balance.screen.tsx`):
+(deposit, buy from the balance, sell into the balance, payout; `/wallet/fiat-balance`, `src/screens/fiat-balance.screen.tsx`):
 the wallet signs in the same way and opens that page outside the wallet files, which places the order on the DFX API.
 The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). Nothing else: not swap, not KYC, no other
 banking, and wallet data (balances, history, prices, fees, the blocklist) never comes through the DFX API, only from

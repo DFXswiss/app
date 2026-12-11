@@ -149,8 +149,8 @@ function apiError(code: string, message = 'refused'): Error {
 }
 
 function renderAt(search: string) {
-  const router = createMemoryRouter([{ path: '/fiat-balance', element: <FiatBalanceScreen /> }], {
-    initialEntries: [`/fiat-balance${search}`],
+  const router = createMemoryRouter([{ path: '/wallet/fiat-balance', element: <FiatBalanceScreen /> }], {
+    initialEntries: [`/wallet/fiat-balance${search}`],
   });
   return render(<RouterProvider router={router} />);
 }

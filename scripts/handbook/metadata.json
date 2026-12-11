@@ -412,6 +412,6 @@
   },
   "fiat-balance": {
     "title": "Guthaben in EUR und CHF: Aufträge",
-    "description": "Die Auftragsseite der Guthaben in EUR und CHF, die die Passkey-Wallet nach dem DFX-Login öffnet: Einzahlungsdaten ohne Wahl eines Assets, Kauf eines Teilbetrags aus dem Guthaben, erteilter Auftrag, Verkauf ins Guthaben mit der Zahlung, ein von der API abgelehnter Verkauf ohne Einzahlungsadresse, Auszahlung auf das eigene Bankkonto und die Aufforderung zur Verifizierung. Die Antworten der DFX API sind Fixtures."
+    "description": "Die Auftragsseite der Guthaben in EUR und CHF (/wallet/fiat-balance, eine Seite der Wallet ohne Kopfzeile und Menü der App), die die Passkey-Wallet nach dem DFX-Login öffnet: Einzahlungsdaten ohne Wahl eines Assets, Kauf eines Teilbetrags aus dem Guthaben, erteilter Auftrag, Verkauf ins Guthaben mit der Zahlung, ein von der API abgelehnter Verkauf ohne Einzahlungsadresse, Auszahlung auf das eigene Bankkonto und die Aufforderung zur Verifizierung. Die Antworten der DFX API sind Fixtures."
   }
 }

@@ -62,10 +62,10 @@ export async function loadFiatBalances(api: FiatBalanceReader): Promise<FiatBala
   return answer;
 }
 
-// The DFX order page of one action for one currency (fiat-balance.screen.tsx). The wallet opens it after the DFX login,
-// like the buy and sell pages.
-export function fiatOrderPath(action: FiatAction, currency: FiatBalanceCurrency): `/fiat-balance?${string}` {
-  return `/fiat-balance?action=${action}&currency=${currency}`;
+// The query of the order page of one action for one currency (fiat-balance.screen.tsx on WALLET_FIAT_BALANCE, a wallet
+// page). The wallet opens it after the DFX login, like the buy and sell pages.
+export function fiatOrderSearch(action: FiatAction, currency: FiatBalanceCurrency): `?${string}` {
+  return `?action=${action}&currency=${currency}`;
 }
 
 // One row per currency. notLinked and notSynced come without balances; the row then shows no amounts, but keeps its

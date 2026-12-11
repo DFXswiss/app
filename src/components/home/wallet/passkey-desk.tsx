@@ -33,7 +33,7 @@ import { usePasskeyDfxAccount } from './passkey-dfx-account';
 import { exitDetails, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
 import PasskeyFiatBalances, {
-  fiatOrderPath,
+  fiatOrderSearch,
   loadFiatBalances,
   type FiatPendingAction,
   type ShownFiatBalances,
@@ -102,6 +102,7 @@ import PasskeyWalletPage from './passkey-wallet-page';
 import {
   openedFromParent,
   walletPage,
+  WALLET_FIAT_BALANCE,
   WALLET_PARENT,
   WALLET_PATHS,
   WALLET_TITLES,
@@ -126,7 +127,10 @@ const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
 // Old /wallet/buy and /wallet/sell addresses sign in the same way, then replace themselves.
 const HANDOFF_TARGET: Partial<Record<WalletPage, '/buy' | '/sell'>> = { buy: '/buy', sell: '/sell' };
 
-type DfxPath = '/buy' | '/sell' | ReturnType<typeof fiatOrderPath>;
+type DfxPath = '/buy' | '/sell';
+// What a DFX sign-in of the desk opens: buy or sell of the DFX API screens, or the order page of a fiat balance
+// action, which is a wallet page (WALLET_FIAT_BALANCE).
+type DfxTarget = DfxPath | FiatPendingAction;
 type DfxMode = 'push' | 'replace';
 
 const TOAST_DURATION_MS = 4000;
@@ -595,7 +599,7 @@ export default function PasskeyDesk({
   // A wallet payment confirmed while sign-in is waiting, including one queued before busy paints, still
   // holds the passkey: neither bank destination opens. The session guard has already kept this passkey,
   // so only a replace clears its attempt and a later visit can retry once that payment settles.
-  async function openDfx(target: DfxPath, mode: DfxMode): Promise<void> {
+  async function openDfx(target: DfxTarget, mode: DfxMode): Promise<void> {
     setDfxPending(true);
     try {
       await run(async (_client, session, isCurrent) => {
@@ -608,20 +612,22 @@ export default function PasskeyDesk({
           if (mode === 'replace') aliasAttempt.current = undefined;
           return;
         }
-        // A target with its own query (the fiat order page) goes as path and search: the router hook keeps the
-        // current query (session and app parameters) and lets the target's parameters win, so an action and currency
-        // left in the URL by an earlier order never replace the ones chosen now.
-        const queryAt = target.indexOf('?');
-        const to = queryAt === -1 ? target : { pathname: target.slice(0, queryAt), search: target.slice(queryAt) };
-        if (mode === 'replace') navigate(to, { replace: true });
-        else navigate(to);
+        // The fiat order page goes as path and search: the router hook keeps the current query (session and app
+        // parameters) and lets the order's parameters win, so an action and currency left in the URL by an earlier
+        // order never replace the ones chosen now.
+        if (typeof target === 'object') {
+          navigate({ pathname: WALLET_FIAT_BALANCE, search: fiatOrderSearch(target.action, target.currency) });
+          return;
+        }
+        if (mode === 'replace') navigate(target, { replace: true });
+        else navigate(target);
       }, 'dfx');
     } finally {
       setDfxPending(false);
     }
   }
 
-  function startDfx(target: DfxPath, mode: DfxMode): void {
+  function startDfx(target: DfxTarget, mode: DfxMode): void {
     const session = getOpenPasskey();
     if (!session || busyRef.current) return;
     // A confirmed wallet send still holds this passkey. Refusing here leaves either alias free to try again.
@@ -1184,7 +1190,7 @@ export default function PasskeyDesk({
           dfxUnreachable={noteKind === 'dfx' && note !== undefined && fiatTarget !== undefined}
           onAction={(action, currency) => {
             setFiatTarget({ action, currency });
-            startDfx(fiatOrderPath(action, currency), 'push');
+            startDfx({ action, currency }, 'push');
           }}
         />
       )}
