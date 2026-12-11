@@ -1031,13 +1031,13 @@ DFXswiss/packages. A change of them needs the owner's decision, written into thi
    hosted under it (no third-party script, widget or page served from it), and no other host that serves code lives
    below it (see [Staging](#staging)). Its host must always be able to serve static files under `/.well-known/` with
    status 200 and without a redirect: later clients prove there that they belong to the RP ID (`assetlinks.json` for
-   Android, `apple-app-site-association` for iOS and macOS, `webauthn` for related origins). In this app a file under
-   `public/.well-known/` is served as a file only when its path is listed in `public/_routes.json`, so that
-   `functions/[[path]].js` answers it; every other path gets the app shell through the last rule of `public/_redirects`
-   (`/* /index.html 200`), which Cloudflare applies whether or not a file matches. Today only `security.txt` is listed
-   (`src/__tests__/security-txt.test.ts`); a new file under `/.well-known/` comes with its entry in `_routes.json` and a
-   test like that one, and no change to `_redirects`, `_headers` or the Pages setup may redirect or shadow
-   `/.well-known/`.
+   Android, `apple-app-site-association` for iOS and macOS, `webauthn` for related origins). In this app Cloudflare
+   Pages serves a file of `public/` as it is; a path without a file gets the app shell (status 200, `text/html`)
+   through the last rule of `public/_redirects` (`/* /index.html 200`), so a missing `assetlinks.json` would look like
+   an answer. A path listed in `public/_routes.json` goes through `functions/[[path]].js`, which answers 404 instead of
+   the app shell. Today only `security.txt` is under `/.well-known/` and listed (`src/__tests__/security-txt.test.ts`);
+   a new file under `/.well-known/` comes with its entry in `_routes.json` and a test like that one, and no change to
+   `_redirects`, `_headers` or the Pages setup may redirect or shadow `/.well-known/`.
 4. Later clients join through the same RP ID, never through a new one: a browser extension with a host permission for
    the RP ID's host, an Android app through Digital Asset Links, an iOS or macOS app through Associated Domains, another
    web origin through Related Origin Requests. Each signs in with the same passkey and derives the same seed. A pull
@@ -1054,11 +1054,11 @@ DFXswiss/packages. A change of them needs the owner's decision, written into thi
      English BIP-39 words, with the empty BIP-39 passphrase; pinned by the known-answer vectors of
      `packages/wallet/src/__tests__/fixtures/derivation-v1.json`.
    - The key of a `passkey-prf` slot of an encrypted secret (DFXswiss/packages
-     `packages/wallet/src/encrypted-secret/encrypted-secret.ts:33-36`, `:274-309`): PRF input (`prf.eval.second`) is
+     `packages/wallet/src/encrypted-secret/encrypted-secret.ts:33-36` and `deriveSlotKey`): PRF input (`prf.eval.second`) is
      SHA-256 of `dfx.swiss/encrypted-secret/prf/v1`; HKDF-SHA-256 with salt `dfx.swiss/encrypted-secret/kek/v1` and info
      `passkey-prf|<wallet account id>|<credential id>`.
-   - Envelope v1 (DFXswiss/packages `packages/wallet/src/encrypted-secret/encrypted-secret.ts:7-36`, `:162-173`,
-     `:258-272`): a random 256-bit data key, AES-256-GCM with a 12-byte nonce and a 128-bit tag, and these associated
+   - Envelope v1 (DFXswiss/packages `packages/wallet/src/encrypted-secret/encrypted-secret.ts:7-36`, `payloadAad`
+     and `slotAad`): a random 256-bit data key, AES-256-GCM with a 12-byte nonce and a 128-bit tag, and these associated
      data of the payload and of a slot:
 
      ```text
@@ -1067,7 +1067,8 @@ DFXswiss/packages. A change of them needs the owner's decision, written into thi
      ```
 
      The binding of a `passphrase` slot is its Argon2id parameters as JSON without white space, fields in exactly the
-     order `name, version, memoryKiB, iterations, parallelism, salt` (`encrypted-secret.ts:56-64`, `:225`, `:249-251`);
+     order `name, version, memoryKiB, iterations, parallelism, salt` (`encrypted-secret.ts:56-64`, `checkPassphraseKdf`,
+     `passphraseKdfText`);
      the password key is Argon2id version 0x13 with one lane over the password in Unicode NFKC as UTF-8
      (`passphrase.ts:34-49`).
 
@@ -1078,7 +1079,7 @@ DFXswiss/packages. A change of them needs the owner's decision, written into thi
      `evm-keys.ts:9-13`, `keyring.ts:99-103`, `spark-keys.ts:10`): Bitcoin BIP-84 `m/84'/0'/0'` on mainnet
      (`m/84'/1'/0'` on testnet4 and regtest) with receive chain 0 and change chain 1; EVM `m/44'/60'/0'/0/i`; the Spark
      identity `m/8797555'/1'/0'`. The wallet exit sheet ("Open your wallet outside DFX",
-     `src/components/home/wallet/passkey-exit.ts`) tells the user these paths.
+     `src/components/home/wallet/passkey-exit.ts`) tells the user the Bitcoin and EVM paths.
 6. Every input of a derivation, a key or an associated data is a constant that is the same on every platform, or an
    input of the user (the PRF output, the password) or an id wallet-api stores. Nothing specific to an origin, a host, a
    browser, an operating system, a device or an app build enters it: no origin or RP ID text, user agent, client data,
