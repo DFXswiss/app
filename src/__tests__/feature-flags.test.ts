@@ -115,6 +115,7 @@ describe('exactFeatureFlags', () => {
       pwaAppShell: false,
       ultra: false,
       walletPortfolio: true,
+      walletExit: false,
       optionalMails: true,
     };
 
@@ -133,6 +134,7 @@ describe('checkedFeatureFlags', () => {
       pwaAppShell: true,
       ultra: true,
       walletPortfolio: false,
+      walletExit: true,
       optionalMails: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -146,6 +148,7 @@ describe('checkedFeatureFlags', () => {
       pwaAppShell: true,
       ultra: true,
       walletPortfolio: false,
+      walletExit: true,
       optionalMails: false,
     });
     expect(flags).not.toBe(config);
@@ -215,6 +218,21 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
       },
+      'Feature configuration of test does not set walletExit to true or false',
+    ],
+    [
+      'a missing tenth switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletManagement: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+        walletPortfolio: true,
+        walletExit: true,
+      },
       'Feature configuration of test does not set optionalMails to true or false',
     ],
     [
@@ -228,6 +246,7 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: true,
         ultra: true,
         walletPortfolio: true,
+        walletExit: true,
         optionalMails: true,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -243,6 +262,7 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: null,
         ultra: true,
         walletPortfolio: true,
+        walletExit: true,
         optionalMails: true,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
@@ -258,6 +278,7 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: true,
         ultra: true,
         walletPortfolio: true,
+        walletExit: true,
         optionalMails: true,
         passkey: true,
       },
