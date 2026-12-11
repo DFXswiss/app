@@ -1,5 +1,11 @@
 import { expect, type Page, type Request } from '@playwright/test';
-import { installPrfAuthenticator, openWallet, registerWallet } from './passkey-wallet';
+import {
+  installAuthenticatorWithoutPrf,
+  installPrfAuthenticator,
+  openWallet,
+  registerPasswordWallet,
+  registerWallet,
+} from './passkey-wallet';
 import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
 
 /**
@@ -55,12 +61,21 @@ export function walletRow(page: Page, name: string) {
   return page.getByRole('list', { name: 'Wallets' }).getByRole('button').filter({ hasText: name });
 }
 
-/** A new passkey wallet with the PRF authenticator, every request of the page recorded. */
-export async function newWallet(page: Page, name: string): Promise<{ walletAccountId: string; sent: string[] }> {
-  const device = await installPrfAuthenticator(page);
+/**
+ * A new passkey wallet, every request of the page recorded: with the PRF authenticator, or with `password` a password
+ * wallet of a passkey without PRF.
+ */
+export async function newWallet(
+  page: Page,
+  name: string,
+  password?: string,
+): Promise<{ walletAccountId: string; sent: string[] }> {
+  const device =
+    password === undefined ? await installPrfAuthenticator(page) : await installAuthenticatorWithoutPrf(page);
   const sent = recordRequests(page);
   await openWallet(page);
-  await registerWallet(page, name);
+  if (password === undefined) await registerWallet(page, name);
+  else await registerPasswordWallet(page, name, password);
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
     'wallet-api to store the passkey',

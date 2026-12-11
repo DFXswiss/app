@@ -1235,7 +1235,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   without a camera (the page answers that it has none, so the visitor pastes or types): addresses, a private key,
   recovery words, an output descriptor (its BIP-380 checksum computed in the test) and an extended public key without
   its script type, with wallet-api's list of script types and its pick of the one used script type after a payment of
-  the regtest chain. A green run does not prove a recognition read from a camera other than the scan case above, a
+  the regtest chain, and a password account (a passkey without PRF of the same virtual authenticator, its password set
+  in the page) that adds a private key. A green run does not prove a recognition read from a camera other than the
+  scan case above, a
   multisig descriptor or a CompactSeedQR, which the page refuses on the device, nor wallet-api's pick while its sync
   service still checks the key.
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app

@@ -263,7 +263,13 @@
       "id": "password-settings",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-settings",
-      "description": "Settings of a password wallet: Change password in the Security group"
+      "description": "Settings of a password wallet: Change password in the Security group, and the Wallets entry of its further wallets"
+    },
+    {
+      "id": "password-wallets-confirm-key",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-wallets-confirm-key",
+      "description": "Add wallet of a password account: a recognised private key, encrypted with the password"
     },
     {
       "id": "password-change-failed",

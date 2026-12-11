@@ -11,6 +11,9 @@
  * found" (or "Camera access is off"), so Paste and Enter are what the visitor uses. The camera read is in
  * passkey-wallets.spec.ts. Paste reads the real clipboard of the browser.
  *
+ * The password case runs a passkey without PRF (fixtures/passkey-wallet.ts): it needs wallet-api's `passwordWallet` on
+ * in the harness, as the password steps of the app do.
+ *
  * Needs wallet-api with `POST /v1/wallet/wallets/descriptor` and `POST /v1/wallet/wallets/xpub/candidates` and the
  * package release with `recognizeWalletImport` (task 01a2666a); until they are merged, a run names the wallet-api pull
  * request as its override.
@@ -118,6 +121,40 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     expect(stored.kind).toBe('private-key');
     expect(await walletAddresses(stored.id)).toContain(key.address);
     for (const secret of [key.wif, key.privateKeyHex, name]) {
+      expect(
+        sent.filter((request) => carries(request, secret)),
+        `a request carried ${secret.slice(0, 6)}…`,
+      ).toEqual([]);
+    }
+  });
+
+  // A password wallet is equal to a PRF wallet (CONTRIBUTING.md): its key is encrypted under the key of its password.
+  test('a password account adds a recognised private key, encrypted under its password and never sent', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const password = `E2E password ${Date.now()}`;
+    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise password key', password);
+    const key = randomRegtestWif();
+    const sheet = await openAdd(page);
+
+    await enter(sheet, key.wif);
+    await expect(sheet.getByText('Can send')).toBeVisible();
+    await expect(
+      sheet.getByText('The key is encrypted on this device with your password. DFX never sees it.'),
+    ).toBeVisible();
+    await sheet.getByLabel('Name').fill('Password key');
+    await submitAdd(page);
+    await expect(walletRow(page, 'Password key')).toBeVisible();
+
+    const [stored] = await waitFor(
+      'the private-key wallet of the password account',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
+    expect(stored.kind).toBe('private-key');
+    expect(await walletAddresses(stored.id)).toContain(key.address);
+    for (const secret of [key.wif, key.privateKeyHex, password]) {
       expect(
         sent.filter((request) => carries(request, secret)),
         `a request carried ${secret.slice(0, 6)}…`,

@@ -551,6 +551,53 @@ test.describe('Passkey login', () => {
     await expect(words.getByTestId('passkey-recovery-words').locator('li')).toHaveCount(12, { timeout: 30000 });
   });
 
+  // A password wallet is equal to a PRF wallet: its further wallets and Add wallet are there, and the confirmation of
+  // a key names the password that encrypts it. The list is a fixture; the recognition is the real package's.
+  test('adds a wallet to a password account: the confirmation names the password', async ({ page }) => {
+    await openPasswordAccount(page, 'none');
+    await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
+    await page.getByLabel('Confirm password').fill('correct horse battery');
+    await page.getByRole('button', { name: 'Set password' }).click();
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
+    await page.route('**/v1/wallet/wallets', (route) =>
+      route.request().method() === 'GET'
+        ? fulfillJson(route, {
+            items: [
+              {
+                id: 'passkey',
+                kind: 'passkey',
+                createdAt: '2026-12-08T08:00:00.000Z',
+                blockchains: ['BitcoinRegtest'],
+                watchOnly: false,
+                spendableScriptTypes: ['wpkh'],
+                readOnlyReason: null,
+                syncState: 'synced',
+                descriptor: null,
+                descriptors: [],
+                addresses: [],
+                secret: null,
+              },
+            ],
+          })
+        : route.fallback(),
+    );
+    await openSettings(page);
+    await page.getByRole('button', { name: /Manage wallets/ }).click();
+    await page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Add wallet' }).click();
+    const add = page.getByRole('dialog', { name: 'Add wallet' });
+    await add.getByRole('button', { name: 'Enter' }).click();
+    // A regtest private key (WIF) of this spec; the confirmation never shows it.
+    await add
+      .getByLabel('Address, key, descriptor or recovery words')
+      .fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
+    await add.getByRole('button', { name: 'Continue' }).click();
+    await expect(
+      add.getByText('The key is encrypted on this device with your password. DFX never sees it.'),
+    ).toBeVisible();
+    await add.getByLabel('Name').fill('Paper key');
+    await expect(page).toHaveScreenshot('passkey-login-password-wallets-confirm-key.png', { fullPage: true });
+  });
+
   test('changes the password of a password wallet with the passkey step-up', async ({ page }) => {
     await openPasswordAccount(page, 'none');
     await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
