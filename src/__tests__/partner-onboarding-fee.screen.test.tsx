@@ -206,7 +206,7 @@ function removeButton(): HTMLElement {
 
 describe('PartnerOnboardingFeeScreen', () => {
   beforeEach(() => {
-    mockUser = { capabilities: { partnerOnboardingFee: { available: true, attributesCustomerToCaller: true } } };
+    mockUser = { capabilities: { canManagePartnerOnboardingFee: true, partnerOnboardingFeeAttributesToCaller: true } };
     mockGuard.mockReset();
     mockGetOnboardingFeeAmounts.mockReset().mockResolvedValue([400, 800]);
     mockSetPartnerOnboardingFee.mockReset();
@@ -218,12 +218,15 @@ describe('PartnerOnboardingFeeScreen', () => {
   });
 
   // Whether an assignment attributes the customer to the caller's referral code is the API's
-  // decision (attributesCustomerToCaller); the screen only names it when the API says so.
+  // decision (partnerOnboardingFeeAttributesToCaller); the screen only names it when the API says so.
   it.each([
-    ['the API does not attribute the customer', { available: true, attributesCustomerToCaller: false }],
-    ['the capability lacks the attribution flag', { available: true }],
-  ])('leaves out the referral-code sentence when %s', async (_label, capability) => {
-    mockUser = { capabilities: { partnerOnboardingFee: capability } };
+    [
+      'the API does not attribute the customer',
+      { canManagePartnerOnboardingFee: true, partnerOnboardingFeeAttributesToCaller: false },
+    ],
+    ['the capabilities lack the attribution flag', { canManagePartnerOnboardingFee: true }],
+  ])('leaves out the referral-code sentence when %s', async (_label, capabilities) => {
+    mockUser = { capabilities };
     await renderLoaded();
 
     const intro = screen.getByText('Enter the wallet address of your customer and the onboarding fee.');

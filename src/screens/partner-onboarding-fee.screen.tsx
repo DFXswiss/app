@@ -15,7 +15,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { usePartnerOnboardingFeeGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useOnboardingFee } from 'src/hooks/onboarding-fee.hook';
-import { partnerOnboardingFeeCapability } from 'src/util/onboarding-fee-capability.util';
+import { onboardingFeeCapabilities } from 'src/util/onboarding-fee-capability.util';
 import {
   ONBOARDING_FEE_API_OFF,
   ONBOARDING_FEE_MAX_AMOUNT,
@@ -40,16 +40,16 @@ interface RemoveFormData {
 // the generic keys, so the assign form maps this one to its own sentence that names the range.
 const AMOUNT_INVALID = 'onboarding_fee_amount_invalid';
 
-// Whoever the API grants the partner onboarding-fee capability assigns an onboarding fee of any whole
-// CHF amount within the API's range to a customer wallet and can remove it again. Whether an
-// assignment also attributes the customer to the caller's ref is the API's decision, returned as
-// attributesCustomerToCaller; the screen only asks for the address and the fee and tells the caller
-// what the API will do. Both actions are audited server-side.
+// Whoever the API grants canManagePartnerOnboardingFee assigns an onboarding fee of any whole CHF
+// amount within the API's range to a customer wallet and can remove it again. Whether an assignment
+// also attributes the customer to the caller's ref is the API's decision, returned as
+// partnerOnboardingFeeAttributesToCaller; the screen only asks for the address and the fee and tells
+// the caller what the API will do. Both actions are audited server-side.
 export default function PartnerOnboardingFeeScreen(): JSX.Element {
   usePartnerOnboardingFeeGuard();
 
   const { user } = useSessionUser();
-  const { attributesCustomerToCaller } = partnerOnboardingFeeCapability(user);
+  const { partnerOnboardingFeeAttributesToCaller } = onboardingFeeCapabilities(user);
   const { translate, translateError } = useSettingsContext();
   const { getOnboardingFeeAmounts, setPartnerOnboardingFee, removePartnerOnboardingFee } = useOnboardingFee();
 
@@ -230,7 +230,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
     <StyledVerticalStack gap={6} full>
       <p className="text-dfxGray-700">
         {translate('screens/partner', 'Enter the wallet address of your customer and the onboarding fee.')}
-        {attributesCustomerToCaller &&
+        {partnerOnboardingFeeAttributesToCaller &&
           ` ${translate('screens/partner', 'The customer is attributed to your referral code.')}`}
       </p>
 
