@@ -229,6 +229,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart that Staging and Production show; a production build ignores it.
+- `partnerDashboard`: when it is off, the route `/partner-dashboard` answers 404 like an unknown path (`featureRoute`
+  in `src/App.tsx`), so the Partner Wallets dashboard never mounts and sends no request to the company sign-in or to
+  `GET /v2/kyc/client/payments/summary`, and the sitemap does not list it; `src/__tests__/app-routes.test.tsx` and
+  `src/__tests__/sitemap-personal-iban.test.tsx` test both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
