@@ -128,6 +128,8 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // A pure check of a text on this device (is it a key or recovery words?): no data, no connection.
+    'looksLikePlaintextSecret',
     // The password rule of a new wallet password (minimum length), checked on the device; no request.
     'checkNewPassword',
     'PASSWORD_MIN_LENGTH',
@@ -155,7 +157,9 @@ const GOVERNED_PACKAGE = /^(@dfx\.swiss\/(?:core|react|wallet))(\/|$)/;
  * not a known network module: the app depends on SDKs with their own connections (alchemy-sdk, @tatumio/tatum,
  * @solana/web3.js, tronweb, ...). A package added here needs the same review as a change of the rule.
  */
-const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '@dfx.swiss/react-components']);
+// `jsqr` (wallet import, QR scan where the browser has no BarcodeDetector): a pure decoding function over the pixels of
+// one camera frame, without dependencies and without any connection.
+const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '@dfx.swiss/react-components', 'jsqr']);
 
 /**
  * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the
@@ -178,6 +182,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'WalletApiAuth',
       'rpIdFor',
       'walletApiBitcoinNetwork',
+      // Further wallets of the account (switch walletManagement) on the same WalletApi.
+      'WalletManagement',
     ]),
   },
   'passkey-dfx-account.ts': {
