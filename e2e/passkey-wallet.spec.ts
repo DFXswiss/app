@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './visual/fixtures';
+import { expect, test, type Locator, type Page } from './visual/fixtures';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import {
   BCRT1_ADDRESS,
@@ -50,6 +50,62 @@ import {
 test.describe.configure({ mode: 'parallel' });
 
 installPasskeySpecHooks();
+
+// The voluntary self-check (M-22) on the shown words, with one shot per state under `<prefix>-check…`. Zero bytes as
+// the random source make it repeatable: it asks positions 1, 2 and 3, and the choices for position 1 are words 4, 3,
+// 2 and 1 in this order. A first run makes one wrong choice (the end names it), a second run is right at once. Each
+// choice button shows a recovery word, so the shots mask them like the word list (maskRecoveryWords).
+async function runRecoverySelfCheck(page: Page, dialog: Locator, prefix: string, fullPage: boolean): Promise<void> {
+  const words = await page
+    .getByTestId('passkey-recovery-words')
+    .locator('li')
+    .evaluateAll((items) => items.map((item) => (item.textContent ?? '').replace(/^\s*\d+\s*/, '').trim()));
+  expect(words).toHaveLength(12);
+  await page.evaluate(() => {
+    Object.defineProperty(window.crypto, 'getRandomValues', {
+      configurable: true,
+      value: <T extends ArrayBufferView>(array: T): T => {
+        new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(0);
+        return array;
+      },
+    });
+  });
+  const check = dialog.getByTestId('passkey-recovery-check');
+  const feedback = dialog.getByTestId('passkey-recovery-check-feedback');
+  const end = dialog.getByTestId('passkey-recovery-check-passed');
+  const masked = { fullPage, mask: [check.getByRole('button')], maskColor: maskRecoveryWords(page).maskColor };
+
+  await dialog.getByRole('button', { name: 'Check my words' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Check your words' })).toBeFocused();
+  await expect(check.getByText('Word no. 1?')).toBeVisible();
+  await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
+  await expect(check.getByRole('button')).toHaveText([words[3], words[2], words[1], words[0]]);
+  await expect(page).toHaveScreenshot(`${prefix}-check.png`, masked);
+  await check.getByRole('button', { name: words[1], exact: true }).click();
+  await expect(feedback).toHaveText('That is not right. Look at your paper again.');
+  await expect(check.getByText('Word no. 1?')).toBeVisible();
+  await expect(page).toHaveScreenshot(`${prefix}-check-wrong.png`, masked);
+  await check.getByRole('button', { name: words[0], exact: true }).click();
+  await expect(feedback).toHaveText('Correct.');
+  await expect(check.getByText('Word no. 2?')).toBeFocused();
+  await expect(page).toHaveScreenshot(`${prefix}-check-right.png`, masked);
+  await check.getByRole('button', { name: words[1], exact: true }).click();
+  await check.getByRole('button', { name: words[2], exact: true }).click();
+  await expect(end).toHaveText(
+    'You found every word, but not all at the first try. Correct those words on your paper.',
+  );
+  await expect(end).toBeFocused();
+  await expect(page).toHaveScreenshot(`${prefix}-check-missed.png`, { fullPage });
+
+  await dialog.getByRole('button', { name: 'Show the words again' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Your 12 recovery words' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Check my words' }).click();
+  for (const index of [0, 1, 2]) await check.getByRole('button', { name: words[index], exact: true }).click();
+  await expect(end).toHaveText('All words you checked are correct.');
+  await expect(page).toHaveScreenshot(`${prefix}-check-passed.png`, { fullPage });
+  await dialog.getByRole('button', { name: 'Show the words again' }).click();
+  await expectRevealedRecoveryWords(page);
+}
 
 test.describe('Passkey wallet', () => {
   test('shows the unlocked desk after registration', async ({ page }) => {
@@ -816,6 +872,7 @@ test.describe('Passkey wallet', () => {
     await expect(dialog.getByRole('heading', { name: 'Your 12 recovery words' })).toBeFocused();
     await expect.poll(() => dialog.evaluate((node) => node.scrollTop)).toBe(0);
     await expect(page).toHaveScreenshot('passkey-desk-recovery.png', { fullPage: true, ...maskRecoveryWords(page) });
+    await runRecoverySelfCheck(page, dialog, 'passkey-desk-recovery', true);
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-desk-recovery-hidden.png', { fullPage: true });
@@ -1187,6 +1244,7 @@ test.describe('Passkey wallet design', () => {
     await wordsDialog.getByRole('button', { name: 'Show recovery phrase' }).click();
     await expectRevealedRecoveryWords(page);
     await expect(page).toHaveScreenshot('passkey-wallet-words.png', maskRecoveryWords(page));
+    await runRecoverySelfCheck(page, wordsDialog, 'passkey-wallet-words', false);
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();

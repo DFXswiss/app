@@ -29,6 +29,8 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
   // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
+  // The welcome page links the same exit guide on docs.dfx.swiss in a new tab.
+  'passkey-welcome.tsx href={passkeyExitGuideUrl(language?.symbol)}': 'external guide on docs.dfx.swiss',
 };
 
 function walletUiFiles(): string[] {

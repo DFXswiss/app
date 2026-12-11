@@ -40,6 +40,11 @@ Falls sich die Wallet mit dem gewählten Passkey nicht öffnen lässt, wähle **
 
 ![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-darwin.png)
 
+Zeigt die Anmeldung eine Fehlerkarte, wählst du **Try again** für einen neuen Versuch oder, wo die Funktion
+eingeschaltet ist (vorerst nur Develop), **Open a new account** für eine neue Wallet: Das führt in denselben
+Willkommensschritt wie auf der Kontenwahl, und **Back** bringt dich zur Fehlerkarte zurück. Nach einem fehlgeschlagenen Erstellen fehlt diese zweite Schaltfläche, weil **Try again** die Wallet
+dort schon mit dem gewählten Namen erneut erstellt.
+
 Wenn DFX zu einem Passkey keine Wallet findet, kannst du die Anmeldung wiederholen oder eine neue Wallet erstellen.
 
 ![Hinweis für einen Passkey ohne zugeordnete Wallet mit den Aktionen Try again und Open a new account](../screenshots/baseline/passkey-login.spec.ts-passkey-login-unknown-chromium-darwin.png)
@@ -117,6 +122,7 @@ Adresse, sondern **The receive address is not known yet. Please try again in a f
 Wallet noch synchronisiert, fragt die App bis zu zwölfmal im Abstand von fünf Sekunden nach.
 
 ![Empfangsseite, bevor wallet-api einen Empfangsindex genannt hat](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-pending-chromium-linux.png)
+
 Die Kachel **Bank purchase** führt nach erfolgreicher DFX-Anmeldung zur Wallet-Seite **Buy** (/wallet/buy), als neuer
 Eintrag im Verlauf: **Back** auf der Seite und **Zurück** im Browser führen wieder hierher. Die Seite gehört zur Wallet
 (siehe [Kaufen und Verkaufen in der Wallet](#kaufen-und-verkaufen-in-der-wallet)). Sie bleibt in jedem Zustand

@@ -8,6 +8,7 @@
   "ultra": true,
   "walletPortfolio": true,
   "walletExit": true,
-  "walletEmergencyWords": true,
+  "hardwareWallets": true,
+  "walletCreateOnError": true,
   "walletTradePages": true
 }

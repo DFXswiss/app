@@ -189,6 +189,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
+- `hardwareWallets`: while it is off, `/wallet/hardware` answers 404 like an unknown path (`featureRoute` in
+  `src/App.tsx`), so neither the screen nor a device SDK loads and no wallet-api request is made, and the wallet
+  settings show no entry; `src/__tests__/app-routes.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test
+  both positions.
 - `passwordWallet`: when it is off, a passkey wallet session without keys gets the old answer "This passkey did not
   unlock the wallet" without the app asking `GET /v1/wallet/seed`, a registration does not ask wallet-api for a
   password account, and no password step shows; `src/__tests__/connect-passkey.test.tsx` tests both positions. When
@@ -199,10 +203,9 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
 - `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" and the sheet
   cannot open; it has no route and no backend request of its own (the data are derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
-- `walletEmergencyWords`: when it is off, the passkey login card and its error card have no link "Emergency: show
-  recovery words" (M-03 part A), so neither the sentence on an unreachable wallet-api nor the words sheet of the
-  emergency export shows; it has no route and no backend request of its own (the export runs on the device), and
-  `src/__tests__/connect-passkey-emergency.test.tsx` tests both positions.
+- `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
+  "Open a new account" under it; the button opens the existing welcome step and has no route and no backend request
+  of its own, and `src/__tests__/connect-passkey.test.tsx` tests both positions.
 - `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
@@ -890,6 +893,13 @@ not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.
 sell flows run against it. Nothing else: not swap, not KYC, not banking, and wallet data (balances, history, prices,
 fees, the blocklist) never comes through the DFX API, only from wallet-api.
 
+There is a second named exception, for the hardware wallets and drawn as narrowly: Trezor Connect. It is allowed only
+inside the separate device transport module `src/hardware/`, where the Trezor signer of `@dfx.swiss/wallet/hardware`
+loads it. Trezor Connect runs in a popup of `connect.trezor.io`, which talks to the device, and makes its own backend
+calls for the device flow. Nothing else: the wallet files may not load it, and wallet data (accounts, addresses,
+balances, history, prepared payments) still comes only from wallet-api. The signer hands Trezor Connect every previous
+transaction of a payment (`refTxs`), so it fetches no wallet data to sign.
+
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
 sync service instead of from the device to Spark operators and Breez; only then is it switched on. Until then Spark is
@@ -909,7 +919,15 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 `walletApiBitcoinNetwork`, `WalletManagement`), the device store of a password wallet (`createDefaultKeyValueStore`),
 and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
-`useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
+`useWalletContext`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
+device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
+`DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey` and the platform check of `platform-support.ts`), and the
+wallet files read a feature switch through `FeatureFlags`. That module is device transport only: its signers open the
+browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data; the same test checks that it loads only
+the hardware signers of `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`,
+`trezor`, `bitbox02`, which load their device SDK themselves) and its own files and uses no network global. The Trezor
+signer is the named Trezor Connect exception above; its entry in the test's allowlist says so, and the wallet files may
+not import it. These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
 `WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
 `return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in
@@ -1473,8 +1491,7 @@ route of `passkey-wallet-routes.ts`) has a baseline, listed in
 `e2e/visual/passkey-catalog.json`. A state that no visitor can reach names the
 reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
 (lint job) fails when a UI file, a route or a state has no committed baseline,
-or when a baseline of a catalogued spec (`passkey-emergency-words.spec.ts`,
-`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
+or when a baseline of a catalogued spec (`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
 `passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
 takes disappears with the next update run, and its state then fails as not
 committed. A new passkey screen or state therefore comes with a screenshot in
@@ -1488,10 +1505,9 @@ recovery words. This is a deliberate business decision of the product owner,
 not a bug. The user can start right away and is not patronised: whether to make
 a first transaction of any size without a backup is solely the user's decision
 and responsibility. The words stay available on request under Settings →
-"Export recovery phrase" and through the emergency link on the login screen,
-which works without wallet-api (`passkey-emergency-words.tsx`); both open
-`passkey-words-sheet.tsx` and its warnings. The emergency link is offered, never
-a step of the login.
+"Export recovery phrase" of the open wallet, which opens
+`passkey-words-sheet.tsx` and its warnings. The login screens of `/wallet` offer
+no way to the words (owner decision of 2026-12-11).
 
 - Reviews do not report a missing forced backup, a missing backup reminder or a
   missing backup step at creation as a defect.

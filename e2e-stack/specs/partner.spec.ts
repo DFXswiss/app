@@ -3,18 +3,18 @@
  * amount to a customer wallet and remove it again. The amount is typed or filled from a suggested
  * amount; the first case clicks a suggestion, the free-amount case types one.
  *
- * The screen is guarded with usePartnerOnboardingFeeGuard, which follows the partnerOnboardingFee
+ * The screen is guarded with usePartnerOnboardingFeeGuard, which follows the canManagePartnerOnboardingFee
  * capability the API returns with the user. The API attributes the named address to the logged-in
  * partner's ref as part of the assignment; the DB assertions below prove that attribution, the fee
  * on the account and its removal. A plain User, whom the API does not grant the capability, must be
  * redirected away from the route and has no menu entry.
  *
  * Admin and SuperAdmin inherit the Partner role for these endpoints (backend PR #6857). The API grants
- * them the capability without attribution (attributesCustomerToCaller false): the screen leaves out
+ * them the capability without attribution (partnerOnboardingFeeAttributesToCaller false): the screen leaves out
  * the referral-code sentence, and the DB assertions prove that the customer's usedRef and status stay
  * as they were (an NA customer stays NA) while the fee is set and removed, both audited with the
  * caller's verified name as the clerk. The API's staff path on these endpoints requires the staff KYC
- * clearance (otherwise 403 STAFF_KYC_REQUIRED and the capability is not available): global.setup.ts
+ * clearance (otherwise 403 STAFF_KYC_REQUIRED and canManagePartnerOnboardingFee false): global.setup.ts
  * seeds it for the Admin and SuperAdmin role wallets, and loginAs sets their verified name.
  *
  * Preconditions written here: the partner account gets a `ref` by SQL (the API only assigns one on
