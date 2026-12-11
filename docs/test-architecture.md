@@ -1252,6 +1252,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `npm run start:stg` or `start:dev` (port 3001, `loc.json` feature switches), and wallet-api's `PASSKEY_LOCAL_ORIGIN`
   names those ports; that the development server on port 3001 works against the deployed STG or DEV wallet-api is
   not proven by them.
+- **The hardware wallet full-stack case has no device.** `e2e-stack/specs/hardware-wallet.spec.ts` opens
+  `/wallet/hardware` from the settings of a real passkey wallet in the same harness. It plants nothing and answers no
+  request. A green run proves only the page of an open wallet with the pinned wallet management client: the connect
+  buttons this Chromium offers, only `GET wallet/wallets` asked, and the load error, because the harness runs
+  wallet-api in its local environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub
+  wallets of wallet-api#93 are merged). It does not prove connecting a Ledger, Trezor or BitBox02, registering an
+  account key, the address check on the device or a payment from it; those cases are `test.fixme` until
+  `walletManagement` is on in the wallet-api the harness runs and a device emulator is there.
 - **`e2e-stack/specs/passkey-wallet.spec.ts`: Bitcoin Core stands in for the other wallet of "Open your wallet
   outside DFX".** The case gives the descriptors of the sheet to the harness's bitcoind, which plays the standard
   wallet (Sparrow, BlueWallet, Electrum or Blockstream App) a user would open. A green run proves that Bitcoin Core

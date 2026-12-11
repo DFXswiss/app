@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyRevokeSheet from '../components/home/wallet/passkey-revoke-sheet';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
 import PasskeyWordsSheet from '../components/home/wallet/passkey-words-sheet';
+import { FeatureFlags } from '../config/feature-flags';
 
 const mockChangeLanguage = jest.fn();
 const mockLanguages = [
@@ -21,7 +22,55 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
+const mockNavigate = jest.fn();
+jest.mock('../hooks/navigation.hook', () => ({
+  useNavigation: () => ({ navigate: mockNavigate }),
+}));
+
 describe('Passkey wallet dialogs', () => {
+  describe('hardware wallets entry (switch hardwareWallets)', () => {
+    const shipped = FeatureFlags.hardwareWallets;
+    const props = {
+      busy: false,
+      currency: 'CHF' as const,
+      onCurrencyChange: jest.fn(),
+      onWords: jest.fn(),
+      onRefresh: jest.fn(),
+      onStatus: jest.fn(),
+      onDiagnostics: jest.fn(),
+      onAnotherPasskey: jest.fn(),
+      onRevoke: jest.fn(),
+      onCancel: jest.fn(),
+      onClose: jest.fn(),
+    };
+
+    afterEach(() => {
+      FeatureFlags.hardwareWallets = shipped;
+      mockNavigate.mockReset();
+    });
+
+    it('opens the hardware wallets from the settings while the switch is on', () => {
+      FeatureFlags.hardwareWallets = true;
+      const view = render(<PasskeySettingsSheet {...props} />);
+
+      const entry = screen.getByRole('button', { name: /Hardware wallets/ });
+      expect(entry).toHaveTextContent('Ledger, Trezor and BitBox02');
+      fireEvent.click(entry);
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/hardware');
+
+      view.rerender(<PasskeySettingsSheet {...props} busy />);
+      expect(screen.getByRole('button', { name: /Hardware wallets/ })).toBeDisabled();
+    });
+
+    it('shows no entry while the switch is off', () => {
+      FeatureFlags.hardwareWallets = false;
+      render(<PasskeySettingsSheet {...props} />);
+
+      expect(screen.queryByRole('button', { name: /Hardware wallets/ })).not.toBeInTheDocument();
+      expect(screen.queryByText('Ledger, Trezor and BitBox02')).not.toBeInTheDocument();
+    });
+  });
+
   it('scrolls a new or changed revocation note into view', () => {
     const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
     const scrolledElements: Element[] = [];
