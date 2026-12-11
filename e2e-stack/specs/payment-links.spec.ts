@@ -144,9 +144,9 @@ async function recordForeignRequests(page: Page): Promise<string[]> {
  * Wait until the app has left a loading spinner (best-effort) and pathname is stable.
  *
  * `pendingQuote`: the page shows a payment with a quote. PaymentLinkProvider then waits for the payment with
- * GET /v1/lnurlp/wait/<payment> (payment-link.context.tsx, waitPayment), which the API holds open for up to 60 s and
- * the page asks again 2 s after each answer, so the network is never idle within a test's time. Such a page waits for
- * its load event instead of networkidle.
+ * GET /v1/lnurlp/wait/<payment> (payment-link.context.tsx, waitPayment), which the API holds open for up to 60 s, so
+ * networkidle cannot come before that hold ends, which uses up a test's default 60 s timeout. Such a page waits for its
+ * load event instead.
  */
 async function waitForPublicPath(
   page: Page,

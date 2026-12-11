@@ -1210,10 +1210,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e-stack/specs/passkey-wallets.spec.ts` runs the further wallets (switch `walletManagement`) the same way, but on
   the DEV build against wallet-api in its `dev` environment, like `passkey-portfolio.spec.ts` below, because
   wallet-api's `loc` environment keeps `walletManagement` off and has no switch to turn it on; its first case checks
-  that the switch is on. The keys and addresses the visitor brings are made in the test. The QR scan of the import runs with Chromium's fake
-  camera, which plays a video of the QR code of a key made in the test (`e2e-stack/specs/fixtures/qr-camera.ts`), so
-  a green run does not prove how a real camera or lens reads a code. It does not prove spending from a private-key
-  wallet either, which the app does not offer yet.
+  that the switch is on. The keys and addresses the visitor brings are made in the test. The QR scan of the import
+  runs with Chromium's fake camera, which plays a video of the QR code of a key made in the test
+  (`e2e-stack/specs/fixtures/qr-camera.ts`), so a green run does not prove how a real camera or lens reads a code. It
+  does not prove spending from a private-key wallet either, which the app does not offer yet.
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
   (`scripts/build.sh dev`, `dev.json`) on `http://localhost:3003` against wallet-api in its `dev` environment
   (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because
