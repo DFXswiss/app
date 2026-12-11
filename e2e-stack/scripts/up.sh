@@ -177,7 +177,8 @@ log_info "Building wallet-link, wallet-link-dev, price-mock, wallet-db and proxy
 compose build wallet-link wallet-link-dev price-mock wallet-db proxy
 
 # The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts; the DEV build also for
-# specs/passkey-portfolio.spec.ts and specs/passkey-wallets.spec.ts): the app built for STG and DEV,
+# specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts and specs/passkey-wallets.spec.ts): the app built
+# for STG and DEV,
 # their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,
 # from this checkout: there is no prebuilt image of them, and a stale one would test old code. They share the
 # dependency layer of `frontend`.

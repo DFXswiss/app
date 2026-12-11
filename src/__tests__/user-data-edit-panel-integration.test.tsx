@@ -62,6 +62,10 @@ jest.mock('src/components/compliance/account-access-toggles', () => ({
   AccountAccessToggles: () => <div data-testid="account-access-toggles" />,
 }));
 
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({ user: undefined }),
+}));
+
 jest.mock('src/components/compliance/onboarding-fee-editor', () => ({
   OnboardingFeeEditor: () => <div data-testid="onboarding-fee-editor" />,
 }));
