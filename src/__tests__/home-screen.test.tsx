@@ -63,7 +63,9 @@ const mockState: {
   blocked?: string;
   appParams: AppParamsState;
   pages: Record<string, TestPage>;
+  homeFallback: boolean;
   layout?: LayoutConfig;
+  layouts: LayoutConfig[];
 } = {
   isLoggedIn: false,
   session: undefined,
@@ -81,7 +83,9 @@ const mockState: {
   blocked: undefined,
   appParams: {},
   pages: {},
+  homeFallback: false,
   layout: undefined,
+  layouts: [],
 };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -193,7 +197,8 @@ jest.mock('../hooks/feature-tree.hook', () => ({
   isWallet: (tile: { wallet?: unknown }) => tile.wallet != null,
   useFeatureTree: () => ({
     getPage: (pageId?: string, allowedTiles?: string[]) => {
-      if (pageId == null) return undefined;
+      // Like the real hook, which answers a missing page id with the first page of the feature tree (home).
+      if (pageId == null) return mockState.homeFallback ? mockState.pages.home : undefined;
       const found = mockState.pages[pageId];
       if (found == null) return undefined;
       if (allowedTiles == null) return found;
@@ -207,6 +212,7 @@ jest.mock('../hooks/feature-tree.hook', () => ({
 jest.mock('../hooks/layout-config.hook', () => ({
   useLayoutOptions: (config: LayoutConfig) => {
     mockState.layout = config;
+    mockState.layouts.push(config);
   },
 }));
 
@@ -328,7 +334,9 @@ function reset(): void {
   mockState.blocked = undefined;
   mockState.appParams = { mode: 'home' };
   mockState.pages = createPages();
+  mockState.homeFallback = false;
   mockState.layout = undefined;
+  mockState.layouts = [];
   mockNavigate.mockReset();
   mockGoBack.mockReset();
   mockSetOptions.mockReset();
@@ -761,6 +769,71 @@ describe('HomeScreen', () => {
     expect(screen.getByText('Choose a wallet to continue')).toBeInTheDocument();
   });
 
+  it.each([
+    ['/login', 'Log in to DFX', 'Choose how to continue'],
+    ['/login/wallet', 'Connect your wallet', 'Choose a wallet to continue'],
+    ['/connect', 'Connect your wallet', 'Choose a wallet to continue'],
+  ])(
+    'leaves %s for / on Back from its first page instead of drawing the home grid in the sign-in card',
+    (path, title, subtitle) => {
+      // Like the real feature tree, an empty page stack would resolve to the home service grid.
+      mockState.homeFallback = true;
+      setup(path, true);
+
+      // The card of the sign-in route from the first render on, never the service grid in it.
+      expect(mockState.layouts.length).toBeGreaterThan(0);
+      expect(mockState.layouts.every((layout) => layout.backButton === true)).toBe(true);
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+      expect(screen.getByText(subtitle)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'To Child' })).not.toBeInTheDocument();
+
+      pressBack();
+
+      // Back goes to /, where the grid and every page tapped from it follow the rules of /.
+      expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+      expect(screen.getByText(subtitle)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'To Child' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Home description')).not.toBeInTheDocument();
+    },
+  );
+
+  it('starts a ?mode= entry on its page already in the first render', () => {
+    // Like the real feature tree, an empty page stack would resolve to the home page for that render.
+    mockState.homeFallback = true;
+    mockState.isEmbedded = true;
+    mockState.appParams = { mode: 'child' };
+    setup('/');
+
+    expect(mockState.layouts.length).toBeGreaterThan(0);
+    expect(mockState.layouts.every((layout) => layout.title === 'Child header')).toBe(true);
+  });
+
+  it('still steps back inside a sign-in route before it leaves it', () => {
+    mockState.homeFallback = true;
+    mockState.pages.login.tiles = [
+      { id: 'login-with-crypto-wallet', img: 'crypto.jpg', next: { page: 'wallets' } },
+      { id: 'login-with-mail', img: 'mail.jpg', wallet: { type: 'Mail' } },
+    ];
+    setup('/login', true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
+    expect(screen.getByRole('button', { name: 'Phantom' })).toBeInTheDocument();
+
+    pressBack();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Email' }));
+    expect(screen.getByText('wallet:Mail')).toBeInTheDocument();
+    pressBack();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
+
+    pressBack();
+    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+  });
+
   it('keeps wallet filtering and source order in the labelled auth choices', () => {
     mockState.pages.wallets.tiles = [
       { id: 'metamask', img: 'mm.jpg', wallet: { type: 'MetaMask', blockchain: 'Bitcoin' } },
@@ -919,7 +992,8 @@ describe('HomeScreen', () => {
     expect(screen.queryByText(/wallet:/)).not.toBeInTheDocument();
     pressBack();
     expect(mockGoBack).not.toHaveBeenCalled();
-    expect(screen.getByText('loading')).toBeInTheDocument();
+    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+    expect(image(container, 'mm.jpg')).not.toBeNull();
   });
 
   it('walks tiles forward, including a single-tile shortcut, a dead tile and a missing page', () => {

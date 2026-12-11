@@ -22,7 +22,10 @@ export const FEATURE_FLAG_NAMES = [
   'ultra', // DFX Ultra in the passkey wallet: the route /wallet/ultra and its Settings entry
   'walletPortfolio', // passkey wallet: total balance chart and asset list from the pre-computed wallet-api portfolio
   'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row and no sheet
-  'walletEmergencyWords', // passkey login: the emergency link to the recovery words without wallet-api (M-03 part A); off means no link
+  'hardwareWallets', // Ledger, Trezor and BitBox02 accounts in the wallet (/wallet/hardware): route, menu entry and requests
+  'walletCreateOnError', // passkey login: "Create a new wallet" on the error card of a failed login; off means only Try again
+  'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
+  'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

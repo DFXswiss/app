@@ -288,7 +288,7 @@ function fundingTransaction(from: string): bitcoin.Transaction {
 }
 
 // A wallet-api prepare answer the SDK verifies: one input of the first offered address holding the
-// account's balance, the destination and the change to the requested change address.
+// account's balance (with its previous transaction), the destination and the change to the requested change address.
 export function preparedPayment(raw: string | null): Record<string, unknown> {
   const request = parseBody(raw);
   const addresses = Array.isArray(request.addresses) ? (request.addresses as string[]) : [];
@@ -437,12 +437,12 @@ export async function openDesk(
   await waitForPlatform(page);
 }
 
-// wallet-api registers without an e-mail. "Open a new account" opens the welcome step with the editable wallet
+// wallet-api registers without an e-mail. "Create a new wallet" opens the welcome step with the editable wallet
 // name; its "Create wallet" button starts the passkey ceremony.
 export async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have an account?')).toBeVisible();
-  await page.getByRole('button', { name: 'Open a new account' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
 }

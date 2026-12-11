@@ -4,11 +4,24 @@
 
 Wähle beim DFX-Login **DFX Wallet** und entsperre die Wallet über die Passkey-Anmeldung.
 
+Lädst du die Seite neu oder öffnest die Wallet in einem neuen Tab desselben Browsers, bleibt sie offen, ohne erneute
+Passkey-Anmeldung, solange die Sitzung gültig ist (höchstens 12 Stunden nach der Anmeldung; wo eingeschaltet). Der
+Browser behält dafür die Wiederherstellungswörter nur verschlüsselt: mit einem Schlüssel, den kein Skript exportieren
+kann, und mit einem Geheimnis der Sitzung, das der Wallet-Server nur herausgibt, solange die Sitzung gültig ist. Eine
+Kopie des Browserprofils öffnet die Wörter nach dem Ende der Sitzung deshalb nicht. Solange die Sitzung gültig ist,
+kann aber Schadcode auf der Seite (etwa eine bösartige Browser-Erweiterung) die Wallet öffnen; melde dich mit **Use
+another passkey** ab, wenn du ein fremdes oder geteiltes Gerät verlässt. **Use another
+passkey** in den Einstellungen, das Sperren des Passkeys und eine DFX-Abmeldung beenden das: Danach fragt die Wallet
+wieder nach dem Passkey. Ist die Sitzung abgelaufen, erscheint die Passkey-Anmeldung. Weitere Wallets
+(**Manage wallets** in den Einstellungen, wo eingeschaltet) zeigt die Wallet nach dem Neuladen nicht: Ihr Schlüssel
+kommt aus der Passkey-Anmeldung und bleibt nur im Speicher des Tabs. Wähle **Use another passkey** und melde dich mit
+dem Passkey an, dann sind sie wieder da.
+
 ![Anmeldung mit Wallet-Vorschau und der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-darwin.png)
 
-Lehnst du die Passkey-Anfrage ab, zeigt die Kontenwahl oben dieselbe Wallet-Karte ohne Namen und fragt, ob du schon
-ein Konto hast. Für eine neue Wallet wählst du dort **Open a new account**, gibst einen Namen ein und bestätigst
-**Create wallet**.
+Lehnst du die Passkey-Anfrage ab, zeigt die Auswahl oben dieselbe Wallet-Karte ohne Namen und fragt **Do you already
+have a DFX wallet?**. Mit **Log in with existing wallet** meldest du dich mit dem Passkey einer bestehenden Wallet an.
+Für eine neue Wallet wählst du **Create a new wallet**, gibst einen Namen ein und bestätigst **Create wallet**.
 
 ![Willkommensschritt mit Wallet-Vorschau, Namensfeld und Schaltfläche Create wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-chromium-darwin.png)
 
@@ -20,8 +33,11 @@ Byte belegen. Bei ungültigem Namen erscheint die Fehlermeldung rot unter dem Hi
 Lehnt die Wallet den Namen ab, steht der Fehler im Willkommensschritt rot unter dem Hinweis zum Namen. Brichst du die
 Passkey-Abfrage ab, kommst du mit demselben Namen in den Willkommensschritt zurück. Zeigt das Erstellen eine
 Fehlerkarte, wähle **Try again**. Ein eigener Hinweis erscheint, wenn der gewählte
-Passkey keine Wallet speichern kann. Passt der Passkey nicht zu den Adressen dieses Kontos, öffnet sich die Wallet
-nicht; auch das nennt ein eigener Hinweis, und **Try again** versucht es erneut.
+Passkey keine Wallet speichern kann. Passt der Passkey nicht zu den Adressen dieser Wallet, öffnet sich die Wallet
+nicht; auch das nennt ein eigener Hinweis, und **Try again** versucht es erneut. Kann die Wallet zu einem Fehler
+etwas Bestimmtes sagen, steht ein eigener verständlicher Satz da, zum Beispiel **The wallet service cannot be reached
+right now. Your bitcoin is safe. Check your connection and try again in a moment.** Jeder andere Fehler zeigt
+**Something went wrong. Your bitcoin is safe. Please try again.**; eine technische Meldung erscheint nie.
 
 ![Registrierungsfehler mit einem Hinweis und der Schaltfläche Try again](../screenshots/baseline/passkey-login.spec.ts-passkey-login-error-chromium-darwin.png)
 
@@ -40,9 +56,14 @@ Falls sich die Wallet mit dem gewählten Passkey nicht öffnen lässt, wähle **
 
 ![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-darwin.png)
 
+Zeigt die Anmeldung eine Fehlerkarte, wählst du **Try again** für einen neuen Versuch oder, wo die Funktion
+eingeschaltet ist (vorerst nur Develop), **Create a new wallet** für eine neue Wallet: Das führt in denselben
+Willkommensschritt wie auf der Wahl, und **Back** bringt dich zur Fehlerkarte zurück. Nach einem fehlgeschlagenen Erstellen fehlt diese zweite Schaltfläche, weil **Try again** die Wallet
+dort schon mit dem gewählten Namen erneut erstellt.
+
 Wenn DFX zu einem Passkey keine Wallet findet, kannst du die Anmeldung wiederholen oder eine neue Wallet erstellen.
 
-![Hinweis für einen Passkey ohne zugeordnete Wallet mit den Aktionen Try again und Open a new account](../screenshots/baseline/passkey-login.spec.ts-passkey-login-unknown-chromium-darwin.png)
+![Hinweis für einen Passkey ohne zugeordnete Wallet mit den Aktionen Try again und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-unknown-chromium-darwin.png)
 
 Ein Hinweis mit **Close** zeigt dir, wenn dein Browser oder dein Betriebssystem keine Passkey-Anmeldung erlaubt.
 
@@ -118,8 +139,9 @@ Wallet noch synchronisiert, fragt die App bis zu zwölfmal im Abstand von fünf 
 
 ![Empfangsseite, bevor wallet-api einen Empfangsindex genannt hat](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-pending-chromium-linux.png)
 
-Die Kachel **Bank purchase** führt nach erfolgreicher DFX-Anmeldung zur DFX-Kaufseite (/buy), als neuer Eintrag im
-Verlauf: **Zurück** im Browser führt wieder hierher. Sie bleibt in jedem Zustand
+Die Kachel **Bank purchase** führt nach erfolgreicher DFX-Anmeldung zur Wallet-Seite **Buy** (/wallet/buy), als neuer
+Eintrag im Verlauf: **Back** auf der Seite und **Zurück** im Browser führen wieder hierher. Die Seite gehört zur Wallet
+(siehe [Kaufen und Verkaufen in der Wallet](#kaufen-und-verkaufen-in-der-wallet)). Sie bleibt in jedem Zustand
 dieser Seite im Bild. Solange die Wallet noch lädt, gibt es keine Adresskarte, und **Bank purchase** ist
 sichtbar und deaktiviert. Kann die Adresse nicht gelesen werden, fehlt die Adresskarte, über der Fläche steht die
 Fehlermeldung rot, und **Bank purchase** bleibt sichtbar und deaktiviert.
@@ -155,8 +177,8 @@ Wähle **Send**. Die Seite öffnet direkt die Kamera mit dem Hinweis **Point the
 Darunter stehen genau vier Kacheln in einer Reihe: **Paste**, **Enter**, **Contacts** und **To bank**.
 **Contacts** ist sichtbar und immer deaktiviert. **Back** in der Kopfzeile führt zur Wallet-Startseite zurück.
 
-**To bank** öffnet nach der DFX-Anmeldung den Verkauf (/sell) als neuen Eintrag im Verlauf; bezahlt wird er über
-dieselbe Zahlungsstrecke wie ein Senden aus der Wallet. Einen Tausch bietet
+**To bank** öffnet nach der DFX-Anmeldung die Wallet-Seite **Sell** (/wallet/sell) als neuen Eintrag im Verlauf;
+bezahlt wird der Verkauf über dieselbe Zahlungsstrecke wie ein Senden aus der Wallet. Einen Tausch bietet
 die Wallet nicht an; auf dem Tausch-Bildschirm bietet sie keine Zahlung an, dort stehen die Einzahlungsadresse und,
 wenn die DFX API eine Zahlungsanforderung liefert, deren QR-Code für die manuelle Überweisung. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, ist beschäftigt markiert
 und deaktiviert. Solange sind auch **Paste** und **Enter** deaktiviert, und ein gescannter QR-Code wird nicht
@@ -193,8 +215,18 @@ or paste or enter the address below.** und der Schaltfläche **Allow camera**. D
 
 ![Telefon bei abgelehnter Kamera mit Allow camera und den vier Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-denied-chromium-darwin.png)
 
-Kann der Browser keinen QR-Code lesen, steht **QR scanning is not available in this browser.** Es gibt dann
-keine Schaltfläche **Allow camera**.
+Jeder Browser mit Kamera scannt: mit seinem eigenen `BarcodeDetector`, wo dieser QR-Codes liest (Chromium auf
+Android, ChromeOS und macOS), sonst mit dem QR-Decoder der App (jsQR; Safari, Firefox, Chrome unter Windows und
+Linux, Webviews). Beide lesen die Bilder der Kamera nur auf dem Gerät.
+
+Kann die Seite gar keine Kamera öffnen, sagt die Fläche warum, ohne Schaltfläche **Allow camera**; die vier Kacheln
+bleiben darunter:
+
+- Die Seite läuft ohne sichere Verbindung (HTTP): **QR scanning needs a secure connection (HTTPS). Paste or enter
+  the address below.**
+- Das Gerät hat keine Kamera: **No camera was found. Paste or enter the address below.**
+- Der Browser oder die Webview gibt Seiten keinen Zugriff auf die Kamera: **QR scanning is not available in this
+  browser.**
 
 ![Desktop ohne QR-Scannen im Browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-scan-unsupported-chromium-darwin.png)
 
@@ -306,16 +338,16 @@ Während die bestätigte Zahlung gesendet wird, ist die Schaltfläche **Sending�
 Schlägt die Vorbereitung fehl, bevor du bestätigst, und nennt wallet-api die Ablehnung nicht endgültig (eine
 wiederholbare Ablehnung wie `AccountSyncPending`, eine fehlende Antwort oder ein Fehler des Geräts), steht **The
 payment could not be prepared** mit **Nothing was sent. Try again.** und der Schaltfläche **Try again**. Das gilt auch nach einem Wechsel der Gebühr oder
-einem geänderten Betrag: Betrag und Gebühr der vorherigen Prüfung stehen dann nicht mehr da. Jede Meldung von wallet-api oder vom Passkey
-erscheint darunter als eigener Satz, ausser **Something went wrong. Please try again.**, das den Hinweis nur
-wiederholen würde.
+einem geänderten Betrag: Betrag und Gebühr der vorherigen Prüfung stehen dann nicht mehr da. Der Grund steht
+darunter als eigener verständlicher Satz (der Satz von wallet-api oder der Satz zum Fehlercode), ausser
+**Something went wrong. Your bitcoin is safe. Please try again.**, das den Hinweis nur wiederholen würde.
 
 ![Vorbereitung fehlgeschlagen am Desktop mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-error-chromium-darwin.png)
 
 ![Vorbereitung fehlgeschlagen auf dem Telefon mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-error-chromium-darwin.png)
 
-Schlägt es nach der Bestätigung fehl, bevor die signierte Zahlung eingereicht ist, ist die echte Meldung der Titel.
-Es gibt keinen Hinweis und kein **Try again**. **Back** führt zum Betrag zurück.
+Schlägt es nach der Bestätigung fehl, bevor die signierte Zahlung eingereicht ist, ist der Satz zum Fehler der
+Titel, nie die technische Meldung. Es gibt keinen Hinweis und kein **Try again**. **Back** führt zum Betrag zurück.
 
 ![Fehler nach der Bestätigung am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-confirmed-error-chromium-darwin.png)
 
@@ -325,7 +357,8 @@ Schlägt das Einreichen der signierten Zahlung fehl, zeigt die Seite die Antwort
 nichts selbst nach einem Code. Bei `submit-unknown` (der Ausgang ist offen) steht **The payment may have been sent.**
 mit **Try again submits this same payment again.** Lehnt wallet-api ab, steht ihr Satz für dich (`userMessage`),
 zum Beispiel **Another payment from your account is still being sent. Please wait until it is sent or has failed.**;
-eine Ablehnung ohne diesen Satz zeigt **The payment was refused.** Einen Code zeigt die Seite nie. **Try again** gibt
+eine Ablehnung ohne diesen Satz zeigt **The payment was refused.** mit dem Satz zum Grund der Ablehnung
+darunter, wenn es dafür einen gibt. Einen Code zeigt die Seite nie. **Try again** gibt
 es bei `submit-unknown` und dort, wo wallet-api die Ablehnung als wiederholbar meldet (`retryable`); es reicht
 dieselbe signierte Zahlung noch einmal ein (`submit()` des Pakets mit derselben Vorbereitung) und bereitet keine neue
 vor; dabei steht **Sending…**, danach die Zahlungsbestätigung oder wieder die Antwort. Eine endgültige Ablehnung
@@ -345,6 +378,10 @@ payments**. Nach einer fehlgeschlagenen Zahlung lädt die Startseite die Kontoan
 
 ![submit-refused auf dem Telefon mit der Antwort von wallet-api](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-refused-chromium-darwin.png)
 
+![submit-refused am Desktop ohne Satz von wallet-api, mit dem Grund der Ablehnung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-refused-reason-chromium-darwin.png)
+
+![submit-refused auf dem Telefon ohne Satz von wallet-api, mit dem Grund der Ablehnung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-refused-reason-chromium-darwin.png)
+
 ### Zahlungsbestätigung
 
 **Payment sent**, der Betrag in Sats, **To** mit der kurzen Adresse, **Status** **Waiting for confirmation**,
@@ -361,14 +398,47 @@ abgeschickt, bleibt der Satz **This payment was already submitted.**
 
 ![Payment sent bei 390×560](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h560-chromium-darwin.png)
 
-Die früheren Adressen /wallet/buy und /wallet/sell sind keine eigenen Seiten mehr: Sie zeigen Empfangen bzw. Senden,
-melden sich beim Öffnen bei DFX an und ersetzen sich danach durch /buy bzw. /sell. Schlägt die Anmeldung fehl, bleibt
-die Seite stehen und zeigt **DFX could not be reached** wie die Kacheln.
-
 Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bleiben auf der Startseite **Settings**,
 **Receive** und **Send** gesperrt. **Bank purchase** und **To bank** sind dann ebenfalls deaktiviert; ein Verkauf an
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
 Passkey-Wallet nicht bezahlt.
+
+## Kaufen und Verkaufen in der Wallet
+
+Diese Seiten stehen hinter dem Schalter `walletTradePages` (an in Develop und lokal, aus in Staging und Production).
+Solange er aus ist, führen **Bank purchase** und **To bank** wie bisher nach der DFX-Anmeldung auf /buy bzw. /sell der
+App, und /wallet/buy und /wallet/sell ersetzen sich nach ihrer Anmeldung durch diese Seiten.
+
+**Buy** (/wallet/buy) und **Sell** (/wallet/sell) sind eigene Seiten der Wallet, mit der Kopfzeile der Wallet und
+**Back** zu **Receive** bzw. **Send**; Kauf und Verkauf selbst führen nicht in die DFX-App. Ausnahmen sind die Wege,
+die das Formular der App auch hat: Hinweise auf eine nötige Identifizierung (KYC) und fehlende Personendaten führen
+auf die KYC- bzw. Profilseite der App, ebenso die persönliche IBAN beim Kauf, eine abgelaufene DFX-Anmeldung,
+«I am already verified with DFX» (/link), die Support-Anfrage aus einem Kursfehler und beim Hinzufügen einer IBAN
+sowie /connect beim Hinzufügen einer IBAN.
+Inhaltlich sind es dieselben Formulare wie unter /buy und /sell der App (Betrag, Währung, Wechselkurs und Gebühren,
+beim Verkauf die IBAN), mit einem Unterschied: Die Seiten zeigen keine Blockchain-Adresse und fragen nach keiner.
+
+- **Buy** bietet nur die Assets der Blockchain des Wallet-Netzes an (Bitcoin; auf einem Regtest-Host Bitcoin Regtest). Die
+  Wallet meldet sich mit ihrer eigenen
+  DFX-Anmeldeadresse bei DFX an; an diese Adresse zahlt DFX den Kauf aus. Es gibt keine Adressauswahl und keine
+  Empfangsadresse im Bild. Die Seite zeigt die Bankangaben für die Überweisung wie in der App; **Close** auf dem
+  Abschluss führt zurück zur Wallet-Startseite.
+- **Sell** zeigt keine Einzahlungsadresse und keinen QR-Code. Statt der Adresse steht dort, dass die Wallet den Betrag
+  nach der Bestätigung selbst an DFX sendet und DFX den Erlös auf die gewählte IBAN auszahlt. **Complete transaction in
+  your wallet** zahlt aus der Wallet über dieselbe Zahlungsstrecke wie ein Senden. Die IBAN-Auswahl öffnet sich als
+  Dialog, den ein Klick daneben oder Escape schliesst. Schlägt die Zahlung fehl, steht dort **The payment from your
+  wallet failed. Please try again.**; eine manuelle Überweisung bietet die Seite nie an. Scheitert eine schon
+  unterschriebene Zahlung beim Einreichen, zeigt die Seite nur noch diesen Auftrag mit **The payment may have been
+  sent.** (bzw. **The payment was refused.**) und **Try again**, das dieselbe Zahlung erneut einreicht; das gilt auch
+  nach dem Verlassen und erneuten Öffnen der Seite, solange die Wallet offen bleibt. **Close** auf dem Abschluss führt
+  zurück zur Wallet-Startseite.
+
+Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die Passkey-Wallet mit
+ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem
+Entsperren selbst bei DFX an und bleibt auf derselben Adresse; bis dahin steht dort **Connecting to your DFX account…**.
+Schlägt die Anmeldung fehl, zeigt die Seite **DFX could not be reached** mit **Your wallet is fine. Try again in a
+moment.** und **Try again**. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
+**Back** ist gesperrt; danach meldet sie sich von selbst an.
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.

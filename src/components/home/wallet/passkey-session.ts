@@ -2,8 +2,10 @@ import type { KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import type { WalletManagement } from './passkey-wallet-management';
 
-// The open passkey stays in this tab. It is not written to localStorage, sessionStorage or a cookie.
-// Keys, the wallet session token, and any in-flight payment disappear when the tab closes.
+// The open passkey lives in this tab's memory. It is not written to localStorage, sessionStorage or a cookie; keys,
+// the further wallets and any in-flight payment disappear when the tab closes. Only passkey-reload.ts keeps a copy for
+// the next load of this browser, in the wallet's IndexedDB store, for at most 12 hours: the session token and, for a
+// PRF wallet, its words encrypted (see "Reload of the passkey wallet" in CONTRIBUTING.md); /wallet restores it on mount.
 export interface OpenPasskey {
   // wallet-api session token. It is never the DFX customer session; that one lives in the SDK session.
   token: string;
@@ -147,6 +149,24 @@ export function clearDeskSendProgress(session: OpenPasskey | undefined): void {
   if (!session || deskSend?.kind !== 'desk' || deskSend.operation || !sameSession(deskSend.session, session)) return;
   deskSend = undefined;
   publishDeskSend();
+}
+
+// A sell payment of this tab that failed after signing (submit-unknown or submit-refused), kept for the open session
+// it was signed in until it is submitted again: the sell screen stores it here, so leaving the page (browser history,
+// a session change that unmounts the form) and coming back restores it instead of offering a second payment. Like the
+// keys it lives in tab memory only. The record is opaque here; sell.screen.tsx owns its shape.
+let keptSell: { session: OpenPasskey; kept: unknown } | undefined;
+
+export function keepSellPayment(session: OpenPasskey, kept: unknown): void {
+  keptSell = { session, kept };
+}
+
+export function keptSellPayment(session: OpenPasskey | undefined): unknown {
+  return session && keptSell && sameSession(keptSell.session, session) ? keptSell.kept : undefined;
+}
+
+export function dropKeptSellPayment(session: OpenPasskey | undefined): void {
+  if (session && keptSell && sameSession(keptSell.session, session)) keptSell = undefined;
 }
 
 // Holds the tab for one revoke. A second revoke, or an in-flight payment, returns false and does not

@@ -80,6 +80,12 @@ export function getMode(pathName: string): SpecialMode | undefined {
 
 type Page = { page: string; allowedTiles: string[] | undefined };
 
+// The page stack a route starts with: the page of its special mode, else the page the app params name.
+function startPages(specialMode: SpecialMode | undefined, mode: string | undefined): Stack<Page> {
+  const page = specialMode ? SpecialModes[specialMode] : mode;
+  return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
+}
+
 const AuthTileLabelOverrides: Record<string, string> = {
   'login-with-crypto-wallet': 'Crypto wallet',
   'login-with-mail': 'Email',
@@ -146,7 +152,9 @@ function HomeScreenContent(): JSX.Element {
 
   const [connectTo, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
-  const [pages, setPages] = useState(new Stack<Page>());
+  // Starts on the route's page already in the first render: an empty stack would show the fallback page
+  // of the feature tree (the home service grid) for that render.
+  const [pages, setPages] = useState(() => startPages(getMode(pathname), appParams.mode));
   const connectToRef = useRef<Wallet | undefined>(undefined);
   // Counts the restarts of the wallet on a wallet page: Cancel and Back start the passkey wallet over
   // instead of leaving it.
@@ -220,9 +228,7 @@ function HomeScreenContent(): JSX.Element {
   }, [isInitialized, isLoggedIn, user, activeWallet, loginSuccessful, hasSession]);
 
   useEffect(() => {
-    const mode = specialMode ? SpecialModes[specialMode] : appParams.mode;
-    const stack = mode ? new Stack([{ page: mode, allowedTiles: undefined }]) : new Stack<Page>();
-    setPages(stack);
+    setPages(startPages(specialMode, appParams.mode));
   }, [appParams.mode, appParams.wallets, specialMode]);
 
   useEffect(() => {
@@ -292,6 +298,11 @@ function HomeScreenContent(): JSX.Element {
       connectTo || !CustodyAssets.includes(appParams.assetOut ?? '')
         ? goBack()
         : setConnectTo({ type: WalletType.ADDRESS });
+    } else if (specialMode && pages.size === 1) {
+      // Back on the first page of a sign-in route (/login, /login/wallet, /connect) leaves the route for /.
+      // Emptying the stack here would show the home service grid (Buy, Sell, Swap) inside the sign-in card,
+      // titled by the route, and every page tapped from there as well.
+      navigate('/', { replace: true });
     } else if (currentPageId) {
       setPages((p) => p.pop((i) => getPage(i.page, i.allowedTiles)?.tiles.length === 1));
     }

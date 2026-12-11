@@ -7,6 +7,13 @@ jest.mock('../components/home/wallet/passkey-portfolio', () => ({
   clearPortfolioCache: () => mockClearPortfolioCache(),
 }));
 
+import { lastUnshownErrorCode, passkeyErrorMessage } from '../components/home/wallet/passkey-error-text';
+
+const mockForgetOpenPasskey = jest.fn();
+jest.mock('../components/home/wallet/passkey-reload', () => ({
+  forgetOpenPasskey: () => mockForgetOpenPasskey(),
+}));
+
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
@@ -14,10 +21,11 @@ describe('lockOpenPasskey', () => {
   beforeEach(() => {
     mockClearChartCache.mockClear();
     mockClearPortfolioCache.mockClear();
+    mockForgetOpenPasskey.mockClear();
     setOpenPasskey(undefined);
   });
 
-  it('wipes the key ring, closes the session and drops the cached chart and portfolio', () => {
+  it('wipes the key ring, closes the session, drops the cached chart and portfolio and what a reload would open', () => {
     const wipe = jest.fn();
     setOpenPasskey({
       token: 'token',
@@ -31,6 +39,7 @@ describe('lockOpenPasskey', () => {
     expect(getOpenPasskey()).toBeUndefined();
     expect(mockClearChartCache).toHaveBeenCalledTimes(1);
     expect(mockClearPortfolioCache).toHaveBeenCalledTimes(1);
+    expect(mockForgetOpenPasskey).toHaveBeenCalledTimes(1);
   });
 
   it('wipes the slot key of the further wallets with the key ring', () => {
@@ -68,7 +77,8 @@ describe('lockOpenPasskey', () => {
     expect(getOpenPasskey()).toBeUndefined();
   });
 
-  it('closes a session without a key ring and does nothing harmful when none is open', () => {
+  // A DFX logout on a page that never opened the wallet still removes the session a reload would open.
+  it('closes a session without a key ring and removes the kept session also when none is open', () => {
     setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
     lockOpenPasskey();
     expect(getOpenPasskey()).toBeUndefined();
@@ -77,5 +87,17 @@ describe('lockOpenPasskey', () => {
     expect(getOpenPasskey()).toBeUndefined();
     expect(mockClearChartCache).toHaveBeenCalledTimes(2);
     expect(mockClearPortfolioCache).toHaveBeenCalledTimes(2);
+    expect(mockForgetOpenPasskey).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets the code of the last error that showed the general sentence, so the next wallet's diagnostic does not carry it", () => {
+    setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
+    // AddressConflict has no text of its own: it shows the general sentence and is kept for the next diagnostic.
+    passkeyErrorMessage({ statusCode: 409, code: 'AddressConflict', message: 'AddressConflict' });
+    expect(lastUnshownErrorCode()).toBe('AddressConflict');
+
+    lockOpenPasskey();
+
+    expect(lastUnshownErrorCode()).toBeUndefined();
   });
 });
