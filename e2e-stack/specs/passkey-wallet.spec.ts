@@ -904,7 +904,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
 
     // With a tradable account the buy gets a real quote and an order on the wallet's own account.
-    const user = await makeTradeReady(page, address);
+    await makeTradeReady(page, address);
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
     const buyQuotes = recordQuotes(page, '/v1/buy/paymentInfos');
     await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
