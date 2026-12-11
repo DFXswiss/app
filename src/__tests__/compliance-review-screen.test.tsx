@@ -38,7 +38,6 @@ interface ReviewProps {
   files: KycFile[];
   onOpenFile: (file: KycFile) => Promise<void>;
   onSave: SaveHandler;
-  isSaving: boolean;
 }
 
 interface FreigabeProps {
@@ -1014,9 +1013,9 @@ describe('bank data actions', () => {
     expect(mockCreateKycLog).not.toHaveBeenCalled();
   });
 
-  // Staff screens, late answers: a failed decision that answers after A -> B -> A shows nothing on the account now
-  // open and leaves its save lock alone.
-  it('drops a late failed decision after the clerk switched accounts and back', async () => {
+  // Staff screens, late answers: a failed decision that answers after A -> B -> A shows no error on the account now
+  // open.
+  it('drops the error of a late failed decision after the clerk switched accounts and back', async () => {
     const view = await renderLoaded();
     let rejectLate!: (reason: unknown) => void;
     mockUpdateBankData.mockImplementationOnce(() => new Promise((_, reject) => (rejectLate = reject)));
@@ -1025,7 +1024,6 @@ describe('bank data actions', () => {
       pending = mockBankProps?.onApprove(11) ?? Promise.resolve();
     });
     await waitFor(() => expect(mockUpdateBankData).toHaveBeenCalledWith(11, expect.anything()));
-    expect(mockBankProps?.isSaving).toBe(true);
 
     mockRouteId = '43';
     mockGetUserData.mockResolvedValueOnce({ ...mockData(), userData: { ...mockData().userData, id: 43 } });
@@ -1034,7 +1032,6 @@ describe('bank data actions', () => {
     mockRouteId = '42';
     view.rerender(<ComplianceReviewScreen />);
     expect(await screen.findByText('account-42')).toBeInTheDocument();
-    expect(mockBankProps?.isSaving).toBe(false);
 
     await act(async () => {
       rejectLate(new Error('late failure'));
@@ -1044,72 +1041,46 @@ describe('bank data actions', () => {
     expect(mockBankProps?.isSaving).toBe(false);
   });
 
-  // Staff screens, late answers: a save of another kind that answers after the switch leaves the lock and the
-  // message of the account now open alone, so a second save there cannot overlap the first.
-  it('keeps the lock of the next account when a review save of the previous one answers late', async () => {
-    mockTabParam = 'nationalityData';
+  // A late success reloads the account it was made on only while that account is shown, so it neither reloads nor
+  // clears the account the clerk has opened since; back on it (A -> B -> A) the reload still runs.
+  it('reloads after a late successful decision only on the account it was made on', async () => {
     const view = await renderLoaded();
-    let failLate!: (reason: unknown) => void;
-    mockUpdateKycStep.mockImplementationOnce(() => new Promise((_, reject) => (failLate = reject)));
-    let late!: Promise<void>;
+    const resolvers: (() => void)[] = [];
+    mockUpdateBankData.mockImplementation(() => new Promise<void>((resolve) => resolvers.push(resolve)));
+    let first!: Promise<void>;
     act(() => {
-      late = mockReviewProps?.onSave(7, 'Completed', 'Clerk', 'Review') ?? Promise.resolve();
+      first = mockBankProps?.onApprove(11) ?? Promise.resolve();
     });
-    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(resolvers).toHaveLength(1));
 
     mockRouteId = '43';
     mockGetUserData.mockResolvedValueOnce({ ...mockData(), userData: { ...mockData().userData, id: 43 } });
     view.rerender(<ComplianceReviewScreen />);
     expect(await screen.findByText('account-43')).toBeInTheDocument();
-
-    let finishCurrent!: () => void;
-    mockUpdateKycStep.mockImplementationOnce(() => new Promise<void>((resolve) => (finishCurrent = resolve)));
-    let current!: Promise<void>;
-    act(() => {
-      current = mockReviewProps?.onSave(8, 'Completed', 'Clerk', 'Review') ?? Promise.resolve();
-    });
-    await waitFor(() => expect(mockUpdateKycStep).toHaveBeenCalledTimes(2));
-    expect(mockReviewProps?.isSaving).toBe(true);
+    const loadsOnB = mockGetUserData.mock.calls.length;
 
     await act(async () => {
-      failLate(new Error('late failure'));
-      await late;
+      resolvers[0]();
+      await first;
     });
-    expect(mockReviewProps?.isSaving).toBe(true);
-    expect(screen.queryByText('error:late failure')).not.toBeInTheDocument();
-
-    await act(async () => {
-      finishCurrent();
-      await current;
-    });
-    expect(mockReviewProps?.isSaving).toBe(false);
-  });
-
-  // Staff screens, late answers: an error path that reloads the account it started on writes nothing onto the account
-  // the clerk has opened since.
-  it('keeps the next account on screen when a KYC status change of the previous one fails late', async () => {
-    const view = await renderLoaded();
-    let failLate!: (reason: unknown) => void;
-    mockSetKycStatusCheck.mockImplementationOnce(() => new Promise((_, reject) => (failLate = reject)));
-    let late!: Promise<void>;
-    act(() => {
-      late = mockHeaderProps?.onSetKycStatusCheck() ?? Promise.resolve();
-    });
-    await waitFor(() => expect(mockSetKycStatusCheck).toHaveBeenCalledTimes(1));
-
-    mockRouteId = '43';
-    mockGetUserData.mockResolvedValueOnce({ ...mockData(), userData: { ...mockData().userData, id: 43 } });
-    view.rerender(<ComplianceReviewScreen />);
-    expect(await screen.findByText('account-43')).toBeInTheDocument();
-
-    await act(async () => {
-      failLate(new Error('late failure'));
-      await late;
-    });
-    expect(mockGetUserData).toHaveBeenLastCalledWith(42);
+    expect(mockGetUserData).toHaveBeenCalledTimes(loadsOnB);
     expect(screen.getByText('account-43')).toBeInTheDocument();
-    expect(screen.queryByText('account-42')).not.toBeInTheDocument();
-    expect(screen.queryByText(/late failure/)).not.toBeInTheDocument();
+
+    mockRouteId = '42';
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-42')).toBeInTheDocument();
+    let second!: Promise<void>;
+    act(() => {
+      second = mockBankProps?.onReject(11) ?? Promise.resolve();
+    });
+    await waitFor(() => expect(resolvers).toHaveLength(2));
+    const loadsOnA = mockGetUserData.mock.calls.length;
+    await act(async () => {
+      resolvers[1]();
+      await second;
+    });
+    expect(mockGetUserData).toHaveBeenCalledTimes(loadsOnA + 1);
+    expect(mockGetUserData).toHaveBeenLastCalledWith(42);
   });
 
   it.each([

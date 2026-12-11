@@ -73,42 +73,19 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // invalidates every request still in flight.
   const fileRequestRef = useRef(0);
   // Raised on every account switch. A bank data decision whose answer arrives after a switch (also A → B → A) must
-  // not show its error or release the save lock of the account now open.
+  // not show its error on the account now open.
   const accountSwitchRef = useRef(0);
   if (userDataId !== shownId) {
     setShownId(userDataId);
     setData(undefined);
     setError(undefined);
     setIsLoading(true);
-    // the lock belongs to the account it was taken on
-    setIsSaving(false);
     accountSwitchRef.current += 1;
     // A customer's file must never stay open next to another customer's account
     setPreview(undefined);
     fileRequestRef.current += 1;
   }
   const { containerRef, splitPercent, handleSplitDrag } = useSplitPane();
-
-  // The error, the data and the save lock a handler may still set when its answer arrives: none after an account switch.
-  function ownAttempt(): {
-    setError: (message?: string) => void;
-    setData: (fresh: ComplianceUserData) => void;
-    release: () => void;
-  } {
-    const attempt = accountSwitchRef.current;
-    const isCurrent = (): boolean => accountSwitchRef.current === attempt;
-    return {
-      setError: (message?: string) => {
-        if (isCurrent()) setError(message);
-      },
-      setData: (fresh: ComplianceUserData) => {
-        if (isCurrent()) setData(fresh);
-      },
-      release: () => {
-        if (isCurrent()) setIsSaving(false);
-      },
-    };
-  }
 
   const loadData = useCallback(
     async (options?: { throwOnError?: boolean }): Promise<void> => {
@@ -200,9 +177,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
   }
 
   async function handleFreigabeSave(params: ComplianceReviewFreigabeSaveParams): Promise<void> {
-    const own = ownAttempt();
     setIsSaving(true);
-    own.setError(undefined);
+    setError(undefined);
     try {
       // 1. Save KycStep
       await updateKycStep(params.stepId, {
@@ -246,9 +222,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
       // 5. Reload data (now includes the new PDF)
       await loadData();
     } catch (e: unknown) {
-      own.setError(e instanceof Error ? e.message : 'Error saving');
+      setError(e instanceof Error ? e.message : 'Error saving');
     } finally {
-      own.release();
+      setIsSaving(false);
     }
   }
 
@@ -260,9 +236,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
     comment?: string,
     result?: string,
   ): Promise<void> {
-    const own = ownAttempt();
     setIsSaving(true);
-    own.setError(undefined);
+    setError(undefined);
     try {
       await updateKycStep(stepId, { status, comment, result });
 
@@ -284,9 +259,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
       await loadData();
     } catch (e: unknown) {
-      own.setError(e instanceof Error ? e.message : 'Error saving');
+      setError(e instanceof Error ? e.message : 'Error saving');
     } finally {
-      own.release();
+      setIsSaving(false);
     }
   }
 
@@ -297,16 +272,18 @@ export default function ComplianceReviewScreen(): JSX.Element {
     decision: { manualApproved: boolean; approved: boolean; status: string },
     fallbackError: string,
   ): Promise<void> {
-    const own = ownAttempt();
+    const attempt = accountSwitchRef.current;
+    const startedOn = routeIdRef.current;
     setIsSaving(true);
-    own.setError(undefined);
+    setError(undefined);
     try {
       await updateBankData(bankDataId, decision);
-      await loadData();
+      // reload only the account the decision was made on, also when the clerk came back to it (A → B → A)
+      if (routeIdRef.current === startedOn) await loadData();
     } catch (e: unknown) {
-      own.setError(e instanceof Error ? e.message : fallbackError);
+      if (accountSwitchRef.current === attempt) setError(e instanceof Error ? e.message : fallbackError);
     } finally {
-      own.release();
+      setIsSaving(false);
     }
   }
 
@@ -319,23 +296,22 @@ export default function ComplianceReviewScreen(): JSX.Element {
   }
 
   async function handleSetKycStatusCheck(): Promise<void> {
-    const own = ownAttempt();
     const currentKycStatus = account.userData.kycStatus;
     if (!userDataId || !currentKycStatus || currentKycStatus === KycStatus.CHECK) return;
 
     setIsSaving(true);
-    own.setError(undefined);
+    setError(undefined);
     try {
       try {
         await setKycStatusCheck(+userDataId, currentKycStatus as KycStatus);
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : typeof e === 'string' ? e : 'Unknown error';
-        own.setError(`KYC status could not be changed to Check: ${message}`);
+        setError(`KYC status could not be changed to Check: ${message}`);
         try {
-          own.setData(await getUserData(+userDataId));
+          setData(await getUserData(+userDataId));
         } catch (reloadError: unknown) {
           const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
-          own.setError(`KYC status could not be changed to Check: ${message}. Reload failed: ${reloadMessage}`);
+          setError(`KYC status could not be changed to Check: ${message}. Reload failed: ${reloadMessage}`);
         }
         return;
       }
@@ -344,17 +320,16 @@ export default function ComplianceReviewScreen(): JSX.Element {
         await loadData({ throwOnError: true });
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Unknown error';
-        own.setError(`KYC status was changed to Check, but the data refresh failed: ${message}`);
+        setError(`KYC status was changed to Check, but the data refresh failed: ${message}`);
       }
     } finally {
-      own.release();
+      setIsSaving(false);
     }
   }
 
   async function handleAmlUpdate(tx: TransactionInfo, update: AmlCheckUpdate, clerk: string): Promise<void> {
-    const own = ownAttempt();
     setIsSaving(true);
-    own.setError(undefined);
+    setError(undefined);
     try {
       const isBc = tx.buyCryptoId != null;
       const table = isBc ? 'buyCrypto' : 'buyFiat';
@@ -370,16 +345,15 @@ export default function ComplianceReviewScreen(): JSX.Element {
       }
       await loadData();
     } catch (e: unknown) {
-      own.setError(e instanceof Error ? e.message : 'Error saving');
+      setError(e instanceof Error ? e.message : 'Error saving');
     } finally {
-      own.release();
+      setIsSaving(false);
     }
   }
 
   async function handleAmlReset(tx: TransactionInfo, clerk: string): Promise<void> {
-    const own = ownAttempt();
     setIsSaving(true);
-    own.setError(undefined);
+    setError(undefined);
     const isBc = tx.buyCryptoId != null;
     const table = isBc ? 'buyCrypto' : 'buyFiat';
     try {
@@ -394,11 +368,11 @@ export default function ComplianceReviewScreen(): JSX.Element {
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Error resetting';
         try {
-          if (userDataId) own.setData(await getUserData(+userDataId));
-          own.setError(message);
+          if (userDataId) setData(await getUserData(+userDataId));
+          setError(message);
         } catch (reloadError: unknown) {
           const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
-          own.setError(`${message}. Reload failed: ${reloadMessage}`);
+          setError(`${message}. Reload failed: ${reloadMessage}`);
         }
         return;
       }
@@ -422,22 +396,21 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
       try {
         await loadData({ throwOnError: true });
-        if (logWarning) own.setError(logWarning);
+        if (logWarning) setError(logWarning);
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Unknown error';
-        own.setError(`${logWarning ? `${logWarning}. ` : 'AML check was reset, but '}Data refresh failed: ${message}`);
+        setError(`${logWarning ? `${logWarning}. ` : 'AML check was reset, but '}Data refresh failed: ${message}`);
       }
     } finally {
-      own.release();
+      setIsSaving(false);
     }
   }
 
   async function handleAmlReviewReset(tx: TransactionInfo): Promise<void> {
-    const own = ownAttempt();
     if (tx.buyCryptoId == null || !tx.amlCheck) return;
 
     setIsSaving(true);
-    own.setError(undefined);
+    setError(undefined);
     try {
       try {
         await resetBuyCryptoReviewAml(tx.buyCryptoId, {
@@ -447,11 +420,11 @@ export default function ComplianceReviewScreen(): JSX.Element {
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Error resetting';
         try {
-          if (userDataId) own.setData(await getUserData(+userDataId));
-          own.setError(message);
+          if (userDataId) setData(await getUserData(+userDataId));
+          setError(message);
         } catch (reloadError: unknown) {
           const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
-          own.setError(`${message}. Reload failed: ${reloadMessage}`);
+          setError(`${message}. Reload failed: ${reloadMessage}`);
         }
         return;
       }
@@ -460,10 +433,10 @@ export default function ComplianceReviewScreen(): JSX.Element {
         await loadData({ throwOnError: true });
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Unknown error';
-        own.setError(`AML check was reset, but the data refresh failed: ${message}`);
+        setError(`AML check was reset, but the data refresh failed: ${message}`);
       }
     } finally {
-      own.release();
+      setIsSaving(false);
     }
   }
 
