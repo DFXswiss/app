@@ -43,6 +43,11 @@ Falls sich die Wallet mit dem gewählten Passkey nicht öffnen lässt, wähle **
 
 ![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-darwin.png)
 
+Zeigt die Anmeldung eine Fehlerkarte, wählst du **Try again** für einen neuen Versuch oder, wo die Funktion
+eingeschaltet ist (vorerst nur Develop), **Create a new wallet** für eine neue Wallet: Das führt in denselben
+Willkommensschritt wie auf der Wahl, und **Back** bringt dich zur Fehlerkarte zurück. Nach einem fehlgeschlagenen Erstellen fehlt diese zweite Schaltfläche, weil **Try again** die Wallet
+dort schon mit dem gewählten Namen erneut erstellt.
+
 Wenn DFX zu einem Passkey keine Wallet findet, kannst du die Anmeldung wiederholen oder eine neue Wallet erstellen.
 
 ![Hinweis für einen Passkey ohne zugeordnete Wallet mit den Aktionen Try again und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-unknown-chromium-darwin.png)

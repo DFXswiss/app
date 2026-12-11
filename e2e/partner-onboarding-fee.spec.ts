@@ -6,8 +6,8 @@ import { queryOne } from '../e2e-stack/specs/fixtures/db';
  * E2E Visual Regression Tests: Partner onboarding fee
  *
  * Route:
- *   - /partner/onboarding-fee (whoever the API grants the partnerOnboardingFee capability: Partner,
- *     Admin and SuperAdmin)
+ *   - /partner/onboarding-fee (whoever the API grants the canManagePartnerOnboardingFee capability:
+ *     Partner, Admin and SuperAdmin)
  *
  * Runs against a real local API (see CONTRIBUTING.md, "Visual regression tests"). The screen loads
  * the suggested fee amounts and the capability from the API, so the fixture logs in a deterministic
@@ -34,8 +34,8 @@ const REQUIRED_ENV = ['E2E_API_URL', 'E2E_FRONTEND_URL', 'E2E_PG_HOST', 'E2E_PG_
 
 /**
  * An Admin uses the partner endpoints on the API's staff path, which requires the staff KYC
- * clearance; without it the API reports the partnerOnboardingFee capability as not available and the
- * screen sends the Admin away. This project has no global setup, so the step is taken here, like
+ * clearance; without it the API reports canManagePartnerOnboardingFee as false and the screen sends
+ * the Admin away. This project has no global setup, so the step is taken here, like
  * ensureStaffKycClearance of e2e-stack/specs/dashboard-financial.spec.ts: a verified name on the
  * account (loginAs sets it), then wait until the API's clearance job put the account into the
  * staffKycClearance setting and the API, which refreshes its set from that setting, grants the
@@ -60,9 +60,9 @@ async function ensureStaffKycClearance(address: string, jwt: string): Promise<vo
         headers: { Authorization: `Bearer ${jwt}` },
       });
       const user = response.ok
-        ? ((await response.json()) as { capabilities?: { partnerOnboardingFee?: { available?: boolean } } })
+        ? ((await response.json()) as { capabilities?: { canManagePartnerOnboardingFee?: unknown } })
         : undefined;
-      if (user?.capabilities?.partnerOnboardingFee?.available === true) return;
+      if (user?.capabilities?.canManagePartnerOnboardingFee === true) return;
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }

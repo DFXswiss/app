@@ -1,6 +1,6 @@
 // Unit tests for every exported guard in guard.hook.ts: allowed roles stay put, foreign roles
 // and logged-out sessions navigate to the redirect path. usePartnerOnboardingFeeGuard follows the
-// API's partnerOnboardingFee capability instead of a role. useDebugQueryGuard is pinned against the API's
+// API's canManagePartnerOnboardingFee capability instead of a role. useDebugQueryGuard is pinned against the API's
 // RoleGuard(UserRole.DEBUG) hierarchy (Debug, Support, Compliance, Admin, SuperAdmin). useSupportStaffGuard is pinned against
 // SUPPORT_DASHBOARD_ROLES by asserting MARKETING is rejected while ADMIN/COMPLIANCE/SUPPORT pass.
 
@@ -264,8 +264,14 @@ describe('guard.hook', () => {
   // The guard reads the API's capability of the current session's user; the role plays no part. It
   // runs inside the real SessionUserProvider, as in the app.
   describe('usePartnerOnboardingFeeGuard', () => {
-    function withCapability(available: boolean, attributesCustomerToCaller = true): MockUser {
-      return { kyc: { level: 0 }, capabilities: { partnerOnboardingFee: { available, attributesCustomerToCaller } } };
+    function withCapability(available: boolean, attributesToCaller = true): MockUser {
+      return {
+        kyc: { level: 0 },
+        capabilities: {
+          canManagePartnerOnboardingFee: available,
+          partnerOnboardingFeeAttributesToCaller: attributesToCaller,
+        },
+      };
     }
 
     function renderPartnerGuard(redirectPath?: string, isActive?: boolean) {

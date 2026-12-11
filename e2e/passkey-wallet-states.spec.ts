@@ -151,6 +151,7 @@ test.describe('Passkey entry states', () => {
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
     await shot(page, 'passkey-entry-seed-mismatch.png');
   });
 
