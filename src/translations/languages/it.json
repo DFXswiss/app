@@ -1847,6 +1847,20 @@
     "The sign-in with your YubiKey did not go through": "L'accesso con la tua YubiKey non è riuscito",
     "The confirmation of your YubiKey could not be checked. Try again. If it happens again, please contact DFX IT.": "Non è stato possibile verificare la conferma della tua YubiKey. Riprova. Se succede di nuovo, contatta l'IT di DFX.",
     "The DFX YubiKey app refused the request": "L'app DFX YubiKey ha rifiutato la richiesta",
-    "The DFX YubiKey app on this computer did not accept the request of this page. Try again. If it happens again, please contact DFX IT.": "L'app DFX YubiKey di questo computer non ha accettato la richiesta di questa pagina. Riprova. Se succede di nuovo, contatta l'IT di DFX."
+    "The DFX YubiKey app on this computer did not accept the request of this page. Try again. If it happens again, please contact DFX IT.": "L'app DFX YubiKey di questo computer non ha accettato la richiesta di questa pagina. Riprova. Se succede di nuovo, contatta l'IT di DFX.",
+    "Plug in your YubiKey, press the button and touch the YubiKey when it blinks.": "Inserisci la tua YubiKey, premi il pulsante e tocca la YubiKey quando lampeggia.",
+    "Add your YubiKey": "Aggiungi la tua YubiKey",
+    "Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.": "Il tuo account non ha ancora una YubiKey. Inserisci la tua YubiKey, premi il pulsante e tocca la YubiKey quando lampeggia. Subito dopo hai effettuato l'accesso.",
+    "Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.": "La tua YubiKey non è ancora stata aggiunta per questo browser. Inserisci la tua YubiKey, premi il pulsante e tocca la YubiKey quando lampeggia. Viene aggiunta al tuo account e subito dopo hai effettuato l'accesso.",
+    "Add this YubiKey": "Aggiungi questa YubiKey",
+    "Touch your YubiKey": "Tocca la tua YubiKey",
+    "Touch the gold contact of your YubiKey now. Your browser may show its own window for this.": "Tocca ora il contatto dorato della tua YubiKey. Il tuo browser potrebbe mostrare una propria finestra per questo.",
+    "The confirmation was cancelled": "La conferma è stata annullata",
+    "The YubiKey was not touched in time, or the window of the browser was closed. Try again.": "La YubiKey non è stata toccata in tempo, oppure la finestra del browser è stata chiusa. Riprova.",
+    "The YubiKey you touched is not registered for your account. Use your registered YubiKey.": "La YubiKey che hai toccato non è registrata per il tuo account. Usa la tua YubiKey registrata.",
+    "This browser cannot use your YubiKey": "Questo browser non può usare la tua YubiKey",
+    "Neither the DFX YubiKey app nor this browser can confirm your sign-in. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.": "Né l'app DFX YubiKey né questo browser possono confermare il tuo accesso. Avvia l'app DFX YubiKey, oppure usa una versione recente di Chrome, Edge, Firefox o Safari. Questa pagina controlla di nuovo da sola.",
+    "This is not a genuine YubiKey": "Questa non è una YubiKey autentica",
+    "Only a YubiKey can be used for the staff area. Other security keys and passkeys saved in a browser or on a phone are not accepted. Use your YubiKey.": "Per l'area del personale si può usare solo una YubiKey. Altre chiavi di sicurezza e le passkey salvate in un browser o su un telefono non sono accettate. Usa la tua YubiKey."
   }
 }

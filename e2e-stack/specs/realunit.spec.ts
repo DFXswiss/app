@@ -192,8 +192,9 @@ test.describe('RealUnit area', () => {
     }
 
     await page.getByRole('button', { name: 'Open menu' }).click();
+    // The nav element itself has no size (its content is positioned), so the menu is open once an entry shows.
     const menu = page.locator('#dfx-navigation-menu');
-    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Logout' })).toBeVisible();
     await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(0);
   });
 
@@ -377,7 +378,8 @@ test.describe('RealUnit area', () => {
     await expect(tableHeader(page, 'Name')).toBeVisible();
     await expect(tableHeader(page, 'Created')).toBeVisible();
 
-    await expect(page.getByText('No pending transactions found').or(page.locator('tbody tr').first())).toBeVisible();
+    // A quote's row or the row "No pending transactions found".
+    await expect(page.locator('tbody tr').first()).toBeVisible();
     await expect(page.getByText('Failed to load pending transactions.')).toHaveCount(0);
     expect(adminQuotes200, 'GET admin/quotes answered 200').toBeGreaterThan(0);
 
