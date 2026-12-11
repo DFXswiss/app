@@ -58,6 +58,12 @@ export const PASSKEY_ERROR_LOGIN_MISMATCH = 'The DFX login request does not matc
 export const PASSKEY_ERROR_PASSWORD_WRONG = 'This password is not correct.';
 export const PASSKEY_ERROR_PASSWORD_TOO_SHORT = 'The password needs at least {{min}} characters.';
 export const PASSKEY_ERROR_PASSWORD_RATE_LIMITED = 'Too many attempts. Please wait a while and try again.';
+// A descriptor brought to Add wallet (DFXswiss/packages#325 and wallet-api's POST wallet/wallets/descriptor): copied
+// incompletely, or a kind the wallet cannot watch. The user can fix the first and choose another wallet for the second.
+export const PASSKEY_ERROR_DESCRIPTOR_CHECKSUM =
+  'The checksum of this descriptor is wrong. Check that it was copied completely.';
+export const PASSKEY_ERROR_DESCRIPTOR_KIND =
+  'This kind of descriptor cannot be added. Multisig wallets are not supported yet.';
 
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
@@ -248,6 +254,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WalletNotFound: null,
   WalletPaymentPending: null,
   WalletSeedExists: null,
+  // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
+  DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
+  DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
@@ -413,6 +422,10 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'invalid-signature': PASSKEY_ERROR_NOT_SENT,
   'signature-missing': PASSKEY_ERROR_NOT_SENT,
   'signed-psbt-mismatch': PASSKEY_ERROR_NOT_SENT,
+  // Added in @dfx.swiss/wallet of DFXswiss/packages#325: the device's check of a descriptor (addDescriptor and the
+  // recognition), before anything is sent.
+  'descriptor-checksum': PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
+  'descriptor-not-supported': PASSKEY_ERROR_DESCRIPTOR_KIND,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,

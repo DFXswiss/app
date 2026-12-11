@@ -2,6 +2,7 @@ import { importPreview, looksLikePlaintextSecret, recognizeWalletImport } from '
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
+import { PASSKEY_ERROR_DESCRIPTOR_CHECKSUM, PASSKEY_ERROR_DESCRIPTOR_KIND } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import { PasskeyPasswordForm, passkeyPasswordError } from './passkey-password';
 import { updateOpenPasskey, type OpenPasskey } from './passkey-session';
@@ -148,8 +149,8 @@ export const ADD_WALLET_TEXTS: RecipientCaptureTexts = {
 };
 
 const RATE_LIMITED = 'Too many attempts. Please wait a moment and try again.';
-const DESCRIPTOR_CHECKSUM = 'The checksum of this descriptor is wrong. Check that it was copied completely.';
-const DESCRIPTOR_KIND = 'This kind of descriptor cannot be added. Multisig wallets are not supported yet.';
+const DESCRIPTOR_CHECKSUM = PASSKEY_ERROR_DESCRIPTOR_CHECKSUM;
+const DESCRIPTOR_KIND = PASSKEY_ERROR_DESCRIPTOR_KIND;
 const SEED_INVALID = 'These recovery words are not valid. Check every word and its order.';
 
 // Why the package did not recognise a text as something that can be added (recognizeWalletImport), each with what the
