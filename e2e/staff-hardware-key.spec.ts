@@ -172,7 +172,10 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
         challenge: 'AQID',
         rp: { id: 'localhost', name: 'DFX' },
         user: { id: 'BAUG', name: `DFX staff ${STAFF_ACCOUNT}`, displayName: `DFX staff ${STAFF_ACCOUNT}` },
-        pubKeyCredParams: [{ type: 'public-key', alg: -8 }, { type: 'public-key', alg: -7 }],
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -8 },
+          { type: 'public-key', alg: -7 },
+        ],
         timeout: 60000,
         attestation: 'direct',
         authenticatorSelection: { authenticatorAttachment: 'cross-platform', userVerification: 'discouraged' },
@@ -326,11 +329,7 @@ test.describe('Staff hardware-key gate', () => {
   });
 
   test('08 neither the DFX YubiKey app nor the browser can confirm', async ({ page }) => {
-    await openGate(
-      page,
-      { helper: 'down', webAuthn: 'missing' },
-      'Dieser Browser kann deinen YubiKey nicht verwenden',
-    );
+    await openGate(page, { helper: 'down', webAuthn: 'missing' }, 'Dieser Browser kann deinen YubiKey nicht verwenden');
     await shot(page, 'hardware-key-08-unsupported.png');
   });
 
