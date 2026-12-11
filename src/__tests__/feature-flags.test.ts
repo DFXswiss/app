@@ -262,7 +262,7 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set pwaAppShell to true or false',
     ],
     [
-      'a null last switch',
+      'a null ninth switch',
       {
         serviceNotice: true,
         passwordWallet: true,
@@ -273,8 +273,25 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: true,
         ultra: true,
         walletPortfolio: null,
+        walletExit: true,
       },
       'Feature configuration of test does not set walletPortfolio to true or false',
+    ],
+    [
+      'a null last switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletManagement: true,
+        walletBusinessHistory: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+        walletPortfolio: true,
+        walletExit: null,
+      },
+      'Feature configuration of test does not set walletExit to true or false',
     ],
     [
       'an unknown switch',
