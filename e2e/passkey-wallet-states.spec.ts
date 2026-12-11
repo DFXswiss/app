@@ -388,6 +388,33 @@ test.describe('Passkey invitation states', () => {
   });
 });
 
+// The wallet's own buy and sell pages (switch walletTradePages, on in loc.json): the page frame while the wallet
+// signs in to DFX and after that sign-in failed, with its Try again. The forms inside are the app's buy and sell
+// screens and have their baselines there.
+test.describe('Passkey trade page states', () => {
+  test('shows the buy page while the wallet signs in to DFX', async ({ page }) => {
+    await openWallet(page);
+    await page.route('**/v1/auth/signMessage*', () => undefined);
+    await navigateInApp(page, '/wallet/buy');
+    const buy = region(page, 'Buy');
+    await expect(buy.getByTestId('passkey-trade-pending')).toBeVisible();
+    await expect(buy.getByRole('button', { name: 'Back' })).toBeDisabled();
+    await shot(page, 'passkey-trade-buy-connecting.png');
+  });
+
+  test('shows the sell page after the DFX sign-in failed', async ({ page }) => {
+    await openWallet(page);
+    await page.route('**/v1/auth/signMessage*', (route) =>
+      fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503),
+    );
+    await navigateInApp(page, '/wallet/sell');
+    const sell = region(page, 'Sell');
+    await expect(sell.getByTestId('passkey-trade-dfx')).toBeVisible();
+    await expect(sell.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await shot(page, 'passkey-trade-sell-dfx-error.png');
+  });
+});
+
 test.describe('Passkey receive and send states', () => {
   test('shows the receive page with several families before and after a choice', async ({ page }) => {
     await openWallet(page, { config: { families: { bitcoin: true, evm: true, spark: false } } });
