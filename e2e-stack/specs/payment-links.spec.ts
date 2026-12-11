@@ -10,7 +10,7 @@
  * SQL factory instead.
  */
 
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
 import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
@@ -140,9 +140,58 @@ async function recordForeignRequests(page: Page): Promise<string[]> {
   return seen;
 }
 
+/**
+ * The long polls of a pending payment: the API holds each up to 60 s until the payment changes
+ * (`/lnurlp/wait/` of src/contexts/payment-link.context.tsx, `paymentLink/payment/wait` of
+ * src/contexts/payment-link-pos.context.tsx), and the app asks again at once. While a payment is
+ * pending one of them is always open, so `networkidle` never comes before the API ends it.
+ */
+const LONG_POLLS = ['/lnurlp/wait/', '/paymentLink/payment/wait'];
+
+interface PageRequests {
+  open: Set<Request>;
+  /** When the last of these requests started or ended. */
+  lastChange: number;
+}
+
+const pageRequests = new WeakMap<Page, PageRequests>();
+
+/** Follows the requests of the page from its first one on, apart from the long polls. */
+function trackRequests(page: Page): void {
+  const requests: PageRequests = { open: new Set(), lastChange: Date.now() };
+  const isLongPoll = (request: Request) => LONG_POLLS.some((path) => request.url().includes(path));
+  page.on('request', (request) => {
+    if (isLongPoll(request)) return;
+    requests.open.add(request);
+    requests.lastChange = Date.now();
+  });
+  const settle = (request: Request) => {
+    if (requests.open.delete(request)) requests.lastChange = Date.now();
+  };
+  page.on('requestfinished', settle);
+  page.on('requestfailed', settle);
+  pageRequests.set(page, requests);
+}
+
+test.beforeEach(({ page }) => trackRequests(page));
+
+/**
+ * `networkidle` without the long polls: the page has loaded, and for 500 ms no other request was
+ * open, started or ended. A page this file did not track waits for `networkidle` itself.
+ */
+async function waitForNetworkQuiet(page: Page): Promise<void> {
+  const requests = pageRequests.get(page);
+  if (!requests) return page.waitForLoadState('networkidle');
+
+  await page.waitForLoadState('load');
+  while (requests.open.size > 0 || Date.now() - requests.lastChange < 500) {
+    await page.waitForTimeout(100);
+  }
+}
+
 /** Wait until the app has left a loading spinner (best-effort) and pathname is stable. */
 async function waitForPublicPath(page: Page, expectedPath: string, timeout = 20000): Promise<void> {
-  await page.waitForLoadState('networkidle');
+  await waitForNetworkQuiet(page);
   const spinner = page.locator('[role="status"], .animate-spin').first();
   if ((await spinner.count()) > 0) {
     await spinner.waitFor({ state: 'detached', timeout: 15000 }).catch(() => {
