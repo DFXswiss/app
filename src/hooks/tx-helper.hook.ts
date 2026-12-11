@@ -199,7 +199,8 @@ export function useTxHelper(): TxHelperInterface {
         // manual transfer instead of a payment that always fails.
         if (order === 'swap') return false;
         // Only an open wallet signs, and only for its own DFX session. After a reload (the DFX session
-        // survives, the key ring does not) or with a session of someone else, the screen offers the manual
+        // survives; the key ring comes back only when /wallet restores the kept session, see passkey-reload.ts)
+        // or with a session of someone else, the screen offers the manual
         // transfer instead of a payment that sendTransaction would refuse.
         const keys = passkey?.keys;
         return Boolean(keys && session?.address && session.address === dfxLoginAddress(keys));
