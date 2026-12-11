@@ -1299,6 +1299,16 @@ describe('HomeScreen page service', () => {
     }
   });
 
+  it('never skips a page on a login path, also when that page names a service', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+    mockState.pages.login = { ...mockState.pages.login, service: 'buy' };
+    setup('/login');
+
+    expect(screen.getByText('Login desc')).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it('keeps the wallet selection on /login/wallet and /connect with mode=onramper', () => {
     mockState.appParams = { mode: 'onramper' };
 
