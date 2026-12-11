@@ -225,6 +225,7 @@ export default function ConnectPasskey(
     const stale = () => abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession;
     if (stale()) {
       result.keys?.wipe();
+      result.wallets?.wipe();
       return undefined;
     }
     if (result.keys) {
