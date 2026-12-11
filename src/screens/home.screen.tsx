@@ -80,6 +80,12 @@ export function getMode(pathName: string): SpecialMode | undefined {
 
 type Page = { page: string; allowedTiles: string[] | undefined };
 
+// The page stack a route starts with: the page of its special mode, else the page the app params name.
+function startPages(specialMode: SpecialMode | undefined, mode: string | undefined): Stack<Page> {
+  const page = specialMode ? SpecialModes[specialMode] : mode;
+  return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
+}
+
 const AuthTileLabelOverrides: Record<string, string> = {
   'login-with-crypto-wallet': 'Crypto wallet',
   'login-with-mail': 'Email',
@@ -146,7 +152,9 @@ function HomeScreenContent(): JSX.Element {
 
   const [connectTo, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
-  const [pages, setPages] = useState(new Stack<Page>());
+  // Starts on the route's page already in the first render: an empty stack would show the fallback page
+  // of the feature tree (the home service grid) for that render.
+  const [pages, setPages] = useState(() => startPages(getMode(pathname), appParams.mode));
   const connectToRef = useRef<Wallet | undefined>(undefined);
   // Counts the restarts of the wallet on a wallet page: Cancel and Back start the passkey wallet over
   // instead of leaving it.
@@ -178,9 +186,13 @@ function HomeScreenContent(): JSX.Element {
   // surface only drops its frame then, so the connect screen stays mounted when the wallet opens or
   // closes (a revoked wallet keeps its notice on the login card).
   const openWallet = openPasskey != null && connectTo?.type === WalletType.PASSKEY;
+  // A sign-in route (/login, /login/mail, /login/wallet, /connect) draws its card only while it shows a page of
+  // its own. Back on its first page empties the page stack, and the feature tree then answers with the home
+  // service grid (Buy, Sell, Swap): those are actions, no sign-in step, so they keep the grid they have on /.
+  const showsSignInPage = specialMode != null && specialMode !== SpecialMode.WALLET && currentPageId != null;
   const usesAuthSurface =
     walletDesign &&
-    ((specialMode != null && specialMode !== SpecialMode.WALLET) ||
+    (showsSignInPage ||
       connectTo != null ||
       unfilteredCurrentPage?.id === 'login' ||
       isWalletChoicePage);
@@ -218,9 +230,7 @@ function HomeScreenContent(): JSX.Element {
   }, [isInitialized, isLoggedIn, user, activeWallet, loginSuccessful, hasSession]);
 
   useEffect(() => {
-    const mode = specialMode ? SpecialModes[specialMode] : appParams.mode;
-    const stack = mode ? new Stack([{ page: mode, allowedTiles: undefined }]) : new Stack<Page>();
-    setPages(stack);
+    setPages(startPages(specialMode, appParams.mode));
   }, [appParams.mode, appParams.wallets, specialMode]);
 
   useEffect(() => {
