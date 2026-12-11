@@ -59,7 +59,9 @@ permissions:
 # One run per app target (the input app, else the input branch): a newer run of the same target cancels the
 # older one, and heavy-cancel-full-stack-e2e.yml cancels it without a runner on a push of that branch or when
 # its pull request is closed (CONTRIBUTING.md, "CI start rule"). Start it with the branch name as `app` so a
-# newer commit cancels it; a run for a pull request number, a tag or a SHA is not cancelled by a push.
+# newer commit cancels it; a run for a pull request number, a tag or a SHA is not cancelled by a push. A push of
+# develop, staging or main cancels nothing: a run for those branches (the input branch without `app`) goes on to
+# its end when a pull request is merged meanwhile.
 concurrency:
   group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}
   cancel-in-progress: true
