@@ -472,7 +472,7 @@ test.describe('Admin page of the staff YubiKeys', () => {
   test('04 revocation of an active key', async ({ page }) => {
     await openAdmin(page);
     await page.getByRole('button', { name: 'Sperren', exact: true }).first().click();
-    await expect(page.getByText('Diesen YubiKey sperren?')).toBeVisible();
+    await expect(page.getByText('Diesen Schlüssel sperren?')).toBeVisible();
     await shot(page, 'hardware-keys-admin-04-revoke.png');
   });
 
