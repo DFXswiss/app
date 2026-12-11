@@ -849,8 +849,9 @@ function withSuspense(WrappedComponent: JSX.Element): JSX.Element {
   return <Suspense fallback={<SuspenseFallback />}>{WrappedComponent}</Suspense>;
 }
 
-// A staff screen: it opens only after the hardware-key proof of a staff session (docs/hardware-key-login.md of
-// the API). Customer sessions pass straight through to the screen and its own role guard.
+// A staff screen behind HardwareKeyGate: while the switch staffHardwareKey is on and the API requires the proof, it
+// opens only after the hardware-key proof of a staff session (docs/hardware-key-login.md of the API); otherwise it
+// opens at once. Customer sessions pass straight through to the screen and its own role guard.
 function withHardwareKey(WrappedComponent: JSX.Element): JSX.Element {
   return withSuspense(<HardwareKeyGate>{WrappedComponent}</HardwareKeyGate>);
 }
