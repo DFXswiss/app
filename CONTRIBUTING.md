@@ -199,6 +199,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
 - `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" and the sheet
   cannot open; it has no route and no backend request of its own (the data are derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
+- `walletEmergencyWords`: when it is off, the passkey login card and its error card have no link "Emergency: show
+  recovery words" (M-03 part A), so neither the sentence on an unreachable wallet-api nor the words sheet of the
+  emergency export shows; it has no route and no backend request of its own (the export runs on the device), and
+  `src/__tests__/connect-passkey-emergency.test.tsx` tests both positions.
 - `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
@@ -1450,9 +1454,9 @@ route of `passkey-wallet-routes.ts`) has a baseline, listed in
 `e2e/visual/passkey-catalog.json`. A state that no visitor can reach names the
 reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
 (lint job) fails when a UI file, a route or a state has no committed baseline,
-or when a baseline of a catalogued spec (`passkey-login.spec.ts`,
-`passkey-wallet.spec.ts`, `passkey-wallet-states.spec.ts`,
-`wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
+or when a baseline of a catalogued spec (`passkey-emergency-words.spec.ts`,
+`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
+`passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
 takes disappears with the next update run, and its state then fails as not
 committed. A new passkey screen or state therefore comes with a screenshot in
 the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
@@ -1465,8 +1469,10 @@ recovery words. This is a deliberate business decision of the product owner,
 not a bug. The user can start right away and is not patronised: whether to make
 a first transaction of any size without a backup is solely the user's decision
 and responsibility. The words stay available on request under Settings →
-"Export recovery phrase" (`passkey-words-sheet.tsx`), behind the warnings that
-sheet shows.
+"Export recovery phrase" and through the emergency link on the login screen,
+which works without wallet-api (`passkey-emergency-words.tsx`); both open
+`passkey-words-sheet.tsx` and its warnings. The emergency link is offered, never
+a step of the login.
 
 - Reviews do not report a missing forced backup, a missing backup reminder or a
   missing backup step at creation as a defect.
