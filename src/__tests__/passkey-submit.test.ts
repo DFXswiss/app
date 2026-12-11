@@ -7,6 +7,7 @@ import {
   paymentFailure,
   paymentRefusal,
   submitFailureCode,
+  walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
 import { PASSKEY_GENERIC_ERROR } from '../components/home/wallet/passkey-host';
 
@@ -89,5 +90,14 @@ describe('passkey submit failure', () => {
       retry: false,
     });
     expect(paymentFailure(null)).toEqual({ text: PASSKEY_GENERIC_ERROR, retry: false });
+  });
+
+  it("reads the text of a refused request that is no payment from wallet-api's sentence, never its code", () => {
+    const sentence = 'Your wallet was refreshed too often. Please try again in a minute.';
+    expect(walletAnswerText(apiAnswer({ code: 'AccountRateLimited', userMessage: sentence, retryable: true }))).toBe(
+      sentence,
+    );
+    expect(walletAnswerText(apiAnswer({ code: 'BadRequest' }))).toBe(PASSKEY_GENERIC_ERROR);
+    expect(walletAnswerText(new Error('Open your passkey wallet first.'))).toBe('Open your passkey wallet first.');
   });
 });

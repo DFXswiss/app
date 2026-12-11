@@ -97,8 +97,15 @@ async function overrideAccount(page: Page, answer?: (route: Route) => Promise<vo
 const failAccount = (route: Route) =>
   fulfillJson(
     route,
-    { statusCode: 502, code: 'OutboundRequestFailed', message: 'The Bitcoin node did not answer.' },
-    502,
+    {
+      // wallet-api's refusal as it answers it: the code as message, the sentence for the user, the retry hint.
+      statusCode: 429,
+      code: 'AccountRateLimited',
+      message: 'AccountRateLimited',
+      userMessage: 'Your wallet was refreshed too often. Please try again in a minute.',
+      retryable: true,
+    },
+    429,
   );
 
 function historyRows(count: number): DeskHistoryRow[] {

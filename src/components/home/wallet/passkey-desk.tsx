@@ -34,6 +34,7 @@ import { exitDetails, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_GENERIC_ERROR, passkeyMessage, walletEnvForHost } from './passkey-host';
+import { walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
@@ -612,7 +613,7 @@ export default function PasskeyDesk({
     setRegistry(undefined);
     setPortfolioDisabled(false);
     loadWallet(session).catch((caught) => {
-      if (markChartFailed(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
+      if (markChartFailed(session)) displayToast(translate('screens/home', walletAnswerText(caught)));
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {
       addressSyncStarted.add(session.keys);
@@ -1260,7 +1261,10 @@ export default function PasskeyDesk({
           onPassword={open.password ? () => openSheet('password') : undefined}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
-              await reloadWallet(session);
+              // wallet-api's sentence for a refused account answer, never its code.
+              await reloadWallet(session).catch((caught: unknown) => {
+                throw new Error(walletAnswerText(caught));
+              });
               if (isCurrent()) setNote(t('Data reloaded.'), 'refresh');
             })
           }

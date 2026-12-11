@@ -1110,7 +1110,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   a broadcast. It does not prove a prepared, verified, signed or submitted payment, and it does
   not prove a PSBT the SDK accepts for the fixed ring.
 - **`e2e/passkey-wallet.spec.ts`: Bitcoin account error.**
-  The offline shot answers `bitcoin/BitcoinRegtest/account` with 502 `OutboundRequestFailed`; a green run does not prove the real service returns it.
+  The offline shot answers `bitcoin/BitcoinRegtest/account` with wallet-api's refusal 429 `AccountRateLimited` in its real shape (`message` the code, `userMessage`, `retryable`), and the toast shows the sentence; a green run does not prove when the real service answers it.
 - **`e2e/passkey-wallet.spec.ts`: paused clock.**
   The offline shot holds the account response and pauses Playwright's clock before releasing it; a green run does not prove how long a real browser shows the toast.
 - **`e2e/passkey-login.spec.ts`, `e2e/passkey-wallet.spec.ts` and `e2e/wallet-entry.spec.ts`: viewport expansion.**

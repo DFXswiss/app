@@ -57,6 +57,13 @@ export interface PaymentFailure {
   retry: boolean;
 }
 
+// The text of a failed wallet-api request that is no payment (for example the account answer): wallet-api's sentence
+// for the user, the generic text for an API answer without one, never its code; an error of this device keeps its own
+// message.
+export function walletAnswerText(error: unknown): string {
+  return paymentRefusal(error)?.userMessage ?? (apiAnswer(error) ? PASSKEY_GENERIC_ERROR : passkeyMessage(error));
+}
+
 export function paymentFailure(error: unknown): PaymentFailure {
   const code = submitFailureCode(error);
   const refusal = paymentRefusal(error);

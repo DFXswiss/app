@@ -1605,6 +1605,34 @@ describe('PasskeyDesk', () => {
     expect(page('Receive')).toBeInTheDocument();
   });
 
+  it("shows wallet-api's sentence for a refused account answer, never its code, on login and on Reload data", async () => {
+    // The ApiException of @dfx.swiss/core for a wallet-api refusal: its message is the code.
+    const refusal = (code: string, userMessage?: string) =>
+      Object.assign(new Error(code), {
+        statusCode: 429,
+        code,
+        ...(userMessage ? { userMessage, retryable: true } : {}),
+      });
+    const sentence = 'Your wallet was refreshed too often. Please try again in a minute.';
+    mockGetAccount.mockRejectedValueOnce(refusal('AccountRateLimited', sentence));
+    open();
+    await renderDesk();
+    expect(screen.getByRole('status')).toHaveTextContent(sentence);
+    expect(screen.getByRole('status')).not.toHaveTextContent('AccountRateLimited');
+
+    // Reload data: the same sentence in the settings note; an answer outside wallet-api's catalog gets the generic text.
+    await click('Settings');
+    mockGetAccount.mockRejectedValueOnce(refusal('AccountRateLimited', sentence));
+    await click('Reload data');
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    await waitFor(() => expect(dialog).toHaveTextContent(sentence));
+    expect(dialog).not.toHaveTextContent('AccountRateLimited');
+    mockGetAccount.mockRejectedValueOnce(refusal('BadRequest'));
+    await click('Reload data');
+    await waitFor(() => expect(dialog).toHaveTextContent('Something went wrong. Please try again.'));
+    expect(dialog).not.toHaveTextContent('BadRequest');
+  });
+
   it('shows a load failure as a toast on a subpage too', async () => {
     mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
     open();

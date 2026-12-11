@@ -218,17 +218,12 @@ test.describe('Passkey wallet', () => {
     expect(addressStyle.color).toBe('rgb(7, 36, 64)');
     expect(addressStyle.fontFamily.toLowerCase()).toContain('source code pro');
     await expectReceiveCanvas(page, receive, 'desk');
-    await shootReceive(
-      page,
-      'passkey-desk-receive-bitcoin.png',
-      { width: 1280, height: 720 },
-      [
-        ...(await pageControls(page, RECEIVE_PAGE)),
-        page.getByRole('button', { name: 'Copy' }),
-        page.getByRole('button', { name: 'Bank purchase' }),
-        qr,
-      ],
-    );
+    await shootReceive(page, 'passkey-desk-receive-bitcoin.png', { width: 1280, height: 720 }, [
+      ...(await pageControls(page, RECEIVE_PAGE)),
+      page.getByRole('button', { name: 'Copy' }),
+      page.getByRole('button', { name: 'Bank purchase' }),
+      qr,
+    ]);
   });
 
   test('shows the receive address with Copy and Share when the browser can share', async ({ page }) => {
@@ -268,12 +263,13 @@ test.describe('Passkey wallet', () => {
     expect(groupLeft).toBeGreaterThan(16);
     expect(groupLeft).toBeLessThan(28);
     await expectReceiveCanvas(page, receive, 'desk');
-    await shootReceive(
-      page,
-      'passkey-desk-receive-bitcoin-share.png',
-      { width: 1280, height: 720 },
-      [...(await pageControls(page, RECEIVE_PAGE)), copy, share, bank, qr],
-    );
+    await shootReceive(page, 'passkey-desk-receive-bitcoin-share.png', { width: 1280, height: 720 }, [
+      ...(await pageControls(page, RECEIVE_PAGE)),
+      copy,
+      share,
+      bank,
+      qr,
+    ]);
   });
 
   test('shows the 390 phone receive address with Copy and Share when sharing is supported', async ({ page }) => {
@@ -311,12 +307,13 @@ test.describe('Passkey wallet', () => {
     expect(copyBox.x - receiveBox.x).toBeGreaterThan(12);
     expect(copyBox.x - receiveBox.x).toBeLessThan(28);
     await expectReceiveCanvas(page, receive, 'phone');
-    await shootReceive(
-      page,
-      'passkey-phone-receive-bitcoin-share.png',
-      { width: 390, height: 844 },
-      [...(await pageControls(page, RECEIVE_PAGE)), copy, share, bank, qr],
-    );
+    await shootReceive(page, 'passkey-phone-receive-bitcoin-share.png', { width: 390, height: 844 }, [
+      ...(await pageControls(page, RECEIVE_PAGE)),
+      copy,
+      share,
+      bank,
+      qr,
+    ]);
   });
 
   const sendDesk = { width: 1280, height: 720, tag: 'desk' };
@@ -353,7 +350,9 @@ test.describe('Passkey wallet', () => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       const send = await openBlockedCamera(page);
       await expect(send.getByText('Camera access is off', { exact: true })).toBeVisible();
-      await expect(send.getByText('Allow the camera to scan a QR code, or paste or enter the address below.')).toBeVisible();
+      await expect(
+        send.getByText('Allow the camera to scan a QR code, or paste or enter the address below.'),
+      ).toBeVisible();
       await expect(send.getByRole('button', { name: 'Allow camera' })).toBeVisible();
       await expect(send.getByText('Camera access is blocked.')).toHaveCount(0);
       await expectSendTileRow(send);
@@ -496,7 +495,9 @@ test.describe('Passkey wallet', () => {
       await shootFitted(page, sendShot(viewport.tag, 'send-all'), amount);
     });
 
-    test(`shows wallet-api's refusal of a too large amount at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    test(`shows wallet-api's refusal of a too large amount at ${viewport.width}×${viewport.height}`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await installHandbookSend(page, 'insufficient');
@@ -510,7 +511,8 @@ test.describe('Passkey wallet', () => {
       await expect(notice).toContainText('The payment could not be prepared');
       await expect(notice).toContainText('Your balance is not enough for this amount and the network fee.');
       await expect(notice).not.toContainText('InsufficientFunds');
-      const name = viewport.tag === 'phone' ? 'passkey-phone-insufficient-funds.png' : sendShot(viewport.tag, 'send-error');
+      const name =
+        viewport.tag === 'phone' ? 'passkey-phone-insufficient-funds.png' : sendShot(viewport.tag, 'send-error');
       await shootFitted(page, name, review);
     });
   }
@@ -621,12 +623,18 @@ test.describe('Passkey wallet', () => {
       await expect(notice).not.toContainText('Nothing was sent');
       await expect(notice).not.toContainText('The payment could not be prepared');
       await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-      await expect(page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+      await expect(
+        page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back', exact: true }),
+      ).toBeVisible();
       await shootFitted(page, sendShot(viewport.tag, 'send-confirmed-error'), page.getByTestId('passkey-send-review'));
     });
 
     for (const submit of [
-      { mode: 'submit-unknown', title: 'The payment may have been sent.', detail: 'Try again submits this same payment again.' },
+      {
+        mode: 'submit-unknown',
+        title: 'The payment may have been sent.',
+        detail: 'Try again submits this same payment again.',
+      },
       {
         mode: 'submit-refused',
         title: 'Another payment from your account is still being sent.',
@@ -1225,8 +1233,15 @@ test('wallet shows the wallet-api error when the Bitcoin account cannot be loade
     await accountGate;
     await fulfillJson(
       route,
-      { statusCode: 502, code: 'OutboundRequestFailed', message: 'The Bitcoin node did not answer.' },
-      502,
+      {
+        // wallet-api's refusal as it answers it: the code as message, the sentence for the user, the retry hint.
+        statusCode: 429,
+        code: 'AccountRateLimited',
+        message: 'AccountRateLimited',
+        userMessage: 'Your wallet was refreshed too often. Please try again in a minute.',
+        retryable: true,
+      },
+      429,
     );
   });
   await registerThroughGuidance(page);
