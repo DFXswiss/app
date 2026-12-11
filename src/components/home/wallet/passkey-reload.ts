@@ -287,8 +287,10 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       writeMarker(undefined);
     }
+    // The sign-out on wallet-api is sent, not awaited: the HTTP client has no timeout, and a wallet-api that hangs must
+    // not hold the queue, which the next restore and the next keep wait for. The entry is gone already.
     const ended = token ?? storedToken;
-    if (ended) await device.logout(ended).catch(() => undefined);
+    if (ended) void device.logout(ended).catch(() => undefined);
   });
 }
 

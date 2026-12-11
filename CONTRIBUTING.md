@@ -1565,7 +1565,8 @@ secret of a PRF wallet, and the password part of a password wallet (seed state a
 restore waits at most 16 seconds; a late answer of the password part counts as stale and opens nothing. Every lock
 removes the entry and ends its session on
 wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block passkey, a DFX logout (`lockOpenPasskey`),
-also on a page that never opened the wallet; a lock during a restore wins over it, and a newer sign-in replaces the
+also on a page that never opened the wallet (the sign-out is sent without waiting for its answer, so a wallet-api that
+hangs holds up no later restore or keep); a lock during a restore wins over it, and a newer sign-in replaces the
 entry. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The timer
 of a session this page kept or restored removes only that session's entry and ends only that session, so a newer entry
 another tab kept stays; the timer of the app start reads the end again when it fires and waits for a later one. The

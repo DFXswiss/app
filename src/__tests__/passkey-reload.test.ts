@@ -352,6 +352,22 @@ describe('passkey-reload', () => {
       expect(stored()).toBeUndefined();
     });
 
+    // A wallet-api that hangs: the sign-out request never answers, and the HTTP client has no timeout. The queue does
+    // not wait for it, so the next restore and the next keep go on at once.
+    it('does not hold the queue for a sign-out that wallet-api never answers', async () => {
+      const own = prfSession();
+      await keepOpenPasskey(own);
+      mockLogout.mockReturnValue(new Promise(() => undefined));
+      await forgetOpenPasskey(own.token);
+      expect(mockLogout).toHaveBeenCalledWith(own.token);
+      expect(stored()).toBeUndefined();
+
+      const next = prfSession(jwt({ exp: Date.now() / 1000 + 3600, n: 'next' }));
+      await keepOpenPasskey(next);
+      expect(stored()?.token).toBe(next.token);
+      expect((await restoreOpenPasskey())?.token).toBe(next.token);
+    });
+
     it('removes the entry also when its session cannot be ended or the entry cannot be read', async () => {
       await keepOpenPasskey(prfSession());
       mockLogout.mockRejectedValue(new Error('offline'));
