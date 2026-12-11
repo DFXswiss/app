@@ -234,8 +234,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `e2e-stack/specs/realunit.spec.ts` proves that the staff reads the screens call answer Compliance with `200` and the
   RealUnit role and a plain User with `403`; for a quote seeded by SQL, Compliance sees `Deactivate Quote` and
   `Confirm Payment Received`, Support only `Deactivate Quote`, and the deactivation of either answers `200`, returns to
-  the quotes list and stores `deactivatedAt` on the row, while the deactivation by the RealUnit role and a plain User
-  answers `403` and leaves the row unchanged; `/realunit/compliance` loads the
+  the quotes list, stores `deactivatedAt` on the row and writes the `requested` and `accepted` support log rows with
+  the clerk's verified name, while the deactivation by the RealUnit role, Marketing and a plain User answers `403` and
+  leaves the row and the support log unchanged; `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
   confirming a payment works, and not that the compliance search, list or screening works.
 - **The RealUnit holders list and holder count have no full-stack case with data.**
