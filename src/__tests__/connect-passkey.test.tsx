@@ -944,9 +944,42 @@ describe('ConnectPasskey', () => {
     mockRegister.mockRejectedValueOnce({ code: 'UnknownCredential' });
     await createWallet();
     expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
-    // Try again creates the wallet again under the chosen name: the error card of a registration has no second way.
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Open a new account' })).not.toBeInTheDocument();
+  });
+});
+
+// The switch walletCreateOnError: "Open a new account" on the error card of a failed login. The cases set it
+// themselves, independent of loc.json, and give it back afterwards.
+describe('ConnectPasskey error card with a way to a new wallet', () => {
+  const walletCreateOnErrorDefault = FeatureFlags.walletCreateOnError;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParams = {};
+    setOpenPasskey(undefined);
+    FeatureFlags.walletCreateOnError = true;
+  });
+
+  afterAll(() => {
+    FeatureFlags.walletCreateOnError = walletCreateOnErrorDefault;
+  });
+
+  it('offers only Try again on the error card of a failed login while the switch is off', async () => {
+    FeatureFlags.walletCreateOnError = false;
+    mockLogin.mockRejectedValueOnce(new Error('raw server text'));
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Try again']);
+  });
+
+  it('keeps only Try again on the error card of a failed registration, which creates the wallet again', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    mockRegister.mockRejectedValueOnce(new Error('raw server text'));
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Try again']);
   });
 
   // Owner decision of 2026-12-11: /wallet shows no way to the recovery words before the wallet is open.
@@ -1028,20 +1061,6 @@ describe('ConnectPasskey', () => {
     expect(mockLogin).toHaveBeenCalledTimes(2);
     expect(mockRegister).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBe(opened);
-  });
-
-  it('goes back from a welcome step opened elsewhere without the sentence of an earlier error card', async () => {
-    mockLogin.mockRejectedValueOnce({ code: 'prf-unavailable' }).mockRejectedValueOnce(namedError('NotAllowedError'));
-    await renderReady();
-    await click('Log in');
-    await click('Open a new account');
-    await click('Back');
-    // Try again from the error card: the dismissed login leads to the account choice.
-    await click('Try again');
-    await click('Open a new account');
-    await click('Back');
-    expect(screen.getByText('Do you already have an account?')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

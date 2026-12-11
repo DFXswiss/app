@@ -148,8 +148,8 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   // a step or an answer started before it is stale, even when that session has closed again by then (A, B, A).
   const passwordStepRef = useRef(0);
   const welcomeOriginRef = useRef<WelcomeOrigin>('choice');
-  // The error card the welcome step was opened from: its ceremony (for Try again) and its sentence.
-  const errorCardRef = useRef<{ entry: CeremonyEntry; sheetError?: string } | undefined>(undefined);
+  // The card the welcome step was opened from: its ceremony (Try again of an error card) and its sentence.
+  const welcomeReturnRef = useRef<{ entry: CeremonyEntry; sheetError?: string }>({ entry: 'login' });
   const registerNameRef = useRef('');
   const busyRef = useRef(false);
   const unknownOfferedRef = useRef(false);
@@ -459,20 +459,18 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   // This is a business decision, not a defect; see "No forced backup in the passkey wallet" in CONTRIBUTING.md.
   function openWelcome(origin: WelcomeOrigin): void {
     welcomeOriginRef.current = origin;
-    // From the error card, Back shows that card again with its sentence and its Try again, also after a registration
-    // that was started from the welcome step and dismissed meanwhile (it clears the sentence and sets its own entry).
-    errorCardRef.current = origin === 'error' ? { entry, sheetError } : undefined;
+    welcomeReturnRef.current = { entry, sheetError };
     setWalletName(defaultPasskeyWalletName(new Date()));
     setWalletNameError(undefined);
     setView('welcome');
   }
 
+  // Back shows the card the welcome step came from as it was: the error card with its sentence and the ceremony of
+  // its Try again, also after a registration that was started from the welcome step and dismissed meanwhile (it
+  // cleared the sentence and set its own ceremony).
   function backFromWelcome(): void {
-    const errorCard = errorCardRef.current;
-    if (welcomeOriginRef.current === 'error' && errorCard) {
-      setEntry(errorCard.entry);
-      setSheetError(errorCard.sheetError);
-    }
+    setEntry(welcomeReturnRef.current.entry);
+    setSheetError(welcomeReturnRef.current.sheetError);
     setView(welcomeOriginRef.current);
   }
 
@@ -746,9 +744,10 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
               onClick={() => retryError()}
             />
             {/* After a failed login the customer may have no wallet yet: the same way to a new wallet as on the entry
-                screen (the welcome step; Back returns here). After a failed registration Try again already creates
-                the wallet again under the chosen name, so a second way to the same step is left out. */}
-            {entry === 'register' ? null : (
+                screen (the welcome step; Back returns here), while the switch walletCreateOnError is on. After a
+                failed registration Try again already creates the wallet again under the chosen name, so a second way
+                to the same step is left out. */}
+            {entry === 'register' || !FeatureFlags.walletCreateOnError ? null : (
               <PasskeyFlowButton
                 tone="secondary"
                 label={translate('screens/home', PASSKEY_CREATE)}

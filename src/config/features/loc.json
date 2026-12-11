@@ -8,5 +8,6 @@
   "ultra": true,
   "walletPortfolio": true,
   "walletExit": true,
-  "hardwareWallets": true
+  "hardwareWallets": true,
+  "walletCreateOnError": true
 }
