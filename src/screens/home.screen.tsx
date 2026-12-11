@@ -164,8 +164,9 @@ function HomeScreenContent(): JSX.Element {
   const specialMode = getMode(pathname);
   // A transaction page needs the passkey wallet, so it keeps the unlock form even after a DFX sign-in here.
   const walletTx = isWalletTxPath(pathname);
-  // The DFX session of the passkey wallet (buy or sell hand-off) survives a reload, the key ring does not:
-  // that session keeps the unlock form, so the wallet can be opened again.
+  // The DFX session of the passkey wallet (buy or sell hand-off) survives a reload; the key ring is back only once
+  // /wallet restored the kept session (passkey-reload.ts): that session keeps the unlock form, which restores it or,
+  // without a kept session, opens the wallet again with the passkey.
   const passkeySession = activeWallet === WalletType.PASSKEY;
   const framedWallet = specialMode === SpecialMode.WALLET && framed;
   const waitingForSession = specialMode === SpecialMode.WALLET && !isSessionInitialized;

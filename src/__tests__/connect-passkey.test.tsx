@@ -68,8 +68,11 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 // The session a reload would open (passkey-reload.ts, tested on its own). Without an answer set, nothing is kept: the
 // app's Jest setup resets mock implementations before every test.
 const mockRestore = jest.fn();
+// The removals passkey-reload.ts counted; a plain counter, as the Jest setup resets mock implementations.
+let mockRemovals = 0;
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   restoreOpenPasskey: () => mockRestore(),
+  reloadRemovals: () => mockRemovals,
 }));
 
 jest.mock('../components/home/wallet/passkey-desk', () => ({
@@ -1879,6 +1882,54 @@ describe('ConnectPasskey after a reload', () => {
     await renderReady();
     expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
     expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  // A DFX logout (lockOpenPasskey removes the kept entry) while the password part of a restore waits wins: nothing
+  // opens and neither the password step nor an error shows.
+  it('opens nothing and shows no password step when a lock comes while the seed state of a kept wallet is read', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    const state = deferred<unknown>();
+    mockSeedState.mockReturnValue(state.promise);
+    await renderReady();
+    mockRemovals += 1;
+    await act(async () => state.resolve({ seedProtection: 'password', walletSeed: { id: 'seed' } }));
+    expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+  });
+
+  it('wipes and locks a kept password wallet the device opened after a lock came meanwhile', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    const unlocked = deferred<OpenPasskey | undefined>();
+    mockUnlockFromDevice.mockReturnValue(unlocked.promise);
+    await renderReady();
+    mockRemovals += 1;
+    const ring = keys();
+    const lock = jest.fn();
+    await act(async () =>
+      unlocked.resolve({ ...locked(), keys: ring, password: { lock } as unknown as OpenPasskey['password'] }),
+    );
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(lock).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+  });
+
+  it('shows no error when the read of a kept password wallet fails after a lock came meanwhile', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    const state = deferred<unknown>();
+    mockSeedState.mockReturnValue(state.promise.then(() => Promise.reject(new Error('network'))));
+    await renderReady();
+    mockRemovals += 1;
+    await act(async () => state.resolve(undefined));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
   });
 
   it('shows Log in for a kept session without keys while the password wallet is switched off', async () => {

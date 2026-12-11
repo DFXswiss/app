@@ -8,7 +8,10 @@ Lädst du die Seite neu oder öffnest die Wallet in einem neuen Tab desselben Br
 Passkey-Anmeldung, solange die Sitzung gültig ist (höchstens 12 Stunden nach der Anmeldung). Der Browser behält dafür
 die Wiederherstellungswörter nur verschlüsselt, mit einem Schlüssel, den kein Skript auslesen kann. **Use another
 passkey** in den Einstellungen, das Sperren des Passkeys und eine DFX-Abmeldung beenden das: Danach fragt die Wallet
-wieder nach dem Passkey. Ist die Sitzung abgelaufen, erscheint die Passkey-Anmeldung.
+wieder nach dem Passkey. Ist die Sitzung abgelaufen, erscheint die Passkey-Anmeldung. Weitere Wallets
+(**Manage wallets** in den Einstellungen, wo eingeschaltet) zeigt die Wallet nach dem Neuladen nicht: Ihr Schlüssel
+kommt aus der Passkey-Anmeldung und bleibt nur im Speicher des Tabs. Wähle **Use another passkey** und melde dich mit
+dem Passkey an, dann sind sie wieder da.
 
 ![Anmeldung mit Wallet-Vorschau und der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-darwin.png)
 

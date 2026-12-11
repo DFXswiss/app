@@ -1497,7 +1497,14 @@ wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block pas
 also on a page that never opened the wallet; a lock during a restore wins over it, and a newer sign-in replaces the
 entry. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The
 localStorage key `dfx.wallet.reload.v1` holds only the end time of the entry, so a DFX logout and the start of the app
-load nothing of the wallet in a browser that keeps no entry.
+load nothing of the wallet in a browser that keeps no entry. A lock while the password part of a restore runs (the seed
+state and the device unlock, after `restoreOpenPasskey` returned) wins as well: the screen compares `reloadRemovals()`
+and opens nothing.
+
+Not kept: the further wallets (switch `walletManagement`). They need the passkey's slot key, which comes from the
+passkey sign-in and stays in memory only; keeping it would widen what a copied profile opens (below). A restored session
+therefore has no `wallets`, and Settings offers "Manage wallets" again only after "Use another passkey" and a new
+passkey sign-in.
 
 What remains: the AES key and the ciphertext lie in the same IndexedDB entry. A non-extractable key stops scripts, not
 someone who copies the browser profile from the disk: with such a copy the words can be decrypted offline for as long

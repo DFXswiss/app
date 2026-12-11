@@ -53,7 +53,7 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
-import { restoreOpenPasskey } from './passkey-reload';
+import { reloadRemovals, restoreOpenPasskey } from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 
@@ -215,12 +215,15 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     initialSession: OpenPasskey | undefined,
     step: number,
     registered = false,
+    locked: () => boolean = () => false,
   ): Promise<SheetView | undefined> {
     // A ceremony that was given up, or one during which a session opened (still open, or closed again since: the step
     // counter `step` was taken when run() started it), ends here and after every later wait: its keys are wiped and
     // nothing shows, as for its failure in run(). The direct look at the open session covers a session that opened
-    // just now and that the effect on `open`, which runs after the next render, has not counted yet.
-    const stale = () => abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession;
+    // just now and that the effect on `open`, which runs after the next render, has not counted yet. `locked` tells a
+    // restore that a lock came meanwhile: with no session open before or after, the other checks do not see it.
+    const stale = () =>
+      abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession || locked();
     if (stale()) {
       result.keys?.wipe();
       result.wallets?.wipe();
@@ -441,12 +444,20 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   // A reload, or a new tab of this browser, opens the wallet the last load kept (passkey-reload.ts) without a passkey
   // prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
   // entry the screen shows Log in, as before. A password wallet comes back locked and goes on like after its passkey
-  // sign-in: the data key this device kept, otherwise the password step.
+  // sign-in: the data key this device kept, otherwise the password step. A lock while that part runs (a DFX logout)
+  // wins as during the restore itself: nothing opens, no password step and no error shows.
   function startRestore(): void {
     void run('login', async (initialSession, step) => {
+      const removals = reloadRemovals();
       const restored = await restoreOpenPasskey();
       if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
-      return remember(restored, initialSession, step);
+      const locked = () => reloadRemovals() !== removals;
+      try {
+        return await remember(restored, initialSession, step, false, locked);
+      } catch (caught) {
+        if (locked()) return undefined;
+        throw caught;
+      }
     });
   }
 

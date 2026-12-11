@@ -8,7 +8,8 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // - the wallet-api session token, the passkey id and the account id of the open session, and when the entry ends;
 // - for a wallet whose seed comes from the passkey (PRF): its 12 words, encrypted with AES-256-GCM under a key made for
 //   this session only. That key is a non-extractable CryptoKey: neither the app nor a script on the page can read its
-//   bytes, it can only be used for decrypting on this origin;
+//   bytes, it can only be used for decrypting on this origin. It does not stop a copy of the browser profile: see
+//   "What remains" under "Reload of the passkey wallet" in CONTRIBUTING.md;
 // - for a password wallet: nothing of the seed. Its reload follows the password wallet's own rules (the data key the
 //   device kept with "Keep the wallet unlocked", otherwise the password step), without a passkey prompt.
 // Never stored: the words or the seed in plaintext, a private key, the password, the PRF output.
@@ -157,6 +158,12 @@ let keptToken: string | undefined;
 // Counts the removals: a restore that a lock overtook while it waited opens nothing.
 let removals = 0;
 let endTimer: ReturnType<typeof setTimeout> | undefined;
+
+// How many removals this page asked for so far. The screen compares it across the password part of a restore (seed
+// state, device unlock), which runs after restoreOpenPasskey returned: a lock meanwhile ends that restore as well.
+export function reloadRemovals(): number {
+  return removals;
+}
 
 function enqueue(task: () => Promise<void>): Promise<void> {
   queue = queue.then(task).catch(() => undefined);

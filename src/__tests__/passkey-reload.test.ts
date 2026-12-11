@@ -51,6 +51,7 @@ import {
   forgetOpenPasskey,
   installReloadPersistence,
   keepOpenPasskey,
+  reloadRemovals,
   restoreOpenPasskey,
   tokenExpiry,
 } from '../components/home/wallet/passkey-reload';
@@ -286,6 +287,17 @@ describe('passkey-reload', () => {
       expect(mockLogout).not.toHaveBeenCalled();
     });
 
+    // The screen compares the count across the password part of a restore (connect-passkey.tsx).
+    it('counts every removal, also one of a browser that keeps no entry, and no write', async () => {
+      const before = reloadRemovals();
+      await forgetOpenPasskey();
+      expect(reloadRemovals()).toBe(before + 1);
+      await keepOpenPasskey(prfSession());
+      expect(reloadRemovals()).toBe(before + 1);
+      await forgetOpenPasskey('another-token');
+      expect(reloadRemovals()).toBe(before + 2);
+    });
+
     it('removes the entry when it ends while the page stays open', async () => {
       await keepOpenPasskey(prfSession(jwt({ exp: Date.now() / 1000 + 0.2 })));
       expect(stored()).toBeDefined();
@@ -296,6 +308,23 @@ describe('passkey-reload', () => {
   });
 
   describe('restoreOpenPasskey', () => {
+    // The further wallets (switch walletManagement) need the passkey's slot key, which stays in memory only: neither it
+    // nor the wallets are kept, so the restored session has none and the desk hides "Manage wallets".
+    it('keeps nothing of the further wallets and opens the kept wallet without them', async () => {
+      const wallets = { wipe: jest.fn(), slotKey: 'secret-slot-key' } as unknown as NonNullable<OpenPasskey['wallets']>;
+      await keepOpenPasskey({ ...prfSession(), wallets });
+      expect(Object.keys(stored() ?? {}).sort()).toEqual(
+        ['accountId', 'credentialId', 'expiresAt', 'seed', 'token', 'v'].sort(),
+      );
+      mockKeysFromWords.mockReturnValue(ring());
+
+      const restored = await restoreOpenPasskey();
+
+      expect(restored).toBeDefined();
+      expect(restored).not.toHaveProperty('wallets');
+      expect(wallets.wipe).not.toHaveBeenCalled();
+    });
+
     it('opens the kept PRF wallet with the keys of its words after wallet-api accepted the token', async () => {
       const session = prfSession();
       await keepOpenPasskey(session);
