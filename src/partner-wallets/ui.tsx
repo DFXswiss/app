@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { barPercent, formatMoney, formatNumber } from './data';
 import type { DashboardCopy } from './copy';
 import type { BreakdownRow, Currency } from './types';

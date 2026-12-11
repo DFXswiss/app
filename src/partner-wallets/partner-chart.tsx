@@ -1,5 +1,5 @@
 import { type ApexOptions } from 'apexcharts';
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type JSX, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Chart from 'react-apexcharts';
 import { formatMoney, formatNumber } from './data';
 import './partner-chart.css';
