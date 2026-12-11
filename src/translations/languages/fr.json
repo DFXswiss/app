@@ -1852,7 +1852,8 @@
   },
   "screens/partner": {
     "Onboarding fee": "Frais d'onboarding",
-    "Enter the wallet address of your customer and the onboarding fee. The customer is attributed to your referral code.": "Saisissez l'adresse du portefeuille de votre client et les frais d'onboarding. Le client est attribué à votre code de parrainage.",
+    "Enter the wallet address of your customer and the onboarding fee.": "Saisissez l'adresse du portefeuille de votre client et les frais d'onboarding.",
+    "The customer is attributed to your referral code.": "Le client est attribué à votre code de parrainage.",
     "Assign onboarding fee": "Attribuer les frais d'onboarding",
     "Customer address": "Adresse du client",
     "Onboarding fee (CHF)": "Frais d'onboarding (CHF)",

@@ -1,5 +1,6 @@
 // Unit tests for every exported guard in guard.hook.ts: allowed roles stay put, foreign roles
-// and logged-out sessions navigate to the redirect path. useDebugQueryGuard is pinned against the API's
+// and logged-out sessions navigate to the redirect path. usePartnerOnboardingFeeGuard follows the
+// API's partnerOnboardingFee capability instead of a role. useDebugQueryGuard is pinned against the API's
 // RoleGuard(UserRole.DEBUG) hierarchy (Debug, Support, Compliance, Admin, SuperAdmin). useSupportStaffGuard is pinned against
 // SUPPORT_DASHBOARD_ROLES by asserting MARKETING is rejected while ADMIN/COMPLIANCE/SUPPORT pass.
 
@@ -7,7 +8,8 @@ let mockIsLoggedIn = true;
 let mockIsInitialized = true;
 let mockIsUserLoading = false;
 let mockSession: { role?: string; address?: string } | undefined = { role: 'Admin', address: '0xabc' };
-let mockUser: { kyc: { level: number } } | undefined = { kyc: { level: 50 } };
+type MockUser = { kyc: { level: number }; capabilities?: object };
+let mockUser: MockUser | undefined = { kyc: { level: 50 } };
 const mockNavigate = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -43,7 +45,7 @@ import {
   useComplianceGuard,
   useDebugQueryGuard,
   useKycLevelGuard,
-  usePartnerGuard,
+  usePartnerOnboardingFeeGuard,
   useRealunitGuard,
   useRealunitQuotesGuard,
   useSupportDashboardGuard,
@@ -246,23 +248,67 @@ describe('guard.hook', () => {
     });
   });
 
-  describe('usePartnerGuard', () => {
-    it('does not navigate for PARTNER', () => {
-      mockSession = { role: UserRole.PARTNER, address: '0x1' };
-      renderHook(() => usePartnerGuard());
+  // The guard reads the API's capability; the role of the session plays no part.
+  describe('usePartnerOnboardingFeeGuard', () => {
+    function withCapability(available: boolean, attributesCustomerToCaller = true): MockUser {
+      return { kyc: { level: 0 }, capabilities: { partnerOnboardingFee: { available, attributesCustomerToCaller } } };
+    }
+
+    it.each([
+      ['a Partner-like caller (attributed)', true],
+      ['an Admin-like caller (not attributed)', false],
+    ])('does not navigate for %s the API grants the capability', (_label, attributes) => {
+      mockSession = { role: UserRole.USER, address: '0x1' };
+      mockUser = withCapability(true, attributes);
+      renderHook(() => usePartnerOnboardingFeeGuard());
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('navigates for a foreign role', () => {
-      mockSession = { role: UserRole.ADMIN, address: '0x1' };
-      renderHook(() => usePartnerGuard('/denied'));
+    it('navigates when the API reports the capability as not available', () => {
+      mockSession = { role: UserRole.PARTNER, address: '0x1' };
+      mockUser = withCapability(false);
+      renderHook(() => usePartnerOnboardingFeeGuard('/denied'));
       expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+    });
+
+    it('navigates when the API answer carries no capability', () => {
+      mockSession = { role: UserRole.PARTNER, address: '0x1' };
+      mockUser = { kyc: { level: 50 } };
+      renderHook(() => usePartnerOnboardingFeeGuard());
+      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
     });
 
     it('navigates when not logged in', () => {
       mockIsLoggedIn = false;
-      renderHook(() => usePartnerGuard());
+      mockUser = undefined;
+      renderHook(() => usePartnerOnboardingFeeGuard());
       expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
+    });
+
+    it('does not navigate while the user is loading', () => {
+      mockIsUserLoading = true;
+      mockUser = withCapability(false);
+      renderHook(() => usePartnerOnboardingFeeGuard());
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('does not navigate while no user is loaded yet', () => {
+      mockUser = undefined;
+      renderHook(() => usePartnerOnboardingFeeGuard());
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('does not navigate while the wallet is not initialised yet', () => {
+      mockIsInitialized = false;
+      mockIsLoggedIn = false;
+      renderHook(() => usePartnerOnboardingFeeGuard());
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('does not navigate while it is inactive', () => {
+      mockUser = withCapability(false);
+      renderHook(() => usePartnerOnboardingFeeGuard('/', false));
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
   });
 

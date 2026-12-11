@@ -1,4 +1,4 @@
-import { useAuthContext } from '@dfx.swiss/react';
+import { useAuthContext, useUserContext } from '@dfx.swiss/react';
 import { ReactNode, useEffect, useState } from 'react';
 import { useInRouterContext } from 'react-router-dom';
 import { AccountAccessToggles } from 'src/components/compliance/account-access-toggles';
@@ -17,7 +17,7 @@ import { canReactivateAccount, DEACTIVATED_STATUS } from 'src/util/account-react
 import { canMergeAccounts } from 'src/util/account-merge.util';
 import { appOrigin } from 'src/util/app-origin';
 import { display, formatBirthday, formatDate, formatDateTime, Primitive, refName } from 'src/util/compliance-helpers';
-import { canManageOnboardingFee } from 'src/util/onboarding-fee.util';
+import { accountOnboardingFeeCapability } from 'src/util/onboarding-fee-capability.util';
 import { canManageRiskStatus } from 'src/util/risk-status.util';
 import { editableTextFields } from 'src/util/user-data-edit.util';
 
@@ -259,6 +259,9 @@ export function UserDataPanel({
   const [showLimitRequestModal, setShowLimitRequestModal] = useState(false);
   const [editFormUserDataId, setEditFormUserDataId] = useState<number>();
   const { session } = useAuthContext();
+  // The signed-in staff member, not the customer shown here: the API tells whether they may manage
+  // the customer's onboarding fee.
+  const { user: staffUser } = useUserContext();
   const inRouter = useInRouterContext();
   const editFields = editableTextFields(session?.role);
   const mayEditUserData = editFields !== undefined;
@@ -358,7 +361,7 @@ export function UserDataPanel({
             {userDataId !== undefined &&
               rowIsThisAccount &&
               onAccountAccessChanged &&
-              canManageOnboardingFee(session?.role) && (
+              accountOnboardingFeeCapability(staffUser).available && (
                 <OnboardingFeeEditor userDataId={userDataId} users={users} onChanged={onAccountAccessChanged} />
               )}
             {userDataId !== undefined &&

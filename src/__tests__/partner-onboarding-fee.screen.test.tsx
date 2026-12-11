@@ -6,7 +6,10 @@ const mockGetOnboardingFeeAmounts = jest.fn();
 const mockSetPartnerOnboardingFee = jest.fn();
 const mockRemovePartnerOnboardingFee = jest.fn();
 
+let mockUser: object | undefined;
+
 jest.mock('@dfx.swiss/react', () => ({
+  useUserContext: () => ({ user: mockUser }),
   Utils: {
     createRules: (rules: Record<string, any>) =>
       Object.fromEntries(
@@ -116,8 +119,10 @@ jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => mockSettings,
 }));
 
+const mockGuard = jest.fn();
+
 jest.mock('src/hooks/guard.hook', () => ({
-  usePartnerGuard: () => undefined,
+  usePartnerOnboardingFeeGuard: () => mockGuard(),
 }));
 
 jest.mock('src/hooks/layout-config.hook', () => ({
@@ -197,6 +202,8 @@ function removeButton(): HTMLElement {
 
 describe('PartnerOnboardingFeeScreen', () => {
   beforeEach(() => {
+    mockUser = { capabilities: { partnerOnboardingFee: { available: true, attributesCustomerToCaller: true } } };
+    mockGuard.mockReset();
     mockGetOnboardingFeeAmounts.mockReset().mockResolvedValue([400, 800]);
     mockSetPartnerOnboardingFee.mockReset();
     mockRemovePartnerOnboardingFee.mockReset();
@@ -206,9 +213,32 @@ describe('PartnerOnboardingFeeScreen', () => {
     jest.restoreAllMocks();
   });
 
+  // Whether an assignment attributes the customer to the caller's referral code is the API's
+  // decision (attributesCustomerToCaller); the screen only names it when the API says so.
+  it.each([
+    ['the API does not attribute the customer', { available: true, attributesCustomerToCaller: false }],
+    ['the capability lacks the attribution flag', { available: true }],
+  ])('leaves out the referral-code sentence when %s', async (_label, capability) => {
+    mockUser = { capabilities: { partnerOnboardingFee: capability } };
+    await renderLoaded();
+
+    const intro = screen.getByText('Enter the wallet address of your customer and the onboarding fee.');
+    expect(intro.textContent).toBe('Enter the wallet address of your customer and the onboarding fee.');
+    expect(screen.queryByText(/referral code/)).not.toBeInTheDocument();
+  });
+
+  it('leaves out the referral-code sentence while no user is loaded', async () => {
+    mockUser = undefined;
+    await renderLoaded();
+
+    expect(screen.getByText('Enter the wallet address of your customer and the onboarding fee.')).toBeInTheDocument();
+    expect(screen.queryByText(/referral code/)).not.toBeInTheDocument();
+  });
+
   it('shows the explanation, loads the suggestions once, and keeps Assign disabled until the form is complete', async () => {
     render(<PartnerOnboardingFeeScreen />);
 
+    expect(mockGuard).toHaveBeenCalled();
     expect(mockGetOnboardingFeeAmounts).toHaveBeenCalledTimes(1);
     expect(
       screen.getByText(

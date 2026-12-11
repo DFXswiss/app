@@ -2,6 +2,7 @@ import { useAuthContext, UserRole, useSessionContext, useUserContext } from '@df
 import { useEffect } from 'react';
 import { REALUNIT_DASHBOARD_ROLES, REALUNIT_QUOTES_ROLES } from '../config/realunit-dashboard-roles';
 import { useWalletContext } from '../contexts/wallet.context';
+import { partnerOnboardingFeeCapability } from '../util/onboarding-fee-capability.util';
 import { useNavigation } from './navigation.hook';
 
 export function useAddressGuard(redirectPath = '/', isActive = true) {
@@ -49,8 +50,20 @@ export function useDebugQueryGuard(redirectPath = '/', isActive = true) {
   useUserRoleGuard(DEBUG_QUERY_ROLES, redirectPath, isActive);
 }
 
-export function usePartnerGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard([UserRole.PARTNER], redirectPath, isActive);
+// The partner onboarding-fee screen is open to whoever the API grants the capability: the API
+// decides, the app holds no role list for it. Logged out sends the visitor away at once; a loaded
+// user without the capability is sent away too, while a user that is still loading is waited for.
+export function usePartnerOnboardingFeeGuard(redirectPath = '/', isActive = true) {
+  const { isLoggedIn } = useSessionContext();
+  const { isInitialized } = useWalletContext();
+  const { user, isUserLoading } = useUserContext();
+  const { navigate } = useNavigation();
+
+  useEffect(() => {
+    if (!isActive || !isInitialized) return;
+    const denied = user && !isUserLoading && !partnerOnboardingFeeCapability(user).available;
+    if (!isLoggedIn || denied) navigate(redirectPath, { setRedirect: true });
+  }, [user, isUserLoading, isLoggedIn, isInitialized, navigate, isActive]);
 }
 
 // No default arguments here: every caller above is a public guard that already applies its own

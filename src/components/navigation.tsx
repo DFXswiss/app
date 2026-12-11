@@ -22,6 +22,7 @@ import { PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import { readHardwareKeySession } from '../util/hardware-key-session';
+import { partnerOnboardingFeeCapability } from '../util/onboarding-fee-capability.util';
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
@@ -183,7 +184,7 @@ function TradeNavigationLink({ icon, label, path, onClose }: TradeNavigationLink
 function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: NavigationMenuContentProps): JSX.Element {
   const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
-  const { hasCustody } = useUserContext();
+  const { hasCustody, user } = useUserContext();
   const { isLoggedIn, logout: apiLogout } = useSessionContext();
   const { session, getAuthToken } = useAuthContext();
   const { rootRef } = useLayoutContext();
@@ -317,7 +318,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role === UserRole.PARTNER && (
+              {partnerOnboardingFeeCapability(user).available && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/partner', 'Onboarding fee')}

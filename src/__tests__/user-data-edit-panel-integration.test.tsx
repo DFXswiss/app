@@ -6,6 +6,7 @@ let mockCountries: { id: number; symbol: string; name: string }[] = [
 
 jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ session: { role: 'Admin' } }),
+  useUserContext: () => ({ user: undefined }),
   UserRole: {
     USER: 'User',
     VIP: 'VIP',

@@ -2,6 +2,7 @@ let mockWebComponent = false;
 const mockParams: { headless?: string } = {};
 let mockIsEmbedded = true;
 let mockHasCustody = false;
+let mockUser: object | undefined;
 let mockIsLoggedIn = false;
 let mockSession: { role?: string } | undefined;
 let mockToken: string | undefined;
@@ -19,7 +20,7 @@ jest.mock('@dfx.swiss/react', () => ({
   UserRole: { ADMIN: 'Admin', COMPLIANCE: 'Compliance', REALUNIT: 'RealUnit', SUPPORT: 'Support', PARTNER: 'Partner' },
   useAuthContext: () => ({ session: mockSession, getAuthToken: () => mockToken }),
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn, logout: mockLogout }),
-  useUserContext: () => ({ hasCustody: mockHasCustody }),
+  useUserContext: () => ({ hasCustody: mockHasCustody, user: mockUser }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -163,6 +164,7 @@ describe('Navigation', () => {
     mockParams.headless = undefined;
     mockIsEmbedded = true;
     mockHasCustody = false;
+    mockUser = undefined;
     mockIsLoggedIn = false;
     mockSession = undefined;
     mockLogout.mockReset().mockResolvedValue(undefined);
@@ -462,7 +464,8 @@ describe('Navigation', () => {
       ['Support', ['Support Dashboard']],
       // RealUnit's own staff do not see the RealUnit dashboard yet (REALUNIT_DASHBOARD_ROLES)
       ['RealUnit', []],
-      ['Partner', ['Onboarding fee']],
+      // The role alone shows no onboarding-fee entry: it follows the API's capability (tested below)
+      ['Partner', []],
       ['User', []],
     ])('shows the staff links for role %s', (role, expected) => {
       mockSession = { role };
@@ -531,16 +534,51 @@ describe('Navigation', () => {
       });
     });
 
-    it('links a Partner to the partner onboarding-fee screen', () => {
-      mockSession = { role: 'Partner' };
-      renderNavigation({ title: 'Login' });
-      openMenu();
+    // The entry follows the API's capability, not the role: an Admin the API grants it sees it, a
+    // Partner the API does not grant it (switch off, older API) does not.
+    describe('onboarding fee link', () => {
+      function onboardingFeeLink(): HTMLElement | undefined {
+        return screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Onboarding fee');
+      }
 
-      const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Onboarding fee');
-      expect(link).toHaveAttribute('data-url', '/partner/onboarding-fee');
+      it('links to the partner onboarding-fee screen when the API grants the capability', () => {
+        mockSession = { role: 'Admin' };
+        mockUser = { capabilities: { partnerOnboardingFee: { available: true, attributesCustomerToCaller: false } } };
+        renderNavigation({ title: 'Login' });
+        openMenu();
 
-      fireEvent.click(link as HTMLElement);
-      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+        const link = onboardingFeeLink();
+        expect(link).toHaveAttribute('data-url', '/partner/onboarding-fee');
+
+        fireEvent.click(link as HTMLElement);
+        expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      });
+
+      it('is hidden when the API reports the capability as not available', () => {
+        mockSession = { role: 'Partner' };
+        mockUser = { capabilities: { partnerOnboardingFee: { available: false, attributesCustomerToCaller: true } } };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(onboardingFeeLink()).toBeUndefined();
+      });
+
+      it('is hidden when the API answer carries no capability', () => {
+        mockSession = { role: 'Partner' };
+        mockUser = { capabilities: {} };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(onboardingFeeLink()).toBeUndefined();
+      });
+
+      it('is hidden while no user is loaded', () => {
+        mockSession = { role: 'Partner' };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(onboardingFeeLink()).toBeUndefined();
+      });
     });
 
     describe('wallet link', () => {

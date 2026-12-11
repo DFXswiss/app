@@ -3,9 +3,11 @@
  * amount to a customer wallet and remove it again. The amount is typed or filled from a suggested
  * amount; the first case clicks a suggestion, the free-amount case types one.
  *
- * The screen is guarded with usePartnerGuard. The API attributes the named address to the logged-in
+ * The screen is guarded with usePartnerOnboardingFeeGuard, which follows the partnerOnboardingFee
+ * capability the API returns with the user. The API attributes the named address to the logged-in
  * partner's ref as part of the assignment; the DB assertions below prove that attribution, the fee
- * on the account and its removal. A plain User must be redirected away from the route.
+ * on the account and its removal. A plain User, whom the API does not grant the capability, must be
+ * redirected away from the route.
  *
  * Preconditions written here: the partner account gets a `ref` by SQL (the API only assigns one on
  * its own KYC path). The 409 case starts from a customer that another key-account manager already
@@ -482,7 +484,7 @@ test.describe('Partner onboarding fee', () => {
 
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'User role must be redirected away from /partner/onboarding-fee (usePartnerGuard)',
+        message: 'User role must be redirected away from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)',
         timeout: 15000,
       })
       .not.toBe(normPath('/partner/onboarding-fee'));
