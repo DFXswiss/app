@@ -58,6 +58,7 @@ import { RESTORE_CHECK_MS, reloadRemovals, restoreOpenPasskey } from './passkey-
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
+import { walletTxPath } from './passkey-bitcoin';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'password-set' | 'password-unlock';
 type WelcomeOrigin = 'choice' | 'unknown' | 'error';
@@ -135,9 +136,10 @@ export default function ConnectPasskey(
   // Cancel payment of the home screen's Outgoing payments opens the transaction page with its review.
   const startCancel = (location.state as { cancel?: unknown } | null)?.cancel === true;
   // Read once: the history entry loses it, so Back, Forward or a reload never opens the review (and prepares) again.
+  // The transaction page read it when it mounted; a wallet that was still locked opens the page without the review.
   useEffect(() => {
-    if (startCancel) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
-  }, [startCancel, location.pathname, location.search, navigate]);
+    if (startCancel && txid) navigate(walletTxPath(txid), { replace: true, state: null });
+  }, [startCancel, txid]);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);

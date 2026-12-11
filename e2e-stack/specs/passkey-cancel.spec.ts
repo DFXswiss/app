@@ -172,7 +172,13 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     await review.getByRole('button', { name: 'Keep payment' }).click();
     await expect(review).toHaveCount(0);
 
-    // The prepared replacement is released at once: no live prepared payment replaces the payment, nothing was sent.
+    // Cancel payment right again: wallet-api prepares a new cancellation (it ends a kept one that is not released yet).
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await review.getByRole('button', { name: 'Keep payment' }).click();
+    await expect(review).toHaveCount(0);
+
+    // The prepared replacements are released at once: no live prepared payment replaces the payment, nothing was sent.
     await waitFor(
       'the prepared cancellation to be released',
       () =>

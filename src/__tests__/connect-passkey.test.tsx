@@ -30,15 +30,27 @@ jest.mock('react-router-dom', () => ({
 
 jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
   __esModule: true,
-  default: ({ txid, onBack, startCancel }: { txid: string; onBack: () => void; startCancel?: boolean }) => (
-    <div data-testid="tx-detail">
-      {txid}
-      {startCancel ? ' start-cancel' : ''}
-      <button type="button" onClick={onBack}>
-        tx-back
-      </button>
-    </div>
-  ),
+  // Like the real page, it reads startCancel once, when it mounts.
+  default: function MockTxDetail({
+    txid,
+    onBack,
+    startCancel,
+  }: {
+    txid: string;
+    onBack: () => void;
+    startCancel?: boolean;
+  }) {
+    const started = jest.requireActual('react').useRef(startCancel);
+    return (
+      <div data-testid="tx-detail">
+        {txid}
+        {started.current ? ' start-cancel' : ''}
+        <button type="button" onClick={onBack}>
+          tx-back
+        </button>
+      </div>
+    );
+  },
 }));
 
 jest.mock('@dfx.swiss/wallet', () => ({
@@ -226,22 +238,38 @@ describe('ConnectPasskey', () => {
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
   });
 
-  it('hands Cancel payment of the home screen to the transaction page once and takes it out of the history', async () => {
-    mockParams = { txid: 'abc' };
-    mockPathname = '/wallet/tx/abc';
-    mockState = { cancel: true };
-    mockLogin.mockResolvedValue(session());
-    try {
-      await renderReady();
-      expect(mockNavigate).toHaveBeenCalledWith(
-        { pathname: '/wallet/tx/abc', search: '' },
-        { replace: true, state: null },
-      );
-      await click('Log in');
-      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc start-cancel');
-    } finally {
+  describe('the hand-off of Cancel payment from the home screen', () => {
+    beforeEach(() => {
+      mockParams = { txid: 'abc' };
+      mockPathname = '/wallet/tx/abc';
+      mockState = { cancel: true };
+      // As the router does: a replace with `state: null` takes the state out of the history entry.
+      mockNavigate.mockImplementation((_to: unknown, options?: { replace?: boolean; state?: unknown }) => {
+        if (options?.replace) mockState = options.state ?? null;
+      });
+    });
+
+    afterEach(() => {
       mockPathname = '/login';
-    }
+      mockNavigate.mockReset();
+    });
+
+    it('opens the review on the transaction page of an open wallet once and takes it out of the history', async () => {
+      setOpenPasskey(session());
+      renderPasskey();
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc start-cancel');
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
+      expect(mockState).toBeNull();
+    });
+
+    it('opens no review after a login: the history entry lost it before the page was shown', async () => {
+      mockLogin.mockResolvedValue(session());
+      await renderReady();
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
+      await click('Log in');
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(screen.getByTestId('tx-detail')).not.toHaveTextContent('start-cancel');
+    });
   });
 
   it('unlocks on a transaction URL and then shows that transaction, with a way back to the wallet', async () => {

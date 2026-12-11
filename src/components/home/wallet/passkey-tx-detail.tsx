@@ -89,6 +89,8 @@ export default function PasskeyTxDetail({
   walletApiRef.current = walletApi;
   const [view, setView] = useState<View>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // The attempt whose answer is shown.
+  const [loaded, setLoaded] = useState(-1);
   const [copied, setCopied] = useState<string>();
   // The review of Cancel payment is open; `cancelNote` says that the cancellation was sent.
   const [reviewing, setReviewing] = useState(false);
@@ -108,7 +110,8 @@ export default function PasskeyTxDetail({
     if (!session) return;
     // A new token, key ring or txid re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
-    setView({ status: 'loading' });
+    // A reload of the shown transaction (after the review of Cancel payment closed) keeps the page until the answer.
+    setView((current) => (current.status === 'found' && current.row.txid === txid ? current : { status: 'loading' }));
     (async () => {
       const api = walletApiRef.current;
       const config = await api.getConfig();
@@ -137,9 +140,13 @@ export default function PasskeyTxDetail({
       }
       // A capped history cannot say a txid is not this wallet's, only that it is not among the loaded rows.
       setView({ status: 'missing', capped: answer.historyComplete === false });
-    })().catch(() => {
-      if (!cancelled) setView({ status: 'error' });
-    });
+    })()
+      .catch(() => {
+        if (!cancelled) setView({ status: 'error' });
+      })
+      .finally(() => {
+        if (!cancelled) setLoaded(attempt);
+      });
     return () => {
       cancelled = true;
     };
@@ -164,12 +171,13 @@ export default function PasskeyTxDetail({
     if (cancellable) setReviewing(true);
   }, [view.status, cancellable]);
 
-  // The review closed: its focused section is gone, so focus goes to Cancel payment, or to the heading.
+  // The review closed: its focused section is gone, so focus goes to Cancel payment, or to the heading, once wallet-api's
+  // answer read after the close is shown.
   useEffect(() => {
-    if (!refocus || view.status === 'loading') return;
+    if (!refocus || loaded !== attempt) return;
     setRefocus(false);
     (cancelButton.current ?? heading.current)?.focus();
-  }, [refocus, view.status]);
+  }, [refocus, loaded, attempt]);
 
   async function copyTxid(value: string): Promise<void> {
     try {
@@ -264,8 +272,13 @@ export default function PasskeyTxDetail({
           send={cancelSend}
           t={t}
           onClose={() => {
+            // wallet-api's answer is read again, so Cancel payment is offered only as it says now (for example not
+            // after a submit without an answer that did queue the cancellation). Cancel payment may be pressed again
+            // before the SDK's release of a kept cancellation is answered: a new prepare of wallet-api ends the older
+            // unsubmitted one itself (wallet-api#134, "Cancel a payment").
             setReviewing(false);
             setRefocus(true);
+            setAttempt((n) => n + 1);
           }}
           onSent={() => {
             setReviewing(false);

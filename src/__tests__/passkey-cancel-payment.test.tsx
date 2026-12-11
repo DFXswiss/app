@@ -206,6 +206,34 @@ describe('Cancel payment on the transaction page', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: CANCEL_PAYMENT }));
   });
 
+  it('reads wallet-api again when the review closes, and prepares anew before a held release is answered', async () => {
+    let released: () => void = () => undefined;
+    mockRelease.mockReturnValueOnce(new Promise<void>((done) => (released = done)));
+    await renderPage();
+    await openReview();
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_KEEP }));
+    await settle();
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+    // The release of the kept one is not answered yet; wallet-api ends that one itself on the new prepare.
+    mockPrepare.mockResolvedValueOnce({ ...PREPARED, prepare: { ...PREPARED.prepare, prepareId: 'cancel-prep-2' } });
+    await openReview();
+    expect(mockPrepare).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: CANCEL_CONFIRM })).toBeInTheDocument();
+    await act(async () => released());
+
+    // A submit without an answer queued the cancellation after all: closing reads that, and Cancel payment is gone.
+    mockSend.mockRejectedValueOnce(submitError('submit-unknown'));
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    mockReceiveAccount.mockResolvedValue(account(PENDING));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await settle();
+    expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(CANCELLATION_TEXTS.pending);
+    expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
   it('puts focus on the heading when the closed review leaves no Cancel payment', async () => {
     mockPrepare.mockRejectedValueOnce(
       new ApiException(409, 'PaymentConfirmed', 'PaymentConfirmed', undefined, false, undefined, 'x'),
