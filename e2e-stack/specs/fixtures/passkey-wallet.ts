@@ -102,6 +102,46 @@ export async function openKeptWallet(page: Page, path = '/wallet'): Promise<void
   await expectDesk(page);
 }
 
+/**
+ * Removes what this browser keeps for a reload (the entry in the wallet's IndexedDB store and its end-time marker in
+ * localStorage) without ending the session on wallet-api: the state of a browser that keeps no session while the token
+ * stays valid, for a case that still needs the token after the next load. The next load shows the login form.
+ */
+export async function dropKeptSession(page: Page): Promise<void> {
+  const removed = await page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        window.localStorage.removeItem('dfx.wallet.reload.v1');
+        const open = indexedDB.open('dfx-wallet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const transaction = db.transaction(Array.from(db.objectStoreNames), 'readwrite');
+          let count = 0;
+          for (const name of Array.from(db.objectStoreNames)) {
+            const cursor = transaction.objectStore(name).openCursor();
+            cursor.onsuccess = () => {
+              const row = cursor.result;
+              if (!row) return;
+              const value = (row.value as { value?: unknown })?.value ?? row.value;
+              if (typeof (value as { token?: unknown })?.token === 'string') {
+                row.delete();
+                count += 1;
+              }
+              row.continue();
+            };
+          }
+          transaction.oncomplete = () => {
+            db.close();
+            resolve(count);
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      }),
+  );
+  expect(removed, 'the kept session entry').toBe(1);
+}
+
 /** The unlocked wallet desk: Settings, Receive and Send. */
 export async function expectDesk(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
@@ -177,6 +217,26 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
 /** A wallet subpage: a region named after its heading. */
 export function walletPage(page: Page, title: string): Locator {
   return page.getByRole('region', { name: title });
+}
+
+/**
+ * Reads the 12 recovery words of the open wallet as a visitor does (Settings › Export recovery phrase, every
+ * warning ticked), closes the dialog and Settings again, and returns them as one mnemonic.
+ */
+export async function recoveryWords(page: Page): Promise<string> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Export recovery phrase' }).click();
+  const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
+  await expect(warnings).toHaveCount(6);
+  for (const box of await warnings.all()) await box.check();
+  await page.getByRole('button', { name: 'Show recovery phrase' }).click();
+  const words = page.getByTestId('passkey-recovery-words').getByRole('listitem');
+  await expect(words).toHaveCount(12, { timeout: 30_000 });
+  const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
+  return mnemonic;
 }
 
 /** Opens Receive from the desk and returns the receive address it shows. */
