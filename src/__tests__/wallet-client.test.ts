@@ -17,6 +17,7 @@ const mockPasswordWallet = {
   forgetOnDevice: jest.fn(),
   unlockOnDevice: jest.fn(),
   deviceUnlockUntil: jest.fn(),
+  slotKey: jest.fn(),
 };
 const mockDeviceStore = { deviceStore: true };
 // A plain counter, not a jest.fn: the app's Jest setup resets mock implementations before every test.
@@ -712,7 +713,12 @@ describe('createWalletClient', () => {
         wallets: { management: true },
       });
       expect(mockManagementCreated).toHaveBeenCalledWith(
-        { api: mockWalletApiCreated.mock.calls[0][1], blockchain: 'BitcoinRegtest', bitcoinNetwork: 'regtest' },
+        {
+          api: mockWalletApiCreated.mock.calls[0][1],
+          blockchain: 'BitcoinRegtest',
+          bitcoinNetwork: 'regtest',
+          env: 'stg',
+        },
         { token: 'login-token', walletAccountId: 'account-1', slotKey },
       );
     });
@@ -738,6 +744,65 @@ describe('createWalletClient', () => {
         bitcoinNetwork: 'regtest',
       });
       expect(mockManagementCreated).not.toHaveBeenCalled();
+    });
+
+    // A password wallet is equal to a PRF wallet: its further wallets use the key of its password.
+    it('opens a password session with its further wallets under the key of the password', async () => {
+      const passwordKey = { kind: 'passphrase' };
+      const ring = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
+      const locked: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' };
+      mockPasswordWallet.unlock.mockResolvedValue(ring);
+      mockPasswordWallet.forgetOnDevice.mockResolvedValue(undefined);
+      mockPasswordWallet.slotKey.mockReturnValue(passwordKey);
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      const client = createWalletClient();
+
+      await expect(client.unlockWithPassword(locked, 'correct horse battery', false)).resolves.toEqual({
+        ...locked,
+        keys: ring,
+        password: mockPasswordWallet,
+        wallets: { management: true },
+      });
+      expect(mockManagementCreated).toHaveBeenLastCalledWith(expect.objectContaining({ env: 'stg' }), {
+        token: 'wallet-token',
+        walletAccountId: 'account-1',
+        slotKey: passwordKey,
+      });
+    });
+
+    it('opens a password session from the key of this device with further wallets but no password key', async () => {
+      const ring = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
+      const locked: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' };
+      mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(ring);
+      mockPasswordWallet.slotKey.mockReturnValue(undefined);
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      const client = createWalletClient();
+
+      await expect(client.unlockFromDevice(locked)).resolves.toMatchObject({ wallets: { management: true } });
+      expect(mockManagementCreated).toHaveBeenLastCalledWith(expect.anything(), {
+        token: 'wallet-token',
+        walletAccountId: 'account-1',
+        slotKey: undefined,
+      });
+    });
+
+    it('drops the old password key of the further wallets after a password change', async () => {
+      mockPasswordWallet.changePassword.mockResolvedValue(undefined);
+      const wipe = jest.fn();
+      const open = {
+        token: 'wallet-token',
+        accountId: 'account-1',
+        bitcoinNetwork: 'regtest',
+        password: mockPasswordWallet,
+        wallets: { wipe },
+      } as unknown as OpenPasskey;
+      const client = createWalletClient();
+
+      await client.changePassword(open, 'old password 1', 'new password 2');
+      expect(wipe).toHaveBeenCalledTimes(1);
+      mockPasswordWallet.changePassword.mockRejectedValueOnce(new Error('slot-auth-failed'));
+      await expect(client.changePassword(open, 'wrong', 'new password 2')).rejects.toThrow('slot-auth-failed');
+      expect(wipe).toHaveBeenCalledTimes(1);
     });
 
     it('asks wallet-api for the balance of one wallet by its id', async () => {

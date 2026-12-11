@@ -362,6 +362,13 @@ const addedHomeKeys = [
   'Can send',
   'Preview',
   'Descriptor',
+  'Cannot send from here yet',
+  '{{count}} recovery words',
+  '1 address',
+  '{{count}} addresses',
+  'Key',
+  'First address',
+  'Enter your password to add keys or recovery words: lock the wallet and open it again with your password.',
 ];
 
 // Network names and the fee unit read the same in every language.

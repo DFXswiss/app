@@ -176,6 +176,9 @@ const MESSAGES: Record<string, string> = {
   BadRequest: 'The wallet could not be added. Please try again.',
   // Descriptors (POST wallet/wallets/descriptor) and the recognition's import codes of the package.
   DescriptorInvalid: 'This is not a valid descriptor.',
+  'invalid-descriptor': 'This is not a valid descriptor.',
+  'descriptor-checksum': DESCRIPTOR_CHECKSUM,
+  'descriptor-not-supported': DESCRIPTOR_KIND,
   DescriptorChecksumInvalid: DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: DESCRIPTOR_KIND,
   'import-duplicate': 'This wallet is already in this account.',
@@ -198,6 +201,11 @@ const MESSAGES: Record<string, string> = {
   'invalid-encrypted-secret': 'This passkey cannot encrypt keys on this device.',
 };
 
+// A password account adds keys and recovery words with the key of its password, which a session opened with the key
+// this device kept does not hold.
+export const PASSWORD_LOCKED =
+  'Enter your password to add keys or recovery words: lock the wallet and open it again with your password.';
+
 // The name of a watch-only wallet is kept on this device in plaintext, so it must not be a key or recovery words.
 export const NAME_IS_SECRET = 'The name looks like a key or recovery words. It was not saved. Choose another name.';
 
@@ -213,6 +221,35 @@ export function walletMessage(error: unknown): string {
 // The addresses of the field: separated by line breaks, spaces, commas or semicolons, as lists are pasted.
 export function addressLines(text: string): string[] {
   return text.split(/[\s,;]+/).filter((line) => line !== '');
+}
+
+// The mark of a recognised wallet: watch-only, can send, or a key whose coins this app cannot send yet (an
+// uncompressed private key).
+export function previewBadge(preview: WalletImportPreview): string {
+  if (preview.watchOnly) return 'Watch-only';
+  return preview.canSend ? 'Can send' : 'Cannot send from here yet';
+}
+
+// The lines of the confirmation, from the package's preview fields (never a secret): a text key with its values and,
+// where there is one, the value shown as data.
+export function previewLines(
+  preview: WalletImportPreview,
+): [label: string, value: string | undefined, values: Record<string, string> | undefined][] {
+  const lines: [string, string | undefined, Record<string, string> | undefined][] = [];
+  if (preview.wordCount !== undefined) {
+    lines.push(['{{count}} recovery words', undefined, { count: String(preview.wordCount) }]);
+  }
+  if (preview.addressCount !== undefined) {
+    lines.push([
+      preview.addressCount === 1 ? '1 address' : '{{count}} addresses',
+      undefined,
+      { count: String(preview.addressCount) },
+    ]);
+  }
+  if (preview.scriptType !== undefined) lines.push([SCRIPT_TYPE_LABELS[preview.scriptType], undefined, undefined]);
+  if (preview.keyShort !== undefined) lines.push(['Key', preview.keyShort, undefined]);
+  if (preview.firstAddress !== undefined) lines.push(['First address', shortMiddle(preview.firstAddress), undefined]);
+  return lines;
 }
 
 // Adds what the user chose: the recognised target of the confirmation, or the value of a kind entered by hand. The
@@ -472,7 +509,10 @@ export default function PasskeyWalletsSheet({
       show({ name: 'list' });
       if (mounted.current) void load();
     } catch (caught) {
-      setError(walletMessage(caught));
+      // A password account whose session holds no password key (opened with the key this device kept, or after a
+      // password change) is asked for its password, not told that a passkey cannot do it.
+      const locked = (caught as { code?: unknown } | undefined)?.code === 'wallet-locked';
+      setError(byPassword && locked ? PASSWORD_LOCKED : walletMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -682,17 +722,25 @@ export default function PasskeyWalletsSheet({
         <div>
           <p className="text-sm text-dfxBlue-400">
             {t('Recognised')}
-            <span className={badge}>{t(watchOnly ? 'Watch-only' : 'Can send')}</span>
+            <span className={badge}>{t(previewBadge(preview))}</span>
           </p>
           <p className="mt-2 text-[20px] font-bold leading-[1.3]">{t(TARGET_LABELS[target.kind])}</p>
-          <ul className="mt-3 space-y-1 break-all font-mono text-sm" aria-label={t('Preview')}>
-            {preview.summary.map((line) => (
-              <li key={line}>{line}</li>
+          <ul className="mt-3 space-y-1 text-sm" aria-label={t('Preview')}>
+            {previewLines(preview).map(([label, value, values]) => (
+              <li key={label}>
+                <span className="text-dfxBlue-400">{translate('screens/home', label, values)}</span>
+                {value !== undefined && <span className="ml-2 break-all font-mono">{value}</span>}
+              </li>
             ))}
           </ul>
           <p className="my-4 text-sm leading-[1.43] text-dfxBlue-400">
             {watchOnly ? t('This wallet only shows its coins. Nothing can be sent from it.') : encryptedText}
           </p>
+          {!watchOnly && !preview.canSend && (
+            <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">
+              {t('Some coins of this wallet are shown but cannot be sent from here yet.')}
+            </p>
+          )}
           {nameField(secret)}
           {target.kind === 'seed' && passphraseField()}
           {alert}

@@ -23,8 +23,9 @@ export interface OpenPasskey {
   receiveIndex?: number;
   // wallet-api says every receive address it may scan is used, so the shown receive address is a reused one.
   receiveAddressReused?: boolean;
-  // Further wallets of the account (switch walletManagement). Holds this passkey's slot key in memory only; a lock or
-  // sign-out wipes it. Absent while the switch is off.
+  // Further wallets of the account (switch walletManagement), for a PRF and a password session alike. Holds the slot key
+  // of the passkey or of the password in memory only; a lock, a sign-out or a password change wipes it. Absent while
+  // the switch is off.
   wallets?: WalletManagement;
 }
 

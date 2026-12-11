@@ -77,6 +77,9 @@ import PasskeyWalletsSheet, {
   addManual,
   addTarget,
   NAME_IS_SECRET,
+  PASSWORD_LOCKED,
+  previewBadge,
+  previewLines,
   unsupportedMessage,
   walletMessage,
 } from '../components/home/wallet/passkey-wallets-sheet';
@@ -240,6 +243,48 @@ describe('the texts and the calls of Add wallet', () => {
   });
 });
 
+describe('the confirmation of a recognised wallet', () => {
+  it('marks it as watch-only, able to send, or a key this app cannot send from yet', () => {
+    expect(previewBadge({ kind: 'xpub', watchOnly: true, canSend: false })).toBe('Watch-only');
+    expect(previewBadge({ kind: 'seed', watchOnly: false, canSend: true })).toBe('Can send');
+    expect(previewBadge({ kind: 'private-key', watchOnly: false, canSend: false })).toBe('Cannot send from here yet');
+  });
+
+  it('words the fields of the package preview, never a secret', () => {
+    expect(
+      previewLines({
+        kind: 'seed',
+        watchOnly: false,
+        canSend: true,
+        wordCount: 24,
+        firstAddress: 'bcrt1qfirstaddressfirstaddress',
+      }),
+    ).toEqual([
+      ['{{count}} recovery words', undefined, { count: '24' }],
+      ['First address', 'bcrt1qfirs…taddress', undefined],
+    ]);
+    expect(previewLines({ kind: 'addresses', watchOnly: true, canSend: false, addressCount: 1 })).toEqual([
+      ['1 address', undefined, { count: '1' }],
+    ]);
+    expect(previewLines({ kind: 'addresses', watchOnly: true, canSend: false, addressCount: 3 })).toEqual([
+      ['{{count}} addresses', undefined, { count: '3' }],
+    ]);
+    expect(
+      previewLines({
+        kind: 'descriptor',
+        watchOnly: true,
+        canSend: false,
+        keyShort: 'tpubDCac...ntkey1',
+        scriptType: 'tr',
+      }),
+    ).toEqual([
+      ['Taproot (bc1p…)', undefined, undefined],
+      ['Key', 'tpubDCac...ntkey1', undefined],
+    ]);
+    expect(previewLines({ kind: 'xpub', watchOnly: true, canSend: false })).toEqual([]);
+  });
+});
+
 describe('Add wallet with content recognition', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -274,7 +319,7 @@ describe('Add wallet with content recognition', () => {
     expect(wallets.addDescriptor).not.toHaveBeenCalled();
 
     mockRecognize.mockReturnValueOnce({ kind: 'addresses', addresses: ['bcrt1qone'] });
-    mockPreview.mockReturnValueOnce({ kind: 'addresses', watchOnly: true, summary: ['1 address'] });
+    mockPreview.mockReturnValueOnce({ kind: 'addresses', watchOnly: true, canSend: false });
     await handOn('bcrt1qone');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText('Recognised')).toBeInTheDocument();
@@ -287,13 +332,21 @@ describe('Add wallet with content recognition', () => {
     await openAdd(wallets);
     const target = { kind: 'addresses', addresses: ['bcrt1qone', 'bcrt1qtwo'] };
     mockRecognize.mockReturnValueOnce(target);
-    mockPreview.mockReturnValueOnce({ kind: 'addresses', watchOnly: true, summary: ['2 addresses', 'bcrt1qone…'] });
+    mockPreview.mockReturnValueOnce({
+      kind: 'addresses',
+      watchOnly: true,
+      canSend: false,
+      addressCount: 2,
+      firstAddress: 'bcrt1qoneoneoneoneoneoneone',
+    });
     await handOn('bcrt1qone bcrt1qtwo');
 
     expect(mockPreview).toHaveBeenCalledWith(target, 'regtest');
     expect(screen.getByText('Addresses')).toBeInTheDocument();
     expect(screen.getByText('Watch-only')).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Preview' })).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByRole('list', { name: 'Preview' })).toHaveTextContent('2 addresses');
+    expect(screen.getByRole('list', { name: 'Preview' })).toHaveTextContent('First address');
     expect(screen.getByText('This wallet only shows its coins. Nothing can be sent from it.')).toBeInTheDocument();
     expect(screen.getByLabelText('Name')).not.toBeRequired();
     expect(screen.getByLabelText('Name')).toHaveFocus();
@@ -319,7 +372,7 @@ describe('Add wallet with content recognition', () => {
     wallets.addPrivateKey.mockReturnValue(adding.promise);
     await openAdd(wallets);
     mockRecognize.mockReturnValueOnce({ kind: 'private-key', wif: WIF });
-    mockPreview.mockReturnValueOnce({ kind: 'private-key', watchOnly: false, summary: ['bcrt1qkey…'] });
+    mockPreview.mockReturnValueOnce({ kind: 'private-key', watchOnly: false, canSend: true });
     await handOn(WIF);
 
     expect(screen.getByText('Private key')).toBeInTheDocument();
@@ -345,6 +398,39 @@ describe('Add wallet with content recognition', () => {
     expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
   });
 
+  it('shows a private key whose coins this app cannot send yet', async () => {
+    await openAdd(management());
+    mockRecognize.mockReturnValueOnce({ kind: 'private-key', wif: WIF });
+    mockPreview.mockReturnValueOnce({
+      kind: 'private-key',
+      watchOnly: false,
+      canSend: false,
+      scriptType: 'pkh',
+      firstAddress: 'mkeyaddresskeyaddresskeyaddress',
+    });
+    await handOn(WIF);
+    expect(screen.getByText('Cannot send from here yet')).toBeInTheDocument();
+    expect(
+      screen.getByText('Some coins of this wallet are shown but cannot be sent from here yet.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Preview' })).toHaveTextContent('Legacy (1…)');
+  });
+
+  it.each([
+    [passwordSession, PASSWORD_LOCKED],
+    [session, 'This passkey cannot encrypt keys on this device.'],
+  ])('asks a locked session for its factor when a key is added', async (open, text) => {
+    const wallets = management();
+    wallets.addPrivateKey.mockRejectedValue({ code: 'wallet-locked' });
+    await openAdd(wallets, open);
+    mockRecognize.mockReturnValueOnce({ kind: 'private-key', wif: WIF });
+    mockPreview.mockReturnValueOnce({ kind: 'private-key', watchOnly: false, canSend: true });
+    await handOn(WIF);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Paper key' } });
+    await act(async () => click('Add wallet'));
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+  });
+
   it('names the password as the factor of a password account', async () => {
     const wallets = management();
     wallets.list.mockResolvedValue([passkey, lockedKey]);
@@ -353,7 +439,7 @@ describe('Add wallet with content recognition', () => {
     expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('Not readable with this password');
     click('Add wallet');
     mockRecognize.mockReturnValueOnce({ kind: 'seed', mnemonic: MNEMONIC, wordCount: 12 });
-    mockPreview.mockReturnValueOnce({ kind: 'seed', watchOnly: false, summary: ['12 words'] });
+    mockPreview.mockReturnValueOnce({ kind: 'seed', watchOnly: false, canSend: true });
     await handOn(MNEMONIC);
     expect(
       screen.getByText('The key is encrypted on this device with your password. DFX never sees it.'),
@@ -365,7 +451,7 @@ describe('Add wallet with content recognition', () => {
     wallets.addSeed.mockResolvedValue({ id: 'seed-2' });
     await openAdd(wallets);
     mockRecognize.mockReturnValueOnce({ kind: 'seed', mnemonic: MNEMONIC, wordCount: 12 });
-    mockPreview.mockReturnValueOnce({ kind: 'seed', watchOnly: false, summary: ['12 words'] });
+    mockPreview.mockReturnValueOnce({ kind: 'seed', watchOnly: false, canSend: true });
     await handOn(MNEMONIC);
     expect(screen.getByText('Recovery words')).toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain('abandon');
@@ -400,7 +486,7 @@ describe('Add wallet with content recognition', () => {
     wallets[method].mockResolvedValue({ id: 'w-1' });
     await openAdd(wallets);
     mockRecognize.mockReturnValueOnce(target);
-    mockPreview.mockReturnValueOnce({ kind: target.kind, watchOnly: true, summary: ['wpkh'] });
+    mockPreview.mockReturnValueOnce({ kind: target.kind, watchOnly: true, canSend: false });
     await handOn('text');
     expect(screen.getByText(title)).toBeInTheDocument();
     expect(wallets.xpubCandidates).not.toHaveBeenCalled();
@@ -415,7 +501,7 @@ describe('Add wallet with content recognition', () => {
     wallets.xpubCandidates.mockReturnValue(answer.promise);
     await openAdd(wallets);
     mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB });
-    mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, summary: ['Taproot'] });
+    mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, canSend: false });
     await handOn(TPUB);
     expect(wallets.xpubCandidates).toHaveBeenCalledWith(TPUB);
     expect(screen.getByRole('status')).toHaveTextContent('Checking which addresses of this key are in use…');
@@ -456,7 +542,7 @@ describe('Add wallet with content recognition', () => {
     if (states[0] === 'used') expect(rows[0]).toHaveTextContent('In use · 1.5 BTC · 2 transactions');
     else expect(rows[0]).toHaveTextContent('Not used yet');
     if (states[1] === 'syncing') expect(rows[1]).toHaveTextContent('Still checking');
-    mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, summary: ['Legacy'] });
+    mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, canSend: false });
     fireEvent.click(rows[1]);
     expect(mockPreview).toHaveBeenCalledWith({ kind: 'xpub', extendedKey: TPUB, scriptType: 'pkh' }, 'regtest');
     await act(async () => click('Add wallet'));
