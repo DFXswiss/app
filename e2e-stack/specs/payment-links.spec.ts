@@ -217,8 +217,8 @@ async function fetchPaymentLinkDto(jwt: string, uniqueId: string, paymentLinkId:
 
 /**
  * A payment link whose quote the API prices and hands EVM payment details for: the API's lnurlp forwarder routes a link
- * id with the `pl_` prefix only (LnUrlForwardService.PAYMENT_LINK_PREFIX), so the factory's link gets that prefix (its
- * route already has the label row a payment-link answer reads). `standards` replaces the link's standards (default:
+ * id with the `pl_` prefix only (LnUrlForwardService.PAYMENT_LINK_PREFIX), which the factory's link id already carries
+ * (its route also has the label row a payment-link answer reads). `standards` replaces the link's standards (default:
  * OpenCryptoPay only). Returns the `lightning=` parameter of the pay page.
  */
 async function payableLink(
@@ -229,9 +229,8 @@ async function payableLink(
   const pl = await createPaymentLink(user.jwt, { tag, amount: 10, label: `e2e-${tag}` });
   if (!pl.paymentId || !pl.routeId) throw new Error('payableLink: the factory created no payment or route');
 
-  const uniqueId = `pl_${pl.uniqueId}`;
-  await queryRows(`UPDATE payment_link SET "uniqueId" = $1, config = $2 WHERE id = $3`, [
-    uniqueId,
+  const uniqueId = pl.uniqueId;
+  await queryRows(`UPDATE payment_link SET config = $1 WHERE id = $2`, [
     standards ? JSON.stringify({ standards }) : null,
     pl.paymentLinkId,
   ]);
@@ -255,7 +254,10 @@ async function createPaymentLinkPayment(paymentLinkId: number, tag: string): Pro
      VALUES ($1, $2, 'Pending', 10, $3, 'Single', $4, 0, false) RETURNING id`,
     [
       paymentLinkId,
-      `plp${tag}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 32),
+      `plp_${tag}`
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '')
+        .slice(0, 32),
       fiat.id,
       new Date(Date.now() + 24 * 60 * 60 * 1000),
     ],

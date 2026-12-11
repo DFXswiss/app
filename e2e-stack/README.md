@@ -294,8 +294,9 @@ its payment links, not as a sell route), and `compose.yml` opens the payment-lin
 instead of passing on it. The `Lightning` process is on as well, so a quote has the Lightning method every quote
 needs and `/pl` shows the pending payment with its quote; `PaymentAddressPool` fills the pool of per-quote EVM
 payment addresses. No payment is settled: the jobs that confirm and forward payments stay off. The public
-screens `/invoice` and `/stickers` find a route only while its owner is open to anonymous invoices
-(`openToAnonymousInvoices` in `specs/fixtures/factories.ts`, a staff setting no customer endpoint writes).
+screens `/invoice` and `/stickers` find a route, and `/pl` with invoice parameters gets its payment
+(`GET /v1/paymentLink/payment`), only while its owner is open to anonymous invoices (`openToAnonymousInvoices` in
+`specs/fixtures/factories.ts`, a staff setting no customer endpoint writes).
 
 ### Switches
 

@@ -261,8 +261,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **The anonymous payment-route cases open the route to anonymous invoices with SQL.** Since DFXswiss/backend#6213
   `GET /v1/paymentLink/recipient` and the sticker links show a Lightning payment route to an anonymous caller only
   while its owner's `user_data.paymentLinksConfig` has `allowAnonymousInvoices: true`, a setting DFX staff store and no
-  customer endpoint writes. The `/invoice` valid-recipient case of `e2e-stack/specs/payment-links.spec.ts` and the
-  `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices`
+  customer endpoint writes; `GET /v1/paymentLink/payment` with invoice parameters answers `403` without it. The
+  `/invoice` valid-recipient case and the `/pl` valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts`
+  and the `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices`
   (`e2e-stack/specs/fixtures/factories.ts`). A green run does not prove how staff set it or that a route stays hidden
   without it.
 - **No payment is driven through `/pl` or `/pl/pos`, and no Lightning invoice is paid.** The `Lightning` process is on
@@ -1761,8 +1762,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   (code 4001) or with a wallet error, at once or held back until the test releases it; the test emits the wallet's
   `chainChanged` or `accountsChanged` event itself (`emitWalletEvent`) when it switches the chain or the account.
   `createPaymentLink` writes the `route` row with the label that the pay request reads for every payment link it
-  creates; `payableLink` gives the factory's payment link the `pl_` id the API's lnurlp forwarder routes, and for pay
-  to address the standards OpenCryptoPay and PayToAddress, with SQL; `createPaymentLinkPayment` writes the link's next pending payment with SQL, the way the
+  creates, with the `pl_` id the API's lnurlp forwarder routes; `payableLink` gives the factory's payment link, for pay
+  to address, the standards OpenCryptoPay and PayToAddress, with SQL; `createPaymentLinkPayment` writes the link's next pending payment with SQL, the way the
   factory writes the first. The API runs with its `loc` stand-ins for the Alchemy address watching, the EVM chain
   node (in-process JSON-RPC, which answers every `balanceOf` with one million tokens, the coin balance of an unfunded
   account with 0 and knows no transaction the browser's wallet sends) and the payment-link fees (declared in the
