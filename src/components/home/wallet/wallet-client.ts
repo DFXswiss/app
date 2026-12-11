@@ -280,9 +280,22 @@ export function createWalletClient() {
         wallet.lock();
       }
     },
+    // The further wallets of a password session with the key of its password, for a session that holds none (opened
+    // with the key this device kept, or after a password change): the package derives the key from the password the
+    // user entered and checks it against the seed's password slot without opening the seed (only GET wallet/seed goes
+    // out). A wrong password fails like the unlock (`slot-auth-failed`). The new wallets replace the old ones, which
+    // are wiped; the caller puts them into the open session.
+    passwordWallets: async (session: OpenPasskey, password: string): Promise<WalletManagement> => {
+      if (!session.password) throw new Error('The wallet is not a password wallet');
+      const key = await session.password.slotKeyFromPassword(password);
+      const { wallets } = walletManagement(session.token, session.accountId, () => key);
+      if (!wallets) throw new Error('Further wallets are not available');
+      session.wallets?.wipe();
+      return wallets;
+    },
     // Re-wraps every passphrase slot of the account under the new password after a passkey step-up.
     // The further wallets hold the old password key: after the change they drop it (`wipe`), so no key or recovery
-    // words are encrypted under the old password; adding them asks for the next sign-in with the new one.
+    // words are encrypted under the old password; adding them asks for the new password (passwordWallets).
     changePassword: (session: OpenPasskey, currentPassword: string, newPassword: string): Promise<void> => {
       if (!session.password) throw new Error('The wallet is not a password wallet');
       return session.password

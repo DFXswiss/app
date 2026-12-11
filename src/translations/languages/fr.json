@@ -1158,7 +1158,7 @@
     "{{count}} addresses": "{{count}} adresses",
     "Key": "Clé",
     "First address": "Première adresse",
-    "Enter your password to add keys or recovery words: lock the wallet and open it again with your password.": "Saisissez votre mot de passe pour ajouter des clés ou des mots de récupération : verrouillez le wallet et rouvrez-le avec votre mot de passe.",
+    "Enter the password of this wallet. The key or recovery words are encrypted with it.": "Saisissez le mot de passe de ce wallet. La clé ou les mots de récupération sont chiffrés avec lui.",
     "Remove {{name}} from this account?": "Retirer {{name}} de ce compte ?",
     "Its coins stay on the blockchain. Without your own backup of the key or the recovery words you can no longer reach them.": "Les coins restent sur la blockchain. Sans votre propre sauvegarde de la clé ou des mots de récupération, vous ne pouvez plus y accéder.",
     "Its coins stay on the blockchain. Only this view is removed.": "Les coins restent sur la blockchain. Seule cette vue est supprimée.",

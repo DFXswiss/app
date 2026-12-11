@@ -15,8 +15,18 @@ jest.mock('@dfx.swiss/wallet', () => ({
   recognizeWalletImport: (...args: unknown[]) => mockRecognize(...args),
   importPreview: (...args: unknown[]) => mockPreview(...args),
 }));
+const mockPasswordWallets = jest.fn();
+const mockUpdateOpenPasskey = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
-  createWalletClient: () => ({ walletAccount: (...args: unknown[]) => mockWalletAccount(...args) }),
+  createWalletClient: () => ({
+    walletAccount: (...args: unknown[]) => mockWalletAccount(...args),
+    passwordWallets: (...args: unknown[]) => mockPasswordWallets(...args),
+  }),
+}));
+// The open session of the tab: the sheet puts the further wallets with the password key into it.
+jest.mock('../components/home/wallet/passkey-session', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-session'),
+  updateOpenPasskey: (...args: unknown[]) => mockUpdateOpenPasskey(...args),
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -77,7 +87,7 @@ import PasskeyWalletsSheet, {
   addManual,
   addTarget,
   NAME_IS_SECRET,
-  PASSWORD_LOCKED,
+  PASSWORD_FOR_KEY,
   previewBadge,
   previewLines,
   unsupportedMessage,
@@ -416,19 +426,117 @@ describe('Add wallet with content recognition', () => {
     expect(screen.getByRole('list', { name: 'Preview' })).toHaveTextContent('Legacy (1…)');
   });
 
-  it.each([
-    [passwordSession, PASSWORD_LOCKED],
-    [session, 'This passkey cannot encrypt keys on this device.'],
-  ])('asks a locked session for its factor when a key is added', async (open, text) => {
+  it('tells a PRF session without its key that the passkey cannot encrypt keys', async () => {
     const wallets = management();
     wallets.addPrivateKey.mockRejectedValue({ code: 'wallet-locked' });
-    await openAdd(wallets, open);
+    await openAdd(wallets);
     mockRecognize.mockReturnValueOnce({ kind: 'private-key', wif: WIF });
     mockPreview.mockReturnValueOnce({ kind: 'private-key', watchOnly: false, canSend: true });
     await handOn(WIF);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Paper key' } });
     await act(async () => click('Add wallet'));
-    expect(screen.getByRole('alert')).toHaveTextContent(text);
+    expect(screen.getByRole('alert')).toHaveTextContent('This passkey cannot encrypt keys on this device.');
+    expect(screen.queryByText(PASSWORD_FOR_KEY)).not.toBeInTheDocument();
+  });
+
+  describe('a password session without its password key', () => {
+    // A recognised key whose add the package refuses with `wallet-locked`: the session holds no password key.
+    async function lockedAdd(wallets: ReturnType<typeof management>, name = 'Paper key') {
+      wallets.addPrivateKey.mockRejectedValue({ code: 'wallet-locked' });
+      await openAdd(wallets, passwordSession);
+      mockRecognize.mockReturnValueOnce({ kind: 'private-key', wif: WIF });
+      mockPreview.mockReturnValueOnce({ kind: 'private-key', watchOnly: false, canSend: true });
+      await handOn(WIF);
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: name } });
+      await act(async () => click('Add wallet'));
+    }
+
+    beforeEach(() => {
+      mockPasswordWallets.mockReset();
+      mockUpdateOpenPasskey.mockReset();
+    });
+
+    it('asks for the password in place, derives its key and goes on with the add', async () => {
+      const wallets = management();
+      await lockedAdd(wallets);
+      expect(screen.getByText(PASSWORD_FOR_KEY)).toBeInTheDocument();
+      const field = screen.getByLabelText('Password');
+      expect(field).toHaveAttribute('type', 'password');
+      expect(field).toHaveFocus();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      // The password rules of the unlock step: an empty password is not sent.
+      click('Unlock');
+      expect(screen.getByRole('alert')).toHaveTextContent('Please enter the password.');
+      expect(mockPasswordWallets).not.toHaveBeenCalled();
+
+      // A wrong password stays in the prompt with its message.
+      mockPasswordWallets.mockRejectedValueOnce({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' });
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong password' } });
+      await act(async () => click('Unlock'));
+      expect(mockPasswordWallets).toHaveBeenCalledWith(passwordSession, 'wrong password');
+      expect(screen.getByText('This password is not correct.')).toBeInTheDocument();
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+
+      // Any other refusal shows the message of its code.
+      mockPasswordWallets.mockRejectedValueOnce({ code: 'wallet-seed-missing' });
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'another password' } });
+      await act(async () => click('Unlock'));
+      expect(screen.getByText(walletMessage({ code: 'wallet-seed-missing' }))).toBeInTheDocument();
+
+      // The right password: the further wallets with its key replace the old ones in the session and the add runs.
+      const derived = deferred<unknown>();
+      const next = management();
+      next.addPrivateKey.mockResolvedValue({ id: 'key-9' });
+      mockPasswordWallets.mockReturnValueOnce(derived.promise);
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      click('Unlock');
+      expect(screen.getByText('Securing your wallet. This can take a few seconds…')).toBeInTheDocument();
+      await act(async () => derived.resolve(next));
+      expect(mockUpdateOpenPasskey).toHaveBeenCalledWith(passwordSession, { wallets: next });
+      expect(next.addPrivateKey).toHaveBeenCalledWith({ wif: WIF, name: 'Paper key' });
+      expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+      expect(document.body.innerHTML).not.toContain('correct horse battery');
+    });
+
+    it('shows a refusal of the add that runs after the password', async () => {
+      const wallets = management();
+      await lockedAdd(wallets);
+      const next = management();
+      next.addPrivateKey.mockRejectedValue({ code: 'import-duplicate' });
+      mockPasswordWallets.mockResolvedValueOnce(next);
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      await act(async () => click('Unlock'));
+      expect(screen.getByRole('alert')).toHaveTextContent('This wallet is already in this account.');
+      expect(screen.getByText('Recognised')).toBeInTheDocument();
+    });
+
+    it('goes back from the password to the confirmation', async () => {
+      await lockedAdd(management());
+      click('Back');
+      expect(screen.queryByText(PASSWORD_FOR_KEY)).not.toBeInTheDocument();
+      expect(screen.getByText('Recognised')).toBeInTheDocument();
+      expect(mockPasswordWallets).not.toHaveBeenCalled();
+    });
+
+    it('keeps the name of a watch-only wallet entered by hand on the device after the password', async () => {
+      // A watch-only add never needs the key; the prompt keeps the name of whatever add waits for it.
+      const wallets = management();
+      wallets.addDescriptor.mockRejectedValueOnce({ code: 'wallet-locked' });
+      await openAdd(wallets, passwordSession);
+      click('Choose type');
+      click(/output descriptor/);
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Watch' } });
+      fireEvent.change(screen.getByLabelText('Descriptor'), { target: { value: DESCRIPTOR } });
+      await act(async () => click('Add wallet'));
+      const next = management();
+      next.addDescriptor.mockResolvedValue({ id: 'd-1' });
+      mockPasswordWallets.mockResolvedValueOnce(next);
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      await act(async () => click('Unlock'));
+      expect(next.addDescriptor).toHaveBeenCalledWith(DESCRIPTOR);
+      expect(JSON.parse(window.localStorage.getItem(WALLET_LABELS_KEY) as string)).toEqual({ 'd-1': 'Watch' });
+    });
   });
 
   it('names the password as the factor of a password account', async () => {

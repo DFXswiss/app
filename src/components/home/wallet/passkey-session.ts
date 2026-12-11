@@ -59,7 +59,7 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
 // Applies a change only while the same session is still open, so a late answer never lands on a newer login.
 export function updateOpenPasskey(
   session: OpenPasskey,
-  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused'>>,
+  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused' | 'wallets'>>,
 ): void {
   if (!current || !sameSession(current, session)) return;
   setOpenPasskey({ ...current, ...patch });

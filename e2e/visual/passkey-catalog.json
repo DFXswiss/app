@@ -272,6 +272,12 @@
       "description": "Add wallet of a password account: a recognised private key, encrypted with the password"
     },
     {
+      "id": "password-wallets-password",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-wallets-password",
+      "description": "Add wallet of a password account opened with the key this device kept: the password asked in place before a key is added"
+    },
+    {
       "id": "password-change-failed",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-change-failed",

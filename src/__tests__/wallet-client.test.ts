@@ -18,6 +18,7 @@ const mockPasswordWallet = {
   unlockOnDevice: jest.fn(),
   deviceUnlockUntil: jest.fn(),
   slotKey: jest.fn(),
+  slotKeyFromPassword: jest.fn(),
 };
 const mockDeviceStore = { deviceStore: true };
 // A plain counter, not a jest.fn: the app's Jest setup resets mock implementations before every test.
@@ -803,6 +804,57 @@ describe('createWalletClient', () => {
       mockPasswordWallet.changePassword.mockRejectedValueOnce(new Error('slot-auth-failed'));
       await expect(client.changePassword(open, 'wrong', 'new password 2')).rejects.toThrow('slot-auth-failed');
       expect(wipe).toHaveBeenCalledTimes(1);
+    });
+
+    describe('the further wallets of a password entered for an add', () => {
+      const wipe = jest.fn();
+      const open = {
+        token: 'wallet-token',
+        accountId: 'account-1',
+        bitcoinNetwork: 'regtest',
+        password: mockPasswordWallet,
+        wallets: { wipe },
+      } as unknown as OpenPasskey;
+
+      it('derives the key of the password and replaces the further wallets with ones that hold it', async () => {
+        const passwordKey = { kind: 'passphrase' };
+        mockPasswordWallet.slotKeyFromPassword.mockResolvedValue(passwordKey);
+        const client = createWalletClient();
+
+        await expect(client.passwordWallets(open, 'correct horse battery')).resolves.toEqual({ management: true });
+        expect(mockPasswordWallet.slotKeyFromPassword).toHaveBeenCalledWith('correct horse battery');
+        expect(mockManagementCreated).toHaveBeenLastCalledWith(expect.objectContaining({ env: 'stg' }), {
+          token: 'wallet-token',
+          walletAccountId: 'account-1',
+          slotKey: passwordKey,
+        });
+        expect(wipe).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the further wallets when the password is wrong', async () => {
+        wipe.mockClear();
+        const wrong = { code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' };
+        mockPasswordWallet.slotKeyFromPassword.mockRejectedValue(wrong);
+        const client = createWalletClient();
+
+        await expect(client.passwordWallets(open, 'wrong password')).rejects.toBe(wrong);
+        expect(wipe).not.toHaveBeenCalled();
+      });
+
+      it('refuses a session without a password wallet and a session without further wallets', async () => {
+        wipe.mockClear();
+        mockPasswordWallet.slotKeyFromPassword.mockResolvedValue({ kind: 'passphrase' });
+        const client = createWalletClient();
+
+        await expect(client.passwordWallets(session, 'correct horse battery')).rejects.toThrow(
+          'The wallet is not a password wallet',
+        );
+        FeatureFlags.walletManagement = false;
+        await expect(client.passwordWallets(open, 'correct horse battery')).rejects.toThrow(
+          'Further wallets are not available',
+        );
+        expect(wipe).not.toHaveBeenCalled();
+      });
     });
 
     it('asks wallet-api for the balance of one wallet by its id', async () => {

@@ -553,7 +553,9 @@ test.describe('Passkey login', () => {
 
   // A password wallet is equal to a PRF wallet: its further wallets and Add wallet are there, and the confirmation of
   // a key names the password that encrypts it. The list is a fixture; the recognition is the real package's.
-  test('adds a wallet to a password account: the confirmation names the password', async ({ page }) => {
+  test('adds a wallet to a password account: the confirmation names the password, a kept key asks for it', async ({
+    page,
+  }) => {
     await openPasswordAccount(page, 'none');
     await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
     await page.getByLabel('Confirm password').fill('correct horse battery');
@@ -596,6 +598,30 @@ test.describe('Passkey login', () => {
     ).toBeVisible();
     await add.getByLabel('Name').fill('Paper key');
     await expect(page).toHaveScreenshot('passkey-login-password-wallets-confirm-key.png', { fullPage: true });
+
+    // Opened again with the key this device kept ("Keep the wallet unlocked"), the session holds no password key: the
+    // add of a key asks for the password in place before it goes on.
+    await page.keyboard.press('Escape');
+    await expect(add).toBeHidden();
+    await openSettings(page);
+    await page.getByRole('button', { name: 'Use another passkey' }).click();
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
+    await openSettings(page);
+    await page.getByRole('button', { name: /Manage wallets/ }).click();
+    await page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Add wallet' }).click();
+    await add.getByRole('button', { name: 'Enter' }).click();
+    await add
+      .getByLabel('Address, key, descriptor or recovery words')
+      .fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
+    await add.getByRole('button', { name: 'Continue' }).click();
+    await add.getByLabel('Name').fill('Paper key');
+    await add.getByRole('button', { name: 'Add wallet' }).click();
+    await expect(
+      add.getByText('Enter the password of this wallet. The key or recovery words are encrypted with it.'),
+    ).toBeVisible();
+    await expect(add.getByLabel('Password', { exact: true })).toBeFocused();
+    await expect(page).toHaveScreenshot('passkey-login-password-wallets-password.png', { fullPage: true });
   });
 
   test('changes the password of a password wallet with the passkey step-up', async ({ page }) => {

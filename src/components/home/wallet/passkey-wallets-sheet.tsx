@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
 import { passkeyMessage } from './passkey-host';
-import type { OpenPasskey } from './passkey-session';
+import { PasskeyPasswordForm, passkeyPasswordError } from './passkey-password';
+import { updateOpenPasskey, type OpenPasskey } from './passkey-session';
 import PasskeySheet from './passkey-sheet';
 import { DangerNotice, PasskeyRecipientCapture, type RecipientCaptureTexts } from './passkey-transfer';
 import { dropWalletLabel, storeWalletLabel, walletLabels } from './passkey-wallet-labels';
@@ -33,6 +34,16 @@ type View =
   | { name: 'checking' }
   | { name: 'candidates'; extendedKey: string; candidates: XpubCandidate[] }
   | { name: 'confirm'; target: WalletImportTarget; preview: WalletImportPreview };
+
+// One add: what it calls on the wallet management it is given (the session's, or the one with the password key).
+type AddRun = (wallets: WalletManagement) => Promise<{ id: string }>;
+
+// An add that waits for the password of a password session, with the name it keeps on the device.
+interface PendingAdd {
+  run: AddRun;
+  watchOnly: boolean;
+  label: string;
+}
 
 type Balance =
   { state: 'loading' } | { state: 'ok'; total: number; complete: boolean } | { state: 'error'; message: string };
@@ -201,10 +212,9 @@ const MESSAGES: Record<string, string> = {
   'invalid-encrypted-secret': 'This passkey cannot encrypt keys on this device.',
 };
 
-// A password account adds keys and recovery words with the key of its password, which a session opened with the key
-// this device kept does not hold.
-export const PASSWORD_LOCKED =
-  'Enter your password to add keys or recovery words: lock the wallet and open it again with your password.';
+// A password account adds keys and recovery words with the key of its password. A session that holds none (opened with
+// the key this device kept, or after a password change) asks for the password in place and then goes on with the add.
+export const PASSWORD_FOR_KEY = 'Enter the password of this wallet. The key or recovery words are encrypted with it.';
 
 // The name of a watch-only wallet is kept on this device in plaintext, so it must not be a key or recovery words.
 export const NAME_IS_SECRET = 'The name looks like a key or recovery words. It was not saved. Choose another name.';
@@ -341,6 +351,9 @@ export default function PasskeyWalletsSheet({
   // A password account encrypts with the key of its password, a PRF account with its passkey (CONTRIBUTING.md, password
   // wallets are equal to PRF wallets): the texts name the factor of the account.
   const byPassword = session.password !== undefined;
+  const [askPassword, setAskPassword] = useState<PendingAdd>();
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState<string>();
 
   // The balance of each wallet in `ids` as wallet-api answers it, asked once per list, one request after the other
   // (wallet-api counts every request of the account against one budget shared with the wallet home). A wallet still
@@ -490,7 +503,7 @@ export default function PasskeyWalletsSheet({
   // field gets the secret's message, not "not an extended public key".
   // `publicValue` is a value typed into a watch-only field by hand (an extended public key or a descriptor), which must
   // not be a secret; addresses are checked by the package.
-  async function add(run: () => Promise<{ id: string }>, watchOnly: boolean, publicValue?: string): Promise<void> {
+  async function add(run: AddRun, watchOnly: boolean, publicValue?: string): Promise<void> {
     const label = name.trim();
     if (watchOnly && label !== '' && looksLikePlaintextSecret(label)) {
       setError(NAME_IS_SECRET);
@@ -503,16 +516,51 @@ export default function PasskeyWalletsSheet({
     setBusy(true);
     setError(undefined);
     try {
-      const created = await run();
-      if (watchOnly && label !== '') storeWalletLabel(created.id, label);
-      setLabels(walletLabels());
-      show({ name: 'list' });
-      if (mounted.current) void load();
+      finishAdd(await run(wallets), watchOnly, label);
     } catch (caught) {
-      // A password account whose session holds no password key (opened with the key this device kept, or after a
-      // password change) is asked for its password, not told that a passkey cannot do it.
-      const locked = (caught as { code?: unknown } | undefined)?.code === 'wallet-locked';
-      setError(byPassword && locked ? PASSWORD_LOCKED : walletMessage(caught));
+      // A password account whose session holds no password key is asked for its password in place; the add goes on
+      // with it (unlockAndAdd). A PRF session gets the code's message.
+      if (byPassword && (caught as { code?: unknown } | undefined)?.code === 'wallet-locked') {
+        setPasswordError(undefined);
+        setAskPassword({ run, watchOnly, label });
+      } else {
+        setError(walletMessage(caught));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function finishAdd(created: { id: string }, watchOnly: boolean, label: string): void {
+    if (watchOnly && label !== '') storeWalletLabel(created.id, label);
+    setLabels(walletLabels());
+    show({ name: 'list' });
+    if (mounted.current) void load();
+  }
+
+  // The password a password session entered for an add: the client derives its key (only GET wallet/seed goes out),
+  // the further wallets with that key replace the old ones in the open session, and the add runs again with them. A
+  // wrong password stays in the prompt with its message; the password itself is not kept.
+  async function unlockAndAdd(password: string): Promise<void> {
+    const pending = askPassword as PendingAdd;
+    setPasswordBusy(true);
+    setPasswordError(undefined);
+    let next: WalletManagement;
+    try {
+      next = await client.passwordWallets(session, password);
+    } catch (caught) {
+      setPasswordError(passkeyPasswordError(caught) ?? walletMessage(caught));
+      setPasswordBusy(false);
+      return;
+    }
+    updateOpenPasskey(session, { wallets: next });
+    setAskPassword(undefined);
+    setPasswordBusy(false);
+    setBusy(true);
+    try {
+      finishAdd(await pending.run(next), pending.watchOnly, pending.label);
+    } catch (caught) {
+      setError(walletMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -608,6 +656,22 @@ export default function PasskeyWalletsSheet({
   }
 
   function body(): JSX.Element {
+    if (askPassword) {
+      return (
+        <>
+          <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">{t(PASSWORD_FOR_KEY)}</p>
+          <PasskeyPasswordForm
+            mode="unlock"
+            busy={passwordBusy}
+            error={passwordError}
+            onSubmit={(password) => void unlockAndAdd(password)}
+            onCancel={() => setAskPassword(undefined)}
+            cancelLabel={t('Back')}
+            cancelDisabled={passwordBusy}
+          />
+        </>
+      );
+    }
     if (view.name === 'add') {
       return (
         <>
@@ -748,7 +812,7 @@ export default function PasskeyWalletsSheet({
             type="button"
             className={`${primary} mt-5`}
             disabled={busy || (secret && name.trim() === '')}
-            onClick={() => void add(() => addTarget(wallets, target, name, passphrase), watchOnly)}
+            onClick={() => void add((current) => addTarget(current, target, name, passphrase), watchOnly)}
           >
             {busy ? t('Adding…') : t('Add wallet')}
           </button>
@@ -799,7 +863,7 @@ export default function PasskeyWalletsSheet({
             disabled={busy || value.trim() === '' || (secret && name.trim() === '')}
             onClick={() =>
               void add(
-                () => addManual(wallets, kind, value, name, passphrase),
+                (current) => addManual(current, kind, value, name, passphrase),
                 !secret,
                 kind === 'xpub' || kind === 'descriptor' ? value : undefined,
               )

@@ -368,7 +368,7 @@ const addedHomeKeys = [
   '{{count}} addresses',
   'Key',
   'First address',
-  'Enter your password to add keys or recovery words: lock the wallet and open it again with your password.',
+  'Enter the password of this wallet. The key or recovery words are encrypted with it.',
 ];
 
 // Network names and the fee unit read the same in every language.
