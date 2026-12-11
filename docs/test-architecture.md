@@ -1137,12 +1137,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the browser answers NotAllowedError) shows the closed-prompt message, no words, and reaches the words on the next
   try; and that an authenticator without PRF output shows the no-PRF message and no words. A further case runs
   against the harness's wallet-api (see "wallet-api in the harness"): the visitor creates a wallet with the PRF
-  authenticator of `e2e-stack/specs/fixtures/passkey-wallet.ts`, reloads, and logs in while front-api's link to
-  wallet-api is switched off (front-api answers 503); a green run proves that this outage highlights the link, that the words derive the
+  authenticator of `e2e-stack/specs/fixtures/passkey-wallet.ts`, ends the session the browser keeps for a reload
+  with "Use another passkey", reloads, and logs in while front-api's link to wallet-api is switched off (front-api
+  answers 503); a green run proves that this outage highlights the link, that the words derive the
   wallet's shown receive address, that the address is confirmed from the credential cache the registration wrote,
   and that the export sends wallet-api nothing. It does not prove the words a real phone or laptop authenticator's
-  PRF output derives, a cancel click in the browser's own passkey dialog, a slow or half-answering wallet-api, or the
-  other-seed message, which needs a cache entry of another seed (handbook shots and unit tests only).
+  PRF output derives, a cancel click in the browser's own passkey dialog, a slow or half-answering wallet-api, a
+  reload during the outage while the browser still keeps a session (the restore gives up after `RESTORE_CHECK_MS`
+  and shows the login with the link: unit tests of `passkey-reload.ts` only), or the other-seed message, which needs
+  a cache entry of another seed (handbook shots and unit tests only).
 - **`e2e/passkey-emergency-words.spec.ts`: fixtures, refused wallet-api and the fixed authenticator.**
   The handbook shots of the emergency words answer bootstrap GETs with fixtures, `/v2/**` with 401 and refuse every
   `/v1/wallet/*` request; the passkey is the in-page authenticator of `e2e/passkey-desk-authenticator.ts` (also

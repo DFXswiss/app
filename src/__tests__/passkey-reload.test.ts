@@ -48,6 +48,7 @@ import {
   RELOAD_MARKER,
   RELOAD_MAX_MS,
   RELOAD_NAMESPACE,
+  RESTORE_CHECK_MS,
   forgetOpenPasskey,
   installReloadPersistence,
   keepOpenPasskey,
@@ -440,6 +441,43 @@ describe('passkey-reload', () => {
       expect(await restoreOpenPasskey()).toBeUndefined();
       expect(stored()).toBeDefined();
       expect(mockKeysFromWords).not.toHaveBeenCalled();
+    });
+
+    // A wallet-api that hangs: the HTTP client has no timeout, so the restore ends its wait itself and the login (with
+    // the emergency way to the words) shows; the entry stays for the next load.
+    it('gives up on a wallet-api that does not answer, keeps the entry and opens nothing', async () => {
+      await keepOpenPasskey(prfSession());
+      mockCredentials.mockReturnValue(new Promise(() => undefined));
+      const realSetTimeout = global.setTimeout;
+      const waits: number[] = [];
+      jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+        waits.push(ms ?? 0);
+        return realSetTimeout(handler, ms === RESTORE_CHECK_MS ? 0 : ms);
+      }) as typeof setTimeout);
+
+      expect(await restoreOpenPasskey()).toBeUndefined();
+
+      expect(waits).toContain(RESTORE_CHECK_MS);
+      expect(stored()).toBeDefined();
+      expect(mockKeysFromWords).not.toHaveBeenCalled();
+    });
+
+    it('waits up to eight seconds for the check and ends the wait once wallet-api answered', async () => {
+      expect(RESTORE_CHECK_MS).toBe(8000);
+      await keepOpenPasskey(prfSession());
+      const realSetTimeout = global.setTimeout;
+      const checks: unknown[] = [];
+      jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+        const timer = realSetTimeout(handler, ms);
+        if (ms === RESTORE_CHECK_MS) checks.push(timer);
+        return timer;
+      }) as typeof setTimeout);
+      const clear = jest.spyOn(global, 'clearTimeout');
+
+      expect(await restoreOpenPasskey()).toBeDefined();
+
+      expect(checks).toHaveLength(1);
+      expect(clear).toHaveBeenCalledWith(checks[0]);
     });
 
     it('removes an entry whose ciphertext does not open', async () => {

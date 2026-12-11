@@ -1506,7 +1506,9 @@ keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyVa
 Never stored: the words or the seed in plaintext, a private key, the password, the PRF output. A reload opens the entry
 only after wallet-api accepted its token (`GET wallet/credentials`); an entry that ended, does not open, or whose token
 wallet-api refuses (a 4xx other than 408 and 429) is removed and the sign-in shows. When wallet-api cannot answer
-(network, 5xx, 408, 429) the entry stays and the sign-in shows. Every lock removes the entry and ends its session on
+(network, 5xx, 408, 429, or no answer within `RESTORE_CHECK_MS`, 8 seconds, because the HTTP client has no timeout and
+the screen shows only a spinner while it waits) the entry stays and the sign-in shows, with its emergency link to the
+words. Every lock removes the entry and ends its session on
 wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block passkey, a DFX logout (`lockOpenPasskey`),
 also on a page that never opened the wallet; a lock during a restore wins over it, and a newer sign-in replaces the
 entry. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The

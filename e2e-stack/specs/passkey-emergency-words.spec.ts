@@ -12,12 +12,14 @@
  * before the visit (the visitor's starting state, not the outcome).
  *
  * Second group: against the real wallet-api of the harness (fixtures/passkey-wallet.ts, fixtures/wallet-api.ts). The
- * visitor creates a wallet with a PRF authenticator, wallet-api then becomes unreachable behind front-api, and the
- * login's failure highlights the way to the words; the words, the confirmed first address and the wallet's receive
- * address agree, and the export sends wallet-api nothing.
+ * visitor creates a wallet with a PRF authenticator, ends the session the browser keeps for a reload ("Use another
+ * passkey"), wallet-api then becomes unreachable behind front-api, and the login's failure highlights the way to the
+ * words; the words, the confirmed first address and the wallet's receive address agree, and the export sends wallet-api
+ * nothing.
  *
  * A green run does not prove that a real phone or laptop authenticator returns PRF output, a cancel click in the
- * browser's own passkey dialog, or a slow or half-answering wallet-api.
+ * browser's own passkey dialog, a slow or half-answering wallet-api, or a reload during the outage while the browser
+ * still keeps a session (the restore gives up after RESTORE_CHECK_MS and shows the login: unit tests only).
  */
 
 import type { Page } from '@playwright/test';

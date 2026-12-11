@@ -25,6 +25,10 @@ export const RELOAD_MAX_MS = 12 * 60 * 60 * 1000;
 // When the kept entry ends, in localStorage: no secret, only a time. It lets the app's start and a DFX logout know
 // without loading the wallet package whether this browser keeps an entry at all.
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
+// How long a restore waits for wallet-api's check of the kept token. The screen shows only a spinner meanwhile, and
+// the HTTP client has no timeout of its own: a wallet-api that hangs would otherwise hide the login and its emergency
+// way to the words. Past this time the restore counts as "wallet-api cannot answer": the entry stays, the login shows.
+export const RESTORE_CHECK_MS = 8000;
 
 interface SealedWords {
   key: CryptoKey;
@@ -235,9 +239,18 @@ function refused(error: unknown): boolean {
   return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
+// `answer`, or a rejection without a status (wallet-api cannot answer) once `ms` passed without one.
+function answerWithin<T>(answer: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('wallet-api did not answer in time')), ms);
+  });
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+}
+
 // The session the last load of this browser kept, checked with wallet-api; undefined asks for the passkey. An entry that
 // ended, does not open, or whose token wallet-api refuses is removed. When wallet-api cannot answer (network, 5xx, 408,
-// 429), the entry stays for the next load and this load asks for the passkey. A password wallet comes back without keys
+// 429, no answer within RESTORE_CHECK_MS), the entry stays for the next load and this load asks for the passkey. A password wallet comes back without keys
 // (`password` unset): its password step or its device unlock follows. A lock while the restore runs wins: it opens
 // nothing.
 export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
@@ -263,7 +276,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     bitcoinNetwork: client.bitcoinNetwork,
   };
   try {
-    await client.credentials(session);
+    await answerWithin(client.credentials(session), RESTORE_CHECK_MS);
   } catch (error) {
     if (refused(error)) await dropEntry();
     return undefined;
