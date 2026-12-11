@@ -86,6 +86,19 @@ function portfolioChart(page: Page, period: string, end: RegExp) {
   return page.getByRole('img', { name: new RegExp(`^Total balance over ${period}: from .+ to ${end.source}\\.$`) });
 }
 
+/**
+ * Closes Settings with Escape, as a visitor does, and waits until it is gone. While an action of the desk runs (here
+ * Reload data) the desk keeps the sheet open and ignores the close (passkey-desk.tsx, requestCloseSheet), so Escape is
+ * pressed again until the sheet closes; a later click on the desk would otherwise land on the sheet's backdrop.
+ */
+async function closeSettings(page: Page): Promise<void> {
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeHidden({ timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
+}
+
 /** Registers a new wallet, pays `sats` to its receive address, confirms the payment and returns the account id. */
 async function paidWallet(page: Page, name: string, sats: number): Promise<string> {
   await allowHostedNames(page);
@@ -195,7 +208,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       // of showing a value it does not have.
       await page.getByRole('button', { name: 'Settings' }).click();
       await page.getByRole('button', { name: 'Reload data' }).click();
-      await page.keyboard.press('Escape');
+      await closeSettings(page);
       await expect(page.getByTestId('passkey-portfolio-error')).toHaveText('Chart not available', { timeout: 30_000 });
       await expect(assetList(page).getByTestId('passkey-assets-error')).toHaveText('Assets not available');
       await expect(page.getByRole('img', { name: /^Total balance over/ })).toHaveCount(0);
@@ -206,7 +219,8 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     // visitor reloads the data and the desk draws the same values.
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Reload data' }).click();
-    await page.keyboard.press('Escape');
+    await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+    await closeSettings(page);
     await expect(portfolioChart(page, '1W', /CHF 36\.26/)).toBeVisible({ timeout: 30_000 });
     await expect(assetRow(page, '0.0005 BTC').filter({ hasText: /CHF\s?36\.26/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('passkey-portfolio-error')).toHaveCount(0);
