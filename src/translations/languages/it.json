@@ -591,6 +591,8 @@
     "Paste is not available in this browser.": "Incollare non è disponibile in questo browser.",
     "Clipboard is not available.": "Gli appunti non sono disponibili.",
     "QR scanning is not available in this browser.": "La scansione QR non è disponibile in questo browser.",
+    "QR scanning needs a secure connection (HTTPS). Paste or enter the address below.": "La scansione QR richiede una connessione sicura (HTTPS). Incolla o inserisci l’indirizzo qui sotto.",
+    "No camera was found. Paste or enter the address below.": "Nessuna fotocamera trovata. Incolla o inserisci l’indirizzo qui sotto.",
     "Bitcoin Regtest": "Bitcoin Regtest",
     "Bitcoin Testnet4": "Bitcoin Testnet4",
     "Received Bitcoin": "Bitcoin ricevuti",
@@ -1915,7 +1917,8 @@
   },
   "screens/partner": {
     "Onboarding fee": "Commissione di onboarding",
-    "Enter the wallet address of your customer and the onboarding fee. The customer is attributed to your referral code.": "Inserisci l'indirizzo del wallet del tuo cliente e la commissione di onboarding. Il cliente viene attribuito al tuo codice di referenza.",
+    "Enter the wallet address of your customer and the onboarding fee.": "Inserisci l'indirizzo del wallet del tuo cliente e la commissione di onboarding.",
+    "The customer is attributed to your referral code.": "Il cliente viene attribuito al tuo codice di referenza.",
     "Assign onboarding fee": "Assegna la commissione di onboarding",
     "Customer address": "Indirizzo del cliente",
     "Onboarding fee (CHF)": "Commissione di onboarding (CHF)",
