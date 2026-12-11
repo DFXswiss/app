@@ -206,9 +206,7 @@ test.describe('Login wallet selection', () => {
     await expect(page.locator('[data-dfx-tile="swap"]')).toBeVisible();
     await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
     await expect(page.getByText('Choose a wallet to continue', { exact: true })).toHaveCount(0);
-
-    await imagesLoaded(page);
-    await expect(page).toHaveScreenshot('login-wallets-login-back.png', { fullPage: true, animations: 'disabled' });
+    // No screenshot: the screen after Back is / itself, whose grid other handbook baselines show.
   });
 
   test('opens the passkey wallet on /wallet from the DFX Wallet tile and keeps the query', async ({ page }) => {

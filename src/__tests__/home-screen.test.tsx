@@ -797,6 +797,17 @@ describe('HomeScreen', () => {
     },
   );
 
+  it('starts a ?mode= entry on its page already in the first render', () => {
+    // Like the real feature tree, an empty page stack would resolve to the home page for that render.
+    mockState.homeFallback = true;
+    mockState.isEmbedded = true;
+    mockState.appParams = { mode: 'child' };
+    setup('/');
+
+    expect(mockState.layouts.length).toBeGreaterThan(0);
+    expect(mockState.layouts.every((layout) => layout.title === 'Child header')).toBe(true);
+  });
+
   it('still steps back inside a sign-in route before it leaves it', () => {
     mockState.homeFallback = true;
     mockState.pages.login.tiles = [
