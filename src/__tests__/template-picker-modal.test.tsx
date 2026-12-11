@@ -269,6 +269,27 @@ describe('TemplatePickerModal', () => {
     expect(onInsert).toHaveBeenCalledWith('Tx 2');
   });
 
+  it('closes only the transaction choice with Escape and keeps the picker with its state', async () => {
+    const onClose = jest.fn();
+    await open([template(1, 'Tx', true, 'Tx $transaction.id'), template(2, 'Other', true, 'Other text')], {
+      copyMode: true,
+      context: { transactions: TXS },
+      onClose,
+    });
+    fireEvent.change(within(dialog()).getByPlaceholderText('Vorlage suchen...'), { target: { value: 'tx' } });
+    fireEvent.click(action('Ausfüllen'));
+    expect(screen.getByRole('dialog', { name: 'Transaktion auswählen' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Transaktion auswählen' })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(within(dialog()).getByPlaceholderText('Vorlage suchen...')).toHaveValue('tx');
+    expect(within(preview()).getByText('Tx $transaction.id')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('says which placeholder the chosen transaction cannot fill and lets the clerk edit it', async () => {
     const onInsert = jest.fn();
     await open([template(1, 'Uid', true, 'Uid $transaction.uid')], {

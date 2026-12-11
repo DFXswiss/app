@@ -251,6 +251,60 @@ describe('Modal', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('lets only the most recently opened Modal answer Escape, and the one below answers again once it is alone', () => {
+    const outerClose = jest.fn();
+    const innerClose = jest.fn();
+    const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
+    const empty: MutableRefObject<HTMLDivElement | null> = { current: null };
+    function Nested({ innerOpen }: { innerOpen: boolean }): JSX.Element {
+      return (
+        <>
+          <div ref={rootRef} />
+          <LayoutContextProvider modalRootRef={empty} scrollRef={empty} rootRef={rootRef}>
+            <Modal isOpen onClose={outerClose} variant="dialog" label="Outer">
+              <Modal isOpen={innerOpen} onClose={innerClose} variant="dialog" label="Inner">
+                <p>inner</p>
+              </Modal>
+            </Modal>
+          </LayoutContextProvider>
+        </>
+      );
+    }
+    const view = render(<Nested innerOpen={false} />);
+    view.rerender(<Nested innerOpen />);
+    expect(screen.getByRole('dialog', { name: 'Inner' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(innerClose).toHaveBeenCalledTimes(1);
+    expect(outerClose).not.toHaveBeenCalled();
+
+    view.rerender(<Nested innerOpen={false} />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(outerClose).toHaveBeenCalledTimes(1);
+    expect(innerClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets an inert topmost Modal swallow Escape instead of the one below', () => {
+    const outerClose = jest.fn();
+    const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
+    const empty: MutableRefObject<HTMLDivElement | null> = { current: null };
+    function Tree({ second }: { second: boolean }): JSX.Element {
+      return (
+        <>
+          <div ref={rootRef} />
+          <LayoutContextProvider modalRootRef={empty} scrollRef={empty} rootRef={rootRef}>
+            <Modal isOpen onClose={outerClose} variant="dialog" label="Outer" />
+            <Modal isOpen={second} onClose={jest.fn()} closable={false} variant="dialog" label="Busy" />
+          </LayoutContextProvider>
+        </>
+      );
+    }
+    const view = render(<Tree second={false} />);
+    view.rerender(<Tree second />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(outerClose).not.toHaveBeenCalled();
+  });
+
   it('keeps an open fullscreen modal at zero without an embedded modal root', () => {
     render(<Harness isOpen attachModalRoot={false} />);
     expect(screen.getByRole('button', { name: 'Inside' }).closest('.dfx-wallet-modal-backdrop')).toHaveStyle({

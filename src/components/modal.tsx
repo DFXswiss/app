@@ -23,6 +23,9 @@ interface ModalBaseProps extends PropsWithChildren {
 
 // A dialog is announced as one and needs its accessible name. A full-screen overlay lies below the app header, which
 // names the page; with a label it is announced as a dialog of that name, without one as part of the page.
+// The open Modals, in the order they opened.
+const openModals: object[] = [];
+
 type ModalProps = ModalBaseProps &
   ({ variant: 'dialog'; label: string } | { variant?: 'fullscreen'; label?: string });
 
@@ -51,16 +54,27 @@ export function Modal({
     return () => setMounted(false);
   }, []);
 
+  const closeRef = useRef({ onClose, closable });
+  closeRef.current = { onClose, closable };
+
+  // Only the most recently opened Modal answers Escape: a dialog opened from another one closes alone, and the one
+  // below keeps its state.
   useEffect(() => {
-    if (!isOpen || !closable) return;
+    if (!isOpen) return;
+    const entry = {};
+    openModals.push(entry);
 
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape' || openModals[openModals.length - 1] !== entry) return;
+      if (closeRef.current.closable) closeRef.current.onClose();
     };
 
     document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, closable, onClose]);
+    return () => {
+      document.removeEventListener('keydown', handleEscape);
+      openModals.splice(openModals.indexOf(entry), 1);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || variant !== 'fullscreen' || !modalRootRef?.current) return;
