@@ -2,6 +2,7 @@ import { useEffect, useRef, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyDfxLogo from './passkey-dfx-logo';
 import { currencySymbol, formatWalletAmount, type WalletCurrency } from './passkey-price';
+import { WALLET_ROOT } from './passkey-wallet-routes';
 
 // The card background shared by the wallet card and the welcome step before a new wallet.
 export const PASSKEY_CARD_BACKGROUND = {
@@ -69,8 +70,8 @@ export default function PasskeyWalletCard({
       <div className="flex items-center gap-3">
         <h1 className="flex min-w-0 items-center gap-3 text-lg font-semibold">
           <a
-            href="/"
-            aria-label={t('DFX home')}
+            href={WALLET_ROOT}
+            aria-label={t('Wallet home')}
             onClick={(event) => {
               if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
                 event.preventDefault();
