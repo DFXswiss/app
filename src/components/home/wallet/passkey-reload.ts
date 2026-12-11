@@ -267,6 +267,11 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
     if (keptToken !== session.token) return;
     if (record) {
       await store.set(RELOAD_NAMESPACE, RELOAD_ENTRY, record);
+      // A sign-out during the write: what was just written goes again, and no marker or timer is set for it.
+      if (keptToken !== session.token) {
+        await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+        return;
+      }
       keptEnd = record.expiresAt;
       writeMarker(record.expiresAt);
       removeAt(record.expiresAt, session.token);
@@ -289,7 +294,8 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
   const own = token === undefined || token === keptToken;
   // The session this page kept: a lock ends it on wallet-api also when its write had not reached the store yet.
   const ownToken = token === undefined ? keptToken : undefined;
-  if (token === undefined || (own && marker === keptEnd)) writeMarker(undefined);
+  const cleared = token === undefined || (own && marker === keptEnd);
+  if (cleared) writeMarker(undefined);
   if (own) {
     keptToken = undefined;
     keptEnd = undefined;
@@ -299,11 +305,15 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
   return enqueue(async () => {
     const device = await loadDevice();
     const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined)) as
-      { token?: unknown } | undefined;
+      { token?: unknown; expiresAt?: unknown } | undefined;
     const storedToken = typeof stored?.token === 'string' ? stored.token : undefined;
     if (token === undefined || storedToken === token) {
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       writeMarker(undefined);
+    } else if (cleared && storedToken !== undefined && typeof stored?.expiresAt === 'number') {
+      // The marker cleared above belonged to this page's session, but the store still holds another session's entry
+      // (this session's write never reached it): that entry gets its marker back, so it is not taken for signed out.
+      writeMarker(stored.expiresAt);
     }
     // The sign-out on wallet-api is sent, not awaited: the HTTP client has no timeout, and a wallet-api that hangs must
     // not hold the queue, which the next restore and the next keep wait for. The entry is gone already.

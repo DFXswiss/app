@@ -1569,9 +1569,13 @@ of a session this page kept or restored removes only that session's entry and en
 another tab kept stays; the timer of the app start reads the end again when it fires and waits for a later one. The
 localStorage key `dfx.wallet.reload.v1` holds only the end time of the entry, so a DFX logout and the start of the app
 load nothing of the wallet in a browser that keeps no entry. A sign-out removes this page's marker at once, before its
-queued removal runs, and a write still running for that session writes nothing: a page that ends right after the
-sign-out (a reload) may never run the removal, and a restore opens no entry without its marker; it removes such an
-entry and ends its session. A lock also ends the session this page kept when its entry had not been written yet. A lock
+queued removal runs, and a write still running for that session writes nothing (one that already reached the store
+removes what it wrote and sets no marker): a page that ends right after the sign-out (a reload) may never run the
+removal, and a restore opens no entry without its marker; it removes such an entry and ends its session. When the store
+still holds the entry of another session (this session's own write never reached it), the queued removal gives that
+entry its marker back, so it is not taken for signed out; a page that ends before that removal runs leaves that entry
+without its marker, and the next restore then ends that session as well (fails closed). A lock also ends the session
+this page kept when its entry had not been written yet. A lock
 while the password part of a restore runs (the seed
 state and the device unlock, after `restoreOpenPasskey` returned) wins as well: the screen compares `reloadRemovals()`
 and opens nothing.

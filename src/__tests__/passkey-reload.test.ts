@@ -341,6 +341,44 @@ describe('passkey-reload', () => {
       expect(stored()?.token).not.toBe(next.token);
     });
 
+    it('removes what a write that was running during the sign-out wrote, and sets no marker for it', async () => {
+      const session = prfSession();
+      let written: () => void = () => undefined;
+      mockStore.set.mockImplementationOnce(async (namespace: string, key: string, value: unknown) => {
+        await new Promise<void>((resolve) => (written = resolve));
+        mockStoreData.set(`${namespace}/${key}`, value);
+      });
+      const kept = keepOpenPasskey(session);
+      await settle(() => mockStore.set.mock.calls.length > 0);
+      const forgotten = forgetOpenPasskey(session.token);
+      written();
+      // Right after the write, before the queued removal ran (a page that ends here leaves nothing to open).
+      await kept;
+      expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      await forgotten;
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+    });
+
+    // Another session signs in and out before its entry was written: the entry of the session kept before stays, with
+    // its marker, so it is not taken for signed out and ended.
+    it('gives the entry kept before its marker back when a newer session ends before its own entry was written', async () => {
+      const first = prfSession(jwt({ exp: Date.now() / 1000 + 3600, n: 'first' }));
+      await keepOpenPasskey(first);
+      const firstEnd = window.localStorage.getItem(RELOAD_MARKER);
+      let secretAnswer: (value: unknown) => void = () => undefined;
+      mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+      const second = prfSession(jwt({ exp: Date.now() / 1000 + 600, n: 'second' }));
+      void keepOpenPasskey(second);
+      const forgotten = forgetOpenPasskey(second.token);
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      secretAnswer({ secret: SECRET });
+      await forgotten;
+      expect(stored()?.token).toBe(first.token);
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(firstEnd);
+      expect(mockLogout.mock.calls).toEqual([[second.token]]);
+    });
+
     it('leaves the marker of a newer entry of another tab when it ends its own session', async () => {
       const own = prfSession(jwt({ exp: Date.now() / 1000 + 60, n: 'own' }));
       await keepOpenPasskey(own);
