@@ -1558,12 +1558,17 @@ restore of a PRF wallet asks wallet-api for the secret after the token check; a 
 also 403 while wallet-api's switch is off) removes the entry, no answer keeps it. A reload opens the entry
 only after wallet-api accepted its token (`GET wallet/credentials`); an entry that ended, does not open, or whose token
 wallet-api refuses (a 4xx other than 408 and 429) is removed and the sign-in shows. When wallet-api cannot answer
-(network, 5xx, 408, 429, or no answer within `RESTORE_CHECK_MS`, 8 seconds, because the HTTP client has no timeout and
-the screen shows only a spinner while it waits) the entry stays and the sign-in shows, with its emergency link to the
-words. Every lock removes the entry and ends its session on
+(network, 5xx, 408, 429, or no answer within `RESTORE_CHECK_MS`, 8 seconds per step, because the HTTP client has no
+timeout and the screen shows only a spinner while it waits) the entry stays and the sign-in shows, with its emergency
+link to the words. Each step of a restore that waits for wallet-api has its own limit: the token check, the reload
+secret of a PRF wallet, and the password part of a password wallet (seed state and device unlock together), so a
+restore waits at most 16 seconds; a late answer of the password part counts as stale and opens nothing. Every lock
+removes the entry and ends its session on
 wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block passkey, a DFX logout (`lockOpenPasskey`),
 also on a page that never opened the wallet; a lock during a restore wins over it, and a newer sign-in replaces the
-entry. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The
+entry. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The timer
+of a session this page kept or restored removes only that session's entry and ends only that session, so a newer entry
+another tab kept stays; the timer of the app start reads the end again when it fires and waits for a later one. The
 localStorage key `dfx.wallet.reload.v1` holds only the end time of the entry, so a DFX logout and the start of the app
 load nothing of the wallet in a browser that keeps no entry. A lock while the password part of a restore runs (the seed
 state and the device unlock, after `restoreOpenPasskey` returned) wins as well: the screen compares `reloadRemovals()`
@@ -1580,7 +1585,17 @@ only to the live session and erases at sign-out and revocation (wallet-api READM
 the profile while the session is live and also holds its valid token can ask wallet-api for the secret until the
 session ends, as they could use the token itself; once the session has ended, the copy opens nothing. wallet-api keeps
 the secret of an expired session until the account's next call or sign-in, so a copy of wallet-api's database together
-with a copy of the profile can still open the words in that window; neither copy alone can. A change that keeps the
+with a copy of the profile can still open the words in that window; neither copy alone can.
+
+The kept token itself is the larger change: it lies in the IndexedDB entry in plaintext, as the session token of a
+signed-in web app does. A script running on the app's origin (cross-site scripting, a malicious extension with access
+to the page) can read it, ask wallet-api for the reload secret and use the browser's key: a non-extractable key cannot
+be exported, but it can be used. While the session is live such a script opens the words of a PRF wallet as a reload
+does, for up to 12 hours and on any page of the origin, also one that never opened the wallet, without the passkey. For
+a password wallet the token together with the data key "Keep the wallet unlocked" kept opens the wallet the same way,
+and so does a copy of the profile taken while the session is live. Without the feature such a script could only use
+the wallet of a tab that has it open. Signing out ("Use another passkey"), Block passkey and a DFX logout end this at
+once. A change that keeps the
 words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
 outlive the wallet-api session, or keeps it after a lock breaks this rule.
 

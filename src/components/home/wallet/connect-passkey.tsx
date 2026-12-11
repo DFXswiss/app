@@ -54,7 +54,7 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
-import { reloadRemovals, restoreOpenPasskey } from './passkey-reload';
+import { RESTORE_CHECK_MS, reloadRemovals, restoreOpenPasskey } from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
@@ -462,12 +462,27 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
       const removals = reloadRemovals();
       const restored = await restoreOpenPasskey();
       if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
-      const locked = () => reloadRemovals() !== removals;
+      // The password part (seed state, device unlock) asks wallet-api again, and the HTTP client has no timeout: past
+      // RESTORE_CHECK_MS the restore gives up as when wallet-api cannot answer (the entry stays, Log in shows), and a
+      // late answer counts as stale, so a wallet the device unlocked late is wiped and locked.
+      let gaveUp = false;
+      const locked = () => reloadRemovals() !== removals || gaveUp;
+      const opening = remember(restored, initialSession, step, false, locked);
+      opening.catch(() => undefined);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => {
+          gaveUp = true;
+          resolve(undefined);
+        }, RESTORE_CHECK_MS);
+      });
       try {
-        return await remember(restored, initialSession, step, false, locked);
+        return await Promise.race([opening, late]);
       } catch (caught) {
         if (locked()) return undefined;
         throw caught;
+      } finally {
+        clearTimeout(timer);
       }
     }).finally(() => {
       if (!unmountedRef.current) setRestoring(false);

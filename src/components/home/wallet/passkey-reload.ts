@@ -12,9 +12,10 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 //   A of 2026-12-11): inside under the session's reload secret, which wallet-api hands out only while the session is
 //   live (`POST wallet/session/reload-secret`, wallet-api switch `sessionReloadSecret`) and which this browser holds
 //   in memory only, never on disk; outside under a non-extractable key of this browser made for this session. A copy
-//   of the browser profile therefore opens nothing once the session has ended, and a script on the page cannot read
-//   the browser's key. Without the secret (wallet-api's switch off, wallet-api unreachable) the words are not kept, and
-//   the next load asks for the passkey;
+//   of the browser profile therefore opens nothing once the session has ended. A script on the page cannot export the
+//   browser's key, but it can use it, and it can read the token: while the session is live such a script opens the
+//   words as a reload does (CONTRIBUTING.md, "What remains"). Without the secret (wallet-api's switch off, wallet-api
+//   unreachable) the words are not kept, and the next load asks for the passkey;
 // - for a password wallet: nothing of the seed. Its reload follows the password wallet's own rules (the data key the
 //   device kept with "Keep the wallet unlocked", otherwise the password step), without a passkey prompt.
 // Never stored: the words or the seed in plaintext, the reload secret, a private key, the password, the PRF output.
@@ -225,10 +226,24 @@ function enqueue(task: () => Promise<void>): Promise<void> {
   return queue;
 }
 
-// Removes the entry when it ends, while this page stays open.
-function removeAt(expiresAt: number): void {
+// Removes the entry when it ends, while this page stays open. With `token` (a session this page kept or restored) only
+// the entry of that session is removed and only that session ended: another tab may have kept a newer one meanwhile.
+// Without it (the start of the app, which knows only the marker) the marker is read again when the timer fires: a later
+// end means another tab kept a newer entry, and the timer waits for that end instead.
+function removeAt(expiresAt: number, token?: string): void {
   clearTimeout(endTimer);
-  endTimer = setTimeout(() => void forgetOpenPasskey(), Math.max(0, expiresAt - Date.now()));
+  endTimer = setTimeout(
+    () => {
+      if (token !== undefined) {
+        void forgetOpenPasskey(token);
+        return;
+      }
+      const end = readMarker();
+      if (end !== undefined && end > Date.now()) removeAt(end);
+      else void forgetOpenPasskey();
+    },
+    Math.max(0, expiresAt - Date.now()),
+  );
 }
 
 // Keeps `session` for the next load of this browser. A session that cannot be kept (no keys, no token time left, no
@@ -244,7 +259,7 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
     if (record) {
       await store.set(RELOAD_NAMESPACE, RELOAD_ENTRY, record);
       writeMarker(record.expiresAt);
-      removeAt(record.expiresAt);
+      removeAt(record.expiresAt, session.token);
     } else {
       await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       writeMarker(undefined);
@@ -339,7 +354,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   if (removals !== started) return undefined;
   if (value.password) {
     keptToken = session.token;
-    removeAt(value.expiresAt);
+    removeAt(value.expiresAt, session.token);
     return session;
   }
   let inner: CryptoKey;
@@ -362,7 +377,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     return undefined;
   }
   keptToken = session.token;
-  removeAt(value.expiresAt);
+  removeAt(value.expiresAt, session.token);
   return { ...session, keys };
 }
 

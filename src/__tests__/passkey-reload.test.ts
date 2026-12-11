@@ -377,6 +377,38 @@ describe('passkey-reload', () => {
       expect(reloadRemovals()).toBe(before + 2);
     });
 
+    // Two tabs: this one kept session A, another kept a newer session B in the same store. A's end removes nothing of B.
+    it('leaves a newer entry of another tab alone when its own entry ends, and ends only its own session', async () => {
+      const own = prfSession(jwt({ exp: Date.now() / 1000 + 0.2, n: 'a' }));
+      await keepOpenPasskey(own);
+      const newer = jwt({ exp: Date.now() / 1000 + 3600, n: 'b' });
+      mockStoreData.set(ENTRY, { ...(stored() as object), token: newer, expiresAt: Date.now() + 3_600_000 });
+      window.localStorage.setItem(RELOAD_MARKER, String(Date.now() + 3_600_000));
+      await settle(() => mockLogout.mock.calls.length > 0);
+      expect(mockLogout).toHaveBeenCalledWith(own.token);
+      expect(mockLogout).not.toHaveBeenCalledWith(newer);
+      expect(stored()?.token).toBe(newer);
+      expect(window.localStorage.getItem(RELOAD_MARKER)).not.toBeNull();
+    });
+
+    it('waits for the later end at the start of the app when another tab kept a newer entry meanwhile', async () => {
+      installReloadPersistence()();
+      await keepOpenPasskey(prfSession());
+      window.localStorage.setItem(RELOAD_MARKER, String(Date.now() + 100));
+      installReloadPersistence();
+      window.localStorage.setItem(RELOAD_MARKER, String(Date.now() + 3_600_000));
+      await settle();
+      await settle();
+      expect(stored()).toBeDefined();
+      expect(mockLogout).not.toHaveBeenCalled();
+      // When the later end has passed as well, the entry goes.
+      window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1));
+      installReloadPersistence()();
+      installReloadPersistence();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+    });
+
     it('removes the entry when it ends while the page stays open', async () => {
       await keepOpenPasskey(prfSession(jwt({ exp: Date.now() / 1000 + 0.2 })));
       expect(stored()).toBeDefined();

@@ -74,6 +74,7 @@ const mockRestore = jest.fn();
 // The removals passkey-reload.ts counted; a plain counter, as the Jest setup resets mock implementations.
 let mockRemovals = 0;
 jest.mock('../components/home/wallet/passkey-reload', () => ({
+  RESTORE_CHECK_MS: 8000,
   restoreOpenPasskey: () => mockRestore(),
   reloadRemovals: () => mockRemovals,
 }));
@@ -1999,6 +2000,59 @@ describe('ConnectPasskey after a reload', () => {
     expect(getOpenPasskey()).toBeUndefined();
     expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+  });
+
+  // A wallet-api that answers the token check and then hangs: the password part gives up after RESTORE_CHECK_MS like
+  // the check itself, Log in shows without an error, and a late answer opens nothing.
+  it('gives up on a kept password wallet whose seed state does not come, shows Log in, and ignores the late answer', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    const state = deferred<unknown>();
+    mockSeedState.mockReturnValue(state.promise);
+    const realSetTimeout = global.setTimeout;
+    const waits: number[] = [];
+    const spy = jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+      waits.push(ms ?? 0);
+      return realSetTimeout(handler, ms === 8000 ? 10 : ms);
+    }) as typeof setTimeout);
+    try {
+      await renderReady();
+      expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(waits).toContain(8000);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      await act(async () => state.resolve({ seedProtection: 'password', walletSeed: { id: 'seed' } }));
+      expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+      expect(getOpenPasskey()).toBeUndefined();
+      expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('ends the wait of the password part once a kept password wallet opened', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    const opened = { ...locked(), keys: keys() };
+    mockUnlockFromDevice.mockResolvedValue(opened);
+    const realSetTimeout = global.setTimeout;
+    const checks: unknown[] = [];
+    const spy = jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+      const timer = realSetTimeout(handler, ms);
+      if (ms === 8000) checks.push(timer);
+      return timer;
+    }) as typeof setTimeout);
+    const clear = jest.spyOn(global, 'clearTimeout');
+    try {
+      await renderReady();
+      expect(getOpenPasskey()).toBe(opened);
+      expect(checks).toHaveLength(1);
+      expect(clear).toHaveBeenCalledWith(checks[0]);
+    } finally {
+      spy.mockRestore();
+      clear.mockRestore();
+    }
   });
 
   it('shows no error when the read of a kept password wallet fails after a lock came meanwhile', async () => {
