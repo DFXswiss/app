@@ -1988,6 +1988,7 @@
     "Continue": "Continuer",
     "Pay out all or part of your available {{currency}} balance to your own bank account.": "Retirez tout ou partie de votre solde disponible en {{currency}} vers votre propre compte bancaire.",
     "Add your own bank account first.": "Ajoutez d’abord votre propre compte bancaire.",
+    "Your bank accounts could not be loaded.": "Vos comptes bancaires n’ont pas pu être chargés.",
     "Bank account": "Compte bancaire",
     "Choose a bank account": "Choisir un compte bancaire",
     "Pay out": "Retirer"

@@ -11,7 +11,7 @@ const mockCanSendTransaction = jest.fn();
 const mockNavigate = jest.fn();
 const mockLayoutOptions = jest.fn();
 let mockSession: { blockchains: string[] } | undefined;
-let mockBankAccounts: { bankAccounts?: unknown[]; isLoading: boolean };
+let mockBankAccounts: { bankAccounts?: unknown[]; isLoading: boolean; error?: string };
 
 jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ session: mockSession }),
@@ -835,6 +835,18 @@ describe('FiatBalanceScreen', () => {
       renderAt('?action=payout&currency=EUR');
 
       expect(screen.getByTestId('error-hint')).toHaveTextContent('Add your own bank account first.');
+      type('Amount in EUR', '10');
+      expect(screen.getByRole('button', { name: 'Pay out' })).toBeDisabled();
+    });
+
+    it('says the bank accounts could not be loaded instead of asking for one, and keeps the payout disabled', () => {
+      // A failed load of the bank account context leaves no accounts and an error.
+      mockBankAccounts = { isLoading: false, error: 'Network error' };
+      renderAt('?action=payout&currency=EUR');
+
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('Your bank accounts could not be loaded.');
+      expect(screen.queryByText('Add your own bank account first.')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Bank account')).not.toBeInTheDocument();
       type('Amount in EUR', '10');
       expect(screen.getByRole('button', { name: 'Pay out' })).toBeDisabled();
     });

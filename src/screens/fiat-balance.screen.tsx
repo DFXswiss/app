@@ -653,7 +653,7 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
 function PayoutPanel({ currency }: PanelProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const { payout } = useFiatBalance();
-  const { bankAccounts, isLoading } = useBankAccountContext();
+  const { bankAccounts, isLoading, error } = useBankAccountContext();
   const [amount, setAmount] = useState('');
   const [accountId, setAccountId] = useState('');
   const order = useOrder<FiatBalanceOrder>();
@@ -671,7 +671,9 @@ function PayoutPanel({ currency }: PanelProps): JSX.Element {
           currency,
         })}
       </p>
-      {accounts.length === 0 ? (
+      {error !== undefined ? (
+        <ErrorHint message={translate(SCREEN, 'Your bank accounts could not be loaded.')} />
+      ) : accounts.length === 0 ? (
         <ErrorHint message={translate(SCREEN, 'Add your own bank account first.')} />
       ) : (
         <SelectField
