@@ -1824,8 +1824,9 @@ therefore gets its real test in this harness like any other website function
 (`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
 the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
-network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`,
-`e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
+network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
+also for `passkey-portfolio.spec.ts` and `passkey-wallets.spec.ts`; `e2e-stack/specs/fixtures/hosted-wallet.ts`;
+e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs

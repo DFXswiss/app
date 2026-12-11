@@ -30,7 +30,8 @@ services:
       # once its chain index is within 2 blocks of the node, so the passkey wallet specs start against a synced wallet-api.
       wallet-sync:
         condition: service_healthy
-      # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts): tls-edge is healthy once its certificate
+      # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts; the DEV build also for
+      # specs/passkey-portfolio.spec.ts and specs/passkey-wallets.spec.ts): tls-edge is healthy once its certificate
       # exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
       # are healthy only after their wallet-api.
       tls-edge:

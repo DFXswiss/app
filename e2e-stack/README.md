@@ -179,7 +179,8 @@ rates there.
 `@dfx.swiss/wallet` uses the page host as relying party on `stg-app.dfx.swiss` and `dev-app.dfx.swiss`, and
 `localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api in
 STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
-`sandbox` network (`specs/passkey-wallet-hosted.spec.ts`):
+`sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the DEV build and wallet-api in DEV also for
+`specs/passkey-portfolio.spec.ts` and `specs/passkey-wallets.spec.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
