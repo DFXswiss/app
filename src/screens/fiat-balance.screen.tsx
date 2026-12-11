@@ -671,7 +671,8 @@ function PayoutPanel({ currency }: PanelProps): JSX.Element {
           currency,
         })}
       </p>
-      {error !== undefined ? (
+      {/* The context keeps an error of an earlier load after a later one succeeded; only a missing list is a failure. */}
+      {bankAccounts === undefined && error !== undefined ? (
         <ErrorHint message={translate(SCREEN, 'Your bank accounts could not be loaded.')} />
       ) : accounts.length === 0 ? (
         <ErrorHint message={translate(SCREEN, 'Add your own bank account first.')} />

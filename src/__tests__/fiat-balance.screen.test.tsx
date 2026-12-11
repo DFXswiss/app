@@ -851,6 +851,14 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByRole('button', { name: 'Pay out' })).toBeDisabled();
     });
 
+    it('offers the bank accounts of a later load although the context still keeps the error of an earlier one', () => {
+      mockBankAccounts = { ...mockBankAccounts, error: 'Network error' };
+      renderAt('?action=payout&currency=EUR');
+
+      expect(screen.queryByText('Your bank accounts could not be loaded.')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Bank account')).toBeInTheDocument();
+    });
+
     it('shows a refused payout', async () => {
       mockPayout.mockRejectedValue(apiError('BANK_ACCOUNT_NOT_VERIFIED'));
       renderAt('?action=payout&currency=EUR');
