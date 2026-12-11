@@ -3,23 +3,43 @@
  * amount to a customer wallet and remove it again. The amount is typed or filled from a suggested
  * amount; the first case clicks a suggestion, the free-amount case types one.
  *
- * The screen is guarded with usePartnerOnboardingFeeGuard, which follows the partnerOnboardingFee
+ * The screen is guarded with usePartnerOnboardingFeeGuard, which follows the canManagePartnerOnboardingFee
  * capability the API returns with the user. The API attributes the named address to the logged-in
  * partner's ref as part of the assignment; the DB assertions below prove that attribution, the fee
  * on the account and its removal. A plain User, whom the API does not grant the capability, must be
  * redirected away from the route and has no menu entry.
  *
  * Admin and SuperAdmin inherit the Partner role for these endpoints (backend PR #6857). The API grants
- * them the capability without attribution (attributesCustomerToCaller false): the screen leaves out
+ * them the capability without attribution (partnerOnboardingFeeAttributesToCaller false): the screen leaves out
  * the referral-code sentence, and the DB assertions prove that the customer's usedRef and status stay
  * as they were (an NA customer stays NA) while the fee is set and removed, both audited with the
  * caller's verified name as the clerk. The API's staff path on these endpoints requires the staff KYC
- * clearance (otherwise 403 STAFF_KYC_REQUIRED and the capability is not available): global.setup.ts
+ * clearance (otherwise 403 STAFF_KYC_REQUIRED and canManagePartnerOnboardingFee false): global.setup.ts
  * seeds it for the Admin and SuperAdmin role wallets, and loginAs sets their verified name.
  *
- * Preconditions written here: the partner account gets a `ref` by SQL (the API only assigns one on
- * its own KYC path). The 409 case starts from a customer that another key-account manager already
- * owns, so a partner cannot take over the attribution.
+ * The customer overview on the same screen is shown when the API grants canViewPartnerCustomerOverview and
+ * is covered by two cases: one lists only the partner's own customers and sets, changes and removes a fee
+ * from the list; the other shows a charged fee, the paid-out buy, the partner's commission and its sums,
+ * and the second page of customers. The overview lists the caller's own customers only (by the caller's
+ * referral code), so the Admin and SuperAdmin cases also check that it lists none, not even the customer
+ * they just gave a fee.
+ *
+ * Preconditions written here by SQL (starting state only; every outcome runs through the screen and
+ * the API):
+ * - every case: the partner account gets a `ref` (the API only assigns one on its own KYC path),
+ *   restored in afterAll; the assign cases set the new customer's `user` and `user_data` status to `NA`.
+ * - the 409 case: a second key-account manager gets a `ref`, and the customer's `user` and `user_data`
+ *   are set `Active` with its `usedRef` pointing at that ref, so a partner cannot take over the
+ *   attribution.
+ * - the overview list case: a second key-account manager gets a `ref`, and a foreign customer's
+ *   `usedRef` points at it, so the overview must not list that customer.
+ * - the overview charged-fee case: 20 customers' `usedRef` set to the partner's ref (one page holds
+ *   20, so "Show more" loads the 21st customer); after the fee was assigned through the screen, a
+ *   completed buy of the customer (`createTransaction`, state `completed_buy`) with its referral
+ *   columns on `buy_crypto` (`usedRef` = the partner's ref, `refFactor`, `refProvision`, `amountInEur`),
+ *   a `fee_claim` with status `Used` for the onboarding fee on that buy, and a `Complete` `ref_reward`
+ *   of the partner for that transaction. The buy processing, the fee booking and the reward jobs do
+ *   not run in the stack.
  */
 
 import type { Locator, Page } from '@playwright/test';
@@ -36,7 +56,7 @@ import {
   waitForMatchingRow,
   waitForRow,
 } from './fixtures';
-import { cleanupCreatedData, createUser, trackRow } from './fixtures/factories';
+import { cleanupCreatedData, createTransaction, createUser, trackRow } from './fixtures/factories';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -495,6 +515,221 @@ test.describe('Partner onboarding fee', () => {
     expect(afterUserData).toEqual(beforeUserData);
   });
 
+  test('lists only the own customers and sets and removes their fee from the overview', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Partner');
+    const ref = await seedRef(userId);
+
+    const customer = await createUser({
+      tag: 'partner-overview-customer',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    // Starting state the API transitions from: an NA account with an NA user.
+    await queryRows(`UPDATE "user" SET status = 'NA' WHERE id = $1`, [customer.userId]);
+    await queryRows(`UPDATE user_data SET status = 'NA' WHERE id = $1`, [customer.userDataId]);
+
+    // A customer of another key-account manager: the overview must not show it.
+    const otherManager = await createUser({ tag: 'partner-overview-other-manager', kycLevel: 30 });
+    const foreignRef = await seedRef(otherManager.userId);
+    const foreignCustomer = await createUser({ tag: 'partner-overview-foreign', kycLevel: 30 });
+    await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [foreignCustomer.userId, foreignRef]);
+
+    await openScreen(page, '/partner/onboarding-fee', jwt);
+    await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('heading', { name: 'Your commission', exact: true })).toBeVisible();
+    await expect(page.getByText('You have no customers yet.', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    // Assign through the form; the overview reloads from the API and lists the customer with its fee.
+    const assign = assignSection(page);
+    await fillAssignForm(assign, customer.address, '400');
+    const putResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
+    );
+    await assign.getByRole('button', { name: 'Assign', exact: true }).click();
+    expect((await putResponse).status()).toBe(200);
+
+    const item = page.getByTestId('partner-customer').filter({ hasText: customer.address });
+    await expect(item.getByText('Onboarding fee: Assigned, not yet charged: CHF 400', { exact: true })).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(page.getByTestId('partner-customer')).toHaveCount(1);
+    await expect(page.getByText(foreignCustomer.address)).toHaveCount(0);
+
+    // The details come from the API: a new customer has no buys and no commission yet.
+    const detailResponse = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/v1/partner/customer',
+    );
+    await item.getByRole('button', { name: 'Show details', exact: true }).click();
+    expect((await detailResponse).status()).toBe(200);
+    await expect(item.getByText('No buys yet.', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    // "Set fee" puts the customer into the assign form; the partner changes the amount there.
+    await item.getByRole('button', { name: 'Set fee', exact: true }).click();
+    await expect(styledInput(assign, 'Customer address')).toHaveValue(customer.address);
+    await styledInput(assign, 'Onboarding fee (CHF)').fill('800');
+    const changeResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
+    );
+    await assign.getByRole('button', { name: 'Assign', exact: true }).click();
+    const change = await changeResponse;
+    expect(change.status()).toBe(200);
+    expect(change.request().postDataJSON()).toEqual({ address: customer.address, amount: 800 });
+    await expect(item.getByText('Onboarding fee: Assigned, not yet charged: CHF 800', { exact: true })).toBeVisible({
+      timeout: 20000,
+    });
+
+    // "Remove fee" asks for the same confirmation as the remove form, then removes the fee.
+    await item.getByRole('button', { name: 'Remove fee', exact: true }).click();
+    await expect(page.getByText(`Remove the onboarding fee of ${customer.address}?`, { exact: true })).toBeVisible();
+    const deleteResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'DELETE' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
+    );
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    expect((await deleteResponse).status()).toBe(200);
+
+    await expect(item.getByText('Onboarding fee: Not assigned', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    const userRow = await queryOne<{ usedRef: string | null }>(`SELECT "usedRef" FROM "user" WHERE id = $1`, [
+      customer.userId,
+    ]);
+    expect(userRow?.usedRef).toBe(ref);
+    const userDataRow = await queryOne<{ individualFees: string | null }>(
+      `SELECT "individualFees" FROM user_data WHERE id = $1`,
+      [customer.userDataId],
+    );
+    expect((userDataRow?.individualFees ?? '').split(';').filter(Boolean)).toEqual([]);
+
+    const log = await waitForMatchingRow<{ id: number; message: string | null }>(
+      `SELECT id, message FROM support_log
+       WHERE "userDataId" = $1 AND clerk = $2`,
+      [customer.userDataId, 'E2E Test Staff'],
+      (row) => decryptPii(row.message)?.startsWith('Onboarding fee removed') ?? false,
+      20000,
+    );
+    trackRow('support_log', log.id);
+  });
+
+  test('shows a charged fee, the paid-out buy, the commission and further pages of customers', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Partner');
+    const ref = await seedRef(userId);
+
+    // More customers than one page holds, registered before the customer below so that it is listed first.
+    const pageCustomers = [];
+    for (let i = 0; i < 20; i++) {
+      const user = await createUser({ tag: `partner-overview-page-${i}` });
+      await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [user.userId, ref]);
+      pageCustomers.push(user);
+    }
+
+    const customer = await createUser({
+      tag: 'partner-overview-charged',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    await queryRows(`UPDATE "user" SET status = 'NA' WHERE id = $1`, [customer.userId]);
+    await queryRows(`UPDATE user_data SET status = 'NA' WHERE id = $1`, [customer.userDataId]);
+
+    // The fee is assigned through the real screen and API.
+    await openScreen(page, '/partner/onboarding-fee', jwt);
+    const assign = assignSection(page);
+    await fillAssignForm(assign, customer.address, '600');
+    const putResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
+    );
+    await assign.getByRole('button', { name: 'Assign', exact: true }).click();
+    expect((await putResponse).status()).toBe(200);
+    const fee = await waitForRow<{ id: number }>(
+      `SELECT id FROM fee WHERE label = 'Onboarding Fixed 600' AND fixed = 600 AND active = true`,
+      [],
+      20000,
+    );
+
+    // Starting state of a payout: the buy processing and its fee booking are switched off in the stack, so the
+    // paid-out buy with the partner's ref, the booked use of the fee and the partner's bonus reward are written
+    // by SQL. What the partner sees of them comes from the real API.
+    const buy = await createTransaction({
+      state: 'completed_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 1000,
+      tag: 'partner-overview-buy',
+    });
+    await queryRows(
+      `UPDATE buy_crypto SET "usedRef" = $2, "refFactor" = 1, "refProvision" = 0.5, "amountInEur" = 950 WHERE id = $1`,
+      [buy.buyCryptoId, ref],
+    );
+    const claim = await queryOne<{ id: number }>(
+      `INSERT INTO fee_claim ("feeId", "userDataId", "buyCryptoId", "txVolume", status)
+       VALUES ($1, $2, $3, 1000, 'Used') RETURNING id`,
+      [fee.id, customer.userDataId, buy.buyCryptoId],
+    );
+    trackRow('fee_claim', claim?.id);
+    const reward = await queryOne<{ id: number }>(
+      `INSERT INTO ref_reward ("userId", status, "amountInChf", "amountInEur", "sourceTransactionId")
+       VALUES ($1, 'Complete', 12.5, 13, $2) RETURNING id`,
+      [userId, buy.transactionId],
+    );
+    trackRow('ref_reward', reward?.id);
+
+    await page.reload();
+    const item = page.getByTestId('partner-customer').filter({ hasText: customer.address });
+    await expect(
+      item.getByText(new RegExp(`^Onboarding fee: Charged: CHF 600 on transaction ${buy.transactionId} \\(`)),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(item.getByText('Buys: 1, commission: EUR 4.75, bonus: CHF 12.50', { exact: true })).toBeVisible();
+
+    const detailResponse = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/v1/partner/customer',
+    );
+    await item.getByRole('button', { name: 'Show details', exact: true }).click();
+    expect((await detailResponse).status()).toBe(200);
+    await expect(item.getByText('Paid out', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(item.getByText('Onboarding fee charged', { exact: true })).toBeVisible();
+    await expect(item.getByText('Commission: EUR 4.75', { exact: true })).toBeVisible();
+
+    // The partner's commission names the customer the bonus came from, and its sums include the new reward.
+    // The Partner wallet is shared with other files, so the expected sums are read from its reward rows.
+    const commission = sectionOf(page, 'Your commission');
+    await expect(commission.getByText(customer.address, { exact: true })).toBeVisible();
+    const sums = await queryOne<{ total: number | null; complete: number | null; open: number | null }>(
+      `SELECT SUM(CASE WHEN status <> 'Failed' THEN "amountInChf" END) AS total,
+              SUM(CASE WHEN status IN ('Complete', 'UserSwitch') THEN "amountInChf" END) AS complete,
+              SUM(CASE WHEN status NOT IN ('Complete', 'UserSwitch', 'Failed') THEN "amountInChf" END) AS open
+       FROM ref_reward WHERE "userId" = $1`,
+      [userId],
+    );
+    expect(Number(sums?.complete)).toBeGreaterThanOrEqual(12.5);
+    const chf = (value: number | null | undefined): string =>
+      `CHF ${new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
+        Number(value ?? 0),
+      )}`;
+    const summaryValue = (label: string): Locator =>
+      commission.locator('dl').getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+    await expect(summaryValue('Total')).toHaveText(chf(sums?.total));
+    await expect(summaryValue('Paid out')).toHaveText(chf(sums?.complete));
+    await expect(summaryValue('Open')).toHaveText(chf(sums?.open));
+
+    // One page holds 20 customers; the next page comes with "Show more".
+    await expect(page.getByTestId('partner-customer')).toHaveCount(20);
+    const moreResponse = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/v1/partner/customers' &&
+        new URL(response.url()).searchParams.get('skip') === '20',
+    );
+    await page.getByRole('button', { name: 'Show more', exact: true }).click();
+    expect((await moreResponse).status()).toBe(200);
+    await expect(page.getByTestId('partner-customer')).toHaveCount(21);
+    await expect(page.getByRole('button', { name: 'Show more', exact: true })).toHaveCount(0);
+    await expect(page.getByText(pageCustomers[0].address, { exact: true })).toBeVisible();
+  });
+
   for (const role of ['Admin', 'SuperAdmin'] as const) {
     test(`${role} assigns and removes an onboarding fee without becoming the referrer`, async ({ page }) => {
       const { jwt } = await loginAs(role);
@@ -553,6 +788,12 @@ test.describe('Partner onboarding fee', () => {
       await expect(
         page.getByText(`Onboarding fee of CHF 400 assigned to ${customer.address}.`, { exact: true }),
       ).toBeVisible({ timeout: 20000 });
+
+      // The overview reloads after the assignment and lists the caller's own customers only (by the caller's
+      // referral code): the staff caller did not become the referrer, so it lists none, not this customer either.
+      await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('You have no customers yet.', { exact: true })).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTestId('partner-customer')).toHaveCount(0);
 
       // The fee is on the account, written by the real API.
       const fee = await waitForRow<{ id: number }>(
