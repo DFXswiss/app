@@ -23,7 +23,7 @@ const GROW = {
 
 const PRIMARY_BUTTON =
   'inline-flex min-h-[52px] w-full items-center justify-center gap-2 hyphens-auto break-words rounded-[12px] border-0 bg-dfxBlue-800 px-4 py-2 text-center text-base font-normal leading-[1.5] text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
-const SECONDARY_BUTTON =
+export const SECONDARY_BUTTON =
   'inline-flex min-h-[52px] w-full items-center justify-center gap-2 hyphens-auto break-words rounded-[12px] border border-dfxGray-500 bg-white px-4 py-2 text-center text-base font-normal leading-[1.5] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
 
 // Fingerprint outline icon "finger-print" from Heroicons (https://heroicons.com), MIT License, Copyright (c) Tailwind Labs, Inc.

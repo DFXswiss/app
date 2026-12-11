@@ -1129,6 +1129,48 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   After the words are shown, the recovery shot replaces `crypto.getRandomValues` in the page with one that returns zero bytes, so the self-check always asks positions 1, 2 and 3 and offers the choices in one order (desktop and mobile); a green run does not prove the random positions and choices a user gets.
 - **`e2e/passkey-login.spec.ts` and `src/__tests__/passkey-welcome.test.tsx`: the welcome help link is not followed.**
   Both check only the `href` of «How to open your wallet with your 12 words, without DFX» (`https://docs.dfx.swiss/<language>/wallet-exit.html`) and its new-tab attributes, and so does the full-stack case of `e2e-stack/specs/passkey-wallet.spec.ts`; a green run does not prove that docs.dfx.swiss serves that page.
+- **The emergency recovery-word full-stack cases plant a passkey and refuse wallet-api.**
+  `e2e-stack/specs/passkey-emergency-words.spec.ts` (M-03 part A) opens `/wallet` on the loc relying party through
+  the forwarder with a Chromium virtual authenticator, creates a resident passkey with `navigator.credentials.create`
+  in the page before the visitor's clicks (the starting state: a passkey already on the device), and refuses every
+  request to `/v1/wallet/*` with `page.route` (`connectionrefused`), like a wallet-api that is down. Three cases use
+  the authenticator of `e2e-stack/specs/passkey-virtual-authenticator.ts` (fixed PRF bytes); the case without PRF
+  adds a virtual authenticator without that wrapper and an init script that keeps the browser's `extension:prf`
+  report true and reports user activation as active. A green run proves that the visitor reaches the 12 words, a
+  `bcrt1q` first receive address and the text to compare it through the six confirmations and the passkey; that the
+  same passkey gives the same words again; that the export sends no request to wallet-api; that a login without an
+  answer from wallet-api highlights the link; that a prompt which ends without a passkey (no passkey on the device;
+  the browser answers NotAllowedError) shows the closed-prompt message, no words, and reaches the words on the next
+  try; and that an authenticator without PRF output shows the no-PRF message and no words. A further case runs
+  against the harness's wallet-api (see "wallet-api in the harness"): the visitor creates a wallet with the PRF
+  authenticator of `e2e-stack/specs/fixtures/passkey-wallet.ts`, reloads, and logs in while front-api's link to
+  wallet-api is switched off (front-api answers 503); a green run proves that this outage highlights the link, that the words derive the
+  wallet's shown receive address, that the address is confirmed from the credential cache the registration wrote,
+  and that the export sends wallet-api nothing. It does not prove the words a real phone or laptop authenticator's
+  PRF output derives, a cancel click in the browser's own passkey dialog, a slow or half-answering wallet-api, or the
+  other-seed message, which needs a cache entry of another seed (handbook shots and unit tests only).
+- **`e2e/passkey-emergency-words.spec.ts`: fixtures, refused wallet-api and the fixed authenticator.**
+  The handbook shots of the emergency words answer bootstrap GETs with fixtures, `/v2/**` with 401 and refuse every
+  `/v1/wallet/*` request; the passkey is the in-page authenticator of `e2e/passkey-desk-authenticator.ts` (also
+  dismissing its first prompt, or without PRF), one shot replaces `navigator.credentials.get` with a stub that
+  answers nothing, and two shots write a credential-cache entry for the fixed passkey into `localStorage` before the
+  visit (with this seed's first address, or with an address of another seed). A green run does not prove a real
+  API, a real authenticator, a real cache written by a login, or a real wallet-api outage.
+- **`src/__tests__/passkey-emergency-words.test.tsx`: settings, wallet-package and wallet-client substitutes.**
+  `useSettingsContext` returns the key as its translation, `@dfx.swiss/wallet` is a hand-written `RP_IDS` table and
+  `createWalletClient().exportRecovery` is a `jest.fn` that resolves fixed words and a fixed address, rejects with
+  hand-made errors, or stays pending. A green run proves when the export is asked for, which text each outcome shows
+  and that late answers are dropped; it does not prove the real SDK export, a real passkey prompt or a real
+  translation at runtime (the catalogs are checked in the same file).
+- **`src/__tests__/connect-passkey-emergency.test.tsx`: login-screen substitutes.**
+  The settings, navigation, app-handling and router hooks, the component library, `@dfx.swiss/wallet`, the wallet
+  client (`login`, `register` as `jest.fn`), the desk, the transaction page and the emergency words component (a stub
+  that shows its `highlighted` flag) are replaced. A green run proves where the login screen offers the emergency
+  words and when it highlights them; it does not prove the real component, a real ceremony or a real network error.
+- **`src/__tests__/wallet-client-export-recovery.test.ts`: SDK substitutes.**
+  `WalletApiAuth`, `CredentialCache`, `PasskeyCeremonies`, `BitcoinSend`, `DfxHttpClient`, `WalletApi` and
+  `walletEnvForHost` are replaced. A green run proves that the client hands the emergency export to
+  `WalletApiAuth.exportRecovery` without a session or a credential; it does not prove the real SDK.
 - **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
   `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
   the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.
@@ -1148,14 +1190,20 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   camera, which plays a video of the QR code of a key made in the test (`e2e-stack/specs/fixtures/qr-camera.ts`), so
   a green run does not prove how a real camera or lens reads a code. It does not prove spending from a private-key
   wallet either, which the app does not offer yet.
-  `e2e-stack/specs/passkey-portfolio.spec.ts` runs against the same harness and needs a wallet-api with
-  `portfolioHistory` and `assetList` on (its first case checks that). It does not show the syncing state of a new
-  account (it lasts until the next run of the `portfolio` job, so a screen check would race the job), a stale answer
-  (it needs the job or the chain tip to stop for two minutes), or Ethereum and Spark assets (their families are off
-  in wallet-api's `loc` environment); a green run proves none of them, and its values come from the price mock.
+  `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
+  (`scripts/build.sh dev`, `dev.json`) on `http://localhost:3003` against wallet-api in its `dev` environment
+  (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because
+  wallet-api's `loc` environment keeps `portfolioHistory` and `assetList` off and has no switch to turn them on; its
+  first case checks that both are on. A green run therefore proves the desk of the DEV build, not of the loc app, and
+  it proves wallet-api with the switches of its `dev` environment (every feature switch on, Spark, EVM, LNURL and ENS
+  off), not with the `loc` set. It does not show the
+  syncing state of a new account (it lasts until the next run of the `portfolio` job, so a screen check would race
+  the job), a stale answer (it needs the job or the chain tip to stop for two minutes), or Ethereum and Spark assets
+  (their families are off in wallet-api's `dev` environment); a green run proves none of them, and its values come
+  from the price mock.
   The EUR and CHF balances of a linked DFX account (assets `fiat:EUR` and `fiat:CHF` of the source `fiat`,
-  wallet-api#119) have no real case either: one needs wallet-api's switches `fiatBalances` and `dfxHistory` on in
-  `loc` and a linked DFX account with fiat balances in the harness's API, which the harness cannot produce; only the
+  wallet-api#119) have no real case either: one needs wallet-api's switches `fiatBalances` and `dfxHistory` on (they
+  are in `dev`) and a linked DFX account with fiat balances in the harness's API, which the harness cannot produce; only the
   unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` and the visual state `passkey-home-fiat`
   of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
   real test.
@@ -1167,8 +1215,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   build it. What is replaced: the four hosted names (`stg-app.dfx.swiss`, `dev-app.dfx.swiss`, `stg.api.dfx.swiss`,
   `dev.api.dfx.swiss`) resolve only in the browser of the tests container, to `e2e-stack/images/tls-edge`, whose
   certificate comes from a certificate authority made for the run and trusted by that browser only; front-api runs once per
-  environment (`front-api-stg`, `front-api-dev`, the same image as `front-api`), and non-wallet paths go to the
-  harness's DFX API in `loc`. A green run does not prove
+  environment (`front-api-stg`, `front-api-dev`, the same image as `front-api`), front-api-dev reaches wallet-api in
+  DEV through `e2e-stack/images/wallet-link` (`wallet-link-dev`, which only the outage case of
+  `passkey-portfolio.spec.ts` switches off), and non-wallet paths go to the harness's DFX API in `loc`. A green run
+  does not prove
   the deployed hosts (Cloudflare Pages, the real front-api, wallet-api and its configuration on STG and DEV), a
   publicly trusted certificate, or the production relying party `app.dfx.swiss`. The localhost cases serve the
   production build of `scripts/build.sh stg` and `dev` on ports 3002 and 3003, not the development server of
