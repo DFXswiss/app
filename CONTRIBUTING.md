@@ -194,6 +194,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
 - `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" and the sheet
   cannot open; it has no route and no backend request of its own (the data are derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
+- `walletEmergencyWords`: when it is off, the passkey login card and its error card have no link "Emergency: show
+  recovery words" (M-03 part A), so neither the sentence on an unreachable wallet-api nor the words sheet of the
+  emergency export shows; it has no route and no backend request of its own (the export runs on the device), and
+  `src/__tests__/connect-passkey-emergency.test.tsx` tests both positions.
 - `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both

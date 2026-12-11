@@ -729,8 +729,11 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
               label={translate('screens/home', PASSKEY_RETRY)}
               onClick={() => retryError()}
             />
-            {/* A failed registration has no wallet whose words could be shown. */}
-            {entry === 'register' ? null : <PasskeyEmergencyWords highlighted={serviceDown} />}
+            {/* A failed registration has no wallet whose words could be shown; the switch walletEmergencyWords decides
+                whether the emergency link exists at all. */}
+            {entry === 'register' || !FeatureFlags.walletEmergencyWords ? null : (
+              <PasskeyEmergencyWords highlighted={serviceDown} />
+            )}
           </>
         }
       >
@@ -750,7 +753,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
             label={translate('screens/home', 'Log in')}
             onClick={() => startLogin()}
           />
-          <PasskeyEmergencyWords highlighted={false} />
+          {FeatureFlags.walletEmergencyWords ? <PasskeyEmergencyWords highlighted={false} /> : null}
         </>
       }
     >

@@ -57,6 +57,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import ConnectPasskey from '../components/home/wallet/connect-passkey';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
+import { FeatureFlags } from '../config/feature-flags';
 
 const GENERIC = 'Something went wrong. Please try again.';
 
@@ -85,10 +86,17 @@ function networkError(statusCode: number) {
   return Object.assign(new Error(`Network error: ${statusCode}`), { statusCode });
 }
 
+// The emergency cases run with the switch walletEmergencyWords on, independent of loc.json; two cases turn it off.
+const walletEmergencyWordsDefault = FeatureFlags.walletEmergencyWords;
+afterAll(() => {
+  FeatureFlags.walletEmergencyWords = walletEmergencyWordsDefault;
+});
+
 describe('ConnectPasskey emergency words', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     setOpenPasskey(undefined);
+    FeatureFlags.walletEmergencyWords = true;
   });
 
   it('offers the calm link under the login button, without a wallet-api call', async () => {
@@ -150,6 +158,24 @@ describe('ConnectPasskey emergency words', () => {
     await click('Open a new account');
     mockRegister.mockRejectedValueOnce(networkError(0));
     await click('Create wallet');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.queryByTestId('emergency-words')).not.toBeInTheDocument();
+  });
+
+  it('offers no emergency link on the login card while the switch walletEmergencyWords is off', async () => {
+    FeatureFlags.walletEmergencyWords = false;
+    await renderReady();
+
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(screen.queryByTestId('emergency-words')).not.toBeInTheDocument();
+  });
+
+  it('offers no emergency link on the error card while the switch walletEmergencyWords is off', async () => {
+    FeatureFlags.walletEmergencyWords = false;
+    mockLogin.mockRejectedValueOnce(networkError(0));
+    await renderReady();
+    await click('Log in');
 
     expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
     expect(screen.queryByTestId('emergency-words')).not.toBeInTheDocument();
