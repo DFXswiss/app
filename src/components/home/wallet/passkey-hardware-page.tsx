@@ -1,5 +1,5 @@
 import { useWalletApi } from '@dfx.swiss/react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   DEVICE_ERROR_TEXT,

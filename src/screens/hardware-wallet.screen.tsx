@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import PasskeyHardwarePage from 'src/components/home/wallet/passkey-hardware-page';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 

@@ -7,7 +7,7 @@
  * a wallet is open. This file covers the page of an open wallet.
  *
  * Covered: the visitor opens the hardware wallets from the settings of an open wallet; the pinned wallet-api client
- * (@dfx.swiss/react 1.12.0-beta.5) has the wallet management calls, so the page offers the devices this Chromium
+ * (@dfx.swiss/react 1.12.0-beta.10) has the wallet management calls, so the page offers the devices this Chromium
  * reaches and asks wallet-api for its wallets (`GET wallet/wallets`) and nothing else; wallet-api's xpub wallets
  * (wallet-api#93) are merged, but the harness runs wallet-api in its local environment (ENVIRONMENT=loc, compose.yml),
  * whose switch `walletManagement` is off, so wallet-api refuses the list (403 `WalletFeatureDisabled`) and the page
