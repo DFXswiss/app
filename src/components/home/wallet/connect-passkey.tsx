@@ -7,6 +7,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
+import PasskeyEmergencyWords, { passkeyServiceUnreachable } from './passkey-emergency-words';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyPassword, {
   PASSKEY_PASSWORD_RATE_LIMITED,
@@ -132,6 +133,8 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   const [copied, setCopied] = useState(false);
   const [walletName, setWalletName] = useState('');
   const [walletNameError, setWalletNameError] = useState<string>();
+  // The last login failed without an answer from wallet-api; the emergency words link is then highlighted.
+  const [serviceDown, setServiceDown] = useState(false);
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState<string>();
   // Why the unlock step shows after the set step (the seed is stored already).
@@ -417,6 +420,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     setEntry(nextEntry);
     setNotice(undefined);
     setSheetError(undefined);
+    setServiceDown(false);
     try {
       const next = await action(initialSession, step);
       // State updates are skipped only after unmount. A screen that stays mounted leaves the waiting view, or goes
@@ -434,6 +438,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
         setView('idle');
         return;
       }
+      setServiceDown(passkeyServiceUnreachable(caught));
       applyCeremonyError(nextEntry, caught);
     } finally {
       busyRef.current = false;
@@ -722,11 +727,18 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
       <PasskeyFlowFrame
         variant="start"
         actions={
-          <PasskeyFlowButton
-            tone="primary"
-            label={translate('screens/home', PASSKEY_RETRY)}
-            onClick={() => retryError()}
-          />
+          <>
+            <PasskeyFlowButton
+              tone="primary"
+              label={translate('screens/home', PASSKEY_RETRY)}
+              onClick={() => retryError()}
+            />
+            {/* A failed registration has no wallet whose words could be shown; the switch walletEmergencyWords decides
+                whether the emergency link exists at all. */}
+            {entry === 'register' || !FeatureFlags.walletEmergencyWords ? null : (
+              <PasskeyEmergencyWords highlighted={serviceDown} />
+            )}
+          </>
         }
       >
         <PasskeyFlowNotice tone="danger" body={translate('screens/home', message)} />
@@ -738,12 +750,15 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     <PasskeyFlowFrame
       variant="start"
       actions={
-        <PasskeyFlowButton
-          tone="primary"
-          icon
-          label={translate('screens/home', 'Log in')}
-          onClick={() => startLogin()}
-        />
+        <>
+          <PasskeyFlowButton
+            tone="primary"
+            icon
+            label={translate('screens/home', 'Log in')}
+            onClick={() => startLogin()}
+          />
+          {FeatureFlags.walletEmergencyWords ? <PasskeyEmergencyWords highlighted={false} /> : null}
+        </>
       }
     >
       <PasskeyMiniCard
