@@ -275,9 +275,6 @@ export function createWalletClient() {
     // The reload secret of the session (passkey-reload.ts opens the kept words with it), only while it is live.
     reloadSecret: (session: OpenPasskey) => api.sessionReloadSecret(session.token),
     exportMnemonic: (session: OpenPasskey) => auth.exportMnemonic(credentialBytesOf(session)),
-    // The emergency export of the login screen (M-03 part A): no session, no wallet-api call; the SDK returns the
-    // words with the seed's first receive address to compare.
-    exportRecovery: () => auth.exportRecovery(),
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
     // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring.
     bitcoinSend: (session: OpenPasskey, keys: KeyRing) => new BitcoinSend({ api, keys, token: session.token }),

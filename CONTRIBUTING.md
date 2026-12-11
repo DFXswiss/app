@@ -204,10 +204,9 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
 - `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" and the sheet
   cannot open; it has no route and no backend request of its own (the data are derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
-- `walletEmergencyWords`: when it is off, the passkey login card and its error card have no link "Emergency: show
-  recovery words" (M-03 part A), so neither the sentence on an unreachable wallet-api nor the words sheet of the
-  emergency export shows; it has no route and no backend request of its own (the export runs on the device), and
-  `src/__tests__/connect-passkey-emergency.test.tsx` tests both positions.
+- `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
+  "Open a new account" under it; the button opens the existing welcome step and has no route and no backend request
+  of its own, and `src/__tests__/connect-passkey.test.tsx` tests both positions.
 - `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
@@ -1497,8 +1496,7 @@ route of `passkey-wallet-routes.ts`) has a baseline, listed in
 `e2e/visual/passkey-catalog.json`. A state that no visitor can reach names the
 reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
 (lint job) fails when a UI file, a route or a state has no committed baseline,
-or when a baseline of a catalogued spec (`passkey-emergency-words.spec.ts`,
-`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
+or when a baseline of a catalogued spec (`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
 `passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
 takes disappears with the next update run, and its state then fails as not
 committed. A new passkey screen or state therefore comes with a screenshot in
@@ -1512,10 +1510,9 @@ recovery words. This is a deliberate business decision of the product owner,
 not a bug. The user can start right away and is not patronised: whether to make
 a first transaction of any size without a backup is solely the user's decision
 and responsibility. The words stay available on request under Settings →
-"Export recovery phrase" and through the emergency link on the login screen,
-which works without wallet-api (`passkey-emergency-words.tsx`); both open
-`passkey-words-sheet.tsx` and its warnings. The emergency link is offered, never
-a step of the login.
+"Export recovery phrase" of the open wallet, which opens
+`passkey-words-sheet.tsx` and its warnings. The login screens of `/wallet` offer
+no way to the words (owner decision of 2026-12-11).
 
 - Reviews do not report a missing forced backup, a missing backup reminder or a
   missing backup step at creation as a defect.
@@ -1559,8 +1556,7 @@ also 403 while wallet-api's switch is off) removes the entry, no answer keeps it
 only after wallet-api accepted its token (`GET wallet/credentials`); an entry that ended, does not open, or whose token
 wallet-api refuses (a 4xx other than 408 and 429) is removed and the sign-in shows. When wallet-api cannot answer
 (network, 5xx, 408, 429, or no answer within `RESTORE_CHECK_MS`, 8 seconds per step, because the HTTP client has no
-timeout and the screen shows only a spinner while it waits) the entry stays and the sign-in shows, with its emergency
-link to the words. Each step of a restore that waits for wallet-api has its own limit: the token check, the reload
+timeout and the screen shows only a spinner while it waits) the entry stays and the sign-in shows. Each step of a restore that waits for wallet-api has its own limit: the token check, the reload
 secret of a PRF wallet, and the password part of a password wallet (seed state and device unlock together), so a
 restore waits at most 16 seconds; a late answer of the password part counts as stale and opens nothing. Every lock
 removes the entry and ends its session on

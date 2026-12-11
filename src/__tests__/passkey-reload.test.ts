@@ -615,8 +615,8 @@ describe('passkey-reload', () => {
       expect(mockKeysFromWords).not.toHaveBeenCalled();
     });
 
-    // A wallet-api that hangs: the HTTP client has no timeout, so the restore ends its wait itself and the login (with
-    // the emergency way to the words) shows; the entry stays for the next load.
+    // A wallet-api that hangs: the HTTP client has no timeout, so the restore ends its wait itself and the login shows;
+    // the entry stays for the next load.
     it('gives up on a wallet-api that does not answer, keeps the entry and opens nothing', async () => {
       await keepOpenPasskey(prfSession());
       mockCredentials.mockReturnValue(new Promise(() => undefined));
