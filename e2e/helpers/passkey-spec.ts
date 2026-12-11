@@ -306,6 +306,7 @@ async function installDeskRoutes(page: Page): Promise<void> {
     }
     if (path.endsWith('/addresses')) return fulfillJson(route, method === 'GET' ? [] : {});
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
+    if (method === 'POST' && path.endsWith('/wallet/logout')) return route.fulfill({ status: 204 });
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
       return fulfillJson(route, deskAccountAnswer(request.postData()));
     }

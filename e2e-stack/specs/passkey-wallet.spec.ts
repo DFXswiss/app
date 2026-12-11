@@ -650,9 +650,13 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Reload data' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
-    await expect(settings).toContainText('Your wallet was refreshed too often. Please try again in a minute.', {
+    const alert = settings.getByRole('alert');
+    await expect(alert).toHaveText('Your wallet was refreshed too often. Please try again in a minute.', {
       timeout: 30_000,
     });
+    // The sentence sits at the top of the sheet, far above Reload data: the sheet scrolls it into view, so the visitor
+    // sees it (#1899); a sentence that is only in the page would pass toHaveText out of view.
+    await expect(alert).toBeInViewport();
     await expect(settings).not.toContainText('AccountRateLimited');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Receive', exact: true }).click();

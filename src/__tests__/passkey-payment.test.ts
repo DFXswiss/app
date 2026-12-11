@@ -7,8 +7,14 @@ const mockBitcoinSend = jest.fn((_session: unknown, _keys: unknown) => ({
   receiveAccount: mockReceiveAccount,
 }));
 
+const mockRelease = jest.fn();
+const mockHold = jest.fn(() => mockRelease);
+
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ bitcoinSend: mockBitcoinSend }),
+}));
+jest.mock('../components/home/wallet/passkey-guard', () => ({
+  holdWalletLock: () => mockHold(),
 }));
 // passkey-submit reads the generic text of passkey-host, which names the package's relying parties.
 jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
@@ -90,12 +96,52 @@ describe('passkey payment', () => {
       submit: mockSubmit,
       receiveAccount: mockReceiveAccount,
     }));
+    mockHold.mockImplementation(() => mockRelease);
+    mockRelease.mockReset();
     const pending = getDeskSend();
     if (pending?.operation) {
       if (pending.kind === 'desk') settleDeskSend(pending.session, pending.operation, undefined);
       else settleSellPayment(pending.session, pending.operation);
     }
     setOpenPasskey(undefined);
+  });
+
+  it('holds the wallet lock from the confirmed review to the end of the payment', async () => {
+    setOpenPasskey(session);
+    const events: string[] = [];
+    mockHold.mockImplementation(() => {
+      events.push('hold');
+      return () => events.push('release');
+    });
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      expect(await confirm({})).toBe(true);
+      events.push('signed and submitted');
+      return { txid: 'txid-1' };
+    });
+    await expect(passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => true)).resolves.toEqual({
+      txid: 'txid-1',
+    });
+    expect(events).toEqual(['hold', 'signed and submitted', 'release']);
+  });
+
+  it('ends the hold when the payment fails, and holds nothing for a declined review', async () => {
+    setOpenPasskey(session);
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm({});
+      throw new Error('submit failed');
+    });
+    await expect(passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => true)).rejects.toThrow(
+      'submit failed',
+    );
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+
+    mockHold.mockClear();
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      expect(await confirm({})).toBe(false);
+      return { txid: '' };
+    });
+    await passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => false);
+    expect(mockHold).not.toHaveBeenCalled();
   });
 
   it('refuses without an unlocked passkey wallet', async () => {
@@ -351,6 +397,22 @@ describe('passkey payment', () => {
       await expect(passkeyResubmit(failure('submit-refused'))).rejects.toBe(refused);
       expect(mockSubmit).toHaveBeenCalledWith(keptPrepared, keptSigned, { outcomeUnknown: false });
       expect(mockSend).not.toHaveBeenCalled();
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds the wallet lock until the resubmit ends', async () => {
+      setOpenPasskey(session);
+      const events: string[] = [];
+      mockHold.mockImplementation(() => {
+        events.push('hold');
+        return () => events.push('release');
+      });
+      mockSubmit.mockImplementation(async () => {
+        events.push('submitted');
+        return { txid: keptSigned.txid };
+      });
+      await expect(passkeyResubmit(failure('submit-unknown'))).resolves.toEqual({ txid: keptSigned.txid });
+      expect(events).toEqual(['hold', 'submitted', 'release']);
     });
 
     it('throws any other error back and never prepares a payment', async () => {
@@ -362,6 +424,7 @@ describe('passkey payment', () => {
       const withoutPrepared = Object.assign(new Error('x'), { code: 'submit-unknown', signed: keptSigned });
       await expect(passkeyResubmit(withoutPrepared)).rejects.toBe(withoutPrepared);
       expect(mockBitcoinSend).not.toHaveBeenCalled();
+      expect(mockHold).not.toHaveBeenCalled();
     });
 
     it('refuses without an unlocked passkey wallet', async () => {
