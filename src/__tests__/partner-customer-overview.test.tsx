@@ -303,9 +303,9 @@ describe('PartnerCustomerOverview', () => {
     expect(within(item).queryByText(/was charged/)).toBeNull();
   });
 
-  it('shows every charge of a customer charged twice with different fees, newest first', async () => {
-    // Fee A (CHF 400) was charged on transaction 210, then fee B (CHF 800) on transaction 230. The API lists the
-    // charges as they happened; the list shows the newest first.
+  it('shows every charge of a customer charged twice with different fees, in the order the API sends them', async () => {
+    // Fee A (CHF 400) was charged on transaction 210, then fee B (CHF 800) on transaction 230. The API sends the
+    // charges oldest first; the list shows them in that order and does not re-order them.
     const chargedTwice: PartnerCustomer = {
       ...charged,
       address: '0xchargedtwice',
@@ -329,14 +329,14 @@ describe('PartnerCustomerOverview', () => {
       within(item)
         .getAllByRole('listitem')
         .map((charge) => charge.textContent),
-    ).toEqual(['CHF 800 on transaction 230 (05.12.2026)', 'CHF 400 on transaction 210 (01.12.2026)']);
+    ).toEqual(['CHF 400 on transaction 210 (01.12.2026)', 'CHF 800 on transaction 230 (05.12.2026)']);
     expect(within(item).getByText('The onboarding fee was charged 2 times.')).toBeInTheDocument();
     // No one-line form that would name only one of the two charges.
     expect(within(item).queryByText(/Charged:/)).toBeNull();
   });
 
-  it('lists every earlier charge next to a fee assigned after two charged fees, newest first', async () => {
-    // Two charges on the same date: the one the API lists last is the newer one.
+  it('lists every earlier charge next to a fee assigned after two charged fees, in the order the API sends them', async () => {
+    // Two charges on the same date, sent by the API oldest first: the list keeps that order.
     const reassignedTwice: PartnerCustomer = {
       ...assigned,
       address: '0xreassignedtwice',
@@ -361,7 +361,7 @@ describe('PartnerCustomerOverview', () => {
       within(item)
         .getAllByRole('listitem')
         .map((charge) => charge.textContent),
-    ).toEqual(['CHF 800 on transaction 230 (01.12.2026)', 'CHF 400 on transaction 210 (01.12.2026)']);
+    ).toEqual(['CHF 400 on transaction 210 (01.12.2026)', 'CHF 800 on transaction 230 (01.12.2026)']);
     expect(within(item).getByText('The onboarding fee was charged 2 times.')).toBeInTheDocument();
   });
 

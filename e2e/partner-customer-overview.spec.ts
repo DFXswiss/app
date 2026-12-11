@@ -55,6 +55,7 @@ const CUSTOMERS = {
         state: 'Charged',
         amount: 1200,
         chargeCount: 2,
+        // In the order the API sends them, oldest first (by claim id ascending); the screen keeps this order.
         charges: [
           { transactionId: 92111, date: '2026-11-16T10:00:00.000Z', amount: 1200 },
           { transactionId: 92112, date: '2026-11-18T10:00:00.000Z', amount: 1200 },

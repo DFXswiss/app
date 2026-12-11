@@ -36,6 +36,8 @@ export interface PartnerOnboardingFee {
   state: PartnerOnboardingFeeState;
   amount?: number;
   chargeCount: number;
+  // In the order the API sends them, oldest first (the backend orders them by claim id ascending); the last entry
+  // is the newest. The frontend shows them in this order and does not re-order them.
   charges: PartnerOnboardingFeeCharge[];
 }
 

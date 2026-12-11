@@ -187,14 +187,9 @@ export function PartnerCustomerOverview({
     };
   }
 
-  // Newest first by date; charges of the same date keep the newest the API lists (it lists them as they happened).
-  function newestFirst(charges: PartnerOnboardingFeeCharge[]): PartnerOnboardingFeeCharge[] {
-    return [...charges].reverse().sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  }
-
   // Every charge the API reports, so no amount the customer paid is left out. One charge keeps the one-line form
-  // ("Charged: CHF 400 on transaction 210 (date)"); several name the state once and list each charge below it.
-  // A charge known by its count only (no entry) shows the state alone.
+  // ("Charged: CHF 400 on transaction 210 (date)"); several name the state once and list each charge below it,
+  // in the order the API sends them, oldest first. A charge known by its count only (no entry) shows the state alone.
   function renderCharges(charges: PartnerOnboardingFeeCharge[]): JSX.Element {
     const prefix = translate('screens/partner', 'Onboarding fee');
     const label = translate('screens/partner', FEE_STATE_LABELS[PartnerOnboardingFeeState.CHARGED]);
@@ -206,7 +201,8 @@ export function PartnerCustomerOverview({
           {charges.length
             ? translate('screens/partner', '{{state}}: {{amount}} on transaction {{id}} ({{date}})', {
                 state: label,
-                ...chargeParams(charges[0]),
+                // The API sends the charges oldest first, so the last entry is the newest (here the only one).
+                ...chargeParams(charges[charges.length - 1]),
               })
             : label}
         </p>
@@ -217,8 +213,9 @@ export function PartnerCustomerOverview({
         <p>
           {prefix}: {label}
         </p>
+        {/* In the order the API sends them, oldest first; the frontend does not re-order them. */}
         <ul className="flex flex-col gap-1 pl-4 list-disc">
-          {newestFirst(charges).map((charge, index) => (
+          {charges.map((charge, index) => (
             <li key={`${charge.transactionId}-${index}`}>
               {translate('screens/partner', '{{amount}} on transaction {{id}} ({{date}})', chargeParams(charge))}
             </li>
