@@ -1,6 +1,9 @@
 // Unit test of the fiat balance order page. The DFX API calls, the session, the asset and bank-account contexts and the
 // wallet payment are replaced here; the real orders run in e2e-stack/specs/fiat-balance.spec.ts.
 
+// passkey-submit reads its texts from passkey-host, which imports the wallet package; the page uses none of its keys.
+jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
+
 const mockGetDeposit = jest.fn();
 const mockBuy = jest.fn();
 const mockSell = jest.fn();
