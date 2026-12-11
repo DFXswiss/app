@@ -6,6 +6,7 @@ import {
   sendAddresses,
   type PasskeyBitcoinBlockchain,
 } from './passkey-bitcoin';
+import { holdWalletLock } from './passkey-guard';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
 import { submitFailureCode } from './passkey-submit';
@@ -31,9 +32,15 @@ export async function passkeyResubmit(failure: unknown): Promise<{ txid: string;
   if (!code || !kept.prepared || !kept.signed) throw failure;
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
-  return createWalletClient()
-    .bitcoinSend(session, session.keys)
-    .submit(kept.prepared, kept.signed, { outcomeUnknown: code === 'submit-unknown' });
+  // Like a send, a resubmit runs to its end before a lock ends the session (passkey-guard.ts).
+  const release = holdWalletLock();
+  try {
+    return await createWalletClient()
+      .bitcoinSend(session, session.keys)
+      .submit(kept.prepared, kept.signed, { outcomeUnknown: code === 'submit-unknown' });
+  } finally {
+    release();
+  }
 }
 
 export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<SendFees>;
@@ -117,5 +124,15 @@ export async function passkeySend(
     amount: sendAmount(input.amount),
     feeRate: input.feeRate,
   };
-  return sender.send(params, (prepared) => confirm(prepared, own.changeAddress));
+  // From the confirmed review to the end of the payment no lock wipes the key ring (passkey-guard.ts).
+  let release: (() => void) | undefined;
+  try {
+    return await sender.send(params, async (prepared) => {
+      const confirmed = await confirm(prepared, own.changeAddress);
+      if (confirmed) release = holdWalletLock();
+      return confirmed;
+    });
+  } finally {
+    release?.();
+  }
 }
