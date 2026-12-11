@@ -73,6 +73,10 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   PASSKEY_ERROR_PASSWORD_WRONG,
   PASSKEY_ERROR_PASSWORD_TOO_SHORT,
   PASSKEY_ERROR_PASSWORD_RATE_LIMITED,
+  // passkey-bitcoin.ts: the receive address before wallet-api named its index, and an index or address this device
+  // does not accept.
+  'The receive address is not known yet. Please try again in a few seconds.',
+  'This wallet could not be loaded. Please try again.',
 ];
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and

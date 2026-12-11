@@ -389,6 +389,13 @@ describe('texts', () => {
       [PASSKEY_ERROR_LOGIN_MISMATCH, 'The DFX session does not belong to this wallet. Nothing was signed.'],
     ],
     [
+      'passkey-bitcoin.ts',
+      [
+        'The receive address is not known yet. Please try again in a few seconds.',
+        'This wallet could not be loaded. Please try again.',
+      ],
+    ],
+    [
       'passkey-payment.ts',
       [
         'Open your passkey wallet first.',
