@@ -50,7 +50,10 @@ const SERVICES: Readonly<Record<WalletApiEnv, WalletApiServices>> = Object.freez
 export const REGTEST = 'BitcoinRegtest';
 
 /** A GET of wallet-api itself, past front-api; `path` starts with `/v1/wallet/`. */
-export async function walletApiGet(path: string, env: WalletApiEnv = 'loc'): Promise<{ status: number; body: unknown }> {
+export async function walletApiGet(
+  path: string,
+  env: WalletApiEnv = 'loc',
+): Promise<{ status: number; body: unknown }> {
   const response = await fetch(`${SERVICES[env].api}${path}`);
   const text = await response.text();
   let body: unknown = text;
@@ -106,11 +109,16 @@ export async function walletSyncHealth(env: WalletApiEnv = 'loc'): Promise<Walle
 }
 
 /** Waits until the latest run of the sync job `job` succeeded (its `lastError` is cleared by a success). */
-export async function waitForSyncJobSuccess(job: string, timeoutMs = 200_000, env: WalletApiEnv = 'loc'): Promise<void> {
+export async function waitForSyncJobSuccess(
+  job: string,
+  timeoutMs = 200_000,
+  env: WalletApiEnv = 'loc',
+): Promise<void> {
   await waitFor(
     `the sync job ${job} of wallet-api ${env} to succeed`,
     () => walletSyncHealth(env),
-    (health) => health.jobs.some((entry) => entry.job === job && entry.lastError === null && entry.lastSuccessAt !== null),
+    (health) =>
+      health.jobs.some((entry) => entry.job === job && entry.lastError === null && entry.lastSuccessAt !== null),
     timeoutMs,
   );
 }
@@ -120,11 +128,17 @@ export async function waitForSyncJobSuccess(job: string, timeoutMs = 200_000, en
  * than `previous`, and returns it. A failure stays in the job's state until the next success, so a test that
  * switches from one failure form to the next passes the error it saw last.
  */
-export async function waitForSyncJobError(job: string, previous: string | null = null, timeoutMs = 200_000): Promise<string> {
+export async function waitForSyncJobError(
+  job: string,
+  previous: string | null = null,
+  timeoutMs = 200_000,
+  env: WalletApiEnv = 'loc',
+): Promise<string> {
   const health = await waitFor(
-    `the sync job ${job} to fail with a new error`,
-    () => walletSyncHealth(),
-    (current) => current.jobs.some((entry) => entry.job === job && entry.lastError !== null && entry.lastError !== previous),
+    `the sync job ${job} of wallet-api ${env} to fail with a new error`,
+    () => walletSyncHealth(env),
+    (current) =>
+      current.jobs.some((entry) => entry.job === job && entry.lastError !== null && entry.lastError !== previous),
     timeoutMs,
   );
   return health.jobs.find((entry) => entry.job === job)?.lastError ?? '';
@@ -153,9 +167,13 @@ export async function waitForChainTip(height: number, timeoutMs = 60_000, env: W
  * then). A visitor who sends right after a new address appeared meets that refusal; a test that is not about
  * it waits here first.
  */
-export async function waitForAccountSynced(walletAccountId: string, timeoutMs = 60_000): Promise<void> {
+export async function waitForAccountSynced(
+  walletAccountId: string,
+  timeoutMs = 60_000,
+  env: WalletApiEnv = 'loc',
+): Promise<void> {
   await waitFor(
-    'the sync service to read every requested address of the account',
+    `the sync service of wallet-api ${env} to read every requested address of the account`,
     async () => {
       const rows = await walletDb<{ pending: number }>(
         `SELECT count(*)::int AS pending
@@ -164,6 +182,7 @@ export async function waitForAccountSynced(walletAccountId: string, timeoutMs = 
           WHERE r.wallet_account_id = $1 AND r.blockchain = $2
             AND (w.synced_at IS NULL OR w.synced_at < r.first_requested_at)`,
         [walletAccountId, REGTEST],
+        env,
       );
       return rows[0]?.pending ?? -1;
     },
@@ -265,10 +284,14 @@ export async function walletAccountOfCredential(
 }
 
 /** The addresses an account registered (`PUT /v1/wallet/addresses`), by chain. */
-export async function registeredAddresses(walletAccountId: string): Promise<Record<string, string>> {
+export async function registeredAddresses(
+  walletAccountId: string,
+  env: WalletApiEnv = 'loc',
+): Promise<Record<string, string>> {
   const rows = await walletDb<{ chain: string; address: string }>(
     `SELECT chain, address FROM passkey_address WHERE wallet_account_id = $1`,
     [walletAccountId],
+    env,
   );
   return Object.fromEntries(rows.map((row) => [row.chain, row.address]));
 }
@@ -283,10 +306,14 @@ export type OutgoingTransaction = {
 };
 
 /** The submitted transactions of an account in wallet-api's outbox, newest first. */
-export async function outgoingTransactions(walletAccountId: string): Promise<OutgoingTransaction[]> {
+export async function outgoingTransactions(
+  walletAccountId: string,
+  env: WalletApiEnv = 'loc',
+): Promise<OutgoingTransaction[]> {
   return walletDb<OutgoingTransaction>(
     `SELECT txid, status, amount::text, fee::text, destination, block_height
        FROM btc_outgoing_transaction WHERE wallet_account_id = $1 AND blockchain = $2 ORDER BY created_at DESC`,
     [walletAccountId, REGTEST],
+    env,
   );
 }
