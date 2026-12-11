@@ -117,6 +117,7 @@ describe('exactFeatureFlags', () => {
       walletPortfolio: true,
       walletExit: false,
       walletEmergencyWords: true,
+      walletTradePages: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -136,6 +137,7 @@ describe('checkedFeatureFlags', () => {
       walletPortfolio: false,
       walletExit: true,
       walletEmergencyWords: false,
+      walletTradePages: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -150,6 +152,7 @@ describe('checkedFeatureFlags', () => {
       walletPortfolio: false,
       walletExit: true,
       walletEmergencyWords: false,
+      walletTradePages: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -207,6 +210,22 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletPortfolio to true or false',
     ],
     [
+      'a configuration without the wallet trade pages switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletManagement: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+        walletPortfolio: true,
+        walletExit: true,
+        walletEmergencyWords: true,
+      },
+      'Feature configuration of test does not set walletTradePages to true or false',
+    ],
+    [
       'a switch that is not true or false',
       {
         serviceNotice: 'true',
@@ -247,6 +266,7 @@ describe('checkedFeatureFlags', () => {
         walletPortfolio: true,
         walletExit: true,
         walletEmergencyWords: true,
+        walletTradePages: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',

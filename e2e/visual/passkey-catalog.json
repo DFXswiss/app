@@ -11,10 +11,10 @@
     "/wallet": "desk-home",
     "/wallet/receive": "receive-bitcoin",
     "/wallet/receive/address": "receive-bitcoin",
-    "/wallet/buy": "desk-receive-bank-pending",
+    "/wallet/buy": "trade-buy-connecting",
     "/wallet/send": "send-camera",
     "/wallet/send/address": "send-camera",
-    "/wallet/sell": "desk-send-bank-pending",
+    "/wallet/sell": "trade-sell-dfx-error",
     "/wallet/ultra": "ultra-intro",
     "/wallet/tx/:txid": "tx-received"
   },
@@ -1022,12 +1022,6 @@
       "description": "Amount without a value (desktop)"
     },
     {
-      "id": "desk-send-amount-zero",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-zero",
-      "description": "Amount 0: enter an amount above 0 sats (desktop)"
-    },
-    {
       "id": "desk-send-bank-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-bank-error",
@@ -1061,7 +1055,7 @@
       "id": "desk-send-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-error",
-      "description": "The payment could not be prepared (desktop)"
+      "description": "wallet-api refuses the amount: its message on the prepare-error notice (desktop)"
     },
     {
       "id": "desk-send-manual",
@@ -1124,6 +1118,18 @@
       "description": "QR scanning not available in this browser (desktop)"
     },
     {
+      "id": "desk-send-scan-insecure",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-scan-insecure",
+      "description": "QR scanning needs a secure connection (desktop)"
+    },
+    {
+      "id": "desk-send-no-camera",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-no-camera",
+      "description": "No camera was found (desktop)"
+    },
+    {
       "id": "desk-send-submit-refused",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-submit-refused",
@@ -1139,7 +1145,7 @@
       "id": "phone-insufficient-funds",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-insufficient-funds",
-      "description": "That is more than you have (phone)"
+      "description": "wallet-api refuses the amount: its message on the prepare-error notice (phone)"
     },
     {
       "id": "phone-receive-bank-error",
@@ -1206,12 +1212,6 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-h667",
       "description": "Amount, 667 px high (phone)"
-    },
-    {
-      "id": "phone-send-amount-zero",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-zero",
-      "description": "Amount 0: enter an amount above 0 sats (phone)"
     },
     {
       "id": "phone-send-bank-error",
@@ -1346,6 +1346,18 @@
       "description": "QR scanning not available in this browser (phone)"
     },
     {
+      "id": "phone-send-scan-insecure",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-scan-insecure",
+      "description": "QR scanning needs a secure connection (phone)"
+    },
+    {
+      "id": "phone-send-no-camera",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-no-camera",
+      "description": "No camera was found (phone)"
+    },
+    {
       "id": "phone-send-submit-refused",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-refused",
@@ -1356,6 +1368,42 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-unknown",
       "description": "The payment may have been sent (phone)"
+    },
+    {
+      "id": "home-outgoing",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing",
+      "description": "Payments wallet-api still sends or could not send, on the home page"
+    },
+    {
+      "id": "tx-sending",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sending",
+      "description": "A payment wallet-api still sends, on its transaction page"
+    },
+    {
+      "id": "trade-buy-connecting",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-trade-buy-connecting",
+      "description": "/wallet/buy while the wallet signs in to DFX: Connecting to your DFX account…, Back held"
+    },
+    {
+      "id": "trade-sell-dfx-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-trade-sell-dfx-error",
+      "description": "/wallet/sell after the DFX sign-in failed: DFX could not be reached with Try again"
+    },
+    {
+      "id": "trade-locked",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "description": "A trade page of a session without keys: Open your passkey wallet first.",
+      "unreachable": "A trade page with an open passkey session without keys: no visitor can open the wallet desk without its keys (the unlock always yields the key ring); passkey-desk.test.tsx covers the note."
+    },
+    {
+      "id": "receive-pending",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-pending",
+      "description": "Receive before wallet-api named a receive index: no address"
     },
     {
       "id": "emergency-link",

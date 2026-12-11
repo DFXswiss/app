@@ -17,10 +17,10 @@ export interface OpenPasskey {
   // unlocked data key only as a non-extractable CryptoKey in memory; lockOpenPasskey() drops it.
   password?: PasswordWallet;
   bitcoinNetwork: PasskeyBitcoinNetwork;
-  // BIP-84 receive index the device found by gap-limit discovery against the wallet-api account.
+  // BIP-84 receive index wallet-api answered last (its receive scan), checked on this device.
   receiveIndex?: number;
-  // True when every address discovery may query is used, so the shown receive address is reused.
-  addressLimitReached?: boolean;
+  // wallet-api says every receive address it may scan is used, so the shown receive address is a reused one.
+  receiveAddressReused?: boolean;
   // Further wallets of the account (switch walletManagement). Holds this passkey's slot key in memory only; a lock or
   // sign-out wipes it. Absent while the switch is off.
   wallets?: WalletManagement;
@@ -56,7 +56,7 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
 // Applies a change only while the same session is still open, so a late answer never lands on a newer login.
 export function updateOpenPasskey(
   session: OpenPasskey,
-  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'addressLimitReached'>>,
+  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused'>>,
 ): void {
   if (!current || !sameSession(current, session)) return;
   setOpenPasskey({ ...current, ...patch });

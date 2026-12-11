@@ -174,7 +174,13 @@ jest.mock('@dfx.swiss/react-components', () => {
         <button
           type="button"
           data-testid="form-submit"
-          onClick={() => onSubmit?.({ preventDefault() { return undefined; } })}
+          onClick={() =>
+            onSubmit?.({
+              preventDefault() {
+                return undefined;
+              },
+            })
+          }
         >
           submit
         </button>
@@ -324,7 +330,9 @@ jest.mock('src/components/payment/payment-info-sell', () => ({
     </div>
   ),
 }));
-jest.mock('../components/error-hint', () => ({ ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div> }));
+jest.mock('../components/error-hint', () => ({
+  ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div>,
+}));
 jest.mock('../components/exchange-rate', () => ({
   ExchangeRate: () => <div data-testid="exchange-rate" />,
   UnavailableFeeDisclosure: () => null,
@@ -415,6 +423,11 @@ jest.mock('../hooks/layout-config.hook', () => ({
 }));
 jest.mock('../hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
+}));
+// passkey-submit reads its texts from passkey-host, which loads the wallet SDK; the sell screen needs only the codes.
+jest.mock('../components/home/wallet/passkey-host', () => ({
+  PASSKEY_GENERIC_ERROR: 'Something went wrong. Please try again.',
+  passkeyMessage: (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.'),
 }));
 jest.mock('../hooks/tx-helper.hook', () => ({
   useTxHelper: () => ({
@@ -521,9 +534,7 @@ describe('SellScreen', () => {
     );
     await flushQuote();
 
-    expect(container.querySelector('.dfx-wallet-amount-card')).toContainElement(
-      screen.getByTestId('exchange-rate'),
-    );
+    expect(container.querySelector('.dfx-wallet-amount-card')).toContainElement(screen.getByTestId('exchange-rate'));
     expect(screen.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveAttribute(
       'data-color',
       'blue',
@@ -886,9 +897,7 @@ describe('SellScreen', () => {
   });
 
   it('routes KYC quote errors through QuoteErrorHint', async () => {
-    mockReceiveFor.mockImplementation((req: any) =>
-      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
-    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
@@ -898,9 +907,7 @@ describe('SellScreen', () => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
     mockUser = { accountId: 7, kyc: { level: 20 } };
-    mockReceiveFor.mockImplementation((req: any) =>
-      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
-    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
       <WalletDesignProvider enabled>
@@ -923,9 +930,7 @@ describe('SellScreen', () => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
     mockUser = { accountId: 7, kyc: { level: 0 } };
-    mockReceiveFor.mockImplementation((req: any) =>
-      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
-    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
       <WalletDesignProvider enabled>
@@ -954,9 +959,7 @@ describe('SellScreen', () => {
     mockIsLoggedIn = state.loggedIn;
     mockIsUserLoading = state.loading;
     mockUser = { accountId: state.accountId, kyc: { level: state.level } };
-    mockReceiveFor.mockImplementation((req: any) =>
-      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
-    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
       <WalletDesignProvider enabled>
@@ -965,9 +968,7 @@ describe('SellScreen', () => {
     );
     await flushQuote();
 
-    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({ showAlreadyVerifiedLink: false }),
-    );
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: false }));
   });
 
   it.each(['LimitExceeded', 'EmailRequired', 'BankTransactionMissing', 'BankTransactionOrVideoMissing'])(
@@ -995,9 +996,9 @@ describe('SellScreen', () => {
   });
 
   it('shows a generic error and retries', async () => {
-    mockReceiveFor.mockRejectedValueOnce({ statusCode: 500, message: 'boom' }).mockImplementation((req: any) =>
-      Promise.resolve(quoteFor(req)),
-    );
+    mockReceiveFor
+      .mockRejectedValueOnce({ statusCode: 500, message: 'boom' })
+      .mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('error-hint')).toHaveTextContent('boom');
@@ -1623,9 +1624,7 @@ describe('SellScreen', () => {
 
   it('uses available blockchains when wallet and URL chain are unset', async () => {
     mockWalletBlockchain = undefined;
-    mockUseAppParams.mockReturnValue(
-      baseAppParams({ blockchain: undefined, availableBlockchains: ['Ethereum'] }),
-    );
+    mockUseAppParams.mockReturnValue(baseAppParams({ blockchain: undefined, availableBlockchains: ['Ethereum'] }));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('select-asset-ETH')).toBeInTheDocument();
@@ -1633,9 +1632,7 @@ describe('SellScreen', () => {
 
   it('uses an empty blockchain list when none are provided', async () => {
     mockWalletBlockchain = undefined;
-    mockUseAppParams.mockReturnValue(
-      baseAppParams({ blockchain: undefined, availableBlockchains: undefined }),
-    );
+    mockUseAppParams.mockReturnValue(baseAppParams({ blockchain: undefined, availableBlockchains: undefined }));
     render(<SellScreen />);
     await act(async () => {
       jest.advanceTimersByTime(500);
@@ -1734,9 +1731,7 @@ describe('SellScreen', () => {
     mockIsInitialized = false;
     mockSession = { address: '0xabc' };
     mockHideTarget = false;
-    mockUseAppParams.mockReturnValue(
-      baseAppParams({ hideTargetSelection: false, blockchain: 'Ethereum' }),
-    );
+    mockUseAppParams.mockReturnValue(baseAppParams({ hideTargetSelection: false, blockchain: 'Ethereum' }));
     render(<SellScreen />);
     await act(async () => {
       jest.advanceTimersByTime(500);
