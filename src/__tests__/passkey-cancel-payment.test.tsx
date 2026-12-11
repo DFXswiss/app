@@ -441,6 +441,10 @@ describe('Cancel payment on the transaction page', () => {
     await renderPage();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Cancelled');
     expect(screen.getByText('Status', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Cancelled');
+    // It will never be in a block: its date is when it was made.
+    const date = screen.getByText('Date', { selector: 'dt' }).nextElementSibling;
+    expect(date).not.toHaveTextContent('Not yet in a block');
+    expect(date).toHaveTextContent('2026');
   });
 });
 

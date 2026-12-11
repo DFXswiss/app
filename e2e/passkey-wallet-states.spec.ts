@@ -813,7 +813,9 @@ test.describe('Passkey cancel payment', () => {
     ['failed', 'broadcast', 'passkey-tx-cancel-failed.png'],
   ] as const) {
     test(`shows the cancellation state ${state} on the transaction page`, async ({ page }) => {
-      const row = sent({ status, cancellable: state === 'failed', cancellation: cancellation(state) });
+      // A payment confirmed first is in a block, with its time and height, as wallet-api answers it.
+      const block = status === 'confirmed' ? { confirmedAt: '2026-11-28T10:10:00.000Z', blockHeight: 412 } : {};
+      const row = sent({ status, ...block, cancellable: state === 'failed', cancellation: cancellation(state) });
       await openLoadedWallet(page, { account: { outgoing: [row] } });
       await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
       await expect(page.getByTestId('passkey-cancellation')).toBeVisible();

@@ -45,13 +45,13 @@ export const CANCELLATION_TEXTS: Record<WalletBitcoinCancellationState, string> 
 // A payment wallet-api received but the chain does not show yet (or never will: rejected, failed) is not in the
 // history; its outbox row in the account answer describes it, with wallet-api's status. A payment wallet-api already
 // saw confirmed but the loaded history does not hold (capped, or behind the outbox) is shown as confirmed.
-// Its date is wallet-api's: when a confirmed payment was confirmed, and when a rejected or failed one was made (it will
-// never be in a block). A payment still being sent has none yet ("Not yet in a block").
+// Its date is wallet-api's: when a confirmed payment was confirmed, and when a rejected, failed or cancelled (replaced)
+// one was made (it will never be in a block). A payment still being sent has none yet ("Not yet in a block").
 function outgoingTime(payment: WalletBitcoinOutgoing): number | null {
   const at =
     payment.status === 'confirmed'
       ? payment.confirmedAt
-      : payment.status === 'rejected' || payment.status === 'failed'
+      : payment.status === 'rejected' || payment.status === 'failed' || payment.status === 'replaced'
         ? payment.createdAt
         : null;
   const ms = at ? Date.parse(at) : NaN;
