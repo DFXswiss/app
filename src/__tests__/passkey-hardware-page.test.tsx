@@ -466,6 +466,32 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.queryByRole('region', { name: 'Your hardware wallet accounts' })).not.toBeInTheDocument();
   });
 
+  it('keeps the connected note of a device when another device did not connect, and hides it while it connects again', async () => {
+    getWallets.mockResolvedValue({ items: [wallet()] });
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
+    const connected = 'Your Ledger is connected. Check the address on the device before you use it.';
+    expect(within(await connectDevice('Ledger')).getByRole('status')).toHaveTextContent(connected);
+    back();
+
+    mockOpenDevice.mockRejectedValueOnce(new DeviceTransportError('busy', 'in use'));
+    expect(within(await connectDevice('Trezor')).getByRole('alert')).toBeInTheDocument();
+    back();
+
+    const ledger = choose('Ledger');
+    expect(within(ledger).getByRole('status')).toHaveTextContent(connected);
+    expect(screen.getByRole('button', { name: 'Check the address on the device' })).toBeEnabled();
+
+    // While the Ledger itself connects again, its guide shows the connect status instead of the note.
+    const again = deferred<typeof opened>();
+    mockOpenDevice.mockReturnValueOnce(again.promise);
+    fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' }));
+    expect(within(ledger).getByRole('status')).toHaveTextContent(CONNECTING);
+    await act(async () => again.resolve(signer()));
+    expect(within(ledger).getByRole('status')).toHaveTextContent(connected);
+  });
+
   // wallet-api decides whether an account key is registered already: the page sends it and shows the refusal of a key it
   // holds in another form (the passkey wallet, an imported seed, an xpub wallet with another descriptor).
   it('sends an account wallet-api holds in another form and shows its refusal, on a test network', async () => {

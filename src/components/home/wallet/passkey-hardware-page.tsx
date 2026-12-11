@@ -379,7 +379,9 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                   {t(connect.message)}
                 </p>
               )}
-              {connect.step === 'idle' && guideAccounts.length > 0 && (
+              {/* Shown while this device is connected for an account, whatever another device did; a connect of this
+                  device closes it first, so the note is gone while it connects again or after that failed. */}
+              {guideAccounts.length > 0 && (
                 <p role="status" className="mt-3 text-sm leading-[1.43]">
                   {t('Your {{device}} is connected. Check the address on the device before you use it.', {
                     device: DEVICE_NAMES[guide.device],
