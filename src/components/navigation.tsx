@@ -23,7 +23,7 @@ import { PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import { readHardwareKeySession } from '../util/hardware-key-session';
-import { partnerOnboardingFeeCapability } from '../util/onboarding-fee-capability.util';
+import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.util';
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
@@ -320,7 +320,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {partnerOnboardingFeeCapability(user).available && (
+              {onboardingFeeCapabilities(user).canManagePartnerOnboardingFee && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/partner', 'Onboarding fee')}
