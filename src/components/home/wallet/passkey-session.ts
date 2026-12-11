@@ -1,8 +1,11 @@
 import type { KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import type { WalletManagement } from './passkey-wallet-management';
 
-// The open passkey stays in this tab. It is not written to localStorage, sessionStorage or a cookie.
-// Keys, the wallet session token, and any in-flight payment disappear when the tab closes.
+// The open passkey lives in this tab's memory. It is not written to localStorage, sessionStorage or a cookie; keys,
+// the further wallets and any in-flight payment disappear when the tab closes. Only passkey-reload.ts keeps a copy for
+// the next load of this browser, in the wallet's IndexedDB store, for at most 12 hours: the session token and, for a
+// PRF wallet, its words encrypted (see "Reload of the passkey wallet" in CONTRIBUTING.md); /wallet restores it on mount.
 export interface OpenPasskey {
   // wallet-api session token. It is never the DFX customer session; that one lives in the SDK session.
   token: string;
@@ -16,10 +19,13 @@ export interface OpenPasskey {
   // unlocked data key only as a non-extractable CryptoKey in memory; lockOpenPasskey() drops it.
   password?: PasswordWallet;
   bitcoinNetwork: PasskeyBitcoinNetwork;
-  // BIP-84 receive index the device found by gap-limit discovery against the wallet-api account.
+  // BIP-84 receive index wallet-api answered last (its receive scan), checked on this device.
   receiveIndex?: number;
-  // True when every address discovery may query is used, so the shown receive address is reused.
-  addressLimitReached?: boolean;
+  // wallet-api says every receive address it may scan is used, so the shown receive address is a reused one.
+  receiveAddressReused?: boolean;
+  // Further wallets of the account (switch walletManagement). Holds this passkey's slot key in memory only; a lock or
+  // sign-out wipes it. Absent while the switch is off.
+  wallets?: WalletManagement;
 }
 
 export function sameSession(a: OpenPasskey | undefined, b: OpenPasskey): boolean {
@@ -52,7 +58,7 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
 // Applies a change only while the same session is still open, so a late answer never lands on a newer login.
 export function updateOpenPasskey(
   session: OpenPasskey,
-  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'addressLimitReached'>>,
+  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused'>>,
 ): void {
   if (!current || !sameSession(current, session)) return;
   setOpenPasskey({ ...current, ...patch });

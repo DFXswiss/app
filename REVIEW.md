@@ -99,6 +99,14 @@ notation the screen shows, a test that settles a request only after it started,
 and a full-stack case that does not end at a paused answer (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
 
+## CI start rule
+
+No CI before Review 1: a pull request whose newest light checks (`Lint and Markdown format`, `Build and test`) on its
+final head did not run and end with `success` must not be merged. They start after the Review 1 comment for that head
+(a draft also needs the label `ci`) or by a person's hand; a skipped run is no evidence, although GitHub counts it as
+passing. Reject a change that lets any workflow take a runner on a pull request before Review 1, outside the release
+pull requests. See [CI start rule](CONTRIBUTING.md#ci-start-rule).
+
 ## Visual baselines
 
 The on-demand `Visual regression` workflow compares the screenshots in CI; a pull request that

@@ -121,6 +121,28 @@ export async function loginWallet(page: Page): Promise<void> {
 }
 
 /**
+ * Settings › Use another passkey: ends the open wallet in this browser, also for the next load (the session a reload
+ * would open is removed), and the login form shows.
+ */
+export async function signOutWallet(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Use another passkey' }).click();
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * Counts the passkey sign-ins the page starts from now on: each one asks wallet-api for its challenge
+ * (`authenticate/begin`) before the browser's passkey prompt.
+ */
+export function countPasskeySignIns(page: Page): () => number {
+  let signIns = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/wallet/authenticate/begin')) signIns += 1;
+  });
+  return () => signIns;
+}
+
+/**
  * The desk loads the wallet when it opens and when the visitor asks for it: Settings › Reload data. A payment
  * that arrives later shows up after such a reload. Reloads, as a visitor would, until `shown` is visible; each
  * round waits for «Data reloaded.» and closes the sheet again.
@@ -145,6 +167,26 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
 /** A wallet subpage: a region named after its heading. */
 export function walletPage(page: Page, title: string): Locator {
   return page.getByRole('region', { name: title });
+}
+
+/**
+ * Reads the 12 recovery words of the open wallet as a visitor does (Settings › Export recovery phrase, every
+ * warning ticked), closes the dialog and Settings again, and returns them as one mnemonic.
+ */
+export async function recoveryWords(page: Page): Promise<string> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Export recovery phrase' }).click();
+  const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
+  await expect(warnings).toHaveCount(6);
+  for (const box of await warnings.all()) await box.check();
+  await page.getByRole('button', { name: 'Show recovery phrase' }).click();
+  const words = page.getByTestId('passkey-recovery-words').getByRole('listitem');
+  await expect(words).toHaveCount(12, { timeout: 30_000 });
+  const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
+  return mnemonic;
 }
 
 /** Opens Receive from the desk and returns the receive address it shows. */

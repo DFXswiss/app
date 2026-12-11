@@ -1,4 +1,7 @@
+import type { JSX } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { useNavigation } from '../../../hooks/navigation.hook';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
 
@@ -9,12 +12,18 @@ interface PasskeySettingsSheetProps {
   note?: string;
   noteKind?: 'message' | 'refresh' | 'status' | 'diagnostics';
   onWords: () => void;
+  // Only while the switch walletExit is on: opens "Open your wallet outside DFX" (M-04).
+  onExit?: () => void;
+  // Further wallets (switch walletManagement); without it the row is not shown.
+  onWallets?: () => void;
   // Only for a password wallet (a passkey without PRF): opens the password change.
   onPassword?: () => void;
   onRefresh: () => void;
   onStatus: () => void;
   onDiagnostics: () => void;
   onAnotherPasskey: () => void;
+  // DFX Ultra; without it (switch `ultra` off) the entry is not shown.
+  onUltra?: () => void;
   onRevoke: () => void;
   onCancel: () => void;
   onClose: () => void;
@@ -23,11 +32,15 @@ interface PasskeySettingsSheetProps {
 const icons = {
   key: 'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8-8M16 7l2 2M14 9l2 2',
   words: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
+  exit: 'M14 4h6v6M20 4l-9 9M10 5H5v14h14v-5',
+  wallets: 'M3 7h18v12H3zM3 7l3-3h12l3 3M16 13h2',
   refresh: 'M20 12a8 8 0 11-2.3-5.6M20 4v4h-4',
   status: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 8h.01M11 12h1v4h1',
   diagnostic: 'M4 12h3l2-6 4 12 2-6h5',
   another: 'M16 17l5-5-5-5M21 12H9M12 21H5a2 2 0 01-2-2V5a2 2 0 012-2h7',
   revoke: 'M12 3a9 9 0 110 18 9 9 0 010-18zM5.6 5.6l12.8 12.8',
+  ultra: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
+  hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
 };
 
 function Icon({ path, danger = false }: { path: string; danger?: boolean }): JSX.Element {
@@ -70,6 +83,7 @@ function Chevron(): JSX.Element {
 
 export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): JSX.Element {
   const { translate, availableLanguages, language, changeLanguage } = useSettingsContext();
+  const { navigate } = useNavigation();
   const t = (key: string) => translate('screens/home', key);
   const choices = 'flex flex-wrap px-4 pb-3';
   const choice = (selected: boolean) =>
@@ -89,11 +103,11 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   const statusResult = props.noteKind === 'status';
   return (
     <PasskeySheet title={t('Settings')} onClose={props.onClose} busy={props.busy}>
-      <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-[#eef2f8] p-4">
+      <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4">
         <Icon path={icons.key} />
         <div>
           <b className="block text-base font-semibold">{t('Passkey on this device')}</b>
-          <span className="mt-1 inline-flex rounded-[6px] bg-[#e9f7ef] px-2 py-1 text-xs font-semibold leading-[1.33] text-dfxGreen-300">
+          <span className="mt-1 inline-flex rounded-[6px] bg-dfxGreen-50 px-2 py-1 text-xs font-semibold leading-[1.33] text-dfxGreen-300">
             {t('Unlocked')}
           </span>
         </div>
@@ -137,6 +151,21 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           ))}
         </div>
       </div>
+      {props.onWallets && (
+        <>
+          <h3 className={group}>{t('Wallets')}</h3>
+          <div className={card}>
+            <button className={row} disabled={props.busy} onClick={props.onWallets}>
+              <Icon path={icons.wallets} />
+              <span className={text}>
+                {t('Manage wallets')}
+                <small className={sub}>{t('Add addresses, extended public keys and private keys')}</small>
+              </span>
+              <Chevron />
+            </button>
+          </div>
+        </>
+      )}
       <h3 className={group}>{t('Security')}</h3>
       <div className={card}>
         <button className={row} disabled={props.busy} onClick={props.onWords}>
@@ -144,10 +173,41 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <span className={text}>{t('Export recovery phrase')}</span>
           <Chevron />
         </button>
+        {props.onExit && (
+          <button className={row} disabled={props.busy} onClick={props.onExit}>
+            <Icon path={icons.exit} />
+            <span className={text}>
+              {t('Open your wallet outside DFX')}
+              <small className={sub}>{t('Standard wallets and watch-only')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
         {props.onPassword && (
           <button className={row} disabled={props.busy} onClick={props.onPassword}>
             <Icon path={icons.key} />
             <span className={text}>{t('Change password')}</span>
+            <Chevron />
+          </button>
+        )}
+        {props.onUltra && (
+          <button className={row} aria-label={t('DFX Ultra')} disabled={props.busy} onClick={props.onUltra}>
+            <Icon path={icons.ultra} />
+            <span className={text}>
+              {t('DFX Ultra')}
+              <small className={sub}>{t('High-security wallet with 2 of 3 keys')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
+        {/* Switch hardwareWallets: without it there is no entry, as there is no route. */}
+        {FeatureFlags.hardwareWallets && (
+          <button className={row} disabled={props.busy} onClick={() => navigate('/wallet/hardware')}>
+            <Icon path={icons.hardware} />
+            <span className={text}>
+              {t('Hardware wallets')}
+              <small className={sub}>{t('Ledger, Trezor and BitBox02')}</small>
+            </span>
             <Chevron />
           </button>
         )}

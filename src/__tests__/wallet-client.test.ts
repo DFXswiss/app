@@ -23,6 +23,10 @@ const mockDeviceStore = { deviceStore: true };
 let mockStoresCreated = 0;
 const mockPasswordWalletCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockDiagnostics = jest.fn();
+const mockApiLogout = jest.fn();
+const mockReloadSecret = jest.fn();
+const mockBitcoinAccount = jest.fn();
+const mockManagementCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockHttpCreated = jest.fn((_options: unknown, _instance: unknown) => undefined);
 const mockWalletApiCreated = jest.fn((_http: unknown, _instance: unknown) => undefined);
 const mockCacheCreated = jest.fn((_storage: unknown, _key: unknown, _rpId: unknown) => undefined);
@@ -33,7 +37,10 @@ const mockNetwork = jest.fn((_env: unknown) => 'regtest');
 const mockWalletEnvForHost = jest.fn((_hostname: unknown) => 'stg');
 const mockRpIdFor = jest.fn((_env: unknown, _hostname: unknown) => 'stg-app.dfx.swiss');
 
+const mockFromMnemonic = jest.fn();
+
 jest.mock('@dfx.swiss/wallet', () => ({
+  KeyRing: { fromMnemonic: (words: unknown, options: unknown) => mockFromMnemonic(words, options) },
   RP_IDS: { stg: 'stg-app.dfx.swiss', prd: 'app.dfx.swiss', loc: 'localhost' },
   rpIdFor: (env: unknown, hostname: unknown) => mockRpIdFor(env, hostname),
   CredentialCache: function CredentialCache(storage: unknown, key: unknown, rpId: unknown) {
@@ -57,6 +64,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return mockPasswordWallet;
   },
   walletApiBitcoinNetwork: (env: unknown) => mockNetwork(env),
+  WalletManagement: function WalletManagement(deps: unknown, session: unknown) {
+    mockManagementCreated(deps, session);
+    return { management: true };
+  },
   createDefaultKeyValueStore: () => {
     mockStoresCreated += 1;
     return mockDeviceStore;
@@ -70,7 +81,12 @@ jest.mock('@dfx.swiss/core', () => ({
     return http;
   },
   WalletApi: function WalletApi(http: unknown) {
-    const api = { diagnostics: mockDiagnostics };
+    const api = {
+      diagnostics: mockDiagnostics,
+      logout: mockApiLogout,
+      sessionReloadSecret: mockReloadSecret,
+      bitcoinAccount: mockBitcoinAccount,
+    };
     mockWalletApiCreated(http, api);
     return api;
   },
@@ -83,9 +99,11 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 
 import { credentialBytes } from '../components/home/wallet/passkey-bytes';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
-import { createWalletApi, createWalletClient } from '../components/home/wallet/wallet-client';
+import { createWalletApi, createWalletClient, reloadDevice } from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
+import { FeatureFlags } from '../config/feature-flags';
 
+const switchedOn = FeatureFlags.walletManagement;
 const apiConfig = Api as { url: string };
 const originalApiUrl = apiConfig.url;
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
@@ -106,10 +124,13 @@ describe('createWalletClient', () => {
     mockRpIdFor.mockReturnValue('stg-app.dfx.swiss');
     apiConfig.url = originalApiUrl;
     window.localStorage.clear();
+    // The sessions below are the ones without further wallets; the switch's own cases are at the end.
+    FeatureFlags.walletManagement = false;
   });
 
   afterAll(() => {
     apiConfig.url = originalApiUrl;
+    FeatureFlags.walletManagement = switchedOn;
   });
 
   it('builds the wallet-api client on <api>/<version> without a customer token', () => {
@@ -618,6 +639,117 @@ describe('createWalletClient', () => {
       api: mockWalletApiCreated.mock.calls[0][1],
       keys,
       token: 'wallet-token',
+    });
+  });
+
+  // passkey-reload.ts keeps the open session in the device store and derives the ring of its words again.
+  it('hands the reload the one device store of this tab and derives its ring as the sign-in does', () => {
+    const client = createWalletClient();
+    const before = mockStoresCreated;
+    const store = client.reloadStore();
+    expect(client.reloadStore()).toBe(store);
+    expect(createWalletClient().reloadStore()).toBe(store);
+    expect(mockStoresCreated - before).toBeLessThanOrEqual(1);
+
+    const ring = { ring: true };
+    mockFromMnemonic.mockReturnValue(ring);
+    expect(client.keysFromWords('abandon ability')).toBe(ring);
+    expect(mockFromMnemonic).toHaveBeenCalledWith('abandon ability', { bitcoinNetwork: 'regtest', env: 'stg' });
+  });
+
+  // The reload opens the kept words only with the session's reload secret (wallet-api sessionReloadSecret).
+  it('asks wallet-api for the reload secret of the session it restores, with its token', async () => {
+    mockReloadSecret.mockResolvedValue({ secret: 's' });
+    const client = createWalletClient();
+    await expect(client.reloadSecret({ token: 'kept-token', bitcoinNetwork: 'regtest' })).resolves.toEqual({
+      secret: 's',
+    });
+    expect(mockReloadSecret).toHaveBeenCalledWith('kept-token');
+  });
+
+  // Removing the reload entry needs only the device store and the sign-out, not the whole client.
+  it('hands the reload the same device store and ends a session on wallet-api, without building the client', async () => {
+    const store = createWalletClient().reloadStore();
+    jest.clearAllMocks();
+    const device = reloadDevice();
+    expect(device.store).toBe(store);
+    expect(mockAuthCreated).not.toHaveBeenCalled();
+    expect(mockCacheCreated).not.toHaveBeenCalled();
+
+    mockApiLogout.mockResolvedValue(undefined);
+    await device.logout('kept-token');
+    expect(mockApiLogout).toHaveBeenCalledWith('kept-token');
+    expect(mockHttpCreated.mock.calls[0][0]).toEqual({ apiUrl: `${Api.url.replace(/\/$/, '')}/${Api.version}` });
+
+    mockReloadSecret.mockResolvedValue({ secret: 's' });
+    await expect(device.reloadSecret('new-token')).resolves.toEqual({ secret: 's' });
+    expect(mockReloadSecret).toHaveBeenCalledWith('new-token');
+    expect(mockAuthCreated).not.toHaveBeenCalled();
+  });
+
+  describe('with the switch walletManagement on', () => {
+    beforeEach(() => {
+      FeatureFlags.walletManagement = true;
+    });
+
+    it('opens an unlocked session with its further wallets on the same api, account and slot key', async () => {
+      const slotKey = { credentialId: 'cred', key: {} };
+      mockAuth.login.mockResolvedValue({
+        token: 'login-token',
+        accountId: 'account-1',
+        slotKey,
+        keys,
+        state: 'unlocked',
+      });
+      const client = createWalletClient();
+
+      await expect(client.login()).resolves.toEqual({
+        token: 'login-token',
+        credentialId: undefined,
+        accountId: 'account-1',
+        keys,
+        bitcoinNetwork: 'regtest',
+        wallets: { management: true },
+      });
+      expect(mockManagementCreated).toHaveBeenCalledWith(
+        { api: mockWalletApiCreated.mock.calls[0][1], blockchain: 'BitcoinRegtest', bitcoinNetwork: 'regtest' },
+        { token: 'login-token', walletAccountId: 'account-1', slotKey },
+      );
+    });
+
+    it('builds no further wallets for an unlocked session without an account id', async () => {
+      mockAuth.login.mockResolvedValue({ token: 'login-token', keys, state: 'unlocked' });
+      const client = createWalletClient();
+
+      const opened = await client.login();
+      expect(opened).toEqual({ token: 'login-token', credentialId: undefined, keys, bitcoinNetwork: 'regtest' });
+      expect(opened).not.toHaveProperty('wallets');
+      expect(mockManagementCreated).not.toHaveBeenCalled();
+    });
+
+    it('builds no further wallets for a session that did not unlock', async () => {
+      mockAuth.login.mockResolvedValue({ token: 'login-token', accountId: 'account-1', state: 'locked' });
+      const client = createWalletClient();
+
+      await expect(client.login()).resolves.toEqual({
+        token: 'login-token',
+        credentialId: undefined,
+        accountId: 'account-1',
+        bitcoinNetwork: 'regtest',
+      });
+      expect(mockManagementCreated).not.toHaveBeenCalled();
+    });
+
+    it('asks wallet-api for the balance of one wallet by its id', async () => {
+      mockBitcoinAccount.mockResolvedValue({ balance: { total: 5 } });
+      const client = createWalletClient();
+
+      await expect(client.walletAccount(session, 'wallet-1')).resolves.toEqual({ balance: { total: 5 } });
+      expect(mockBitcoinAccount).toHaveBeenCalledWith(
+        'BitcoinRegtest',
+        { importId: 'wallet-1', historyLimit: 1 },
+        'wallet-token',
+      );
     });
   });
 });
