@@ -32,6 +32,9 @@ export enum HardwareKeyErrorCode {
   SIGNATURE_INVALID = 'HardwareKeySignatureInvalid',
   ALREADY_REGISTERED = 'HardwareKeyAlreadyRegistered',
   ATTESTATION_INVALID = 'HardwareKeyAttestationInvalid', // not a genuine YubiKey (or a synced passkey)
+  PUBLIC_KEY_INVALID = 'HardwareKeyPublicKeyInvalid', // the public key is no ssh-ed25519 key line
+  KEY_MISMATCH = 'HardwareKeyMismatch', // public key, signing key and attested key are not the same key
+  STATUS_CONFLICT = 'HardwareKeyStatusConflict', // the key is not in the status the action needs
   PROOF_REQUIRED = 'HardwareKeyProofRequired', // an admin route needs a session proven with a key (adding a key never does)
   CLIENT_DATA_INVALID = 'HardwareKeyClientDataInvalid', // WebAuthn: another origin, RP ID or challenge
   COUNTER_REGRESSION = 'HardwareKeyCounterRegression', // WebAuthn: the signature counter did not grow

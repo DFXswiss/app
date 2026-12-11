@@ -97,6 +97,13 @@ const OTHER_KEY_CODES: string[] = [
 // account changed since the status.
 const KEY_STATE_CODES: string[] = [...OTHER_KEY_CODES, HardwareKeyErrorCode.PENDING];
 
+// Refusals of a registration: the registration-error screen names them, without an automatic retry.
+const REGISTRATION_REFUSAL_CODES: string[] = [
+  HardwareKeyErrorCode.KEY_MISMATCH,
+  HardwareKeyErrorCode.PUBLIC_KEY_INVALID,
+  HardwareKeyErrorCode.STATUS_CONFLICT,
+];
+
 const codeOf = (error: unknown): string | undefined => (error as { code?: string } | undefined)?.code;
 
 // The answer of an attempt that a newer attempt replaced, or that ended with the gate.
@@ -255,18 +262,15 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const fail = useCallback(
     (error: unknown, action: RetryAction) => {
       if (error === STALE) return;
-      retryAction.current = action;
+      // a registration of an account with a WebAuthn credential: whatever refused it, "Try again" reads the status
+      // again, so the touch screen with the button for the registered YubiKey returns (no one-way street). Every
+      // branch below either keeps this action or sets 'run' itself.
+      retryAction.current = action === 'register' && accountHasWebAuthn.current ? 'run' : action;
       const afterTouch = action === 'confirm' || action === 'register';
-      // a registration started from the touch screen of an account with a WebAuthn credential: "Try again" reads the
-      // status again, so the touch screen with the button for the registered YubiKey returns (no one-way street)
-      const backToStatus = () => {
-        if (action === 'register' && accountHasWebAuthn.current) retryAction.current = 'run';
-      };
 
       if (error instanceof HardwareKeyWebAuthnError) {
         switch (error.kind) {
           case 'cancelled':
-            backToStatus();
             return update({ step: 'cancelled', cancelledRegistration: action === 'register' });
           case 'unsupported':
             // "Check again" asks the helper first (the screen tells the person to start it), never the touch by itself
@@ -274,7 +278,6 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
             webAuthnUnavailable.current = true;
             return update({ step: 'unsupported' });
           case 'registered':
-            backToStatus();
             return update({ step: 'error', errorKind: 'already-registered' });
           default:
             return update({ step: 'error', errorKind: action === 'register' ? 'registration' : 'signature' });
@@ -330,7 +333,6 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         case HardwareKeyErrorCode.NOT_REQUIRED:
           return update({ step: 'open', renewal: false });
         case HardwareKeyErrorCode.ALREADY_REGISTERED:
-          backToStatus();
           return update({ step: 'error', errorKind: 'already-registered' });
         case HardwareKeyErrorCode.USER_INACTIVE:
           return update({ step: 'error', errorKind: 'blocked' });
@@ -426,6 +428,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
             } catch (r) {
               // registered already: revoked, rejected, or a key of another account
               if (codeOf(r) === HardwareKeyErrorCode.ALREADY_REGISTERED) return otherKey(helper);
+              // a refused registration: its own screen, as for the registration of run()
+              if (REGISTRATION_REFUSAL_CODES.includes(codeOf(r) as string)) return fail(r, 'register');
               throw r;
             }
             continue;
@@ -435,7 +439,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         }
       }
     },
-    [api, finish, otherKey, registerWithHelper],
+    [api, fail, finish, otherKey, registerWithHelper],
   );
 
   // --- WEBAUTHN FALLBACK --- //

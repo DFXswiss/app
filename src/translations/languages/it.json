@@ -2025,7 +2025,6 @@
     "Hardware keys": "Chiavi hardware",
     "Approve this YubiKey?": "Approvare questa YubiKey?",
     "Only approve when {{person}} has read you this code from their own computer, where ssh-keygen -lf shows it for the public key of their YubiKey: {{fingerprint}}. From then on, this YubiKey opens the staff area for {{person}}.": "Approva solo se {{person}} ti ha letto questo codice dal proprio computer, dove ssh-keygen -lf lo mostra per la chiave pubblica della propria YubiKey: {{fingerprint}}. Da quel momento questa YubiKey apre l'area del personale per {{person}}.",
-    "Only approve when you have compared this code with {{person}} in person or by phone and {{person}} confirms that they added this YubiKey ({{path}}) themselves: {{fingerprint}}. From then on, this YubiKey opens the staff area for {{person}}.": "Approva solo se hai confrontato questo codice con {{person}} di persona o al telefono e {{person}} conferma di aver aggiunto personalmente questa YubiKey ({{path}}): {{fingerprint}}. Da quel momento questa YubiKey apre l'area del personale per {{person}}.",
     "Approve": "Approva",
     "Reject this YubiKey?": "Rifiutare questa YubiKey?",
     "The YubiKey {{fingerprint}} of {{person}} will not open the staff area.": "La YubiKey {{fingerprint}} di {{person}} non aprirà l'area del personale.",

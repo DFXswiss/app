@@ -220,20 +220,20 @@ describe('AdminHardwareKeysScreen', () => {
     expect(within(dialog).getByText(/where ssh-keygen -lf shows it/)).toHaveTextContent('SHA256:mailonly');
   });
 
-  it('asks to compare the code with the person in person or by phone for a pending WebAuthn key', async () => {
+  it('names the one ssh-keygen check for every pending key, whatever its path', async () => {
     const webAuthnPending = { ...pendingKey, path: 'WebAuthn' as StaffHardwareKey['path'] };
     answerLists([webAuthnPending], [activeKey]);
     render(<AdminHardwareKeysScreen />);
     fireEvent.click(within(await section('Waiting for approval')).getByRole('button', { name: 'Approve' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Approve this YubiKey?' });
-    // a WebAuthn credential has no ssh-keygen check
+    // a Pending key is always a PIV key: there is no other approve text
     expect(
       within(dialog).getByText(
-        'Only approve when you have compared this code with Test Person in person or by phone and Test Person confirms that they added this YubiKey (Browser (WebAuthn)) themselves: SHA256:pending. From then on, this YubiKey opens the staff area for Test Person.',
+        'Only approve when Test Person has read you this code from their own computer, where ssh-keygen -lf shows it for the public key of their YubiKey: SHA256:pending. From then on, this YubiKey opens the staff area for Test Person.',
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).queryByText(/ssh-keygen/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/in person or by phone/)).not.toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm: Approve' }));
     await waitFor(() => expect(mockAdmin.approveKey).toHaveBeenCalledWith(1));

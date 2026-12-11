@@ -103,18 +103,11 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
       case 'approve':
         return {
           title: t('Approve this YubiKey?'),
-          // ssh-keygen -lf shows the code of a PIV key only (a key without a path comes from an API that knows
-          // PIV keys only); a WebAuthn credential has no such local check
-          message:
-            key.path === HardwareKeyPath.WEBAUTHN
-              ? t(
-                  'Only approve when you have compared this code with {{person}} in person or by phone and {{person}} confirms that they added this YubiKey ({{path}}) themselves: {{fingerprint}}. From then on, this YubiKey opens the staff area for {{person}}.',
-                  params,
-                )
-              : t(
-                  'Only approve when {{person}} has read you this code from their own computer, where ssh-keygen -lf shows it for the public key of their YubiKey: {{fingerprint}}. From then on, this YubiKey opens the staff area for {{person}}.',
-                  params,
-                ),
+          // a Pending key is always a PIV key (a WebAuthn key is stored Active): ssh-keygen -lf shows its code
+          message: t(
+            'Only approve when {{person}} has read you this code from their own computer, where ssh-keygen -lf shows it for the public key of their YubiKey: {{fingerprint}}. From then on, this YubiKey opens the staff area for {{person}}.',
+            params,
+          ),
           label: t('Approve'),
         };
       case 'reject':
