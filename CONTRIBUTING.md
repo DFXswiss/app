@@ -909,8 +909,9 @@ in the file they may only be called, constructed, have a member read (`new DfxHt
 `WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
 `return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in
 `wallet-client.ts`. Of other npm packages it allows only `react`, `react-router-dom`, `bignumber.js`,
-`@dfx.swiss/react-components` and `jsqr` (a pure QR decoding function over camera pixels, for the import where the
-browser has no `BarcodeDetector`); any other package fails. Type-only imports are free. `import()` and `require` may load
+`@dfx.swiss/react-components` and `jsqr` (a pure QR decoding function over camera pixels, used only by
+`passkey-qr-decoder.ts`, the one QR reader of the import and the send page, where the browser has no `BarcodeDetector`
+that reads QR codes); any other package fails. Type-only imports are free. `import()` and `require` may load
 only allowed npm packages and wallet files; at runtime the DFX packages and the app's modules always fail, as does a
 computed module name. Also failing are `require` used other than as a direct call (`require.context`),
 `module.require`, webpack's own runtime (`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*`

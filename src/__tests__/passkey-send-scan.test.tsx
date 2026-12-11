@@ -6,8 +6,10 @@ jest.mock('../components/payment/qr-code', () => ({ QrBasic: () => null }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
 }));
+jest.mock('jsqr', () => ({ __esModule: true, default: jest.fn(() => null) }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import jsQR from 'jsqr';
 import {
   bindCameraSurface,
   cameraHeaderStyle,
@@ -30,6 +32,28 @@ function descriptors() {
     srcObject: Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject'),
     raf: window.requestAnimationFrame,
     cancel: window.cancelAnimationFrame,
+  };
+}
+
+// A video with a frame of 640×480 and a canvas whose pixels jsQR (mocked) reads; jsdom has neither.
+function withVideoFrame(run: () => Promise<void>): () => Promise<void> {
+  return async () => {
+    const readyState = jest.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
+    const width = jest.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(640);
+    const height = jest.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(480);
+    const getContext = jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: jest.fn(),
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    } as unknown as RenderingContext);
+    try {
+      await run();
+    } finally {
+      readyState.mockRestore();
+      width.mockRestore();
+      height.mockRestore();
+      getContext.mockRestore();
+      (jsQR as unknown as jest.Mock).mockReset().mockReturnValue(null);
+    }
   };
 }
 
@@ -424,76 +448,143 @@ describe('passkey send camera and paste', () => {
     }
   });
 
-  it('stops the camera if detector support disappears before the video effect starts', async () => {
+  it(
+    'scans with jsQR when the browser has no BarcodeDetector (Safari, Firefox, Chrome on Windows and Linux)',
+    withVideoFrame(async () => {
+      const previous = descriptors();
+      const stop = jest.fn();
+      const assigned: unknown[] = [];
+      const media = { getTracks: () => [{ stop }] };
+      Reflect.deleteProperty(globalThis, 'BarcodeDetector');
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: jest.fn().mockResolvedValue(media) },
+      });
+      Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
+        configurable: true,
+        get: () => null,
+        set: (value: unknown) => {
+          assigned.push(value);
+        },
+      });
+      (jsQR as unknown as jest.Mock).mockReturnValue({ data: 'bcrt1qjsqr-scanned' });
+      try {
+        render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+        expect(await screen.findByText('bcrt1qjsqr-scanned')).toBeInTheDocument();
+        expect(screen.getByLabelText('Amount (sats)')).toBeVisible();
+        expect(screen.queryByText('QR scanning is not available in this browser.')).not.toBeInTheDocument();
+        expect(jsQR).toHaveBeenCalledWith(expect.any(Uint8ClampedArray), 640, 480);
+        expect(assigned[0]).toBe(media);
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('passkey-send-scan')).not.toBeInTheDocument();
+      } finally {
+        restore(previous);
+      }
+    }),
+  );
+
+  it(
+    'scans with jsQR when the barcode detector cannot be built',
+    withVideoFrame(async () => {
+      const previous = descriptors();
+      const tracks = [{ stop: jest.fn() }, { stop: jest.fn() }];
+      let scanned = 0;
+      class Detector {
+        constructor() {
+          throw new Error('qr_code unsupported');
+        }
+        detect(): Promise<{ rawValue: string }[]> {
+          scanned += 1;
+          return Promise.resolve([{ rawValue: 'bcrt1qnot-scanned' }]);
+        }
+      }
+      Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => tracks }) },
+      });
+      (jsQR as unknown as jest.Mock).mockReturnValue({ data: 'bcrt1qjsqr-fallback' });
+      try {
+        render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+        expect(await screen.findByText('bcrt1qjsqr-fallback')).toBeInTheDocument();
+        expect(screen.queryByText('bcrt1qnot-scanned')).not.toBeInTheDocument();
+        expect(scanned).toBe(0);
+        expect(tracks[0]?.stop).toHaveBeenCalledTimes(1);
+        expect(tracks[1]?.stop).toHaveBeenCalledTimes(1);
+      } finally {
+        restore(previous);
+      }
+    }),
+  );
+
+  it('says that QR scanning needs a secure connection on a page without HTTPS', async () => {
     const previous = descriptors();
-    let resolveMedia: (media: MediaStream) => void = () => undefined;
-    const media = new Promise<MediaStream>((resolve) => {
-      resolveMedia = resolve;
-    });
-    const stop = jest.fn();
-    class Detector {
-      detect = jest.fn().mockResolvedValue([]);
+    const secure = Object.getOwnPropertyDescriptor(globalThis, 'isSecureContext');
+    Object.defineProperty(globalThis, 'isSecureContext', { configurable: true, value: false });
+    Reflect.deleteProperty(navigator, 'mediaDevices');
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'QR scanning needs a secure connection (HTTPS). Paste or enter the address below.',
+      );
+      expect(screen.queryByText('QR scanning is not available in this browser.')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Allow camera' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
+    } finally {
+      if (secure) Object.defineProperty(globalThis, 'isSecureContext', secure);
+      else Reflect.deleteProperty(globalThis, 'isSecureContext');
+      restore(previous);
     }
-    const getUserMedia = jest.fn().mockReturnValue(media);
-    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+  });
+
+  test.each(['NotFoundError', 'OverconstrainedError'])('says that no camera was found on %s', async (name) => {
+    const previous = descriptors();
+    const getUserMedia = jest.fn().mockRejectedValue(Object.assign(new Error('no camera'), { name }));
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
     try {
       render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
-      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
-      Reflect.deleteProperty(globalThis, 'BarcodeDetector');
-      await act(async () => resolveMedia({ getTracks: () => [{ stop }] } as unknown as MediaStream));
-      expect(await screen.findByRole('status')).toHaveTextContent('QR scanning is not available in this browser.');
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'No camera was found. Paste or enter the address below.',
+      );
+      expect(screen.queryByText('Camera access is off')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Allow camera' })).not.toBeInTheDocument();
-      expect(stop).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('passkey-send-radial')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
     } finally {
       restore(previous);
     }
   });
 
-  it('stops every camera track when the barcode detector cannot be built', async () => {
+  it('stops a camera that opened while the QR reader was still being chosen', async () => {
     const previous = descriptors();
-    const tracks = [{ stop: jest.fn() }, { stop: jest.fn() }];
-    let scanned = 0;
-    const assigned: unknown[] = [];
+    let resolveFormats: (formats: string[]) => void = () => undefined;
+    const stop = jest.fn();
+    const detect = jest.fn().mockResolvedValue([]);
     class Detector {
-      constructor() {
-        throw new Error('qr_code unsupported');
-      }
-      detect(): Promise<{ rawValue: string }[]> {
-        scanned += 1;
-        return Promise.resolve([{ rawValue: 'bcrt1qnot-scanned' }]);
-      }
+      static getSupportedFormats = () =>
+        new Promise<string[]>((resolve) => {
+          resolveFormats = resolve;
+        });
+      detect = detect;
     }
-    const frames = jest.fn(() => 11);
     Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
-    Object.defineProperty(navigator, 'mediaDevices', {
+    const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
-      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => tracks }) },
+      value: { readText: jest.fn().mockResolvedValue(ADDR) },
     });
-    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
-      configurable: true,
-      get: () => null,
-      set: (value: unknown) => {
-        assigned.push(value);
-      },
-    });
-    window.requestAnimationFrame = frames;
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
-      expect(await screen.findByRole('status')).toHaveTextContent('QR scanning is not available in this browser.');
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Allow camera' })).not.toBeInTheDocument();
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />);
+      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(await screen.findByText(SHORT_ADDR)).toBeInTheDocument();
+      await act(async () => resolveFormats(['qr_code']));
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(detect).not.toHaveBeenCalled();
       expect(screen.queryByTestId('passkey-send-scan')).not.toBeInTheDocument();
-      expect(screen.queryByText('bcrt1qnot-scanned')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Paste' })).toBeEnabled();
-      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
-      expect(screen.getByRole('button', { name: 'To bank' })).toBeEnabled();
-      expect(tracks[0]?.stop).toHaveBeenCalledTimes(1);
-      expect(tracks[1]?.stop).toHaveBeenCalledTimes(1);
-      expect(scanned).toBe(0);
-      expect(frames).not.toHaveBeenCalled();
-      expect(assigned.some((value) => value !== null)).toBe(false);
     } finally {
       restore(previous);
     }
