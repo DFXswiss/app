@@ -262,6 +262,18 @@ describe('ConnectPasskey', () => {
       expect(mockState).toBeNull();
     });
 
+    it('shows another transaction as a new page, without the review of the one before', async () => {
+      setOpenPasskey(session());
+      renderPasskey();
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc start-cancel');
+      // A history jump to another transaction page: same route, another txid.
+      mockParams = { txid: 'def' };
+      mockPathname = '/wallet/tx/def';
+      act(() => setOpenPasskey(session()));
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('def');
+      expect(screen.getByTestId('tx-detail')).not.toHaveTextContent('start-cancel');
+    });
+
     it('opens no review after a login: the history entry lost it before the page was shown', async () => {
       mockLogin.mockResolvedValue(session());
       await renderReady();

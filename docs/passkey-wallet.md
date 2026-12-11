@@ -131,7 +131,10 @@ Gebühr; das Gerät prüft nur, dass sie ausschliesslich an diese Wallet zurück
 zurückkommt), **New network fee** und **Network fee paid so far**. **Cancel payment** signiert und sendet (**Sending the
 cancellation…**), **Keep payment** schliesst die Prüfung sofort und gibt die vorbereitete Stornierung frei; ebenso,
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The cancellation may have been sent.** mit
-**Try again**, das dieselbe signierte Stornierung noch einmal einreicht, nie eine neue.
+**Try again**, das dieselbe signierte Stornierung noch einmal einreicht, nie eine neue. Lehnt wallet-api das Einreichen
+ab, sprechen die Texte von der Stornierung, nie von der Zahlung, die ja gesendet ist: **The cancellation was not
+sent. The payment is still waiting for confirmation.**, bei einer abgelaufenen Stornierung **This cancellation has
+expired. Nothing was sent. Cancel payment prepares a new one.**
 
 ![Stornierung wird vorbereitet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-preparing-chromium-linux.png)
 

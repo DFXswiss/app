@@ -1,7 +1,7 @@
 import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { formatBtc } from './passkey-bitcoin';
-import { passkeyErrorMessage } from './passkey-error-text';
+import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
 export const CANCEL_REVIEW_BODY =
@@ -11,6 +11,8 @@ export const CANCEL_SENDING = 'Sending the cancellation…';
 export const CANCEL_SENT = 'The cancellation was sent. Its status is shown on this page.';
 export const CANCEL_MAY_BE_SENT =
   'The cancellation may have been sent. Try again submits this same cancellation again.';
+export const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still waiting for confirmation.';
+export const CANCEL_EXPIRED = 'This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.';
 export const CANCEL_CONFIRM = 'Cancel payment';
 export const CANCEL_KEEP = 'Keep payment';
 export const CANCEL_RETRY = 'Try again';
@@ -27,6 +29,26 @@ type SubmitFailure = {
   signed: Parameters<BitcoinSend['submit']>[1];
   refusal?: { retryable?: boolean };
 };
+
+// The codes of wallet-api whose text already speaks of the cancellation (or of the payment's state); every other refusal
+// of a submitted cancellation gets a text of its own, as the texts of a payment refusal would ask to send the payment
+// again, which is sent and still unconfirmed.
+const CANCEL_CODES = [
+  'PaymentNotFound',
+  'PaymentConfirmed',
+  'PaymentNotBroadcast',
+  'PaymentNotCancellable',
+  'CancelPending',
+  'PaymentHasDescendants',
+  'CancelNotAffordable',
+  'PaymentCancelled',
+];
+
+function refusedText(error: unknown): string {
+  const code = passkeyErrorCode(error);
+  if (code !== undefined && CANCEL_CODES.includes(code)) return passkeyErrorMessage(error);
+  return code === 'PrepareExpired' || code === 'PrepareNotFound' ? CANCEL_EXPIRED : CANCEL_NOT_SENT;
+}
 
 function submitFailure(error: unknown): SubmitFailure | undefined {
   const candidate = error as Partial<SubmitFailure> | null;
@@ -79,7 +101,7 @@ export default function PasskeyCancelPayment({
       setStep({
         status: 'submit-failed',
         failure,
-        message: failure.code === 'submit-unknown' ? CANCEL_MAY_BE_SENT : passkeyErrorMessage(error),
+        message: failure.code === 'submit-unknown' ? CANCEL_MAY_BE_SENT : refusedText(error),
         retry: failure.code === 'submit-unknown' || failure.refusal?.retryable === true,
       });
       return;

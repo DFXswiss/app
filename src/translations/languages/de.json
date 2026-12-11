@@ -1189,7 +1189,9 @@
     "The prepared cancellation does not pay back to this wallet. Nothing was signed.": "Die vorbereitete Stornierung zahlt nicht an diese Wallet zurück. Es wurde nichts signiert.",
     "Another payment already spends an output of this payment. Please wait until it is confirmed.": "Eine andere Zahlung gibt bereits einen Ausgang dieser Zahlung aus. Bitte warte, bis sie bestätigt ist.",
     "Refund to your wallet": "Rückzahlung an deine Wallet",
-    "The cancellation may have been sent. Try again submits this same cancellation again.": "Die Stornierung wurde vielleicht gesendet. «Erneut versuchen» sendet dieselbe Stornierung noch einmal."
+    "The cancellation may have been sent. Try again submits this same cancellation again.": "Die Stornierung wurde vielleicht gesendet. «Erneut versuchen» sendet dieselbe Stornierung noch einmal.",
+    "The cancellation was not sent. The payment is still waiting for confirmation.": "Die Stornierung wurde nicht gesendet. Die Zahlung wartet weiterhin auf Bestätigung.",
+    "This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.": "Diese Stornierung ist abgelaufen. Es wurde nichts gesendet. Zahlung stornieren bereitet eine neue vor."
   },
   "screens/buy": {
     "You spend": "Du zahlst",

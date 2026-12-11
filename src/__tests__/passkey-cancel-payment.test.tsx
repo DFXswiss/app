@@ -41,9 +41,11 @@ import { ApiException } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import {
   CANCEL_CONFIRM,
+  CANCEL_EXPIRED,
   CANCEL_KEEP,
   CANCEL_MAY_BE_SENT,
   CANCEL_NEW_FEE_LABEL,
+  CANCEL_NOT_SENT,
   CANCEL_PAID_FEE_LABEL,
   CANCEL_PREPARING,
   CANCEL_REFUND_LABEL,
@@ -340,13 +342,33 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
   });
 
+  it.each<[string, Record<string, unknown>, string]>([
+    ['PrepareExpired', { statusCode: 410, code: 'PrepareExpired', retryable: false }, CANCEL_EXPIRED],
+    ['PrepareNotFound', { statusCode: 404, code: 'PrepareNotFound', retryable: false }, CANCEL_EXPIRED],
+    ['BroadcastRejected', { statusCode: 422, code: 'BroadcastRejected', retryable: false }, CANCEL_NOT_SENT],
+    [
+      'CancelPending',
+      { statusCode: 409, code: 'CancelPending', retryable: false },
+      WALLET_API_ERROR_TEXTS.CancelPending,
+    ],
+  ])('answers a submit refused with %s in the words of the cancellation', async (_code, refusal, text) => {
+    mockSend.mockRejectedValueOnce(submitError('submit-refused', refusal));
+    await renderPage();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+  });
+
   it('offers Try again after a refused submit only where wallet-api calls it retryable', async () => {
     mockSend.mockRejectedValueOnce(submitError('submit-refused', { retryable: false }));
     await renderPage();
     await openReview();
     fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
     await settle();
-    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_NOT_SENT);
+    // The payment is sent: the text speaks of the cancellation, never asks to send the payment again.
+    expect(screen.getByRole('alert')).toHaveTextContent(CANCEL_NOT_SENT);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(PASSKEY_ERROR_NOT_SENT);
     expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await settle();
@@ -443,6 +465,8 @@ describe('the texts of Cancel payment', () => {
       CANCEL_SENDING,
       CANCEL_SENT,
       CANCEL_MAY_BE_SENT,
+      CANCEL_NOT_SENT,
+      CANCEL_EXPIRED,
       CANCEL_CONFIRM,
       CANCEL_KEEP,
       CANCEL_RETRY,

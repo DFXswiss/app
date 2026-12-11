@@ -612,10 +612,11 @@ export default function ConnectPasskey(
   }
 
   // /wallet/tx/:txid: after a reload the kept session (or the login above) opens first, then the same URL shows the entry.
+  // Keyed by the txid: another transaction is a new page, with no review, note or hand-off of the one before.
   if (open && txid) {
     return (
       <StyledVerticalStack gap={2} center full>
-        <PasskeyTxDetail txid={txid} startCancel={startCancel} onBack={() => navigate(WALLET_ROOT)} />
+        <PasskeyTxDetail key={txid} txid={txid} startCancel={startCancel} onBack={() => navigate(WALLET_ROOT)} />
       </StyledVerticalStack>
     );
   }
