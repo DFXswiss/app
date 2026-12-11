@@ -1,13 +1,12 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, openInSystemBrowser, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
-import PasskeyEmergencyWords, { passkeyServiceUnreachable } from './passkey-emergency-words';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyPassword, {
   PASSKEY_PASSWORD_RATE_LIMITED,
@@ -56,9 +55,10 @@ import {
 } from './passkey-host';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
+import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'password-set' | 'password-unlock';
-type WelcomeOrigin = 'choice' | 'unknown';
+type WelcomeOrigin = 'choice' | 'unknown' | 'error';
 type CeremonyEntry = 'login' | 'authenticate' | 'register';
 
 const PASSKEY_DID_NOT_UNLOCK =
@@ -123,6 +123,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
+  const onWalletPage = isWalletArea(useLocation().pathname);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);
@@ -133,8 +134,6 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   const [copied, setCopied] = useState(false);
   const [walletName, setWalletName] = useState('');
   const [walletNameError, setWalletNameError] = useState<string>();
-  // The last login failed without an answer from wallet-api; the emergency words link is then highlighted.
-  const [serviceDown, setServiceDown] = useState(false);
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState<string>();
   // Why the unlock step shows after the set step (the seed is stored already).
@@ -149,6 +148,8 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   // a step or an answer started before it is stale, even when that session has closed again by then (A, B, A).
   const passwordStepRef = useRef(0);
   const welcomeOriginRef = useRef<WelcomeOrigin>('choice');
+  // The card the welcome step was opened from: its ceremony (Try again of an error card) and its sentence.
+  const welcomeReturnRef = useRef<{ entry: CeremonyEntry; sheetError?: string }>({ entry: 'login' });
   const registerNameRef = useRef('');
   const busyRef = useRef(false);
   const unknownOfferedRef = useRef(false);
@@ -416,7 +417,6 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     setEntry(nextEntry);
     setNotice(undefined);
     setSheetError(undefined);
-    setServiceDown(false);
     try {
       const next = await action(initialSession, step);
       // State updates are skipped only after unmount. A screen that stays mounted leaves the waiting view, or goes
@@ -434,7 +434,6 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
         setView('idle');
         return;
       }
-      setServiceDown(passkeyServiceUnreachable(caught));
       applyCeremonyError(nextEntry, caught);
     } finally {
       busyRef.current = false;
@@ -460,9 +459,19 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   // This is a business decision, not a defect; see "No forced backup in the passkey wallet" in CONTRIBUTING.md.
   function openWelcome(origin: WelcomeOrigin): void {
     welcomeOriginRef.current = origin;
+    welcomeReturnRef.current = { entry, sheetError };
     setWalletName(defaultPasskeyWalletName(new Date()));
     setWalletNameError(undefined);
     setView('welcome');
+  }
+
+  // Back shows the card the welcome step came from as it was: the error card with its sentence and the ceremony of
+  // its Try again, also after a registration that was started from the welcome step and dismissed meanwhile (it
+  // cleared the sentence and set its own ceremony).
+  function backFromWelcome(): void {
+    setEntry(welcomeReturnRef.current.entry);
+    setSheetError(welcomeReturnRef.current.sheetError);
+    setView(welcomeOriginRef.current);
   }
 
   // wallet-api registers the passkey without an e-mail. The DFX account asks for it during buy or KYC.
@@ -504,13 +513,17 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     onCancel();
   }
 
-  function closeButton(): JSX.Element {
+  // On a wallet page Close starts the wallet over (it never leaves the wallet), so it is offered only while a
+  // ceremony runs and can be given up. A screen without one (the platform check, a browser or host the wallet
+  // cannot use) would only show itself again, so it has no Close there. Elsewhere (/login) Close leaves the form.
+  function closeButton(ceremony: boolean): JSX.Element | null {
+    if (onWalletPage && !ceremony) return null;
     return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Close')} onClick={cancel} />;
   }
 
-  function preparing(): JSX.Element {
+  function preparing(ceremony = true): JSX.Element {
     return (
-      <PasskeyFlowFrame variant="preparing" actions={closeButton()}>
+      <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)}>
         <div className="grid w-full justify-items-center gap-4 text-center">
           <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
             <source media="(prefers-reduced-motion: reduce)" srcSet="/images/passkey-loader-still.svg" />
@@ -528,7 +541,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   if (open && txid) {
     return (
       <StyledVerticalStack gap={2} center full>
-        <PasskeyTxDetail txid={txid} onBack={() => navigate('/wallet')} />
+        <PasskeyTxDetail txid={txid} onBack={() => navigate(WALLET_ROOT)} />
       </StyledVerticalStack>
     );
   }
@@ -537,7 +550,8 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     return (
       <StyledVerticalStack gap={2} center full>
         <PasskeyDesk
-          onHome={() => navigate('/')}
+          // The logo of the wallet card leads to the wallet's own start, never to the main app.
+          onHome={() => navigate(WALLET_ROOT)}
           balance={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyBalance}
           assets={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyAssets}
           history={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyHistory}
@@ -585,7 +599,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   const os = typeof osValue === 'string' ? osValue : undefined;
   const platform = passkeyPlatformView(report);
 
-  if (platform === 'pending') return preparing();
+  if (platform === 'pending') return preparing(false);
 
   if (platform === 'in-app') {
     return (
@@ -618,7 +632,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   if (platform === 'os-old') {
     const osHint = passkeyOsTooOld(os);
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton()}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
         <p role="status" className={FLOW_COPY}>
           {translate(
             'screens/home',
@@ -632,7 +646,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
 
   if (platform === 'wrong-host' || platform === 'blocked') {
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton()}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
         <p className={FLOW_COPY}>
           {translate('screens/home', platform === 'wrong-host' ? PASSKEY_WRONG_HOST : PASSKEY_PLATFORM_BLOCK)}
         </p>
@@ -680,7 +694,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
           setWalletNameError(undefined);
         }}
         onCreate={startRegister}
-        onBack={() => setView(welcomeOriginRef.current)}
+        onBack={backFromWelcome}
       />
     );
   }
@@ -729,10 +743,16 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
               label={translate('screens/home', PASSKEY_RETRY)}
               onClick={() => retryError()}
             />
-            {/* A failed registration has no wallet whose words could be shown; the switch walletEmergencyWords decides
-                whether the emergency link exists at all. */}
-            {entry === 'register' || !FeatureFlags.walletEmergencyWords ? null : (
-              <PasskeyEmergencyWords highlighted={serviceDown} />
+            {/* After a failed login the customer may have no wallet yet: the same way to a new wallet as on the entry
+                screen (the welcome step; Back returns here), while the switch walletCreateOnError is on. After a
+                failed registration Try again already creates the wallet again under the chosen name, so a second way
+                to the same step is left out. */}
+            {entry === 'register' || !FeatureFlags.walletCreateOnError ? null : (
+              <PasskeyFlowButton
+                tone="secondary"
+                label={translate('screens/home', PASSKEY_CREATE)}
+                onClick={() => openWelcome('error')}
+              />
             )}
           </>
         }
@@ -746,15 +766,12 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     <PasskeyFlowFrame
       variant="start"
       actions={
-        <>
-          <PasskeyFlowButton
-            tone="primary"
-            icon
-            label={translate('screens/home', 'Log in')}
-            onClick={() => startLogin()}
-          />
-          {FeatureFlags.walletEmergencyWords ? <PasskeyEmergencyWords highlighted={false} /> : null}
-        </>
+        <PasskeyFlowButton
+          tone="primary"
+          icon
+          label={translate('screens/home', 'Log in')}
+          onClick={() => startLogin()}
+        />
       }
     >
       <PasskeyMiniCard

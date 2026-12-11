@@ -6,6 +6,13 @@ const mockGetOnboardingFeeAmounts = jest.fn();
 const mockSetPartnerOnboardingFee = jest.fn();
 const mockRemovePartnerOnboardingFee = jest.fn();
 
+let mockUser: object | undefined;
+
+// The user of the current session (SessionUserProvider).
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({ user: mockUser }),
+}));
+
 jest.mock('@dfx.swiss/react', () => ({
   Utils: {
     createRules: (rules: Record<string, any>) =>
@@ -116,8 +123,10 @@ jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => mockSettings,
 }));
 
+const mockGuard = jest.fn();
+
 jest.mock('src/hooks/guard.hook', () => ({
-  usePartnerGuard: () => undefined,
+  usePartnerOnboardingFeeGuard: () => mockGuard(),
 }));
 
 jest.mock('src/hooks/layout-config.hook', () => ({
@@ -132,7 +141,7 @@ jest.mock('src/hooks/onboarding-fee.hook', () => ({
   }),
 }));
 
-// The requests of the real overview and its real hook (partnerCustomerOverview switch tests) reach this mock.
+// The requests of the real overview and its real hook (capability tests) reach this mock.
 const mockCall = jest.fn();
 
 jest.mock('src/hooks/guarded-api.hook', () => ({
@@ -140,7 +149,7 @@ jest.mock('src/hooks/guarded-api.hook', () => ({
 }));
 
 // The overview has its own test (partner-customer-overview.test.tsx); here it only exposes what the screen
-// hands it, so the wiring between the list and the forms is tested. The switch tests mount the real one.
+// hands it, so the wiring between the list and the forms is tested. The capability tests mount the real one.
 let mockOverviewProps: any;
 let mockRealOverview = false;
 
@@ -170,7 +179,6 @@ jest.mock('src/util/utils', () => ({
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { FeatureFlags } from 'src/config/feature-flags';
 import PartnerOnboardingFeeScreen from 'src/screens/partner-onboarding-fee.screen';
 
 function createDeferred<T>() {
@@ -229,24 +237,30 @@ function removeButton(): HTMLElement {
   return screen.getByRole('button', { name: 'Remove' });
 }
 
-describe('PartnerOnboardingFeeScreen', () => {
-  const originalOverviewSwitch = FeatureFlags.partnerCustomerOverview;
+const PARTNER_CAPABILITIES = {
+  canManagePartnerOnboardingFee: true,
+  partnerOnboardingFeeAttributesToCaller: true,
+  canViewPartnerCustomerOverview: true,
+};
 
+describe('PartnerOnboardingFeeScreen', () => {
   beforeEach(() => {
+    mockUser = { capabilities: PARTNER_CAPABILITIES };
+    mockGuard.mockReset();
     mockGetOnboardingFeeAmounts.mockReset().mockResolvedValue([400, 800]);
     mockSetPartnerOnboardingFee.mockReset();
     mockRemovePartnerOnboardingFee.mockReset();
     mockCall.mockReset();
     mockRealOverview = false;
-    FeatureFlags.partnerCustomerOverview = true;
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
-    FeatureFlags.partnerCustomerOverview = originalOverviewSwitch;
   });
 
-  describe('switch partnerCustomerOverview', () => {
+  // Whether the overview is shown is the API's decision (canViewPartnerCustomerOverview); the screen compares no
+  // role and reads no switch of its own.
+  describe('capability canViewPartnerCustomerOverview', () => {
     const urls = (): string[] => mockCall.mock.calls.map(([request]) => request.url);
 
     beforeEach(() => {
@@ -255,8 +269,7 @@ describe('PartnerOnboardingFeeScreen', () => {
       mockCall.mockReturnValue(new Promise(() => undefined));
     });
 
-    it('shows the customer overview and loads the customers and the commission while the switch is on', async () => {
-      FeatureFlags.partnerCustomerOverview = true;
+    it('shows the customer overview and loads the customers and the commission when the API grants it', async () => {
       await renderLoaded();
 
       expect(screen.getByTestId('partner-customer-overview')).toBeInTheDocument();
@@ -264,8 +277,14 @@ describe('PartnerOnboardingFeeScreen', () => {
       await waitFor(() => expect(urls()).toEqual(['partner/customers?skip=0&take=20', 'partner/commission']));
     });
 
-    it('shows no overview and sends no request to its three endpoints while the switch is off', async () => {
-      FeatureFlags.partnerCustomerOverview = false;
+    it.each([
+      ['the API refuses it', { ...PARTNER_CAPABILITIES, canViewPartnerCustomerOverview: false }],
+      [
+        'an older API leaves it out',
+        { canManagePartnerOnboardingFee: true, partnerOnboardingFeeAttributesToCaller: true },
+      ],
+    ])('shows no overview and sends no request to its three endpoints when %s', async (_label, capabilities) => {
+      mockUser = { capabilities };
       mockSetPartnerOnboardingFee.mockResolvedValue(undefined);
       mockRemovePartnerOnboardingFee.mockResolvedValue(undefined);
       await renderLoaded();
@@ -294,9 +313,36 @@ describe('PartnerOnboardingFeeScreen', () => {
     });
   });
 
+  // Whether an assignment attributes the customer to the caller's referral code is the API's
+  // decision (partnerOnboardingFeeAttributesToCaller); the screen only names it when the API says so.
+  it.each([
+    [
+      'the API does not attribute the customer',
+      { canManagePartnerOnboardingFee: true, partnerOnboardingFeeAttributesToCaller: false },
+    ],
+    ['the capabilities lack the attribution flag', { canManagePartnerOnboardingFee: true }],
+  ])('leaves out the referral-code sentence when %s', async (_label, capabilities) => {
+    mockUser = { capabilities };
+    await renderLoaded();
+
+    const intro = screen.getByText('Enter the wallet address of your customer and the onboarding fee.');
+    expect(intro.textContent).toBe('Enter the wallet address of your customer and the onboarding fee.');
+    expect(screen.queryByText(/referral code/)).not.toBeInTheDocument();
+  });
+
+  it('leaves out the referral-code sentence while no user is loaded', async () => {
+    mockUser = undefined;
+    await renderLoaded();
+
+    expect(screen.getByText('Enter the wallet address of your customer and the onboarding fee.')).toBeInTheDocument();
+    expect(screen.queryByText(/referral code/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('overview')).not.toBeInTheDocument();
+  });
+
   it('shows the explanation, loads the suggestions once, and keeps Assign disabled until the form is complete', async () => {
     render(<PartnerOnboardingFeeScreen />);
 
+    expect(mockGuard).toHaveBeenCalled();
     expect(mockGetOnboardingFeeAmounts).toHaveBeenCalledTimes(1);
     expect(
       screen.getByText(

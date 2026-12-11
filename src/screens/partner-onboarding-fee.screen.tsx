@@ -11,11 +11,13 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { PartnerCustomerOverview } from 'src/components/partner/partner-customer-overview';
-import { FeatureFlags } from 'src/config/feature-flags';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { usePartnerGuard } from 'src/hooks/guard.hook';
+import { usePartnerOnboardingFeeGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useOnboardingFee } from 'src/hooks/onboarding-fee.hook';
+import { onboardingFeeCapabilities } from 'src/util/onboarding-fee-capability.util';
+import { partnerCustomerOverviewCapability } from 'src/util/partner-customer-overview-capability.util';
 import {
   ONBOARDING_FEE_API_OFF,
   ONBOARDING_FEE_MAX_AMOUNT,
@@ -40,13 +42,17 @@ interface RemoveFormData {
 // the generic keys, so the assign form maps this one to its own sentence that names the range.
 const AMOUNT_INVALID = 'onboarding_fee_amount_invalid';
 
-// Partner key-account managers assign an onboarding fee of any whole CHF amount within the API's
-// range to a customer wallet and can remove it again. The API attributes the customer to the
-// caller's ref as part of the assignment, so the screen only asks for the address and the fee; both
-// actions are audited server-side.
+// Whoever the API grants canManagePartnerOnboardingFee assigns an onboarding fee of any whole CHF
+// amount within the API's range to a customer wallet and can remove it again. Whether an assignment
+// also attributes the customer to the caller's ref is the API's decision, returned as
+// partnerOnboardingFeeAttributesToCaller; the screen only asks for the address and the fee and tells
+// the caller what the API will do. Both actions are audited server-side.
 export default function PartnerOnboardingFeeScreen(): JSX.Element {
-  usePartnerGuard();
+  usePartnerOnboardingFeeGuard();
 
+  const { user } = useSessionUser();
+  const { partnerOnboardingFeeAttributesToCaller } = onboardingFeeCapabilities(user);
+  const canViewPartnerCustomerOverview = partnerCustomerOverviewCapability(user);
   const { translate, translateError } = useSettingsContext();
   const { getOnboardingFeeAmounts, setPartnerOnboardingFee, removePartnerOnboardingFee } = useOnboardingFee();
 
@@ -190,7 +196,8 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
   }
 
   // Ask for confirmation first: removing takes the fee off the customer's account, so it is not a
-  // single-click action. The customer stays attributed to the partner's ref.
+  // single-click action. Removing touches only the fee: an attribution to a referral code that the
+  // assignment made stays.
   function requestRemove(data: RemoveFormData): void {
     setRemoveError(undefined);
     setRemoveNotice(undefined);
@@ -246,10 +253,9 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
   return (
     <StyledVerticalStack gap={6} full>
       <p className="text-dfxGray-700">
-        {translate(
-          'screens/partner',
-          'Enter the wallet address of your customer and the onboarding fee. The customer is attributed to your referral code.',
-        )}
+        {translate('screens/partner', 'Enter the wallet address of your customer and the onboarding fee.')}
+        {partnerOnboardingFeeAttributesToCaller &&
+          ` ${translate('screens/partner', 'The customer is attributed to your referral code.')}`}
       </p>
 
       <section ref={assignSectionRef} className="w-full flex flex-col gap-4">
@@ -369,9 +375,9 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
         {removeNotice && <p className="text-dfxGreen-100">{removeNotice}</p>}
       </section>
 
-      {/* Behind the switch partnerCustomerOverview: while it is off the list is not mounted, so it sends no request
-          and its "Set fee" and "Remove fee" do not exist; the two forms above work the same either way. */}
-      {FeatureFlags.partnerCustomerOverview && (
+      {/* Only when the API grants canViewPartnerCustomerOverview: without it the list is not mounted, so it sends no
+          request and its "Set fee" and "Remove fee" do not exist; the two forms above work the same either way. */}
+      {canViewPartnerCustomerOverview && (
         <PartnerCustomerOverview
           reloadKey={overviewKey}
           isSaving={isSaving}

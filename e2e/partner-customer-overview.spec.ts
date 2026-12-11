@@ -3,7 +3,8 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
 /**
  * E2E Visual Regression Tests: Partner customer overview
  *
- * Route: /partner/onboarding-fee (Partner only), the overview below the onboarding-fee forms.
+ * Route: /partner/onboarding-fee, the overview below the onboarding-fee forms; the synthetic /v2/user grants the
+ * capabilities canManagePartnerOnboardingFee and canViewPartnerCustomerOverview.
  *
  * Auth and data are fully synthetic: a JWT with role Partner is built in the test, and every `/v1` and `/v2`
  * request is answered by the test. No backend is needed. Unexpected requests are collected and asserted
@@ -212,6 +213,13 @@ async function installSyntheticApi(
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'English', symbol: 'EN' },
+        // The API's decisions for a Partner session: the screen and the overview follow them, not the role.
+        capabilities: {
+          canManagePartnerOnboardingFee: true,
+          partnerOnboardingFeeAttributesToCaller: true,
+          canManageAccountOnboardingFee: false,
+          canViewPartnerCustomerOverview: true,
+        },
       });
       return;
     }

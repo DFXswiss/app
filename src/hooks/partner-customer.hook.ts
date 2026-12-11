@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { FeatureFlags } from 'src/config/feature-flags';
 import { useGuardedApi } from './guarded-api.hook';
 
 // The answers of the read-only partner overview endpoints (`GET partner/customers`, `partner/customer` and
@@ -101,14 +100,9 @@ export interface PartnerCommissionSummary {
 }
 
 // Partner routes have no hook family in the SDK, so they go through the guarded API call like the
-// onboarding-fee routes. All three answer 404 while the onboarding-fee switch on the backend is off.
-// While the app's switch partnerCustomerOverview is off, every function refuses without a request.
-export const PARTNER_CUSTOMER_OVERVIEW_OFF = 'The partner customer overview is switched off.';
-
-function refuseWhileOff(): void {
-  if (!FeatureFlags.partnerCustomerOverview) throw new Error(PARTNER_CUSTOMER_OVERVIEW_OFF);
-}
-
+// onboarding-fee routes. All three answer 404 while the backend's switch partnerCustomerOverview is off. Whether
+// the overview is shown at all is the API's decision (capability canViewPartnerCustomerOverview); the screen does
+// not mount the overview without it, so no request is sent then.
 export function usePartnerCustomers(): {
   getCustomers: (skip: number, take: number) => Promise<PartnerCustomerList>;
   getCustomer: (address: string) => Promise<PartnerCustomerDetail>;
@@ -117,12 +111,10 @@ export function usePartnerCustomers(): {
   const { call } = useGuardedApi();
 
   async function getCustomers(skip: number, take: number): Promise<PartnerCustomerList> {
-    refuseWhileOff();
     return call<PartnerCustomerList>({ url: `partner/customers?skip=${skip}&take=${take}`, method: 'GET' });
   }
 
   async function getCustomer(address: string): Promise<PartnerCustomerDetail> {
-    refuseWhileOff();
     return call<PartnerCustomerDetail>({
       url: `partner/customer?address=${encodeURIComponent(address)}`,
       method: 'GET',
@@ -130,7 +122,6 @@ export function usePartnerCustomers(): {
   }
 
   async function getCommission(): Promise<PartnerCommissionSummary> {
-    refuseWhileOff();
     return call<PartnerCommissionSummary>({ url: 'partner/commission', method: 'GET' });
   }
 

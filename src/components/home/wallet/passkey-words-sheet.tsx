@@ -1,11 +1,30 @@
-import { useCallback, useState } from 'react';
+import {
+  checkRecoveryWord,
+  pickRecoveryChallenge,
+  RECOVERY_CHALLENGE_SIZE,
+  recoveryWordOptions,
+} from '@dfx.swiss/wallet';
+import { Fragment, useCallback, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeySheet from './passkey-sheet';
 
+// The voluntary self-check after the words were shown (gap analysis M-22): a few positions, each answered by choosing
+// among words of the same list (nothing is typed, so no keyboard learns a word). It is only an offer: Done closes the
+// sheet at any point, nothing is stored or sent, and a wrong answer only says so.
+interface SelfCheck {
+  positions: number[];
+  // Index into positions; equal to positions.length once every asked word was right.
+  step: number;
+  options: string[];
+  // Number of choices made so far; keys the feedback so every answer is announced.
+  answers: number;
+  // Whether any choice was wrong: then the end does not claim that every checked word was right at once.
+  missed: boolean;
+  result?: 'right' | 'wrong';
+}
+
 interface PasskeyWordsSheetProps {
   words?: string[];
-  // Shown under the words once they are revealed, e.g. the first address of the emergency export.
-  afterWords?: JSX.Element;
   note?: string;
   busy: boolean;
   returnFocus?: HTMLElement | null;
@@ -21,9 +40,8 @@ export const PASSKEY_WORDS_PASSWORD_HINT =
   'Next, enter the password of this wallet. The words then appear on this screen.';
 
 // The recovery words are offered only through this sheet and only on request: "Export recovery phrase" in the
-// settings, and the emergency link on the login screen (passkey-emergency-words.tsx), which works without
-// wallet-api. Nothing reminds of or requires this backup, on purpose (a business decision, not a defect; see "No forced
-// backup in the passkey wallet" in CONTRIBUTING.md).
+// settings of the open wallet. Nothing reminds of or requires this backup, on purpose (a business decision, not a
+// defect; see "No forced backup in the passkey wallet" in CONTRIBUTING.md).
 //
 // Every point is confirmed on its own before the words are even requested from the passkey.
 // The order runs from what the words are, to who may ask for them, to how they are kept, to the
@@ -61,7 +79,6 @@ const WARNINGS: { label: string; detail: string }[] = [
 
 export default function PasskeyWordsSheet({
   words,
-  afterWords,
   note,
   busy,
   returnFocus,
@@ -71,10 +88,11 @@ export default function PasskeyWordsSheet({
   onClose,
 }: PasskeyWordsSheetProps): JSX.Element {
   const { translate } = useSettingsContext();
-  const t = (key: string) => translate('screens/home', key);
+  const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
   // Lives only as long as this sheet: closing or cancelling unmounts it and every confirmation is gone.
   const [confirmed, setConfirmed] = useState<boolean[]>(() => WARNINGS.map(() => false));
   const [revealed, setRevealed] = useState(false);
+  const [check, setCheck] = useState<SelfCheck>();
   const [password, setPassword] = useState('');
   const allConfirmed = confirmed.every(Boolean);
   const passwordMissing = askPassword && password === '';
@@ -103,6 +121,7 @@ export default function PasskeyWordsSheet({
 
   function reveal(): void {
     setRevealed(true);
+    setCheck(undefined);
     if (!askPassword) {
       onReveal();
       return;
@@ -110,6 +129,22 @@ export default function PasskeyWordsSheet({
     // The field empties at once: a wrong password is typed again, a right one is not kept.
     onReveal(password);
     setPassword('');
+  }
+
+  function startCheck(list: string[]): void {
+    const positions = pickRecoveryChallenge(list, Math.min(RECOVERY_CHALLENGE_SIZE, list.length));
+    setCheck({ positions, step: 0, options: recoveryWordOptions(list, positions[0]), answers: 0, missed: false });
+  }
+
+  function answer(list: string[], current: SelfCheck, option: string): void {
+    const answers = current.answers + 1;
+    if (!checkRecoveryWord(list, current.positions[current.step], option)) {
+      setCheck({ ...current, answers, missed: true, result: 'wrong' });
+      return;
+    }
+    const step = current.step + 1;
+    const options = step < current.positions.length ? recoveryWordOptions(list, current.positions[step]) : [];
+    setCheck({ ...current, step, options, answers, result: 'right' });
   }
 
   return (
@@ -120,8 +155,85 @@ export default function PasskeyWordsSheet({
           {t(note)}
         </p>
       )}
-      {shown ? (
-        <>
+      {/* Keyed fragments: switching between the words and the check mounts a new heading, which takes the focus
+          (the clicked button is gone after the switch). */}
+      {shown && check ? (
+        <Fragment key="check">
+          <h3 ref={focusOnMount} tabIndex={-1} className="mt-2 text-base font-semibold focus-visible:outline-none">
+            {t('Check your words')}
+          </h3>
+          <p className="my-3 text-sm leading-[1.43] text-dfxGray-800">
+            {t('Look at your paper, not at a screen, and choose the word at each position. You can stop at any time.')}
+          </p>
+          {check.step < check.positions.length ? (
+            <fieldset data-testid="passkey-recovery-check" disabled={busy}>
+              <legend
+                key={check.step}
+                ref={check.step > 0 ? focusOnMount : undefined}
+                tabIndex={-1}
+                className="mb-2 text-[15px] font-semibold focus-visible:outline-none"
+              >
+                {t('Word no. {{position}}?', { position: String(check.positions[check.step]) })}
+              </legend>
+              <div className="grid grid-cols-2 gap-2">
+                {check.options.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    className={`${button} border border-dfxGray-500 bg-white font-mono`}
+                    onClick={() => answer(shown, check, option)}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          ) : (
+            <p
+              ref={focusOnMount}
+              tabIndex={-1}
+              data-testid="passkey-recovery-check-passed"
+              className="text-[15px] font-semibold focus-visible:outline-none"
+            >
+              {check.missed
+                ? t('You found every word, but not all at the first try. Correct those words on your paper.')
+                : t('All words you checked are correct.')}
+            </p>
+          )}
+          <p
+            data-testid="passkey-recovery-check-feedback"
+            role="status"
+            className="mt-3 min-h-[20px] text-sm leading-[1.43]"
+          >
+            {/* A new node per answer, so a screen reader announces a second wrong answer as well. */}
+            {check.result === 'wrong' && (
+              <span key={check.answers} className="text-dfxRedBlue-400">
+                {t('That is not right. Look at your paper again.')}
+              </span>
+            )}
+            {check.result === 'right' && check.step < check.positions.length && (
+              <span key={check.answers}>{t('Correct.')}</span>
+            )}
+          </p>
+          <div className="mt-4 grid grid-cols-[1fr_1.4fr] gap-2">
+            <button
+              className={`${button} border border-dfxGray-500 bg-white`}
+              disabled={busy}
+              onClick={() => setCheck(undefined)}
+            >
+              {t('Show the words again')}
+            </button>
+            <button
+              className={`${button} bg-dfxBlue-800 text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
+              disabled={busy}
+              onClick={onDone}
+            >
+              {t('Done')}
+            </button>
+          </div>
+        </Fragment>
+      ) : shown ? (
+        <Fragment key="words">
           <h3 ref={focusOnMount} tabIndex={-1} className="mt-2 text-base font-semibold focus-visible:outline-none">
             {t('Your 12 recovery words')}
           </h3>
@@ -138,7 +250,6 @@ export default function PasskeyWordsSheet({
               </li>
             ))}
           </ol>
-          {afterWords}
           <div
             data-testid="passkey-recovery-reminder"
             role="note"
@@ -149,16 +260,27 @@ export default function PasskeyWordsSheet({
               'Write the words down on paper in this order and check each one. Do not copy them, take a screenshot or store them on a device. Keep the paper safe and never show it to anyone. DFX will never ask for these words.',
             )}
           </div>
+          <p id="passkey-words-check-offer" className="mt-4 text-sm leading-[1.43] text-dfxGray-800">
+            {t('Would you like to check that you wrote them down correctly?')}
+          </p>
           <button
-            className={`${button} mt-5 w-full bg-dfxBlue-800 text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
+            className={`${button} mt-2 w-full border border-dfxGray-500 bg-white`}
+            aria-describedby="passkey-words-check-offer"
+            disabled={busy}
+            onClick={() => startCheck(shown)}
+          >
+            {t('Check my words')}
+          </button>
+          <button
+            className={`${button} mt-2 w-full bg-dfxBlue-800 text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
             disabled={busy}
             onClick={onDone}
           >
             {t('Done')}
           </button>
-        </>
+        </Fragment>
       ) : (
-        <>
+        <Fragment key="warnings">
           <p className="my-3 text-sm leading-[1.43] text-dfxGray-800">
             {t(
               'Your 12 recovery words are the master key to this wallet. Read each point and confirm it. Only then can you show the words.',
@@ -228,7 +350,7 @@ export default function PasskeyWordsSheet({
               {t('Show recovery phrase')}
             </button>
           </div>
-        </>
+        </Fragment>
       )}
     </PasskeySheet>
   );

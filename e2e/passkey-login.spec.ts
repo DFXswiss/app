@@ -91,6 +91,8 @@ test.describe('Passkey login', () => {
     const sentence = page.getByText('Something went wrong. Please try again.', { exact: true });
     await expect(sentence).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    // Try again already creates the wallet again; the error card of a registration has no second way to it.
+    await expect(page.getByRole('button', { name: 'Open a new account' })).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-error.png', { fullPage: true });
   });
@@ -169,6 +171,12 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Open a new account' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
     await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
+    // Self-custody as plain text and a help link (M-22); nothing to tick before Create wallet.
+    await expect(page.getByTestId('passkey-welcome-custody')).toContainText('You alone hold your bitcoin.');
+    await expect(
+      page.getByRole('link', { name: 'How to open your wallet with your 12 words, without DFX' }),
+    ).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
     await repaintVisibleStage(page.getByTestId('passkey-flow'));
     await expect(page).toHaveScreenshot('passkey-login-welcome.png', { fullPage: true });
 
@@ -651,6 +659,7 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Too many attempts. Please wait a while and try again.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open a new account' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-password-login-rate-limited.png', { fullPage: true });
   });
 
