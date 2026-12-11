@@ -59,6 +59,7 @@ import {
   type WalletCurrency,
 } from './passkey-price';
 import { sendReview } from './passkey-send-review';
+import { lockWallet } from './passkey-guard';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
   clearDeskSendProgress,
@@ -855,6 +856,12 @@ export default function PasskeyDesk({
     setOpenPasskey(undefined);
     dfxAccount.disconnect().catch(() => undefined);
   };
+  // Sign out: locks the wallet, ends its wallet-api session and the DFX account session the passkey opened.
+  const signOut = () => {
+    closeSheet();
+    lockWallet('signed-out');
+    dfxAccount.disconnect().catch(() => undefined);
+  };
   const startAnother = () => {
     // A confirmed send still holds this passkey. Wiping the ring now would drop it before submission.
     if (getDeskSend()?.operation) return;
@@ -1350,6 +1357,7 @@ export default function PasskeyDesk({
       {sheet === 'settings' && (
         <PasskeySettingsSheet
           busy={busy || submissionPending}
+          onSignOut={signOut}
           currency={currentSymbol}
           onCurrencyChange={(symbol) => {
             setCurrentSymbol(symbol);
