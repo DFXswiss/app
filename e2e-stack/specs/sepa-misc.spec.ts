@@ -148,6 +148,13 @@ function buildMinimalCamt053(opts: {
 </Document>`;
 }
 
+/** The one entry reference (Ntry/AcctSvcrRef) of a camt.053 file, which the API stores as bank_tx.accountServiceRef. */
+function acctSvcrRef(xml: string): string {
+  const refs = [...new Set([...xml.matchAll(/<AcctSvcrRef>([^<]+)<\/AcctSvcrRef>/g)].map((match) => match[1]))];
+  expect(refs, 'the camt.053 file must carry exactly one entry reference').toHaveLength(1);
+  return refs[0];
+}
+
 async function fillSepaManualRequiredFields(
   page: Page,
   opts: { accountIban: string; counterpartyIban: string },
@@ -301,15 +308,20 @@ test.describe('SEPA + misc e2e', () => {
     expect(status, `POST /bankTx must succeed: HTTP ${status} -- ${body.slice(0, 400)}`).toBeGreaterThanOrEqual(200);
     expect(status, `POST /bankTx must succeed: HTTP ${status} -- ${body.slice(0, 400)}`).toBeLessThan(300);
 
-    await expect(page.getByText('Uploaded', { exact: true })).toBeVisible({ timeout: 15000 });
-    const row = await waitForRow<{ id: number; remittanceInfo: string | null }>(
-      `SELECT id, "remittanceInfo" AS "remittanceInfo" FROM bank_tx
-       WHERE "remittanceInfo" = $1 OR "accountServiceRef" LIKE $2
-       ORDER BY id DESC LIMIT 1`,
-      [remittance, 'e2e-%'],
+    // A successful upload clears the chosen file, so the file name goes and Next is disabled again (the "Uploaded"
+    // mark next to the title is always in the page and only fades in, so its visibility proves nothing).
+    await expect(page.getByText('e2e-sepa.xml')).toHaveCount(0, { timeout: 15000 });
+    await expect(nextBtn).toBeDisabled();
+    // The row of exactly this file: the API answers 2xx for an already stored reference without storing a row, so
+    // the lookup goes by the unique reference this file carries, not by a marker an earlier run may have used.
+    // Only the remittance is compared: the API reads amount and currency from TxDtls/Amt, which this minimal file
+    // leaves out (the camt.053 builder of /sepa/manual writes it, and that case checks both).
+    const row = await waitForRow<{ remittanceInfo: string | null }>(
+      `SELECT "remittanceInfo" AS "remittanceInfo" FROM bank_tx WHERE "accountServiceRef" = $1`,
+      [acctSvcrRef(xml)],
       20000,
     );
-    expect(row.id).toBeGreaterThan(0);
+    expect(row.remittanceInfo).toBe(remittance);
   });
 
   // ---------------------------------------------------------------------------
@@ -389,16 +401,19 @@ test.describe('SEPA + misc e2e', () => {
     // A successful upload empties the form (the "Uploaded" mark next to the title is always in the page and only
     // fades in, so its visibility proves nothing).
     await expect(remittanceInput).toHaveValue('', { timeout: 15000 });
-    // The row of exactly this upload: its remittance marker, the reference the builder generated (a version 4 UUID)
-    // and the amount and currency of the form (EUR is the form's default).
-    const row = await waitForRow<{ id: number; accountServiceRef: string; amount: string; currency: string }>(
-      `SELECT id, "accountServiceRef" AS "accountServiceRef", amount::text AS amount, currency FROM bank_tx
-       WHERE "remittanceInfo" = $1
-       ORDER BY id DESC LIMIT 1`,
-      [`E2E-MANUAL-${remittanceTag}`],
+    // The row of exactly this upload, found by the reference the builder generated into the file the browser sent
+    // (a version 4 UUID, unique per upload; the remittance marker can repeat in a later run against the same
+    // database), with the remittance, amount and currency of the form (EUR is the form's default).
+    const sentFile = bankTxRes.request().postDataBuffer()?.toString('utf8') ?? '';
+    const reference = acctSvcrRef(sentFile);
+    expect(reference).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    const row = await waitForRow<{ remittanceInfo: string | null; amount: string; currency: string }>(
+      `SELECT "remittanceInfo" AS "remittanceInfo", amount::text AS amount, currency FROM bank_tx
+       WHERE "accountServiceRef" = $1`,
+      [reference],
       20000,
     );
-    expect(row.accountServiceRef).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(row.remittanceInfo).toBe(`E2E-MANUAL-${remittanceTag}`);
     expect(Number(row.amount)).toBe(42.5);
     expect(row.currency).toBe('EUR');
   });
