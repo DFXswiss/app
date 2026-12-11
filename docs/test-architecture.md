@@ -1142,14 +1142,19 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   camera, which plays a video of the QR code of a key made in the test (`e2e-stack/specs/fixtures/qr-camera.ts`), so
   a green run does not prove how a real camera or lens reads a code. It does not prove spending from a private-key
   wallet either, which the app does not offer yet.
-  `e2e-stack/specs/passkey-portfolio.spec.ts` runs against the same harness and needs a wallet-api with
-  `portfolioHistory` and `assetList` on (its first case checks that). It does not show the syncing state of a new
-  account (it lasts until the next run of the `portfolio` job, so a screen check would race the job), a stale answer
-  (it needs the job or the chain tip to stop for two minutes), or Ethereum and Spark assets (their families are off
-  in wallet-api's `loc` environment); a green run proves none of them, and its values come from the price mock.
+  `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
+  (`scripts/build.sh dev`, `dev.json`) on `http://localhost:3003` against wallet-api in its `dev` environment
+  (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because
+  wallet-api's `loc` environment keeps `portfolioHistory` and `assetList` off and has no switch to turn them on; its
+  first case checks that both are on. A green run therefore proves the desk of the DEV build, not of the loc app, and
+  it proves wallet-api with every switch of its `dev` environment on, not with the `loc` set. It does not show the
+  syncing state of a new account (it lasts until the next run of the `portfolio` job, so a screen check would race
+  the job), a stale answer (it needs the job or the chain tip to stop for two minutes), or Ethereum and Spark assets
+  (their families are off in wallet-api's `dev` environment); a green run proves none of them, and its values come
+  from the price mock.
   The EUR and CHF balances of a linked DFX account (assets `fiat:EUR` and `fiat:CHF` of the source `fiat`,
-  wallet-api#119) have no real case either: one needs wallet-api's switches `fiatBalances` and `dfxHistory` on in
-  `loc` and a linked DFX account with fiat balances in the harness's API, which the harness cannot produce; only the
+  wallet-api#119) have no real case either: one needs wallet-api's switches `fiatBalances` and `dfxHistory` on (they
+  are in `dev`) and a linked DFX account with fiat balances in the harness's API, which the harness cannot produce; only the
   unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` and the visual state `passkey-home-fiat`
   of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
   real test.
