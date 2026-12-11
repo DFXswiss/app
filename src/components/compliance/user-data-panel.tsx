@@ -18,7 +18,7 @@ import { canReactivateAccount, DEACTIVATED_STATUS } from 'src/util/account-react
 import { canMergeAccounts } from 'src/util/account-merge.util';
 import { appOrigin } from 'src/util/app-origin';
 import { display, formatBirthday, formatDate, formatDateTime, Primitive, refName } from 'src/util/compliance-helpers';
-import { accountOnboardingFeeCapability } from 'src/util/onboarding-fee-capability.util';
+import { onboardingFeeCapabilities } from 'src/util/onboarding-fee-capability.util';
 import { canManageRiskStatus } from 'src/util/risk-status.util';
 import { editableTextFields } from 'src/util/user-data-edit.util';
 
@@ -362,7 +362,7 @@ export function UserDataPanel({
             {userDataId !== undefined &&
               rowIsThisAccount &&
               onAccountAccessChanged &&
-              accountOnboardingFeeCapability(staffUser).available && (
+              onboardingFeeCapabilities(staffUser).canManageAccountOnboardingFee && (
                 <OnboardingFeeEditor userDataId={userDataId} users={users} onChanged={onAccountAccessChanged} />
               )}
             {userDataId !== undefined &&
