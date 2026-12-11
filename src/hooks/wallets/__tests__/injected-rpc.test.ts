@@ -8,6 +8,7 @@ jest.mock('viem', () => {
   return jest.requireActual('viem');
 });
 
+import BigNumber from 'bignumber.js';
 import {
   callToken,
   checkAddress,
@@ -1279,5 +1280,172 @@ describe('submitTransaction', () => {
 
   it('fails without a wallet', async () => {
     await expect(submitTransaction(undefined, transaction)).rejects.toThrow('Provider not set or invalid');
+  });
+});
+
+// Expected values measured with web3 1.10.4 from develop's node_modules (utils.hexToNumber, utils.toBN,
+// eth.getChainId, eth.sendTransaction and a contract's send, each with a replaced EIP-1193 wallet).
+describe('numbers and senders as web3 1.10.4 gave them', () => {
+  const numberToBn = (json: string, text: string) =>
+    `Error: [number-to-bn] while converting number ${json} to BN.js instance, error: invalid number value. Value must be an integer, hex string, BN or BigNumber instance. Note, decimals are not supported. Given value: "${text}"`;
+
+  it.each([
+    ['0x', 0],
+    ['-0x', 0],
+    ['-0x1', -1],
+    ['0X10', 16],
+    ['0x1fffffffffffff', 9007199254740991],
+    ['-0x1fffffffffffff', -9007199254740991],
+    ['0x10000000000000', 4503599627370496],
+    [-5, -5],
+    [2 ** 53 - 1, 9007199254740991],
+  ])('reads the chain id %p as %p', async (value, number) => {
+    await expect(getChainId(answering({ eth_chainId: value }))).resolves.toBe(number);
+  });
+
+  it('reads every item of a chain id list', async () => {
+    await expect(getChainId(answering({ eth_chainId: ['0x1'] }))).resolves.toEqual([1]);
+    await expect(getChainId(answering({ eth_chainId: [] }))).resolves.toEqual([]);
+  });
+
+  it.each(['0x20000000000000', '-0x20000000000000', '0xffffffffffffffffff', 2 ** 53, -(2 ** 53)])(
+    'refuses the chain id %p, which a number cannot hold exactly',
+    async (value) => {
+      await expect(getChainId(answering({ eth_chainId: value }))).rejects.toThrow(
+        'Number can only safely store up to 53 bits',
+      );
+    },
+  );
+
+  it.each([
+    [1.5, '1.5', '1.5'],
+    [true, 'true', 'true'],
+    [1e21, '1e+21', '1e+21'],
+    [Infinity, 'null', 'Infinity'],
+    [{}, '{}', '[object Object]'],
+  ])('refuses the chain id %p with the text of web3', async (value, json, text) => {
+    await expect(getChainId(answering({ eth_chainId: value }))).rejects.toThrow(numberToBn(json, text));
+  });
+
+  it.each([
+    ['an array', ['0x1'], '["0x1"]', '0x1'],
+    ['an empty array', [], '[]', ''],
+    ['undefined', undefined, 'undefined', 'undefined'],
+    ['an object without mul', { toString: () => '12' }, '{}', '12'],
+    ['a BigNumber with decimals', new BigNumber(1.5), '"1.5"', '1.5'],
+  ])('refuses %s as a number with the text of web3', (_case, value, json, text) => {
+    expect(() => toBigInt(value)).toThrow(numberToBn(json, text));
+  });
+
+  it('refuses null as a number with the TypeError web3 passed on', () => {
+    expect(() => toBigInt(null)).toThrow(
+      `TypeError: Cannot read properties of null (reading 'toString') Given value: "null"`,
+    );
+  });
+
+  it.each([
+    ['a BigNumber', new BigNumber(12), 12n],
+    ['a negative BigNumber', new BigNumber(-7), -7n],
+    ['an object with mul', { mul: () => undefined, toString: () => '12' }, 12n],
+  ])('reads %s as a number', (_case, value, number) => {
+    expect(toBigInt(value)).toBe(number);
+  });
+
+  it('reads a gas used of 0x in a receipt as 0', async () => {
+    const receipt = minedReceipt({ status: '0x0', gasUsed: '0x' });
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: receipt });
+
+    const error = await sendTransaction(wallet, { from: ADDRESS, to: TOKEN, value: '1' }).catch((e) => e);
+    expect(error.message).toMatch(/^Transaction has been reverted by the EVM:\n/);
+    expect(error.receipt.gasUsed).toBe(0);
+  });
+
+  it.each([
+    ['a gas used of 2^53', { gasUsed: '0x20000000000000' }],
+    ['a gas used with decimals', { gasUsed: 1.5 }],
+    ['a gas used of true', { gasUsed: true }],
+  ])('fails to check a receipt with %s', async (_case, fields) => {
+    skipWaits();
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: minedReceipt(fields) });
+
+    await expect(sendTransaction(wallet, { from: ADDRESS, to: TOKEN, value: '1' })).rejects.toThrow(
+      'Failed to check for transaction receipt:\n{}',
+    );
+  });
+
+  describe('the sender of a coin transaction', () => {
+    const NO_SENDER = 'The send transactions "from" field must be defined!';
+    const invalid = (address: string) =>
+      `Provided address ${address} is invalid, the capitalization checksum test failed, or it's an indirect IBAN address which can't be converted.`;
+
+    it.each([
+      ['missing', {}],
+      ['empty', { from: '' }],
+      ['null', { from: null }],
+      ['false', { from: false }],
+    ])('must be given: %s is refused before the wallet is asked', async (_case, fields) => {
+      const wallet = answering({});
+
+      await expect(sendTransaction(wallet, { ...fields, to: TOKEN, value: '1' })).rejects.toThrow(NO_SENDER);
+      expect(wallet.request).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['an invalid recipient', { from: '0x12', to: '0x34', value: '1' }, invalid('0x34')],
+      ['an invalid value', { from: '0x12', to: TOKEN, value: 'abc' }, 'Given input "abc" is not a number.'],
+      ['an invalid recipient and no sender', { from: '', to: '0x34', value: '1' }, invalid('0x34')],
+      ['an invalid value and no sender', { from: '', to: TOKEN, value: 'abc' }, 'Given input "abc" is not a number.'],
+      ['a sender that is no address', { from: '0x12', to: TOKEN, value: '1' }, invalid('0x12')],
+    ])('is checked after the recipient and the numbers: %s', async (_case, transaction, message) => {
+      const wallet = answering({});
+
+      await expect(sendTransaction(wallet, transaction)).rejects.toThrow(message);
+      expect(wallet.request).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the number 0', 0],
+      ['the number 5', 5],
+      ['an object', { a: 1 }],
+    ])('is handed over as it is when it is %s', async (_case, from) => {
+      const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: minedReceipt() });
+
+      await expect(sendTransaction(wallet, { from, to: TOKEN, value: '1' })).resolves.toBe(HASH);
+      expect(wallet.request.mock.calls[0][0]).toEqual({
+        method: 'eth_sendTransaction',
+        params: [{ from, to: TOKEN.toLowerCase(), value: '0x1' }],
+      });
+    });
+  });
+
+  describe('the sender of a token transaction', () => {
+    const token = { maxPriorityFeePerGas: null, maxFeePerGas: null, gasPrice: undefined, data: '0x', to: TOKEN };
+
+    it.each([
+      ['missing', {}],
+      ['empty', { from: '' }],
+      ['null', { from: null }],
+      ['0', { from: 0 }],
+    ])('must be given: %s is refused with the text of the contract', async (_case, fields) => {
+      const wallet = answering({});
+
+      await expect(sendTransaction(wallet, { ...fields, ...token }, true)).rejects.toThrow(
+        'No "from" address specified in neither the given options, nor the default options.',
+      );
+      expect(wallet.request).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['5', 5],
+      ['0x12', '0x12'],
+      ['an object', { a: 1 }],
+    ])('must be an address: %s is refused with the address text', async (_case, from) => {
+      const wallet = answering({});
+
+      await expect(sendTransaction(wallet, { from, ...token }, true)).rejects.toThrow(
+        `Provided address ${from} is invalid, the capitalization checksum test failed, or it's an indirect IBAN address which can't be converted.`,
+      );
+      expect(wallet.request).not.toHaveBeenCalled();
+    });
   });
 });

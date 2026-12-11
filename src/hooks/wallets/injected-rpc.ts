@@ -24,6 +24,9 @@ const ERC20 = ERC20_ABI as unknown as Abi;
 const HEX = /^(-)?0x[0-9a-f]*$/i;
 const ADDRESS = /^(0x)?[0-9a-f]{40}$/i;
 const NO_TOKEN_ADDRESS = "This contract object doesn't have address set yet, please set an address first.";
+const NO_SENDER = 'The send transactions "from" field must be defined!';
+const NO_TOKEN_SENDER = 'No "from" address specified in neither the given options, nor the default options.';
+const SAFE_LIMIT = 2n ** 53n;
 
 // web3 polled for the receipt every second and gave up after 750 polls
 export const RECEIPT_POLL_INTERVAL = 1000;
@@ -154,15 +157,43 @@ export function checkAddress(address: string): void {
   inputAddress(address);
 }
 
+// web3 read the value with toBN and gave it as a number only while BN.js could, below 2^53 either side of 0
 function hexToNumber(value: any): any {
   if (!value) return value;
   if (typeof value === 'string' && !HEX.test(value))
     throw new Error(`Given value "${value}" is not a valid hex string.`);
-  return Number(value);
+  const number = toBigInt(value);
+  if (number >= SAFE_LIMIT || number <= -SAFE_LIMIT) throw new Error('Number can only safely store up to 53 bits');
+  return Number(number);
 }
 
-/** A number as web3's toBN read it: hex with 0x, decimal, or hex digits that are no decimal number; empty is 0. */
-export function toBigInt(value: string | number): bigint {
+function numberToBnError(value: unknown): Error {
+  return new Error(
+    `Error: [number-to-bn] while converting number ${JSON.stringify(value)} to BN.js instance, error: invalid number value. Value must be an integer, hex string, BN or BigNumber instance. Note, decimals are not supported. Given value: "${value}"`,
+  );
+}
+
+/**
+ * A number as web3's toBN read it: hex with 0x, decimal, or hex digits that are no decimal number; empty is 0. Of
+ * everything else only a BN or BigNumber object with an integer value is a number.
+ */
+export function toBigInt(value: unknown): bigint {
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    // web3's toBN asked null for its toString and passed the TypeError on with the value
+    if (value === null) {
+      throw new Error(`TypeError: Cannot read properties of null (reading 'toString') Given value: "null"`);
+    }
+    const object = value as any;
+    const isNumberObject =
+      typeof object === 'object' &&
+      !object.pop &&
+      !object.push &&
+      (object.mul || object.dividedToIntegerBy) &&
+      /^-?[0-9]+$/.test(object.toString(10));
+    if (!isNumberObject) throw numberToBnError(value);
+    return BigInt(object.toString(10));
+  }
+
   const text = String(value).toLowerCase().trim();
   const hexPrefixed = text.startsWith('0x') || text.startsWith('-0x');
   let digits = text.replace(/^0x/, '');
@@ -178,9 +209,7 @@ export function toBigInt(value: string | number): bigint {
   } else if (decimal && !hexPrefixed) {
     number = BigInt(digits);
   } else {
-    throw new Error(
-      `Error: [number-to-bn] while converting number ${JSON.stringify(value)} to BN.js instance, error: invalid number value. Value must be an integer, hex string, BN or BigNumber instance. Note, decimals are not supported. Given value: "${value}"`,
-    );
+    throw numberToBnError(value);
   }
   return negative ? -number : number;
 }
@@ -271,14 +300,28 @@ function signInput(data: string): string {
   return HEX.test(data) ? data : stringToHex(data.replace(/^\u0000+/, '').replace(/\u0000+$/, ''));
 }
 
+// As web3's formatter: the recipient and the numbers first, then the sender, which is left as it is when it is a
+// number or an object and must not be empty.
 function inputTransaction(transaction: Record<string, unknown>): Record<string, unknown> {
   const options = { ...transaction };
-  options.from = inputAddress(options.from as string);
   if (options.to) options.to = inputAddress(options.to as string);
   for (const key of ['gasPrice', 'value', 'maxPriorityFeePerGas', 'maxFeePerGas']) {
     if (options[key] !== undefined) options[key] = numberToHex(options[key]);
   }
+
+  const from = options.from;
+  if (typeof from !== 'number' && !(from && typeof from === 'object')) {
+    if (!from) throw new Error(NO_SENDER);
+    options.from = inputAddress(from as string);
+  }
   return options;
+}
+
+// web3's contract send refused a sender that is no address with the address error (the caller checks that before it
+// encodes the function, with checkAddress, as web3 did) and an empty one with the contract's error
+function checkTokenSender(from: unknown): void {
+  if (!from) throw new Error(NO_TOKEN_SENDER);
+  inputAddress(from as string);
 }
 
 // A reverted transaction has no logs, and of a successful one only the hash is used, so the logs stay as they came.
@@ -382,7 +425,10 @@ export function sendTransaction(
   token = false,
 ): Promise<string> {
   return withInput(
-    () => inputTransaction(transaction),
+    () => {
+      if (token) checkTokenSender(transaction.from);
+      return inputTransaction(transaction);
+    },
     (options) =>
       rpc(provider, 'eth_sendTransaction', [options])
         .then((hash) => waitForReceipt(provider, hash, token))

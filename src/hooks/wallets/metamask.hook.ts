@@ -321,6 +321,8 @@ export function useMetaMask(): MetaMaskInterface {
         adjustedAmount = amount.multipliedBy(Math.pow(10, decimals as any)).toFixed();
       }
 
+      // web3's contract send refused a sender that is no address before it encoded the function, an empty one after
+      if (from) checkAddress(from);
       const data = encodeTransfer(to, adjustedAmount);
       // web3's contract send left out a gas price that is not set or zero
       return sendMinedTransaction(

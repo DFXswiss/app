@@ -684,6 +684,26 @@ describe('createTransaction', () => {
     ).rejects.toThrow("This contract object doesn't have address set yet, please set an address first.");
     expect(ethereum.request).not.toHaveBeenCalled();
   });
+
+  // as web3 1.10.4's contract send: a sender that is no address fails before the transfer is encoded, an empty one after
+  it.each([
+    ['an empty sender', '', TO, 'No "from" address specified in neither the given options, nor the default options.'],
+    ['an empty sender and a wrong recipient', '', '0x34', 'invalid address (argument="address", value="0x34"'],
+    ['a sender that is no address', '0x12', TO, 'Provided address 0x12 is invalid'],
+    ['a sender and a recipient that are no addresses', '0x12', '0x34', 'Provided address 0x12 is invalid'],
+  ])('refuses a token transfer with %s before asking the wallet', async (_case, from, to, message) => {
+    await expect(
+      setup().createTransaction(new BigNumber(1500000), token, from, to, { isWeiAmount: true }),
+    ).rejects.toThrow(message);
+    expect(ethereum.request).not.toHaveBeenCalled();
+  });
+
+  it('refuses a coin transfer without a sender before asking the wallet', async () => {
+    await expect(setup().createTransaction(new BigNumber(1000), coin, '', TO, { isWeiAmount: true })).rejects.toThrow(
+      'The send transactions "from" field must be defined!',
+    );
+    expect(ethereum.request).not.toHaveBeenCalled();
+  });
 });
 
 describe('sendTransaction', () => {
