@@ -3680,9 +3680,11 @@ describe('PasskeyDesk', () => {
       });
 
       await browse('/wallet');
+      // Another DFX session is open now, so the sell page signs in itself, and that sign-in fails.
+      mockOwnSession = false;
       mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
       await browse('/wallet/sell');
-      expect(within(page('Send')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      expect(within(page('Sell')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
       await browse('/wallet');
       expect(screen.queryByTestId('passkey-fiat-dfx')).not.toBeInTheDocument();
     });
