@@ -71,7 +71,9 @@ klappt die Ansicht wieder ein.
 ![Aufgeklappte Wallet mit Zeitraumauswahl, Bitcoin-Bestand und Schaltfläche Copy address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-expanded-chromium-darwin.png)
 
 Wenn die Bitcoin-Kontodaten vorübergehend fehlen, markiert die Wallet die betreffenden Werte als nicht verfügbar
-und zeigt die Fehlermeldung. Die Wallet-Adresse bleibt sichtbar, sofern sie bereits verfügbar ist.
+und zeigt die Fehlermeldung. Die Wallet-Adresse bleibt sichtbar, sofern wallet-api ihren Empfangsindex schon
+genannt hat; vorher steht in der Bitcoin-Zeile **The receive address is not known yet. Please try again in a few
+seconds.**
 
 ![Aufgeklappte Wallet bei nicht verfügbaren Bitcoin-Kontodaten](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-bitcoin-offline-chromium-darwin.png)
 
@@ -81,6 +83,17 @@ zeigt seinen Status unter dem Datum.
 ![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-darwin.png)
 
 ![Erweiterter Verlauf nach der Auswahl von Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-darwin.png)
+
+Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen über dem Verlauf unter **Outgoing payments**,
+mit dem Status von wallet-api: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie noch nicht
+angenommen), **Sent, waiting for confirmation**, **Refused by the Bitcoin network** oder **Could not be sent**. Die
+Liste kommt aus der Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem
+Neuladen oder einer neuen Anmeldung da; die App hält dafür nichts selbst fest. Eine bestätigte Zahlung steht im
+Verlauf, nicht in dieser Liste. Ein Eintrag öffnet seine Transaktionsseite mit demselben Status.
+
+![Startseite mit Outgoing payments: eine Zahlung wird gesendet, eine wurde vom Netzwerk abgelehnt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-chromium-linux.png)
+
+![Transaktionsseite einer Zahlung, die wallet-api noch sendet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-sending-chromium-linux.png)
 
 Ohne bisherige Transaktionen zeigt der Verlauf **No transactions yet.**
 
@@ -95,6 +108,15 @@ Wenn weitere Einträge gerade geladen werden, siehst du Platzhalter. Falls das L
 Wähle in der Wallet **Receive**, um deine Bitcoin-Adresse mit QR-Code zu öffnen. Mit **Copy** kopierst du die
 vollständige Adresse. **Share** erscheint, wenn dein Browser das Teilen unterstützt. Einen eigenen Hinweistext
 neben dem QR-Code gibt es im Erfolgsfall nicht.
+
+Welche Adresse gezeigt wird, wählt wallet-api: Das Gerät schickt seine ersten 50 Empfangsadressen
+(`BitcoinSend.receiveAccount()`), wallet-api sucht die erste unbenutzte und nennt ihren Index. Das Gerät leitet die
+Adresse an diesem Index selbst ab und nimmt die Antwort nur an, wenn der Index eine ganze Zahl von 0 bis 49 ist und
+die genannte Adresse mit der eigenen übereinstimmt. Hat wallet-api noch keinen Index genannt, zeigt die Seite keine
+Adresse, sondern **The receive address is not known yet. Please try again in a few seconds.** Solange wallet-api die
+Wallet noch synchronisiert, fragt die App bis zu zwölfmal im Abstand von fünf Sekunden nach.
+
+![Empfangsseite, bevor wallet-api einen Empfangsindex genannt hat](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-pending-chromium-linux.png)
 
 Die Kachel **Bank purchase** führt nach erfolgreicher DFX-Anmeldung zur DFX-Kaufseite (/buy), als neuer Eintrag im
 Verlauf: **Zurück** im Browser führt wieder hierher. Sie bleibt in jedem Zustand
@@ -171,8 +193,18 @@ or paste or enter the address below.** und der Schaltfläche **Allow camera**. D
 
 ![Telefon bei abgelehnter Kamera mit Allow camera und den vier Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-denied-chromium-darwin.png)
 
-Kann der Browser keinen QR-Code lesen, steht **QR scanning is not available in this browser.** Es gibt dann
-keine Schaltfläche **Allow camera**.
+Jeder Browser mit Kamera scannt: mit seinem eigenen `BarcodeDetector`, wo dieser QR-Codes liest (Chromium auf
+Android, ChromeOS und macOS), sonst mit dem QR-Decoder der App (jsQR; Safari, Firefox, Chrome unter Windows und
+Linux, Webviews). Beide lesen die Bilder der Kamera nur auf dem Gerät.
+
+Kann die Seite gar keine Kamera öffnen, sagt die Fläche warum, ohne Schaltfläche **Allow camera**; die vier Kacheln
+bleiben darunter:
+
+- Die Seite läuft ohne sichere Verbindung (HTTP): **QR scanning needs a secure connection (HTTPS). Paste or enter
+  the address below.**
+- Das Gerät hat keine Kamera: **No camera was found. Paste or enter the address below.**
+- Der Browser oder die Webview gibt Seiten keinen Zugriff auf die Kamera: **QR scanning is not available in this
+  browser.**
 
 ![Desktop ohne QR-Scannen im Browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-scan-unsupported-chromium-darwin.png)
 
@@ -214,8 +246,9 @@ Feld passen, mindestens auf 16 px. Die Einheit **sats** liegt rechts im Feld.
 
 **Send everything** ist eine einfache Schaltfläche. Sie setzt den Modus und zeigt **The network fee is taken
 from the amount.** statt einer Zahl, in einem Kasten von der Grösse des Betragsfelds und auf höchstens zwei
-Zeilen. **Continue** bleibt deaktiviert, bis der Betrag eine ganze Zahl über 0
-ist oder alles gesendet wird. Eine 0 zeigt **Enter an amount above 0 sats.**
+Zeilen. **Continue** bleibt deaktiviert, bis der Betrag eine ganze Zahl ist
+oder alles gesendet wird. Ob ein Betrag bezahlt werden kann (0, Staub, mehr als das Guthaben), entscheidet
+wallet-api: die App prüft das nicht selbst und zeigt die Antwort von wallet-api.
 
 ![Leere Betragsseite am Desktop mit Available und deaktiviertem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-empty-chromium-darwin.png)
 
@@ -233,21 +266,21 @@ ist oder alles gesendet wird. Eine 0 zeigt **Enter an amount above 0 sats.**
 
 ![Betragsfeld auf dem Telefon mit 21 Ziffern](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-21-chromium-darwin.png)
 
-![Betragsseite am Desktop mit dem Hinweis Enter an amount above 0 sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-zero-chromium-darwin.png)
-
-![Betragsseite auf dem Telefon mit dem Hinweis Enter an amount above 0 sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-zero-chromium-darwin.png)
-
 ![Betragsseite am Desktop mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-all-chromium-darwin.png)
 
 ![Betragsseite auf dem Telefon mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-all-chromium-darwin.png)
 
-Reicht das Guthaben nicht, bleibt die Betragsseite stehen. Sie zeigt **That is more than you have.** mit
-**Enter a smaller amount, or use Send everything.** Der eingegebene Betrag bleibt im Feld. Eine Prüfung gegen
-das Guthaben im Client und eine Höchstzahl gibt es nicht.
+Lehnt wallet-api den Betrag ab (zum Beispiel `InsufficientFunds` oder `AmountInvalid`), zeigt **Check the
+payment** den Hinweis **The payment could not be prepared** mit dem Satz von wallet-api (`userMessage`), etwa
+**Your balance is not enough for this amount and the network fee.** Einen Code zeigt die App nie; eine Antwort ohne Satz zeigt den allgemeinen Text. Nennt
+wallet-api die Ablehnung endgültig (`retryable: false`, wie bei `InsufficientFunds` und `AmountInvalid`), stehen dort
+weder **Nothing was sent. Try again.** noch **Try again**, nur **Back**: dieselbe Anfrage kann nicht gelingen, der Satz
+von wallet-api sagt, was zu tun ist. **Back** führt zum Betrag zurück, der eingegebene Betrag bleibt im Feld. Eine
+Prüfung gegen das Guthaben im Client und eine Höchstzahl gibt es nicht.
 
-![Desktop-Betrag mit That is more than you have](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-darwin.png)
+![Desktop: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-darwin.png)
 
-![Telefon-Betrag mit That is more than you have](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-insufficient-funds-chromium-darwin.png)
+![Telefon: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-insufficient-funds-chromium-darwin.png)
 
 ### Zahlung prüfen
 
@@ -280,8 +313,9 @@ Während die bestätigte Zahlung gesendet wird, ist die Schaltfläche **Sending�
 
 ![Zahlungsprüfung auf dem Telefon mit Sending…](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-sending-chromium-darwin.png)
 
-Schlägt die Vorbereitung fehl, bevor du bestätigst, steht **The payment could not be prepared** mit **Nothing
-was sent. Try again.** und der Schaltfläche **Try again**. Das gilt auch nach einem Wechsel der Gebühr oder
+Schlägt die Vorbereitung fehl, bevor du bestätigst, und nennt wallet-api die Ablehnung nicht endgültig (eine
+wiederholbare Ablehnung wie `AccountSyncPending`, eine fehlende Antwort oder ein Fehler des Geräts), steht **The
+payment could not be prepared** mit **Nothing was sent. Try again.** und der Schaltfläche **Try again**. Das gilt auch nach einem Wechsel der Gebühr oder
 einem geänderten Betrag: Betrag und Gebühr der vorherigen Prüfung stehen dann nicht mehr da. Jede Meldung von wallet-api oder vom Passkey
 erscheint darunter als eigener Satz, ausser **Something went wrong. Please try again.**, das den Hinweis nur
 wiederholen würde.
@@ -297,17 +331,21 @@ Es gibt keinen Hinweis und kein **Try again**. **Back** führt zum Betrag zurüc
 
 ![Fehler nach der Bestätigung auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-confirmed-error-chromium-darwin.png)
 
-Schlägt das Einreichen der signierten Zahlung fehl, richtet sich die Seite nach dem Code, den `@dfx.swiss/wallet`
-dafür dokumentiert. Bei `submit-unknown` steht **The payment may have been sent.** mit **Try again submits this same
-payment again.**, bei `submit-refused` **The payment was refused.** mit der Antwort von wallet-api darunter. In
-beiden Fällen reicht **Try again** dieselbe signierte Zahlung noch einmal ein (`submit()` des Pakets mit derselben
-Vorbereitung) und bereitet keine neue vor; dabei steht **Sending…**, danach die Zahlungsbestätigung oder wieder der
-Fehler. **Back** führt zum Betrag zurück. Nur solange die Seite die signierte Zahlung hält, gibt es **Try again**:
+Schlägt das Einreichen der signierten Zahlung fehl, zeigt die Seite die Antwort von wallet-api und entscheidet
+nichts selbst nach einem Code. Bei `submit-unknown` (der Ausgang ist offen) steht **The payment may have been sent.**
+mit **Try again submits this same payment again.** Lehnt wallet-api ab, steht ihr Satz für dich (`userMessage`),
+zum Beispiel **Another payment from your account is still being sent. Please wait until it is sent or has failed.**;
+eine Ablehnung ohne diesen Satz zeigt **The payment was refused.** Einen Code zeigt die Seite nie. **Try again** gibt
+es bei `submit-unknown` und dort, wo wallet-api die Ablehnung als wiederholbar meldet (`retryable`); es reicht
+dieselbe signierte Zahlung noch einmal ein (`submit()` des Pakets mit derselben Vorbereitung) und bereitet keine neue
+vor; dabei steht **Sending…**, danach die Zahlungsbestätigung oder wieder die Antwort. Eine endgültige Ablehnung
+bietet kein **Try again**. **Back** führt zum Betrag zurück. Nur solange die Seite die signierte Zahlung hält, gibt es **Try again**:
 kehrst du über den Browserverlauf zur Seite zurück, steht nur noch die Meldung; über **Send** auf der Startseite
 oder nach einem Neuladen ist auch sie weg: **Send** verwirft das festgehaltene Ergebnis, und die App hält es nur im
 Speicher des Tabs, nicht im Browserspeicher. Ob eine zweite Zahlung abgelehnt
 wird, solange eine eingereichte offen ist, entscheidet nicht die App, sondern wallet-api (CONTRIBUTING.md, «Where
-the logic lives»).
+the logic lives»): sie antwortet dann mit ihrem Satz, und die Startseite zeigt die offene Zahlung unter **Outgoing
+payments**. Nach einer fehlgeschlagenen Zahlung lädt die Startseite die Kontoantwort neu.
 
 ![submit-unknown am Desktop mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-unknown-chromium-darwin.png)
 
@@ -337,8 +375,9 @@ Die früheren Adressen /wallet/buy und /wallet/sell sind keine eigenen Seiten me
 melden sich beim Öffnen bei DFX an und ersetzen sich danach durch /buy bzw. /sell. Schlägt die Anmeldung fehl, bleibt
 die Seite stehen und zeigt **DFX could not be reached** wie die Kacheln.
 
-Während eine bestätigte Zahlung gesendet wird, bleiben auf der Startseite **Settings**, **Receive** und
-**Send** gesperrt. **Bank purchase** und **To bank** sind dann ebenfalls deaktiviert. Ein Swap wird mit der
+Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bleiben auf der Startseite **Settings**,
+**Receive** und **Send** gesperrt. **Bank purchase** und **To bank** sind dann ebenfalls deaktiviert; ein Verkauf an
+die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
 Passkey-Wallet nicht bezahlt.
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben

@@ -114,6 +114,15 @@ export function regtestAccountVprv(mnemonic: string): string {
   return withVersion(account.extendedKey, VPRV);
 }
 
+// BIP-32 version bytes of a test-network private extended key (`tprv`), the only form Bitcoin Core's descriptors read.
+const TPRV = [0x04, 0x35, 0x83, 0x94];
+
+/** The private account key m/84'/1'/0' of `mnemonic` as a `tprv`, for a descriptor of the regtest node: a secret. */
+export function regtestAccountTprv(mnemonic: string): string {
+  const account = ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'`);
+  return withVersion(account.extendedKey, TPRV);
+}
+
 /** A new random private key as a test-network WIF (version 0xef, compressed), with its regtest P2WPKH address. */
 export function randomRegtestWif(): { wif: string; privateKeyHex: string; address: string } {
   const privateKeyHex = ethers.Wallet.createRandom().privateKey;
