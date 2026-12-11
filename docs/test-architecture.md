@@ -1118,11 +1118,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The send callback is a test function that calls `confirm` with a fixed summary, and the resubmit callback is a `jest.fn`; a failed submit is an `Error` with the `code` (`submit-unknown`, `submit-refused`), a placeholder `prepared` and `signed`, and for a refusal a cause with a fixed message; a refusal for missing funds is an `Error` with wallet-api's code `InsufficientFunds` and a placeholder message. A green run proves the review, confirm, back, error, Try again and result states of the panel, and that Try again calls the resubmit with the kept failure and never the send callback again; it does not prove that the SDK verified the summary, signed the PSBT, that wallet-api broadcast it, or that the published SDK throws exactly that shape.
 - **`src/__tests__/passkey-send-amount-unit.test.tsx`: settings and send callback substitutes.**
   The settings context is a stub whose `locale` the test sets (`en-US`, `de-DE`, `fr-FR`, `it-IT`) and whose
-  `translate` returns the English text; the send and resubmit callbacks are test functions that call `confirm` with a
+  `translate` returns the English text; `navigator.languages` is a getter the test sets (the browser's languages); the send and resubmit callbacks are test functions that call `confirm` with a
   fixed summary, and the switch `walletBtcAmount` is set by the test. A green run proves that the panel turns the
   user's BTC or sats text into the whole sats it hands the send callback, which unit it shows on the amount step,
   the review and the result, and how it converts the text on a unit change; it does not prove the language the real
-  settings context chooses, that wallet-api receives those sats (the full-stack case
+  settings context chooses, the languages a real browser names or the separator a real device keypad offers, that wallet-api receives those sats (the full-stack case
   `e2e-stack/specs/passkey-wallet.spec.ts`, «a payment is prepared by wallet-api…», does), or the switch's value in
   any environment.
 - **`src/__tests__/passkey-transfer.test.tsx`: clipboard-hook substitute.**

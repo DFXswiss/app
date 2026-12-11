@@ -271,8 +271,11 @@ in Sats ein. Rechts im Feld steht eine Schaltfläche mit der aktiven Einheit, **
 heisst sie **BTC, switch to sats** bzw. **sats, switch to BTC**. Zu Beginn gilt BTC, die Tastatur des Telefons zeigt
 dann Ziffern mit Dezimaltrennzeichen, bei Sats nur Ziffern. Das Feld heisst **Amount (BTC)** bzw. **Amount
 (sats)**. In BTC gelten Ziffern mit höchstens einem Dezimaltrennzeichen und höchstens 8 Nachkommastellen, auch
-`.5`. Der Punkt gilt immer, das Komma nur, wenn die Sprache der App es als Dezimaltrennzeichen schreibt (Deutsch,
-Französisch, Italienisch). Tausendertrennzeichen, Vorzeichen, Exponenten und Buchstaben sind kein Betrag; dann bleibt
+`.5`. Der Punkt gilt immer, das Komma nur als Dezimaltrennzeichen und nur, wenn die Sprache der App oder eine der
+Sprachen des Browsers (`navigator.languages`) es so schreibt (etwa Deutsch, Französisch, Italienisch): die Tastatur
+eines Telefons zeigt das Trennzeichen der Region des Geräts, nicht das der App, so dass eine App auf Englisch auf
+einem deutsch eingestellten iPhone nur `,` anbietet. Die App selbst schreibt umgerechnete und angezeigte Beträge mit
+dem Trennzeichen ihrer Sprache. Tausendertrennzeichen, Vorzeichen, Exponenten und Buchstaben sind kein Betrag; dann bleibt
 **Continue** deaktiviert. Die App rundet und kürzt nichts: `0.123456789` bleibt im Feld und bleibt ungültig. Die
 Umrechnung in Sats rechnet nur mit den Ziffern, nie mit Gleitkommazahlen (`0.0015` BTC sind `150000` Sats,
 `0.00000001` ist `1`). Ein Wechsel der Einheit rechnet den Text genau um (Sats in BTC ohne Nullen am Ende, BTC in

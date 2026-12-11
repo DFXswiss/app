@@ -385,7 +385,10 @@ test.describe('Passkey wallet', () => {
   // The amount in `unit`. BTC is the default of the switch walletBtcAmount (on in loc.json, which the gate builds
   // with); the unit button in the field switches to sats.
   async function fillAmount(amount: Locator, text: string, unit: 'btc' | 'sats' = 'btc'): Promise<void> {
-    if (unit === 'sats') await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    if (unit === 'sats') {
+      await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+      await expect(amount.getByText('Available 150000 sats', { exact: true })).toBeVisible();
+    }
     await amount.getByLabel(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)').fill(text);
   }
 

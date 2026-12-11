@@ -95,6 +95,29 @@ export function decimalSeparator(locale: string): string {
   return part?.value ?? '.';
 }
 
+// The decimal separator the user may type besides '.': ',' when the app language or any language of the browser
+// (navigator.languages) writes a comma. A decimal keypad shows the separator of the device's region, not of the app,
+// so an app in English on a phone set to German offers only ','. A tag Intl does not know counts as no comma.
+export function typedSeparator(locales: readonly string[]): string {
+  const comma = locales.some((locale) => {
+    try {
+      return decimalSeparator(locale) === ',';
+    } catch {
+      return false;
+    }
+  });
+  return comma ? ',' : '.';
+}
+
+// The languages of the browser, for typedSeparator; none where the browser names none.
+export function browserLanguages(
+  browser: Partial<Pick<Navigator, 'languages' | 'language'>> | null = globalThis.navigator ?? null,
+): readonly string[] {
+  if (browser === null) return [];
+  if (browser.languages?.length) return browser.languages;
+  return browser.language ? [browser.language] : [];
+}
+
 // The user's BTC text as whole sats, or undefined for anything that is no BTC amount: digits with at most one decimal
 // separator and at most 8 decimals. '.' is always a separator, ',' only where the language writes it so. No sign,
 // exponent, thousands separator, rounding or truncation; the conversion is on the digits only, never a float. Which
@@ -130,10 +153,17 @@ export function amountText(sats: string, unit: AmountUnit, separator = '.'): str
 }
 
 // Switching the unit converts the text exactly. An empty text stays empty; a text that is no amount in the old unit
-// is cleared, because read in the new unit it would name another amount than the one the user meant.
-export function switchAmountUnit(input: string, from: AmountUnit, to: AmountUnit, separator = '.'): string {
+// is cleared, because read in the new unit it would name another amount than the one the user meant. `separator`
+// writes the new text (the app language's), `typed` is what the old text may use (see typedSeparator).
+export function switchAmountUnit(
+  input: string,
+  from: AmountUnit,
+  to: AmountUnit,
+  separator = '.',
+  typed = separator,
+): string {
   if (from === to) return input;
-  const sats = amountSats(input, from, separator);
+  const sats = amountSats(input, from, typed);
   return sats === undefined ? '' : amountText(sats, to, separator);
 }
 

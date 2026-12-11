@@ -8,12 +8,14 @@ import {
   amountSats,
   amountText,
   bitcoinAddressHint,
+  browserLanguages,
   btcText,
   decimalSeparator,
   RECEIVE_PENDING,
   receiveAddress as bitcoinReceiveAddress,
   shortMiddle,
   switchAmountUnit,
+  typedSeparator,
   type AmountUnit,
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
@@ -816,7 +818,9 @@ export function PasskeySendPanel({
   // With walletBtcAmount the user types the amount in BTC (the default) or sats; without it in sats only. The text
   // stays the user's own; only the whole sats it names go to wallet-api.
   const btcAmount = FeatureFlags.walletBtcAmount;
+  // Shown texts use the app language's separator; typed text may also use the comma of the browser's languages.
   const separator = decimalSeparator(locale);
+  const typed = typedSeparator([locale, ...browserLanguages()]);
   const inputUnit = (input: SendInput): AmountUnit => (btcAmount ? (input.unit ?? 'btc') : 'sats');
   const inputText = (input: SendInput): string =>
     input.amount === 'max' ? '' : amountText(input.amount, inputUnit(input), separator);
@@ -907,7 +911,7 @@ export function PasskeySendPanel({
     };
   }, []);
 
-  const satsAmount = sendMax ? 'max' : amountSats(amount, unit, separator);
+  const satsAmount = sendMax ? 'max' : amountSats(amount, unit, typed);
   const canContinue = destination.trim() !== '' && satsAmount !== undefined && stage === 'amount';
   // The unit is passed along only with the switch on, so a request without it stays as it was.
   const unitInput = btcAmount ? { unit } : {};
@@ -920,7 +924,7 @@ export function PasskeySendPanel({
 
   function switchUnit(): void {
     const next: AmountUnit = unit === 'btc' ? 'sats' : 'btc';
-    setAmount(switchAmountUnit(amount, unit, next, separator));
+    setAmount(switchAmountUnit(amount, unit, next, separator, typed));
     setUnit(next);
   }
 

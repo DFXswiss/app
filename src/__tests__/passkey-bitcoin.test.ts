@@ -6,8 +6,10 @@ import {
   amountText,
   answeredReceiveIndex,
   bitcoinAddressHint,
+  browserLanguages,
   btcText,
   decimalSeparator,
+  typedSeparator,
   parseBtc,
   switchAmountUnit,
   bitcoinBlockchain,
@@ -95,6 +97,35 @@ describe('passkey bitcoin helpers', () => {
       expect(decimalSeparator('de-DE')).toBe('.');
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['the app language', ['de-DE'], ','],
+    ['a browser language after an English app', ['en-US', 'en-GB', 'de-CH', 'de-DE'], ','],
+    ['French in the browser', ['en-US', 'fr-FR'], ','],
+    ['only point languages', ['en-US', 'en-GB', 'de-CH', 'ja-JP'], '.'],
+    ['no language', [], '.'],
+    ['a tag Intl refuses beside a point language', ['en-US', 'not a tag!'], '.'],
+    ['a tag Intl refuses beside a comma language', ['not a tag!', 'it-IT'], ','],
+  ])('lets the user type a comma for %s', (_label, locales, separator) => {
+    expect(typedSeparator(locales)).toBe(separator);
+  });
+
+  it("reads the browser's languages, else its language, else none", () => {
+    expect(browserLanguages({ languages: ['en-US', 'de-DE'], language: 'en-US' })).toEqual(['en-US', 'de-DE']);
+    expect(browserLanguages({ languages: [], language: 'de-DE' })).toEqual(['de-DE']);
+    expect(browserLanguages({ language: 'fr-FR' })).toEqual(['fr-FR']);
+    expect(browserLanguages({ languages: [], language: '' })).toEqual([]);
+    expect(browserLanguages(null)).toEqual([]);
+    expect(browserLanguages()).toEqual(navigator.languages);
+    // Outside a browser (no navigator) there is no language either.
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: undefined });
+    try {
+      expect(browserLanguages()).toEqual([]);
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', previous as PropertyDescriptor);
     }
   });
 
@@ -194,6 +225,10 @@ describe('passkey bitcoin helpers', () => {
     expect(switchAmountUnit('1.5', 'sats', 'btc')).toBe('');
     expect(switchAmountUnit('0.123456789', 'btc', 'sats')).toBe('');
     expect(switchAmountUnit('abc', 'btc', 'btc')).toBe('abc');
+    // An English app on a German device: the typed comma is read, the new text is written with a point.
+    expect(switchAmountUnit('0,0015', 'btc', 'sats', '.', ',')).toBe('150000');
+    expect(switchAmountUnit('150000', 'sats', 'btc', '.', ',')).toBe('0.0015');
+    expect(switchAmountUnit('0,0015', 'btc', 'sats', '.', '.')).toBe('');
   });
 
   it('converts and formats amounts', () => {

@@ -33,12 +33,19 @@ const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate
 type Send = jest.Mock<ReturnType<SendPayment>, Parameters<SendPayment>>;
 
 const btcAmountDefault = FeatureFlags.walletBtcAmount;
+// The browser's languages (navigator.languages): a decimal keypad shows the separator of the device's region.
+let browserLanguages: string[] = ['en-US'];
+beforeAll(() => {
+  Object.defineProperty(navigator, 'languages', { configurable: true, get: () => browserLanguages });
+});
 beforeEach(() => {
   FeatureFlags.walletBtcAmount = true;
   mockLocale = 'en-US';
+  browserLanguages = ['en-US'];
 });
 afterAll(() => {
   FeatureFlags.walletBtcAmount = btcAmountDefault;
+  Reflect.deleteProperty(navigator, 'languages');
 });
 
 // A send that shows `review` and waits for the user's decision; Confirm and send resolves it with the txid.
@@ -157,6 +164,49 @@ describe('send amount with walletBtcAmount on', () => {
     const review = await toReview();
     expect(send.mock.calls[0][0].amount).toBe('15000');
     expect(within(review).getByText(shown)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['de-DE', ['en-US', 'de-DE']],
+    ['de-CH and fr-FR', ['de-CH', 'fr-FR']],
+  ])('in English accepts the comma of a %s device and shows the point of the app', async (_label, languages) => {
+    browserLanguages = languages;
+    const send = reviewingSend();
+    await renderPanel(send);
+    openAmount();
+    expect(screen.getByText('Available 0.0015 BTC')).toBeInTheDocument();
+    type(btcField(), '0,00015');
+    expect(continueButton()).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'BTC, switch to sats' }));
+    expect(satsField()).toHaveValue('15000');
+    fireEvent.click(screen.getByRole('button', { name: 'sats, switch to BTC' }));
+    expect(btcField()).toHaveValue('0.00015');
+    type(btcField(), '0,00015');
+    const review = await toReview();
+    expect(send.mock.calls[0][0].amount).toBe('15000');
+    expect(within(review).getByText('0.00015 BTC')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a comma as thousands separator', '1,000.5'],
+    ['two commas', '0,0,1'],
+    ['9 decimals after a comma', '0,000150001'],
+  ])('with a comma device still refuses %s', async (_label, text) => {
+    browserLanguages = ['de-DE'];
+    await renderPanel(reviewingSend());
+    openAmount();
+    type(btcField(), text);
+    expect(continueButton()).toBeDisabled();
+  });
+
+  it('refuses the comma when neither the app nor the browser writes one', async () => {
+    browserLanguages = ['en-US', 'en-GB', 'de-CH'];
+    await renderPanel(reviewingSend());
+    openAmount();
+    type(btcField(), '0,00015');
+    expect(continueButton()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'BTC, switch to sats' }));
+    expect(satsField()).toHaveValue('');
   });
 
   it('switches to sats and back, converting the text exactly', async () => {
