@@ -109,6 +109,7 @@ describe('exactFeatureFlags', () => {
     const config = {
       serviceNotice: true,
       passwordWallet: false,
+      walletManagement: false,
       walletBusinessHistory: false,
       debugQuery: false,
       walletInvitation: true,
@@ -126,6 +127,7 @@ describe('checkedFeatureFlags', () => {
     const config = {
       serviceNotice: false,
       passwordWallet: true,
+      walletManagement: true,
       walletBusinessHistory: true,
       debugQuery: false,
       walletInvitation: false,
@@ -138,6 +140,7 @@ describe('checkedFeatureFlags', () => {
     expect(flags).toEqual({
       serviceNotice: false,
       passwordWallet: true,
+      walletManagement: true,
       walletBusinessHistory: true,
       debugQuery: false,
       walletInvitation: false,
@@ -158,23 +161,35 @@ describe('checkedFeatureFlags', () => {
     [
       'a missing third switch',
       { serviceNotice: true, passwordWallet: true },
-      'Feature configuration of test does not set walletBusinessHistory to true or false',
+      'Feature configuration of test does not set walletManagement to true or false',
     ],
     [
       'a missing fourth switch',
-      { serviceNotice: true, passwordWallet: true, walletBusinessHistory: true },
-      'Feature configuration of test does not set debugQuery to true or false',
+      { serviceNotice: true, passwordWallet: true, walletManagement: true },
+      'Feature configuration of test does not set walletBusinessHistory to true or false',
     ],
     [
       'a missing fifth switch',
-      { serviceNotice: true, passwordWallet: true, walletBusinessHistory: true, debugQuery: true },
-      'Feature configuration of test does not set walletInvitation to true or false',
+      { serviceNotice: true, passwordWallet: true, walletManagement: true, walletBusinessHistory: true },
+      'Feature configuration of test does not set debugQuery to true or false',
     ],
     [
       'a missing sixth switch',
       {
         serviceNotice: true,
         passwordWallet: true,
+        walletManagement: true,
+        walletBusinessHistory: true,
+        debugQuery: true,
+      },
+      'Feature configuration of test does not set walletInvitation to true or false',
+    ],
+    [
+      'a missing seventh switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletManagement: true,
         walletBusinessHistory: true,
         debugQuery: true,
         walletInvitation: true,
@@ -186,6 +201,7 @@ describe('checkedFeatureFlags', () => {
       {
         serviceNotice: true,
         passwordWallet: true,
+        walletManagement: true,
         walletBusinessHistory: true,
         debugQuery: true,
         walletInvitation: true,
@@ -194,10 +210,11 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set ultra to true or false',
     ],
     [
-      'a missing eighth switch',
+      'a missing ninth switch',
       {
         serviceNotice: true,
         passwordWallet: true,
+        walletManagement: true,
         walletBusinessHistory: true,
         debugQuery: true,
         walletInvitation: true,
@@ -211,6 +228,7 @@ describe('checkedFeatureFlags', () => {
       {
         serviceNotice: 'true',
         passwordWallet: true,
+        walletManagement: true,
         walletBusinessHistory: true,
         debugQuery: true,
         walletInvitation: true,
@@ -222,14 +240,15 @@ describe('checkedFeatureFlags', () => {
     ],
     [
       'a null switch',
-      { serviceNotice: true, passwordWallet: true, walletBusinessHistory: null, walletInvitation: true },
+      { serviceNotice: true, passwordWallet: true, walletManagement: true, walletBusinessHistory: null },
       'Feature configuration of test does not set walletBusinessHistory to true or false',
     ],
     [
-      'a null sixth switch',
+      'a null seventh switch',
       {
         serviceNotice: true,
         passwordWallet: true,
+        walletManagement: true,
         walletBusinessHistory: true,
         debugQuery: true,
         walletInvitation: true,
@@ -244,6 +263,7 @@ describe('checkedFeatureFlags', () => {
       {
         serviceNotice: true,
         passwordWallet: true,
+        walletManagement: true,
         walletBusinessHistory: true,
         debugQuery: true,
         walletInvitation: true,
@@ -258,6 +278,7 @@ describe('checkedFeatureFlags', () => {
       {
         serviceNotice: true,
         passwordWallet: true,
+        walletManagement: true,
         walletBusinessHistory: true,
         debugQuery: true,
         walletInvitation: true,
