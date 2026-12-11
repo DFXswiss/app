@@ -1,27 +1,9 @@
 import type { ApiError } from '@dfx.swiss/react';
-import { UserRole } from '@dfx.swiss/react';
 import { formatChf as formatSwissNumber } from 'src/util/utils';
 
 // The onboarding-fee endpoints are only routed while the backend enables the onboarding-fee
 // switch; until then Nest answers their paths with a bare 404.
 export const ONBOARDING_FEE_API_OFF = 'The onboarding fee API is switched off.';
-
-/**
- * Managing an onboarding fee is an Admin action. The API enforces the same rule fail-closed
- * (`RoleGuard(UserRole.ADMIN)` on PUT/DELETE userData/:id/onboardingFee); the UI only hides the
- * controls for roles that would be refused.
- */
-export function canManageOnboardingFee(role: UserRole | undefined): boolean {
-  return role === UserRole.ADMIN;
-}
-
-/**
- * Partner key-account managers assign fees through the same feature with their own endpoints. The
- * API guards them with `RoleGuard(UserRole.PARTNER)`; this mirrors that rule for the UI.
- */
-export function canUsePartnerOnboardingFee(role: UserRole | undefined): boolean {
-  return role === UserRole.PARTNER;
-}
 
 // The API client raises ApiException (an Error) with the status and the API's message. While the
 // feature switch is off, the endpoints throw Nest's plain NotFoundException, whose body message is

@@ -1,0 +1,104 @@
+# Hardware wallets in the wallet
+
+Ledger, Trezor and BitBox02 accounts sit beside the passkey wallet under `/wallet/hardware`. The feature switch
+`hardwareWallets` (`src/config/features/`) turns it on: on in `dev` and `loc`, off in `stg` and `prd`. While it is off
+the route answers 404 like an unknown path, the wallet settings show no entry, and no device SDK and no wallet-api call
+is loaded.
+
+## What the device does and what wallet-api does
+
+- The device keeps its keys. The app reads only the public account key (account xpub with its master fingerprint and
+  path) and asks the device to show an address or to sign a payment. No seed and no private key reaches the app.
+- wallet-api stores the account as an xpub wallet (`POST wallet/wallets/xpub` of wallet-api#93, origin included),
+  derives and watches its addresses and answers the account list (`GET wallet/wallets`). The app shows what it answers.
+- Receive shows the address wallet-api derived and lets the customer compare it with the address the device shows
+  (`showAddress`, which also compares it with the address the account derives). A different address is reported as
+  "Do not use this address".
+- Planned, not part of this page yet: sending from the device account, through the prepared payment of wallet-api with
+  BIP-32 derivations (wallet-api#95) and the signer-based `BitcoinSend` of `@dfx.swiss/wallet` with a signer of
+  `@dfx.swiss/wallet/hardware` (wallet-api prepares, the device signs, wallet-api submits), and later buy and sell from
+  it within the wallet's DFX API exception. The page today adds an account and checks its receive address; it signs
+  nothing.
+
+## Modules
+
+| Module                                                 | What it does                                                                                        |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `src/hardware/platform-support.ts`                     | Which device this browser can reach, over which transport, and why not                              |
+| `src/hardware/device-transport.ts`                     | Picks the signer of a device and transport, lets it open the device, maps its errors, closes it     |
+| `src/hardware/hardware-signer.ts`                      | The signer type of `@dfx.swiss/wallet/hardware` and the check that only a public account key leaves |
+| `src/components/home/wallet/passkey-hardware-api.ts`   | The wallet management calls of wallet-api (`getWallets`, `createXpubWallet`), from `useWalletApi`   |
+| `src/components/home/wallet/passkey-hardware-page.tsx` | The page: devices, accounts, receive with the check on the device                                   |
+
+The device transport module is not wallet code. The wallet client rule allows the wallet files exactly its named
+exports, and `src/__tests__/passkey-wallet-api-only.test.ts` checks that the module loads only the hardware signers of
+`@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`, `trezor`, `bitbox02`) and
+its own files and uses no network global. The signers load their device SDK themselves (`@ledgerhq/hw-transport-*` with
+`ledger-bitcoin`, `@trezor/connect-web`, `bitbox-api`), each only when its device is chosen.
+
+## Device and platform
+
+| Platform                                                | Ledger                             | Trezor                | BitBox02                     |
+| ------------------------------------------------------- | ---------------------------------- | --------------------- | ---------------------------- |
+| Chrome, Edge, Brave, Opera on desktop                   | USB (WebHID)                       | USB (WebUSB, Connect) | USB (WebHID, pairing)        |
+| Chrome on Android                                       | not offered (Bluetooth, see below) | USB (WebUSB, Connect) | not possible from a web page |
+| Firefox (every platform)                                | not possible                       | not possible          | not possible                 |
+| Safari on macOS                                         | not possible                       | not possible          | not possible                 |
+| iPhone and iPad (every browser, also the installed PWA) | not possible                       | not possible          | not possible                 |
+
+Reasons: a web page reaches a device only through WebHID, WebUSB or Web Bluetooth. Firefox and Safari implement none
+of them; on iOS every browser is WebKit and has none either, also as an installed app. Chrome on Android has WebUSB and
+Web Bluetooth but no WebHID: a Ledger connects there only over Bluetooth (a Nano S and Nano S Plus have none), and a
+BitBox02 only through the BitBoxApp. Trezor Connect needs WebUSB (Trezor Bridge, its other way, is retired).
+
+The app's Permissions-Policy switches Web Bluetooth off for every page (`bluetooth=()` in `public/_headers`), and
+Chrome on Android still has `navigator.bluetooth` then, so a Bluetooth connect would always fail. The page offers
+Bluetooth only where the page's own policy allows it (`document.permissionsPolicy`, or Chrome's
+`document.featurePolicy`), so a Ledger on Android shows the Android reason today. Offering it needs `bluetooth=(self)`
+for the wallet pages in `public/_headers`, a change of the app's security headers that is not made yet.
+
+Where a device cannot connect, the page shows the reason instead of a button (`UNSUPPORTED_TEXT`).
+
+## Findings and recommendation
+
+- **Trezor Connect is a named exception of the wallet client rule** (CONTRIBUTING.md, "Wallet client rule"), only in
+  `src/hardware/`. `@trezor/connect-web` runs its code in a popup of `connect.trezor.io`, which talks to the device,
+  and makes its own backend calls for the device flow. The wallet files may not load it, and wallet data still comes
+  only from wallet-api. The Trezor signer hands Connect every previous transaction of a payment (`refTxs`) from the
+  prepared PSBT, so Connect fetches no wallet data to sign; wallet-api#95 puts them into the prepared payment.
+- **No device on iOS.** iPhone and iPad cannot reach any of these devices from a browser or a PWA. The recommendation
+  for later is **air-gapped signing by QR** (BC-UR / PSBT QR, as Keystone, Passport, Jade and SeedSigner do): the
+  wallet shows the unsigned payment as an animated QR code, the device scans it and shows the signed payment as a QR
+  code, which the camera of the phone reads. It needs no USB, no Bluetooth and no third-party service, and wallet-api
+  already prepares the PSBT.
+
+## Dependencies
+
+- DFXswiss/packages#312 (merged): `@dfx.swiss/wallet/hardware`, released in `1.0.0-beta.9`; the app pins
+  `1.0.0-beta.10`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
+  signers (`LedgerSigner`, `LedgerBleSigner`, `TrezorSigner`, `BitBox02Signer`) open the device themselves (`connect`,
+  `showAddress`, `signPsbt(psbt, context)`, `disconnect`).
+- DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`
+  `1.12.0-beta.5`. DFXswiss/packages#322 (merged): `getWallets` sends the filter by `kind` and `blockchain`, released in
+  `@dfx.swiss/react` `1.12.0-beta.10` with `@dfx.swiss/core` `1.0.0-beta.8`, which the app pins; the page asks for the
+  `xpub` wallets of the open network and shows them as wallet-api answers. wallet-api answers them where its switch
+  `walletManagement` is on (its `dev` environment); where it is off (`loc`, `stg`, `prd`) it refuses them with 403
+  `WalletFeatureDisabled` and the page says that the accounts could not be loaded.
+- wallet-api#93 (merged): xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs
+  wallet-api#95.
+- wallet-api#117 (merged): `POST wallet/wallets/xpub` answers the existing `xpub` wallet (200, with its `id`) for an
+  account key the account holds as one with the same descriptor, so a device registered before connects again and its
+  address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the passkey wallet,
+  an imported seed, an `xpub` wallet with another descriptor); the page shows it as "This account is already in your
+  wallet." and closes the device. The app looks nothing up itself.
+- wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
+- The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
+  open wallet there today and, since the harness runs wallet-api in its `loc` environment with `walletManagement` off,
+  sees the load error; its cases for adding a device account and paying from it are pending (`test.fixme`) until
+  `walletManagement` is on in the wallet-api the harness runs and the harness has a device emulator for the signer.
+
+## Required API work
+
+- wallet-api names the receive address of an xpub wallet (its first unused index) instead of the app showing index 0.
+- wallet-api marks a device account as spendable by its device (not `WatchOnly`) and prepares its payments with the
+  BIP-32 derivations and, for Trezor, the previous transactions.

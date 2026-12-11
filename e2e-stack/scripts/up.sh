@@ -173,8 +173,8 @@ fi
 # The small images of this directory (wallet-link, price mock, wallet-api's database, debug proxy): Compose builds
 # a missing image but never rebuilds an existing one, so a changed link or mock would otherwise keep running the
 # old one. Layer cache makes this a few seconds when nothing changed.
-log_info "Building wallet-link, price-mock, wallet-db and proxy images..."
-compose build wallet-link price-mock wallet-db proxy
+log_info "Building wallet-link, wallet-link-dev, price-mock, wallet-db and proxy images..."
+compose build wallet-link wallet-link-dev price-mock wallet-db proxy
 
 # The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts): the app built for STG and DEV,
 # their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,
@@ -244,10 +244,11 @@ for service in wallet-api-stg wallet-api-dev; do
   fi
 done
 
-log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link)..."
-if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link; then
+log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev)..."
+if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev; then
   log_error "The stack did not start. Recent logs:"
-  service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link || true
+  service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link \
+    wallet-link-dev || true
   exit 1
 fi
 
@@ -302,11 +303,13 @@ if ! wait_for_healthy wallet-sync 640; then
   exit 1
 fi
 
-if ! wait_for_healthy wallet-link 120; then
-  log_error "wallet-link failed to become healthy. Recent logs:"
-  service_logs --tail=200 wallet-link || true
-  exit 1
-fi
+for service in wallet-link wallet-link-dev; do
+  if ! wait_for_healthy "$service" 120; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
 
 # front-api only now: its first background refresh reads the API (swagger and the public cache), so the API has
 # to be up with its seeded data. The debug proxy sits in front of it.
