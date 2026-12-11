@@ -166,7 +166,6 @@ import {
 } from '../components/home/wallet/passkey-session';
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
-import { FeatureFlags } from '../config/feature-flags';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
