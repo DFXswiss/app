@@ -563,9 +563,11 @@ describe('Navigation', () => {
         return screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Onboarding fee');
       }
 
-      const granted = { capabilities: { partnerOnboardingFee: { available: true, attributesCustomerToCaller: true } } };
+      const granted = {
+        capabilities: { canManagePartnerOnboardingFee: true, partnerOnboardingFeeAttributesToCaller: true },
+      };
       const refused = {
-        capabilities: { partnerOnboardingFee: { available: false, attributesCustomerToCaller: false } },
+        capabilities: { canManagePartnerOnboardingFee: false, partnerOnboardingFeeAttributesToCaller: false },
       };
 
       beforeEach(() => {
@@ -616,7 +618,7 @@ describe('Navigation', () => {
         renderNavigation({ title: 'Login' });
         openMenu();
         await answer(0, {
-          capabilities: { partnerOnboardingFee: { available: true, attributesCustomerToCaller: false } },
+          capabilities: { canManagePartnerOnboardingFee: true, partnerOnboardingFeeAttributesToCaller: false },
         });
 
         const link = onboardingFeeLink();
@@ -631,7 +633,7 @@ describe('Navigation', () => {
         renderNavigation({ title: 'Login' });
         openMenu();
         await answer(0, {
-          capabilities: { partnerOnboardingFee: { available: false, attributesCustomerToCaller: true } },
+          capabilities: { canManagePartnerOnboardingFee: false, partnerOnboardingFeeAttributesToCaller: true },
         });
 
         expect(onboardingFeeLink()).toBeUndefined();

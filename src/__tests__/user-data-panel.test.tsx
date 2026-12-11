@@ -388,10 +388,10 @@ describe('UserDataPanel', () => {
     });
   });
 
-  // The editor follows the API's accountOnboardingFee capability of the signed-in staff member, not
+  // The editor follows the API's canManageAccountOnboardingFee capability of the signed-in staff member, not
   // the role: the API grants it to Admin and SuperAdmin with staff clearance while its switch is on.
   describe('onboarding fee editor', () => {
-    const granted = { capabilities: { accountOnboardingFee: { available: true } } };
+    const granted = { capabilities: { canManageAccountOnboardingFee: true } };
 
     it('shows the editor when the API grants the capability, with the account id, users and reload handler', () => {
       mockSession = { role: 'SuperAdmin' };
@@ -419,7 +419,7 @@ describe('UserDataPanel', () => {
 
     it('hides the editor when the API reports the capability as not available', () => {
       mockSession = { role: 'Admin' };
-      mockUser = { capabilities: { accountOnboardingFee: { available: false } } };
+      mockUser = { capabilities: { canManageAccountOnboardingFee: false } };
       render(<UserDataPanel userData={detail()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
 
       expect(screen.queryByTestId('onboarding-fee-editor')).not.toBeInTheDocument();
