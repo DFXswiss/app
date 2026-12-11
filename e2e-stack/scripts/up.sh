@@ -128,6 +128,14 @@ printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
 # f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests
 # always read the same one from this file.
 node "$STACK_DIR/scripts/piv-test-chain.mjs" >> "$generated_env"
+# A fresh payment webhook signing key for this run, made in memory and never committed: the API signs the webhooks of
+# payment links with it (P-256 PKCS#8 PEM; the API reads newlines as <br>, so the PEM fits on one line).
+node -e "
+const { generateKeyPairSync } = require('crypto');
+const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).trim().replace(/\n/g, '<br>');
+process.stdout.write('E2E_PAYMENT_WEBHOOK_PRIVATE_KEY=' + pem + '\n');
+" >> "$generated_env"
 
 if [[ -z "$frontend_prebuilt" ]]; then
   log_info "Building frontend image..."
