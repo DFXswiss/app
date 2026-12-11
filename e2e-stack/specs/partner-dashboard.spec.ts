@@ -496,36 +496,37 @@ async function assertSummary(
     expected.currency,
   );
 
-  const table = page.getByRole('table');
-  if ((await table.count()) > 0) {
-    const volumeTab = page.getByRole('tab', { name: 'Volume' });
-    if ((await volumeTab.getAttribute('aria-selected')) !== 'true') await volumeTab.click();
-    const rows = table.locator('tbody tr');
-    await expect(rows).toHaveCount(expectedBucketCount);
-    const populatedIndices = bucketOracle.flatMap((bucket, index) =>
-      isNonZeroAmount(bucket.volume.buy) || isNonZeroAmount(bucket.volume.sell) ? [index] : [],
-    );
-    for (const index of populatedIndices) {
-      const bucket = bucketOracle[index];
-      if (!bucket) throw new Error(`bucket oracle returned no bucket at index ${index}`);
-      await expect(rows.nth(index).locator('th, td')).toHaveText([
-        detailedBucketLabel(bucket.start, expected.granularity),
-        displayMoney(bucket.volume.buy, expected.currency),
-        displayMoney(bucket.volume.sell, expected.currency),
-      ]);
-    }
-    const zeroDisplay = displayMoney('0.00', expected.currency);
-    const renderedNonZeroRows = await rows.evaluateAll(
-      (rowElements, zero) =>
-        rowElements.filter((row) =>
-          Array.from(row.querySelectorAll('td'))
-            .slice(0, 2)
-            .some((cell) => cell.textContent?.trim() !== zero),
-        ).length,
-      zeroDisplay,
-    );
-    expect(renderedNonZeroRows).toBe(populatedIndices.length);
+  // A new selection mounts the chart again with its table closed, so the volume table is opened for every summary.
+  const volumeTab = page.getByRole('tab', { name: 'Volume' });
+  if ((await volumeTab.getAttribute('aria-selected')) !== 'true') await volumeTab.click();
+  const showTable = page.getByRole('button', { name: 'Show as table' });
+  if (await showTable.isVisible()) await showTable.click();
+  const table = page.getByRole('table', { name: 'Volume over time' });
+  const rows = table.locator('tbody tr');
+  await expect(rows).toHaveCount(expectedBucketCount);
+  const populatedIndices = bucketOracle.flatMap((bucket, index) =>
+    isNonZeroAmount(bucket.volume.buy) || isNonZeroAmount(bucket.volume.sell) ? [index] : [],
+  );
+  for (const index of populatedIndices) {
+    const bucket = bucketOracle[index];
+    if (!bucket) throw new Error(`bucket oracle returned no bucket at index ${index}`);
+    await expect(rows.nth(index).locator('th, td')).toHaveText([
+      detailedBucketLabel(bucket.start, expected.granularity),
+      displayMoney(bucket.volume.buy, expected.currency),
+      displayMoney(bucket.volume.sell, expected.currency),
+    ]);
   }
+  const zeroDisplay = displayMoney('0.00', expected.currency);
+  const renderedNonZeroRows = await rows.evaluateAll(
+    (rowElements, zero) =>
+      rowElements.filter((row) =>
+        Array.from(row.querySelectorAll('td'))
+          .slice(0, 2)
+          .some((cell) => cell.textContent?.trim() !== zero),
+      ).length,
+    zeroDisplay,
+  );
+  expect(renderedNonZeroRows).toBe(populatedIndices.length);
 }
 
 async function selectSummary(
@@ -764,7 +765,6 @@ test.describe('Partner Wallets dashboard', () => {
     await expect(page.getByTestId('partner-title')).toHaveText('Non-Custodial Partner Program');
     await expect(page.getByTestId('kpi-volume')).toContainText('1,250.00 CHF');
 
-    await page.getByRole('button', { name: 'Show as table' }).click();
     await assertSummary(
       page,
       signedIn.response,
