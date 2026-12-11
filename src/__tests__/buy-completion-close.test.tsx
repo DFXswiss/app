@@ -83,11 +83,7 @@ describe('BuyCompletion close handling', () => {
 
   function renderCompletion(paymentInfo = { id: 1 } as any) {
     return render(
-      <BuyCompletion
-        user={{ mail: 'user@example.com' } as any}
-        paymentInfo={paymentInfo}
-        navigateOnClose={false}
-      />,
+      <BuyCompletion user={{ mail: 'user@example.com' } as any} paymentInfo={paymentInfo} navigateOnClose={false} />,
     );
   }
 
@@ -121,6 +117,32 @@ describe('BuyCompletion close handling', () => {
 
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(screen.queryByTestId('completion-icon')).not.toBeInTheDocument();
+  });
+
+  it('closes into the passkey wallet on its buy page, also after a mail entry, without the app close channels', () => {
+    const onClose = jest.fn();
+    mockUseAppHandlingContext.mockReturnValue({ closeServices: mockCloseServices });
+    const view = render(
+      <BuyCompletion
+        user={{ mail: 'user@example.com' } as any}
+        paymentInfo={{ id: 3 } as any}
+        navigateOnClose={false}
+        onClose={onClose}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    view.rerender(
+      <BuyCompletion
+        user={{ mail: undefined } as any}
+        paymentInfo={{ id: 3 } as any}
+        navigateOnClose={false}
+        onClose={onClose}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save mail' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(mockCloseServices).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('shows a spinner and nothing else while the user is not loaded', () => {

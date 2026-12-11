@@ -167,6 +167,28 @@ describe('usePasskeyDfxAccount', () => {
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
+  it("knows the open DFX session as the wallet's own only for its login address through the passkey wallet", () => {
+    mockLoggedIn = true;
+    mockActiveWallet = 'Passkey';
+    mockSessionAddress = LOGIN_ADDRESS;
+    const { result } = renderHook(() => usePasskeyDfxAccount());
+    expect(result.current.isOwnSession(keys)).toBe(true);
+    expect(bitcoinAddress).toHaveBeenLastCalledWith(0, DFX_LOGIN_INDEX);
+  });
+
+  it.each([
+    ['another wallet', true, 'MetaMask', LOGIN_ADDRESS],
+    ['another address', true, 'Passkey', 'bcrt1qother'],
+    ['no session', false, 'Passkey', LOGIN_ADDRESS],
+    ['no session data', true, 'Passkey', undefined],
+  ])("does not take a DFX session with %s as the wallet's own", (_name, loggedIn, wallet, address) => {
+    mockLoggedIn = loggedIn;
+    mockActiveWallet = wallet;
+    mockSessionAddress = address;
+    const { result } = renderHook(() => usePasskeyDfxAccount());
+    expect(result.current.isOwnSession(keys)).toBe(false);
+  });
+
   it('ends only the DFX session of the passkey wallet', async () => {
     const { result, rerender } = renderHook(() => usePasskeyDfxAccount());
     mockActiveWallet = 'MetaMask';

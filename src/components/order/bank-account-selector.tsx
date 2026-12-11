@@ -17,6 +17,9 @@ interface BankAccountSelectorProps {
   isModalOpen: boolean;
   onModalToggle: (isOpen: boolean) => void;
   className?: string;
+  // 'dialog' on the passkey wallet's sell page: the wallet has no app header with a Back for a full-screen list, so
+  // the list opens as a dialog that a click beside it or Escape closes.
+  modalVariant?: 'fullscreen' | 'dialog';
 }
 
 export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
@@ -26,6 +29,7 @@ export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
   isModalOpen = false,
   onModalToggle,
   className = '',
+  modalVariant = 'fullscreen',
 }) => {
   const { translate } = useSettingsContext();
   const { allowedCountries } = useSettingsContext();
@@ -79,7 +83,7 @@ export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
         />
       )}
 
-      <Modal isOpen={isModalOpen} onClose={() => onModalToggle(false)} className={className}>
+      <Modal isOpen={isModalOpen} onClose={() => onModalToggle(false)} className={className} variant={modalVariant}>
         <StyledVerticalStack gap={6} center marginX={9}>
           <ActionableList
             items={bankAccounts?.map((account) => {
