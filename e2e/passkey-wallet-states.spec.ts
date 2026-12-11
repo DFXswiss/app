@@ -12,6 +12,7 @@ import {
   type DeskHistoryRow,
   type DeskRouteOptions,
 } from './helpers/passkey-wallet';
+import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
 // Baselines of the passkey wallet states that passkey-login.spec.ts, passkey-wallet.spec.ts and wallet-entry.spec.ts do
@@ -158,39 +159,110 @@ test.describe('Passkey entry states', () => {
 });
 
 test.describe('Passkey wallet home states', () => {
-  test('shows the card while the account loads', async ({ page }) => {
+  // The switch walletPortfolio is on in loc.json: the card shows the pre-computed portfolio chart at once, and
+  // the asset list follows the actions.
+  test('shows the card, the chart and the assets while they load', async ({ page }) => {
     await page.setViewportSize(MOBILE);
     await openDesk(page, 'unlocked', true);
     await overrideAccount(page);
+    await installPortfolioRoutes(page, 'hold');
     await registerThroughGuidance(page);
-    await expandWallet(page);
-    await expect(page.getByTestId('passkey-chart-skeleton')).toBeVisible();
+    await expect(page.getByTestId('passkey-portfolio-skeleton')).toBeVisible();
+    await expect(page.getByTestId('passkey-assets-skeleton')).toBeVisible();
     await shot(page, 'passkey-home-loading.png');
   });
 
-  test('shows the Bitcoin price chart of an empty wallet', async ({ page }) => {
+  test('shows the zero balance of an empty wallet', async ({ page }) => {
     await openWallet(page, { account: { empty: true } });
     await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
-    await expandWallet(page);
-    await expect(page.getByTestId('passkey-chart')).toHaveAttribute('data-kind', 'price');
+    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
+    await expect(page.getByText('0 BTC', { exact: true })).toBeVisible();
     await shot(page, 'passkey-home-empty-price.png');
   });
 
-  test('shows the card without a chart when Bitcoin is off', async ({ page }) => {
+  test('shows no history and no assets for an account without a wallet', async ({ page }) => {
+    await openLoadedWallet(page, { portfolio: 'none' });
+    await expect(page.getByTestId('passkey-portfolio-empty')).toBeVisible();
+    await expect(page.getByText('No assets yet', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-home-portfolio-none.png');
+  });
+
+  test('shows the portfolio chart also when Bitcoin is off', async ({ page }) => {
     await openWallet(page, { config: { families: { bitcoin: false, evm: true, spark: true } } });
-    await expect(page.getByTestId('passkey-chart-skeleton')).toHaveCount(0);
-    await expect(page.getByTestId('passkey-chart')).toHaveCount(0);
+    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-row')).toBeVisible();
     await shot(page, 'passkey-home-no-bitcoin.png');
   });
 
   test('shows another chart period', async ({ page }) => {
     await openLoadedWallet(page);
-    await expandWallet(page);
-    await expect(page.getByTestId('passkey-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
     await page.getByRole('group', { name: 'Period' }).getByRole('button', { name: '1M' }).click();
     await expect(page.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('passkey-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-portfolio-chart')).toHaveAccessibleName(/over 1M/);
     await shot(page, 'passkey-home-period.png');
+  });
+
+  test('says syncing instead of a zero while a wallet syncs', async ({ page }) => {
+    await openLoadedWallet(page, { portfolio: 'syncing' });
+    await expect(page.getByTestId('passkey-portfolio-syncing')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Total balance/ })).toContainText('Syncing…');
+    await expect(page.getByTestId('passkey-asset-row')).toHaveAttribute('data-state', 'syncing');
+    await shot(page, 'passkey-home-syncing.png');
+  });
+
+  test('keeps the values of a stale portfolio and says since when they are not current', async ({ page }) => {
+    await openLoadedWallet(page, { portfolio: 'stale' });
+    await expect(page.getByTestId('passkey-asset-row')).toBeVisible();
+    await expect(page.getByTestId('passkey-portfolio-chart')).toHaveAttribute('data-state', 'stale');
+    await expect(page.getByTestId('passkey-portfolio-note')).toContainText('Not current: last synchronized');
+    await shot(page, 'passkey-home-stale.png');
+  });
+
+  test('says chart and assets are not available when wallet-api cannot answer the portfolio', async ({ page }) => {
+    await openLoadedWallet(page, { portfolio: 'fail' });
+    await expect(page.getByTestId('passkey-portfolio-error')).toBeVisible();
+    await expect(page.getByTestId('passkey-assets-error')).toBeVisible();
+    await shot(page, 'passkey-home-portfolio-failed.png');
+  });
+
+  test('lists only the registry assets with their balances and values', async ({ page }) => {
+    await openLoadedWallet(page, { portfolio: 'assets' });
+    await expect(page.getByTestId('passkey-asset-row')).toHaveCount(3);
+    await expect(page.getByText('0.25 ETH', { exact: true })).toBeVisible();
+    await expect(page.getByText('0.0005 BTC', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-home-assets.png');
+  });
+
+  test('lists the EUR and CHF balances of the linked DFX account after the registry assets', async ({ page }) => {
+    await openLoadedWallet(page, { portfolio: 'fiat' });
+    const rows = page.getByTestId('passkey-asset-row');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(1)).toHaveAttribute('data-source', 'fiat');
+    await expect(rows.nth(1)).toContainText('Euro');
+    await expect(rows.nth(2)).toContainText('Swiss franc');
+    await expect(rows.nth(2)).toContainText('Cash balance');
+    await shot(page, 'passkey-home-fiat.png');
+  });
+
+  test('leaves gaps in the chart and draws a lone value as a short level line', async ({ page }) => {
+    await openLoadedWallet(page, { portfolio: 'gaps' });
+    await expect(page.getByTestId('passkey-asset-row')).toBeVisible();
+    // Three runs of values: the first two points, the lone fourth point and the last point.
+    await expect(page.getByTestId('passkey-portfolio-chart').locator('path').nth(1)).toHaveAttribute(
+      'd',
+      /^M[^M]+M[^M]+M[^M]+$/,
+    );
+    await shot(page, 'passkey-home-chart-gaps.png');
+  });
+
+  test('keeps the wallet rows and shows no asset list while wallet-api has the registry off', async ({ page }) => {
+    await openWallet(page, { portfolio: 'registryOff' });
+    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Your assets' })).toHaveCount(0);
+    await expandWallet(page);
+    await expect(page.getByText('0.0015 BTC', { exact: true }).first()).toBeVisible();
+    await shot(page, 'passkey-home-registry-off.png');
   });
 
   test('shows the reused-address hint when every address is used', async ({ page }) => {
@@ -220,11 +292,65 @@ test.describe('Passkey wallet home states', () => {
   });
 });
 
+// The balance chart of a build with the switch walletPortfolio off (Staging, Production). The visual gate builds
+// with loc.json, where the switch is on, so these shots switch the portfolio off with the handbook flag of
+// passkey-desk.tsx, which exists only outside production builds and can only switch off.
+test.describe('Passkey wallet home states with the portfolio off', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
+    });
+  });
+
+  test('shows the card and the balance chart skeleton while the account loads', async ({ page }) => {
+    await page.setViewportSize(MOBILE);
+    await openDesk(page, 'unlocked', true);
+    await overrideAccount(page);
+    await registerThroughGuidance(page);
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-chart-skeleton')).toBeVisible();
+    await shot(page, 'passkey-home-balance-loading.png');
+  });
+
+  test('shows the Bitcoin price chart of an empty wallet', async ({ page }) => {
+    await openWallet(page, { account: { empty: true } });
+    await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-chart')).toHaveAttribute('data-kind', 'price');
+    await shot(page, 'passkey-home-balance-price.png');
+  });
+
+  test('shows another balance chart period', async ({ page }) => {
+    await openLoadedWallet(page);
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-chart')).toBeVisible();
+    await page.getByRole('group', { name: 'Period' }).getByRole('button', { name: '1M' }).click();
+    await expect(page.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('passkey-chart')).toBeVisible();
+    await shot(page, 'passkey-home-balance-period.png');
+  });
+
+  test('says the balance chart is not available when the account fails', async ({ page }) => {
+    await page.setViewportSize(MOBILE);
+    await openDesk(page, 'unlocked', true);
+    await overrideAccount(page, failAccount);
+    await registerThroughGuidance(page);
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-chart-error')).toBeVisible();
+    await page.getByRole('status').click();
+    await expect(page.getByRole('status')).toHaveCount(0);
+    await shot(page, 'passkey-home-balance-offline.png');
+  });
+});
+
 // An invitation link (?invite=<wallet name>, kept in the stored parameters) makes the open wallet sign in to DFX at
-// once. The home keeps its actions disabled while that sign-in runs and shows a toast when it fails.
+// once. The home keeps its actions disabled while that sign-in runs and shows a toast when it fails. Like the
+// password shots of passkey-login.spec.ts, these shots switch the portfolio off with the handbook flag, so they keep
+// the balance-chart home of their baselines.
 test.describe('Passkey invitation states', () => {
   test('shows the home while the invitation signs in and the toast when that sign-in fails', async ({ page }) => {
     await page.addInitScript(() => {
+      (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
       if (!localStorage.getItem('dfx.srv.queryParams')) {
         localStorage.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner' }));
       }
@@ -315,6 +441,43 @@ test.describe('Passkey receive and send states', () => {
     await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('This payment was already submitted.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-already.png');
+  });
+});
+
+// DFX Ultra (switch `ultra`, on in loc.json, which this gate builds with): Settings → DFX Ultra.
+test.describe('DFX Ultra states', () => {
+  async function openUltra(page: Page): Promise<Locator> {
+    await openLoadedWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'DFX Ultra' }).click();
+    const ultra = region(page, 'DFX Ultra');
+    await expect(ultra.getByRole('button', { name: 'Choose your setup' })).toBeVisible();
+    return ultra;
+  }
+
+  test('shows the explanation, the setup choice and the summary of each setup', async ({ page }) => {
+    const ultra = await openUltra(page);
+    await shot(page, 'passkey-ultra-intro.png');
+
+    await ultra.getByRole('button', { name: 'Choose your setup' }).click();
+    const continueButton = ultra.getByRole('button', { name: 'Continue', exact: true });
+    await expect(continueButton).toBeDisabled();
+    await shot(page, 'passkey-ultra-setup.png');
+
+    const setups = ultra.getByRole('group', { name: 'Choose your setup' }).getByRole('button');
+    await setups.nth(0).click();
+    await continueButton.click();
+    await expect(ultra.getByRole('button', { name: 'Activate DFX Ultra' })).toBeDisabled();
+    await shot(page, 'passkey-ultra-summary.png');
+
+    await ultra.getByRole('button', { name: 'Change setup' }).click();
+    await setups.nth(1).click();
+    await expect(setups.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await shot(page, 'passkey-ultra-setup-alternative.png');
+
+    await ultra.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(ultra.getByRole('note')).toBeVisible();
+    await shot(page, 'passkey-ultra-summary-alternative.png');
   });
 });
 

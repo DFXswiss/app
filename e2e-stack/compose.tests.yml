@@ -66,6 +66,9 @@ services:
       E2E_PG_PASSWORD: ${E2E_PG_PASSWORD:-LocalDev2026}
       E2E_PG_DATABASE: ${E2E_PG_DATABASE:-dfx}
       CI: ${CI:-}
+      # Playwright 1.56 applies a context's offline mode to service workers only with this switch; without it the
+      # worker of pwa-shell.spec.ts still reaches the network in the offline case.
+      PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS: '1'
       # Set by scripts/run.sh; the shards of full-stack-e2e.yml pass it empty (its last job runs the route gate once
       # over all shards). Tells the coverage gate that every spec was
       # in scope, so it can require each route to have been navigated to and not just claimed.
