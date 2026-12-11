@@ -113,6 +113,7 @@ describe('exactFeatureFlags', () => {
       walletInvitation: true,
       pwaAppShell: false,
       ultra: false,
+      walletPortfolio: true,
       hardwareWallets: false,
     };
 
@@ -129,6 +130,7 @@ describe('checkedFeatureFlags', () => {
       walletInvitation: false,
       pwaAppShell: true,
       ultra: true,
+      walletPortfolio: false,
       hardwareWallets: true,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -140,6 +142,7 @@ describe('checkedFeatureFlags', () => {
       walletInvitation: false,
       pwaAppShell: true,
       ultra: true,
+      walletPortfolio: false,
       hardwareWallets: true,
     });
     expect(flags).not.toBe(config);
@@ -177,10 +180,23 @@ describe('checkedFeatureFlags', () => {
       {
         serviceNotice: true,
         passwordWallet: true,
+        debugQuery: true,
+        walletInvitation: true,
+        pwaAppShell: true,
+        ultra: true,
+      },
+      'Feature configuration of test does not set walletPortfolio to true or false',
+    ],
+    [
+      'a missing eighth switch',
+      {
+        serviceNotice: true,
+        passwordWallet: true,
         debugQuery: false,
         walletInvitation: true,
         pwaAppShell: true,
         ultra: true,
+        walletPortfolio: true,
       },
       'Feature configuration of test does not set hardwareWallets to true or false',
     ],
@@ -193,6 +209,7 @@ describe('checkedFeatureFlags', () => {
         walletInvitation: true,
         pwaAppShell: true,
         ultra: true,
+        walletPortfolio: true,
         hardwareWallets: false,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -204,7 +221,9 @@ describe('checkedFeatureFlags', () => {
         passwordWallet: true,
         debugQuery: true,
         walletInvitation: true,
+        pwaAppShell: null,
         ultra: true,
+        walletPortfolio: true,
         hardwareWallets: false,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
@@ -218,6 +237,7 @@ describe('checkedFeatureFlags', () => {
         walletInvitation: true,
         pwaAppShell: true,
         ultra: true,
+        walletPortfolio: true,
         hardwareWallets: null,
       },
       'Feature configuration of test does not set hardwareWallets to true or false',
@@ -231,6 +251,7 @@ describe('checkedFeatureFlags', () => {
         walletInvitation: true,
         pwaAppShell: true,
         ultra: true,
+        walletPortfolio: true,
         hardwareWallets: false,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -244,6 +265,7 @@ describe('checkedFeatureFlags', () => {
         walletInvitation: true,
         pwaAppShell: true,
         ultra: true,
+        walletPortfolio: true,
         hardwareWallets: false,
         passkey: true,
       },

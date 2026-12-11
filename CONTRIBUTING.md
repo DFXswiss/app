@@ -178,8 +178,9 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
 7. New features are on in `dev` and off in `stg` and `prd`; `stg` equals `prd` (the `loc` file is excluded from both),
    and a test checks it.
 
-This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files (no runtime override reads or
-sets them), and point 5 as follows:
+This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
+one runtime override, `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`, read only outside production builds, for
+the handbook and the visual gate), can only switch `walletPortfolio` off, never on.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -209,6 +210,13 @@ sets them), and point 5 as follows:
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
+  asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
+  and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
+  chart as well, and without `assetList` it leaves out the asset list and keeps the wallet rows it showed before.
+  `src/__tests__/passkey-desk.test.tsx` tests
+  both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
+  keeps the balance chart that Staging and Production show; a production build ignores it.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

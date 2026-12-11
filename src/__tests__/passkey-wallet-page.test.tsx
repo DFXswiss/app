@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import type { JSX } from 'react';
 import PasskeyWalletPage, { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
+import { LayoutContextProvider } from '../contexts/layout.context';
 
 function StepProbe({ onStepBack }: { onStepBack: () => void }): JSX.Element {
   const step = useSendPageStep();
@@ -158,5 +160,19 @@ describe('PasskeyWalletPage', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Send Bitcoin to an address');
     expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
     expect(document.title).toBe('Send Bitcoin to an address · DFX t:Wallet');
+  });
+
+  it('opens at the top of the app scroll container, which a scrolled desk left lower', () => {
+    const scroller = document.createElement('div');
+    scroller.scrollTo = jest.fn();
+    const scrollRef = { current: scroller };
+    render(
+      <LayoutContextProvider scrollRef={scrollRef} modalRootRef={{ current: null }} rootRef={{ current: null }}>
+        <PasskeyWalletPage title="Receive" fit onBack={jest.fn()}>
+          <p>content</p>
+        </PasskeyWalletPage>
+      </LayoutContextProvider>,
+    );
+    expect(scroller.scrollTo).toHaveBeenCalledWith(0, 0);
   });
 });
