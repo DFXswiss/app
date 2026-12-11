@@ -13,7 +13,7 @@ factories, auth, db, and the other helpers) or from a specific module such as
 | Frontend | `http://frontend.e2e.test`                                              |
 | Postgres | `sql-dfx-api-loc:5432`, db `dfx`, user `sa`                             |
 
-A local forwarder on `127.0.0.1:3000` (started by the tests image entrypoint) also relays to the gateway (`E2E_LOOPBACK_UPSTREAM`), which sends `/v1/wallet/*` to wallet-api and every other path to the real API. That is why `http://localhost:3000` works from inside the container even though no API process runs there — code paths that hit `localhost` directly (e.g. server-built KYC-step URLs under `Environment.LOC`) need it.
+A local forwarder on `127.0.0.1:3000` (started by the tests image entrypoint) also relays to front-api (`E2E_LOOPBACK_UPSTREAM`), which sends `/v1/wallet/*` to wallet-api and every other path it does not answer itself to the real API. That is why `http://localhost:3000` works from inside the container even though no API process runs there — code paths that hit `localhost` directly (e.g. server-built KYC-step URLs under `Environment.LOC`) need it.
 
 The same entrypoint generates and exports a fresh `TEST_IBAN` and a distinct
 `TEST_COUNTERPARTY_IBAN` for every tests container. Both are valid synthetic Swiss IBANs with the
@@ -21,14 +21,18 @@ non-bank clearing number `00000`; the fixture module rejects missing, malformed 
 before a test can write them, and the entrypoint does not log them. A case that approves its bank data takes its own
 fresh IBAN (`syntheticSwissIban()` in `specs/transactions.spec.ts`), because an approved IBAN belongs to one account only.
 
-The `/wallet` unlock-form cases and the payment simulation cases open `http://localhost:3001` and relay that port to the frontend (a local page host is the only one in this stack that shows the simulations). The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`.
+The `/wallet` unlock-form cases and the payment simulation cases open `http://localhost:3001` and relay that port to the frontend (a local page host is the only one in this stack that shows the simulations). The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`. The hosted-relying-party cases (`passkey-wallet-hosted.spec.ts`) open `https://stg-app.dfx.swiss` and `https://dev-app.dfx.swiss`, which the browser of the tests container resolves to `tls-edge`, and relay `http://localhost:3002` and `:3003` to the STG and DEV builds.
 
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
-The api service in `compose.yml` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`
-(it overrides the older value in `env/api.env`). `Scorechain`,
-`UserDataRiskStatus`, `Buy`, `Sell` and `SupportDebug` are request-path gates, not jobs, so still no cron runs. Swap stays off through the
-API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
+The api service in `compose.yml` sets
+`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool`
+(it overrides the same value in `env/api.env`). The API's `loc` configuration switches payment links and Lightning on
+(DFXswiss/backend#6735), as in production. `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
+`SupportDebug` and `PaymentLinkPayment` are request-path gates, not jobs. `Lightning` opens the Lightning request
+gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` is the
+one job that runs: every minute it fills the pool of per-quote EVM payment addresses. No job of the processing chain
+runs. Swap stays off through the API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
 
@@ -194,6 +198,9 @@ the "level 50 but no limit granted" case instead.
 | **Returns** | `{ paymentLinkId, uniqueId, paymentId?, routeId? }`                                                                                                                                                                                                                                                             |
 | **Why SQL** | API `POST /paymentLink` only allows **Lightning** routes and requires free Lightning deposits + `paymentLinksAllowed`. Global EVM deposit seed does not include Lightning, so the API path is usually unavailable. Factory enables `paymentLinksAllowed` and inserts a synthetic Lightning deposit when needed. |
 
+A `deposit_route` the factory creates also gets its `route` label row, as a route the API creates has it: the pay
+request of a payment link reads that label (`link.route.route.label`) and fails with HTTP 500 without it.
+
 ### `createKycStep(userDataId, options?)`
 
 |             |                                                                                                                |
@@ -255,6 +262,7 @@ The self-reference check is deliberately conservative for a key spanning several
 | Full **Sumsub / IdNow** KYC completion                           | External ident providers mocked; use `createKycStep` + SQL `kycLevel`                                                                                                                                                                                                   |
 | Mail **verification codes** after first mail                     | Mail sending disabled; first `PUT /v2/user/mail` applies immediately when mail was null                                                                                                                                                                                 |
 | Real **Lightning** payment-link API path                         | No Lightning deposits from EVM seed; factory uses SQL synthetic Lightning deposit                                                                                                                                                                                       |
+| EVM payment-link **pay-in**                                      | The API assigns the quote its own address and prices it, but no chain node or Alchemy webhook reports a transfer to it; a reported transaction is recorded unproven, never proven                                                                                       |
 | Direct **call_queue** row                                        | Derived view only — set phone status / AML reason                                                                                                                                                                                                                       |
 | Mail-login + **TOTP** second factor                              | Staff/mail login with TOTP is not automated here. Elevated (KYC-gated) access via `loginAs` for Admin/Compliance/Support/RealUnit **is** reliable after global.setup seeds staff KYC clearance — only the mail+TOTP path remains unautomated.                           |
 | Payout / batch **Complete** with on-chain `txId` from real chain | No blockchain nodes; factory sets placeholder `txId` / amounts for UI only                                                                                                                                                                                              |

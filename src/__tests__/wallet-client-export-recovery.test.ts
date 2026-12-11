@@ -18,6 +18,11 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return {};
   },
   walletApiBitcoinNetwork: () => 'regtest',
+  rpIdFor: () => 'stg-app.dfx.swiss',
+  createDefaultKeyValueStore: () => ({}),
+  PasswordWallet: function PasswordWallet() {
+    return {};
+  },
 }));
 
 jest.mock('@dfx.swiss/core', () => ({

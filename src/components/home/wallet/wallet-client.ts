@@ -7,22 +7,32 @@ import {
   PasswordWallet,
   RP_IDS,
   WalletApiAuth,
+  rpIdFor,
   walletApiBitcoinNetwork,
+  WalletManagement,
   type KeyRing,
   type KeyValueStore,
 } from '@dfx.swiss/wallet';
 import { Api } from '../../../config/api';
-import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import { FeatureFlags } from '../../../config/feature-flags';
+import { bitcoinBlockchain, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { credentialBytes } from './passkey-bytes';
-import { browserStorage, credentialCacheStorageKey, dropLegacyCredentialEntries } from './passkey-cache-legacy';
+import {
+  browserStorage,
+  credentialCacheStorageKey,
+  dropLegacyCredentialEntries,
+  moveCredentialEntries,
+} from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
 import type { OpenPasskey } from './passkey-session';
+import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
 // What WalletApiAuth.login() and register() hand back (WalletApiAuthResult). Taking the session fields
 // from the SDK type makes a shape change in the package a compile error here instead of a silent
 // undefined at runtime.
 type WalletApiAuthResult = Awaited<ReturnType<WalletApiAuth['login']>> | Awaited<ReturnType<WalletApiAuth['register']>>;
-type WalletApiLogin = Pick<WalletApiAuthResult, 'token' | 'accountId' | 'keys' | 'state'>;
+// The slot key (unlocked login of a passkey with PRF) comes with the further wallets' types.
+type WalletApiLogin = Pick<WalletApiAuthResult, 'token' | 'accountId' | 'keys' | 'state'> & { slotKey?: WalletSlotKey };
 
 // GET /v1/wallet/seed: how the account protects its seed (`prf` or `password`) and the stored ciphertext, null until
 // a password account stored its seed.
@@ -80,10 +90,22 @@ export function createWalletApi(): WalletApi {
 export function createWalletClient() {
   const env = walletEnvForHost(window.location.hostname);
   const api = createWalletApi();
-  const rpId = RP_IDS[env];
+  // The RP ID every ceremony of this page uses (PasskeyCeremonies asks rpIdFor too): `localhost` for a STG or DEV
+  // build served from localhost, the environment's app host otherwise. A STG or DEV build on localhost shares that RP ID
+  // with the loc app on the same address but not its wallet-api, so its cache gets a key of its own.
+  const rpId = rpIdFor(env, window.location.hostname);
+  const cachePrefix = rpId === RP_IDS[env] ? CREDENTIAL_CACHE_PREFIX : `${CREDENTIAL_CACHE_PREFIX}.${env}`;
+  // Before that, such a build kept its cache under the key of the environment's app host; those entries move over.
+  if (cachePrefix !== CREDENTIAL_CACHE_PREFIX) {
+    moveCredentialEntries(
+      browserStorage(),
+      credentialCacheStorageKey(CREDENTIAL_CACHE_PREFIX, RP_IDS[env]),
+      credentialCacheStorageKey(cachePrefix, rpId),
+    );
+  }
   // Entries the earlier backend-passkey app left under the same key break registration; they go first.
-  dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(CREDENTIAL_CACHE_PREFIX, rpId));
-  const cache = new CredentialCache(undefined, CREDENTIAL_CACHE_PREFIX, rpId);
+  dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId));
+  const cache = new CredentialCache(undefined, cachePrefix, rpId);
   const ceremonies = new PasskeyCeremonies(env);
   const auth = new WalletApiAuth({ api, ceremonies, env, cache });
   const bitcoinNetwork: PasskeyBitcoinNetwork = walletApiBitcoinNetwork(env);
@@ -104,7 +126,24 @@ export function createWalletClient() {
       if (session.state === 'seed-mismatch') throw new Error(PASSKEY_SEED_MISMATCH);
       return { token: session.token, credentialId, accountId, bitcoinNetwork };
     }
-    return { token: session.token, credentialId, accountId, keys: session.keys, bitcoinNetwork };
+    // Further wallets of the account (wallet-api walletManagement), only while the switch is on: off, nothing is
+    // built and no request of it is sent. Private keys are encrypted with this passkey's slot key in memory only. The
+    // wallets belong to the account wallet-api names; a session without one gets none.
+    const wallets =
+      FeatureFlags.walletManagement && accountId
+        ? new WalletManagement(
+            { api, blockchain: bitcoinBlockchain(bitcoinNetwork), bitcoinNetwork },
+            { token: session.token, walletAccountId: accountId, slotKey: session.slotKey },
+          )
+        : undefined;
+    return {
+      token: session.token,
+      credentialId,
+      accountId,
+      keys: session.keys,
+      bitcoinNetwork,
+      ...(wallets ? { wallets } : {}),
+    };
   }
 
   // The password wallet of a session: its seed is a ciphertext on wallet-api that only this device opens with the
@@ -219,6 +258,11 @@ export function createWalletClient() {
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
     // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring.
     bitcoinSend: (session: OpenPasskey, keys: KeyRing) => new BitcoinSend({ api, keys, token: session.token }),
+    // The balance of one further wallet of the list, as wallet-api answers it for that wallet (`importId`).
+    walletAccount: (session: OpenPasskey, walletId: string) => {
+      const wallet: WalletSelector = { importId: walletId };
+      return api.bitcoinAccount(bitcoinBlockchain(bitcoinNetwork), { ...wallet, historyLimit: 1 }, session.token);
+    },
   };
 }
 
