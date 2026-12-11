@@ -644,6 +644,65 @@ describe('Passkey wallet dialogs', () => {
     screen.getAllByRole('button', { name: 'Close' }).forEach((button) => expect(button).toBeDisabled());
   });
 
+  // The error sits at the top of the sheet while the button of a failed action may be far below it (Reload data on
+  // a phone): a new error sentence is scrolled into view, a result sentence of a row is not.
+  it('scrolls a new error sentence into view, and nothing else', () => {
+    const scrolled: Element[] = [];
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+    const scrollIntoView = jest.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+    try {
+      const props = {
+        busy: false,
+        currency: 'CHF' as const,
+        onCurrencyChange: jest.fn(),
+        onWords: jest.fn(),
+        onRefresh: jest.fn(),
+        onStatus: jest.fn(),
+        onDiagnostics: jest.fn(),
+        onAnotherPasskey: jest.fn(),
+        onRevoke: jest.fn(),
+        onCancel: jest.fn(),
+        onClose: jest.fn(),
+      };
+      const view = render(<PasskeySettingsSheet {...props} />);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      view.rerender(<PasskeySettingsSheet {...props} note="Your wallet was refreshed too often." />);
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveClass('scroll-mt-[84px]');
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scrolled).toEqual([alert]);
+
+      // The same sentence again (another render, busy for a moment) does not scroll the sheet again.
+      view.rerender(<PasskeySettingsSheet {...props} busy note="Your wallet was refreshed too often." />);
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+      // A repeated failure of the same action: the desk clears the note before it runs again, so the same sentence
+      // comes back as a new alert and is scrolled into view again.
+      view.rerender(<PasskeySettingsSheet {...props} />);
+      view.rerender(<PasskeySettingsSheet {...props} note="Your wallet was refreshed too often." />);
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+      // Another error replaces it: that one is scrolled into view as well.
+      view.rerender(<PasskeySettingsSheet {...props} note="failure" />);
+      expect(scrollIntoView).toHaveBeenCalledTimes(3);
+      expect(scrolled[2]).toBe(screen.getByRole('alert'));
+
+      // The result sentences of Reload data, the status check and the diagnostic stay at their row.
+      view.rerender(<PasskeySettingsSheet {...props} noteKind="refresh" note="Konten: 1" />);
+      view.rerender(<PasskeySettingsSheet {...props} noteKind="status" note="credential: Aktiv" />);
+      view.rerender(<PasskeySettingsSheet {...props} noteKind="diagnostics" note="ignored" />);
+      expect(scrollIntoView).toHaveBeenCalledTimes(3);
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
+      else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it('shows the wallets entry only with its handler and opens the wallet list', () => {
     const onWallets = jest.fn();
     const props = {

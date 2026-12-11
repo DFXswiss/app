@@ -1,10 +1,11 @@
-import { DfxHttpClient, WalletApi } from '@dfx.swiss/core';
+import { DfxHttpClient, WalletApi, type WalletSessionReloadSecret } from '@dfx.swiss/core';
 import {
   BitcoinSend,
   createDefaultKeyValueStore,
   CredentialCache,
   IMPORT_SEND_SCAN,
   ImportedWallets,
+  KeyRing,
   PasskeyCeremonies,
   PasswordWallet,
   RP_IDS,
@@ -12,7 +13,6 @@ import {
   rpIdFor,
   walletApiBitcoinNetwork,
   WalletManagement,
-  type KeyRing,
   type KeyValueStore,
   type OpenedImportedWallet,
 } from '@dfx.swiss/wallet';
@@ -59,7 +59,9 @@ const CREDENTIAL_CACHE_PREFIX = 'dfx.wallet.credentials.v1';
 
 // Where a password wallet stays unlocked on this device: the package's IndexedDB store (an in-memory store where the
 // browser has no IndexedDB). It holds the non-extractable data key of the wallet seed with its expiry, never the
-// password, the password key, the seed or key bytes. One store per tab, made on first use.
+// password, the password key, the seed or key bytes. One store per tab, made on first use. The same store keeps the
+// open session for a reload (passkey-reload.ts): its token and, for a PRF wallet, its words encrypted under a
+// non-extractable key of that session.
 let deviceStore: KeyValueStore | undefined;
 
 function passwordDeviceStore(): KeyValueStore {
@@ -91,6 +93,21 @@ export interface BitcoinSubmitFailure {
 export function createWalletApi(): WalletApi {
   const http = new DfxHttpClient({ apiUrl: `${Api.url.replace(/\/$/, '')}/${Api.version}` });
   return new WalletApi(http);
+}
+
+// What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,
+// the sign-out of a session (`POST wallet/logout`) and the session's reload secret (`POST wallet/session/reload-secret`,
+// wallet-api switch `sessionReloadSecret`), which passkey-reload.ts holds in memory only.
+export function reloadDevice(): {
+  store: KeyValueStore;
+  logout: (token: string) => Promise<void>;
+  reloadSecret: (token: string) => Promise<WalletSessionReloadSecret>;
+} {
+  return {
+    store: passwordDeviceStore(),
+    logout: (token: string) => createWalletApi().logout(token),
+    reloadSecret: (token: string) => createWalletApi().sessionReloadSecret(token),
+  };
 }
 
 export function createWalletClient() {
@@ -217,6 +234,10 @@ export function createWalletClient() {
 
   return {
     bitcoinNetwork,
+    // The device store where a reload finds the open session (passkey-reload.ts).
+    reloadStore: passwordDeviceStore,
+    // The key ring of the words a reload kept, derived as WalletApiAuth derives the ring of a PRF login.
+    keysFromWords: (words: string): KeyRing => KeyRing.fromMnemonic(words, { bitcoinNetwork, env }),
     login: async (): Promise<OpenPasskey> => open(await auth.login()),
     // The welcome step hands over the wallet name the customer chose; the SDK sets it as the WebAuthn user
     // name and display name of the new passkey. An invalid name throws a WalletError before the ceremony.
@@ -266,6 +287,8 @@ export function createWalletClient() {
     syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),
     revoke: (session: OpenPasskey) => auth.revoke(session.token, credentialBytesOf(session)),
     credentials: (session: OpenPasskey) => auth.credentials(session.token),
+    // The reload secret of the session (passkey-reload.ts opens the kept words with it), only while it is live.
+    reloadSecret: (session: OpenPasskey) => api.sessionReloadSecret(session.token),
     exportMnemonic: (session: OpenPasskey) => auth.exportMnemonic(credentialBytesOf(session)),
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
     // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring.

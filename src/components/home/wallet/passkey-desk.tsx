@@ -1,6 +1,6 @@
 import { useWalletApi } from '@dfx.swiss/react';
 import type { WalletAssetRegistry, WalletPortfolio, WalletPortfolioHistory } from '@dfx.swiss/react';
-import { StyledVerticalStack } from '@dfx.swiss/react-components';
+import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -30,12 +30,13 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
+import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';
 import { exitDetails, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
 import { passkeyExitGuideUrl } from './passkey-help-links';
-import { PASSKEY_GENERIC_ERROR, passkeyMessage, walletEnvForHost } from './passkey-host';
+import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { walletAnswerText } from './passkey-submit';
-import { PASSKEY_LOCKED, passkeyResubmit, passkeySend } from './passkey-payment';
+import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
   assetRows,
@@ -118,18 +119,41 @@ const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
   sell: 'Send',
 };
 
-// Old /wallet/buy and /wallet/sell addresses sign in the same way, then replace themselves.
-const HANDOFF_TARGET: Partial<Record<WalletPage, '/buy' | '/sell'>> = { buy: '/buy', sell: '/sell' };
+// Buy and sell are wallet pages of their own (/wallet/buy, /wallet/sell). Their DFX form comes from outside the wallet
+// folder (`trade`), because it runs on the DFX API; the wallet signs in to DFX with its own login address first, so
+// the form never shows or asks for a blockchain address.
+export type TradePage = 'buy' | 'sell';
+// blockchain: the DFX chain of the open wallet's network (BitcoinRegtest on a regtest wallet), so the form offers that
+// chain's assets and quotes that chain's deposit address. onDone: the order is complete, back to the wallet. onBusy:
+// the form runs a payment; the page holds its Back.
+export interface WalletTradeActions {
+  blockchain: PasskeyBitcoinBlockchain;
+  onDone: () => void;
+  onBusy: (busy: boolean) => void;
+}
+export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => JSX.Element;
 
-type DfxPath = '/buy' | '/sell';
-type DfxMode = 'push' | 'replace';
+// Where a sign-in for a trade page started: the bank tile pushes the page after it; the page itself (a reload, a deep
+// link, browser history) stays where it is.
+type DfxOrigin = 'tile' | 'page';
+
+// The app's own buy and sell screens: the tiles' target only while the switch walletTradePages is off.
+const LEGACY_TRADE_PATHS: Record<TradePage, '/buy' | '/sell'> = { buy: '/buy', sell: '/sell' };
+
+function isTradePage(page: WalletPage): page is TradePage {
+  return page === 'buy' || page === 'sell';
+}
+
+export const DFX_CONNECTING = 'Connecting to your DFX account…';
 
 const TOAST_DURATION_MS = 4000;
 // While wallet-api says the account is still syncing (`complete: false`), the desk asks again, a bounded number of
 // times; the answer it has stays on screen as the last known state.
 export const ACCOUNT_RETRY_MS = 5000;
 export const ACCOUNT_RETRIES = 12;
-const SEND_IN_FLIGHT = 'Sending…';
+// Thrown when another payment holds the send slot: a sentence of its own, which the send panel shows as it is
+// (PASSKEY_APP_ERROR_TEXTS), not a button label.
+const SEND_IN_FLIGHT = PASSKEY_PAYMENT_IN_FLIGHT;
 export const ADDRESS_REUSE_HINT =
   'All Bitcoin addresses of this wallet are used. This address is shown again; payments to a reused address are easier to link to you.';
 
@@ -236,6 +260,8 @@ export interface PasskeyDeskProps {
   scrollRef?: RefObject<HTMLDivElement | null>;
   // The page came through an invitation link: the wallet signs in to DFX as soon as it is open.
   invitation?: boolean;
+  // The DFX buy or sell form of /wallet/buy and /wallet/sell (connect-wrapper.tsx). Without it those pages stay empty.
+  trade?: WalletTradeSlot;
   onCancel: () => void;
   onHome?: () => void;
   onRevoked: () => void;
@@ -278,6 +304,10 @@ function diagnosticRecord(
   }) as DiagnosticPayload;
 }
 
+function failureRecord(errorCode: string): DiagnosticPayload {
+  return passkeyDiagnostic({ stage: 'Error', outcome: 'failed', errorName: errorCode }) as DiagnosticPayload;
+}
+
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
 export default function PasskeyDesk({
   onCancel,
@@ -290,6 +320,7 @@ export default function PasskeyDesk({
   invitation,
   receiveError,
   send: handbookSend,
+  trade,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
   const { navigate } = useNavigation();
@@ -349,8 +380,10 @@ export default function PasskeyDesk({
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
   const currentPage = useRef(page);
-  // Alias sign-in already started for this old bank URL and passkey. A choice click is not recorded.
-  const aliasAttempt = useRef<string | undefined>(undefined);
+  // The sign-in a trade page started on its own for this page and passkey; a tile click is not recorded.
+  const pageAttempt = useRef<string | undefined>(undefined);
+  // The buy or sell form of a trade page runs a payment (reported by the form through onBusy).
+  const [tradeBusy, setTradeBusy] = useState(false);
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
   const invitationAttempt = useRef<string | undefined>(undefined);
   const walletApiRef = useRef(walletApi);
@@ -358,7 +391,7 @@ export default function PasskeyDesk({
   currentPage.current = page;
   // The page this render leaves, read before the page effect below records the new one.
   const leftPage = shownPage.current === page ? undefined : shownPage.current;
-  const receiveStage = page === 'receive' || page === 'receive-address' || page === 'buy';
+  const receiveStage = page === 'receive' || page === 'receive-address';
 
   function clearToastTimer(): void {
     if (toastTimer.current !== undefined) {
@@ -386,7 +419,7 @@ export default function PasskeyDesk({
   function displayPaymentToast(message: string): void {
     // The send panel shows its own result. The same screen now lives on Send as well as the address route.
     const current = currentPage.current;
-    if (current === 'send' || current === 'send-address' || current === 'sell') return;
+    if (current === 'send' || current === 'send-address') return;
     displayToast(message);
   }
 
@@ -475,7 +508,8 @@ export default function PasskeyDesk({
       // A run starts from an open sheet or a bank sign-in. Closing the sheet or leaving the page makes
       // the run stale, so a failure that is still current has the sheet or the open page to show it.
       if (!isCurrent()) return;
-      setNote(passkeyMessage(caught), kind);
+      // wallet-api's sentence for the user where it sent one, else the text of the code (M-14), never the code.
+      setNote(walletAnswerText(caught), kind);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -565,13 +599,15 @@ export default function PasskeyDesk({
     if (session) reloadWallet(session).catch(() => undefined);
   }
 
-  // Buy and sell stay on the DFX API. The bank tile signs in with the passkey login address and then
-  // pushes /buy or /sell, so Back returns to the QR or camera page. An old /wallet/buy or /wallet/sell
-  // address replaces itself. A sign-in that outlives its page or its passkey does not open another screen.
-  // A wallet payment confirmed while sign-in is waiting, including one queued before busy paints, still
-  // holds the passkey: neither bank destination opens. The session guard has already kept this passkey,
-  // so only a replace clears its attempt and a later visit can retry once that payment settles.
-  async function openDfx(target: DfxPath, mode: DfxMode): Promise<void> {
+  // Buy and sell stay on the DFX API, on the wallet's own pages. The bank tile signs in with the passkey login address
+  // and then pushes /wallet/buy or /wallet/sell as opened from its parent, so Back returns to the QR or camera page. A
+  // trade page reached otherwise (reload, deep link, browser history) signs in on its own and stays where it is. A
+  // sign-in that outlives its page or its passkey opens nothing. A wallet payment confirmed while sign-in is waiting,
+  // including one queued before busy paints, still holds the passkey: no trade page opens. The session guard has
+  // already kept this passkey, so only a page sign-in clears its attempt, and the page tries again once that payment
+  // settles.
+  async function openDfx(target: TradePage, origin: DfxOrigin): Promise<void> {
+    const parent = location.pathname;
     setDfxPending(true);
     try {
       await run(async (_client, session, isCurrent) => {
@@ -581,24 +617,33 @@ export default function PasskeyDesk({
         await dfxAccount.connect(session.keys);
         if (!isCurrent()) return;
         if (getDeskSend()?.operation) {
-          if (mode === 'replace') aliasAttempt.current = undefined;
+          if (origin === 'page') pageAttempt.current = undefined;
           return;
         }
-        if (mode === 'replace') navigate(target, { replace: true });
-        else navigate(target);
+        // Switch walletTradePages off (Staging, Production): the earlier hand-off to the app's /buy and /sell; a tile
+        // pushes it, a wallet page replaces itself with it.
+        if (!FeatureFlags.walletTradePages) {
+          if (origin === 'tile') navigate(LEGACY_TRADE_PATHS[target]);
+          else navigate(LEGACY_TRADE_PATHS[target], { replace: true });
+          return;
+        }
+        if (origin === 'tile') {
+          const state: WalletNavigationState = { walletParent: parent };
+          navigate(WALLET_PATHS[target], { state });
+        }
       }, 'dfx');
     } finally {
       setDfxPending(false);
     }
   }
 
-  function startDfx(target: DfxPath, mode: DfxMode): void {
+  function startDfx(target: TradePage, origin: DfxOrigin): void {
     const session = getOpenPasskey();
     if (!session || busyRef.current) return;
-    // A confirmed wallet send still holds this passkey. Refusing here leaves either alias free to try again.
+    // A confirmed wallet send still holds this passkey. Refusing here leaves the tile and the page free to try again.
     if (getDeskSend()?.operation) return;
-    if (mode === 'replace') aliasAttempt.current = `${target}:${session.token}`;
-    void openDfx(target, mode);
+    if (origin === 'page') pageAttempt.current = `${target}:${session.token}`;
+    void openDfx(target, origin);
   }
 
   const token = open?.token;
@@ -628,19 +673,29 @@ export default function PasskeyDesk({
     }
   }, [token, keys]);
 
-  // An old bank URL signs in on arrival and again when another passkey takes over that same URL.
-  // A choice click is not repeated for the new passkey; its own run drops the stale answer. busy is a
-  // dependency so an alias sign-in that ends while the passkey has changed gets another turn. busyRef,
-  // not busy, is what startDfx reads: the replacement renders before busy=true does.
+  // The DFX session is this wallet's own (signed in with its DFX login address): only then does a trade page show its
+  // form, so a buy always pays out to this wallet and a sell is always paid by it.
+  const ownDfx = keys !== undefined && dfxAccount.isOwnSession(keys);
+
+  // A trade page without the wallet's own DFX session signs in on arrival, again when another passkey takes over that
+  // page, and again when the DFX session stops being the wallet's own. A tile click is not repeated for the new
+  // passkey; its own run drops the stale answer. busy is a dependency so a page sign-in that ends while the passkey
+  // has changed gets another turn, deskSend so a page waits out a confirmed wallet payment. busyRef, not busy, is what
+  // startDfx reads: the replacement renders before busy=true does. An own session ends the attempt, so a session that
+  // later stops being the wallet's own on the same page (expired, another account signed in) gets a new sign-in.
   useEffect(() => {
-    const alias = HANDOFF_TARGET[page];
-    if (!alias) {
-      aliasAttempt.current = undefined;
+    if (!isTradePage(page)) {
+      pageAttempt.current = undefined;
       return;
     }
-    if (aliasAttempt.current === `${alias}:${getOpenPasskey()?.token}`) return;
-    startDfx(alias, 'replace');
-  }, [page, token, busy]);
+    // With the switch off a page always hands off, also over the wallet's own session.
+    if (ownDfx && FeatureFlags.walletTradePages) {
+      pageAttempt.current = undefined;
+      return;
+    }
+    if (pageAttempt.current === `${page}:${getOpenPasskey()?.token}`) return;
+    startDfx(page, 'page');
+  }, [page, token, busy, deskSend, ownDfx]);
 
   // An invitation link signs in to DFX as soon as the passkey is open, until a sign-in of the passkey wallet has
   // carried the invitation: it then belongs to the DFX account on the server, also when the customer buys only days
@@ -786,8 +841,10 @@ export default function PasskeyDesk({
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard is not available.');
       await navigator.clipboard.writeText(text);
       displayToast(t(done));
-    } catch (caught) {
-      displayToast(translate('screens/home', passkeyMessage(caught)));
+    } catch {
+      // A missing clipboard and a refused write (a NotAllowedError, also the name of a dismissed passkey prompt)
+      // both mean the text was not copied.
+      displayToast(t('Clipboard is not available.'));
     }
   };
   const copyAddress = (address: string) => copyText(address, 'Address copied');
@@ -796,6 +853,7 @@ export default function PasskeyDesk({
     getOpenPasskey()?.wallets?.wipe();
     getOpenPasskey()?.password?.lock();
     getOpenPasskey()?.imports?.wipe();
+    resetUnshownErrorCode();
     clearChartCache();
     clearPortfolioCache();
     setOpenPasskey(undefined);
@@ -905,7 +963,9 @@ export default function PasskeyDesk({
       const exported = session.password
         ? // The sheet hands the password over for a password wallet (askPassword).
           await client.passwordWords(session, password as string).catch((caught: unknown) => {
-            throw new Error(passkeyPasswordError(caught) ?? PASSKEY_GENERIC_ERROR);
+            // A password refusal shows its own sentence; any other failure keeps its code for the table text.
+            const text = passkeyPasswordError(caught);
+            throw text === undefined ? caught : new Error(text);
           })
         : await client.exportMnemonic(session);
       const current = getOpenPasskey();
@@ -933,9 +993,9 @@ export default function PasskeyDesk({
     openPage(action === 'Send' ? 'send' : 'receive');
   }
 
-  // On the QR or camera page, success pushes the DFX page. On an old bank URL, success replaces that URL.
-  function onBank(target: DfxPath): void {
-    startDfx(target, HANDOFF_TARGET[page] === target ? 'replace' : 'push');
+  // On the QR or camera page, success pushes the wallet's own buy or sell page.
+  function onBank(target: TradePage): void {
+    startDfx(target, 'tile');
   }
 
   const receiveLabel: Record<ReceiveFamily, string> = {
@@ -1011,15 +1071,73 @@ export default function PasskeyDesk({
   function pageAlert(): JSX.Element | null {
     if (!note || noteKind === 'dfx') return null;
     return (
-      <p role="alert" className="my-3 shrink-0 break-all px-4 text-dfxRed-150">
+      <p role="alert" className="my-3 shrink-0 break-words px-4 text-dfxRed-150">
         {t(note)}
       </p>
     );
   }
 
+  // /wallet/buy and /wallet/sell: the DFX form once the DFX session is the wallet's own, until then the sign-in. No
+  // blockchain address is shown here; the form gets none to show either (see WalletTradeSlot).
+  function tradePage(current: TradePage): JSX.Element {
+    // ownDfx needs the open wallet's keys; `open` is checked again because this hoisted function is not narrowed.
+    // With the switch walletTradePages off the page shows no form: it hands off to /buy or /sell after its sign-in.
+    if (ownDfx && open && FeatureFlags.walletTradePages) {
+      return trade ? (
+        trade(current, {
+          blockchain: bitcoinBlockchain(open.bitcoinNetwork),
+          onDone: () => navigate(WALLET_PATHS.home),
+          onBusy: setTradeBusy,
+        })
+      ) : (
+        <></>
+      );
+    }
+    // A passkey without keys cannot sign in to DFX: the page says so instead of waiting.
+    if (!open || !canUseKeys(open)) {
+      return (
+        <p role="alert" className="px-4 pt-4 text-dfxRed-150" data-testid="passkey-trade-locked">
+          {t(PASSKEY_LOCKED)}
+        </p>
+      );
+    }
+    const failed = !dfxPending && noteKind === 'dfx' && note !== undefined;
+    if (!failed) {
+      return (
+        <div
+          role="status"
+          className="grid justify-items-center gap-3 pt-8 text-center"
+          data-testid="passkey-trade-pending"
+        >
+          <StyledLoadingSpinner size={SpinnerSize.LG} />
+          <p className="text-base leading-[1.5] text-dfxGray-800">{t(DFX_CONNECTING)}</p>
+        </div>
+      );
+    }
+    return (
+      <div className="grid gap-4 px-4 pt-4" data-testid="passkey-trade-dfx">
+        <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
+          <strong className="mb-1 block text-base font-semibold leading-[24px]">{t('DFX could not be reached')}</strong>
+          <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
+            {t('Your wallet is fine. Try again in a moment.')}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={busy || submissionPending}
+          onClick={() => startDfx(current, 'page')}
+          className="min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-dfxGray-500"
+        >
+          {t('Try again')}
+        </button>
+      </div>
+    );
+  }
+
   function subpage(current: WalletSubpage): JSX.Element {
     if (current === 'ultra') return <PasskeyUltra />;
-    if (current === 'receive' || current === 'receive-address' || current === 'buy') {
+    if (isTradePage(current)) return tradePage(current);
+    if (current === 'receive' || current === 'receive-address') {
       return (
         <>
           {pageAlert()}
@@ -1033,7 +1151,7 @@ export default function PasskeyDesk({
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);
             }}
-            onBuy={() => onBank('/buy')}
+            onBuy={() => onBank('buy')}
             buyDisabled={busy || submissionPending}
             dfxUnreachable={noteKind === 'dfx'}
           />
@@ -1059,7 +1177,7 @@ export default function PasskeyDesk({
           send={handbookSend ?? sendPayment}
           resubmit={resubmitPayment}
           progress={handbookSend ? undefined : sendProgress}
-          onSell={() => onBank('/sell')}
+          onSell={() => onBank('sell')}
           sellDisabled={busy || submissionPending}
           sellBusy={dfxPending}
           network={network}
@@ -1076,8 +1194,12 @@ export default function PasskeyDesk({
 
   if (page !== 'home') {
     const current = page;
-    const sendBusy =
-      (current === 'send' || current === 'send-address' || current === 'sell') && sendProgress?.status === 'submitting';
+    // A payment in flight keeps its page: the desk send on the send pages, any wallet payment (also the sell's own) on a
+    // trade page, whose form would lose its result, and on a trade page also the form's own run from the click on
+    // (fees, preparation), before the payment holds the wallet.
+    const sendBusy = isTradePage(current)
+      ? submissionPending || tradeBusy
+      : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
     return (
       <main
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
@@ -1266,10 +1388,8 @@ export default function PasskeyDesk({
           onPassword={open.password ? () => openSheet('password') : undefined}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
-              // wallet-api's sentence for a refused account answer, never its code.
-              await reloadWallet(session).catch((caught: unknown) => {
-                throw new Error(walletAnswerText(caught));
-              });
+              // A refused account answer reaches the note of run(): wallet-api's sentence, never its code.
+              await reloadWallet(session);
               if (isCurrent()) setNote(t('Data reloaded.'), 'refresh');
             })
           }
@@ -1289,6 +1409,13 @@ export default function PasskeyDesk({
               const report = await checkPasskeyPlatform(walletEnvForHost(window.location.hostname));
               const capabilities = await readClientCapabilities();
               await client.diagnostics(session, diagnosticRecord(report, capabilities));
+              // The code of the last failure that showed the general sentence: the screen never names it, a
+              // failure record of its own does, once.
+              const errorCode = lastUnshownErrorCode();
+              if (errorCode !== undefined) {
+                await client.diagnostics(session, failureRecord(errorCode));
+                resetUnshownErrorCode();
+              }
               if (isCurrent()) setNote('Diagnostic recorded.', 'diagnostics');
             })
           }

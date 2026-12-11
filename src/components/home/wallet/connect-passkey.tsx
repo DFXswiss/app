@@ -6,7 +6,7 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import PasskeyDesk from './passkey-desk';
+import PasskeyDesk, { type WalletTradeSlot } from './passkey-desk';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyPassword, {
   PASSKEY_PASSWORD_RATE_LIMITED,
@@ -26,6 +26,7 @@ import PasskeyWelcome, { PasskeyCreating } from './passkey-welcome';
 import type { PasskeyHistory } from './passkey-wallet-history';
 import {
   passkeyDismissed,
+  passkeyMessage,
   passkeyOsTooOld,
   passkeyPlatformView,
   passkeyPrfUnsupported,
@@ -36,7 +37,6 @@ import {
   PASSKEY_COPY_LINK,
   PASSKEY_CREATE,
   PASSKEY_EXISTING,
-  PASSKEY_GENERIC_ERROR,
   PASSKEY_IN_APP_BODY,
   PASSKEY_IN_APP_HEADING,
   PASSKEY_IN_APP_IOS,
@@ -53,6 +53,8 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
+import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
+import { RESTORE_CHECK_MS, reloadRemovals, restoreOpenPasskey } from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
@@ -63,6 +65,8 @@ type CeremonyEntry = 'login' | 'authenticate' | 'register';
 
 const PASSKEY_DID_NOT_UNLOCK =
   'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
+
+const OWN_PLACE_TEXTS = [PASSKEY_UNKNOWN_HEADING, PASSKEY_WALLET_NAME_REJECTED];
 
 declare global {
   interface Window {
@@ -118,8 +122,11 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // stays behind ?feature=Passkey.
 // `invitation`: the page came through an invitation link that the passkey wallet still has to carry; `invite`: the
 // invitation the page came with, for a link to another browser (both read by the caller, outside the wallet folder).
-export default function ConnectPasskey(props: ConnectProps & { invitation?: boolean; invite?: string }): JSX.Element {
-  const { onCancel, scrollRef, invitation, invite } = props;
+// `trade`: the DFX buy and sell form of /wallet/buy and /wallet/sell, handed on to the desk (see WalletTradeSlot).
+export default function ConnectPasskey(
+  props: ConnectProps & { invitation?: boolean; invite?: string; trade?: WalletTradeSlot },
+): JSX.Element {
+  const { onCancel, scrollRef, invitation, invite, trade } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -127,6 +134,8 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);
+  // The check of the session the last load kept (startRestore) runs: no ceremony the visitor started.
+  const [restoring, setRestoring] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [view, setView] = useState<SheetView>('idle');
   const [entry, setEntry] = useState<CeremonyEntry>('login');
@@ -218,12 +227,15 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     initialSession: OpenPasskey | undefined,
     step: number,
     registered = false,
+    locked: () => boolean = () => false,
   ): Promise<SheetView | undefined> {
     // A ceremony that was given up, or one during which a session opened (still open, or closed again since: the step
     // counter `step` was taken when run() started it), ends here and after every later wait: its keys are wiped and
     // nothing shows, as for its failure in run(). The direct look at the open session covers a session that opened
-    // just now and that the effect on `open`, which runs after the next render, has not counted yet.
-    const stale = () => abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession;
+    // just now and that the effect on `open`, which runs after the next render, has not counted yet. `locked` tells a
+    // restore that a lock came meanwhile: with no session open before or after, the other checks do not see it.
+    const stale = () =>
+      abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession || locked();
     if (stale()) {
       // A dropped result takes its key ring and the slot key of its imported wallets with it.
       result.keys?.wipe();
@@ -338,7 +350,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
           setView('error');
           return;
         }
-        setPasswordError(passkeyPasswordError(caught) ?? PASSKEY_GENERIC_ERROR);
+        setPasswordError(passkeyPasswordError(caught) ?? passkeyMessage(caught));
       })
       .finally(() => {
         busyRef.current = false;
@@ -382,8 +394,8 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     }
     // A registration of a passkey without PRF while wallet-api has its switch passwordWallet off is refused with 403
     // WalletFeatureDisabled (the package drops the new passkey): this passkey cannot hold a wallet here.
-    // Both answers below belong to the password wallet: with its switch off the screen keeps the generic error, as
-    // before the switch existed (wallet-api's own 429 of the passkey routes included).
+    // Both answers below belong to the password wallet: with its switch off the screen keeps the sentence of the error's
+    // code or the general sentence, as before the switch existed (wallet-api's own 429 of the passkey routes included).
     const registrationRefused =
       FeatureFlags.passwordWallet &&
       nextEntry === 'register' &&
@@ -393,7 +405,11 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
       setView('error');
       return;
     }
-    if (FeatureFlags.passwordWallet && passkeyPasswordRateLimited(caught)) {
+    // The password wallet's rate limit is read by its status (429); a 429 that carries another code of its own
+    // (ChallengeRateLimited) keeps the sentence of that code below.
+    const code = passkeyErrorCode(caught);
+    const seedRateLimit = code === undefined || code === 'WalletSeedRateLimited';
+    if (FeatureFlags.passwordWallet && seedRateLimit && passkeyPasswordRateLimited(caught)) {
       setSheetError(PASSKEY_PASSWORD_RATE_LIMITED);
       setView('error');
       return;
@@ -403,7 +419,11 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
       setView('error');
       return;
     }
-    setSheetError(PASSKEY_GENERIC_ERROR);
+    // A known code (wallet-api unreachable, too many attempts, …) names what happened; anything else shows the
+    // general sentence of the wallet, never the raw message. The unknown-passkey and wallet-name texts belong to their own card
+    // and field above, so they do not stand here for another ceremony.
+    const text = passkeyLoginErrorText(caught);
+    setSheetError(text === undefined || OWN_PLACE_TEXTS.includes(text) ? PASSKEY_ERROR_FALLBACK : text);
     setView('error');
   }
 
@@ -445,6 +465,51 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     }
   }
 
+  // A reload, or a new tab of this browser, opens the wallet the last load kept (passkey-reload.ts) without a passkey
+  // prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
+  // entry the screen shows Log in, as before. A password wallet comes back locked and goes on like after its passkey
+  // sign-in: the data key this device kept, otherwise the password step. A lock while that part runs (a DFX logout)
+  // wins as during the restore itself: nothing opens, no password step and no error shows. On a wallet page the
+  // preparing view has no Close meanwhile: Close there starts the wallet over, which would only run this check again.
+  function startRestore(): void {
+    setRestoring(true);
+    void run('login', async (initialSession, step) => {
+      const removals = reloadRemovals();
+      const restored = await restoreOpenPasskey();
+      if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
+      // The password part (seed state, device unlock) asks wallet-api again, and the HTTP client has no timeout: past
+      // RESTORE_CHECK_MS the restore gives up as when wallet-api cannot answer (the entry stays, Log in shows), and a
+      // late answer counts as stale, so a wallet the device unlocked late is wiped and locked.
+      let gaveUp = false;
+      const locked = () => reloadRemovals() !== removals || gaveUp;
+      const opening = remember(restored, initialSession, step, false, locked);
+      opening.catch(() => undefined);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => {
+          gaveUp = true;
+          resolve(undefined);
+        }, RESTORE_CHECK_MS);
+      });
+      try {
+        return await Promise.race([opening, late]);
+      } catch (caught) {
+        if (locked()) return undefined;
+        throw caught;
+      } finally {
+        clearTimeout(timer);
+      }
+    }).finally(() => {
+      if (!unmountedRef.current) setRestoring(false);
+    });
+  }
+
+  // Once, when the screen mounts without an open wallet, and only while the switch `walletReload` is on: off, the
+  // screen shows Log in at once and loads nothing of the wallet for a restore.
+  useEffect(() => {
+    if (FeatureFlags.walletReload && !getOpenPasskey()) startRestore();
+  }, []);
+
   function startLogin(): void {
     void run('login', async (initialSession, step) =>
       remember(await createWalletClient().login(), initialSession, step),
@@ -457,7 +522,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     );
   }
 
-  // "Open a new account" first shows the welcome step; the passkey prompt only opens from its button.
+  // "Create a new wallet" first shows the welcome step; the passkey prompt only opens from its button.
   // No forced backup, on purpose: creating the wallet neither asks for nor chases a backup of the recovery
   // words, and the wallet is usable at once. Whether to transact without a backup is the user's decision.
   // This is a business decision, not a defect; see "No forced backup in the passkey wallet" in CONTRIBUTING.md.
@@ -541,7 +606,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     );
   }
 
-  // /wallet/tx/:txid: after a reload the login above runs first, then the same URL shows the entry.
+  // /wallet/tx/:txid: after a reload the kept session (or the login above) opens first, then the same URL shows the entry.
   if (open && txid) {
     return (
       <StyledVerticalStack gap={2} center full>
@@ -563,6 +628,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
           send={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeySend}
           scrollRef={scrollRef}
           invitation={invitation}
+          trade={trade}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
         />
@@ -575,7 +641,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     return <PasskeyCreating name={registerNameRef.current} onCancel={cancel} />;
   }
 
-  if (busy) return preparing();
+  if (busy) return preparing(!restoring);
 
   if (view === 'password-set' || view === 'password-unlock') {
     const mode = view === 'password-set' ? 'set' : 'unlock';
@@ -731,12 +797,9 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   }
 
   if (view === 'error') {
-    const message =
-      sheetError === PASSKEY_PRF_UNSUPPORTED ||
-      sheetError === PASSKEY_SEED_MISMATCH ||
-      sheetError === PASSKEY_PASSWORD_RATE_LIMITED
-        ? sheetError
-        : PASSKEY_GENERIC_ERROR;
+    // applyCeremonyError and the password step set the sentence together with this view (also the password rate
+    // limit and the seed mismatch); a retry clears it only while the preparing card shows.
+    const message = sheetError as string;
     return (
       <PasskeyFlowFrame
         variant="start"
