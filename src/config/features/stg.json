@@ -7,5 +7,7 @@
   "pwaAppShell": false,
   "ultra": false,
   "walletPortfolio": false,
-  "walletExit": false
+  "walletExit": false,
+  "walletEmergencyWords": false,
+  "hardwareWallets": false
 }
