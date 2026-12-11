@@ -572,14 +572,14 @@ test.describe('Partner onboarding fee', () => {
       };
 
       // The assignment is audited with the caller's verified name as the clerk and names the unchanged
-      // referrer.
+      // referrer with the user and account status the API re-read under its row lock (here NA, NA).
       const setLog = await waitForMatchingRow<{ id: number; message: string | null }>(
         `SELECT id, message FROM support_log
          WHERE "userDataId" = $1 AND clerk = $2`,
         [customer.userDataId, 'E2E Test Staff'],
         (row) =>
           decryptPii(row.message) ===
-          `Onboarding fee set for user ${customer.userId}; usedRef unchanged (${before.usedRef})`,
+          `Onboarding fee set for user ${customer.userId}; usedRef unchanged (${before.usedRef}, ${before.status}, account ${before.accountStatus})`,
         20000,
       );
       trackRow('support_log', setLog.id);
