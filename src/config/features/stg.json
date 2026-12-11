@@ -7,5 +7,6 @@
   "pwaAppShell": false,
   "ultra": false,
   "walletPortfolio": false,
+  "walletExit": false,
   "fiatBalances": false
 }

@@ -38,9 +38,16 @@ jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerVariant: { LIGHT_MODE: 'LIGHT_MODE' },
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
-  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
   checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
   passkeyDiagnostic: (input: Record<string, unknown>) => ({ ...input, recorded: true }),
+  bitcoinAccountDescriptor: (keys: { bitcoinAccount: () => { fingerprint: string; xpub: string } }) => {
+    const { fingerprint, xpub } = keys.bitcoinAccount();
+    const key = `[${fingerprint}/84h/1h/0h]${xpub}`;
+    return { multipath: `wpkh(${key}/<0;1>/*)`, receive: `wpkh(${key}/0/*)`, change: `wpkh(${key}/1/*)` };
+  },
+  bitcoinSegwitAccountKey: (keys: { bitcoinAccount: () => { xpub: string } }) =>
+    keys.bitcoinAccount().xpub.replace('tpub', 'vpub'),
   PASSWORD_MIN_LENGTH: 10,
   checkNewPassword: (password: string) => {
     if (password.length < 10) throw Object.assign(new Error('weak'), { code: 'weak-password' });
@@ -165,6 +172,15 @@ const SHIPPED_FIAT_BALANCES = FeatureFlags.fiatBalances;
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
 
+// The wallet-outside-DFX cases run with the switch walletExit on, independent of loc.json; one case turns it off.
+const walletExitDefault = FeatureFlags.walletExit;
+beforeEach(() => {
+  FeatureFlags.walletExit = true;
+});
+afterAll(() => {
+  FeatureFlags.walletExit = walletExitDefault;
+});
+
 // The desk reads its page from the router; the mocked navigation hook drives a real memory router.
 let routerNavigate: NavigateFunction;
 let routerLocation: Location;
@@ -191,6 +207,7 @@ function ring() {
     evm: () => ({ address: '0x00000000000000000000000000000000000000e0' }),
     sparkIdentity: () => ({ address: 'spark1identityaddress000000' }),
     bitcoinAddress: (_account: number, index: number) => ({ address: `bcrt1qreceiveaddress${index}` }),
+    bitcoinAccount: () => ({ path: "m/84'/1'/0'", xpub: 'tpubACCOUNT', fingerprint: '0badc0de' }),
   };
 }
 
@@ -2638,6 +2655,99 @@ describe('PasskeyDesk', () => {
     await click('Block');
     expect(getOpenPasskey()?.token).toBe('replaced');
     expect(onRevoked).not.toHaveBeenCalled();
+  });
+
+  it('opens the wallet-outside-DFX sheet from the settings and copies its public data', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: true, spark: false } });
+    try {
+      open();
+      await renderDesk();
+      await click('Settings');
+      await click(/Open your wallet outside DFX/);
+      const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+      // The first receive address is index 0 of the receive chain, derived on the device.
+      expect(within(dialog).getByTestId('passkey-exit-address')).toHaveTextContent('bcrt1qreceiveaddress0');
+      expect(within(dialog).getByTestId('passkey-exit-restore')).toHaveTextContent("m/84'/1'/0'");
+      expect(within(dialog).getByTestId('passkey-exit-restore')).toHaveTextContent('Ethereum & EVM (MetaMask)');
+      expect(within(dialog).getByTestId('passkey-exit-watch')).toHaveTextContent('0badc0de');
+      expect(within(dialog).getByTestId('passkey-exit-multipath')).toHaveTextContent(
+        'wpkh([0badc0de/84h/1h/0h]tpubACCOUNT/<0;1>/*)',
+      );
+      expect(within(dialog).getByTestId('passkey-exit-xpub')).toHaveTextContent('tpubACCOUNT');
+      expect(within(dialog).getByTestId('passkey-exit-zpub')).toHaveTextContent('vpubACCOUNT');
+      // Without an app language the guide opens in English.
+      expect(within(dialog).getByRole('link', { name: 'Read the step-by-step guide' })).toHaveAttribute(
+        'href',
+        'https://docs.dfx.swiss/en/wallet-exit.html',
+      );
+      // Showing the data asks nothing of the passkey or wallet-api.
+      expect(mockClient.exportMnemonic).not.toHaveBeenCalled();
+
+      await click('Copy: Descriptor', dialog);
+      expect(writeText).toHaveBeenCalledWith('wpkh([0badc0de/84h/1h/0h]tpubACCOUNT/<0;1>/*)');
+      expect(screen.getByRole('status')).toHaveTextContent('Copied');
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
+  it('keeps the settings with a note when the exit data cannot be derived', async () => {
+    const keys = ring();
+    keys.bitcoinAccount = () => {
+      throw new Error('The key ring has been wiped');
+    };
+    open(keys);
+    await renderDesk();
+    await click('Settings');
+    await click(/Open your wallet outside DFX/);
+    const settings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(settings).getByRole('alert')).toHaveTextContent('The key ring has been wiped');
+    expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
+  });
+
+  it('hides the MetaMask path without EVM and opens no exit sheet for a locked ring', async () => {
+    open();
+    const first = await renderDesk();
+    await click('Settings');
+    await click(/Open your wallet outside DFX/);
+    const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    expect(within(dialog).getByTestId('passkey-exit-restore')).not.toHaveTextContent('MetaMask');
+    await act(async () => {
+      fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    first.unmount();
+
+    open(undefined, { keys: undefined });
+    await renderDesk();
+    await click('Settings');
+    await click(/Open your wallet outside DFX/);
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
+  });
+
+  it('offers no way out of DFX while the switch walletExit is off', async () => {
+    const original = FeatureFlags.walletExit;
+    FeatureFlags.walletExit = false;
+    try {
+      open();
+      await renderDesk();
+      await click('Settings');
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).getByRole('button', { name: /Export recovery phrase/ })).toBeInTheDocument();
+      expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletExit = original;
+    }
   });
 
   it('copies an address, reports a missing clipboard and hides the toast after four seconds', async () => {

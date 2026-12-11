@@ -115,6 +115,7 @@ describe('exactFeatureFlags', () => {
       pwaAppShell: false,
       ultra: false,
       walletPortfolio: true,
+      walletExit: false,
       fiatBalances: false,
     };
 
@@ -133,6 +134,7 @@ describe('checkedFeatureFlags', () => {
       pwaAppShell: true,
       ultra: true,
       walletPortfolio: false,
+      walletExit: true,
       fiatBalances: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -146,6 +148,7 @@ describe('checkedFeatureFlags', () => {
       pwaAppShell: true,
       ultra: true,
       walletPortfolio: false,
+      walletExit: true,
       fiatBalances: false,
     });
     expect(flags).not.toBe(config);
@@ -214,6 +217,7 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: true,
         ultra: true,
         walletPortfolio: true,
+        walletExit: true,
       },
       'Feature configuration of test does not set fiatBalances to true or false',
     ],
@@ -228,6 +232,7 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: true,
         ultra: true,
         walletPortfolio: true,
+        walletExit: true,
         fiatBalances: false,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -243,6 +248,7 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: null,
         ultra: true,
         walletPortfolio: true,
+        walletExit: true,
         fiatBalances: false,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
@@ -258,6 +264,7 @@ describe('checkedFeatureFlags', () => {
         pwaAppShell: true,
         ultra: true,
         walletPortfolio: true,
+        walletExit: true,
         fiatBalances: false,
         passkey: true,
       },

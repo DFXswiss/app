@@ -27,7 +27,8 @@ Master data (fiats, assets, countries, languages, banks, fees, one wallet) is se
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
 The api service in `compose.yml` sets
 `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool`
-(it overrides the older value in `env/api.env`). `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
+(it overrides the same value in `env/api.env`). The API's `loc` configuration switches payment links and Lightning on
+(DFXswiss/backend#6735), as in production. `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
 `SupportDebug` and `PaymentLinkPayment` are request-path gates, not jobs. `Lightning` opens the Lightning request
 gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` is the
 one job that runs: every minute it fills the pool of per-quote EVM payment addresses. No job of the processing chain
@@ -196,6 +197,9 @@ the "level 50 but no limit granted" case instead.
 | **Path**    | **SQL** (deposit + `deposit_route` type Sell on Lightning + `payment_link` + `payment_link_payment`)                                                                                                                                                                                                            |
 | **Returns** | `{ paymentLinkId, uniqueId, paymentId?, routeId? }`                                                                                                                                                                                                                                                             |
 | **Why SQL** | API `POST /paymentLink` only allows **Lightning** routes and requires free Lightning deposits + `paymentLinksAllowed`. Global EVM deposit seed does not include Lightning, so the API path is usually unavailable. Factory enables `paymentLinksAllowed` and inserts a synthetic Lightning deposit when needed. |
+
+A `deposit_route` the factory creates also gets its `route` label row, as a route the API creates has it: the pay
+request of a payment link reads that label (`link.route.route.label`) and fails with HTTP 500 without it.
 
 ### `createKycStep(userDataId, options?)`
 
