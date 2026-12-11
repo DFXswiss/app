@@ -149,6 +149,24 @@ export function clearDeskSendProgress(session: OpenPasskey | undefined): void {
   publishDeskSend();
 }
 
+// A sell payment of this tab that failed after signing (submit-unknown or submit-refused), kept for the open session
+// it was signed in until it is submitted again: the sell screen stores it here, so leaving the page (browser history,
+// a session change that unmounts the form) and coming back restores it instead of offering a second payment. Like the
+// keys it lives in tab memory only. The record is opaque here; sell.screen.tsx owns its shape.
+let keptSell: { session: OpenPasskey; kept: unknown } | undefined;
+
+export function keepSellPayment(session: OpenPasskey, kept: unknown): void {
+  keptSell = { session, kept };
+}
+
+export function keptSellPayment(session: OpenPasskey | undefined): unknown {
+  return session && keptSell && sameSession(keptSell.session, session) ? keptSell.kept : undefined;
+}
+
+export function dropKeptSellPayment(session: OpenPasskey | undefined): void {
+  if (session && keptSell && sameSession(keptSell.session, session)) keptSell = undefined;
+}
+
 // Holds the tab for one revoke. A second revoke, or an in-flight payment, returns false and does not
 // call `action`. The flag drops in `finally`, including when `action` throws.
 export async function withDeskRevocation(action: () => Promise<void>): Promise<boolean> {

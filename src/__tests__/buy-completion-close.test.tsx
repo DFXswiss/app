@@ -83,11 +83,7 @@ describe('BuyCompletion close handling', () => {
 
   function renderCompletion(paymentInfo = { id: 1 } as any) {
     return render(
-      <BuyCompletion
-        user={{ mail: 'user@example.com' } as any}
-        paymentInfo={paymentInfo}
-        navigateOnClose={false}
-      />,
+      <BuyCompletion user={{ mail: 'user@example.com' } as any} paymentInfo={paymentInfo} navigateOnClose={false} />,
     );
   }
 

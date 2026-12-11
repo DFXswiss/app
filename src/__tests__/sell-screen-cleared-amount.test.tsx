@@ -428,6 +428,7 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import SellScreen, { WALLET_SELL_FAILED } from 'src/screens/sell.screen';
+import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -2143,6 +2144,46 @@ describe('SellScreen', () => {
       expect(mockResubmitTransaction).toHaveBeenLastCalledWith(failure);
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+    });
+
+    it('restores a kept payment when the page is left and opened again for the same wallet session', async () => {
+      const wallet = { token: 'kept-token', credentialId: 'cred', bitcoinNetwork: 'regtest' } as OpenPasskey;
+      setOpenPasskey(wallet);
+      try {
+        const failure = { code: 'submit-unknown', prepared: {}, signed: {} };
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockRejectedValue(failure);
+        mockResubmitTransaction.mockResolvedValue('restored-txid');
+        const first = renderWallet();
+        await flushQuote();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('sell-kept-payment')).toBeInTheDocument();
+        // Browser history or a session change unmounts the form.
+        first.unmount();
+
+        renderWallet();
+        await flushQuote();
+        expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+        expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).toBeNull();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+          await Promise.resolve();
+        });
+        expect(mockResubmitTransaction).toHaveBeenCalledWith(failure);
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+
+        // Once it went through, a new visit starts with the form again.
+        cleanup();
+        renderWallet();
+        await flushQuote();
+        expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+      } finally {
+        setOpenPasskey(undefined);
+      }
     });
 
     it('starts one resubmit for two clicks before the page renders busy', async () => {

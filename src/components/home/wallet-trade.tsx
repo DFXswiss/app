@@ -6,8 +6,8 @@ import { lazy, Suspense, type JSX } from 'react';
 // (the buy and sell exception of the wallet client rule, CONTRIBUTING.md), so they live outside the wallet folder:
 // connect-wrapper.tsx hands this slot to the wallet, which only frames it with its own page, header and Back.
 export interface WalletTradeMode {
-  // The wallet's chain: the form offers only its assets, and buys pay out to the address of the wallet's own DFX
-  // session on it (its DFX login address).
+  // The wallet's chain (Bitcoin, BitcoinTestnet4 or BitcoinRegtest, from the wallet's network): the form offers only
+  // its assets, and buys pay out to the address of the wallet's own DFX session on it (its DFX login address).
   blockchain: Blockchain;
   // Close of the completion: back into the wallet.
   onDone: () => void;
@@ -22,14 +22,17 @@ const SellScreen = lazy(() => import('../../screens/sell.screen'));
 
 export function WalletTrade({
   kind,
+  blockchain,
   onDone,
   onBusy,
 }: {
   kind: WalletTradeKind;
+  // The DFX chain name the wallet names for its network.
+  blockchain: string;
   onDone: () => void;
   onBusy: (busy: boolean) => void;
 }): JSX.Element {
-  const wallet: WalletTradeMode = { blockchain: Blockchain.BITCOIN, onDone, onBusy };
+  const wallet: WalletTradeMode = { blockchain: blockchain as Blockchain, onDone, onBusy };
   return (
     <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
       {kind === 'buy' ? <BuyScreen wallet={wallet} /> : <SellScreen wallet={wallet} />}

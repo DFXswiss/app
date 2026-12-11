@@ -341,11 +341,14 @@ Passkey-Wallet nicht bezahlt.
 ## Kaufen und Verkaufen in der Wallet
 
 **Buy** (/wallet/buy) und **Sell** (/wallet/sell) sind eigene Seiten der Wallet, mit der Kopfzeile der Wallet und
-**Back** zu **Receive** bzw. **Send**. Sie führen nicht in die DFX-App. Inhaltlich sind es dieselben Formulare wie
-unter /buy und /sell der App (Betrag, Währung, Wechselkurs und Gebühren, beim Verkauf die IBAN), mit einem Unterschied:
-Die Seiten zeigen keine Blockchain-Adresse und fragen nach keiner.
+**Back** zu **Receive** bzw. **Send**; Kauf und Verkauf selbst führen nicht in die DFX-App. Ausnahmen sind die Wege,
+die das Formular der App auch hat: Hinweise auf eine nötige Identifizierung (KYC) und fehlende Personendaten führen
+auf die KYC- bzw. Profilseite der App, ebenso die persönliche IBAN beim Kauf und eine abgelaufene DFX-Anmeldung.
+Inhaltlich sind es dieselben Formulare wie unter /buy und /sell der App (Betrag, Währung, Wechselkurs und Gebühren,
+beim Verkauf die IBAN), mit einem Unterschied: Die Seiten zeigen keine Blockchain-Adresse und fragen nach keiner.
 
-- **Buy** bietet nur die Assets der Wallet-Blockchain (Bitcoin) an. Die Wallet meldet sich mit ihrer eigenen
+- **Buy** bietet nur die Assets der Blockchain des Wallet-Netzes an (Bitcoin; auf DEV und STG Bitcoin Regtest). Die
+  Wallet meldet sich mit ihrer eigenen
   DFX-Anmeldeadresse bei DFX an; an diese Adresse zahlt DFX den Kauf aus. Es gibt keine Adressauswahl und keine
   Empfangsadresse im Bild. Die Seite zeigt die Bankangaben für die Überweisung wie in der App; **Close** auf dem
   Abschluss führt zurück zur Wallet-Startseite.
@@ -353,8 +356,11 @@ Die Seiten zeigen keine Blockchain-Adresse und fragen nach keiner.
   nach der Bestätigung selbst an DFX sendet und DFX den Erlös auf die gewählte IBAN auszahlt. **Complete transaction in
   your wallet** zahlt aus der Wallet über dieselbe Zahlungsstrecke wie ein Senden. Die IBAN-Auswahl öffnet sich als
   Dialog, den ein Klick daneben oder Escape schliesst. Schlägt die Zahlung fehl, steht dort **The payment from your
-  wallet failed. Please try again.**; eine manuelle Überweisung bietet die Seite nie an. **Close** auf dem Abschluss
-  führt zurück zur Wallet-Startseite.
+  wallet failed. Please try again.**; eine manuelle Überweisung bietet die Seite nie an. Scheitert eine schon
+  unterschriebene Zahlung beim Einreichen, zeigt die Seite nur noch diesen Auftrag mit **The payment may have been
+  sent.** (bzw. **The payment was refused.**) und **Try again**, das dieselbe Zahlung erneut einreicht; das gilt auch
+  nach dem Verlassen und erneuten Öffnen der Seite, solange die Wallet offen bleibt. **Close** auf dem Abschluss führt
+  zurück zur Wallet-Startseite.
 
 Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die Passkey-Wallet mit
 ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem

@@ -1056,16 +1056,19 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   proves that the forms set no address, show no address choice, receiving address, deposit address or payment QR code,
   ask only for the assets of the wallet chain, switch the guard and the layout off, never end in a manual transfer and
   close into the wallet. It does not prove the real DFX API answers, a real payment from the passkey wallet, the real
-  pages `/wallet/buy` and `/wallet/sell` in a browser, or that the API pays a buy out to the wallet's login address;
-  the full-stack cases below drive those.
-- **The full-stack buy and sell cases of the passkey wallet plant the account state.** The block "Passkey wallet: own
-  buy and sell pages" in `e2e-stack/specs/passkey-wallet.spec.ts` lets the wallet's real sign-in open its DFX
-  account, then sets KYC level 50, a deposit limit and complete personal data on it by SQL (no public endpoint sets
-  them) and adds the IBAN through `POST /v1/bankAccount`. A green run proves that the tiles open the wallet pages,
-  that the sign-in uses the wallet's own address, that the real quotes render without any address, that a reload
-  keeps the page and that the wallet pays the sell to the quoted deposit address through wallet-api. It does not prove
-  the KYC steps that reach level 50, a buy payout (the processing chain is off, see Known gaps), or that the DFX API
-  books the received sell.
+  pages `/wallet/buy` and `/wallet/sell` in a browser, or the buy order on the wallet's own account; the full-stack
+  cases below drive those.
+- **The full-stack buy and sell cases of the passkey wallet plant the account state and a deposit address.** The
+  block "Passkey wallet: own buy and sell pages" in `e2e-stack/specs/passkey-wallet.spec.ts` lets the wallet's real
+  sign-in open its DFX account, then sets KYC level 50, a deposit limit and complete personal data on it by SQL (no
+  public endpoint sets them), adds the IBAN through `POST /v1/bankAccount` before a reload, and inserts one unused
+  `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only. A
+  green run proves that the tiles open the wallet pages on the wallet's chain, that the sign-in uses the wallet's own
+  address, that the real buy and sell quotes render without any address, that the buy order belongs to the user of
+  the wallet's login address, that a reload keeps the page, and that the wallet pays the sell to the quoted deposit
+  address through wallet-api and the chain. It does not prove the KYC steps that reach level 50, a buy payout (the
+  processing chain is off, see Known gaps), that the DFX API books the received sell, or the deposit pool of a
+  deployed environment.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: wallet-api account substitute.**

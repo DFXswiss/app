@@ -330,7 +330,7 @@ function totalButton(): HTMLElement {
 const mockTradeCalls = jest.fn();
 function mockTrade(
   kind: 'buy' | 'sell',
-  actions: { onDone: () => void; onBusy: (busy: boolean) => void },
+  actions: { blockchain: string; onDone: () => void; onBusy: (busy: boolean) => void },
 ): JSX.Element {
   mockTradeCalls(kind, actions);
   return (
@@ -1213,7 +1213,9 @@ describe('PasskeyDesk', () => {
     expect(within(buy).getByTestId('trade-buy')).toBeInTheDocument();
     // The form is asked for with the wallet's own DFX session only, never with an address.
     expect(mockIsOwnSession).toHaveBeenLastCalledWith(session.keys);
+    // The form gets the DFX chain of the wallet's network (regtest here), never mainnet Bitcoin by default.
     expect(mockTradeCalls).toHaveBeenLastCalledWith('buy', {
+      blockchain: 'BitcoinRegtest',
       onDone: expect.any(Function),
       onBusy: expect.any(Function),
     });
@@ -1329,6 +1331,13 @@ describe('PasskeyDesk', () => {
     expect(within(page('Sell')).getByRole('button', { name: 'Back' })).toBeDisabled();
     await click('End payment', page('Sell'));
     expect(within(page('Sell')).getByRole('button', { name: 'Back' })).toBeEnabled();
+  });
+
+  it('hands a mainnet wallet the Bitcoin chain', async () => {
+    mockOwnSession = true;
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk({}, '/wallet/sell');
+    expect(mockTradeCalls).toHaveBeenLastCalledWith('sell', expect.objectContaining({ blockchain: 'Bitcoin' }));
   });
 
   it('frames nothing on a trade page that got no form', async () => {

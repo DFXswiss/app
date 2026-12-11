@@ -810,24 +810,66 @@ test.describe('Passkey wallet through an invitation link', () => {
 });
 
 // The wallet's own pages /wallet/buy and /wallet/sell: the tiles open them, the wallet signs in to DFX with its own
-// login address, the forms quote against the real DFX API, and no blockchain address is shown on them. The starting
-// state planted in the DFX database is the KYC level, personal data and deposit limit of the account the wallet's
-// sign-in opened (no public endpoint sets them) and, for the sell, the IBAN added through the API.
+// login address, the forms quote against the real DFX API on the wallet's chain (BitcoinRegtest in the stack), and no
+// blockchain address is shown on them. Planted starting state: the KYC level, personal data and deposit limit of the
+// account the wallet's sign-in opened (no public endpoint sets them), an unused BitcoinRegtest deposit address for
+// the sell (the stack seeds EVM deposits only and has no regtest node in the DFX API), and the IBAN added through the
+// API before a reload, so the session loads it.
 test.describe('Passkey wallet: own buy and sell pages', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
   });
 
-  /** Every bech32 regtest or mainnet address the page shows as text. */
+  /** Every bech32 regtest, testnet or mainnet address the page shows as text. */
   async function shownAddresses(page: Page): Promise<string[]> {
     const text = await page.locator('main').innerText();
     return text.match(/\b(bcrt1|bc1|tb1)[02-9ac-hj-np-z]{20,}\b/g) ?? [];
   }
 
+  /** An unused BitcoinRegtest deposit of the DFX API: an address of the regtest receiver wallet. */
+  async function seedRegtestDeposit(): Promise<string> {
+    const address = await receiverAddress();
+    await queryRows(
+      `INSERT INTO deposit (address, blockchains, "accountIndex", created, updated)
+       VALUES ($1, 'BitcoinRegtest', $2, NOW(), NOW())`,
+      [address, 800000 + Math.floor(Math.random() * 100000)],
+    );
+    return address;
+  }
+
+  /** Opens the wallet's DFX account for trading: KYC, personal data, a limit and an IBAN, then reloads and unlocks. */
+  async function makeTradeReady(page: Page, address: string): Promise<{ userId: number; userDataId: number }> {
+    const user = await waitForRow<{ id: number; userDataId: number }>(
+      `SELECT id, "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [address],
+      30000,
+    );
+    trackRow('user_data', user.userDataId);
+    await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    await ensurePersonalDataComplete(user.userDataId, {});
+    const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+    expect(jwt).toBeTruthy();
+    await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet trade BA' });
+    // The SDK loads the IBANs when a DFX session starts: a reload starts it again with the new IBAN.
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Log in' }).click();
+    return { userId: user.id, userDataId: user.userDataId };
+  }
+
+  function recordQuotes(page: Page, path: string): { depositAddress?: string }[] {
+    const quotes: { depositAddress?: string }[] = [];
+    page.on('response', async (response) => {
+      if (new URL(response.url()).pathname !== path || !response.ok()) return;
+      quotes.push((await response.json().catch(() => ({}))) as { depositAddress?: string });
+    });
+    return quotes;
+  }
+
   test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
     page,
   }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(360_000);
     await setWalletApiReachable(true);
     await installPrfAuthenticator(page);
     const signIns: string[] = [];
@@ -847,43 +889,50 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(buy.getByRole('heading', { level: 1, name: 'Buy' })).toBeVisible();
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
     expect(signIns[0]).toBe(address);
-    const user = await waitForRow<{ id: number; userDataId: number }>(
-      `SELECT id, "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
-      [address],
-      20000,
-    );
-    trackRow('user_data', user.userDataId);
     await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 30_000 });
     expect(await shownAddresses(page)).toEqual([]);
-    await expect(buy.getByTestId('receiving-address')).toHaveCount(0);
 
     // Back returns to the QR page it was opened from.
     await buy.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
-    await backToDesk(page, 'Receive');
 
-    // The account may now trade: KYC, personal data and a limit, and an IBAN for the payout.
-    await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
-    await ensurePersonalDataComplete(user.userDataId, {});
-    const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
-    expect(jwt).toBeTruthy();
-    await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet sell BA' });
+    // With a tradable account the buy gets a real quote and an order on the wallet's own account.
+    const user = await makeTradeReady(page, address);
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+    const buyQuotes = recordQuotes(page, '/v1/buy/paymentInfos');
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+    const quoted = walletPage(page, 'Buy');
+    await expect(quoted.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });
+    expect(buyQuotes.length).toBeGreaterThan(0);
+    expect(await shownAddresses(page)).toEqual([]);
+    await expect(quoted.getByTestId('receiving-address')).toHaveCount(0);
+    await quoted.getByRole('button', { name: 'Click here once you have issued the transfer' }).click();
+    await expect(quoted.getByText(/As soon as the transfer arrives in our bank account/).first()).toBeVisible({
+      timeout: 30_000,
+    });
+    // The order's route belongs to the user whose address is the wallet's login address.
+    const order = await waitForRow<{ userId: number }>(
+      `SELECT "userId" AS "userId" FROM buy WHERE "userId" = $1 ORDER BY id DESC LIMIT 1`,
+      [user.userId],
+      20000,
+    );
+    expect(order.userId).toBe(user.userId);
+    expect(await shownAddresses(page)).toEqual([]);
 
     // Sell: the tile opens the wallet's own page; the quote names a deposit address the page never shows.
-    const quotes: { depositAddress?: string }[] = [];
-    page.on('response', async (response) => {
-      if (new URL(response.url()).pathname !== '/v1/sell/paymentInfos' || !response.ok()) return;
-      quotes.push((await response.json().catch(() => ({}))) as { depositAddress?: string });
-    });
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    const deposit = await seedRegtestDeposit();
+    const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/send?lang=en`);
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const sell = walletPage(page, 'Sell');
     await expect(sell.getByTestId('wallet-sell-info')).toContainText('Your wallet sends', { timeout: 60_000 });
-    await expect.poll(() => quotes.some((quote) => quote.depositAddress), { timeout: 30_000 }).toBe(true);
-    const deposit = quotes.find((quote) => quote.depositAddress)?.depositAddress as string;
+    await expect
+      .poll(() => sellQuotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 })
+      .toBe(true);
     expect(await shownAddresses(page)).toEqual([]);
-    await expect(sell.getByText(deposit)).toHaveCount(0);
     await expect(sell.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveCount(0);
     await expect(sell.getByRole('button', { name: 'Complete transaction in your wallet' })).toBeVisible();
 
@@ -914,28 +963,13 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
-    const user = await waitForRow<{ userDataId: number }>(
-      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
-      [address],
-      30000,
-    );
-    trackRow('user_data', user.userDataId);
-    await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
-    await ensurePersonalDataComplete(user.userDataId, {});
-    const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
-    await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet pay BA' });
+    const deposit = await seedRegtestDeposit();
+    const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    await makeTradeReady(page, address);
 
-    const quotes: { depositAddress?: string }[] = [];
-    page.on('response', async (response) => {
-      if (new URL(response.url()).pathname !== '/v1/sell/paymentInfos' || !response.ok()) return;
-      quotes.push((await response.json().catch(() => ({}))) as { depositAddress?: string });
-    });
-    await page.reload();
-    await page.getByRole('button', { name: 'Log in' }).click({ timeout: 30_000 });
     const sell = walletPage(page, 'Sell');
     await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
-    await expect.poll(() => quotes.some((quote) => quote.depositAddress), { timeout: 30_000 }).toBe(true);
-    const deposit = quotes.find((quote) => quote.depositAddress)?.depositAddress as string;
+    await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
 
     await sell.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
     await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
@@ -949,6 +983,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     );
     expect(sent.destination).toBe(deposit);
     expect(await mempoolTxids()).toContain(sent.txid);
+    await mineBlocks(1);
+    await expect.poll(() => receivedSats(deposit, 1), { timeout: 60_000 }).toBeGreaterThan(0);
 
     // Close returns to the wallet, not to the app's account page.
     await page.getByRole('button', { name: 'Close' }).click();

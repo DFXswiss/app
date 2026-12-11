@@ -119,8 +119,11 @@ const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
 // folder (`trade`), because it runs on the DFX API; the wallet signs in to DFX with its own login address first, so
 // the form never shows or asks for a blockchain address.
 export type TradePage = 'buy' | 'sell';
-// onDone: the order is complete, back to the wallet. onBusy: the form runs a payment; the page holds its Back.
+// blockchain: the DFX chain of the open wallet's network (BitcoinRegtest on a regtest wallet), so the form offers that
+// chain's assets and quotes that chain's deposit address. onDone: the order is complete, back to the wallet. onBusy:
+// the form runs a payment; the page holds its Back.
 export interface WalletTradeActions {
+  blockchain: PasskeyBitcoinBlockchain;
   onDone: () => void;
   onBusy: (busy: boolean) => void;
 }
@@ -998,8 +1001,17 @@ export default function PasskeyDesk({
   // /wallet/buy and /wallet/sell: the DFX form once the DFX session is the wallet's own, until then the sign-in. No
   // blockchain address is shown here; the form gets none to show either (see WalletTradeSlot).
   function tradePage(current: TradePage): JSX.Element {
-    if (ownDfx) {
-      return trade ? trade(current, { onDone: () => navigate(WALLET_PATHS.home), onBusy: setTradeBusy }) : <></>;
+    // ownDfx needs the open wallet's keys; `open` is checked again because this hoisted function is not narrowed.
+    if (ownDfx && open) {
+      return trade ? (
+        trade(current, {
+          blockchain: bitcoinBlockchain(open.bitcoinNetwork),
+          onDone: () => navigate(WALLET_PATHS.home),
+          onBusy: setTradeBusy,
+        })
+      ) : (
+        <></>
+      );
     }
     // A passkey without keys cannot sign in to DFX: the page says so instead of waiting.
     if (!open || !canUseKeys(open)) {

@@ -66,6 +66,12 @@ import { useAddressGuard } from '../hooks/guard.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import {
+  dropKeptSellPayment,
+  getOpenPasskey,
+  keepSellPayment,
+  keptSellPayment,
+} from '../components/home/wallet/passkey-session';
+import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
@@ -108,6 +114,13 @@ interface ValidatedData extends SellPaymentInfo {
 // The text of a failed payment on the wallet's sell page. It offers no manual transfer: the wallet never shows a
 // deposit address.
 export const WALLET_SELL_FAILED = 'The payment from your wallet failed. Please try again.';
+
+// A signed wallet payment whose submit failed, with the order it pays and its IBAN (see resubmitKept).
+interface KeptSellPayment {
+  failure: unknown;
+  paymentInfo: Sell;
+  iban?: string;
+}
 const SELL_FAILED_MANUAL = 'Transaction failed. Click Retry to see the deposit address for manual transfer.';
 
 // `wallet`: the form on the passkey wallet's own page /wallet/sell. The open wallet pays the sell itself after the
@@ -170,7 +183,16 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
   const [retryToken, setRetryToken] = useState(0);
   // A signed wallet payment whose submit failed, with the order it pays and its IBAN (see resubmitKept). While it is
   // kept, the page shows only that order and Try again: no field to edit, no new quote.
-  const [keptPayment, setKeptPayment] = useState<{ failure: unknown; paymentInfo: Sell; iban?: string }>();
+  // It is also stored for the open passkey session (passkey-session.ts), so a return to the page restores it.
+  const [keptPayment, setKeptPaymentState] = useState<KeptSellPayment | undefined>(
+    () => keptSellPayment(getOpenPasskey()) as KeptSellPayment | undefined,
+  );
+  function setKeptPayment(next: KeptSellPayment | undefined): void {
+    const session = getOpenPasskey();
+    if (next && session) keepSellPayment(session, next);
+    else dropKeptSellPayment(session);
+    setKeptPaymentState(next);
+  }
   // A resubmit of the kept payment that failed without a submit code; the payment stays kept.
   const [keptError, setKeptError] = useState<string>();
   const resubmitting = useRef(false);
@@ -238,7 +260,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
 
   useEffect(() => {
     const activeBlockchain = wallet?.blockchain ?? walletBlockchain ?? blockchain;
-    const blockchains = activeBlockchain ? [activeBlockchain as Blockchain] : availableBlockchains ?? [];
+    const blockchains = activeBlockchain ? [activeBlockchain as Blockchain] : (availableBlockchains ?? []);
     const blockchainAssets = getAssets(blockchains, { sellable: true, comingSoon: false }).filter(
       (a) => a.category === AssetCategory.PUBLIC || a.name === assetIn,
     );
@@ -270,8 +292,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
       !spendClearedByUserRef.current &&
       !targetClearedByUserRef.current
     ) {
-      const defaultAmount =
-        selectedAsset.name === 'BTC' ? '0.001' : selectedAsset.name === 'ETH' ? '0.1' : '300';
+      const defaultAmount = selectedAsset.name === 'BTC' ? '0.001' : selectedAsset.name === 'ETH' ? '0.1' : '300';
       setVal('amount', defaultAmount);
     }
   }, [amountIn, amountOut, selectedAsset]);
@@ -567,8 +588,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
       return amount > 0
         ? { amount, currency, asset, iban: bankAccount.iban }
         : targetAmount > 0
-        ? { currency, asset, targetAmount, iban: bankAccount.iban }
-        : undefined;
+          ? { currency, asset, targetAmount, iban: bankAccount.iban }
+          : undefined;
     }
   }
 
@@ -659,7 +680,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
   // The kept payment is left only once it went through: any other answer keeps it (with a newer kept failure, or the
   // error shown in the kept view), because the earlier attempt may already be on its way. One run at a time; a second
   // click before the first renders busy does nothing.
-  async function resubmitKept(kept: { failure: unknown; paymentInfo: Sell; iban?: string }): Promise<void> {
+  async function resubmitKept(kept: KeptSellPayment): Promise<void> {
     if (resubmitting.current) return;
     resubmitting.current = true;
     setIsProcessing(true);
@@ -749,21 +770,22 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
     !customAmountError?.hideInfos &&
     !(selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private'));
 
-  const quoteDisclosure = hasVisibleQuoteDisclosure && paymentInfo ? (
-    <ExchangeRate
-      exchangeRate={1 / paymentInfo.exchangeRate}
-      rate={1 / paymentInfo.rate}
-      fees={paymentInfo.feesTarget}
-      feeCurrency={paymentInfo.currency}
-      from={paymentInfo.currency}
-      to={paymentInfo.asset}
-      steps={paymentInfo.priceSteps}
-      amountIn={paymentInfo.amount}
-      amountOut={paymentInfo.estimatedAmount}
-      type={TransactionType.SELL}
-      walletDesign={walletDesign}
-    />
-  ) : null;
+  const quoteDisclosure =
+    hasVisibleQuoteDisclosure && paymentInfo ? (
+      <ExchangeRate
+        exchangeRate={1 / paymentInfo.exchangeRate}
+        rate={1 / paymentInfo.rate}
+        fees={paymentInfo.feesTarget}
+        feeCurrency={paymentInfo.currency}
+        from={paymentInfo.currency}
+        to={paymentInfo.asset}
+        steps={paymentInfo.priceSteps}
+        amountIn={paymentInfo.amount}
+        amountOut={paymentInfo.estimatedAmount}
+        type={TransactionType.SELL}
+        walletDesign={walletDesign}
+      />
+    ) : null;
 
   return (
     <>
@@ -922,9 +944,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode } = {}
 
                 {walletDesign &&
                   (hasVisibleQuoteDisclosure && paymentInfo ? (
-                    <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">
-                      {quoteDisclosure}
-                    </div>
+                    <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">{quoteDisclosure}</div>
                   ) : (
                     <UnavailableFeeDisclosure />
                   ))}
