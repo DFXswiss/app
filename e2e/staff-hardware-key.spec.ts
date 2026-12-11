@@ -434,7 +434,7 @@ test.describe('Staff hardware-key gate', () => {
     );
     await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
     await expect(page.getByRole('heading', { name: 'Dieser YubiKey ist bereits registriert' })).toBeVisible();
-    await expect(page.getByText('Wenn es dein registrierter YubiKey ist,', { exact: false })).toBeVisible();
+    await expect(page.getByText('Wenn dieser YubiKey dein registrierter ist,', { exact: false })).toBeVisible();
     await shot(page, 'hardware-key-23-already-registered-webauthn.png');
   });
 

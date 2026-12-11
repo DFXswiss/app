@@ -183,7 +183,7 @@ function useStepContent(gate: Gate): StepContent | undefined {
           return {
             title: t('This YubiKey is already registered'),
             text: t(
-              'This YubiKey is already registered. If it is your registered YubiKey, press "Try again" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.',
+              'If this YubiKey is your registered one, press "Try again" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.',
             ),
             primary: { label: t('Try again'), onClick: gate.retry },
           };

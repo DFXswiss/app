@@ -848,7 +848,7 @@ describe('HardwareKeyGate', () => {
       // it can be the account's own YubiKey whose registration answer got lost: "Try again" signs in with it
       expect(
         screen.getByText(
-          'This YubiKey is already registered. If it is your registered YubiKey, press "Try again" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.',
+          'If this YubiKey is your registered one, press "Try again" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.',
         ),
       ).toBeVisible();
     });

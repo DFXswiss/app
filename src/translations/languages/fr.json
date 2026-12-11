@@ -2050,7 +2050,7 @@
     "Serial": "Numéro de série",
     "Firmware": "Firmware",
     "This YubiKey is already registered": "Cette YubiKey est déjà enregistrée",
-    "This YubiKey is already registered. If it is your registered YubiKey, press \"Try again\" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.": "Cette YubiKey est déjà enregistrée. Si c'est votre YubiKey enregistrée, appuyez sur \"Réessayer\" pour vous connecter avec elle. Sinon, utilisez une autre YubiKey ou contactez un administrateur DFX.",
+    "If this YubiKey is your registered one, press \"Try again\" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.": "Si c'est votre YubiKey enregistrée, appuyez sur \"Réessayer\" pour vous connecter avec elle. Sinon, utilisez une autre YubiKey ou contactez un administrateur DFX.",
     "The staff area is not available for your account": "L'espace du personnel n'est pas disponible pour votre compte",
     "Your account cannot use the staff area at the moment. Please contact a DFX administrator.": "Votre compte ne peut pas utiliser l'espace du personnel pour le moment. Veuillez contacter un administrateur DFX.",
     "The sign-in with your YubiKey did not go through": "La connexion avec votre YubiKey n'a pas abouti",
