@@ -191,6 +191,53 @@ async function expectSignedAsIssued(
   expect(exchange.bodies[0].challenge).toBe(info.challenge);
 }
 
+/** The description of the partner page `onramper` (src/config/feature-tree.ts). */
+const ONRAMPER_PAGE_TEXT = 'Buy and sell crypto directly into your wallet!';
+
+/** The open command-line wallet form: enters the address, signs the text the page shows and logs in. */
+async function signInOnCommandLine(page: Page, walletAddress: string, privateKey: string): Promise<void> {
+  const address = page.locator('input[name="address"]');
+  await address.fill(walletAddress);
+  await address.blur();
+
+  const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+  await expect(messageNode).toBeVisible({ timeout: 20000 });
+  const message = await messageNode.textContent();
+  if (message == null || message.length === 0) {
+    throw new Error('command-line sign message was empty');
+  }
+  const signature = await new ethers.Wallet(privateKey).signMessage(message);
+
+  const signatureInput = page.locator('input[type="password"]');
+  await signatureInput.fill(signature);
+  await signatureInput.blur();
+
+  const login = page.getByRole('button', { name: 'Login' });
+  await expect(login).toBeEnabled();
+  await login.click();
+}
+
+/** The amount field of the spend side of /buy. */
+function buySpendAmount(page: Page) {
+  return page.locator('h2', { hasText: 'You spend' }).locator('..').locator('input[type="number"]').first();
+}
+
+/** /buy shows what the link asked for: the amount to spend, and ETH (asset-out, on Ethereum) on the get side. */
+async function expectBuyFormOfLink(page: Page, amountIn: string): Promise<void> {
+  await expect(buySpendAmount(page)).toHaveValue(amountIn, { timeout: 20000 });
+  const assetInput = page
+    .locator('h2', { hasText: /You get/ })
+    .locator('..')
+    .locator('input[type="text"]')
+    .first();
+  await expect
+    .poll(async () => (await assetInput.inputValue()).toUpperCase(), {
+      message: 'asset-out=ETH should preselect ETH on the buy form',
+      timeout: 20000,
+    })
+    .toMatch(/ETH/);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -448,6 +495,97 @@ test.describe('Auth area e2e', () => {
     await expectSignedAsIssued(exchange, message);
     expect(exchange.bodies[0].signature).toBe(signature);
   });
+
+  // ---------------------------------------------------------------------------
+  // /?mode=onramper — the partner page whose wallet tiles sit on the page itself. It names the service `buy`
+  // (src/config/feature-tree.ts), so a sign-in there continues to /buy with the values of the link.
+  // ---------------------------------------------------------------------------
+
+  test('a command-line sign-in on /?mode=onramper continues to /buy with the amount, asset and blockchain of the link', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const wallet = testWallet(62);
+    await page.goto('/?mode=onramper&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=250&lang=en');
+    await page.waitForLoadState('networkidle');
+
+    // The partner page, not the login page: its own wallet tiles, no mail tile.
+    await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toHaveCount(0);
+    expect(normPath(new URL(page.url()).pathname)).toBe('/');
+
+    await page.locator('[data-dfx-tile="cli"]').click();
+    await signInOnCommandLine(page, wallet.address, wallet.privateKey);
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await expectBuyFormOfLink(page, '250');
+  });
+
+  test('/?mode=onramper sends a customer who is signed in with an address straight to /buy', async ({ page }) => {
+    test.setTimeout(120000);
+
+    const user = await createUser({
+      tag: 'onramper-signed-in',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    await openScreen(page, '/buy', user.jwt);
+
+    // The requested blockchain is one of the session: no wallet page.
+    await page.goto('/?mode=onramper&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=250&lang=en');
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await expectBuyFormOfLink(page, '250');
+    await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toHaveCount(0);
+
+    // Without a blockchain in the link the session's address is enough.
+    await page.goto('/?mode=onramper&asset-in=CHF&amount-in=120&lang=en');
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await expect(buySpendAmount(page)).toHaveValue('120', { timeout: 20000 });
+  });
+
+  test('/?mode=onramper keeps the wallet page for a session that does not have the requested blockchain', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const user = await createUser({
+      tag: 'onramper-other-chain',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    await openScreen(page, '/buy', user.jwt);
+
+    await page.goto('/?mode=onramper&blockchain=Bitcoin&lang=en');
+    await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="ledger"]')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(normPath(new URL(page.url()).pathname)).toBe('/');
+  });
+
+  for (const service of ['buy', 'sell'] as const) {
+    test(`/${service}?mode=onramper without a session shows the login page and returns to /${service} after the sign-in`, async ({
+      page,
+    }) => {
+      test.setTimeout(120000);
+
+      const wallet = testWallet(service === 'buy' ? 63 : 64);
+      await page.goto(`/${service}?mode=onramper&blockchain=Ethereum&lang=en`);
+
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/login');
+      await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible({ timeout: 15000 });
+      await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
+      await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toHaveCount(0);
+
+      await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+      await page.locator('[data-dfx-tile="cli"]').click();
+      await signInOnCommandLine(page, wallet.address, wallet.privateKey);
+
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe(`/${service}`);
+    });
+  }
 
   // SEC-084: the API compares the signature of a custodial Lightning login (LNURL, LNDHUB, Lightning address) with the
   // one stored at sign-up, which was made over the static message (DFXswiss/backend#6214). The command line therefore
