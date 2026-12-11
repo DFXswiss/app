@@ -22,6 +22,7 @@ export const FEATURE_FLAG_NAMES = [
   'ultra', // DFX Ultra in the passkey wallet: the route /wallet/ultra and its Settings entry
   'walletPortfolio', // passkey wallet: total balance chart and asset list from the pre-computed wallet-api portfolio
   'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row and no sheet
+  'walletEmergencyWords', // passkey login: the emergency link to the recovery words without wallet-api (M-03 part A); off means no link
   // EUR and CHF balances in the passkey wallet. Switching it on in stg and prd needs the regulatory and contractual
   // check of the fiat balance function first.
   'fiatBalances',
