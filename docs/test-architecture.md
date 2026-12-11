@@ -1057,7 +1057,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   ask only for the assets of the wallet chain, switch the guard and the layout off, never end in a manual transfer and
   close into the wallet. It does not prove the real DFX API answers, a real payment from the passkey wallet, the real
   pages `/wallet/buy` and `/wallet/sell` in a browser, or that the API pays a buy out to the wallet's login address;
-  no full-stack case drives these pages yet (see Known gaps).
+  the full-stack cases below drive those.
+- **The full-stack buy and sell cases of the passkey wallet plant the account state.** The block "Passkey wallet: own
+  buy and sell pages" in `e2e-stack/specs/passkey-wallet.spec.ts` lets the wallet's real sign-in open its DFX
+  account, then sets KYC level 50, a deposit limit and complete personal data on it by SQL (no public endpoint sets
+  them) and adds the IBAN through `POST /v1/bankAccount`. A green run proves that the tiles open the wallet pages,
+  that the sign-in uses the wallet's own address, that the real quotes render without any address, that a reload
+  keeps the page and that the wallet pays the sell to the quoted deposit address through wallet-api. It does not prove
+  the KYC steps that reach level 50, a buy payout (the processing chain is off, see Known gaps), or that the DFX API
+  books the received sell.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: wallet-api account substitute.**
@@ -2146,12 +2154,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 
 ## Known gaps
 
-All seven points below concern the full-stack harness.
-
-- **The passkey wallet's own buy and sell pages are not driven here.** `/wallet/buy` and `/wallet/sell` are covered
-  only by the unit tests named in the reality declaration; `e2e-stack/specs/auth.spec.ts` opens both signed out and
-  checks only that they keep their route behind the unlock form. No case unlocks the wallet, signs it in to DFX with its
-  login address and asks for a quote on these pages.
+All six points below concern the full-stack harness.
 
 - **The invitation link's phone-call exemption is not driven here.** No case runs the AML check that drops the
   compliance call for a referrer's customers (the processing chain is off, see the next point). It is proven by the
