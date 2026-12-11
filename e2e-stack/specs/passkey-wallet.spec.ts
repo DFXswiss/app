@@ -16,8 +16,10 @@
  * diagnostic from Settings, the recovery phrase checked against the shown address, the self-custody text of the
  * welcome step and the voluntary self-check of the recovery words (M-22), the public data of "Open your wallet
  * outside DFX" opened as a watch-only wallet in Bitcoin Core (M-04), the DFX Ultra explanation and setup choice
- * opened from Settings (the stack builds with loc.json, where the switch `ultra` is on), blocking the passkey,
- * wallet-api unreachable at login, a
+ * opened from Settings (the stack builds with loc.json, where the switches `ultra` and `walletReload` are on), a
+ * reload asking for the passkey again while wallet-api hands out no reload secret (its `loc` environment keeps
+ * `sessionReloadSecret` off; a reload that keeps the wallet is passkey-reload.spec.ts on the DEV build), blocking the
+ * passkey, wallet-api unreachable at login, a
  * passkey wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and
  * an invitation the server already has signing in no more on its own while a new invitation link does again, also
  * over an open DFX session of another account, and the wallet's own pages /wallet/buy and /wallet/sell (the tiles
@@ -60,6 +62,7 @@ import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete } fro
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
 import {
   backToDesk,
+  countPasskeySignIns,
   expectDesk,
   installPrfAuthenticator,
   loginWallet,
@@ -69,6 +72,7 @@ import {
   recoveryWords,
   registerWallet,
   reloadUntilShown,
+  signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
 import { extendedKeyBody, regtestAccountTprv, regtestReceiveAddress } from './fixtures/bip84';
@@ -142,13 +146,63 @@ test.describe('Passkey wallet with wallet-api', () => {
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
 
-    // A reload ends the session (the keys live in the tab only). The same passkey opens the same wallet: the
-    // seed comes from the passkey's PRF output, so the address is the same.
+    // After "Use another passkey" a reload asks for the passkey. The same passkey opens the same wallet: the seed
+    // comes from the passkey's PRF output, so the address is the same.
+    await signOutWallet(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await loginWallet(page);
     expect(await openReceiveAddress(page)).toBe(address);
     expect(await device.passkeys()).toHaveLength(1);
+  });
+
+  // wallet-api's loc environment keeps its switch sessionReloadSecret off: the words of a wallet whose seed comes from
+  // the passkey cannot be kept under the session's reload secret, so they are not kept at all, and a reload asks for
+  // the passkey again (CONTRIBUTING.md, "Reload of the passkey wallet"). passkey-reload.spec.ts runs the reload that
+  // keeps the wallet on the DEV build.
+  test('without a reload secret from wallet-api a reload asks for the passkey again, and nothing of the words is kept', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const refusals: number[] = [];
+    page.on('response', (response) => {
+      if (new URL(response.url()).pathname.endsWith('/v1/wallet/session/reload-secret'))
+        refusals.push(response.status());
+    });
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E reload without secret wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await expect.poll(() => refusals, { timeout: 30_000 }).toEqual([403]);
+
+    const kept = await page.evaluate(
+      () =>
+        new Promise<number>((resolve, reject) => {
+          const open = indexedDB.open('dfx-wallet');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            if (db.objectStoreNames.length === 0) return resolve(0);
+            const all = db.transaction(db.objectStoreNames[0], 'readonly').objectStore(db.objectStoreNames[0]).getAll();
+            all.onerror = () => reject(all.error);
+            all.onsuccess = () =>
+              resolve(
+                (all.result as unknown[])
+                  .map((row) => (row as { value?: unknown }).value ?? row)
+                  .filter((value) => typeof (value as { token?: unknown })?.token === 'string').length,
+              );
+          };
+        }),
+    );
+    expect(kept).toBe(0);
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.reload.v1'))).toBeNull();
+
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await loginWallet(page);
+    expect(await openReceiveAddress(page)).toBe(address);
   });
 
   // The wallet is a product of its own (owner decision of 2026-12-10): neither the unlock form nor the open wallet
@@ -564,9 +618,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
 
-    // A reload ends the session. Then the account uses up wallet-api's budget of account requests (60 a minute per
-    // account): wallet-api answers 429 AccountRateLimited, and the next login gets no account answer and so no
-    // receive index. The device guesses no address.
+    // A reload shows the login form: wallet-api's loc environment hands out no reload secret, so this browser keeps
+    // no session, while the token stays valid on wallet-api for the requests below. Then the account uses up
+    // wallet-api's budget of account requests (60 a minute per account): wallet-api answers 429 AccountRateLimited,
+    // and the next login gets no account answer and so no receive index. The device guesses no address.
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     const headers = await sample.allHeaders();
@@ -618,6 +673,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E outage wallet');
+    await signOutWallet(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 
@@ -1054,6 +1110,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       ...registered,
       credentialId: Buffer.from(`unknown-${Date.now()}`).toString('base64'),
     });
+    await signOutWallet(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
@@ -1128,8 +1185,9 @@ test.describe('Passkey wallet through an invitation link', () => {
       .poll(() => page.evaluate(() => window.localStorage.getItem('dfx.srv.deliveredInvite')), { timeout: 30_000 })
       .toContain(walletName);
 
-    // Without a DFX session, the same link opens the wallet again: the invitation reached the server, so the open
-    // wallet no longer signs in on its own (a sign-in for Buy or Sell still would).
+    // Without a DFX session, the same link opens the wallet again with the passkey:
+    // the invitation reached the server, so the open wallet no longer signs in on its own (a sign-in for Buy or Sell
+    // still would).
     await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
     await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
     await loginWallet(page);

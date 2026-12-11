@@ -2,8 +2,10 @@ import type { KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import type { WalletManagement } from './passkey-wallet-management';
 
-// The open passkey stays in this tab. It is not written to localStorage, sessionStorage or a cookie.
-// Keys, the wallet session token, and any in-flight payment disappear when the tab closes.
+// The open passkey lives in this tab's memory. It is not written to localStorage, sessionStorage or a cookie; keys,
+// the further wallets and any in-flight payment disappear when the tab closes. Only passkey-reload.ts keeps a copy for
+// the next load of this browser, in the wallet's IndexedDB store, for at most 12 hours: the session token and, for a
+// PRF wallet, its words encrypted (see "Reload of the passkey wallet" in CONTRIBUTING.md); /wallet restores it on mount.
 export interface OpenPasskey {
   // wallet-api session token. It is never the DFX customer session; that one lives in the SDK session.
   token: string;

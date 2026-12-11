@@ -10,5 +10,6 @@
   "walletExit": false,
   "hardwareWallets": false,
   "walletCreateOnError": false,
+  "walletReload": false,
   "walletTradePages": false
 }
