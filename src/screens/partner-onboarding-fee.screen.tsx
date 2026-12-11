@@ -7,15 +7,17 @@ import {
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
+import { PartnerCustomerOverview } from 'src/components/partner/partner-customer-overview';
 import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { usePartnerOnboardingFeeGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useOnboardingFee } from 'src/hooks/onboarding-fee.hook';
 import { onboardingFeeCapabilities } from 'src/util/onboarding-fee-capability.util';
+import { partnerCustomerOverviewCapability } from 'src/util/partner-customer-overview-capability.util';
 import {
   ONBOARDING_FEE_API_OFF,
   ONBOARDING_FEE_MAX_AMOUNT,
@@ -50,6 +52,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
 
   const { user } = useSessionUser();
   const { partnerOnboardingFeeAttributesToCaller } = onboardingFeeCapabilities(user);
+  const canViewPartnerCustomerOverview = partnerCustomerOverviewCapability(user);
   const { translate, translateError } = useSettingsContext();
   const { getOnboardingFeeAmounts, setPartnerOnboardingFee, removePartnerOnboardingFee } = useOnboardingFee();
 
@@ -62,6 +65,10 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
   const [removeError, setRemoveError] = useState<string>();
   const [removeNotice, setRemoveNotice] = useState<string>();
   const [pendingRemove, setPendingRemove] = useState<string>();
+  // Raised after every successful assignment or removal, so the customer overview reloads.
+  const [overviewKey, setOverviewKey] = useState(0);
+  const assignSectionRef = useRef<HTMLElement>(null);
+  const removeSectionRef = useRef<HTMLElement>(null);
 
   // Sync guard: isSaving only disables the button after re-render; a second click in the same tick
   // must not start another update. mountedRef keeps a late answer from touching a gone screen.
@@ -178,6 +185,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
         }),
       );
       resetAssign();
+      setOverviewKey((key) => key + 1);
     } catch (e: unknown) {
       if (mountedRef.current)
         setAssignError(failureMessage(e, translate('screens/partner', 'Failed to assign the onboarding fee')));
@@ -194,6 +202,21 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
     setRemoveError(undefined);
     setRemoveNotice(undefined);
     setPendingRemove(data.address.trim());
+  }
+
+  // "Set fee" in the customer overview fills the assign form with the customer's address and brings the
+  // form into view; the partner enters the amount and assigns as usual, with every check of the form.
+  function assignFromOverview(address: string): void {
+    setAssignError(undefined);
+    setAssignNotice(undefined);
+    setAssignValue('address', address, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
+    assignSectionRef.current?.scrollIntoView?.();
+  }
+
+  // "Remove fee" in the customer overview opens the confirmation of the remove form and brings it into view.
+  function removeFromOverview(address: string): void {
+    requestRemove({ address });
+    removeSectionRef.current?.scrollIntoView?.();
   }
 
   function cancelRemove(): void {
@@ -215,6 +238,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
       setPendingRemove(undefined);
       setRemoveNotice(translate('screens/partner', 'Onboarding fee of {{address}} removed.', { address }));
       resetRemove();
+      setOverviewKey((key) => key + 1);
     } catch (e: unknown) {
       if (mountedRef.current)
         setRemoveError(failureMessage(e, translate('screens/partner', 'Failed to remove the onboarding fee')));
@@ -234,7 +258,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
           ` ${translate('screens/partner', 'The customer is attributed to your referral code.')}`}
       </p>
 
-      <section className="w-full flex flex-col gap-4">
+      <section ref={assignSectionRef} className="w-full flex flex-col gap-4">
         <h2 className="text-dfxBlue-800 font-semibold text-base">
           {translate('screens/partner', 'Assign onboarding fee')}
         </h2>
@@ -295,7 +319,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
         </Form>
       </section>
 
-      <section className="w-full flex flex-col gap-4">
+      <section ref={removeSectionRef} className="w-full flex flex-col gap-4">
         <h2 className="text-dfxBlue-800 font-semibold text-base">
           {translate('screens/partner', 'Remove onboarding fee')}
         </h2>
@@ -350,6 +374,17 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
 
         {removeNotice && <p className="text-dfxGreen-100">{removeNotice}</p>}
       </section>
+
+      {/* Only when the API grants canViewPartnerCustomerOverview: without it the list is not mounted, so it sends no
+          request and its "Set fee" and "Remove fee" do not exist; the two forms above work the same either way. */}
+      {canViewPartnerCustomerOverview && (
+        <PartnerCustomerOverview
+          reloadKey={overviewKey}
+          isSaving={isSaving}
+          onAssign={assignFromOverview}
+          onRemove={removeFromOverview}
+        />
+      )}
     </StyledVerticalStack>
   );
 }
