@@ -523,8 +523,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           try {
             await registerWithHelper(guard);
           } catch (e) {
-            // a YubiKey registered already (revoked, rejected, of another account): another YubiKey has to be plugged in
-            if (codeOf(e) === HardwareKeyErrorCode.ALREADY_REGISTERED && paths.length) return otherKey(helper);
+            // a YubiKey registered already (revoked, rejected, of another account): another YubiKey has to be plugged in,
+            // also for an account without any key; the wrong-key screen re-checks by itself
+            if (codeOf(e) === HardwareKeyErrorCode.ALREADY_REGISTERED) return otherKey(helper);
             return fail(e, 'register');
           }
           return await loginWithHelper(guard, helper);
@@ -608,16 +609,21 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
   // The proof lasts as long as its token. Shortly before it runs out the gate proves again: through the helper without
   // anything to do, else it returns with the touch over the open screen.
+  // A renewal is started once per token: one that returns to the open screen without a new token (for example
+  // HardwareKeyNotRequired, a user who lost the covered role) would else start again at once, its time being past,
+  // and repeat until the token runs out.
   const expiresAt = hardwareKeySession?.expiresAt;
   const proven = hardwareKeySession?.proven === true;
+  const renewedToken = useRef<string | undefined>();
   useEffect(() => {
-    if (state.step !== 'open' || !proven || expiresAt == null) return;
+    if (state.step !== 'open' || !proven || expiresAt == null || renewedToken.current === token) return;
     return runAt(expiresAt - HARDWARE_KEY_RENEWAL_LEAD_MS, () => {
+      renewedToken.current = token;
       renewalRef.current = true;
       update({ renewal: true });
       run(false);
     });
-  }, [state.step, proven, expiresAt, run, update]);
+  }, [state.step, proven, expiresAt, token, run, update]);
 
   // A token that ran out cannot ask for a proof any more.
   useEffect(() => {

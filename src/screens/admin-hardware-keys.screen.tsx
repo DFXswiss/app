@@ -10,7 +10,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useAdminGuard } from 'src/hooks/guard.hook';
+import { useHardwareKeyAdminGuard } from 'src/hooks/guard.hook';
 import { HardwareKeyPath, HardwareKeyState, StaffHardwareKey, useHardwareKeyAdmin } from 'src/hooks/hardware-key.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { formatSwissDateTime } from 'src/util/utils';
@@ -43,9 +43,10 @@ function pathOf(key: StaffHardwareKey, t: (key: string) => string): string {
 
 // Administration of the staff YubiKeys: revoke active keys (staff add their keys themselves, active at once), and
 // approve or reject the keys in status Pending (no registration writes that status; such a key waits for an admin
-// decision). The session itself carries a hardware-key proof (the route is behind the gate).
+// decision). The session itself carries a hardware-key proof (the route is behind the gate). Admin and SuperAdmin,
+// as the API's hardware-key administration.
 export default function AdminHardwareKeysScreen(): JSX.Element {
-  useAdminGuard();
+  useHardwareKeyAdminGuard();
   const { translate } = useSettingsContext();
   const t = (key: string, params?: Record<string, string>) => translate(NS, key, params);
   useLayoutOptions({ title: t('Hardware keys'), backButton: true, noMaxWidth: true });

@@ -43,7 +43,7 @@ jest.mock('src/components/confirm-dialog', () => ({
       </div>
     ) : null,
 }));
-jest.mock('src/hooks/guard.hook', () => ({ useAdminGuard: () => mockAdminGuard() }));
+jest.mock('src/hooks/guard.hook', () => ({ useHardwareKeyAdminGuard: () => mockAdminGuard() }));
 jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: (o: unknown) => mockLayoutOptions(o) }));
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -120,6 +120,7 @@ beforeEach(() => {
 });
 
 describe('AdminHardwareKeysScreen', () => {
+  // the guard of the API's hardware-key administration (Admin and SuperAdmin), not the Admin-only guard
   it('is an admin page with its own title', async () => {
     render(<AdminHardwareKeysScreen />);
     await section('Waiting for approval');

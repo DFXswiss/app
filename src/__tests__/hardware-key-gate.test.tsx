@@ -619,17 +619,34 @@ describe('HardwareKeyGate', () => {
       expect(mockWebAuthn.create).not.toHaveBeenCalled();
     });
 
-    it('explains a YubiKey that is registered already', async () => {
+    // on the helper path a YubiKey registered already is never a key to sign in with, also for an account without any
+    // key: the wrong-key screen asks for another one and re-checks by itself, as for an account with keys
+    it('names a YubiKey registered already as another one for an account without a key and re-checks by itself', async () => {
+      jest.useFakeTimers();
       mockApi.getStatus.mockResolvedValue(noKey);
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT });
       mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
       renderGate();
-      expect(await heading('This YubiKey is already registered')).toBeInTheDocument();
-      // on the helper path it is never a key of the account to sign in with: no hint to sign in with "Try again"
-      expect(
-        screen.getByText(
-          'This YubiKey is already registered and cannot be registered again. Use another YubiKey or contact a DFX administrator.',
-        ),
-      ).toBeVisible();
+
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'This YubiKey is already registered' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
+      expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+
+      // the same YubiKey stays plugged in: the re-checks do not register it again
+      await act(async () => {
+        jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS['wrong-key'] as number));
+      });
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+
+      // another YubiKey is plugged in: the re-check adds it and signs in with it, without a click
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: FINGERPRINT });
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS['wrong-key'] as number);
+      });
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(2);
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
     });
 
     it('keeps a refused registration on its screen instead of retrying by itself', async () => {
@@ -1536,6 +1553,33 @@ describe('HardwareKeyGate', () => {
       await waitFor(() => expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' }));
       expect(screen.getByText('staff tool 1')).toBeVisible();
       expect(mockLayoutOptions).not.toHaveBeenCalled();
+    });
+
+    // a user who lost the covered role: the renewal ends without a new token, and it is not started again for it
+    it('renews once only when the API says the session needs no proof any more', async () => {
+      jest.useFakeTimers();
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRequired'));
+      renderGate(provenToken(11 * 60));
+      fireEvent.click(await tool());
+
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      await waitFor(() => expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' }));
+
+      // until shortly before the token runs out: no further status, challenge or signature
+      for (let minute = 0; minute < 9; minute++) {
+        await act(async () => {
+          jest.advanceTimersByTime(60_000);
+        });
+      }
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(1);
+      expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(1);
+      expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+      expect(mockSetToken).not.toHaveBeenCalled();
+      expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' });
+      expect(screen.getByText('staff tool 1')).toBeVisible();
     });
 
     it('waits for a proof that runs out further away than one timer can wait', async () => {

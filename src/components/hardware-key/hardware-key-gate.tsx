@@ -178,18 +178,13 @@ function useStepContent(gate: Gate): StepContent | undefined {
             primary: { label: t('Try again'), onClick: gate.retry },
           };
         case 'already-registered':
-          // WebAuthn: it can be the account's own YubiKey whose registration answer got lost; "Try again" reads the
-          // status and leads to the touch screen of that key. On the helper path it never is a key to sign in with.
+          // WebAuthn only (the helper path leads to the wrong-key screen instead): it can be the account's own YubiKey
+          // whose registration answer got lost; "Try again" reads the status and leads to the touch screen of that key
           return {
             title: t('This YubiKey is already registered'),
-            text:
-              gate.mode === 'webauthn'
-                ? t(
-                    'This YubiKey is already registered. If it is your registered YubiKey, press "Try again" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.',
-                  )
-                : t(
-                    'This YubiKey is already registered and cannot be registered again. Use another YubiKey or contact a DFX administrator.',
-                  ),
+            text: t(
+              'This YubiKey is already registered. If it is your registered YubiKey, press "Try again" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.',
+            ),
             primary: { label: t('Try again'), onClick: gate.retry },
           };
         case 'signature':

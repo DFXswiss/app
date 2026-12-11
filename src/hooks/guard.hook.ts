@@ -51,6 +51,15 @@ export function useDebugQueryGuard(redirectPath = '/', isActive = true) {
   useUserRoleGuard(DEBUG_QUERY_ROLES, redirectPath, isActive);
 }
 
+// The roles of the API's hardware-key administration (GET hardwareKey, PUT hardwareKey/:id/approve|reject|revoke):
+// Admin and SuperAdmin. SuperAdmin is not a member of UserRole of @dfx.swiss/react, but the API issues it, so it is
+// named by its string value (as in DEBUG_QUERY_ROLES).
+export const HARDWARE_KEY_ADMIN_ROLES: readonly string[] = [UserRole.ADMIN, 'SuperAdmin'];
+
+export function useHardwareKeyAdminGuard(redirectPath = '/', isActive = true) {
+  useUserRoleGuard(HARDWARE_KEY_ADMIN_ROLES, redirectPath, isActive);
+}
+
 // The partner onboarding-fee screen is open to whoever the API grants the capability: the API
 // decides, the app holds no role list for it. Logged out sends the visitor away at once; the user of
 // the current session without the capability is sent away too. Until that user is loaded (also after

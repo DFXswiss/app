@@ -384,15 +384,6 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-16-menu-staff-sign-in.png');
   });
 
-  test('17 the YubiKey is registered already', async ({ page }) => {
-    await openGate(
-      page,
-      { keyState: 'None', enroll: 409, enrollCode: 'HardwareKeyAlreadyRegistered' },
-      'Dieser YubiKey ist bereits registriert',
-    );
-    await shot(page, 'hardware-key-17-already-registered.png');
-  });
-
   test('18 the account may not use the staff area', async ({ page }) => {
     await openGate(
       page,
@@ -431,6 +422,20 @@ test.describe('Staff hardware-key gate', () => {
     await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toHaveCount(0);
     await shot(page, 'hardware-key-22-cancelled-registration.png');
+  });
+
+  // the already-registered screen exists in the WebAuthn fallback only: on the helper path a YubiKey registered
+  // already leads to the wrong-key screen (09)
+  test('23 the touched YubiKey is registered already (WebAuthn)', async ({ page }) => {
+    await openGate(
+      page,
+      { keyState: 'None', helper: 'down', webAuthnRegister: 409, enrollCode: 'HardwareKeyAlreadyRegistered' },
+      'Deinen YubiKey hinzufügen',
+    );
+    await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
+    await expect(page.getByRole('heading', { name: 'Dieser YubiKey ist bereits registriert' })).toBeVisible();
+    await expect(page.getByText('Wenn es dein registrierter YubiKey ist,', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-23-already-registered-webauthn.png');
   });
 
   test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
