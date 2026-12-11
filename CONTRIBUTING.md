@@ -1022,8 +1022,8 @@ DFXswiss/packages. A change of them needs the owner's decision, written into thi
    page host onto an environment and `rpIdFor` (`wallet-client.ts:110-113`) gives its RP ID. They never change. A
    passkey is bound to its RP ID for good, and the seed of a PRF wallet comes from the PRF output of that passkey
    (DFXswiss/packages `packages/wallet/src/derivation/v1.ts:12-48`), so a new RP ID would orphan every passkey and every
-   wallet of its environment. `localhost` (a local run, see [Local development against STG](#local-development-against-stg))
-   holds no customer wallet.
+   wallet of its environment. `localhost` (a local run, see
+   [Local development against STG](#local-development-against-stg)) holds no customer wallet.
 2. `dfx.swiss` is never an RP ID, and neither is any other parent of `app.dfx.swiss`: a page may request a ceremony for
    its own host or any registrable parent of it, so with `dfx.swiss` every subdomain of DFX could request the PRF output
    and derive the seed.
@@ -1054,9 +1054,9 @@ DFXswiss/packages. A change of them needs the owner's decision, written into thi
      English BIP-39 words, with the empty BIP-39 passphrase; pinned by the known-answer vectors of
      `packages/wallet/src/__tests__/fixtures/derivation-v1.json`.
    - The key of a `passkey-prf` slot of an encrypted secret (DFXswiss/packages
-     `packages/wallet/src/encrypted-secret/encrypted-secret.ts:33-36` and `deriveSlotKey`): PRF input (`prf.eval.second`) is
-     SHA-256 of `dfx.swiss/encrypted-secret/prf/v1`; HKDF-SHA-256 with salt `dfx.swiss/encrypted-secret/kek/v1` and info
-     `passkey-prf|<wallet account id>|<credential id>`.
+     `packages/wallet/src/encrypted-secret/encrypted-secret.ts:33-36` and `deriveSlotKey`): PRF input
+     (`prf.eval.second`) is SHA-256 of `dfx.swiss/encrypted-secret/prf/v1`; HKDF-SHA-256 with salt
+     `dfx.swiss/encrypted-secret/kek/v1` and info `passkey-prf|<wallet account id>|<credential id>`.
    - Envelope v1 (DFXswiss/packages `packages/wallet/src/encrypted-secret/encrypted-secret.ts:7-36`, `payloadAad`
      and `slotAad`): a random 256-bit data key, AES-256-GCM with a 12-byte nonce and a 128-bit tag, and these associated
      data of the payload and of a slot:
@@ -1068,9 +1068,8 @@ DFXswiss/packages. A change of them needs the owner's decision, written into thi
 
      The binding of a `passphrase` slot is its Argon2id parameters as JSON without white space, fields in exactly the
      order `name, version, memoryKiB, iterations, parallelism, salt` (`encrypted-secret.ts:56-64`, `checkPassphraseKdf`,
-     `passphraseKdfText`);
-     the password key is Argon2id version 0x13 with one lane over the password in Unicode NFKC as UTF-8
-     (`passphrase.ts:34-49`).
+     `passphraseKdfText`); the password key is Argon2id version 0x13 with one lane over the password in Unicode NFKC
+     as UTF-8 (`passphrase.ts:34-49`).
 
    - The payload of a password wallet's seed (DFXswiss/packages
      `packages/wallet/src/password-wallet/password-wallet.ts:91-129`): the UTF-8 JSON
