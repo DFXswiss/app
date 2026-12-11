@@ -23,6 +23,9 @@ export const ALLOWED_EXITS: Record<string, string> = {
   'passkey-desk.tsx navigate(target, { replace: true })': 'Buy/Sell hand-off, handled by the buy/sell task',
   // A transaction opens on a public block explorer in a new tab: another site, not the main app.
   'passkey-tx-detail.tsx href={explorer}': 'external block explorer',
+  // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
+  // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
+  'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
 };
 
 function walletUiFiles(): string[] {
