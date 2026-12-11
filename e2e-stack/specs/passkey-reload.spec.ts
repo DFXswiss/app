@@ -3,7 +3,8 @@
  * CONTRIBUTING.md, "Reload of the passkey wallet"): a reload keeps the open wallet without a passkey sign-in while its
  * session is valid, a new tab while the first holds the wallet reopens nothing (one tab, M-07), the words of a wallet
  * whose seed comes from the passkey are kept only under the session's reload secret and a non-extractable key of the
- * browser, and signing out or a session wallet-api ended opens nothing. The device is a Chromium virtual authenticator with the PRF extension.
+ * browser, and signing out or a session wallet-api ended opens nothing. The device is a Chromium virtual authenticator
+ * with the PRF extension.
  *
  * The cases run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003, whose relying
  * party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
