@@ -776,6 +776,66 @@
       "description": "The words, mobile"
     },
     {
+      "id": "words-check",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-check",
+      "description": "Voluntary self-check: first position with four choices"
+    },
+    {
+      "id": "words-check-mobile",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-check",
+      "description": "Self-check, mobile"
+    },
+    {
+      "id": "words-check-wrong",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-check-wrong",
+      "description": "Self-check after a wrong choice"
+    },
+    {
+      "id": "words-check-wrong-mobile",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-check-wrong",
+      "description": "Wrong choice, mobile"
+    },
+    {
+      "id": "words-check-right",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-check-right",
+      "description": "Self-check after a right choice, next position"
+    },
+    {
+      "id": "words-check-right-mobile",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-check-right",
+      "description": "Right choice, mobile"
+    },
+    {
+      "id": "words-check-missed",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-check-missed",
+      "description": "Self-check ended with at least one wrong choice"
+    },
+    {
+      "id": "words-check-missed-mobile",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-check-missed",
+      "description": "Ended with a wrong choice, mobile"
+    },
+    {
+      "id": "words-check-passed",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-check-passed",
+      "description": "Self-check ended with every choice right at once"
+    },
+    {
+      "id": "words-check-passed-mobile",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-check-passed",
+      "description": "Every choice right, mobile"
+    },
+    {
       "id": "words-closed",
       "source": "src/components/home/wallet/passkey-words-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-hidden",
@@ -1118,6 +1178,18 @@
       "description": "QR scanning not available in this browser (desktop)"
     },
     {
+      "id": "desk-send-scan-insecure",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-scan-insecure",
+      "description": "QR scanning needs a secure connection (desktop)"
+    },
+    {
+      "id": "desk-send-no-camera",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-no-camera",
+      "description": "No camera was found (desktop)"
+    },
+    {
       "id": "desk-send-submit-refused",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-submit-refused",
@@ -1334,6 +1406,18 @@
       "description": "QR scanning not available in this browser (phone)"
     },
     {
+      "id": "phone-send-scan-insecure",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-scan-insecure",
+      "description": "QR scanning needs a secure connection (phone)"
+    },
+    {
+      "id": "phone-send-no-camera",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-no-camera",
+      "description": "No camera was found (phone)"
+    },
+    {
       "id": "phone-send-submit-refused",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-refused",
@@ -1344,6 +1428,72 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-unknown",
       "description": "The payment may have been sent (phone)"
+    },
+    {
+      "id": "hardware-closed",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-closed",
+      "description": "/wallet/hardware before the wallet is open: the devices this browser reaches and the way to open the wallet"
+    },
+    {
+      "id": "hardware-open",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
+      "description": "/wallet/hardware of an open wallet, opened from the settings: the connect buttons and the device accounts of wallet-api"
+    },
+    {
+      "id": "hardware-unsupported",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-unsupported",
+      "description": "/wallet/hardware in Firefox: the reason instead of a connect button"
+    },
+    {
+      "id": "hardware-devices",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
+      "description": "The connect buttons of the devices this browser reaches (shown in hardware-open)"
+    },
+    {
+      "id": "hardware-connecting",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs a connected Ledger, Trezor or BitBox02 (or a device emulator), which the visual run has none of.",
+      "description": "A device is asked to unlock and confirm"
+    },
+    {
+      "id": "hardware-pairing",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs a connected BitBox02 (or a device emulator), which the visual run has none of.",
+      "description": "The BitBox02 pairing code to compare"
+    },
+    {
+      "id": "hardware-connect-error",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs a device chooser answered by a person or a device emulator, which the visual run has none of.",
+      "description": "A device did not connect, or its account could not be added"
+    },
+    {
+      "id": "hardware-accounts",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
+      "description": "The device accounts wallet-api holds (shown in hardware-open)"
+    },
+    {
+      "id": "hardware-load-error",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-load-error",
+      "description": "The device accounts could not be loaded"
+    },
+    {
+      "id": "hardware-receive",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-receive",
+      "description": "The receive address of a device account, without a connected device"
+    },
+    {
+      "id": "hardware-receive-check",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs a connected device (or a device emulator) to show the address on, which the visual run has none of.",
+      "description": "The address check on the device: comparing, same address, another address"
     },
     {
       "id": "home-outgoing",

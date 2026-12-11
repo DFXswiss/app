@@ -39,8 +39,9 @@ runs. Swap stays off through the API's `loc` feature flag `swap: false`, which l
 Elevated API endpoints (Admin / Compliance / Support / RealUnit / Debug) also require staff KYC
 clearance: a non-empty `user_data.verifiedName` plus the account's `user_data.id` in the
 in-memory `staffKycClearance` set. `loginAs` sets `verifiedName` on every call.
-`global.setup.ts` seeds the `staffKycClearance` setting for the seven roles User, Admin, Compliance,
-Support, Marketing, RealUnit and Debug once per test run (the Partner routes do not require it) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
+`global.setup.ts` seeds the `staffKycClearance` setting for the eight roles User, Admin, SuperAdmin,
+Compliance, Support, Marketing, RealUnit and Debug once per test run (a Partner does not need it on the
+Partner routes; an Admin or SuperAdmin does) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
 roles reach gated endpoints/screens instead of being redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**

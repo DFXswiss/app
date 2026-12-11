@@ -22,6 +22,7 @@ export const ROLE_WALLET_INDEX = {
   RealUnit: 6,
   Partner: 7,
   Debug: 8,
+  SuperAdmin: 9,
 } as const;
 
 /**
