@@ -43,8 +43,8 @@ export const RELOAD_VERSION = 2;
 // The words under the session's reload secret (`innerIv`), and that ciphertext under the browser's key (`key`, `iv`).
 interface SealedWords {
   key: CryptoKey;
-  iv: Uint8Array;
-  innerIv: Uint8Array;
+  iv: Uint8Array<ArrayBuffer>;
+  innerIv: Uint8Array<ArrayBuffer>;
   data: ArrayBuffer;
 }
 
