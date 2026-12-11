@@ -1,8 +1,8 @@
 import { jwtDecode } from 'jwt-decode';
 
-// The roles whose tokens count only after a hardware-key proof. SuperAdmin and Debug are not session roles of
-// this app, but the API issues them, so their tokens are recognised here as well.
-export const HARDWARE_KEY_ROLES = ['Admin', 'SuperAdmin', 'Debug', 'Compliance', 'Support', 'RealUnit', 'Marketing'];
+// The roles whose tokens count only after a hardware-key proof. SuperAdmin is not a session role of this app, but
+// the API issues it, so its tokens are recognised here as well. Debug is tier 2 and signs in without the proof.
+export const HARDWARE_KEY_ROLES = ['Admin', 'SuperAdmin', 'Compliance', 'Support', 'RealUnit', 'Marketing'];
 
 // Shown again this long before the proven token runs out, so the person renews it while the token still works.
 export const HARDWARE_KEY_RENEWAL_LEAD_MS = 10 * 60 * 1000;
