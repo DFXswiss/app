@@ -222,6 +222,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     const stale = () => abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession;
     if (stale()) {
       result.keys?.wipe();
+      result.wallets?.wipe();
       return undefined;
     }
     if (result.keys) {
