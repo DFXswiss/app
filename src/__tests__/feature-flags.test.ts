@@ -116,7 +116,6 @@ describe('exactFeatureFlags', () => {
       ultra: false,
       walletPortfolio: true,
       walletExit: false,
-      walletEmergencyWords: true,
       hardwareWallets: false,
     };
 
@@ -136,7 +135,6 @@ describe('checkedFeatureFlags', () => {
       ultra: true,
       walletPortfolio: false,
       walletExit: true,
-      walletEmergencyWords: false,
       hardwareWallets: true,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -151,7 +149,6 @@ describe('checkedFeatureFlags', () => {
       ultra: true,
       walletPortfolio: false,
       walletExit: true,
-      walletEmergencyWords: false,
       hardwareWallets: true,
     });
     expect(flags).not.toBe(config);
@@ -221,7 +218,6 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
         walletExit: true,
-        walletEmergencyWords: true,
       },
       'Feature configuration of test does not set hardwareWallets to true or false',
     ],
@@ -237,7 +233,6 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
         walletExit: true,
-        walletEmergencyWords: true,
         hardwareWallets: false,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -254,7 +249,6 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
         walletExit: true,
-        walletEmergencyWords: true,
         hardwareWallets: false,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
@@ -271,7 +265,6 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
         walletExit: true,
-        walletEmergencyWords: true,
         hardwareWallets: null,
       },
       'Feature configuration of test does not set hardwareWallets to true or false',
@@ -288,7 +281,6 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
         walletExit: true,
-        walletEmergencyWords: true,
         hardwareWallets: false,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -305,7 +297,6 @@ describe('checkedFeatureFlags', () => {
         ultra: true,
         walletPortfolio: true,
         walletExit: true,
-        walletEmergencyWords: true,
         hardwareWallets: false,
         passkey: true,
       },

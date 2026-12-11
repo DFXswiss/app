@@ -944,6 +944,104 @@ describe('ConnectPasskey', () => {
     mockRegister.mockRejectedValueOnce({ code: 'UnknownCredential' });
     await createWallet();
     expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    // Try again creates the wallet again under the chosen name: the error card of a registration has no second way.
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open a new account' })).not.toBeInTheDocument();
+  });
+
+  // Owner decision of 2026-12-11: /wallet shows no way to the recovery words before the wallet is open.
+  it('offers no emergency words on the login card or on the error card, also when wallet-api is unreachable', async () => {
+    const view = await renderReady();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(view.container).not.toHaveTextContent(/recovery words|Emergency/i);
+    expect(screen.queryByTestId('passkey-emergency-words')).not.toBeInTheDocument();
+
+    mockLogin.mockRejectedValueOnce(Object.assign(new Error('Network error'), { statusCode: 0 }));
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(view.container).not.toHaveTextContent(/recovery words|Emergency|not reachable/i);
+    expect(screen.queryByTestId('passkey-emergency-words')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Try again',
+      'Open a new account',
+    ]);
+  });
+
+  it('offers a new wallet on the error card of a failed login, through the welcome step of the entry screen', async () => {
+    mockLogin.mockRejectedValueOnce(new Error('raw server text'));
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveClass('bg-dfxBlue-800');
+    // Secondary to Try again: the outlined button of the card, under it.
+    const create = screen.getByRole('button', { name: 'Open a new account' });
+    expect(create).toHaveClass('border-dfxGray-500', 'bg-white');
+    expect(create).not.toHaveClass('bg-dfxBlue-800');
+
+    await click('Open a new account');
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+    expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
+    expect(mockRegister).not.toHaveBeenCalled();
+
+    // Back shows the error card again with its sentence.
+    await click('Back');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+
+    const opened = session();
+    mockRegister.mockResolvedValueOnce(opened);
+    await createWallet();
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(mockRegister).toHaveBeenCalledWith(expect.stringMatching(DEFAULT_NAME));
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('offers a new wallet on the error card of the existing-account login as well', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError')).mockRejectedValueOnce({ code: 'prf-unavailable' });
+    await renderReady();
+    await click('Log in');
+    await click('Log in with existing account');
+    expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+    await click('Open a new account');
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+  });
+
+  it('returns from a dismissed registration to the error card it came from, whose Try again logs in again', async () => {
+    mockLogin.mockRejectedValueOnce({ code: 'prf-unavailable' });
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+
+    mockRegister.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await createWallet();
+    // The dismissed passkey prompt keeps the welcome step; Back leads to the error card with its own sentence.
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+    await click('Back');
+    expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+    expect(screen.getByRole('button', { name: 'Open a new account' })).toBeInTheDocument();
+
+    const opened = session();
+    mockLogin.mockResolvedValueOnce(opened);
+    await click('Try again');
+    expect(mockLogin).toHaveBeenCalledTimes(2);
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(opened);
+  });
+
+  it('goes back from a welcome step opened elsewhere without the sentence of an earlier error card', async () => {
+    mockLogin.mockRejectedValueOnce({ code: 'prf-unavailable' }).mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Open a new account');
+    await click('Back');
+    // Try again from the error card: the dismissed login leads to the account choice.
+    await click('Try again');
+    await click('Open a new account');
+    await click('Back');
+    expect(screen.getByText('Do you already have an account?')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 
