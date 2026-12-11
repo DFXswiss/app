@@ -841,11 +841,13 @@ export default function PasskeyDesk({
     const paymentSession = getOpenPasskey();
     if (!paymentSession) throw new Error(PASSKEY_LOCKED);
     const slot: { operation?: Promise<SendResult> } = {};
+    let held = false;
     const operation = Promise.resolve().then(() => {
       const reserved = slot.operation as Promise<SendResult>;
       if (!reserveDeskSend(paymentSession, reserved, { status: 'submitting', input, review })) {
         throw new Error(SEND_IN_FLIGHT);
       }
+      held = true;
       return passkeyResubmit(failure);
     });
     slot.operation = operation;
@@ -856,6 +858,8 @@ export default function PasskeyDesk({
       return sent;
     } catch (caught) {
       settleDeskSend(paymentSession, operation, { status: 'failed', input, review, error: paymentErrorText(caught) });
+      // As after the first attempt: wallet-api may hold the resubmitted payment although the answer was lost.
+      if (held) reloadOpenWallet();
       throw caught;
     }
   };

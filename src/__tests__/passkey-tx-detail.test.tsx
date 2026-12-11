@@ -32,6 +32,7 @@ jest.mock('../contexts/settings.context', () => ({
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTxDetail, {
+  outgoingRow,
   TX_LOAD_ERROR,
   TX_NOT_FOUND,
   TX_NOT_FOUND_BODY,
@@ -389,13 +390,35 @@ describe('PasskeyTxDetail', () => {
 
   it('shows a payment wallet-api saw confirmed but the loaded history does not hold as confirmed', async () => {
     mockGetAccount.mockImplementation(
-      answer([], { historyComplete: false }, { outgoing: [{ ...payment('c1', 'confirmed'), blockHeight: 870001 }] }),
+      answer(
+        [],
+        { historyComplete: false },
+        {
+          outgoing: [{ ...payment('c1', 'confirmed'), blockHeight: 870001, confirmedAt: '2026-12-09T10:00:00.000Z' }],
+        },
+      ),
     );
     open();
     await renderDetail('c1');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Confirmed');
     expect(fact('Status')).toHaveTextContent('Confirmed');
     expect(fact('Status')).not.toHaveClass('text-[#8A5A00]');
+    // The date is wallet-api's confirmation time, never "Not yet in a block".
+    expect(fact('Date')).not.toHaveTextContent('Not yet in a block');
+    expect(fact('Date')).toHaveTextContent('2026');
+  });
+
+  it('dates a payment from the outbox with wallet-api times and keeps none for one still being sent', () => {
+    const at = (iso: string) => Date.parse(iso) / 1000;
+    expect(outgoingRow({ ...payment('a', 'confirmed'), confirmedAt: '2026-12-09T10:00:00.000Z' }).time).toBe(
+      at('2026-12-09T10:00:00.000Z'),
+    );
+    expect(outgoingRow(payment('b', 'rejected')).time).toBe(at('2026-12-08T00:00:00.000Z'));
+    expect(outgoingRow(payment('c', 'failed')).time).toBe(at('2026-12-08T00:00:00.000Z'));
+    expect(outgoingRow({ ...payment('d', 'broadcast'), broadcastAt: '2026-12-08T00:01:00.000Z' }).time).toBeNull();
+    expect(outgoingRow(payment('e', 'queued')).time).toBeNull();
+    expect(outgoingRow({ ...payment('f', 'confirmed'), confirmedAt: null }).time).toBeNull();
+    expect(outgoingRow({ ...payment('g', 'rejected'), createdAt: 'not a date' }).time).toBeNull();
   });
 
   it('shows a refused payment of the account answer and a payment listed only as outgoing', async () => {

@@ -1979,12 +1979,15 @@ describe('PasskeyDesk', () => {
     const refused = Object.assign(new Error('refused'), { code: 'submit-refused' });
 
     mockPasskeyResubmit.mockRejectedValueOnce(refused);
+    const callsBeforeFailure = mockGetAccount.mock.calls.length;
     await act(async () => {
       await expect(props.resubmit(refused, input, review)).rejects.toBe(refused);
     });
     expect(getDeskSend()).toMatchObject({
       progress: { status: 'failed', input, review, error: 'The payment was refused.' },
     });
+    // wallet-api may hold the resubmitted payment although its answer was lost: the failure reloads the account answer.
+    await waitFor(() => expect(mockGetAccount.mock.calls.length).toBeGreaterThan(callsBeforeFailure));
 
     let finish: (result: { txid: string }) => void = () => undefined;
     mockPasskeyResubmit.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));

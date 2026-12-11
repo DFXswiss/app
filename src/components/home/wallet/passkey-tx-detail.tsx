@@ -30,12 +30,25 @@ type View =
 // A payment wallet-api received but the chain does not show yet (or never will: rejected, failed) is not in the
 // history; its outbox row in the account answer describes it, with wallet-api's status. A payment wallet-api already
 // saw confirmed but the loaded history does not hold (capped, or behind the outbox) is shown as confirmed.
+// Its date is wallet-api's: when a confirmed payment was confirmed, and when a rejected or failed one was made (it will
+// never be in a block). A payment still being sent has none yet ("Not yet in a block").
+function outgoingTime(payment: WalletBitcoinOutgoing): number | null {
+  const at =
+    payment.status === 'confirmed'
+      ? payment.confirmedAt
+      : payment.status === 'rejected' || payment.status === 'failed'
+        ? payment.createdAt
+        : null;
+  const ms = at ? Date.parse(at) : NaN;
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+}
+
 export function outgoingRow(payment: WalletBitcoinOutgoing): PasskeyBitcoinHistoryRow {
   return {
     txid: payment.txid,
     confirmed: payment.status === 'confirmed',
     height: payment.blockHeight,
-    time: null,
+    time: outgoingTime(payment),
     netAmount: -(payment.amount + payment.fee),
     fee: payment.fee,
     direction: 'outgoing',
