@@ -548,6 +548,7 @@ type HandbookSendMode =
   | 'confirmed-error'
   | 'submit-unknown'
   | 'submit-refused'
+  | 'submit-refused-reason'
   | 'insufficient';
 
 // Replaces only the desk send callback. wallet-api still answers fees; nothing is signed or broadcast.
@@ -582,7 +583,10 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
         change: 0,
       });
       if (!accepted) throw new Error('Payment cancelled');
-      if (next === 'confirmed-error') throw new Error('Broadcast failed');
+      // wallet-api's answers as @dfx.swiss/core raises them: the code, and the message repeating it.
+      if (next === 'confirmed-error') {
+        throw Object.assign(new Error('BroadcastFailed'), { statusCode: 502, code: 'BroadcastFailed' });
+      }
       // The shape of a BitcoinSubmitError after signing: its documented code and, when refused, wallet-api's answer.
       if (next === 'submit-unknown') throw Object.assign(new Error('submit failed'), { code: 'submit-unknown' });
       if (next === 'submit-refused') {
@@ -595,6 +599,14 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
             userMessage: 'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
             retryable: true,
           },
+        });
+      }
+      if (next === 'submit-refused-reason') {
+        // A refusal without wallet-api's sentence: the BitcoinSubmitError keeps wallet-api's ApiException as the
+        // cause, here PrepareExpired (410), whose text the notice shows as the reason line (M-14).
+        throw Object.assign(new Error('wallet-api refused the transaction'), {
+          code: 'submit-refused',
+          cause: Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' }),
         });
       }
       if (next === 'sending') return new Promise(() => undefined);
@@ -1039,12 +1051,12 @@ export async function expectRevealedRecoveryWords(page: Page): Promise<void> {
   }
 }
 
-// wallet-api registers without an e-mail. "Open a new account" opens the welcome step with the editable wallet
+// wallet-api registers without an e-mail. "Create a new wallet" opens the welcome step with the editable wallet
 // name; its "Create wallet" button starts the passkey ceremony.
 export async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have an account?')).toBeVisible();
-  await page.getByRole('button', { name: 'Open a new account' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
 }

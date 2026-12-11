@@ -2,7 +2,7 @@ import { looksLikePlaintextSecret } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
-import { PASSKEY_GENERIC_ERROR } from './passkey-host';
+import { passkeyMessage } from './passkey-host';
 import PasskeyQrScan from './passkey-qr-scan';
 import type { OpenPasskey } from './passkey-session';
 import PasskeySheet from './passkey-sheet';
@@ -110,12 +110,13 @@ const MESSAGES: Record<string, string> = {
 // The name of a watch-only wallet is kept on this device in plaintext, so it must not be a key or recovery words.
 export const NAME_IS_SECRET = 'The name looks like a key or recovery words. It was not saved. Choose another name.';
 
-// A code this table does not know (or none) shows the general message, never an untranslated text of the service.
+// A code this table does not know (or none) shows the text of that code (M-14, passkeyMessage: the code table, the
+// status texts, else the general sentence), never an untranslated text of the service.
 export function walletMessage(error: unknown): string {
   const code = (error as { code?: unknown } | undefined)?.code;
   return typeof code === 'string' && Object.prototype.hasOwnProperty.call(MESSAGES, code)
     ? MESSAGES[code]
-    : PASSKEY_GENERIC_ERROR;
+    : passkeyMessage(error);
 }
 
 // The addresses of the field: separated by line breaks, spaces, commas or semicolons, as lists are pasted.

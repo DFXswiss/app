@@ -351,8 +351,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       const signature = await onSignMessage(address, challenge ?? info.message);
       await createSession(address, signature, key, wallet, challenge);
     } catch (e) {
-      // A failed sign-in of the passkey wallet (the Bank purchase or To bank tile, or a former /wallet/buy or
-      // /wallet/sell address) keeps the session that existed: a logout here would lock the open wallet, and
+      // A failed sign-in of the passkey wallet (the Bank purchase or To bank tile, or the wallet's own /wallet/buy or
+      // /wallet/sell page) keeps the session that existed: a logout here would lock the open wallet, and
       // the page shows "DFX could not be reached" instead.
       // The SDK drops the current token itself when /auth answers 401 for it; restoring it in the same tick
       // keeps the session (React applies both updates together), so the wallet does not lock either.
