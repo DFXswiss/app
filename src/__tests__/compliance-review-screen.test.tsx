@@ -1041,8 +1041,8 @@ describe('bank data actions', () => {
     expect(mockBankProps?.isSaving).toBe(false);
   });
 
-  // A late success reloads the account it was made on only while that account is shown, so it neither reloads nor
-  // clears the account the clerk has opened since; back on it (A -> B -> A) the reload still runs.
+  // A late success reloads the account it was made on only while that account is shown: answered on B (A -> B) it
+  // neither reloads nor clears the account the clerk has opened since; answered after A -> B -> A it reloads A.
   it('reloads after a late successful decision only on the account it was made on', async () => {
     const view = await renderLoaded();
     const resolvers: (() => void)[] = [];
@@ -1074,6 +1074,15 @@ describe('bank data actions', () => {
       second = mockBankProps?.onReject(11) ?? Promise.resolve();
     });
     await waitFor(() => expect(resolvers).toHaveLength(2));
+
+    // the second decision answers only after A -> B -> A
+    mockRouteId = '43';
+    mockGetUserData.mockResolvedValueOnce({ ...mockData(), userData: { ...mockData().userData, id: 43 } });
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-43')).toBeInTheDocument();
+    mockRouteId = '42';
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-42')).toBeInTheDocument();
     const loadsOnA = mockGetUserData.mock.calls.length;
     await act(async () => {
       resolvers[1]();
