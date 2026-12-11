@@ -313,8 +313,8 @@ test.describe('passkey wallet with wallet-api: the emergency words of a real wal
     // passkey's seed check address into the device's credential cache.
     await registerWallet(page, 'E2E emergency wallet');
     const address = await openReceiveAddress(page);
-    // A reload alone would open the session this browser kept; "Use another passkey" ends it, so the next load asks
-    // for the passkey.
+    // "Use another passkey" ends the session, so the next load asks for the passkey also where a reload would keep it
+    // (here wallet-api's loc environment hands out no reload secret, so this browser keeps nothing anyway).
     await backToDesk(page, 'Receive');
     await signOutWallet(page);
     await page.reload();

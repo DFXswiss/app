@@ -1,0 +1,236 @@
+/**
+ * A page reload of the passkey wallet against the real wallet-api (switch `walletReload`, on in dev.json and loc.json;
+ * CONTRIBUTING.md, "Reload of the passkey wallet"): a reload and a new tab keep the open wallet without a passkey
+ * sign-in while its session is valid, the words of a wallet whose seed comes from the passkey are kept only under the
+ * session's reload secret and a non-extractable key of the browser, and signing out or a session wallet-api ended
+ * opens nothing. The device is a Chromium virtual authenticator with the PRF extension.
+ *
+ * The cases run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003, whose relying
+ * party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
+ * relying parties"): wallet-api's `loc` environment, which the loc app of this harness uses, keeps its switch
+ * `sessionReloadSecret` off and has no way to switch it on, while its `dev` environment has it on. There the loc app
+ * keeps no words, which passkey-wallet.spec.ts checks. A run needs a wallet-api with the route
+ * `POST /v1/wallet/session/reload-secret` (DFXswiss/wallet-api#130; until it is merged, the `wallet_api` input of the
+ * Full-stack E2E workflow names it). The first case checks that before any screen.
+ *
+ * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
+ *
+ * What the tests plant: in wallet-api in DEV the end of one wallet session (`wallet_session.expires_at`, as after its
+ * 12 hours). Outcomes are checked on the screen first, then where they land: the browser's IndexedDB entry and
+ * wallet-api's `wallet_session` row.
+ *
+ * Not covered here (docs/test-architecture.md): a copy of a real browser profile on disk (the test reads the entry
+ * through the page), the end of the token's own `exp` (only the unit tests cover it), and a password wallet (its
+ * reload needs no secret; the unit tests cover it).
+ */
+
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import {
+  backToDesk,
+  countPasskeySignIns,
+  expectDesk,
+  installPrfAuthenticator,
+  loginWallet,
+  openReceiveAddress,
+  registerWallet,
+  signOutWallet,
+} from './fixtures/passkey-wallet';
+import {
+  setWalletApiReachable,
+  waitFor,
+  walletAccountOfCredential,
+  walletApiGet,
+  walletDb,
+} from './fixtures/wallet-api';
+
+// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+/** The wallet-api of the DEV build: the one environment of the harness with `sessionReloadSecret` on. */
+const ENV = 'dev';
+
+type KeptEntry = {
+  keys: string[];
+  seedKeys: string[];
+  extractable: unknown;
+  algorithm: unknown;
+  text: string;
+};
+
+/** What the browser keeps for a reload, read through the page: the entry with a token in the wallet's IndexedDB. */
+async function keptEntry(page: Page): Promise<KeptEntry | undefined> {
+  return page.evaluate(
+    () =>
+      new Promise<KeptEntry | undefined>((resolve, reject) => {
+        const open = indexedDB.open('dfx-wallet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (db.objectStoreNames.length === 0) return resolve(undefined);
+          const store = db.transaction(db.objectStoreNames[0], 'readonly').objectStore(db.objectStoreNames[0]);
+          const all = store.getAll();
+          all.onerror = () => reject(all.error);
+          all.onsuccess = () => {
+            const found = (all.result as unknown[])
+              .map((row) => (row as { value?: unknown }).value ?? row)
+              .find((value) => typeof (value as { token?: unknown })?.token === 'string') as
+              { seed?: { key: CryptoKey; [key: string]: unknown }; [key: string]: unknown } | undefined;
+            if (!found) return resolve(undefined);
+            resolve({
+              keys: Object.keys(found).sort(),
+              seedKeys: Object.keys(found.seed ?? {}).sort(),
+              extractable: found.seed?.key.extractable,
+              algorithm: (found.seed?.key.algorithm as { name?: string } | undefined)?.name,
+              text: JSON.stringify(found, (_key, value) =>
+                ArrayBuffer.isView(value) || value instanceof ArrayBuffer
+                  ? Array.from(new Uint8Array(value as ArrayBuffer))
+                  : value,
+              ),
+            });
+          };
+        };
+      }),
+  );
+}
+
+/** Records the reload secrets wallet-api hands to the page, with their status. */
+function recordReloadSecrets(page: Page): { status: number; secret?: string }[] {
+  const answers: { status: number; secret?: string }[] = [];
+  page.on('response', async (response) => {
+    if (!new URL(response.url()).pathname.endsWith('/v1/wallet/session/reload-secret')) return;
+    const body = (await response.json().catch(() => undefined)) as { secret?: string } | undefined;
+    answers.push({ status: response.status(), secret: body?.secret });
+  });
+  return answers;
+}
+
+/** Registers a new PRF wallet on the DEV build and returns its origin, its account and its receive address. */
+async function newWallet(page: Page, name: string): Promise<{ origin: string; accountId: string; address: string }> {
+  await allowHostedNames(page);
+  const device = await installPrfAuthenticator(page);
+  const origin = await ensureLocalBuildPage(ENV);
+  await openWalletAt(page, origin);
+  await registerWallet(page, name);
+  const credentialId = await device.onlyCredentialId();
+  const account = await waitFor(
+    'wallet-api in DEV to store the passkey',
+    () => walletAccountOfCredential(credentialId, ENV),
+    (row) => row !== undefined,
+  );
+  const address = await openReceiveAddress(page);
+  await backToDesk(page, 'Receive');
+  return { origin, accountId: account!.wallet_account_id, address };
+}
+
+test.describe('Passkey wallet reload with wallet-api', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+  });
+
+  test('wallet-api in DEV has the reload secret on', async () => {
+    // GET /v1/wallet/config names every switch of wallet-api; a wallet-api without the route has no such switch.
+    const config = await walletApiGet('/v1/wallet/config', ENV);
+    expect((config.body as { features?: Record<string, boolean> }).features?.sessionReloadSecret).toBe(true);
+  });
+
+  test('a reload and a new tab keep the open wallet without a passkey sign-in; signing out ends that', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const secrets = recordReloadSecrets(page);
+    const { origin, accountId, address } = await newWallet(page, 'E2E reload wallet');
+
+    // The sign-in asked wallet-api for the session's reload secret to keep the words under it.
+    await expect.poll(() => secrets.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    expect(secrets[0].status).toBe(200);
+    const secret = secrets[0].secret as string;
+    expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    // The reload opens the same wallet again, with no passkey sign-in and its keys: the same receive address.
+    const signIns = countPasskeySignIns(page);
+    await page.reload();
+    await expectDesk(page);
+    expect(await openReceiveAddress(page)).toBe(address);
+    await backToDesk(page, 'Receive');
+    expect(signIns()).toBe(0);
+
+    // A new tab of the same browser opens it as well.
+    const tab = await page.context().newPage();
+    await allowHostedNames(tab);
+    const tabSignIns = countPasskeySignIns(tab);
+    await tab.goto(`${origin}/wallet?lang=en`);
+    await expectDesk(tab);
+    expect(await openReceiveAddress(tab)).toBe(address);
+    expect(tabSignIns()).toBe(0);
+    await tab.close();
+
+    // What the browser keeps holds the words only encrypted, under a key no script can read and the session's secret,
+    // which it does not keep; wallet-api holds the secret for the live session only.
+    const kept = await keptEntry(page);
+    expect(kept).toMatchObject({
+      keys: ['accountId', 'credentialId', 'expiresAt', 'seed', 'token', 'v'],
+      seedKeys: ['data', 'innerIv', 'iv', 'key'],
+      extractable: false,
+      algorithm: 'AES-GCM',
+    });
+    expect(kept!.text).not.toMatch(/\b(?:[a-z]{3,8} ){11}[a-z]{3,8}\b/);
+    expect(kept!.text).not.toContain(secret);
+    const storage = await page.evaluate(() => JSON.stringify({ ...window.localStorage, ...window.sessionStorage }));
+    expect(storage).not.toContain(secret);
+    const [live] = await walletDb<{ secrets: string }>(
+      `SELECT count(*)::text AS secrets FROM wallet_session
+       WHERE wallet_account_id = $1 AND reload_secret IS NOT NULL AND revoked_at IS NULL`,
+      [accountId],
+      ENV,
+    );
+    expect(live.secrets).toBe('1');
+
+    // "Use another passkey" ends it for every later load as well, and wallet-api erases the secret with the session.
+    await signOutWallet(page);
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    expect(await keptEntry(page)).toBeUndefined();
+    await expect
+      .poll(
+        async () =>
+          (
+            await walletDb<{ secrets: string }>(
+              `SELECT count(*)::text AS secrets FROM wallet_session
+               WHERE wallet_account_id = $1 AND reload_secret IS NOT NULL`,
+              [accountId],
+              ENV,
+            )
+          )[0].secrets,
+        { timeout: 30_000 },
+      )
+      .toBe('0');
+    await loginWallet(page);
+    expect(await openReceiveAddress(page)).toBe(address);
+  });
+
+  test('a session wallet-api ended is not opened by a reload: the login form shows, and the passkey opens the wallet', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const { accountId } = await newWallet(page, 'E2E ended session wallet');
+    expect(await keptEntry(page)).toBeDefined();
+
+    // The starting state of the case: wallet-api's clock has passed the end of the session (its 12 hours).
+    await walletDb(`UPDATE wallet_session SET expires_at = now() WHERE wallet_account_id = $1`, [accountId], ENV);
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+
+    // The refused session is gone: a second reload does not try it again, and the passkey opens a new one.
+    expect(await keptEntry(page)).toBeUndefined();
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await loginWallet(page);
+    await page.reload();
+    await expectDesk(page);
+  });
+});

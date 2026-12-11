@@ -226,6 +226,14 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- `walletReload` (a reload keeps the open passkey wallet, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)):
+  when it is off, nothing is kept, `/wallet` starts no restore and loads nothing of the wallet for it, no request goes
+  to `POST /v1/wallet/session/reload-secret`, and an entry an earlier build kept is removed at the start of the app;
+  `src/__tests__/passkey-reload.test.ts` and `src/__tests__/connect-passkey.test.tsx` test both positions. When the
+  app has it on and wallet-api has its switch `sessionReloadSecret` off (for example the full-stack harness, whose
+  wallet-api runs `loc`), the secret is refused with 403 and only a password wallet is kept; a wallet whose seed comes
+  from the passkey asks for the passkey after a reload, as before. Point 5 is not met for one request: a DFX logout in
+  a browser that kept an entry still ends that session with `POST /v1/wallet/logout` while the switch is off.
 - `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
   asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
   and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
@@ -1526,17 +1534,27 @@ decision of the product owner:
 ## Reload of the passkey wallet
 
 A page reload of `/wallet`, or a new tab of the same browser, keeps the open passkey wallet while its wallet-api
-session is valid, without a passkey prompt (owner directive of 2026-12-10). `src/components/home/wallet/passkey-reload.ts`
+session is valid, without a passkey prompt (owner directive of 2026-12-10; the session lifetime stays 12 hours, owner
+decision of 2026-12-11). The switch `walletReload` (on in `dev.json` and `loc.json`, off in `stg.json` and `prd.json`)
+decides it: while it is off nothing is kept, `/wallet` starts no restore and shows Log in at once, and an entry an
+earlier build kept is removed at the start of the app and its session ended. `src/components/home/wallet/passkey-reload.ts`
 keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyValueStore`, database `dfx-wallet`):
 
 - the wallet-api session token with the passkey id and the account id, and when the entry ends: the `exp` of the token,
   at most 12 hours after the sign-in (wallet-api's session lifetime);
-- for a wallet whose seed comes from the passkey (PRF): its words, encrypted with AES-256-GCM under a key made for this
-  session only and kept as a non-extractable `CryptoKey` (no script can read its bytes);
+- for a wallet whose seed comes from the passkey (PRF): its words, encrypted twice with AES-256-GCM (owner decision A of
+  2026-12-11): inside under the session's reload secret, which wallet-api hands out only while the session is live
+  (`POST wallet/session/reload-secret`, `WalletApi.sessionReloadSecret`, wallet-api switch `sessionReloadSecret`) and
+  which the page holds in memory only; outside under a key made for this session and kept as a non-extractable
+  `CryptoKey` (no script can read its bytes). Without the secret (wallet-api's switch off, the session refused,
+  wallet-api unreachable or slower than `RESTORE_CHECK_MS`) the words are not kept, and the next load asks for the
+  passkey;
 - for a password wallet: nothing of its seed. Its reload goes on as after its passkey sign-in: the data key the device
   kept ("Keep the wallet unlocked"), otherwise the password step.
 
-Never stored: the words or the seed in plaintext, a private key, the password, the PRF output. A reload opens the entry
+Never stored: the words or the seed in plaintext, the reload secret, a private key, the password, the PRF output. A
+restore of a PRF wallet asks wallet-api for the secret after the token check; a refusal (a 4xx other than 408 and 429,
+also 403 while wallet-api's switch is off) removes the entry, no answer keeps it. A reload opens the entry
 only after wallet-api accepted its token (`GET wallet/credentials`); an entry that ended, does not open, or whose token
 wallet-api refuses (a 4xx other than 408 and 429) is removed and the sign-in shows. When wallet-api cannot answer
 (network, 5xx, 408, 429, or no answer within `RESTORE_CHECK_MS`, 8 seconds, because the HTTP client has no timeout and
@@ -1555,10 +1573,14 @@ passkey sign-in and stays in memory only; keeping it would widen what a copied p
 therefore has no `wallets`, and Settings offers "Manage wallets" again only after "Use another passkey" and a new
 passkey sign-in.
 
-What remains: the AES key and the ciphertext lie in the same IndexedDB entry. A non-extractable key stops scripts, not
-someone who copies the browser profile from the disk: with such a copy the words can be decrypted offline for as long
-as the entry exists on that disk (also after the token ended, until the entry is removed, and in deleted but not yet
-overwritten blocks of the disk). A change that keeps the words in plaintext, makes the key extractable, lets the entry
+What remains: the browser's key and the ciphertext lie in the same IndexedDB entry, and a copy of the browser profile
+holds both; it opens only the inner ciphertext. The words need the reload secret as well, which wallet-api hands out
+only to the live session and erases at sign-out and revocation (wallet-api README, "Reload secret"). Whoever copies
+the profile while the session is live and also holds its valid token can ask wallet-api for the secret until the
+session ends, as they could use the token itself; once the session has ended, the copy opens nothing. wallet-api keeps
+the secret of an expired session until the account's next call or sign-in, so a copy of wallet-api's database together
+with a copy of the profile can still open the words in that window; neither copy alone can. A change that keeps the
+words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
 outlive the wallet-api session, or keeps it after a lock breaks this rule.
 
 ## Handbook

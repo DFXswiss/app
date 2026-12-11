@@ -29,13 +29,7 @@ import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
 import { expect, test } from './fixtures';
 import { randomRegtestWif, regtestAccountVprv, regtestAccountVpub, regtestReceiveAddress } from './fixtures/bip84';
-import {
-  expectDesk,
-  installPrfAuthenticator,
-  openWallet,
-  PASSKEY_PAGE_ORIGIN,
-  registerWallet,
-} from './fixtures/passkey-wallet';
+import { installPrfAuthenticator, openWallet, PASSKEY_PAGE_ORIGIN, registerWallet } from './fixtures/passkey-wallet';
 import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -403,16 +397,9 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       ).toEqual([]);
     }
 
-    // A reload opens the kept wallet without its further wallets: their slot key comes from the passkey sign-in and
-    // stays in memory only, so Settings offers no "Manage wallets" until the passkey signs in again.
-    await page.reload();
-    await expectDesk(page);
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await expect(page.getByRole('button', { name: 'Use another passkey' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Manage wallets/ })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Use another passkey' }).click();
-
+    // A reload asks for the passkey (wallet-api's loc environment hands out no reload secret, so nothing is kept).
     // After a new login the name comes back from the ciphertext, opened with the same passkey on this device.
+    await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
     await openWallets(page);

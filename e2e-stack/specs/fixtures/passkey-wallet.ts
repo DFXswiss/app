@@ -92,56 +92,6 @@ export async function openWallet(page: Page, path = '/wallet'): Promise<void> {
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 }
 
-/**
- * Opens `/wallet` (or a wallet subpage) in a browser that has an open wallet already: the session it kept opens again
- * without a passkey sign-in, and the desk shows.
- */
-export async function openKeptWallet(page: Page, path = '/wallet'): Promise<void> {
-  await ensurePasskeyPage();
-  await page.goto(`${PASSKEY_PAGE_ORIGIN}${path}${path.includes('?') ? '&' : '?'}lang=en`);
-  await expectDesk(page);
-}
-
-/**
- * Removes what this browser keeps for a reload (the entry in the wallet's IndexedDB store and its end-time marker in
- * localStorage) without ending the session on wallet-api: the state of a browser that keeps no session while the token
- * stays valid, for a case that still needs the token after the next load. The next load shows the login form.
- */
-export async function dropKeptSession(page: Page): Promise<void> {
-  const removed = await page.evaluate(
-    () =>
-      new Promise<number>((resolve, reject) => {
-        window.localStorage.removeItem('dfx.wallet.reload.v1');
-        const open = indexedDB.open('dfx-wallet');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          const transaction = db.transaction(Array.from(db.objectStoreNames), 'readwrite');
-          let count = 0;
-          for (const name of Array.from(db.objectStoreNames)) {
-            const cursor = transaction.objectStore(name).openCursor();
-            cursor.onsuccess = () => {
-              const row = cursor.result;
-              if (!row) return;
-              const value = (row.value as { value?: unknown })?.value ?? row.value;
-              if (typeof (value as { token?: unknown })?.token === 'string') {
-                row.delete();
-                count += 1;
-              }
-              row.continue();
-            };
-          }
-          transaction.oncomplete = () => {
-            db.close();
-            resolve(count);
-          };
-          transaction.onerror = () => reject(transaction.error);
-        };
-      }),
-  );
-  expect(removed, 'the kept session entry').toBe(1);
-}
-
 /** The unlocked wallet desk: Settings, Receive and Send. */
 export async function expectDesk(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
