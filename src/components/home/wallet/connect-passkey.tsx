@@ -1,7 +1,7 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, openInSystemBrowser, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
@@ -56,6 +56,7 @@ import {
 } from './passkey-host';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
+import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'password-set' | 'password-unlock';
 type WelcomeOrigin = 'choice' | 'unknown';
@@ -123,6 +124,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
+  const onWalletPage = isWalletArea(useLocation().pathname);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);
@@ -508,13 +510,17 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     onCancel();
   }
 
-  function closeButton(): JSX.Element {
+  // On a wallet page Close starts the wallet over (it never leaves the wallet), so it is offered only while a
+  // ceremony runs and can be given up. A screen without one (the platform check, a browser or host the wallet
+  // cannot use) would only show itself again, so it has no Close there. Elsewhere (/login) Close leaves the form.
+  function closeButton(ceremony: boolean): JSX.Element | null {
+    if (onWalletPage && !ceremony) return null;
     return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Close')} onClick={cancel} />;
   }
 
-  function preparing(): JSX.Element {
+  function preparing(ceremony = true): JSX.Element {
     return (
-      <PasskeyFlowFrame variant="preparing" actions={closeButton()}>
+      <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)}>
         <div className="grid w-full justify-items-center gap-4 text-center">
           <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
             <source media="(prefers-reduced-motion: reduce)" srcSet="/images/passkey-loader-still.svg" />
@@ -532,7 +538,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   if (open && txid) {
     return (
       <StyledVerticalStack gap={2} center full>
-        <PasskeyTxDetail txid={txid} onBack={() => navigate('/wallet')} />
+        <PasskeyTxDetail txid={txid} onBack={() => navigate(WALLET_ROOT)} />
       </StyledVerticalStack>
     );
   }
@@ -541,7 +547,8 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     return (
       <StyledVerticalStack gap={2} center full>
         <PasskeyDesk
-          onHome={() => navigate('/')}
+          // The logo of the wallet card leads to the wallet's own start, never to the main app.
+          onHome={() => navigate(WALLET_ROOT)}
           balance={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyBalance}
           assets={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyAssets}
           history={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyHistory}
@@ -589,7 +596,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   const os = typeof osValue === 'string' ? osValue : undefined;
   const platform = passkeyPlatformView(report);
 
-  if (platform === 'pending') return preparing();
+  if (platform === 'pending') return preparing(false);
 
   if (platform === 'in-app') {
     return (
@@ -622,7 +629,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
   if (platform === 'os-old') {
     const osHint = passkeyOsTooOld(os);
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton()}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
         <p role="status" className={FLOW_COPY}>
           {translate(
             'screens/home',
@@ -636,7 +643,7 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
 
   if (platform === 'wrong-host' || platform === 'blocked') {
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton()}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
         <p className={FLOW_COPY}>
           {translate('screens/home', platform === 'wrong-host' ? PASSKEY_WRONG_HOST : PASSKEY_PLATFORM_BLOCK)}
         </p>
