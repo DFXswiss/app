@@ -1223,6 +1223,25 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTestId('passkey-outgoing')).toBeInTheDocument();
   });
 
+  it('asks wallet-api nothing more for a load whose config answers after a newer load started', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    // The reload after the first send waits for its config; the reload after the second send runs through.
+    let releaseConfig: (value: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((resolve) => (releaseConfig = resolve)));
+    await sendFromPanel();
+    await sendFromPanel();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    const accountCalls = mockGetAccount.mock.calls.length;
+    // The older config arrives last and names other families: it neither changes them nor asks for the account.
+    await act(async () => releaseConfig({ families: { bitcoin: true, evm: true, spark: false } }));
+    expect(mockGetAccount.mock.calls.length).toBe(accountCalls);
+    await browse('/wallet/receive');
+    const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { families: string[] };
+    expect(props.families).toEqual(['bitcoin']);
+  });
+
   it('drops the total and fiat row as soon as a reload or a send starts, while discovery still runs', async () => {
     open();
     await renderDesk();
