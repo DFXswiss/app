@@ -6,5 +6,6 @@
   "walletInvitation": false,
   "pwaAppShell": false,
   "ultra": false,
-  "walletPortfolio": false
+  "walletPortfolio": false,
+  "walletExit": false
 }
