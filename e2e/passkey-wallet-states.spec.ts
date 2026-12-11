@@ -651,7 +651,7 @@ const FIAT_NOTES: { state: Exclude<FiatState, 'ok'>; text: string; name: string 
   { state: 'stale', text: 'These balances may not be up to date.', name: 'passkey-fiat-stale.png' },
   {
     state: 'notLinked',
-    text: 'Your DFX account is linked when you use one of the actions below.',
+    text: 'Your DFX account is not linked to this wallet yet. An action below signs you in to DFX.',
     name: 'passkey-fiat-not-linked.png',
   },
   { state: 'notSynced', text: 'Your balances are being loaded.', name: 'passkey-fiat-not-synced.png' },

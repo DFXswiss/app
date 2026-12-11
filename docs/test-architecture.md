@@ -1082,8 +1082,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   next entry), a buy or payout the API accepts, the payment of a sale from the passkey wallet, or the paused answer of
   the fiat balance routes.
 - **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: no linked DFX account, skipped while wallet-api has it off.**
-  The cases register a new passkey wallet through the screen and plant nothing. wallet-api has no route that links a
-  DFX account yet, so the section can only show `notLinked`; each case skips itself, with that reason in the report,
+  The cases register a new passkey wallet through the screen and plant nothing. wallet-api links a DFX account with
+  `PUT /v1/wallet/dfx-link` (switch `dfxHistory`, off in its `loc` environment), and the app calls it only with the
+  merged business history (#1804, switch `walletBusinessHistory`), so the section can only show `notLinked`; each case skips itself, with that reason in the report,
   while `GET /v1/wallet/config` of the harness's wallet-api does not report `features.fiatBalances` true (its `loc`
   environment keeps it off today). The hand-off case ends at the DFX API's verification request for the new, unverified
   account (`KYC_REQUIRED` on the order page); the deposit details of a verified customer are covered in

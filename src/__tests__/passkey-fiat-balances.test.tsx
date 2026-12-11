@@ -110,7 +110,7 @@ describe('PasskeyFiatBalances', () => {
 
   it.each([
     ['stale', 'These balances may not be up to date.'],
-    ['notLinked', 'Your DFX account is linked when you use one of the actions below.'],
+    ['notLinked', 'Your DFX account is not linked to this wallet yet. An action below signs you in to DFX.'],
     ['notSynced', 'Your balances are being loaded.'],
   ] as const)('explains the state %s', (state, text) => {
     render(<PasskeyFiatBalances balances={balances(state)} onAction={jest.fn()} />);

@@ -968,7 +968,7 @@
     "Loading balances…": "Caricamento dei saldi…",
     "Balances are not available right now.": "I saldi non sono disponibili al momento.",
     "These balances may not be up to date.": "Questi saldi potrebbero non essere aggiornati.",
-    "Your DFX account is linked when you use one of the actions below.": "Il tuo conto DFX viene collegato quando usi una delle azioni qui sotto.",
+    "Your DFX account is not linked to this wallet yet. An action below signs you in to DFX.": "Il tuo conto DFX non è ancora collegato a questo wallet. Un’azione qui sotto ti fa accedere a DFX.",
     "Your balances are being loaded.": "I tuoi saldi vengono caricati.",
     "Starting the camera…": "Avvio della fotocamera…",
     "Hold the QR code in front of the camera.": "Tieni il codice QR davanti alla fotocamera.",

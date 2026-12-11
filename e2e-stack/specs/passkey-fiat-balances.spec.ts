@@ -17,8 +17,10 @@
  * hand-off case also needs the DFX API order routes (GET /v1/fiatBalance/deposit) in the API the harness builds.
  *
  * Not covered here (see docs/test-architecture.md, "passkey-fiat-balances.spec.ts"):
- * - Synced balances (ok, stale) and notSynced: they need a linked DFX account, and wallet-api has no link route yet;
- *   a link row written by the test would plant the outcome of that link.
+ * - Synced balances (ok, stale) and notSynced: they need a linked DFX account. wallet-api links one with
+ *   PUT /v1/wallet/dfx-link (switch dfxHistory, off in its loc environment); the app calls it only with the merged
+ *   business history (#1804, switch walletBusinessHistory), not with this section. A link row written by the test
+ *   would plant the outcome of that link.
  * - The 403 WalletFeatureDisabled answer: wallet-api's switch is fixed per environment, so the harness cannot turn it
  *   off for one case; Jest covers the app's handling (passkey-desk.test.tsx).
  */
@@ -27,7 +29,7 @@ import { expect, test } from './fixtures';
 import { installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
 import { walletAccountOfCredential, walletApiGet, walletDb, setWalletApiReachable } from './fixtures/wallet-api';
 
-const NOT_LINKED = 'Your DFX account is linked when you use one of the actions below.';
+const NOT_LINKED = 'Your DFX account is not linked to this wallet yet. An action below signs you in to DFX.';
 const ACTIONS = ['Deposit', 'Buy', 'Sell', 'Pay out'];
 
 async function walletApiOffersFiatBalances(): Promise<boolean> {
@@ -55,7 +57,7 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
     for (const currency of ['EUR', 'CHF']) {
       const row = section.getByRole('listitem', { name: currency });
       await expect(row).toBeVisible();
-      // notLinked comes without balances: no amounts, but every action, because the first one links the account.
+      // notLinked comes without balances: no amounts, but every action, which signs in to DFX and opens the order page.
       await expect(row.getByTestId(`passkey-fiat-available-${currency}`)).toHaveCount(0);
       for (const action of ACTIONS) {
         await expect(row.getByRole('button', { name: `${action} ${currency}`, exact: true })).toBeEnabled();

@@ -33,7 +33,7 @@ const ACTION_LABELS: Record<FiatAction, string> = {
 
 const STATE_NOTES: Record<Exclude<FiatBalanceState, 'ok'>, string> = {
   stale: 'These balances may not be up to date.',
-  notLinked: 'Your DFX account is linked when you use one of the actions below.',
+  notLinked: 'Your DFX account is not linked to this wallet yet. An action below signs you in to DFX.',
   notSynced: 'Your balances are being loaded.',
 };
 
@@ -69,7 +69,9 @@ export function fiatOrderPath(action: FiatAction, currency: FiatBalanceCurrency)
 }
 
 // One row per currency. notLinked and notSynced come without balances; the row then shows no amounts, but keeps its
-// actions, because the first action links the DFX account.
+// actions: an action signs in to DFX and opens the order page. Linking the DFX account to the wallet (wallet-api's
+// PUT /v1/wallet/dfx-link behind its switch dfxHistory) comes with the merged business history (#1804, switch
+// walletBusinessHistory), not with this section.
 function rowsOf(balances: FiatBalances): { currency: FiatBalanceCurrency; balance?: FiatBalance }[] {
   if (balances.balances.length > 0)
     return balances.balances.map((balance) => ({ currency: balance.currency, balance }));
