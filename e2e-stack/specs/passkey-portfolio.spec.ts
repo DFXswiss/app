@@ -1,16 +1,23 @@
 /**
  * Passkey wallet portfolio against the real wallet-api: the total balance chart and the asset list of the desk
- * (switch `walletPortfolio`, on in loc.json), end to end. The real frontend, wallet-api with its own Postgres, its
- * sync service (job `portfolio`, which pre-computes balances, values and the value history), the asset registry,
- * the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
+ * (switch `walletPortfolio`, on in dev.json and loc.json), end to end. The real frontend, wallet-api with its own
+ * Postgres, its sync service (job `portfolio`, which pre-computes balances, values and the value history), the asset
+ * registry, the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.
  *
+ * The cases run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003, whose relying
+ * party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
+ * relying parties"): wallet-api's `loc` environment, which the loc app of this harness uses, keeps the switches
+ * `portfolioHistory` and `assetList` off (they are deployed off until they are released) and has no way to switch
+ * them on, while its `dev` environment has them on, as Develop runs them. The first case checks that before any
+ * screen.
+ *
  * It uses the fixtures of the wallet-api harness (fixtures/passkey-wallet.ts, fixtures/regtest.ts,
- * fixtures/wallet-api.ts) and its services (wallet-api, wallet-sync, wallet-db, front-api, wallet-link, price mock,
- * bitcoind, electrs). It needs a wallet-api in the stack (the head of the chosen branch, or the `wallet_api` input
- * of the Full-stack E2E workflow, CONTRIBUTING.md "Tests on demand") that has DFXswiss/wallet-api#87 (the portfolio
- * routes and the job) with the switches `portfolioHistory` and `assetList` on in its `loc` environment; the first
- * case checks that before any screen.
+ * fixtures/wallet-api.ts with the environment `dev`, fixtures/hosted-wallet.ts) and its services (wallet-api-dev,
+ * wallet-sync-dev, wallet-db-dev, front-api-dev, wallet-link-dev, tls-edge, frontend-dev, price mock, bitcoind,
+ * electrs). It needs a wallet-api in the stack (the head of the chosen branch, or the `wallet_api` input of the
+ * Full-stack E2E workflow, CONTRIBUTING.md "Tests on demand") that has DFXswiss/wallet-api#87 (the portfolio routes
+ * and the job) with both switches on in its `dev` environment.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -20,24 +27,24 @@
  *
  * Not covered here: the syncing state of a new account (it lasts until the next run of the `portfolio` job, at most
  * 30 seconds, so a screen check of it would race the job), a stale answer (it needs the job or the chain tip to stop
- * for two minutes), and Ethereum or Spark assets (their families are off in wallet-api's loc environment). The unit
+ * for two minutes), and Ethereum or Spark assets (their families are off in wallet-api's dev environment). The unit
  * tests and the visual gate show these states with answers of the contract.
  *
  * Not covered either, and no case is written for it yet: the EUR and CHF balances of a linked DFX account (assets
  * fiat:EUR and fiat:CHF of the source fiat, DFXswiss/wallet-api#119). Such a case needs wallet-api's switches
- * fiatBalances and dfxHistory on in its loc environment and a linked DFX account with fiat balances in the harness's
- * API, which the harness cannot produce today; only the unit tests passkey-portfolio.test.ts and
+ * fiatBalances and dfxHistory on (they are in its dev environment) and a linked DFX account with fiat balances in
+ * the harness's API, which the harness cannot produce today; only the unit tests passkey-portfolio.test.ts and
  * passkey-asset-list.test.tsx and the visual state passkey-home-fiat of e2e/passkey-wallet-states.spec.ts (fixture
  * fiat) check those rows, against fixtures; none of them is a real test.
  */
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   backToDesk,
   installPrfAuthenticator,
   openReceiveAddress,
-  openWallet,
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
@@ -53,6 +60,12 @@ import {
   walletDb,
   whileWalletApiUnreachable,
 } from './fixtures/wallet-api';
+
+// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+/** The wallet-api of the DEV build: the one environment of the harness with the portfolio switches on. */
+const ENV = 'dev';
 
 /** The job of wallet-api's sync service that pre-computes the portfolio (DFXswiss/wallet-api#87). */
 const PORTFOLIO_JOB = 'portfolio';
@@ -75,13 +88,14 @@ function portfolioChart(page: Page, period: string, end: RegExp) {
 
 /** Registers a new wallet, pays `sats` to its receive address, confirms the payment and returns the account id. */
 async function paidWallet(page: Page, name: string, sats: number): Promise<string> {
+  await allowHostedNames(page);
   const device = await installPrfAuthenticator(page);
-  await openWallet(page);
+  await openWalletAt(page, await ensureLocalBuildPage(ENV));
   await registerWallet(page, name);
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
-    'wallet-api to store the passkey',
-    () => walletAccountOfCredential(credentialId),
+    'wallet-api in DEV to store the passkey',
+    () => walletAccountOfCredential(credentialId, ENV),
     (row) => row !== undefined,
   );
 
@@ -89,7 +103,7 @@ async function paidWallet(page: Page, name: string, sats: number): Promise<strin
   await backToDesk(page, 'Receive');
   await payTo(address, sats);
   await mineBlocks(1);
-  await waitForChainTip(await blockCount());
+  await waitForChainTip(await blockCount(), 60_000, ENV);
   return account!.wallet_account_id;
 }
 
@@ -97,18 +111,18 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
   // A test that timed out inside whileWalletApiUnreachable may not have reached its finally; every test starts
   // with wallet-api reachable and the price source answering.
   test.beforeEach(async () => {
-    await setWalletApiReachable(true);
+    await setWalletApiReachable(true, ENV);
     await setPriceMockMode('ok');
   });
 
   test('wallet-api in the stack has the asset registry and the portfolio on', async () => {
     // The registry is public; a portfolio route checks its switch before the session (403 WalletFeatureDisabled
     // when off), so without a session it answers 401 only while the switch is on.
-    const registry = await walletApiGet('/v1/wallet/assets');
+    const registry = await walletApiGet('/v1/wallet/assets', ENV);
     expect(registry.status).toBe(200);
     expect((registry.body as { assets: { id: string }[] }).assets.map((asset) => asset.id)).toContain(REGTEST_BTC);
     for (const path of ['/v1/wallet/portfolio?currency=chf', '/v1/wallet/portfolio/history?currency=chf&period=1w']) {
-      const answer = await walletApiGet(path);
+      const answer = await walletApiGet(path, ENV);
       expect(answer.status, path).toBe(401);
       expect((answer.body as { code?: string }).code, path).toBe('SessionRequired');
     }
@@ -119,7 +133,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
   }) => {
     test.setTimeout(600_000);
     const accountId = await paidWallet(page, 'E2E portfolio wallet', 100_000);
-    await waitForSyncJobSuccess(PORTFOLIO_JOB);
+    await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
 
     // The asset list names the coin with the balance and value the sync service computed: 100 000 sats at the
     // price mock's 72 514.31 CHF/BTC = 72.51 CHF.
@@ -141,11 +155,13 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     const holdings = await walletDb<{ asset_id: string; state: string; balance: string; value_chf: number }>(
       `SELECT asset_id, state, balance::text AS balance, value_chf FROM portfolio_holding WHERE wallet_account_id = $1`,
       [accountId],
+      ENV,
     );
     expect(holdings).toEqual([{ asset_id: REGTEST_BTC, state: 'synced', balance: '100000', value_chf: 72.51 }]);
     const [stored] = await walletDb<{ total_chf: number }>(
       `SELECT total_chf FROM portfolio_account WHERE wallet_account_id = $1`,
       [accountId],
+      ENV,
     );
     expect(stored.total_chf).toBe(72.51);
 
@@ -169,7 +185,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
   }) => {
     test.setTimeout(600_000);
     await paidWallet(page, 'E2E portfolio outage wallet', 50_000);
-    await waitForSyncJobSuccess(PORTFOLIO_JOB);
+    await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
     // 50 000 sats at 72 514.31 CHF/BTC.
     await reloadUntilShown(page, assetRow(page, '0.0005 BTC').filter({ hasText: /CHF\s?36\.26/ }), 180_000);
     await expect(portfolioChart(page, '1W', /CHF 36\.26/)).toBeVisible({ timeout: 30_000 });
@@ -184,7 +200,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       await expect(assetList(page).getByTestId('passkey-assets-error')).toHaveText('Assets not available');
       await expect(page.getByRole('img', { name: /^Total balance over/ })).toHaveCount(0);
       await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(0);
-    });
+    }, ENV);
 
     // The desk does not ask again by itself (wallet-api documents no re-read yet): once wallet-api answers again, the
     // visitor reloads the data and the desk draws the same values.
