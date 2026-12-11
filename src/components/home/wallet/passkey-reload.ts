@@ -242,7 +242,9 @@ function removeAt(expiresAt: number, token?: string): void {
       if (end !== undefined && end > Date.now()) removeAt(end);
       else void forgetOpenPasskey();
     },
-    Math.max(0, expiresAt - Date.now()),
+    // At most RELOAD_MAX_MS: a browser runs a longer delay than about 24.8 days at once, so an end that far ahead (a
+    // clock that was set back) would make this timer fire and wait again without pause; capped, it checks again later.
+    Math.min(Math.max(0, expiresAt - Date.now()), RELOAD_MAX_MS),
   );
 }
 

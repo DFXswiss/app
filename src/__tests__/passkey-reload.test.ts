@@ -391,6 +391,28 @@ describe('passkey-reload', () => {
       expect(window.localStorage.getItem(RELOAD_MARKER)).not.toBeNull();
     });
 
+    // A marker far ahead (a device clock that was set back): the timer waits at most RELOAD_MAX_MS, never a delay a
+    // browser would run at once (over about 24.8 days) and so fire and wait again without pause.
+    it('waits at most RELOAD_MAX_MS for an end far ahead, and does not fire again and again', async () => {
+      installReloadPersistence()();
+      await keepOpenPasskey(prfSession());
+      window.localStorage.setItem(RELOAD_MARKER, String(Date.now() + 30 * 24 * 3_600_000));
+      const waits: number[] = [];
+      const realSetTimeout = global.setTimeout;
+      jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+        waits.push(ms ?? 0);
+        return realSetTimeout(handler, ms);
+      }) as typeof setTimeout);
+      installReloadPersistence();
+      await settle();
+      const timers = waits.filter((ms) => ms > 1000);
+      expect(timers).toHaveLength(1);
+      expect(timers[0]).toBe(RELOAD_MAX_MS);
+      expect(stored()).toBeDefined();
+      installReloadPersistence()();
+      installReloadPersistence();
+    });
+
     it('waits for the later end at the start of the app when another tab kept a newer entry meanwhile', async () => {
       installReloadPersistence()();
       await keepOpenPasskey(prfSession());
