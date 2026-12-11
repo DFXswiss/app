@@ -31,7 +31,7 @@ function summary(partial: Partial<PaymentSummary> = {}): PaymentSummary {
     averageVolume: '600.00',
     incompleteAmounts: 0,
     assets: [{ key: 'BTC', volume: '1200.00', transactions: 2 }],
-    fiat: [{ key: 'CHF', volume: '1200.00', transactions: 2, currency: 'CHF' }],
+    fiats: [{ key: 'CHF', volume: '1200.00', transactions: 2, currency: 'CHF' }],
     blockchains: [{ key: 'Bitcoin', volume: '1200.00', transactions: 2 }],
     paymentMethods: [{ key: 'bank-transfer', volume: '1200.00', transactions: 2 }],
     buckets: [

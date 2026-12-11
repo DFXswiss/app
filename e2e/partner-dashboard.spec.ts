@@ -73,7 +73,7 @@ function summary(url: URL, scenario: Scenario) {
     averageVolume: empty ? '0.00' : values.average,
     incompleteAmounts: scenario === 'incomplete' ? 2 : 0,
     assets: empty ? [] : [{ key: 'BTC', volume: values.volume, transactions: 6 }],
-    fiat: empty ? [] : [{ key: currency, volume: values.volume, transactions: 6, currency }],
+    fiats: empty ? [] : [{ key: currency, volume: values.volume, transactions: 6, currency }],
     blockchains: empty ? [] : [{ key: 'Bitcoin', volume: values.volume, transactions: 6 }],
     paymentMethods: empty ? [] : [{ key: 'bank-transfer', volume: values.volume, transactions: 6 }],
     buckets: empty ? [] : summaryBuckets(granularity, values.buy, values.sell, values.volume),

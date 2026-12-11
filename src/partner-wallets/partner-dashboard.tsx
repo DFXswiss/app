@@ -198,7 +198,7 @@ export function PartnerDashboard({
               <BreakdownPanel
                 testId="bars-fiat"
                 title={copy.fiat}
-                rows={snapshot.fiat}
+                rows={snapshot.fiats}
                 currency={snapshot.currency}
                 locale={locale}
                 copy={copy}

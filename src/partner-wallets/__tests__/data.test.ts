@@ -13,7 +13,7 @@ function summary(transactions = 0): PaymentSummary {
     averageVolume: '0.00',
     incompleteAmounts: 0,
     assets: [],
-    fiat: [],
+    fiats: [],
     blockchains: [],
     paymentMethods: [],
     buckets: [],
