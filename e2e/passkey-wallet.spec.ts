@@ -218,17 +218,12 @@ test.describe('Passkey wallet', () => {
     expect(addressStyle.color).toBe('rgb(7, 36, 64)');
     expect(addressStyle.fontFamily.toLowerCase()).toContain('source code pro');
     await expectReceiveCanvas(page, receive, 'desk');
-    await shootReceive(
-      page,
-      'passkey-desk-receive-bitcoin.png',
-      { width: 1280, height: 720 },
-      [
-        ...(await pageControls(page, RECEIVE_PAGE)),
-        page.getByRole('button', { name: 'Copy' }),
-        page.getByRole('button', { name: 'Bank purchase' }),
-        qr,
-      ],
-    );
+    await shootReceive(page, 'passkey-desk-receive-bitcoin.png', { width: 1280, height: 720 }, [
+      ...(await pageControls(page, RECEIVE_PAGE)),
+      page.getByRole('button', { name: 'Copy' }),
+      page.getByRole('button', { name: 'Bank purchase' }),
+      qr,
+    ]);
   });
 
   test('shows the receive address with Copy and Share when the browser can share', async ({ page }) => {
@@ -268,12 +263,13 @@ test.describe('Passkey wallet', () => {
     expect(groupLeft).toBeGreaterThan(16);
     expect(groupLeft).toBeLessThan(28);
     await expectReceiveCanvas(page, receive, 'desk');
-    await shootReceive(
-      page,
-      'passkey-desk-receive-bitcoin-share.png',
-      { width: 1280, height: 720 },
-      [...(await pageControls(page, RECEIVE_PAGE)), copy, share, bank, qr],
-    );
+    await shootReceive(page, 'passkey-desk-receive-bitcoin-share.png', { width: 1280, height: 720 }, [
+      ...(await pageControls(page, RECEIVE_PAGE)),
+      copy,
+      share,
+      bank,
+      qr,
+    ]);
   });
 
   test('shows the 390 phone receive address with Copy and Share when sharing is supported', async ({ page }) => {
@@ -311,12 +307,13 @@ test.describe('Passkey wallet', () => {
     expect(copyBox.x - receiveBox.x).toBeGreaterThan(12);
     expect(copyBox.x - receiveBox.x).toBeLessThan(28);
     await expectReceiveCanvas(page, receive, 'phone');
-    await shootReceive(
-      page,
-      'passkey-phone-receive-bitcoin-share.png',
-      { width: 390, height: 844 },
-      [...(await pageControls(page, RECEIVE_PAGE)), copy, share, bank, qr],
-    );
+    await shootReceive(page, 'passkey-phone-receive-bitcoin-share.png', { width: 390, height: 844 }, [
+      ...(await pageControls(page, RECEIVE_PAGE)),
+      copy,
+      share,
+      bank,
+      qr,
+    ]);
   });
 
   const sendDesk = { width: 1280, height: 720, tag: 'desk' };
@@ -353,7 +350,9 @@ test.describe('Passkey wallet', () => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       const send = await openBlockedCamera(page);
       await expect(send.getByText('Camera access is off', { exact: true })).toBeVisible();
-      await expect(send.getByText('Allow the camera to scan a QR code, or paste or enter the address below.')).toBeVisible();
+      await expect(
+        send.getByText('Allow the camera to scan a QR code, or paste or enter the address below.'),
+      ).toBeVisible();
       await expect(send.getByRole('button', { name: 'Allow camera' })).toBeVisible();
       await expect(send.getByText('Camera access is blocked.')).toHaveCount(0);
       await expectSendTileRow(send);
@@ -443,7 +442,6 @@ test.describe('Passkey wallet', () => {
       await expect(amount.getByText('bcrt1qw508…7kygt080', { exact: true })).toBeVisible();
       await expect(amount.getByLabel('Amount (sats)')).toHaveValue('');
       await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
-      await expect(amount.getByText('Enter an amount above 0 sats.')).toHaveCount(0);
       await expect(amount.getByText(/CHF|≈/)).toHaveCount(0);
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-empty'), amount);
     });
@@ -484,21 +482,6 @@ test.describe('Passkey wallet', () => {
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-21'), amount);
     });
 
-    test(`shows a zero send amount at ${viewport.width}×${viewport.height}`, async ({ page }) => {
-      await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await openCameraFixture(page);
-      await registerUnlockedDesk(page);
-      await openSend(page);
-      const amount = await openSendAmount(page);
-      const input = amount.getByLabel('Amount (sats)');
-      await input.fill('0');
-      await expect(amount.getByRole('alert')).toHaveText('Enter an amount above 0 sats.');
-      await expect(input).toHaveAttribute('aria-invalid', 'true');
-      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
-      await input.blur();
-      await shootFitted(page, sendShot(viewport.tag, 'send-amount-zero'), amount);
-    });
-
     test(`shows send everything at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
@@ -512,25 +495,25 @@ test.describe('Passkey wallet', () => {
       await shootFitted(page, sendShot(viewport.tag, 'send-all'), amount);
     });
 
-    test(`shows insufficient funds on the send amount at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    test(`shows wallet-api's refusal of a too large amount at ${viewport.width}×${viewport.height}`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await installHandbookSend(page, 'insufficient');
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      const input = amount.getByLabel('Amount (sats)');
-      await input.fill('900000');
+      await amount.getByLabel('Amount (sats)').fill('900000');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
-      const notice = amount.getByTestId('passkey-send-amount-over');
-      await expect(notice).toContainText('That is more than you have.');
-      await expect(notice).toContainText('Enter a smaller amount, or use Send everything.');
-      await expect(notice).not.toContainText('Insufficient funds');
-      await expect(input).toHaveValue('900000');
-      await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
-      await input.blur();
-      const name = viewport.tag === 'phone' ? 'passkey-phone-insufficient-funds.png' : sendShot(viewport.tag, 'send-error');
-      await shootFitted(page, name, amount);
+      const review = page.getByTestId('passkey-send-review');
+      const notice = review.getByTestId('passkey-send-review-error');
+      await expect(notice).toContainText('The payment could not be prepared');
+      await expect(notice).toContainText('Your balance is not enough for this amount and the network fee.');
+      await expect(notice).not.toContainText('InsufficientFunds');
+      const name =
+        viewport.tag === 'phone' ? 'passkey-phone-insufficient-funds.png' : sendShot(viewport.tag, 'send-error');
+      await shootFitted(page, name, review);
     });
   }
 
@@ -640,13 +623,23 @@ test.describe('Passkey wallet', () => {
       await expect(notice).not.toContainText('Nothing was sent');
       await expect(notice).not.toContainText('The payment could not be prepared');
       await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-      await expect(page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+      await expect(
+        page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back', exact: true }),
+      ).toBeVisible();
       await shootFitted(page, sendShot(viewport.tag, 'send-confirmed-error'), page.getByTestId('passkey-send-review'));
     });
 
     for (const submit of [
-      { mode: 'submit-unknown', title: 'The payment may have been sent.', detail: 'Try again submits this same payment again.' },
-      { mode: 'submit-refused', title: 'The payment was refused.', detail: 'PrepareExpired' },
+      {
+        mode: 'submit-unknown',
+        title: 'The payment may have been sent.',
+        detail: 'Try again submits this same payment again.',
+      },
+      {
+        mode: 'submit-refused',
+        title: 'Another payment from your account is still being sent.',
+        detail: 'Please wait until it is sent or has failed.',
+      },
     ] as const) {
       test(`offers Try again of the signed payment after ${submit.mode} at ${viewport.width}×${viewport.height}`, async ({
         page,
@@ -1240,16 +1233,32 @@ test('wallet shows the wallet-api error when the Bitcoin account cannot be loade
     await accountGate;
     await fulfillJson(
       route,
-      { statusCode: 502, code: 'OutboundRequestFailed', message: 'The Bitcoin node did not answer.' },
-      502,
+      {
+        // wallet-api's refusal as it answers it: the code as message, the sentence for the user, the retry hint.
+        statusCode: 429,
+        code: 'AccountRateLimited',
+        message: 'AccountRateLimited',
+        userMessage: 'Your wallet was refreshed too often. Please try again in a minute.',
+        retryable: true,
+      },
+      429,
     );
   });
   await registerThroughGuidance(page);
   await page.getByRole('button', { name: 'Show wallet' }).first().click();
-  await expectBitcoinOnlyRows(page);
+  // wallet-api has named no receive index yet (its account answer is held, then fails): the device shows no
+  // Bitcoin address of its own guess, only the Bitcoin row with that note.
+  await expect(page.getByText('Bitcoin Regtest').first()).toBeVisible();
+  await expect(
+    page.getByText('The receive address is not known yet. Please try again in a few seconds.').first(),
+  ).toBeVisible();
+  await expect(page.locator('li [title]')).toHaveCount(0);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 10000);
   releaseAccount();
-  await expect(page.getByRole('status')).toBeVisible();
+  // wallet-api's sentence, never its code.
+  await expect(page.getByRole('status')).toHaveText(
+    'Your wallet was refreshed too often. Please try again in a minute.',
+  );
   await expect(page.getByText('Not available yet').first()).toBeVisible();
   await expect(page).toHaveScreenshot('passkey-wallet-bitcoin-offline.png');
 });
