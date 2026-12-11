@@ -1133,7 +1133,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   from the wallet) is not exercised by these cases yet. The case with a failing price source
   deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
   does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
-  to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api.
+  to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api. The
+  case with a submission that got no answer switches wallet-link off the same way between Confirm and the submit,
+  so the outcome is unknown; it does not prove a submission that reached wallet-api and only lost its answer. The
+  receive-index case uses up the account's real budget of account requests (it sends the wallet's own account
+  request again until wallet-api answers 429 `AccountRateLimited`) before it logs in; a green run reaches
+  «The receive address is not known yet» only through that refused account request, and does not prove the
+  screen for an account answer without `receiveIndex` or while the account is still syncing (`complete: false`).
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs against the same harness and needs a wallet-api with
   `portfolioHistory` and `assetList` on (its first case checks that). It does not show the syncing state of a new
   account (it lasts until the next run of the `portfolio` job, so a screen check would race the job), a stale answer

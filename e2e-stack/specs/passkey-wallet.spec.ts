@@ -19,7 +19,9 @@
  * an invitation the server already has signing in no more on its own while a new invitation link does again, also
  * over an open DFX session of another account.
  *
- * What the tests plant: in wallet-api only a gap in the EUR price series (the failing price source); the invitation cases add referrers and their invitation wallets to the
+ * What the tests plant: in wallet-api a gap in the EUR price series (the failing price source) and, for the
+ * receive-index case, a used-up budget of account requests (the wallet's own account request sent again until
+ * wallet-api answers 429 AccountRateLimited); the invitation cases add referrers and their invitation wallets to the
  * DFX database (fixtures/invitation.ts). The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
