@@ -8,7 +8,7 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts), which checks
  * that each of them opens the unlock form. This file covers what happens after the unlock.
  *
- * Covered: registration and login with the passkey, Receive (unconfirmed and confirmed, valued at the price
+ * Covered: registration and login with the passkey, no way into the main app before and after the unlock, Receive (unconfirmed and confirmed, valued at the price
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
@@ -141,6 +141,41 @@ test.describe('Passkey wallet with wallet-api', () => {
     await loginWallet(page);
     expect(await openReceiveAddress(page)).toBe(address);
     expect(await device.passkeys()).toHaveLength(1);
+  });
+
+  // The wallet is a product of its own (owner decision of 2026-12-10): neither the unlock form nor the open wallet
+  // offers a link or a menu into the main app, and the logo of the wallet card stays in the wallet.
+  test('the wallet shows no way into the main app, before and after the unlock', async ({ page }) => {
+    test.setTimeout(180_000);
+    // Every link of the page into the app (this origin or an app host, which the header builds links on) that
+    // leaves /wallet.
+    const mainAppLinks = () =>
+      page.evaluate(() =>
+        Array.from(document.querySelectorAll('a[href]'))
+          .map((link) => new URL((link as HTMLAnchorElement).href, location.href))
+          .filter(
+            (url) =>
+              (url.origin === location.origin ||
+                /(^|[.-])app\.dfx\.swiss$|^localhost$|^127\.0\.0\.1$/.test(url.hostname)) &&
+              !/^\/wallet(\/|$)/i.test(url.pathname),
+          )
+          .map((url) => url.href),
+      );
+
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    expect(await mainAppLinks()).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0);
+
+    await registerWallet(page, 'E2E own product');
+    expect(await mainAppLinks()).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
+    const logo = page.getByRole('link', { name: 'Wallet home' });
+    await expect(logo).toHaveAttribute('href', '/wallet');
+    await logo.click();
+    await expect(page).toHaveURL(/\/wallet(\?|$)/);
+    await expectDesk(page);
   });
 
   test('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {

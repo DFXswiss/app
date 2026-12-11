@@ -909,8 +909,9 @@ in the file they may only be called, constructed, have a member read (`new DfxHt
 `WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
 `return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in
 `wallet-client.ts`. Of other npm packages it allows only `react`, `react-router-dom`, `bignumber.js`,
-`@dfx.swiss/react-components` and `jsqr` (a pure QR decoding function over camera pixels, for the import where the
-browser has no `BarcodeDetector`); any other package fails. Type-only imports are free. `import()` and `require` may load
+`@dfx.swiss/react-components` and `jsqr` (a pure QR decoding function over camera pixels, used only by
+`passkey-qr-decoder.ts`, the one QR reader of the import and the send page, where the browser has no `BarcodeDetector`
+that reads QR codes); any other package fails. Type-only imports are free. `import()` and `require` may load
 only allowed npm packages and wallet files; at runtime the DFX packages and the app's modules always fail, as does a
 computed module name. Also failing are `require` used other than as a direct call (`require.context`),
 `module.require`, webpack's own runtime (`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*`
@@ -1015,6 +1016,18 @@ redirect target and keeps the session.
   changes, and ignores the answer of a superseded sign-message request.
 - Test both: a launch after one with a target, and the return after the change
   that invalidates the session.
+
+## The wallet is a product of its own
+
+`/wallet` and every path below it lead nowhere into the main app (owner decision of 2026-12-10). On these paths the
+app shows no header, logo link or menu of the main app (`isWalletArea` in `passkey-wallet-routes.ts`, used by
+`src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel and Back start the
+passkey wallet over instead of showing the home grid (so Close shows there only while a passkey ceremony runs, not
+on a screen that would only show itself again), and the logo of the wallet card links to `/wallet`.
+`src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
+leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
+and `/sell`, which moves to own wallet pages in a task of its own, and the block explorer, another site. A new exit
+needs the owner's decision.
 
 ## Installable app
 

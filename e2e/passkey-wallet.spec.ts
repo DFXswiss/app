@@ -440,6 +440,54 @@ test.describe('Passkey wallet', () => {
       );
     });
 
+    test(`shows send scanning without HTTPS at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      // A page on plain HTTP: no secure context, so the browser offers no navigator.mediaDevices.
+      await page.addInitScript(() => {
+        Object.defineProperty(globalThis, 'isSecureContext', { configurable: true, value: false });
+        Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined });
+      });
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const send = walletPage(page, SEND_PAGE);
+      await expect(send.getByRole('status')).toHaveText(
+        'QR scanning needs a secure connection (HTTPS). Paste or enter the address below.',
+      );
+      await expect(send.getByRole('button', { name: 'Allow camera' })).toHaveCount(0);
+      await expectSendTileRow(send);
+      await shootFitted(
+        page,
+        sendShot(viewport.tag, 'send-scan-insecure'),
+        send.getByTestId('passkey-send-camera'),
+        send.getByRole('button', { name: 'To bank', exact: true }),
+      );
+    });
+
+    test(`shows send scanning without a camera at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'mediaDevices', {
+          configurable: true,
+          value: {
+            getUserMedia: () =>
+              Promise.reject(Object.assign(new Error('Requested device not found'), { name: 'NotFoundError' })),
+          },
+        });
+      });
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const send = walletPage(page, SEND_PAGE);
+      await expect(send.getByRole('status')).toHaveText('No camera was found. Paste or enter the address below.');
+      await expect(send.getByRole('button', { name: 'Allow camera' })).toHaveCount(0);
+      await expectSendTileRow(send);
+      await shootFitted(
+        page,
+        sendShot(viewport.tag, 'send-no-camera'),
+        send.getByTestId('passkey-send-camera'),
+        send.getByRole('button', { name: 'To bank', exact: true }),
+      );
+    });
+
     test(`shows paste unavailable on send at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.addInitScript(() => {
