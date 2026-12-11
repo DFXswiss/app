@@ -154,10 +154,6 @@ const addedHomeKeys = [
   'Available {{amount}} sats',
   'Send everything',
   'The network fee is taken from the amount.',
-  'Enter an amount above 0 sats.',
-  'That is more than you have.',
-  'Enter a smaller amount, or use Send everything.',
-  'Insufficient funds',
   'Network fee',
   'Fast',
   'Normal',
@@ -169,7 +165,13 @@ const addedHomeKeys = [
   'The payment could not be prepared',
   'Nothing was sent. Try again.',
   'Sending…',
-  'Another payment from this wallet is still being sent.',
+  'Outgoing payments',
+  'Being sent',
+  'Sent, waiting for confirmation',
+  'Refused by the Bitcoin network',
+  'Could not be sent',
+  'The receive address is not known yet. Please try again in a few seconds.',
+  'This wallet could not be loaded. Please try again.',
   'Sent',
   'Back',
   'This payment was already submitted.',
@@ -371,6 +373,30 @@ it('translates the STG/DEV simulation texts in German, French and Italian', () =
       expect(value.trim()).not.toBe('');
       expect(value).not.toBe(key);
     }
+  }
+});
+
+// Sentences of wallet-api's error catalog (`userMessage`) that its payment life cycle added or reworded: the page
+// shows them through these keys, so each must be translated, and the earlier wording must not stay behind.
+const walletApiRefusalKeys = [
+  'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
+  'This payment was already submitted and can no longer be cancelled.',
+  'A payment can only spend the coins of one wallet. Please send from one wallet at a time.',
+  'This imported wallet is not known. Please reload the wallet.',
+  'This wallet cannot be shown this way. Please reload the wallet.',
+];
+
+it("translates wallet-api's added and reworded refusal sentences in German, French and Italian", () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of walletApiRefusalKeys) {
+      expect(typeof home[key]).toBe('string');
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).not.toBe(key);
+    }
+    expect(
+      home['Another payment from this wallet is still being sent. Please wait until it is sent or has failed.'],
+    ).toBeUndefined();
   }
 });
 
