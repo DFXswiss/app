@@ -3066,7 +3066,7 @@ describe('PasskeyDesk', () => {
     const onHome = jest.fn();
     const session = open();
     await renderDesk({ onHome });
-    fireEvent.click(screen.getByRole('link', { name: 'DFX home' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Wallet home' }));
     expect(onHome).toHaveBeenCalledTimes(1);
     await click('Settings');
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
