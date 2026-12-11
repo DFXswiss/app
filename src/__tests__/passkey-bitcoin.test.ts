@@ -2,8 +2,14 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import {
   MAX_ADDRESSES,
   RECEIVE_MISMATCH,
+  amountSats,
+  amountText,
   answeredReceiveIndex,
   bitcoinAddressHint,
+  btcText,
+  decimalSeparator,
+  parseBtc,
+  switchAmountUnit,
   bitcoinBlockchain,
   bitcoinExplorerTxUrl,
   bitcoinLabel,
@@ -72,6 +78,122 @@ describe('passkey bitcoin helpers', () => {
     expect(parseSats('1.5')).toBeUndefined();
     expect(parseSats('-1')).toBeUndefined();
     expect(parseSats('')).toBeUndefined();
+  });
+
+  it("takes the decimal separator from the app's language", () => {
+    expect(decimalSeparator('en-US')).toBe('.');
+    expect(decimalSeparator('de-DE')).toBe(',');
+    expect(decimalSeparator('fr-FR')).toBe(',');
+    expect(decimalSeparator('it-IT')).toBe(',');
+  });
+
+  it('falls back to a point when the language names no decimal separator', () => {
+    const spy = jest
+      .spyOn(Intl.NumberFormat.prototype, 'formatToParts')
+      .mockReturnValue([{ type: 'integer', value: '2' }]);
+    try {
+      expect(decimalSeparator('de-DE')).toBe('.');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['1', '100000000'],
+    ['0', '0'],
+    ['0.0015', '150000'],
+    ['0.00000001', '1'],
+    ['.5', '50000000'],
+    ['0.5', '50000000'],
+    ['5.', '500000000'],
+    [' 0.1 ', '10000000'],
+    ['00012.3', '1230000000'],
+    ['0.12345678', '12345678'],
+    ['21000000', '2100000000000000'],
+    ['21000000.00000001', '2100000000000001'],
+    ['123456789012345678901234567890', '12345678901234567890123456789000000000'],
+    ['0.00000000', '0'],
+  ])('reads the BTC text %s as %s sats with a point', (text, sats) => {
+    expect(parseBtc(text)).toBe(sats);
+    expect(parseBtc(text, '.')).toBe(sats);
+    expect(parseBtc(text, ',')).toBe(sats);
+  });
+
+  it.each(['0,0015', '1,5', ',5'])('reads the comma of %s only where the language writes one', (text) => {
+    expect(parseBtc(text, ',')).toBe(parseBtc(text.replace(',', '.')));
+    expect(parseBtc(text, '.')).toBeUndefined();
+    expect(parseBtc(text)).toBeUndefined();
+  });
+
+  it.each([
+    ['nine decimals', '0.123456789'],
+    ['nine decimals with a comma', '0,000000001'],
+    ['nothing', ''],
+    ['blanks', '   '],
+    ['a point alone', '.'],
+    ['a comma alone', ','],
+    ['two points', '1.2.3'],
+    ['a point and a comma', '1.2,3'],
+    ['a thousands separator', '1,000.5'],
+    ['a Swiss thousands separator', "1'000"],
+    ['a blank inside', '1 000'],
+    ['a minus sign', '-1'],
+    ['a plus sign', '+1'],
+    ['an exponent', '1e-8'],
+    ['letters', 'abc'],
+    ['a unit', '0.1 BTC'],
+    ['Infinity', 'Infinity'],
+    ['NaN', 'NaN'],
+    ['a hexadecimal number', '0x10'],
+    ['Arabic-Indic digits', '١'],
+  ])('refuses %s without rounding or truncating', (_label, text) => {
+    expect(parseBtc(text, ',')).toBeUndefined();
+    expect(parseBtc(text, '.')).toBeUndefined();
+  });
+
+  it.each([
+    [150000, '.', '0.0015'],
+    ['1', '.', '0.00000001'],
+    ['0', '.', '0'],
+    ['100000000', '.', '1'],
+    ['2100000000000000', '.', '21000000'],
+    ['12345678901', ',', '123,45678901'],
+    ['50000000', ',', '0,5'],
+    ['000150000', '.', '0.0015'],
+  ])('writes %s sats as exact BTC with %s', (sats, separator, text) => {
+    expect(btcText(sats, separator)).toBe(text);
+  });
+
+  it('writes BTC with a point by default and nothing for what is no whole number of sats', () => {
+    expect(btcText('150000')).toBe('0.0015');
+    expect(btcText('1.5')).toBeUndefined();
+    expect(btcText(-5)).toBeUndefined();
+    expect(btcText('')).toBeUndefined();
+    expect(btcText(1e21)).toBeUndefined();
+  });
+
+  it('reads and writes the amount in the unit the user chose', () => {
+    expect(amountSats('0,0015', 'btc', ',')).toBe('150000');
+    expect(amountSats('0.0015', 'btc')).toBe('150000');
+    expect(amountSats('150000', 'sats')).toBe('150000');
+    expect(amountSats('0.0015', 'sats')).toBeUndefined();
+    expect(amountText('150000', 'btc', ',')).toBe('0,0015');
+    expect(amountText('150000', 'btc')).toBe('0.0015');
+    expect(amountText('150000', 'sats', ',')).toBe('150000');
+  });
+
+  it('converts the text exactly when the unit changes and clears a text that is no amount', () => {
+    expect(switchAmountUnit('150000', 'sats', 'btc')).toBe('0.0015');
+    expect(switchAmountUnit('150000', 'sats', 'btc', ',')).toBe('0,0015');
+    expect(switchAmountUnit('0,0015', 'btc', 'sats', ',')).toBe('150000');
+    expect(switchAmountUnit('0.00000001', 'btc', 'sats')).toBe('1');
+    expect(switchAmountUnit('100000000', 'sats', 'btc')).toBe('1');
+    expect(switchAmountUnit('007', 'sats', 'btc')).toBe('0.00000007');
+    expect(switchAmountUnit('', 'sats', 'btc')).toBe('');
+    expect(switchAmountUnit('', 'btc', 'sats')).toBe('');
+    expect(switchAmountUnit('1.5', 'sats', 'btc')).toBe('');
+    expect(switchAmountUnit('0.123456789', 'btc', 'sats')).toBe('');
+    expect(switchAmountUnit('abc', 'btc', 'btc')).toBe('abc');
   });
 
   it('converts and formats amounts', () => {

@@ -290,6 +290,12 @@ section:has(.passkey-amount-view[data-send-desk]) #passkey-wallet-page-title,
   line-height: 1;
 }
 
+/* With the unit button (switch walletBtcAmount) the input keeps the button's room on both sides: the digits stay
+   centred, and the font fit shrinks them before they reach the button. */
+.passkey-amount-field input.passkey-amount-input {
+  padding: 0 76px;
+}
+
 /* Same box as the amount input. Two lines at most; the field height stays on .passkey-amount-field. */
 .passkey-send-all-note {
   display: -webkit-box;

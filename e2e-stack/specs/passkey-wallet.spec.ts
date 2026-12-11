@@ -380,17 +380,21 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(account!.wallet_account_id);
 
+    // The visitor types the amount in BTC, the default unit of walletBtcAmount (on in loc.json): the app sends
+    // wallet-api the exact whole sats, and the review and the result show the BTC the visitor typed.
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
-    await amount.getByLabel('Amount (sats)').fill('15000');
+    await expect(amount.getByText('Available 0.002 BTC', { exact: true })).toBeVisible();
+    await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
-    await expect(review.getByText('15000 sats', { exact: true })).toBeVisible();
+    await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
     await review.getByRole('button', { name: 'Confirm and send' }).click();
 
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
+    await expect(done.getByText('0.00015 BTC', { exact: true })).toBeVisible();
 
     // wallet-api's outbox holds the transaction, the sync service broadcast it, and the node has it.
     const [sent] = await waitFor(
@@ -461,8 +465,11 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // The app does not compare the amount with the balance: wallet-api refuses the payment (InsufficientFunds), and
     // «Check the payment» shows its sentence for the visitor; the code never shows and nothing can be confirmed.
+    // In sats, after the unit button of walletBtcAmount; the BTC text the button converts is exact.
     const amount = await openSendAmount(page, await receiverAddress());
-    await amount.getByLabel('Amount (sats)').fill('900000');
+    await amount.getByLabel('Amount (BTC)').fill('0.009');
+    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('900000');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const refused = page.getByTestId('passkey-send-review-error');
     await expect(refused).toContainText('The payment could not be prepared', { timeout: 30_000 });
@@ -506,7 +513,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
-    await amount.getByLabel('Amount (sats)').fill('15000');
+    await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -554,7 +561,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await waitForAccountSynced(account!.wallet_account_id);
 
     const amount = await openSendAmount(page, await receiverAddress());
-    await amount.getByLabel('Amount (sats)').fill('15000');
+    await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -694,7 +701,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // A mainnet address (BIP-173 test vector) on the regtest wallet.
     const amount = await openSendAmount(page, 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
-    await amount.getByLabel('Amount (sats)').fill('10000');
+    await amount.getByLabel('Amount (BTC)').fill('0.0001');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page.getByText('This address belongs to another Bitcoin network.', { exact: true })).toBeVisible({
       timeout: 30_000,

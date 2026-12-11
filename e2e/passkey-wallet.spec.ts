@@ -382,6 +382,13 @@ test.describe('Passkey wallet', () => {
     { width: 390, height: 560, tag: 'h560' },
   ];
 
+  // The amount in `unit`. BTC is the default of the switch walletBtcAmount (on in loc.json, which the gate builds
+  // with); the unit button in the field switches to sats.
+  async function fillAmount(amount: Locator, text: string, unit: 'btc' | 'sats' = 'btc'): Promise<void> {
+    if (unit === 'sats') await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await amount.getByLabel(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)').fill(text);
+  }
+
   for (const viewport of sendHeights) {
     test(`shows the live send camera at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -544,7 +551,8 @@ test.describe('Passkey wallet', () => {
       await openSend(page);
       const amount = await openSendAmount(page);
       await expect(amount.getByText('bcrt1qw508…7kygt080', { exact: true })).toBeVisible();
-      await expect(amount.getByLabel('Amount (sats)')).toHaveValue('');
+      await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('');
+      await expect(amount.getByRole('button', { name: 'BTC, switch to sats' })).toBeVisible();
       await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
       await expect(amount.getByText(/CHF|≈/)).toHaveCount(0);
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-empty'), amount);
@@ -552,29 +560,41 @@ test.describe('Passkey wallet', () => {
   }
 
   for (const viewport of sendHeights) {
-    test(`shows a send amount at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    test(`shows a send amount in BTC at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      const input = amount.getByLabel('Amount (sats)');
-      await input.fill('15000');
+      await fillAmount(amount, '0.00015');
       await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
-      await input.blur();
+      await amount.getByLabel('Amount (BTC)').blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-amount'), amount);
     });
   }
 
   for (const viewport of sendPair) {
+    test(`shows a send amount in sats at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const amount = await openSendAmount(page);
+      await fillAmount(amount, '15000', 'sats');
+      await expect(amount.getByRole('button', { name: 'sats, switch to BTC' })).toBeVisible();
+      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+      await amount.getByLabel('Amount (sats)').blur();
+      await shootFitted(page, sendShot(viewport.tag, 'send-amount-sats'), amount);
+    });
+
     test(`shows 21 digits in the send amount at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
+      await fillAmount(amount, '9'.repeat(21), 'sats');
       const input = amount.getByLabel('Amount (sats)');
-      await input.fill('9'.repeat(21));
       await input.blur();
       const measured = await input.evaluate((node) => ({
         scrollWidth: node.scrollWidth,
@@ -594,7 +614,7 @@ test.describe('Passkey wallet', () => {
       const amount = await openSendAmount(page);
       await amount.getByRole('button', { name: 'Send everything' }).click();
       await expect(amount.getByText('The network fee is taken from the amount.', { exact: true })).toBeVisible();
-      await expect(amount.getByLabel('Amount (sats)')).toHaveCount(0);
+      await expect(amount.getByLabel('Amount (BTC)')).toHaveCount(0);
       await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
       await shootFitted(page, sendShot(viewport.tag, 'send-all'), amount);
     });
@@ -608,7 +628,7 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      await amount.getByLabel('Amount (sats)').fill('900000');
+      await fillAmount(amount, '0.009');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');
       const notice = review.getByTestId('passkey-send-review-error');
@@ -629,11 +649,11 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      await amount.getByLabel('Amount (sats)').fill('15000');
+      await fillAmount(amount, '0.00015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');
       await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible();
-      await expect(review.getByText('15000 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
       await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
       await expect(review.getByLabel(SEND_DESTINATION)).toBeVisible();
       await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
@@ -659,13 +679,13 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      await amount.getByLabel('Amount (sats)').fill('15000');
+      await fillAmount(amount, '0.00015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');
       await review.getByRole('button', { name: 'Confirm and send' }).click();
       const done = page.getByTestId('passkey-send-done');
       await expect(done.getByRole('status')).toHaveText('Payment sent');
-      await expect(done.getByText('15000 sats', { exact: true })).toBeVisible();
+      await expect(done.getByText('0.00015 BTC', { exact: true })).toBeVisible();
       await expect(done.getByText('Waiting for confirmation', { exact: true })).toBeVisible();
       await expect(done.getByTestId('passkey-send-txid')).toHaveText('aaaaaaaaaa…aaaaaaaa');
       await expect(done.getByText('This payment was already submitted.')).toHaveCount(0);
@@ -678,6 +698,29 @@ test.describe('Passkey wallet', () => {
   }
 
   for (const viewport of sendPair) {
+    test(`shows the review and the sent payment in sats at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await installHandbookSend(page, 'complete');
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const amount = await openSendAmount(page);
+      await fillAmount(amount, '15000', 'sats');
+      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      const review = page.getByTestId('passkey-send-review');
+      await expect(review.getByText('15000 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+      await shootFitted(page, sendShot(viewport.tag, 'send-review-sats'), review);
+      await review.getByRole('button', { name: 'Confirm and send' }).click();
+      const done = page.getByTestId('passkey-send-done');
+      await expect(done.getByRole('status')).toHaveText('Payment sent');
+      await expect(done.getByText('15000 sats', { exact: true })).toBeVisible();
+      await shootFitted(page, sendShot(viewport.tag, 'send-done-sats'), done);
+    });
+  }
+
+  for (const viewport of sendPair) {
     test(`shows send review while the payment is sending at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
@@ -685,7 +728,7 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      await amount.getByLabel('Amount (sats)').fill('15000');
+      await fillAmount(amount, '0.00015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');
       await review.getByRole('button', { name: 'Confirm and send' }).click();
@@ -701,7 +744,7 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      await amount.getByLabel('Amount (sats)').fill('15000');
+      await fillAmount(amount, '0.00015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const notice = page.getByTestId('passkey-send-review-error');
       await expect(notice).toContainText('The payment could not be prepared');
@@ -719,7 +762,7 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      await amount.getByLabel('Amount (sats)').fill('15000');
+      await fillAmount(amount, '0.00015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
       const notice = page.getByTestId('passkey-send-confirmed-error');
@@ -755,7 +798,7 @@ test.describe('Passkey wallet', () => {
         await registerUnlockedDesk(page);
         await openSend(page);
         const amount = await openSendAmount(page);
-        await amount.getByLabel('Amount (sats)').fill('15000');
+        await fillAmount(amount, '0.00015');
         await amount.getByRole('button', { name: 'Continue', exact: true }).click();
         const review = page.getByTestId('passkey-send-review');
         await review.getByRole('button', { name: 'Confirm and send' }).click();
@@ -777,7 +820,7 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      await amount.getByLabel('Amount (sats)').fill('15000');
+      await fillAmount(amount, '0.00015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');
       await review.getByRole('button', { name: 'Confirm and send' }).click();

@@ -86,6 +86,57 @@ export function parseSats(input: string): string | undefined {
   return new BigNumber(trimmed).toFixed(0);
 }
 
+// The unit the user types the send amount in (switch walletBtcAmount). wallet-api always receives whole sats.
+export type AmountUnit = 'btc' | 'sats';
+
+// The decimal separator of the app's language, as Intl writes it ('.' for en-US, ',' for de-DE, fr-FR and it-IT).
+export function decimalSeparator(locale: string): string {
+  const part = new Intl.NumberFormat(locale).formatToParts(1.5).find((item) => item.type === 'decimal');
+  return part?.value ?? '.';
+}
+
+// The user's BTC text as whole sats, or undefined for anything that is no BTC amount: digits with at most one decimal
+// separator and at most 8 decimals. '.' is always a separator, ',' only where the language writes it so. No sign,
+// exponent, thousands separator, rounding or truncation; the conversion is on the digits only, never a float. Which
+// amounts can be paid (zero, dust, more than the wallet holds, more than 21 million BTC) is wallet-api's answer.
+export function parseBtc(input: string, separator = '.'): string | undefined {
+  const trimmed = input.trim();
+  const pattern = separator === ',' ? /^(\d*)(?:[.,](\d{0,8}))?$/ : /^(\d*)(?:\.(\d{0,8}))?$/;
+  const match = pattern.exec(trimmed);
+  if (!match || !/\d/.test(trimmed)) return undefined;
+  const digits = `${match[1]}${(match[2] ?? '').padEnd(8, '0')}`.replace(/^0+(?=\d)/, '');
+  return digits;
+}
+
+// Whole sats as exact BTC text without trailing zeros ('150000' -> '0.0015'), with the given decimal separator.
+// Undefined for anything that is no whole number of sats.
+export function btcText(sats: number | string, separator = '.'): string | undefined {
+  const text = String(sats);
+  if (!/^\d+$/.test(text)) return undefined;
+  const padded = text.padStart(9, '0');
+  const whole = padded.slice(0, -8).replace(/^0+(?=\d)/, '');
+  const fraction = padded.slice(-8).replace(/0+$/, '');
+  return fraction === '' ? whole : `${whole}${separator}${fraction}`;
+}
+
+// The user's text in `unit` as whole sats (see parseSats and parseBtc).
+export function amountSats(input: string, unit: AmountUnit, separator = '.'): string | undefined {
+  return unit === 'btc' ? parseBtc(input, separator) : parseSats(input);
+}
+
+// The text the amount field shows for whole sats in `unit`.
+export function amountText(sats: string, unit: AmountUnit, separator = '.'): string {
+  return unit === 'btc' ? (btcText(sats, separator) as string) : sats;
+}
+
+// Switching the unit converts the text exactly. An empty text stays empty; a text that is no amount in the old unit
+// is cleared, because read in the new unit it would name another amount than the one the user meant.
+export function switchAmountUnit(input: string, from: AmountUnit, to: AmountUnit, separator = '.'): string {
+  if (from === to) return input;
+  const sats = amountSats(input, from, separator);
+  return sats === undefined ? '' : amountText(sats, to, separator);
+}
+
 // A sell quote is in BTC with at most 8 decimals; wallet-api takes whole sats.
 export function satsFromBtc(amount: number | string): string {
   return new BigNumber(amount).shiftedBy(8).integerValue(BigNumber.ROUND_DOWN).toFixed(0);
