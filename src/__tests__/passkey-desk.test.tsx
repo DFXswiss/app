@@ -1229,6 +1229,30 @@ describe('PasskeyDesk', () => {
     expect(stored.filter((key) => key.startsWith(CHART_CACHE_PREFIX))).toEqual([]);
   });
 
+  it('offers the wallet list only with further wallets and wipes them when the session ends', async () => {
+    open();
+    const plain = await renderDesk();
+    await click('Settings');
+    expect(screen.queryByRole('button', { name: /Manage wallets/ })).not.toBeInTheDocument();
+    plain.unmount();
+
+    const wallets = { list: jest.fn().mockResolvedValue([]), wipe: jest.fn() };
+    open(ring(), { wallets: wallets as unknown as OpenPasskey['wallets'] });
+    await renderDesk();
+    await click('Settings');
+    await click(/Manage wallets/);
+    const sheet = screen.getByRole('dialog', { name: 'Wallets' });
+    await waitFor(() => expect(within(sheet).getByRole('list', { name: 'Wallets' })).toBeInTheDocument());
+    expect(wallets.list).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(sheet).getAllByRole('button', { name: 'Close' })[0]);
+    expect(screen.queryByRole('dialog', { name: 'Wallets' })).not.toBeInTheDocument();
+
+    await click('Settings');
+    await click('Use another passkey');
+    expect(wallets.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
   it('keeps the chart space while the config loads and drops the chart without a Bitcoin wallet', async () => {
     mockGetConfig.mockReturnValueOnce(new Promise(() => undefined));
     open();

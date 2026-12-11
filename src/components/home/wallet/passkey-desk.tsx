@@ -99,6 +99,7 @@ import {
   type WalletPage,
   type WalletSubpage,
 } from './passkey-wallet-routes';
+import PasskeyWalletsSheet from './passkey-wallets-sheet';
 import PasskeyWordsSheet from './passkey-words-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
 
@@ -313,7 +314,7 @@ export default function PasskeyDesk({
   const [portfolioReload, setPortfolioReload] = useState(0);
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words and revoke stay sheets over /wallet; Receive and Send are pages with routes.
-  const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke' | 'password'>();
+  const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke' | 'wallets' | 'password'>();
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -764,6 +765,7 @@ export default function PasskeyDesk({
   };
   const endSession = () => {
     getOpenPasskey()?.keys?.wipe();
+    getOpenPasskey()?.wallets?.wipe();
     getOpenPasskey()?.password?.lock();
     clearChartCache();
     clearPortfolioCache();
@@ -1208,6 +1210,7 @@ export default function PasskeyDesk({
           onWords={() => {
             if (canUseKeys(open)) openSheet('words');
           }}
+          onWallets={open.wallets ? () => openSheet('wallets') : undefined}
           onPassword={open.password ? () => openSheet('password') : undefined}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
@@ -1263,6 +1266,14 @@ export default function PasskeyDesk({
           onReveal={(password) => void showWords(password)}
           onClose={requestCloseSheet}
           onDone={closeSheet}
+        />
+      )}
+      {sheet === 'wallets' && open.wallets && (
+        <PasskeyWalletsSheet
+          session={open}
+          wallets={open.wallets}
+          returnFocus={sheetOrigin.current}
+          onClose={requestCloseSheet}
         />
       )}
       {sheet === 'password' && (
