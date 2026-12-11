@@ -145,6 +145,7 @@ describe('LimitRequestModal', () => {
     fireEvent.click(screen.getByTestId('modal-close'));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.mouseDown(screen.getByTestId('modal-backdrop'));
     fireEvent.click(screen.getByTestId('modal-backdrop'));
     expect(onClose).toHaveBeenCalledTimes(4);
   });

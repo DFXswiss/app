@@ -43,6 +43,8 @@ export function Modal({
   // The settings context is absent in some isolated renders; the close control keeps an English name there.
   const settings = useSettingsContext() as ReturnType<typeof useSettingsContext> | undefined;
   const observerRef = useRef<ResizeObserver>();
+  const centringRef = useRef<HTMLDivElement>(null);
+  const pressBesideRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
@@ -101,18 +103,28 @@ export function Modal({
   );
 
   if (variant === 'dialog') {
-    // A click beside the surface lands on the backdrop or on the centring layer that fills it: both close.
+    // Beside the surface lies the backdrop or the centring layer that fills it. Only a click that also began there
+    // closes: a text selection that starts in a field and ends beside the card sends its click to the common ancestor,
+    // the centring layer, and must not discard the input.
+    const isBeside = (e: MouseEvent<HTMLDivElement>) =>
+      e.target === e.currentTarget || e.target === centringRef.current;
+    const notePress = (e: MouseEvent<HTMLDivElement>) => {
+      pressBesideRef.current = isBeside(e);
+    };
     const closeOnBackdrop = (e: MouseEvent<HTMLDivElement>) => {
-      if (closable && e.target === e.currentTarget) onClose();
+      const pressBeside = pressBesideRef.current;
+      pressBesideRef.current = false;
+      if (closable && pressBeside && isBeside(e)) onClose();
     };
 
     return createPortal(
       <div
         className={`dfx-wallet-modal-backdrop fixed inset-0 z-50 bg-black/40 overflow-y-auto ${className}`}
         data-testid="modal-backdrop"
+        onMouseDown={notePress}
         onClick={closeOnBackdrop}
       >
-        <div className="flex min-h-full items-center justify-center p-4" onClick={closeOnBackdrop}>
+        <div ref={centringRef} className="flex min-h-full items-center justify-center p-4">
           <div
             role="dialog"
             aria-modal="true"

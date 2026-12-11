@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from './visual/fixtures';
-import { CHF, EUR, BTC, quoteFixture } from './helpers/handbook-api-fixtures';
+import { CHF, EUR, BTC, ETH, quoteFixture } from './helpers/handbook-api-fixtures';
 import { fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 
 /**
@@ -112,6 +112,91 @@ async function openSellDialog(page: Page, viewport: keyof typeof VIEWPORTS): Pro
   await sell.getByRole('button').filter({ hasText: 'Add or select your IBAN' }).click();
   return unexpected;
 }
+
+// The app's own /sell (no wallet): the same selector opens its list full screen below the app header. A synthetic
+// unsigned session JWT and the fixtures below answer the DFX API; every other API call fails with 501.
+const APP_ADDRESS = '0x1111111111111111111111111111111111111111';
+const APP_PAYOUT_IBAN = 'CH3500000123456789012';
+
+function appSessionToken(): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: 7,
+    user: 17,
+    address: APP_ADDRESS,
+    role: 'User',
+    blockchains: ['Ethereum'],
+    exp: 4102444800,
+  })}.visual`;
+}
+
+async function installAppSellRoutes(page: Page): Promise<string[]> {
+  const unexpected: string[] = [];
+  const bankAccount = { id: 501, iban: APP_PAYOUT_IBAN, preferredCurrency: CHF, label: 'Payout', default: true, active: true };
+  const address = { address: APP_ADDRESS, wallet: 'DFX', blockchains: ['Ethereum'], isCustody: false };
+  await page.route('**/*', async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    if (path.startsWith('/v1/') || path.startsWith('/v2/')) {
+      if (method === 'GET' && path === '/v1/language') {
+        return fulfillJson(route, [{ id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true }]);
+      }
+      if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
+      if (method === 'GET' && path === '/v1/asset') return fulfillJson(route, [ETH]);
+      if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, [bankAccount]);
+      if (method === 'GET' && path === '/v1/country') return fulfillJson(route, []);
+      if (method === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+      if (method === 'GET' && path === '/v1/sell/address-check') return fulfillJson(route, { result: 'Ok' });
+      if (method === 'GET' && path === '/v2/user') {
+        return fulfillJson(route, { ...dfxUser(APP_ADDRESS), activeAddress: address, addresses: [address] });
+      }
+      if (method === 'PUT' && path === '/v1/sell/paymentInfos') {
+        return fulfillJson(route, quoteFixture('sell', false, {}, APP_PAYOUT_IBAN));
+      }
+      if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
+      unexpected.push(`${method} ${path}`);
+      return fulfillJson(route, { statusCode: 501, message: `No fixture for ${method} ${path}` }, 501);
+    }
+    return route.fallback();
+  });
+  return unexpected;
+}
+
+test.describe('app sell: full-screen bank-account list', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+  for (const viewport of ['desktop', 'mobile'] as const) {
+    test(`${viewport}: the list is opaque, has a close control and returns to the form`, async ({ page }) => {
+      await page.setViewportSize(VIEWPORTS[viewport]);
+      const unexpected = await installAppSellRoutes(page);
+      await page.goto(
+        `/sell?blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.1&lang=en&session=${encodeURIComponent(appSessionToken())}`,
+      );
+      const ibanButton = page.getByRole('button').filter({ hasText: 'CH35 0000 0123 4567 8901 2' });
+      await expect(ibanButton).toBeVisible({ timeout: 30_000 });
+      await ibanButton.click();
+
+      const list = page.getByRole('dialog', { name: 'Select payment account' });
+      await expect(list).toBeVisible();
+      await expect(list.getByText('Payout')).toBeVisible();
+      await expect(list.getByText('IBAN', { exact: true })).toBeVisible();
+      await expect(page).toHaveScreenshot(`app-sell-bank-account-list-${viewport}.png`);
+      await expect(page.getByTestId('modal-backdrop')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+
+      await list.getByRole('button', { name: 'Close' }).click();
+      await expect(list).toHaveCount(0);
+      await expect(ibanButton).toBeVisible();
+
+      await ibanButton.click();
+      await expect(list).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(list).toHaveCount(0);
+      expect(unexpected).toEqual([]);
+    });
+  }
+});
 
 test.describe('wallet sell: add-bank-account dialog', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });

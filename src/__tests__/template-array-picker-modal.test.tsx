@@ -62,6 +62,7 @@ describe('TemplateArrayPickerModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
     fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.mouseDown(screen.getByTestId('modal-backdrop'));
     fireEvent.click(screen.getByTestId('modal-backdrop'));
     expect(onCancel).toHaveBeenCalledTimes(4);
   });

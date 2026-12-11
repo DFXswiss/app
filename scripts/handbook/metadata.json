@@ -73,7 +73,7 @@
   },
   "wallet-sell-bank-account-dialog": {
     "title": "Wallet-Verkauf: Bankkonto hinzufügen",
-    "description": "Auf der Verkaufsseite des Passkey-Wallets (/wallet/sell) öffnet „Add or select your IBAN“ den Dialog „Select payment account“ auf Desktop und Mobil: eine deckende weisse Fläche mit Titel und Schliessen-Knopf über dem abgedunkelten Verkaufsformular, mit den Feldern IBAN und Kontobezeichnung und dem Button zum Hinzufügen des Bankkontos."
+    "description": "Auf der Verkaufsseite des Passkey-Wallets (/wallet/sell) öffnet „Add or select your IBAN“ den Dialog „Select payment account“ auf Desktop und Mobil: eine deckende weisse Fläche mit Titel und Schliessen-Knopf über dem abgedunkelten Verkaufsformular, mit den Feldern IBAN und Kontobezeichnung und dem Button zum Hinzufügen des Bankkontos. Auf der Verkaufsseite der App (/sell) öffnet dieselbe Auswahl die Liste der Bankkonten ganzseitig unter dem App-Kopf, ebenfalls mit Schliessen-Knopf, auf Desktop und Mobil."
   },
   "sell-bitcoin": {
     "title": "Bitcoin verkaufen",

@@ -53,6 +53,7 @@ describe('RecallDetailsModal', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(3);
+    fireEvent.mouseDown(screen.getByTestId('modal-backdrop'));
     fireEvent.click(screen.getByTestId('modal-backdrop'));
     expect(onClose).toHaveBeenCalledTimes(4);
   });

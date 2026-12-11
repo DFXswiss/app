@@ -158,9 +158,29 @@ describe('Modal', () => {
     expect(inside.closest('.dfx-wallet-modal-surface')).toHaveClass('max-w-sm');
     expect(ResizeObserver).not.toHaveBeenCalled();
 
+    fireEvent.mouseDown(inside);
     fireEvent.click(inside);
     expect(onClose).not.toHaveBeenCalled();
+    fireEvent.mouseDown(backdrop as HTMLElement);
     fireEvent.click(backdrop as HTMLElement);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the dialog open when a press that began on the surface ends beside it', () => {
+    const onClose = jest.fn();
+    render(<Harness isOpen onClose={onClose} variant="dialog" />);
+    const centring = screen.getByTestId('modal-surface').parentElement as HTMLElement;
+
+    // A text selection from a field to beside the card: the browser sends the click to the common ancestor.
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Inside' }));
+    fireEvent.click(centring);
+    fireEvent.click(screen.getByTestId('modal-backdrop'));
+    expect(onClose).not.toHaveBeenCalled();
+
+    // A press beside the card counts once: the next click without a new press does not close.
+    fireEvent.mouseDown(centring);
+    fireEvent.click(centring);
+    fireEvent.click(centring);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -208,8 +228,10 @@ describe('Modal', () => {
     render(<Harness isOpen onClose={onClose} variant="dialog" />);
 
     const centring = screen.getByTestId('modal-surface').parentElement as HTMLElement;
+    fireEvent.mouseDown(screen.getByTestId('modal-surface'));
     fireEvent.click(screen.getByTestId('modal-surface'));
     expect(onClose).not.toHaveBeenCalled();
+    fireEvent.mouseDown(centring);
     fireEvent.click(centring);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -222,7 +244,9 @@ describe('Modal', () => {
     expect(close).toBeDisabled();
     fireEvent.click(close);
     fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.mouseDown(screen.getByTestId('modal-backdrop'));
     fireEvent.click(screen.getByTestId('modal-backdrop'));
+    fireEvent.mouseDown(screen.getByTestId('modal-surface').parentElement as HTMLElement);
     fireEvent.click(screen.getByTestId('modal-surface').parentElement as HTMLElement);
     expect(onClose).not.toHaveBeenCalled();
   });

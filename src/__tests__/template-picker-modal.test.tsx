@@ -305,6 +305,7 @@ describe('TemplatePickerModal', () => {
     fireEvent.click(within(dialog()).getByTestId('modal-close'));
     fireEvent.click(action('Abbrechen'));
     fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.mouseDown(screen.getByTestId('modal-backdrop'));
     fireEvent.click(screen.getByTestId('modal-backdrop'));
     expect(onClose).toHaveBeenCalledTimes(4);
 

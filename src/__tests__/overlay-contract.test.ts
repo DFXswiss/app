@@ -84,19 +84,96 @@ describe('overlay contract', () => {
     },
   );
 
-  it('opens every Modal with a way back and an accessible name', () => {
-    const withoutClose: string[] = [];
-    const withoutName: string[] = [];
-    for (const { path, text } of files) {
-      for (const match of text.matchAll(/<Modal\b([\s\S]*?)>/g)) {
-        const props = match[1];
-        if (!/\bonClose=\{/.test(props) || /\bonClose=\{\s*undefined\s*\}/.test(props)) withoutClose.push(path);
-        // A dialog needs its accessible name (Modal's type requires it too); a full-screen overlay may go without.
-        const isDialog = /\bvariant=/.test(props);
-        if (isDialog && (!/\blabel=/.test(props) || /\blabel=\{\s*undefined\s*\}/.test(props))) withoutName.push(path);
-      }
-    }
-    expect(withoutClose).toEqual([]);
-    expect(withoutName).toEqual([]);
+  it('reads opening tags whole: arrows, comparisons, strings and JSX inside props do not end them', () => {
+    const source = [
+      '<Modal isOpen={a > b} onClose={() => close()} variant="dialog" title={<h2>X</h2>}>',
+      '<Modal onClose={() => close()} // the wallet names it\n variant={v} /* named */ label="" />',
+      '<Modal onClose={f} variant="dialog" label={translate(\'s\', \'A > B\')}>',
+      '<Modal isOpen onClose={undefined} className="a>b">',
+      '<ModalButton onClick={f}>',
+    ].join('\n');
+    expect(modalTags(source).map((tag) => [...tag.keys()])).toEqual([
+      ['isOpen', 'onClose', 'variant', 'title'],
+      ['onClose', 'variant', 'label'],
+      ['onClose', 'variant', 'label'],
+      ['isOpen', 'onClose', 'className'],
+    ]);
+    expect(contractProblems(source)).toEqual([
+      'dialog without a label (tag 0)',
+      'dialog without a label (tag 1)',
+      'no onClose (tag 3)',
+    ]);
+  });
+
+  it('opens every Modal with a way back and every dialog with an accessible name', () => {
+    const problems = files.flatMap(({ path, text }) => contractProblems(text).map((problem) => `${path}: ${problem}`));
+    expect(problems).toEqual([]);
+    // the scan sees the callers it guards, the wallet's bank-account dialog among them
+    const selector = files.find((f) => f.path === 'components/order/bank-account-selector.tsx')?.text ?? '';
+    expect(modalTags(selector)[0]?.get('label')).toBe('{dialogTitle}');
   });
 });
+
+// The attributes of every `<Modal …>` opening tag, by name with their raw value. Braces are balanced and quoted
+// strings skipped, so a `>` inside `onClose={() => …}`, a comparison or a JSX `title={<h2>…</h2>}` does not end the
+// tag early.
+function modalTags(text: string): Map<string, string>[] {
+  const tags: Map<string, string>[] = [];
+  for (const match of text.matchAll(/<Modal(?![\w.])/g)) {
+    const attributes = new Map<string, string>();
+    let i = (match.index ?? 0) + match[0].length;
+    while (i < text.length) {
+      // blanks and comments between attributes
+      for (;;) {
+        if (/\s/.test(text[i])) i++;
+        else if (text.startsWith('//', i)) i = text.indexOf('\n', i);
+        else if (text.startsWith('/*', i)) i = text.indexOf('*/', i) + 2;
+        else break;
+      }
+      if (text[i] === '>' || text.startsWith('/>', i)) break;
+      const name = /^[A-Za-z][\w-]*/.exec(text.slice(i))?.[0];
+      if (!name) break;
+      i += name.length;
+      if (text[i] !== '=') {
+        attributes.set(name, '');
+        continue;
+      }
+      const start = ++i;
+      if (text[i] === '"' || text[i] === "'") {
+        i = text.indexOf(text[i], i + 1) + 1;
+      } else {
+        let depth = 0;
+        let quote: string | undefined;
+        do {
+          const c = text[i];
+          if (quote) {
+            if (c === '\\') i++;
+            else if (c === quote) quote = undefined;
+          } else if (c === '"' || c === "'" || c === '`') quote = c;
+          else if (c === '{') depth++;
+          else if (c === '}') depth--;
+          i++;
+        } while (depth > 0 && i < text.length);
+      }
+      attributes.set(name, text.slice(start, i));
+    }
+    tags.push(attributes);
+  }
+  return tags;
+}
+
+const EMPTY = /^(""|''|\{\s*(undefined|''|""|``)\s*\})$/;
+
+// What a Modal call lacks: an onClose, and for a dialog (any call that sets a variant) a non-empty label.
+function contractProblems(text: string): string[] {
+  return modalTags(text).flatMap((tag, index) => {
+    const problems: string[] = [];
+    const onClose = tag.get('onClose');
+    if (onClose === undefined || EMPTY.test(onClose)) problems.push(`no onClose (tag ${index})`);
+    const label = tag.get('label');
+    if (tag.has('variant') && (label === undefined || EMPTY.test(label))) {
+      problems.push(`dialog without a label (tag ${index})`);
+    }
+    return problems;
+  });
+}
