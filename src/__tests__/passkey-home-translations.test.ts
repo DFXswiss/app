@@ -129,7 +129,7 @@ const addedHomeKeys = [
   'Write the words down on paper in this order and check each one. Do not copy them, take a screenshot or store them on a device. Keep the paper safe and never show it to anyone. DFX will never ask for these words.',
   'Done',
   'Address copied',
-  'DFX home',
+  'Wallet home',
   'Currency',
   'Close',
   'Actions',
