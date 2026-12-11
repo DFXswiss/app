@@ -6,6 +6,7 @@ import { AccountMergeEditor } from 'src/components/compliance/account-merge-edit
 import { CollapsibleSection } from 'src/components/compliance/collapsible-section';
 import { LimitRequestModal } from 'src/components/compliance/limit-request-modal';
 import { OnboardingFeeEditor } from 'src/components/compliance/onboarding-fee-editor';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { ReactivateAccount } from 'src/components/compliance/reactivate-account';
 import { RiskStatusEditor } from 'src/components/compliance/risk-status-editor';
 import { OrganizationEditForm } from 'src/components/compliance/organization-edit-form';
@@ -19,7 +20,7 @@ import { canReactivateAccount, DEACTIVATED_STATUS } from 'src/util/account-react
 import { canMergeAccounts } from 'src/util/account-merge.util';
 import { appOrigin } from 'src/util/app-origin';
 import { display, formatBirthday, formatDate, formatDateTime, Primitive, refName } from 'src/util/compliance-helpers';
-import { canManageOnboardingFee } from 'src/util/onboarding-fee.util';
+import { onboardingFeeCapabilities } from 'src/util/onboarding-fee-capability.util';
 import { canEditOrganization, editableOrganizationFields } from 'src/util/organization-edit.util';
 import { canManageRiskStatus } from 'src/util/risk-status.util';
 import { editableTextFields } from 'src/util/user-data-edit.util';
@@ -263,6 +264,9 @@ export function UserDataPanel({
   const [editFormUserDataId, setEditFormUserDataId] = useState<number>();
   const organizationEdit = useOrganizationEdit(userDataId, onAccountAccessChanged);
   const { session } = useAuthContext();
+  // The signed-in staff member of the current session, not the customer shown here: the API tells
+  // whether they may manage the customer's onboarding fee.
+  const { user: staffUser } = useSessionUser();
   const inRouter = useInRouterContext();
   const editFields = editableTextFields(session?.role);
   const mayEditUserData = editFields !== undefined;
@@ -414,7 +418,7 @@ export function UserDataPanel({
             {userDataId !== undefined &&
               rowIsThisAccount &&
               onAccountAccessChanged &&
-              canManageOnboardingFee(session?.role) && (
+              onboardingFeeCapabilities(staffUser).canManageAccountOnboardingFee && (
                 <OnboardingFeeEditor userDataId={userDataId} users={users} onChanged={onAccountAccessChanged} />
               )}
             {userDataId !== undefined &&

@@ -161,7 +161,7 @@ If no credentials are provided during opening, the user will be presented with a
 - DFX Wallet: the passkey wallet of this app (`/wallet`); in the wallet selection it is always offered on
   dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/); opening `/wallet`
   (or one of its subpages) directly needs no flag. The passkey ceremony runs only on a host that the installed
-  `@dfx.swiss/wallet` names as its relying party: the pinned `1.0.0-beta.10` names `app.dfx.swiss`,
+  `@dfx.swiss/wallet` names as its relying party: the pinned `1.0.0-beta.11` names `app.dfx.swiss`,
   `dev-app.dfx.swiss`, `stg-app.dfx.swiss` and `localhost`; on every other host the wallet shows
   "The wallet is not available on this host."
 - Mobile apps
@@ -188,7 +188,7 @@ DFX services supports the following parameters. Note that for the React componen
 
 - User information
 
-  - E-mail (`mail`): user email
+  - E-mail (`mail`): user email; pre-fills the email field of the KYC contact step and of the email form after a purchase. The address is sent only when the user submits and confirms that form
   - Wallet (`wallet`): wallet/client identifier (name or ID), used for sign up, see [API documentation](https://github.com/DFXswiss/backend#initial-wallet-setup-optional) (optional, but recommended)
   - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at every DFX sign-in, also
     of a `wallet` that a later link brings, is kept for later visits, launches and logouts until another invitation
@@ -197,7 +197,10 @@ DFX services supports the following parameters. Note that for the React componen
     invitation to the server; a mail sign-in, a launch or another wallet's sign-in leaves it due (feature
     `walletInvitation`)
   - Referral code (`refcode`): sign-up referral code
-  - Special code (`special-code`): special/promo code
+  - Special code (`special-code`): special/promo code; a logged-in user sees the code and adds it to the account only by confirming it (the login itself does not send it)
+  - KYC personal data (`account-type`, `first-name`, `last-name`, `street`, `house-number`, `zip`, `city`, `country`, `phone`, `organization-name`, `organization-street`, `organization-house-number`, `organization-zip`, `organization-city`, `organization-country`): pre-fill the KYC personal data form; `account-type` is `Personal`, `Organization` or `SoleProprietorship`, the countries are given by symbol (e.g. `CH`) or name. The data are sent only when the user submits the form
+
+  A link is written by whoever sent it, so none of these user parameters changes the account by itself. They apply to the visit that brought them only: unlike the other parameters, they are not stored for a later visit. Parameters an earlier visit stored are dropped when another account logs in.
 
 - Transaction information
 

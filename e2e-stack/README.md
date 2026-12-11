@@ -34,6 +34,13 @@ Mocking happens on two levels at once:
 
 A test therefore cannot structurally reach any real payment provider or other external service, even if application code tried to.
 Scorechain is mocked this way: see `SCORECHAIN_LOC_MOCK` in `env/api.env`.
+Payment links run because the API's `loc` configuration turns its `paymentLinks` and `lightning` switches on
+(DFXswiss/backend#6735, on backend develop). Alchemy, which
+watches the per-quote EVM payment addresses, is a stand-in of the API's `loc` mode that counts every
+address as watched, and the EVM chain nodes answer from the API's in-process JSON-RPC stand-in, so an
+EVM quote gets its own address and its minimum fee here. A pay-in to that address is not simulated: the
+payment-link cases end at the reported transaction, which the API cannot find on its chain and records
+unproven (it answers Sent for it and checks it again later).
 
 A provider that is only switched off here — for example through
 `DISABLED_PROCESSES=*` — is not mocked, and the functions that depend on it are
@@ -180,6 +187,7 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 | `wallet-sync-stg`, `wallet-sync-dev` | their sync services, on the same regtest chain and price mock as `wallet-sync`                                                                          |
 | `wallet-db-stg`, `wallet-db-dev`     | their databases (`images/wallet-db`)                                                                                                                    |
 | `front-api-stg`, `front-api-dev`     | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                     |
+| `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)  |
 | `frontend-stg`, `frontend-dev`       | the app built as `scripts/build.sh stg` / `dev` builds it: hosted API URL, public URL and feature switches                                              |
 | `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
 
@@ -204,13 +212,14 @@ from the checkout every time; there is no prebuilt image of them.
 - `fixtures/regtest.ts`: `payTo(address, sats)` pays from the funding wallet `e2e-funding` (up.sh mines its
   first 101 blocks), `mineBlocks(n)` confirms, `receiverAddress()` and `receivedSats(address)` give an
   address outside the wallet and what arrived there.
-- `fixtures/wallet-api.ts`: reads wallet-api's database (`walletDb`, `walletAccountOfCredential`,
+- `fixtures/wallet-api.ts`: queries wallet-api's database (`walletDb`, `walletAccountOfCredential`,
   `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
-  `waitForAccountSynced`, `waitForSyncJobError`), and switches the outside world:
+  `waitForAccountSynced`, `waitForSyncJobSuccess`, `waitForSyncJobError`), and switches the outside world:
   `whileWalletApiUnreachable(run)` makes front-api's connection to wallet-api fail for the duration of
   `run` (the browser gets front-api's 503 `wallet-api unavailable`), and
   `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
-  (`setPriceMockMode` sets it without a callback). Switch back in a `finally`; the helpers that take a
+  (`setPriceMockMode` sets it without a callback; `whilePriceSeries({ 1: 'error' }, run)` changes only that of the
+  price series of some lengths in days). Switch back in a `finally`; the helpers that take a
   callback do it themselves.
 - `fixtures/bip84.ts`: `regtestReceiveAddress(mnemonic, index)` computes a regtest receive address from
   recovery words without the app or `@dfx.swiss/wallet`, so a test can check exported words against the
@@ -223,7 +232,9 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables.
+starting state; it does not write wallet-api's tables. The one exception is the case with a failing price
+source, which deletes points of the EUR price series so that the sync service asks for the series again,
+and then puts them back.
 
 ## Frontend widget service
 
@@ -275,6 +286,19 @@ payment information (it also serves the sell case that pauses sell at runtime). 
 payment-info case asserts the answer it got and ends there; its other assertions run only once the API
 serves swaps. The swap cases that only render the swap form or its asset lists do not depend on it.
 
+### Payment links on
+
+The API's `loc` configuration switches `paymentLinks` and `lightning` on, as production does (DFXswiss/backend#6735;
+Lightning stays off in its `sellBlockchains`, so `GET /v1/route` lists a payment link's Lightning route only under
+its payment links, not as a sell route), and `compose.yml` opens the payment-link payment gate (`!PaymentLinkPayment` in the
+`DISABLED_PROCESSES` of the api service), so a payment-link case fails on HTTP 404 (routes unmounted) or 503 `TRANSACTIONS_PAUSED`
+instead of passing on it. The `Lightning` process is on as well, so a quote has the Lightning method every quote
+needs and `/pl` shows the pending payment with its quote; `PaymentAddressPool` fills the pool of per-quote EVM
+payment addresses. No payment is settled: the jobs that confirm and forward payments stay off. The public
+screens `/invoice` and `/stickers` find a route, and `/pl` with invoice parameters gets its payment
+(`GET /v1/paymentLink/payment`), only while its owner is open to anonymous invoices (`openToAnonymousInvoices` in
+`specs/fixtures/factories.ts`, a staff setting no customer endpoint writes).
+
 ### Switches
 
 - The API reads its feature flags and service switches from its own `loc` environment configuration,
@@ -286,9 +310,10 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
   risk-status route answers 404 while `UserDataRiskStatus` is off (#1684), the `Buy` and `Sell`
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
-  `env/api.env` as a whole, so it carries the full list (the platform that opens agent pull requests cannot
-  commit `env/api.env`, which holds a throwaway test key). When you change it, update in the same pull request every
-  place that names the enabled processes: its comment there, this README,
+  `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
+  `PaymentAddressPool` for the payment links (the comment there names each with its reason). When you change it,
+  update in the same pull request every place that names the enabled processes: its comment there, the same list in
+  `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
   `DISABLED_PROCESSES` and the process names). A stale list there claims a coverage the run does
   not have (#1684).

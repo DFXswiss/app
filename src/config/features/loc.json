@@ -1,6 +1,13 @@
 {
   "serviceNotice": true,
   "passwordWallet": true,
+  "walletManagement": true,
   "debugQuery": true,
-  "walletInvitation": true
+  "walletInvitation": true,
+  "pwaAppShell": true,
+  "ultra": true,
+  "walletPortfolio": true,
+  "walletExit": true,
+  "hardwareWallets": true,
+  "walletCreateOnError": true
 }

@@ -51,6 +51,11 @@ services:
       E2E_PRICE_MOCK_CONTROL_URL: ${E2E_PRICE_MOCK_CONTROL_URL:-http://price-mock:8081}
       E2E_WALLET_SYNC_URL: ${E2E_WALLET_SYNC_URL:-http://wallet-sync:3001}
       E2E_WALLET_PG_URL: ${E2E_WALLET_PG_URL:-postgres://wallet:wallet@wallet-db:5432/wallet}
+      # The same for wallet-api in DEV (the DEV build of passkey-portfolio.spec.ts; fixtures/wallet-api.ts, env `dev`).
+      E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
+      E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
+      E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}
+      E2E_WALLET_PG_DEV_URL: ${E2E_WALLET_PG_DEV_URL:-postgres://wallet:wallet@wallet-db-dev:5432/wallet}
       E2E_BITCOIND_RPC_URL: ${E2E_BITCOIND_RPC_URL:-http://bitcoind:18443}
       # Matches -rpcauth of the bitcoind service in compose.yml. Regtest play money, not a real credential.
       E2E_BITCOIND_RPC_USER: ${E2E_BITCOIND_RPC_USER:-e2e}
@@ -66,6 +71,9 @@ services:
       E2E_PG_PASSWORD: ${E2E_PG_PASSWORD:-LocalDev2026}
       E2E_PG_DATABASE: ${E2E_PG_DATABASE:-dfx}
       CI: ${CI:-}
+      # Playwright 1.56 applies a context's offline mode to service workers only with this switch; without it the
+      # worker of pwa-shell.spec.ts still reaches the network in the offline case.
+      PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS: '1'
       # Set by scripts/run.sh; the shards of full-stack-e2e.yml pass it empty (its last job runs the route gate once
       # over all shards). Tells the coverage gate that every spec was
       # in scope, so it can require each route to have been navigated to and not just claimed.

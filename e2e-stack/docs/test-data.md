@@ -25,18 +25,23 @@ The `/wallet` unlock-form cases and the payment simulation cases open `http://lo
 
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
-The api service in `compose.yml` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`
-(it overrides the older value in `env/api.env`). `Scorechain`,
-`UserDataRiskStatus`, `Buy`, `Sell` and `SupportDebug` are request-path gates, not jobs, so still no cron runs. Swap stays off through the
-API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
+The api service in `compose.yml` sets
+`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool`
+(it overrides the same value in `env/api.env`). The API's `loc` configuration switches payment links and Lightning on
+(DFXswiss/backend#6735), as in production. `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
+`SupportDebug` and `PaymentLinkPayment` are request-path gates, not jobs. `Lightning` opens the Lightning request
+gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` is the
+one job that runs: every minute it fills the pool of per-quote EVM payment addresses. No job of the processing chain
+runs. Swap stays off through the API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
 
 Elevated API endpoints (Admin / Compliance / Support / RealUnit / Debug) also require staff KYC
 clearance: a non-empty `user_data.verifiedName` plus the account's `user_data.id` in the
 in-memory `staffKycClearance` set. `loginAs` sets `verifiedName` on every call.
-`global.setup.ts` seeds the `staffKycClearance` setting for the seven roles User, Admin, Compliance,
-Support, Marketing, RealUnit and Debug once per test run (the Partner routes do not require it) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
+`global.setup.ts` seeds the `staffKycClearance` setting for the eight roles User, Admin, SuperAdmin,
+Compliance, Support, Marketing, RealUnit and Debug once per test run (a Partner does not need it on the
+Partner routes; an Admin or SuperAdmin does) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
 roles reach gated endpoints/screens instead of being redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**
@@ -194,6 +199,9 @@ the "level 50 but no limit granted" case instead.
 | **Returns** | `{ paymentLinkId, uniqueId, paymentId?, routeId? }`                                                                                                                                                                                                                                                             |
 | **Why SQL** | API `POST /paymentLink` only allows **Lightning** routes and requires free Lightning deposits + `paymentLinksAllowed`. Global EVM deposit seed does not include Lightning, so the API path is usually unavailable. Factory enables `paymentLinksAllowed` and inserts a synthetic Lightning deposit when needed. |
 
+A `deposit_route` the factory creates also gets its `route` label row, as a route the API creates has it: the pay
+request of a payment link reads that label (`link.route.route.label`) and fails with HTTP 500 without it.
+
 ### `createKycStep(userDataId, options?)`
 
 |             |                                                                                                                |
@@ -255,6 +263,7 @@ The self-reference check is deliberately conservative for a key spanning several
 | Full **Sumsub / IdNow** KYC completion                           | External ident providers mocked; use `createKycStep` + SQL `kycLevel`                                                                                                                                                                                                   |
 | Mail **verification codes** after first mail                     | Mail sending disabled; first `PUT /v2/user/mail` applies immediately when mail was null                                                                                                                                                                                 |
 | Real **Lightning** payment-link API path                         | No Lightning deposits from EVM seed; factory uses SQL synthetic Lightning deposit                                                                                                                                                                                       |
+| EVM payment-link **pay-in**                                      | The API assigns the quote its own address and prices it, but no chain node or Alchemy webhook reports a transfer to it; a reported transaction is recorded unproven, never proven                                                                                       |
 | Direct **call_queue** row                                        | Derived view only — set phone status / AML reason                                                                                                                                                                                                                       |
 | Mail-login + **TOTP** second factor                              | Staff/mail login with TOTP is not automated here. Elevated (KYC-gated) access via `loginAs` for Admin/Compliance/Support/RealUnit **is** reliable after global.setup seeds staff KYC clearance — only the mail+TOTP path remains unautomated.                           |
 | Payout / batch **Complete** with on-chain `txId` from real chain | No blockchain nodes; factory sets placeholder `txId` / amounts for UI only                                                                                                                                                                                              |

@@ -5,11 +5,13 @@ const mockReadBalances = jest.fn();
 const mockSendMessage = jest.fn();
 const mockRouterNavigate = jest.fn();
 let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockchains?: string[] };
+let mockAuth: { isInitialized: boolean; session?: { account: number } };
 let mockIsUsedByIframe = false;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
   useSessionContext: () => mockSession,
+  useAuthContext: () => mockAuth,
 }));
 
 jest.mock('../contexts/balance.context', () => ({
@@ -140,6 +142,7 @@ describe('AppHandlingContextProvider', () => {
     sessionStorage.removeItem(LAUNCH_CREDENTIALS_KEY);
     window.history.pushState({}, '', '/');
     mockSession = { isInitialized: true, isLoggedIn: false, availableBlockchains: ['Bitcoin', 'Ethereum'] };
+    mockAuth = { isInitialized: true, session: undefined };
     mockIsUsedByIframe = false;
   });
 
@@ -225,8 +228,12 @@ describe('AppHandlingContextProvider', () => {
         mail: 'customer@example.com',
       });
       expect(mockReadBalances).toHaveBeenCalledWith('BTC:1');
-      expect(storedQueryParams()).toMatchObject({ wallet: 'Partner', mode: 'partner' });
-      expect(storedQueryParams()?.session).toBeUndefined();
+      expect(storedQueryParams()).toEqual({
+        wallet: 'Partner',
+        mode: 'partner',
+        blockchain: 'Ethereum',
+        balances: 'BTC:1',
+      });
       expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://app.coinsnap.io/done');
       expect(localStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
       expect(storedQueryParams()).not.toHaveProperty('redirectUri');
@@ -320,37 +327,28 @@ describe('AppHandlingContextProvider', () => {
       expect(mockReadBalances).toHaveBeenCalledWith(undefined);
     });
 
-    it('keeps the launch address and signature for this tab only, out of the address bar', async () => {
+    // SEC-084: a launch signature is used for the launch login only, never kept to sign in again.
+    it('keeps the launch address and signature nowhere and removes them from the address bar', async () => {
       window.history.pushState({}, '', '/sell?address=addr&signature=sig&pubkey=pk&amount-in=0.1');
 
       await renderProvider();
 
-      expect(JSON.parse(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY) as string)).toEqual({
-        address: 'addr',
-        signature: 'sig',
-        pubkey: 'pk',
-      });
+      expect(ctx.params).toMatchObject({ address: 'addr', signature: 'sig', pubkey: 'pk' });
+      expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
       expect(localStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
+      const sessionValues = Array.from({ length: sessionStorage.length }, (_, i) =>
+        sessionStorage.getItem(sessionStorage.key(i) as string),
+      );
+      expect(sessionValues.join('\n')).not.toContain('sig');
       expect(storedQueryParams()).toMatchObject({ amountIn: '0.1' });
       expect(storedQueryParams()).not.toHaveProperty('signature');
       expect(window.location.search).toBe('');
     });
 
-    it('keeps no launch credentials for an address without a signature', async () => {
-      window.history.pushState({}, '', '/sell?address=addr');
+    it('removes the launch credentials an older version kept in this tab', async () => {
+      sessionStorage.setItem(LAUNCH_CREDENTIALS_KEY, JSON.stringify({ address: 'addr', signature: 'sig' }));
 
       await renderProvider();
-
-      expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
-    });
-
-    it('drops the launch credentials on logout', async () => {
-      mockSession = { ...mockSession, isLoggedIn: true };
-      window.history.pushState({}, '', '/sell?address=addr&signature=sig');
-      const result = await renderProvider();
-      expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).not.toBeNull();
-
-      await setLoggedIn(result, false);
 
       expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
     });
@@ -1001,12 +999,12 @@ describe('AppHandlingContextProvider', () => {
 
       await setLoggedIn(result, false, options);
 
+      // the next sign-in after a forced logout may be another customer: the mail and special code of the
+      // attributes do not pre-fill that customer's forms (SEC-075)
       expect(ctx.params).toEqual({
         mode: 'partner',
         wallet: 'Partner',
-        specialCode: 'CODE',
         lang: 'de',
-        mail: 'customer@example.com',
       });
       expect(ctx.widgetPersonalIban).toBe('frick');
       expect(storedQueryParams()).toBeUndefined();
@@ -1030,7 +1028,9 @@ describe('AppHandlingContextProvider', () => {
       expect(storedQueryParams()).toBeUndefined();
     });
 
-    it('keeps no launch credentials from the widget attributes', async () => {
+    it('keeps no launch credentials from the widget attributes and removes those an older version kept', async () => {
+      sessionStorage.setItem(LAUNCH_CREDENTIALS_KEY, JSON.stringify({ address: 'addr', signature: 'sig' }));
+
       await renderProvider({ isWidget: true, params: widgetParams });
 
       expect(ctx.params).toMatchObject({ address: 'addr', signature: 'sig' });
