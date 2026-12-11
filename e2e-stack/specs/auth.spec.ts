@@ -1,7 +1,7 @@
 /**
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
- *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/tx/:txid,
+ *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/ultra, /wallet/tx/:txid,
  *   /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
@@ -1332,10 +1332,15 @@ test.describe('Auth area e2e', () => {
     const href = required(await link.getAttribute('href'), 'own tab link');
     expect(new URL(href).searchParams.get('invite')).toBe(walletName);
 
-    // The frame's storage is the embedder's partition: the app opened top-level in this browser holds no invitation.
+    // A real browser keeps the frame's storage apart from the app's own tab. Playwright switches that partitioning
+    // off, so the invitation the frame stored is removed: the tab can only have it from the link. A tab loaded after
+    // that finds none.
     await isolateContextFromExternalHosts(page.context());
     const probe = await page.context().newPage();
     await probe.goto(`${frontend}/?feature=Passkey&lang=en`);
+    await expect(probe.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
+    await probe.evaluate(() => window.localStorage.removeItem('dfx.srv.queryParams'));
+    await probe.reload();
     await expect(probe.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
     expect(await storedInvite(probe)).toBeUndefined();
     await probe.close();
@@ -1372,6 +1377,7 @@ test.describe('Auth area e2e', () => {
     '/wallet/send',
     '/wallet/send/address',
     '/wallet/sell',
+    '/wallet/ultra',
   ]) {
     test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
       await ensurePasskeyPage();
@@ -1651,9 +1657,8 @@ test.describe('Auth area e2e', () => {
 
     const email = testEmail('auth-invite');
     await page.goto(`/login/mail?invite=${encodeURIComponent(walletName)}`);
-    await page.waitForLoadState('networkidle');
-    expect(new URL(page.url()).searchParams.get('invite')).toBeNull();
     await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => new URL(page.url()).searchParams.get('invite')).toBeNull();
     await page.getByPlaceholder('example@mail.com').fill(email);
 
     const mailPost = page.waitForResponse((response) => {
@@ -1685,7 +1690,8 @@ test.describe('Auth area e2e', () => {
 
     const account = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
     trackRow('user_data', account.id);
-    await expectWalletInvitation(account.id, referrer.userDataId);
+    // a mail login creates an account without a wallet, so without a user
+    await expectWalletInvitation(account.id, referrer.userDataId, false);
   });
 
   // A partner wallet that launches the app with address and signature after the visitor opened an invitation link

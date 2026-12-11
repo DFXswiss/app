@@ -89,6 +89,25 @@ it('renders the chart it is given under the total, inside the card', () => {
   expect(chart.compareDocumentPosition(hide)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
+it('shows the portfolio chart at once on the collapsed card and says syncing instead of a total', () => {
+  const props = {
+    currency: 'CHF' as const,
+    chart: <div data-testid="chart-slot" />,
+    expanded: false,
+    onExpandedChange: jest.fn(),
+    onSettings: jest.fn(),
+    onHome: jest.fn(),
+  };
+  const view = render(<PasskeyWalletCard {...props} chartAlways syncing />);
+  expect(screen.getByTestId('chart-slot')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Total balance Syncing…' })).toBeInTheDocument();
+  expect(screen.queryByText('Not available yet')).not.toBeInTheDocument();
+  // A total wallet-api names wins over the syncing note.
+  view.rerender(<PasskeyWalletCard {...props} chartAlways syncing total={5} />);
+  expect(screen.queryByText('Syncing…')).not.toBeInTheDocument();
+  expect(screen.getByText('5')).toBeInTheDocument();
+});
+
 it('navigates home only on an unmodified left click', () => {
   const onHome = jest.fn();
   render(
@@ -136,6 +155,22 @@ it('blocks an unmodified home click while busy but preserves modified clicks', (
     expect(modified.defaultPrevented).toBe(false);
   }
   expect(onHome).not.toHaveBeenCalled();
+});
+
+it('focuses Settings only when the user came back from a page the settings opened', () => {
+  const props = {
+    currency: 'CHF' as const,
+    expanded: false,
+    onExpandedChange: jest.fn(),
+    onSettings: jest.fn(),
+    onHome: jest.fn(),
+  };
+  const first = render(<PasskeyWalletCard {...props} />);
+  expect(screen.getByRole('button', { name: 'Settings' })).not.toHaveFocus();
+  first.unmount();
+
+  render(<PasskeyWalletCard {...props} focusSettings />);
+  expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
 });
 
 it('offers exactly Receive and Send and disables both while busy', () => {
