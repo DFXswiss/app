@@ -19,7 +19,18 @@
  */
 
 import type { Locator, Page } from '@playwright/test';
-import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, queryOne, required, test } from './fixtures';
+import {
+  apiGet,
+  apiPut,
+  expect,
+  gotoWithSession,
+  loginAs,
+  normPath,
+  openScreen,
+  queryOne,
+  required,
+  test,
+} from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
 
 /** Routes owned by this lane's RealUnit half (17 paths). */
@@ -459,6 +470,27 @@ test.describe('RealUnit area', () => {
     expect(row.deactivatedAt, 'the deactivation is stored').not.toBeNull();
   }
 
+  test('the API refuses a quote deactivation by the RealUnit role and a plain User', async () => {
+    const quoteId = await seedWaitingForPaymentBuyQuote();
+
+    for (const role of ['User', 'RealUnit'] as const) {
+      const { jwt } = await loginAs(role);
+      let status: number | undefined;
+      await apiPut(`realunit/admin/quotes/${quoteId}/deactivate`, undefined, {
+        jwt,
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      expect(status, `PUT admin/quotes/:id/deactivate as ${role}`).toBe(403);
+    }
+
+    const row = await queryOne<{ deactivatedAt: string | Date | null }>(
+      `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
+      [quoteId],
+    );
+    expect(required(row, 'the seeded quote must still exist').deactivatedAt).toBeNull();
+  });
+
   test('Compliance sees Deactivate and Confirm Payment on a seeded quote and deactivates it', async ({ page }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
     const { jwt } = await loginAs('Compliance');
@@ -631,7 +663,7 @@ test.describe('RealUnit area', () => {
 
   // The screen reads the name-check batch on open (GET /v1/realunit/compliance/name-check), a staff read the API serves
   // to Compliance: the screen shows its search UI and the empty copy without an error hint. It does not prove the
-  // search, the list or the screening (a screening is a change the API refuses while realUnit is off).
+  // search, the list or the screening.
   test('/realunit/compliance list shows its search UI and loads the name-check state', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
