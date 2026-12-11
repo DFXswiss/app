@@ -144,7 +144,8 @@ The feature switches of this app are in `src/config/features/`, one file per env
 the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with the environment they build for
 (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
 The deploy workflows, PR CI, the deploy by hand and a local `npm run build`, `build:dev` or `build:stg` build through
-these scripts. The images of the full-stack harness set `loc` themselves. Without that variable only a development run
+these scripts. The images of the full-stack harness set `loc` themselves, except the STG and DEV builds of the hosted
+relying parties (`frontend-stg`, `frontend-dev`), which set `stg` and `dev`. Without that variable only a development run
 and Jest use `loc.json` (`npm start` and every other local start, also those against a hosted API, and Jest); every
 other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
 
@@ -158,7 +159,11 @@ is excluded). A build whose environment has no file stops. Code reads a switch o
 are not feature switches: they stay in the build environment. No unit test pins the value of a switch. The end-to-end
 and visual tests build with `loc.json` and test a feature in the state it has there (for example the service notice on
 `/sell` and `/swap`), so switching a feature on or off in Develop, Staging or Production changes only `dev.json`,
-`stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request.
+`stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request. The
+exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
+with `stg.json` and `dev.json`, and `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
+`walletPortfolio` on. A pull request that changes `stg.json` or `dev.json` changes those cases with it where the
+switch matters to them.
 
 #### The DFX feature configuration model
 
