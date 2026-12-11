@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { DESK_CREDENTIAL_BYTES, deskBase64Url, installDeskAuthenticator } from '../passkey-desk-authenticator';
 import { installPasskeyBrandAssets } from './passkey-brand-assets';
+import { portfolioRoute } from './passkey-portfolio';
 import { receiveScan } from './passkey-wallet';
 
 // The desk runs against wallet-api (front-api /v1/wallet/*). On localhost walletApiBitcoinNetwork()
@@ -285,6 +286,8 @@ async function installDeskRoutes(page: Page): Promise<void> {
     const path = url.pathname;
     const method = request.method();
     if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, BITCOIN_ONLY);
+    const portfolio = portfolioRoute(url, method);
+    if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
     if (method === 'POST' && path.endsWith('/register/finish')) return fulfillJson(route, DESK_SESSION);
     if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);
