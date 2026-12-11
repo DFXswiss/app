@@ -155,6 +155,24 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `e2e-stack/specs/support-debug.spec.ts` writes `["SupportDebug"]` into the `disabledProcess` setting row as the
   starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
   answer for a switched-off endpoint, not how an operator switches it off in a deployed environment.
+- **The Partner Wallets visuals supply the wallet and the API answers themselves.** `e2e/partner-dashboard.spec.ts`
+  injects an EIP-1193 provider and fulfils `GET /v1/auth/challenge`, `POST /v1/auth/signIn` and
+  `GET /v2/kyc/client/payments/summary` with fixtures derived from the requested days, currency and granularity for
+  every captured data, loading, expiry and sign-in state, so a green run proves that the screen renders those answers,
+  not wallet-extension behaviour, company authentication, the API's summary calculation or tenant isolation.
+- **The full-stack Partner Wallets case seeds company wallets, customer links and payments by SQL.**
+  `e2e-stack/specs/partner-dashboard.spec.ts` signs the real API challenge with the injected EIP-1193 wallet fixture
+  (an ethers key in place of the extension). As starting state it inserts three dedicated company `wallet` rows (one
+  with two customers, one with a customer and a distinctive payment of another tenant, one without customers), points
+  the customers' `user.walletId` at them, and writes with `createTransaction` a completed CHF buy, completed CHF and EUR
+  sells, a completed USD buy, a completed swap without an amount, a pending sell and a row older than 365 days, each
+  with its `transaction.created` set 2, 40, 200 or 400 days back so the real API decides the 30-, 90- and 365-day
+  windows. For the load error and its retry it adds `PartnerPaymentSummary` to the `disabledProcess` setting row, waits
+  at most 75 seconds for the API to answer 503, and restores the row in a `finally`; every customer link, wallet and
+  tracked row is restored or removed afterwards. Out-of-order answers, a genuinely expired company session and the
+  switched-off build are covered only by the mocked tests. A green run does not prove a real extension, partner
+  onboarding, how payments arrive and are processed, the migration chain, or how an operator writes
+  `disabledProcess` in a deployed environment.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes
@@ -1645,8 +1663,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
-  risk-status, buy-gate, sell-gate and debug-endpoint processes, and the payment-link processes of the "Known
-  gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool`, set for the api service in
+  risk-status, buy-gate, sell-gate, debug-endpoint and partner-summary processes, and the payment-link processes of the "Known
+  gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!PartnerPaymentSummary`, set for the api service in
   `e2e-stack/compose.yml`, which overrides the same value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
@@ -2195,16 +2213,17 @@ All six points below concern the full-stack harness.
   prove it. The account merge is driven: `e2e-stack/specs/sell-swap.spec.ts` ("an invitation link before a partner launch whose
   account is merged…") merges an invited launch account into a verified one through the merge mail.
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool` (`e2e-stack/compose.yml`, which
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!PartnerPaymentSummary` (`e2e-stack/compose.yml`, which
   overrides `e2e-stack/env/api.env`); what that switches off in the API is described in the companion document
   there — every process-gated cron job but the payment address pool — so the processing chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
   interaction, HTTP, validation, authorisation, persistence, display. (A cron without a `process` field
   is not covered by that switch and keeps running — see the companion document in `DFXswiss/backend`.)
-  Eight processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
+  Nine processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
   `SCORECHAIN_LOC_MOCK_DELAY_MS`), so no provider is called; `UserDataRiskStatus` only opens the
   risk-status endpoint, `Buy` and `Sell` only open the request gates of the buy and sell routes, and
-  `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`; `PaymentLinkPayment` opens
+  `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`, and
+  `PartnerPaymentSummary` only opens the partner summary `GET /v2/kyc/client/payments/summary`; `PaymentLinkPayment` opens
   the request gate of payment-link payments: the pay request (`GET /v1/lnurlp/:id`, `GET /v1/paymentLink/payment`),
   creating and confirming a payment (`POST /v1/paymentLink/payment`, `PUT /v1/paymentLink/payment/confirm`, which
   sets `isConfirmed`) and the lnurlp callback, tx, wait and cancel routes with their activation requests;

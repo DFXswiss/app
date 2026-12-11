@@ -77,12 +77,19 @@ const lazyScreenLoads = Array.from(
   ),
   (match) => ({ path: match[1], exportName: match[2] ?? 'default' }),
 );
-const screenStubs = new Map<string, Record<string, () => null>>();
+const screenStubs = new Map<string, Record<string, () => JSX.Element | null>>();
 for (const { path } of lazyScreenLoads) {
   if (screenStubs.has(path)) continue;
   const source = readFileSync(join(__dirname, `../${path}.tsx`), 'utf8');
   const names = Array.from(source.matchAll(/^export (?:function|const|class) (\w+)/gm), (match) => match[1]);
-  const stubs = Object.fromEntries(['default', ...names].map((name) => [name, () => null]));
+  const stubs = Object.fromEntries(
+    ['default', ...names].map((name) => [
+      name,
+      path === 'screens/partner-dashboard.screen' && name === 'default'
+        ? () => <div data-testid="partner-dashboard-screen" />
+        : () => null,
+    ]),
+  );
   screenStubs.set(path, stubs);
   jest.doMock(`../${path}`, () => ({ __esModule: true, ...stubs }));
 }
@@ -316,6 +323,43 @@ describe('App routes', () => {
 
       FeatureFlags.debugQuery = false;
       expect(() => featureRoute('debugQuery')).toThrow(Response);
+    });
+  });
+
+  describe('switch partnerDashboard', () => {
+    const original = FeatureFlags.partnerDashboard;
+
+    afterEach(() => {
+      FeatureFlags.partnerDashboard = original;
+    });
+
+    function loadPartnerDashboardRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'partner-dashboard').loader as (
+        args: LoaderFunctionArgs,
+      ) => unknown;
+      return loader({ request: new Request('https://app.example/partner-dashboard'), params: {} });
+    }
+
+    it('opens /partner-dashboard with its screen while the switch is on', async () => {
+      FeatureFlags.partnerDashboard = true;
+
+      expect(loadPartnerDashboardRoute()).toBeNull();
+      const { unmount } = render(<>{findRoute(Routes as RouteObject[], 'partner-dashboard').element}</>);
+      expect(await screen.findByTestId('partner-dashboard-screen')).toBeInTheDocument();
+      unmount();
+    });
+
+    it('answers /partner-dashboard like an unknown path while the switch is off', () => {
+      FeatureFlags.partnerDashboard = false;
+
+      let thrown: unknown;
+      try {
+        loadPartnerDashboardRoute();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
     });
   });
 

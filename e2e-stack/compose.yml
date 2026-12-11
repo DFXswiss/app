@@ -59,9 +59,11 @@ services:
       # page /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess
       # setting), and three for the payment links: PaymentLinkPayment is the request gate of the payment-link routes, Lightning the
       # switch of the Lightning method every payment-link quote needs, and PaymentAddressPool the minute job that fills
-      # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy).
+      # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy), and
+      # PartnerPaymentSummary, the request gate of GET /v2/kyc/client/payments/summary for /partner-dashboard
+      # (partner-dashboard.spec.ts switches it off once on purpose through the disabledProcess setting).
       # env/api.env carries the same list; change both together.
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!PartnerPaymentSummary"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
     # unhandled rejection for the whole run, including ones introduced later, which is exactly the

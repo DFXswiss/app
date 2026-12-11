@@ -142,6 +142,7 @@ const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
 const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
 const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
+const PartnerDashboardScreen = lazyScreen(() => import('./screens/partner-dashboard.screen'));
 
 setupLanguages();
 
@@ -582,6 +583,12 @@ export const Routes = [
             <AdminHardwareKeysScreen />
           </HardwareKeyGate>,
         ),
+      },
+      {
+        path: 'partner-dashboard',
+        // switch partnerDashboard: while it is off, the path answers like an unknown one
+        loader: () => featureRoute('partnerDashboard'),
+        element: withSuspense(<PartnerDashboardScreen />),
       },
       {
         path: 'sitemap',
