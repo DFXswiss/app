@@ -119,6 +119,7 @@ describe('exactFeatureFlags', () => {
       hardwareWallets: false,
       walletCreateOnError: true,
       walletReload: true,
+      walletTradePages: false,
       complianceCustomerBankData: true,
     };
 
@@ -141,6 +142,7 @@ describe('checkedFeatureFlags', () => {
       hardwareWallets: true,
       walletCreateOnError: false,
       walletReload: true,
+      walletTradePages: true,
       complianceCustomerBankData: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -158,6 +160,7 @@ describe('checkedFeatureFlags', () => {
       hardwareWallets: true,
       walletCreateOnError: false,
       walletReload: true,
+      walletTradePages: true,
       complianceCustomerBankData: false,
     });
     expect(flags).not.toBe(config);
@@ -247,6 +250,11 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletCreateOnError to true or false',
     ],
     [
+      'a configuration without the wallet trade pages switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletTradePages').map((name) => [name, true])),
+      'Feature configuration of test does not set walletTradePages to true or false',
+    ],
+    [
       'a configuration without the walletReload switch',
       {
         serviceNotice: true,
@@ -265,20 +273,9 @@ describe('checkedFeatureFlags', () => {
     ],
     [
       'a configuration without the compliance customer bank data switch',
-      {
-        serviceNotice: true,
-        passwordWallet: true,
-        walletManagement: true,
-        debugQuery: true,
-        walletInvitation: true,
-        pwaAppShell: true,
-        ultra: true,
-        walletPortfolio: true,
-        walletExit: true,
-        hardwareWallets: true,
-        walletCreateOnError: true,
-        walletReload: true,
-      },
+      Object.fromEntries(
+        FEATURE_FLAG_NAMES.filter((name) => name !== 'complianceCustomerBankData').map((name) => [name, true]),
+      ),
       'Feature configuration of test does not set complianceCustomerBankData to true or false',
     ],
     [
@@ -368,6 +365,7 @@ describe('checkedFeatureFlags', () => {
         hardwareWallets: false,
         walletCreateOnError: true,
         walletReload: true,
+        walletTradePages: true,
         complianceCustomerBankData: true,
         passkey: true,
       },
