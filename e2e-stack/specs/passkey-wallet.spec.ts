@@ -665,7 +665,9 @@ test.describe('Passkey wallet with wallet-api', () => {
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
       await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
       await page.getByRole('button', { name: 'Back' }).click();
-      await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.');
+      await expect(page.getByRole('alert')).toHaveText(
+        'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
+      );
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     });
 
@@ -684,7 +686,10 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     await whileWalletApiUnreachable(async () => {
       await page.getByRole('button', { name: 'Log in' }).click();
-      await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.', { timeout: 30_000 });
+      await expect(page.getByRole('alert')).toHaveText(
+        'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
+        { timeout: 30_000 },
+      );
     });
 
     // The welcome step of the entry screen: the name the visitor gives becomes a new passkey and a new account of the
@@ -806,7 +811,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have an account?')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
 
