@@ -1072,6 +1072,45 @@ owner's decision whether the wallet gets entries of its own): the KYC steps and 
 session (`/login`), the personal IBAN of a buy (`/buy/personal-iban`), missing personal data of a sell (`/profile`),
 and the support issue and `/connect` of adding a bank account (`src/components/payment/add-bank-account.tsx`).
 
+## Password wallets are equal to PRF wallets
+
+**A password wallet is a full passkey wallet.** This is binding, decided by the owner on 2026-12-11, and every review
+checks it: "Password-protected wallets must be absolutely equal to passkey wallets. With a passkey that has PRF, the PRF
+module signs (unlocks the key material); with a passkey without PRF, the password signs." The same rule is in the
+CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet`).
+
+1. An account of the passkey wallet keeps its seed in one of two ways (wallet-api `seedProtection`): `prf`, derived from
+   the PRF output of the passkey, or `password`, a ciphertext opened with the personal password (switch
+   `passwordWallet`). The two differ in one thing only: the factor that unlocks the secrets. Every feature, screen,
+   route, settings entry and capability of the wallet is there for both alike, behind the same switch.
+2. Where a feature needs a key to encrypt, open or sign (the wallet seed, imported seeds, imported private keys, every
+   later secret), the key derived from the password (`PasswordWallet.slotKey()`, a `passphrase` slot) takes the role
+   that the PRF slot key (a `passkey-prf` slot) has for an account with PRF. Where a PRF account confirms with its
+   passkey, a password account enters its password, as the recovery words already do. When the key a feature needs is
+   not in memory (for example after "Keep the wallet unlocked on this device", which keeps no password key), the
+   feature asks for the factor; it does not disappear.
+3. In this app, a session the password opens (`openWithPassword` and `openFromDevice` in `wallet-client.ts`, a restored
+   password session in `passkey-reload.ts`) carries everything a session of a PRF sign-in (`open()`) carries, the
+   further wallets (`wallets`) included. `open.password` decides only which factor a screen asks for and shows the
+   screens of the password itself; it never hides another feature.
+4. A violation is anything that leaves a password account with less than a PRF account: a feature, screen, route,
+   menu or settings entry that depends on PRF, on the slot key, on the login state `unlocked`, on
+   `seedProtection === 'prf'` or on a `passkey-prf` slot without the same path for a password account; a feature
+   hidden, disabled or refused for a password account, also through an error that names PRF; and a step where a
+   password account has to enter its factor while a PRF account does not need its own.
+5. Allowed differences are only those of the factor itself: registering as a password account, setting, entering and
+   changing the password, "Keep the wallet unlocked on this device", and the password field where a PRF account sees
+   the passkey prompt. Any other difference needs a decision of the owner, written into this section.
+6. A pull request that adds or changes a wallet feature states in its body how a password account gets it, or that the
+   feature needs no key and no login state. Its tests run the feature with a PRF session and with a password session.
+   A screen that differs between the two (a password field instead of a passkey prompt) has a baseline for each (see
+   [Passkey wallet coverage](#passkey-wallet-coverage)).
+7. Reviews report every violation as a defect, also one that a change only keeps or copies. The violations that existed
+   when this rule was written are listed in pull request #1906. They are fixed in pull requests of their own, and the
+   sections of this file that describe them ([Reload of the passkey wallet](#reload-of-the-passkey-wallet)) describe
+   today's state, not an exception. No new one may be added; a pull request that changes such a place brings it in
+   line or declares the deviation (see [Deviating from these guidelines](#deviating-from-these-guidelines)).
+
 ## Installable app
 
 The wallet is installable as an app (Add to Home Screen, Install app). `/wallet` and its subpages are served from
