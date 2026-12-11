@@ -25,6 +25,7 @@ export const FEATURE_FLAG_NAMES = [
   'hardwareWallets', // Ledger, Trezor and BitBox02 accounts in the wallet (/wallet/hardware): route, menu entry and requests
   'walletCreateOnError', // passkey login: "Open a new account" on the error card of a failed login; off means only Try again
   'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
+  'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
   // EUR and CHF balances in the passkey wallet. Switching it on in stg and prd needs the regulatory and contractual
   // check of the fiat balance function first.
   'fiatBalances',

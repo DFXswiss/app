@@ -19,7 +19,8 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   ultra: `${WALLET_ROOT}/ultra`,
 };
 
-// Back on a page returns to this one: the QR or camera page for an address or old bank URL, /wallet for those pages.
+// Back on a page returns to this one: the QR or camera page for an address page and for Buy (opened from Receive) and
+// Sell (opened from Send), /wallet for those pages.
 export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   receive: 'home',
   'receive-address': 'receive',
@@ -34,10 +35,10 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
 export const WALLET_TITLES: Record<WalletSubpage, string> = {
   receive: 'Receive',
   'receive-address': 'Receive Bitcoin to my address',
-  buy: 'Receive',
+  buy: 'Buy',
   send: 'Send',
   'send-address': 'Send Bitcoin to an address',
-  sell: 'Send',
+  sell: 'Sell',
   ultra: 'DFX Ultra',
 };
 

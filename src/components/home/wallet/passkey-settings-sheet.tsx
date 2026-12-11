@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useEffect, useRef, type JSX } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
@@ -101,6 +101,14 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   const refreshResult = props.noteKind === 'refresh';
   const diagnosticsResult = props.noteKind === 'diagnostics';
   const statusResult = props.noteKind === 'status';
+  const alertText = props.note && !refreshResult && !diagnosticsResult && !statusResult ? props.note : undefined;
+  // The error of a failed action sits at the top of the sheet while its button may be far below (Reload data on a
+  // phone), so a new sentence is scrolled into view, as in the words sheet; scroll-mt keeps it clear of the sticky
+  // title (84px, see passkey-words-sheet.tsx).
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (alertText) alertRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [alertText]);
   return (
     <PasskeySheet title={t('Settings')} onClose={props.onClose} busy={props.busy}>
       <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4">
@@ -112,9 +120,9 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
         </div>
       </div>
-      {props.note && !refreshResult && !diagnosticsResult && !statusResult && (
-        <p role="alert" className="my-3 break-all text-dfxRedBlue-400">
-          {t(props.note)}
+      {alertText && (
+        <p ref={alertRef} role="alert" className="my-3 scroll-mt-[84px] break-all text-dfxRedBlue-400">
+          {t(alertText)}
         </p>
       )}
       <h3 className={group}>{t('Display')}</h3>

@@ -18,10 +18,12 @@ const WALLET_TARGET = /^(WALLET_ROOT|WALLET_FIAT_BALANCE|WALLET_PATHS(\.\w+|\[.+
 // The only targets outside /wallet that stay, each with its reason. A new exit into the main app needs the owner's
 // decision; another site the check cannot read from a variable is declared here with the site it goes to.
 export const ALLOWED_EXITS: Record<string, string> = {
-  // Buy and Sell hand off to /buy and /sell of the DFX API screens (type DfxPath). Their own wallet pages
-  // /wallet/buy and /wallet/sell are the separate task "own pages /wallet/buy and /wallet/sell".
-  'passkey-desk.tsx navigate(target)': 'Buy/Sell hand-off, handled by the buy/sell task',
-  'passkey-desk.tsx navigate(target, { replace: true })': 'Buy/Sell hand-off, handled by the buy/sell task',
+  // Buy and Sell open the wallet's own pages /wallet/buy and /wallet/sell. Only while the feature switch
+  // walletTradePages is off (Staging and Production until it is switched on) do the tiles keep the earlier hand-off
+  // to the app's /buy and /sell (LEGACY_TRADE_PATHS); passkey-desk.test.tsx tests both positions.
+  'passkey-desk.tsx navigate(LEGACY_TRADE_PATHS[target])': 'Buy/Sell hand-off while walletTradePages is off',
+  'passkey-desk.tsx navigate(LEGACY_TRADE_PATHS[target], { replace: true })':
+    'Buy/Sell hand-off while walletTradePages is off',
   // A transaction opens on a public block explorer in a new tab: another site, not the main app.
   'passkey-tx-detail.tsx href={explorer}': 'external block explorer',
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
@@ -139,13 +141,20 @@ describe('the passkey wallet has no way into the main app', () => {
     expect(exits).toEqual([]);
   });
 
-  it('keeps each declared exit in use, and the Buy/Sell hand-off limited to /buy and /sell', () => {
+  it('keeps each declared exit in use, and the Buy/Sell hand-off limited to /buy and /sell behind the switch', () => {
     for (const key of Object.keys(ALLOWED_EXITS)) {
       const [name, ...expression] = key.split(' ');
       const text = readFileSync(join(WALLET_DIR, name), 'utf8').replace(/\s+/g, ' ');
       expect(text).toContain(expression.join(' '));
     }
-    expect(readFileSync(join(WALLET_DIR, 'passkey-desk.tsx'), 'utf8')).toContain("type DfxPath = '/buy' | '/sell';");
+    const desk = readFileSync(join(WALLET_DIR, 'passkey-desk.tsx'), 'utf8').replace(/\s+/g, ' ');
+    expect(desk).toContain(
+      "const LEGACY_TRADE_PATHS: Record<TradePage, '/buy' | '/sell'> = { buy: '/buy', sell: '/sell' };",
+    );
+    // The hand-off runs only inside the branch of the switch being off.
+    expect(desk).toContain(
+      "if (!FeatureFlags.walletTradePages) { if (origin === 'tile') navigate(LEGACY_TRADE_PATHS[target]); else navigate(LEGACY_TRADE_PATHS[target], { replace: true }); return; }",
+    );
   });
 
   // Mutation proof: each form of a way out that the check must catch, in a file of its own.
