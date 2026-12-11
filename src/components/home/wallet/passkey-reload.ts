@@ -250,9 +250,9 @@ function answerWithin<T>(answer: Promise<T>, ms: number): Promise<T> {
 
 // The session the last load of this browser kept, checked with wallet-api; undefined asks for the passkey. An entry that
 // ended, does not open, or whose token wallet-api refuses is removed. When wallet-api cannot answer (network, 5xx, 408,
-// 429, no answer within RESTORE_CHECK_MS), the entry stays for the next load and this load asks for the passkey. A password wallet comes back without keys
-// (`password` unset): its password step or its device unlock follows. A lock while the restore runs wins: it opens
-// nothing.
+// 429, no answer within RESTORE_CHECK_MS), the entry stays for the next load and this load asks for the passkey. A
+// password wallet comes back without keys (`password` unset): its password step or its device unlock follows. A lock
+// while the restore runs wins: it opens nothing.
 export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   await queue;
   const started = removals;

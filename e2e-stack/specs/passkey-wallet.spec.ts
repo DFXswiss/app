@@ -10,7 +10,7 @@
  *
  * Covered: registration and login with the passkey, no way into the main app before and after the unlock, Receive (unconfirmed and confirmed, valued at the price
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
- * confirmation,the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed), more
+ * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
  * with Try again, Receive without an address while wallet-api names no receive index, the passkey status and a
  * diagnostic from Settings, the recovery phrase checked against the shown address, the public data of "Open your
