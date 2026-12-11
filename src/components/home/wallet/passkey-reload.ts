@@ -1,22 +1,28 @@
 import type { KeyRing, KeyValueStore } from '@dfx.swiss/wallet';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 
 // A page reload, or a new tab of the same browser, keeps the open wallet as long as its wallet-api session is valid
-// (owner directive of 2026-12-10): no passkey prompt just for reloading.
+// (owner directive of 2026-12-10): no passkey prompt just for reloading. Switch `walletReload`: while it is off nothing
+// is kept, no restore runs, and an entry an earlier build kept is removed at the start of the app.
 //
 // What this browser keeps, in the wallet's IndexedDB store (the store of wallet-client.ts), one entry per browser:
 // - the wallet-api session token, the passkey id and the account id of the open session, and when the entry ends;
-// - for a wallet whose seed comes from the passkey (PRF): its 12 words, encrypted with AES-256-GCM under a key made for
-//   this session only. That key is a non-extractable CryptoKey: neither the app nor a script on the page can read its
-//   bytes, it can only be used for decrypting on this origin. It does not stop a copy of the browser profile: see
-//   "What remains" under "Reload of the passkey wallet" in CONTRIBUTING.md;
+// - for a wallet whose seed comes from the passkey (PRF): its 12 words, encrypted twice with AES-256-GCM (owner decision
+//   A of 2026-12-11): inside under the session's reload secret, which wallet-api hands out only while the session is
+//   live (`POST wallet/session/reload-secret`, wallet-api switch `sessionReloadSecret`) and which this browser holds
+//   in memory only, never on disk; outside under a non-extractable key of this browser made for this session. A copy
+//   of the browser profile therefore opens nothing once the session has ended, and a script on the page cannot read
+//   the browser's key. Without the secret (wallet-api's switch off, wallet-api unreachable) the words are not kept, and
+//   the next load asks for the passkey;
 // - for a password wallet: nothing of the seed. Its reload follows the password wallet's own rules (the data key the
 //   device kept with "Keep the wallet unlocked", otherwise the password step), without a passkey prompt.
-// Never stored: the words or the seed in plaintext, a private key, the password, the PRF output.
+// Never stored: the words or the seed in plaintext, the reload secret, a private key, the password, the PRF output.
 //
 // The entry ends with the wallet-api session (at most RELOAD_MAX_MS after the sign-in: a timer of the open page and the
-// next start of the app remove it), and every lock of the wallet removes it and ends its session on wallet-api: "Use
-// another passkey", the revoke, a DFX logout (lockOpenPasskey). A newer sign-in replaces it.
+// next start of the app remove it), and every lock of the wallet removes it and ends its session on wallet-api, which
+// erases its reload secret: "Use another passkey", the revoke, a DFX logout (lockOpenPasskey). A newer sign-in
+// replaces it.
 export const RELOAD_NAMESPACE = 'passkey-open-session';
 export const RELOAD_ENTRY = 'current';
 // wallet-api's session lifetime (WALLET_SESSION_TTL_SECONDS of wallet-api, 12 hours): no entry outlives it, also when
@@ -29,15 +35,20 @@ export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
 // the HTTP client has no timeout of its own: a wallet-api that hangs would otherwise hide the login and its emergency
 // way to the words. Past this time the restore counts as "wallet-api cannot answer": the entry stays, the login shows.
 export const RESTORE_CHECK_MS = 8000;
+// The version of the entry. Version 1 (words under the browser's key only) never left a review branch; an entry of
+// another version is removed.
+export const RELOAD_VERSION = 2;
 
+// The words under the session's reload secret (`innerIv`), and that ciphertext under the browser's key (`key`, `iv`).
 interface SealedWords {
   key: CryptoKey;
   iv: Uint8Array;
+  innerIv: Uint8Array;
   data: ArrayBuffer;
 }
 
 interface ReloadRecord {
-  v: 1;
+  v: typeof RELOAD_VERSION;
   token: string;
   credentialId?: string;
   accountId?: string;
@@ -46,18 +57,26 @@ interface ReloadRecord {
   password?: true;
 }
 
+// The answer of `POST wallet/session/reload-secret`: 32 bytes in base64url without padding.
+export interface ReloadSecret {
+  secret: string;
+}
+
 // What a restore needs of the wallet client (wallet-client.ts).
 export interface ReloadClient {
   bitcoinNetwork: OpenPasskey['bitcoinNetwork'];
   reloadStore(): KeyValueStore;
   keysFromWords(words: string): KeyRing;
   credentials(session: OpenPasskey): Promise<unknown>;
+  reloadSecret(session: OpenPasskey): Promise<ReloadSecret>;
 }
 
-// What writing and removing need: the device store and the sign-out of a token, without building the wallet client.
+// What writing and removing need: the device store, the sign-out of a token and the reload secret of a session,
+// without building the wallet client.
 export interface ReloadDevice {
   store: KeyValueStore;
   logout(token: string): Promise<unknown>;
+  reloadSecret(token: string): Promise<ReloadSecret>;
 }
 
 // Both are loaded on first use, so the main app's bundle does not carry the wallet package.
@@ -100,23 +119,50 @@ function writeMarker(expiresAt: number | undefined): void {
   }
 }
 
-async function seal(words: string): Promise<SealedWords> {
+const RELOAD_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+// The session's reload secret as a non-extractable AES-GCM key of this page, in memory only; its bytes are wiped once
+// imported. A secret of another form throws (it counts as "wallet-api cannot answer").
+async function secretKey({ secret }: ReloadSecret): Promise<CryptoKey> {
+  if (typeof secret !== 'string' || !RELOAD_SECRET_PATTERN.test(secret)) throw new Error('invalid reload secret');
+  const binary = atob(secret.replace(/-/g, '+').replace(/_/g, '/'));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  try {
+    return await crypto.subtle.importKey('raw', bytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  } finally {
+    bytes.fill(0);
+  }
+}
+
+// The words under the session's key first, then under a new non-extractable key of this browser.
+async function seal(words: string, inner: CryptoKey): Promise<SealedWords> {
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
+  const innerIv = crypto.getRandomValues(new Uint8Array(12));
   const plain = new TextEncoder().encode(words);
   try {
-    return { key, iv, data: await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain) };
+    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: innerIv }, inner, plain));
+    try {
+      return { key, iv, innerIv, data: await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, sealed) };
+    } finally {
+      sealed.fill(0);
+    }
   } finally {
     plain.fill(0);
   }
 }
 
-async function unseal(seed: SealedWords): Promise<string> {
-  const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: seed.iv }, seed.key, seed.data));
+async function unseal(seed: SealedWords, inner: CryptoKey): Promise<string> {
+  const sealed = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: seed.iv }, seed.key, seed.data));
   try {
-    return new TextDecoder().decode(plain);
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: seed.innerIv }, inner, sealed));
+    try {
+      return new TextDecoder().decode(plain);
+    } finally {
+      plain.fill(0);
+    }
   } finally {
-    plain.fill(0);
+    sealed.fill(0);
   }
 }
 
@@ -124,11 +170,13 @@ function entryEnd(session: OpenPasskey, now: number): number {
   return Math.min(tokenExpiry(session.token) ?? Infinity, now + RELOAD_MAX_MS);
 }
 
-async function recordOf(session: OpenPasskey, now: number): Promise<ReloadRecord | undefined> {
+// The entry of `session`. The words of a PRF wallet need the session's reload secret from wallet-api; without it
+// (switch off, refused, unreachable, no answer within RESTORE_CHECK_MS) this throws and nothing is kept.
+async function recordOf(session: OpenPasskey, now: number, device: ReloadDevice): Promise<ReloadRecord | undefined> {
   const expiresAt = entryEnd(session, now);
   if (expiresAt <= now) return undefined;
   const base: ReloadRecord = {
-    v: 1,
+    v: RELOAD_VERSION,
     token: session.token,
     credentialId: session.credentialId,
     accountId: session.accountId,
@@ -136,12 +184,14 @@ async function recordOf(session: OpenPasskey, now: number): Promise<ReloadRecord
   };
   if (session.password) return { ...base, password: true };
   if (!session.keys) return undefined;
-  return { ...base, seed: await seal(session.keys.mnemonic()) };
+  const words = session.keys.mnemonic();
+  const inner = await secretKey(await answerWithin(device.reloadSecret(session.token), RESTORE_CHECK_MS));
+  return { ...base, seed: await seal(words, inner) };
 }
 
 function isRecord(value: unknown): value is ReloadRecord {
   const record = value as Partial<ReloadRecord> | undefined;
-  if (!record || record.v !== 1 || typeof record.token !== 'string' || !record.token) return false;
+  if (!record || record.v !== RELOAD_VERSION || typeof record.token !== 'string' || !record.token) return false;
   if (typeof record.expiresAt !== 'number') return false;
   if (record.password === true) return true;
   // Structural checks: what IndexedDB hands back is a copy, and a check by class would depend on its realm.
@@ -150,6 +200,7 @@ function isRecord(value: unknown): value is ReloadRecord {
     seed &&
     typeof seed.key?.algorithm === 'object' &&
     ArrayBuffer.isView(seed.iv) &&
+    ArrayBuffer.isView(seed.innerIv) &&
     typeof (seed.data as ArrayBuffer | undefined)?.byteLength === 'number',
   );
 }
@@ -180,15 +231,16 @@ function removeAt(expiresAt: number): void {
   endTimer = setTimeout(() => void forgetOpenPasskey(), Math.max(0, expiresAt - Date.now()));
 }
 
-// Keeps `session` for the next load of this browser. A session that cannot be kept (no keys, no token time left, a
-// store that fails) leaves no entry: the next load asks for the passkey, as before.
+// Keeps `session` for the next load of this browser. A session that cannot be kept (no keys, no token time left, no
+// reload secret for the words, a store that fails) leaves no entry: the next load asks for the passkey, as before.
 export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
   keptToken = session.token;
   // The marker is set at once, so a removal asked for while the write still runs knows there is an entry to remove.
   writeMarker(entryEnd(session, Date.now()));
   return enqueue(async () => {
-    const { store } = await loadDevice();
-    const record = await recordOf(session, Date.now()).catch(() => undefined);
+    const device = await loadDevice();
+    const { store } = device;
+    const record = await recordOf(session, Date.now(), device).catch(() => undefined);
     if (record) {
       await store.set(RELOAD_NAMESPACE, RELOAD_ENTRY, record);
       writeMarker(record.expiresAt);
@@ -251,9 +303,12 @@ function answerWithin<T>(answer: Promise<T>, ms: number): Promise<T> {
 // The session the last load of this browser kept, checked with wallet-api; undefined asks for the passkey. An entry that
 // ended, does not open, or whose token wallet-api refuses is removed. When wallet-api cannot answer (network, 5xx, 408,
 // 429, no answer within RESTORE_CHECK_MS), the entry stays for the next load and this load asks for the passkey. A
-// password wallet comes back without keys (`password` unset): its password step or its device unlock follows. A lock
-// while the restore runs wins: it opens nothing.
+// password wallet comes back without keys (`password` unset): its password step or its device unlock follows. The words
+// of a PRF wallet open only with the session's reload secret, which wallet-api hands out only while the session is
+// live: a refusal removes the entry, no answer keeps it. A lock while the restore runs wins: it opens nothing. While the
+// switch `walletReload` is off nothing is restored.
 export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
+  if (!FeatureFlags.walletReload) return undefined;
   await queue;
   const started = removals;
   let client: ReloadClient;
@@ -287,9 +342,17 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     removeAt(value.expiresAt);
     return session;
   }
+  let inner: CryptoKey;
+  try {
+    inner = await secretKey(await answerWithin(client.reloadSecret(session), RESTORE_CHECK_MS));
+  } catch (error) {
+    if (refused(error)) await dropEntry();
+    return undefined;
+  }
+  if (removals !== started) return undefined;
   let keys: KeyRing;
   try {
-    keys = client.keysFromWords(await unseal(value.seed as SealedWords));
+    keys = client.keysFromWords(await unseal(value.seed as SealedWords, inner));
   } catch {
     await dropEntry();
     return undefined;
@@ -305,11 +368,19 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
 
 // Follows the open session of this tab: a new session (with keys) is kept, a lock removes its entry and ends it on
 // wallet-api. Installed once, when the wallet code loads; a session opens only through it. At the start of the app an
-// entry that ended is removed, and one that is still valid is removed when it ends.
+// entry that ended is removed, and one that is still valid is removed when it ends. While the switch `walletReload` is
+// off it keeps nothing, and an entry an earlier build kept is removed and its session ended at the start.
 let unsubscribe: (() => void) | undefined;
 
 export function installReloadPersistence(): () => void {
   if (unsubscribe) return unsubscribe;
+  if (!FeatureFlags.walletReload) {
+    if (readMarker() !== undefined) void forgetOpenPasskey();
+    unsubscribe = () => {
+      unsubscribe = undefined;
+    };
+    return unsubscribe;
+  }
   const stop = subscribeOpenPasskey(() => {
     const open = getOpenPasskey();
     if (!open) {

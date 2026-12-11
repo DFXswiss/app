@@ -9,5 +9,6 @@
   "walletPortfolio": false,
   "walletExit": false,
   "walletEmergencyWords": false,
-  "hardwareWallets": false
+  "hardwareWallets": false,
+  "walletReload": false
 }

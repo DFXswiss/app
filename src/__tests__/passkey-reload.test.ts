@@ -23,31 +23,43 @@ function resetStore(): void {
 const mockCredentials = jest.fn();
 const mockKeysFromWords = jest.fn();
 const mockLogout = jest.fn();
+// wallet-api's reload secret of a session (`POST wallet/session/reload-secret`), by token.
+const mockReloadSecret = jest.fn();
 let mockClientFails = false;
 // A plain counter: how often the device part of the wallet client was loaded.
 let mockDeviceLoads = 0;
+// Plain counters: how often the wallet client was built.
+let mockClientLoads = 0;
 
 jest.mock('../components/home/wallet/wallet-client', () => ({
   reloadDevice: () => {
     mockDeviceLoads += 1;
-    return { store: mockStore, logout: (token: string) => mockLogout(token) };
+    return {
+      store: mockStore,
+      logout: (token: string) => mockLogout(token),
+      reloadSecret: (token: string) => mockReloadSecret(token),
+    };
   },
   createWalletClient: () => {
+    mockClientLoads += 1;
     if (mockClientFails) throw new Error('client');
     return {
       bitcoinNetwork: 'regtest',
       reloadStore: () => mockStore,
       keysFromWords: (words: string) => mockKeysFromWords(words),
       credentials: (session: unknown) => mockCredentials(session),
+      reloadSecret: (session: { token: string }) => mockReloadSecret(session.token),
     };
   },
 }));
 
+import { FeatureFlags } from '../config/feature-flags';
 import {
   RELOAD_ENTRY,
   RELOAD_MARKER,
   RELOAD_MAX_MS,
   RELOAD_NAMESPACE,
+  RELOAD_VERSION,
   RESTORE_CHECK_MS,
   forgetOpenPasskey,
   installReloadPersistence,
@@ -60,6 +72,28 @@ import { setOpenPasskey, updateOpenPasskey, type OpenPasskey } from '../componen
 
 const WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
 const ENTRY = `${RELOAD_NAMESPACE}/${RELOAD_ENTRY}`;
+// wallet-api's reload secret of the test session: 32 bytes, base64url without padding.
+const SECRET_BYTES = Buffer.alloc(32, 7);
+const SECRET = SECRET_BYTES.toString('base64url');
+const OTHER_SECRET = Buffer.alloc(32, 9).toString('base64url');
+
+type SealedRecord = {
+  v: number;
+  token: string;
+  seed: { key: CryptoKey; iv: Uint8Array; innerIv: Uint8Array; data: ArrayBuffer };
+};
+
+// Opens a kept entry the way only a live session can: the browser's key, then the session's secret.
+async function openWith(record: SealedRecord, secret: Buffer): Promise<string> {
+  const sealed = await webcrypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: record.seed.iv },
+    record.seed.key as never,
+    record.seed.data,
+  );
+  const inner = await webcrypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['decrypt']);
+  const plain = await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: record.seed.innerIv }, inner, sealed);
+  return new TextDecoder().decode(plain);
+}
 
 function base64url(value: unknown): string {
   return Buffer.from(JSON.stringify(value))
@@ -103,6 +137,9 @@ describe('passkey-reload', () => {
     resetStore();
     mockClientFails = false;
     mockDeviceLoads = 0;
+    mockClientLoads = 0;
+    FeatureFlags.walletReload = true;
+    mockReloadSecret.mockResolvedValue({ secret: SECRET });
     mockCredentials.mockResolvedValue([]);
     mockKeysFromWords.mockImplementation(() => ring());
     mockLogout.mockResolvedValue(undefined);
@@ -133,40 +170,81 @@ describe('passkey-reload', () => {
   });
 
   describe('keepOpenPasskey', () => {
-    it('keeps the token and the words of a PRF wallet only encrypted, under a non-extractable key', async () => {
+    it('keeps the words of a PRF wallet only under the session secret and a non-extractable key of the browser', async () => {
       const session = prfSession();
       await keepOpenPasskey(session);
 
-      const record = stored() as {
-        v: number;
-        token: string;
+      expect(mockReloadSecret).toHaveBeenCalledWith(session.token);
+      const record = stored() as SealedRecord & {
         credentialId: string;
         accountId: string;
         expiresAt: number;
         password?: unknown;
-        seed: { key: CryptoKey; iv: Uint8Array; data: ArrayBuffer };
       };
-      expect(record).toMatchObject({ v: 1, token: session.token, credentialId: 'cred', accountId: 'account-1' });
+      expect(RELOAD_VERSION).toBe(2);
+      expect(record).toMatchObject({ v: 2, token: session.token, credentialId: 'cred', accountId: 'account-1' });
       expect(record.password).toBeUndefined();
       expect(Object.keys(record).sort()).toEqual(['accountId', 'credentialId', 'expiresAt', 'seed', 'token', 'v']);
-      expect(Object.keys(record.seed).sort()).toEqual(['data', 'iv', 'key']);
-      // The key cannot be read: not extractable, only for AES-GCM decrypt and encrypt.
+      expect(Object.keys(record.seed).sort()).toEqual(['data', 'innerIv', 'iv', 'key']);
+      // The browser's key cannot be read: not extractable, only for AES-GCM decrypt and encrypt.
       expect(record.seed.key.extractable).toBe(false);
       expect(record.seed.key.algorithm).toMatchObject({ name: 'AES-GCM', length: 256 });
       await expect(webcrypto.subtle.exportKey('raw', record.seed.key as never)).rejects.toThrow();
       expect(record.seed.iv).toHaveLength(12);
-      // The ciphertext is not the words, and nothing else of the entry carries them.
-      const cipher = Buffer.from(record.seed.data).toString('utf8');
-      expect(cipher).not.toContain('abandon');
+      expect(record.seed.innerIv).toHaveLength(12);
+      // The secret is not kept: neither its text nor its bytes are anywhere in the entry or in localStorage.
+      expect(JSON.stringify({ ...record, seed: undefined })).not.toContain(SECRET);
+      expect(Buffer.from(record.seed.data).includes(SECRET_BYTES)).toBe(false);
+      expect(JSON.stringify({ ...window.localStorage })).not.toContain(SECRET);
+      // Two layers of AES-GCM: the words plus two tags.
+      expect(record.seed.data.byteLength).toBe(WORDS.length + 32);
       expect(JSON.stringify({ ...record, seed: undefined })).not.toContain('abandon');
-      expect(record.seed.data.byteLength).toBe(WORDS.length + 16);
-      // The key opens it.
-      const plain = await webcrypto.subtle.decrypt(
+      // A copy of the browser profile holds the browser's key, but it opens only the inner ciphertext, not the words.
+      const outer = await webcrypto.subtle.decrypt(
         { name: 'AES-GCM', iv: record.seed.iv },
         record.seed.key as never,
         record.seed.data,
       );
-      expect(new TextDecoder().decode(plain)).toBe(WORDS);
+      expect(Buffer.from(outer).toString('utf8')).not.toContain('abandon');
+      expect(outer.byteLength).toBe(WORDS.length + 16);
+      // Only together with the session's secret do the words come out; another secret opens nothing.
+      expect(await openWith(record, SECRET_BYTES)).toBe(WORDS);
+      await expect(openWith(record, Buffer.from(OTHER_SECRET, 'base64url'))).rejects.toThrow();
+    });
+
+    it.each([
+      ['wallet-api switched it off', () => Promise.reject(Object.assign(new Error('off'), { statusCode: 403 }))],
+      ['the session is refused', () => Promise.reject(Object.assign(new Error('gone'), { statusCode: 401 }))],
+      ['wallet-api is unreachable', () => Promise.reject(new Error('offline'))],
+      ['the secret is too short', () => Promise.resolve({ secret: 'c2hvcnQ' })],
+      ['the secret is no text', () => Promise.resolve({ secret: 42 })],
+      ['the answer has no secret', () => Promise.resolve({})],
+    ])('keeps no words when there is no reload secret (%s), and removes the entry before', async (_name, answer) => {
+      await keepOpenPasskey(prfSession());
+      mockReloadSecret.mockImplementation(answer);
+      await keepOpenPasskey(prfSession());
+      expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+    });
+
+    it('keeps no words when wallet-api does not hand out the secret in time, and a removal is not held up', async () => {
+      mockReloadSecret.mockReturnValue(new Promise(() => undefined));
+      const realSetTimeout = global.setTimeout;
+      jest
+        .spyOn(global, 'setTimeout')
+        .mockImplementation(((handler: () => void, ms?: number) =>
+          realSetTimeout(handler, ms === RESTORE_CHECK_MS ? 0 : ms)) as typeof setTimeout);
+      await keepOpenPasskey(prfSession());
+      expect(stored()).toBeUndefined();
+      await expect(forgetOpenPasskey()).resolves.toBeUndefined();
+    });
+
+    it('asks for no secret for a password wallet', async () => {
+      await keepOpenPasskey({
+        ...prfSession(),
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+      expect(mockReloadSecret).not.toHaveBeenCalled();
     });
 
     it('wipes the plaintext bytes it encrypted', async () => {
@@ -204,7 +282,7 @@ describe('passkey-reload', () => {
         password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
       };
       await keepOpenPasskey(session);
-      expect(stored()).toMatchObject({ v: 1, token: session.token, password: true });
+      expect(stored()).toMatchObject({ v: 2, token: session.token, password: true });
       expect(stored()?.seed).toBeUndefined();
       expect(session.keys?.mnemonic).not.toHaveBeenCalled();
     });
@@ -393,22 +471,46 @@ describe('passkey-reload', () => {
 
     it.each([
       ['no object', 'text'],
-      ['another version', { v: 2, token: 't', expiresAt: Infinity, password: true }],
-      ['no token', { v: 1, token: 7, expiresAt: Infinity, password: true }],
-      ['an empty token', { v: 1, token: '', expiresAt: Infinity, password: true }],
-      ['no end', { v: 1, token: 't', expiresAt: '9', password: true }],
-      ['no seed', { v: 1, token: 't', expiresAt: Infinity }],
+      ['another version', { v: 1, token: 't', expiresAt: Infinity, password: true }],
+      ['no token', { v: 2, token: 7, expiresAt: Infinity, password: true }],
+      ['an empty token', { v: 2, token: '', expiresAt: Infinity, password: true }],
+      ['no end', { v: 2, token: 't', expiresAt: '9', password: true }],
+      ['no seed', { v: 2, token: 't', expiresAt: Infinity }],
       [
         'a seed without key',
-        { v: 1, token: 't', expiresAt: Infinity, seed: { iv: new Uint8Array(12), data: new ArrayBuffer(4) } },
+        {
+          v: 2,
+          token: 't',
+          expiresAt: Infinity,
+          seed: { iv: new Uint8Array(12), innerIv: new Uint8Array(12), data: new ArrayBuffer(4) },
+        },
       ],
       [
         'a seed without iv',
-        { v: 1, token: 't', expiresAt: Infinity, seed: { key: { algorithm: {} }, iv: [1], data: new ArrayBuffer(4) } },
+        {
+          v: 2,
+          token: 't',
+          expiresAt: Infinity,
+          seed: { key: { algorithm: {} }, iv: [1], innerIv: new Uint8Array(12), data: new ArrayBuffer(4) },
+        },
+      ],
+      [
+        'a seed without inner iv (a version 1 seed)',
+        {
+          v: 2,
+          token: 't',
+          expiresAt: Infinity,
+          seed: { key: { algorithm: {} }, iv: new Uint8Array(12), data: new ArrayBuffer(4) },
+        },
       ],
       [
         'a seed without data',
-        { v: 1, token: 't', expiresAt: Infinity, seed: { key: { algorithm: {} }, iv: new Uint8Array(12) } },
+        {
+          v: 2,
+          token: 't',
+          expiresAt: Infinity,
+          seed: { key: { algorithm: {} }, iv: new Uint8Array(12), innerIv: new Uint8Array(12) },
+        },
       ],
       ['null', null],
     ])('removes a malformed entry (%s) without asking wallet-api', async (_name, value) => {
@@ -476,8 +578,99 @@ describe('passkey-reload', () => {
 
       expect(await restoreOpenPasskey()).toBeDefined();
 
-      expect(checks).toHaveLength(1);
+      // One wait for the token check and one for the reload secret, each ended once wallet-api answered.
+      expect(checks).toHaveLength(2);
       expect(clear).toHaveBeenCalledWith(checks[0]);
+      expect(clear).toHaveBeenCalledWith(checks[1]);
+    });
+
+    it('asks wallet-api for the secret of the kept session only after the token check', async () => {
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      mockReloadSecret.mockClear();
+      await restoreOpenPasskey();
+      expect(mockReloadSecret).toHaveBeenCalledWith(session.token);
+      expect(mockCredentials.mock.invocationCallOrder[0]).toBeLessThan(mockReloadSecret.mock.invocationCallOrder[0]);
+    });
+
+    it.each([401, 403, 404])(
+      'removes the entry when wallet-api refuses the secret (%i): the session ended or the switch is off',
+      async (status) => {
+        await keepOpenPasskey(prfSession());
+        mockReloadSecret.mockRejectedValue(Object.assign(new Error('refused'), { statusCode: status }));
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(stored()).toBeUndefined();
+        expect(mockKeysFromWords).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['the network', new Error('offline')],
+      ['a server error', Object.assign(new Error('down'), { statusCode: 503 })],
+      ['a rate limit', Object.assign(new Error('slow down'), { statusCode: 429 })],
+    ])('keeps the entry when wallet-api cannot hand out the secret (%s)', async (_name, error) => {
+      await keepOpenPasskey(prfSession());
+      mockReloadSecret.mockRejectedValue(error);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeDefined();
+      expect(mockKeysFromWords).not.toHaveBeenCalled();
+    });
+
+    it('keeps the entry when wallet-api answers a secret of another form', async () => {
+      await keepOpenPasskey(prfSession());
+      mockReloadSecret.mockResolvedValue({ secret: `${SECRET}=` });
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeDefined();
+    });
+
+    it('keeps the entry when wallet-api does not hand out the secret in time', async () => {
+      await keepOpenPasskey(prfSession());
+      mockReloadSecret.mockReturnValue(new Promise(() => undefined));
+      const realSetTimeout = global.setTimeout;
+      jest
+        .spyOn(global, 'setTimeout')
+        .mockImplementation(((handler: () => void, ms?: number) =>
+          realSetTimeout(handler, ms === RESTORE_CHECK_MS ? 0 : ms)) as typeof setTimeout);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeDefined();
+    });
+
+    // wallet-api hands out the secret of the session, so another secret means the entry is not of this session.
+    it('removes an entry that the secret wallet-api hands out does not open', async () => {
+      await keepOpenPasskey(prfSession());
+      mockReloadSecret.mockResolvedValue({ secret: OTHER_SECRET });
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(mockKeysFromWords).not.toHaveBeenCalled();
+    });
+
+    it('opens nothing when a lock comes while wallet-api hands out the secret', async () => {
+      await keepOpenPasskey(prfSession());
+      let answer: (value: unknown) => void = () => undefined;
+      mockReloadSecret.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const restoring = restoreOpenPasskey();
+      await settle(() => mockReloadSecret.mock.calls.length > 1);
+      void forgetOpenPasskey();
+      answer({ secret: SECRET });
+      expect(await restoring).toBeUndefined();
+      expect(mockKeysFromWords).not.toHaveBeenCalled();
+    });
+
+    it('asks for no secret when it opens a kept password wallet', async () => {
+      await keepOpenPasskey({
+        ...prfSession(),
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+      expect(await restoreOpenPasskey()).toBeDefined();
+      expect(mockReloadSecret).not.toHaveBeenCalled();
+    });
+
+    it('restores nothing and loads nothing of the wallet while the switch walletReload is off', async () => {
+      await keepOpenPasskey(prfSession());
+      FeatureFlags.walletReload = false;
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(mockClientLoads).toBe(0);
+      expect(mockCredentials).not.toHaveBeenCalled();
     });
 
     it('removes an entry whose ciphertext does not open', async () => {
@@ -603,6 +796,32 @@ describe('passkey-reload', () => {
       expect(stored()).toBeDefined();
       await settle(() => stored() === undefined);
       expect(stored()).toBeUndefined();
+    });
+
+    it('removes an entry and ends its session at the start while the switch walletReload is off', async () => {
+      installReloadPersistence()();
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      FeatureFlags.walletReload = false;
+      installReloadPersistence();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+    });
+
+    it('keeps nothing and loads nothing while the switch walletReload is off', async () => {
+      installReloadPersistence()();
+      FeatureFlags.walletReload = false;
+      const off = installReloadPersistence();
+      expect(installReloadPersistence()).toBe(off);
+      setOpenPasskey(prfSession());
+      await settle();
+      expect(mockStore.set).not.toHaveBeenCalled();
+      expect(mockDeviceLoads).toBe(0);
+      off();
+      FeatureFlags.walletReload = true;
+      installReloadPersistence();
     });
 
     it('does nothing without a marker', async () => {

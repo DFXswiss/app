@@ -474,9 +474,10 @@ export default function ConnectPasskey(props: ConnectProps & { invitation?: bool
     });
   }
 
-  // Once, when the screen mounts without an open wallet.
+  // Once, when the screen mounts without an open wallet, and only while the switch `walletReload` is on: off, the
+  // screen shows Log in at once and loads nothing of the wallet for a restore.
   useEffect(() => {
-    if (!getOpenPasskey()) startRestore();
+    if (FeatureFlags.walletReload && !getOpenPasskey()) startRestore();
   }, []);
 
   function startLogin(): void {

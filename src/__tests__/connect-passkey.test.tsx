@@ -1808,6 +1808,21 @@ describe('ConnectPasskey after a reload', () => {
 
   afterAll(() => {
     FeatureFlags.passwordWallet = original;
+    FeatureFlags.walletReload = true;
+  });
+
+  // Switch walletReload off: the screen starts no restore and shows Log in at once, as before the feature.
+  it('starts no restore and shows Log in at once while the switch walletReload is off', async () => {
+    FeatureFlags.walletReload = false;
+    try {
+      mockRestore.mockResolvedValue(session());
+      await renderReady();
+      expect(mockRestore).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(getOpenPasskey()).toBeUndefined();
+    } finally {
+      FeatureFlags.walletReload = true;
+    }
   });
 
   function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {

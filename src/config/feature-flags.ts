@@ -24,6 +24,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row and no sheet
   'walletEmergencyWords', // passkey login: the emergency link to the recovery words without wallet-api (M-03 part A); off means no link
   'hardwareWallets', // Ledger, Trezor and BitBox02 accounts in the wallet (/wallet/hardware): route, menu entry and requests
+  'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

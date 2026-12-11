@@ -24,6 +24,7 @@ let mockStoresCreated = 0;
 const mockPasswordWalletCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockDiagnostics = jest.fn();
 const mockApiLogout = jest.fn();
+const mockReloadSecret = jest.fn();
 const mockBitcoinAccount = jest.fn();
 const mockManagementCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockHttpCreated = jest.fn((_options: unknown, _instance: unknown) => undefined);
@@ -80,7 +81,12 @@ jest.mock('@dfx.swiss/core', () => ({
     return http;
   },
   WalletApi: function WalletApi(http: unknown) {
-    const api = { diagnostics: mockDiagnostics, logout: mockApiLogout, bitcoinAccount: mockBitcoinAccount };
+    const api = {
+      diagnostics: mockDiagnostics,
+      logout: mockApiLogout,
+      sessionReloadSecret: mockReloadSecret,
+      bitcoinAccount: mockBitcoinAccount,
+    };
     mockWalletApiCreated(http, api);
     return api;
   },
@@ -651,6 +657,16 @@ describe('createWalletClient', () => {
     expect(mockFromMnemonic).toHaveBeenCalledWith('abandon ability', { bitcoinNetwork: 'regtest', env: 'stg' });
   });
 
+  // The reload opens the kept words only with the session's reload secret (wallet-api sessionReloadSecret).
+  it('asks wallet-api for the reload secret of the session it restores, with its token', async () => {
+    mockReloadSecret.mockResolvedValue({ secret: 's' });
+    const client = createWalletClient();
+    await expect(client.reloadSecret({ token: 'kept-token', bitcoinNetwork: 'regtest' })).resolves.toEqual({
+      secret: 's',
+    });
+    expect(mockReloadSecret).toHaveBeenCalledWith('kept-token');
+  });
+
   // Removing the reload entry needs only the device store and the sign-out, not the whole client.
   it('hands the reload the same device store and ends a session on wallet-api, without building the client', async () => {
     const store = createWalletClient().reloadStore();
@@ -664,6 +680,11 @@ describe('createWalletClient', () => {
     await device.logout('kept-token');
     expect(mockApiLogout).toHaveBeenCalledWith('kept-token');
     expect(mockHttpCreated.mock.calls[0][0]).toEqual({ apiUrl: `${Api.url.replace(/\/$/, '')}/${Api.version}` });
+
+    mockReloadSecret.mockResolvedValue({ secret: 's' });
+    await expect(device.reloadSecret('new-token')).resolves.toEqual({ secret: 's' });
+    expect(mockReloadSecret).toHaveBeenCalledWith('new-token');
+    expect(mockAuthCreated).not.toHaveBeenCalled();
   });
 
   describe('with the switch walletManagement on', () => {

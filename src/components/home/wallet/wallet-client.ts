@@ -1,4 +1,4 @@
-import { DfxHttpClient, WalletApi } from '@dfx.swiss/core';
+import { DfxHttpClient, WalletApi, type WalletSessionReloadSecret } from '@dfx.swiss/core';
 import {
   BitcoinSend,
   createDefaultKeyValueStore,
@@ -89,10 +89,19 @@ export function createWalletApi(): WalletApi {
   return new WalletApi(http);
 }
 
-// What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store
-// and the sign-out of a session (`POST wallet/logout`).
-export function reloadDevice(): { store: KeyValueStore; logout: (token: string) => Promise<void> } {
-  return { store: passwordDeviceStore(), logout: (token: string) => createWalletApi().logout(token) };
+// What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,
+// the sign-out of a session (`POST wallet/logout`) and the session's reload secret (`POST wallet/session/reload-secret`,
+// wallet-api switch `sessionReloadSecret`), which passkey-reload.ts holds in memory only.
+export function reloadDevice(): {
+  store: KeyValueStore;
+  logout: (token: string) => Promise<void>;
+  reloadSecret: (token: string) => Promise<WalletSessionReloadSecret>;
+} {
+  return {
+    store: passwordDeviceStore(),
+    logout: (token: string) => createWalletApi().logout(token),
+    reloadSecret: (token: string) => createWalletApi().sessionReloadSecret(token),
+  };
 }
 
 export function createWalletClient() {
@@ -263,6 +272,8 @@ export function createWalletClient() {
     syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),
     revoke: (session: OpenPasskey) => auth.revoke(session.token, credentialBytesOf(session)),
     credentials: (session: OpenPasskey) => auth.credentials(session.token),
+    // The reload secret of the session (passkey-reload.ts opens the kept words with it), only while it is live.
+    reloadSecret: (session: OpenPasskey) => api.sessionReloadSecret(session.token),
     exportMnemonic: (session: OpenPasskey) => auth.exportMnemonic(credentialBytesOf(session)),
     // The emergency export of the login screen (M-03 part A): no session, no wallet-api call; the SDK returns the
     // words with the seed's first receive address to compare.
