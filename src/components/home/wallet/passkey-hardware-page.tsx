@@ -19,7 +19,13 @@ import {
   documentPolicy,
   readPlatform,
 } from '../../../hardware/platform-support';
-import type { DeviceSupport, HardwareDevice, PagePolicy, PlatformNavigator } from '../../../hardware/platform-support';
+import type {
+  DeviceSupport,
+  DeviceTransport,
+  HardwareDevice,
+  PagePolicy,
+  PlatformNavigator,
+} from '../../../hardware/platform-support';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { bitcoinBlockchain } from './passkey-bitcoin';
 import {
@@ -33,11 +39,51 @@ import {
 } from './passkey-hardware-api';
 import { walletEnvForHost } from './passkey-host';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
+import { WalletChoice } from './passkey-wallet-choice';
 import PasskeyWalletPage from './passkey-wallet-page';
 
 // Ledger, Trezor and BitBox02 accounts beside the passkey wallet, under /wallet/hardware (switch hardwareWallets).
 // The device keeps its keys: this page reads the public account key from it, registers that key with wallet-api as an
 // xpub wallet and shows what wallet-api answers. Every address check and every signature happens on the device.
+//
+// The page has two steps: the visitor first chooses the device in the wallet selection of the login screen
+// (passkey-wallet-choice.tsx), then is guided through connecting that device, in the words of the app's connect screens
+// (connect-ledger.tsx, connect-trezor.tsx, connect-bitbox.tsx). Back returns from the guide to the selection.
+
+// The first step names how the device reaches this browser.
+const PLUG_STEP: Record<DeviceTransport, string> = {
+  webhid: 'Connect your {{device}} with your computer',
+  webusb: 'Connect your {{device}} with your computer',
+  bluetooth: 'Switch on Bluetooth and your {{device}}',
+};
+const CHOOSE_STEP = 'Click on "{{action}}" and choose your {{device}} in the browser window';
+const UNLOCK_STEP = 'Unlock your {{device}} with its PIN';
+const CONFIRM_STEP = 'Confirm on your {{device}} when it asks you to';
+
+// The steps of the guide, as English source keys of the translation files. A BitBox02 that shows its pairing code gets
+// the pairing steps of connect-bitbox.tsx instead.
+function guideSteps(device: HardwareDevice, transport: DeviceTransport, pairing: boolean): string[] {
+  const plug = PLUG_STEP[transport];
+  if (device === 'ledger') return [plug, UNLOCK_STEP, 'Open the {{app}} app on your Ledger', CHOOSE_STEP, CONFIRM_STEP];
+  if (device === 'trezor') return [plug, CHOOSE_STEP, 'Follow the steps in the Trezor Connect website', CONFIRM_STEP];
+  if (pairing) {
+    return [
+      'Check that the pairing code below matches the one displayed on your BitBox',
+      'Confirm the pairing code on your BitBox',
+    ];
+  }
+  return [plug, CHOOSE_STEP, 'Enter your password on your BitBox', 'Confirm the pairing code'];
+}
+
+// The logos of the wallet selection (public/images/wallets), as on the login screen. Each address is written out: the
+// wallet client rule reads every image address of a wallet file.
+function DeviceLogo({ device }: { device: HardwareDevice }): JSX.Element {
+  if (device === 'ledger')
+    return <img className="dfx-wallet-auth-choice-logo" src="/images/wallets/ledger.svg" alt="" />;
+  if (device === 'trezor')
+    return <img className="dfx-wallet-auth-choice-logo" src="/images/wallets/trezor.svg" alt="" />;
+  return <img className="dfx-wallet-auth-choice-logo" src="/images/wallets/bitbox.svg" alt="" />;
+}
 
 // One connected device per wallet-api wallet, for this tab only.
 interface ConnectedDevice {
@@ -88,6 +134,14 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const [connect, setConnect] = useState<ConnectState>({ step: 'idle' });
   const [selected, setSelected] = useState<string>();
   const [verify, setVerify] = useState<VerifyState>({ step: 'idle' });
+  // The device the visitor chose in the selection; its guide shows while it is set.
+  const [chosen, setChosen] = useState<HardwareDevice>();
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  // Set by a step change of the visitor: the heading of the new step takes the focus, so a screen reader announces it.
+  const focusStep = useRef(false);
+  // The device whose guide the visitor left last, and the selection its choice is in.
+  const leftDevice = useRef<HardwareDevice | undefined>(undefined);
+  const choices = useRef<HTMLDivElement>(null);
   const connected = useRef(new Map<string, ConnectedDevice>());
   // Counts the sessions this page has left: a connect that ends after the page unmounted or the open wallet changed
   // closes its device instead of keeping it.
@@ -117,16 +171,32 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     }
   }
 
-  // A new session starts with a clean page: nothing of the session before (its accounts, a load or connect error, the
-  // chosen account, an address check) is shown in it.
+  // A new session starts with a clean page at the selection: nothing of the session before (its accounts, a load or
+  // connect error, the chosen device or account, an address check) is shown in it.
   useEffect(() => {
     setAccounts(undefined);
     setLoadFailed(false);
     setConnect({ step: 'idle' });
     setSelected(undefined);
     setVerify({ step: 'idle' });
+    setChosen(undefined);
     if (open && backend) void load(backend, open);
   }, [sessionKey, backend]);
+
+  // A guide focuses its heading; Back to the selection focuses the device the visitor left, where the keyboard was.
+  useEffect(() => {
+    if (!focusStep.current) return;
+    focusStep.current = false;
+    const left = choices.current?.querySelector<HTMLButtonElement>(`[data-hardware-device="${leftDevice.current}"]`);
+    (left ?? stepHeading.current)?.focus();
+  }, [chosen]);
+
+  // Opens the guide of a device, or with none returns to the selection.
+  function choose(device: HardwareDevice | undefined): void {
+    focusStep.current = true;
+    leftDevice.current = chosen;
+    setChosen(device);
+  }
 
   // Reads the public account key from the device and sends it to wallet-api, which decides whether it registers it; the
   // page shows the wallet it answers - a new one, or the xpub wallet it holds for this key already - or its refusal (the
@@ -202,9 +272,19 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const button =
     'min-h-[52px] rounded-[12px] px-4 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
   const busy = connect.step === 'connecting' || verify.step === 'verifying';
+  const guide = chosen ? support.find((entry) => entry.device === chosen) : undefined;
+  // The guide shows the accounts its device is connected for in this tab; the selection shows every account.
+  const guideAccounts = guide
+    ? (accounts ?? []).filter((wallet) => connected.current.get(wallet.id)?.device === guide.device)
+    : [];
+  const shownAccounts = guide ? guideAccounts : (accounts ?? []);
 
   return (
-    <PasskeyWalletPage title={t('Hardware wallets')} busy={busy} onBack={() => navigate('/wallet')}>
+    <PasskeyWalletPage
+      title={t('Hardware wallets')}
+      busy={busy}
+      onBack={guide ? () => choose(undefined) : () => navigate('/wallet')}
+    >
       <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
         {t('Your device keeps its keys. Every address check and every payment is confirmed on the device.')}
       </p>
@@ -223,41 +303,104 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
         )
       )}
       {/* Which device this browser can reach is shown also before the wallet is open; connecting needs it open. */}
-      <ul aria-label={t('Devices')} className="mt-4 flex flex-col gap-2">
-        {support.map((entry) => (
-          <li key={entry.device} className="rounded-[16px] bg-dfxGray-300 p-4" data-hardware-device={entry.device}>
-            <h2 className="text-base font-bold">{DEVICE_NAMES[entry.device]}</h2>
-            {!entry.supported ? (
-              <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">{t(UNSUPPORTED_TEXT[entry.reason])}</p>
-            ) : (
-              open &&
-              backend && (
+      {!guide ? (
+        <section aria-labelledby="hardware-choice-title" className="mt-6">
+          <h2
+            id="hardware-choice-title"
+            ref={stepHeading}
+            tabIndex={-1}
+            className="text-base font-bold focus:outline-none"
+          >
+            {t('Choose your hardware wallet')}
+          </h2>
+          <div ref={choices} role="group" aria-label={t('Devices')} className="dfx-wallet-auth-choices mt-3">
+            {support.map((entry) => (
+              <WalletChoice
+                key={entry.device}
+                data-hardware-device={entry.device}
+                icon={<DeviceLogo device={entry.device} />}
+                label={DEVICE_NAMES[entry.device]}
+                note={entry.supported ? undefined : t('Not available in this browser')}
+                onClick={() => choose(entry.device)}
+              />
+            ))}
+          </div>
+        </section>
+      ) : (
+        <section
+          aria-labelledby="hardware-guide-title"
+          className="mt-6 rounded-[16px] bg-dfxGray-300 p-4"
+          data-hardware-device={guide.device}
+        >
+          <div className="flex items-center gap-3">
+            <span className="dfx-wallet-auth-choice-icon" aria-hidden="true">
+              <DeviceLogo device={guide.device} />
+            </span>
+            <h2
+              id="hardware-guide-title"
+              ref={stepHeading}
+              tabIndex={-1}
+              className="text-base font-bold focus:outline-none"
+            >
+              {t('Connect your {{device}}', { device: DEVICE_NAMES[guide.device] })}
+            </h2>
+          </div>
+          {!guide.supported ? (
+            <p className="mt-3 text-sm leading-[1.43] text-dfxGray-800">{t(UNSUPPORTED_TEXT[guide.reason])}</p>
+          ) : (
+            <>
+              {/* The step list of the connect screens (ConnectInstructions of connect-shared.tsx). */}
+              <ol aria-label={t('Steps')} className="mt-3 ml-6 list-decimal text-left font-bold text-dfxBlue-800">
+                {guideSteps(
+                  guide.device,
+                  guide.transport,
+                  connect.step === 'connecting' && connect.device === guide.device && !!connect.pairingCode,
+                ).map((step) => (
+                  <li key={step} className="mt-1">
+                    {t(step, {
+                      device: DEVICE_NAMES[guide.device],
+                      app: 'Bitcoin',
+                      action: t(TRANSPORT_TEXT[guide.transport]),
+                    })}
+                  </li>
+                ))}
+              </ol>
+              {connect.step === 'connecting' && connect.device === guide.device && (
+                <p role="status" className="mt-3 text-sm leading-[1.43]">
+                  {connect.pairingCode
+                    ? t('Check that your device shows this pairing code, then confirm it there: {{code}}', {
+                        code: connect.pairingCode,
+                      })
+                    : t('Unlock your device, open the Bitcoin app and confirm on the device.')}
+                </p>
+              )}
+              {connect.step === 'error' && connect.device === guide.device && (
+                <p role="alert" className="mt-3 text-sm leading-[1.43] text-dfxRed-100">
+                  {t(connect.message)}
+                </p>
+              )}
+              {/* Shown while this device is connected for an account, whatever another device did; a connect of this
+                  device closes it first, so the note is gone while it connects again or after that failed. */}
+              {guideAccounts.length > 0 && (
+                <p role="status" className="mt-3 text-sm leading-[1.43]">
+                  {t('Your {{device}} is connected. Check the address on the device before you use it.', {
+                    device: DEVICE_NAMES[guide.device],
+                  })}
+                </p>
+              )}
+              {open && backend && (
                 <button
-                  className={`${button} mt-3 w-full bg-dfxBlue-800 text-white`}
+                  className={`${button} mt-4 w-full bg-dfxBlue-800 text-white`}
                   disabled={busy}
-                  onClick={() => void connectDevice(entry, open, backend)}
+                  onClick={() => void connectDevice(guide, open, backend)}
                 >
-                  {t(TRANSPORT_TEXT[entry.transport])}
+                  {t(TRANSPORT_TEXT[guide.transport])}
                 </button>
-              )
-            )}
-            {connect.step === 'connecting' && connect.device === entry.device && (
-              <p role="status" className="mt-3 text-sm leading-[1.43]">
-                {connect.pairingCode
-                  ? t('Check that your device shows this pairing code, then confirm it there: {{code}}', {
-                      code: connect.pairingCode,
-                    })
-                  : t('Unlock your device, open the Bitcoin app and confirm on the device.')}
-              </p>
-            )}
-            {connect.step === 'error' && connect.device === entry.device && (
-              <p role="alert" className="mt-3 text-sm leading-[1.43] text-dfxRed-100">
-                {t(connect.message)}
-              </p>
-            )}
-          </li>
-        ))}
-      </ul>
+              )}
+            </>
+          )}
+        </section>
+      )}
       {open && (
         <>
           {loadFailed && (
@@ -265,13 +408,13 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
               {t('Your hardware wallet accounts could not be loaded. Try again later.')}
             </p>
           )}
-          {accounts && accounts.length > 0 && (
+          {shownAccounts.length > 0 && (
             <section aria-labelledby="hardware-accounts-title" className="mt-6">
               <h2 id="hardware-accounts-title" className="text-base font-bold">
                 {t('Your hardware wallet accounts')}
               </h2>
               <ul className="mt-2 flex flex-col gap-2">
-                {accounts.map((wallet) => {
+                {shownAccounts.map((wallet) => {
                   const fingerprint = descriptorFingerprint(wallet.descriptor);
                   const receive = wallet.addresses.find((entry) => entry.chain === 0 && entry.index === 0);
                   const isSelected = selected === wallet.id;

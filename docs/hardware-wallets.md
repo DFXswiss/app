@@ -28,7 +28,16 @@ is loaded.
 | `src/hardware/device-transport.ts`                     | Picks the signer of a device and transport, lets it open the device, maps its errors, closes it     |
 | `src/hardware/hardware-signer.ts`                      | The signer type of `@dfx.swiss/wallet/hardware` and the check that only a public account key leaves |
 | `src/components/home/wallet/passkey-hardware-api.ts`   | The wallet management calls of wallet-api (`getWallets`, `createXpubWallet`), from `useWalletApi`   |
-| `src/components/home/wallet/passkey-hardware-page.tsx` | The page: devices, accounts, receive with the check on the device                                   |
+| `src/components/home/wallet/passkey-hardware-page.tsx` | The page: device selection, the guide of the chosen device, accounts, receive with the device check |
+| `src/components/home/wallet/passkey-wallet-choice.tsx` | One row of the wallet selection, shared with the login screen's wallet choices                      |
+
+The page starts with the device selection, in the design of the wallet selection of the login screen (the rows of
+`passkey-wallet-choice.tsx` with the logos of `public/images/wallets/`). A chosen device opens its guide: the steps of
+that device in the words of the connect screens (`connect-ledger.tsx`, `connect-trezor.tsx`, `connect-bitbox.tsx`), the
+BitBox02 pairing steps while the device shows its code, the connect button, the errors and, after the connect, the
+account of the device with the check of its address. Back returns from the guide to the selection; a new session starts
+at the selection again. The guide shows no product photo: the photos of the connect screens are on `dfx.swiss`, and the
+wallet client rule lets a wallet file load images only from the app itself.
 
 The device transport module is not wallet code. The wallet client rule allows the wallet files exactly its named
 exports, and `src/__tests__/passkey-wallet-api-only.test.ts` checks that the module loads only the hardware signers of
@@ -57,7 +66,8 @@ Bluetooth only where the page's own policy allows it (`document.permissionsPolic
 `document.featurePolicy`), so a Ledger on Android shows the Android reason today. Offering it needs `bluetooth=(self)`
 for the wallet pages in `public/_headers`, a change of the app's security headers that is not made yet.
 
-Where a device cannot connect, the page shows the reason instead of a button (`UNSUPPORTED_TEXT`).
+Where a device cannot connect, the selection marks it as not available in this browser, and its guide shows the reason
+instead of the steps and the button (`UNSUPPORTED_TEXT`).
 
 ## Findings and recommendation
 

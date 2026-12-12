@@ -51,12 +51,21 @@ test.describe('Hardware wallets with wallet-api', () => {
     await expect(page).toHaveURL(/\/wallet\/hardware(\?|$)/);
     await expect(page.getByRole('heading', { level: 1, name: 'Hardware wallets' })).toBeVisible({ timeout: 30_000 });
 
-    const devices = page.getByRole('list', { name: 'Devices' });
+    // The page starts with the device selection; nothing connects before the visitor chooses a device.
+    const devices = page.getByRole('group', { name: 'Devices' });
     for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
-      await expect(devices.getByRole('heading', { name: device, exact: true })).toBeVisible();
+      await expect(devices.getByRole('button', { name: device, exact: true })).toBeVisible();
     }
-    // Chromium reaches every device over USB (WebHID, WebUSB); nothing connects before the visitor chooses one.
-    await expect(devices.getByRole('button', { name: 'Connect with USB' })).toHaveCount(3);
+    await expect(page.getByRole('button', { name: 'Connect with USB' })).toHaveCount(0);
+    // Chromium reaches every device over USB (WebHID, WebUSB): each chosen device gets its guide with the connect button,
+    // and Back returns to the selection.
+    for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
+      await devices.getByRole('button', { name: device, exact: true }).click();
+      const guide = page.getByRole('region', { name: `Connect your ${device}` });
+      await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+      await page.getByRole('button', { name: 'Back' }).click();
+      await expect(devices).toBeVisible();
+    }
     await expect(page.getByText('Hardware wallets are not available in this version of the wallet yet.')).toHaveCount(
       0,
     );
