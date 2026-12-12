@@ -16,5 +16,6 @@
   "walletBtcAmount": true,
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
-  "walletOpaqueTxIds": true
+  "walletOpaqueTxIds": true,
+  "staffHardwareKey": true
 }
