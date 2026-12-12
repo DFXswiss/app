@@ -231,12 +231,12 @@ test.describe('Staff hardware-key login', () => {
     await cleanupCreatedData();
   });
 
-  test('/hardware-key sends a customer back to the home page', async ({ page }) => {
+  test('/hardware-key sends a customer to the account page', async ({ page }) => {
     const customer = await createUser({ tag: 'hwkey-customer', language: 'EN' });
 
     await gotoWithSession(page, '/hardware-key', customer.jwt);
 
-    await waitForPath(page, '/', 'a customer has no staff area to open');
+    await waitForPath(page, '/account', 'a customer has no staff area to open');
   });
 
   test('/hardware-key proves a staff member through the helper by itself and opens the staff area', async ({
@@ -252,7 +252,7 @@ test.describe('Staff hardware-key login', () => {
     await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toHaveCount(0);
   });
 
-  test('/hardware-key sends the RealUnit role to the home page after the proof, not to the dashboard', async ({
+  test('/hardware-key sends the RealUnit role to the account page after the proof, not to the dashboard', async ({
     page,
   }) => {
     const staff = await staffWithKey(page, 78);
@@ -263,11 +263,11 @@ test.describe('Staff hardware-key login', () => {
 
     await gotoWithSession(page, '/hardware-key', staff.jwt);
 
-    await waitForPath(page, '/', 'the RealUnit role has no staff area while the dashboard leaves it out');
+    await waitForPath(page, '/account', 'the RealUnit role has no staff area while the dashboard leaves it out');
     expect(staff.signed).toEqual(['login@api.dfx.swiss']);
     await page.waitForTimeout(1000);
-    expect(normPath(new URL(page.url()).pathname)).toBe('/');
-    // the guard of /realunit would send it home as well; the proof must not open the dashboard on the way
+    expect(normPath(new URL(page.url()).pathname)).toBe('/account');
+    // the guard of /realunit would send it to the account page as well; the proof must not open the dashboard on the way
     expect(visited.filter((path) => path.startsWith('/realunit'))).toEqual([]);
   });
 
@@ -1270,7 +1270,7 @@ test.describe('Staff hardware-key login', () => {
     await gotoWithSession(page, '/admin/hardware-keys', staff.jwt);
     // while the API requires the proof, the gate proves first (by itself); the page's role check follows the proof
 
-    await waitForPath(page, '/', 'only Admin may open the hardware-key administration');
+    await waitForPath(page, '/account', 'only Admin may open the hardware-key administration');
   });
 
   test.describe('admin page', () => {

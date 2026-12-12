@@ -126,6 +126,7 @@ describe('exactFeatureFlags', () => {
       languageFromAccount: false,
       walletBitcoinCancel: false,
       staffHardwareKey: false,
+      rootLoginRedirect: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -154,6 +155,7 @@ describe('checkedFeatureFlags', () => {
       languageFromAccount: true,
       walletBitcoinCancel: true,
       staffHardwareKey: true,
+      rootLoginRedirect: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -177,6 +179,7 @@ describe('checkedFeatureFlags', () => {
       languageFromAccount: true,
       walletBitcoinCancel: true,
       staffHardwareKey: true,
+      rootLoginRedirect: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -481,6 +484,7 @@ describe('checkedFeatureFlags', () => {
         walletTradePages: true,
         walletCustomFee: true,
         languageFromAccount: true,
+        rootLoginRedirect: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',

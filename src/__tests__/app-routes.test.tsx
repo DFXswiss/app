@@ -64,6 +64,7 @@ jest.mock('../components/hardware-key/hardware-key-gate', () => ({
 jest.mock('../components/realunit/workspace', () => ({
   RealunitWorkspace: ({ children }: PropsWithChildren) => children,
 }));
+jest.mock('../components/root-route', () => ({ __esModule: true, default: () => <div>root route</div> }));
 jest.mock('../screens/home.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/error.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/compliance-user.screen', () => ({ __esModule: true, default: () => null }));
@@ -120,6 +121,15 @@ async function load(path: string, url: string): Promise<Response> {
 }
 
 describe('App routes', () => {
+  it('renders the root route at the index', () => {
+    const root = (Routes as RouteObject[])[0].children?.find((route) => route.index);
+
+    expect(root).toBeDefined();
+    const { unmount } = render(<>{root?.element}</>);
+    expect(screen.getByText('root route')).toBeInTheDocument();
+    unmount();
+  });
+
   it('loads the intended export for every lazily loaded screen', async () => {
     expect(lazyScreenLoads.length).toBeGreaterThan(0);
     expect(lazyScreenImports).toHaveLength(lazyScreenLoads.length);

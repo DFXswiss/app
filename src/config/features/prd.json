@@ -17,5 +17,6 @@
   "walletBtcAmount": false,
   "languageFromAccount": false,
   "walletBitcoinCancel": false,
-  "staffHardwareKey": false
+  "staffHardwareKey": false,
+  "rootLoginRedirect": true
 }

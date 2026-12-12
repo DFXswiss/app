@@ -29,6 +29,7 @@ import { PASSKEY_FLAG } from '../hooks/feature-flag.hook';
 import { isWallet, Tile, useFeatureTree, Wallet } from '../hooks/feature-tree.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
+import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 import { loginTarget } from '../util/login-redirect';
 import { Stack } from '../util/stack';
 
@@ -273,10 +274,8 @@ function HomeScreenContent(): JSX.Element {
         ? goBack()
         : setConnectTo({ type: WalletType.ADDRESS });
     } else if (specialMode && pages.size === 1) {
-      // Back on the first page of a sign-in route (/login, /login/wallet, /connect) leaves the route for /.
-      // Emptying the stack here would show the home service grid (Buy, Sell, Swap) inside the sign-in card,
-      // titled by the route, and every page tapped from there as well.
-      navigate('/', { replace: true });
+      // The state keeps the home screen at / while a bare / otherwise redirects to the login.
+      navigate('/', { replace: true, state: HOME_SCREEN_STATE });
     } else if (currentPageId) {
       setPages((p) => p.pop((i) => getPage(i.page, i.allowedTiles)?.tiles.length === 1));
     }

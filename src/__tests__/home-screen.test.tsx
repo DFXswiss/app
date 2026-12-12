@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { FeatureTree } from '../config/feature-tree';
 import { WalletDesignProvider } from '../contexts/wallet-design.context';
 import HomeScreen from '../screens/home.screen';
+import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
@@ -788,8 +789,8 @@ describe('HomeScreen', () => {
 
       pressBack();
 
-      // Back goes to /, where the grid and every page tapped from it follow the rules of /.
-      expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+      // Back goes to / with the state that keeps the home grid there.
+      expect(mockNavigate.mock.calls).toEqual([['/', { replace: true, state: HOME_SCREEN_STATE }]]);
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
       expect(screen.getByText(subtitle)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'To Child' })).not.toBeInTheDocument();
@@ -830,7 +831,7 @@ describe('HomeScreen', () => {
     expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
 
     pressBack();
-    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true, state: HOME_SCREEN_STATE }]]);
   });
 
   it('keeps wallet filtering and source order in the labelled auth choices', () => {
@@ -991,7 +992,7 @@ describe('HomeScreen', () => {
     expect(screen.queryByText(/wallet:/)).not.toBeInTheDocument();
     pressBack();
     expect(mockGoBack).not.toHaveBeenCalled();
-    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true, state: HOME_SCREEN_STATE }]]);
     expect(image(container, 'mm.jpg')).not.toBeNull();
   });
 

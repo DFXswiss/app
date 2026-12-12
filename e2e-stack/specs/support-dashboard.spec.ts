@@ -87,7 +87,7 @@ test.describe('Support dashboard (staff)', () => {
           message: `User role must be redirected away from ${target}`,
           timeout: 15000,
         })
-        .toBe('/');
+        .toBe('/account');
     }
 
     // Explicit re-check of the four routes named in the task brief.
@@ -99,7 +99,7 @@ test.describe('Support dashboard (staff)', () => {
           message: `explicit denial for ${target}`,
           timeout: 15000,
         })
-        .toBe('/');
+        .toBe('/account');
     }
   });
 
