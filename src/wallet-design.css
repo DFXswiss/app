@@ -512,6 +512,12 @@
   color: var(--wallet-ink);
 }
 
+/* The dialog's surface is opaque (Modal owns it); in the wallet it takes the radius of the wallet's sheets. */
+.dfx-wallet-shell .dfx-modal-dialog-surface {
+  border-radius: 20px;
+  background: var(--wallet-canvas);
+}
+
 /* Trade hooks are presentation-only; the existing Form fields and popup anchors remain intact. */
 .dfx-wallet-shell .dfx-wallet-trade-stack {
   gap: 12px;

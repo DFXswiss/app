@@ -770,11 +770,12 @@ test.describe('Passkey wallet with wallet-api', () => {
 
   test('the error card of a failed login creates a new wallet once wallet-api is back', async ({ page }) => {
     test.setTimeout(180_000);
-    await installPrfAuthenticator(page);
+    // The visitor the button is for: a device without a passkey of this wallet. A device that already holds one cannot
+    // create a second here, because @dfx.swiss/wallet's register() puts every passkey this browser knows into
+    // excludeCredentials (the authenticator then answers "already registered").
+    const device = await installPrfAuthenticator(page);
     await openWallet(page);
-    await registerWallet(page, 'E2E first wallet');
-    await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    expect(await device.passkeys()).toHaveLength(0);
 
     await whileWalletApiUnreachable(async () => {
       await page.getByRole('button', { name: 'Log in' }).click();
@@ -791,6 +792,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.getByLabel('Wallet name').fill('E2E wallet from the error card');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expectDesk(page);
+    expect(await device.passkeys()).toHaveLength(1);
   });
 
   test('settings: the passkey status and a diagnostic come from wallet-api', async ({ page }) => {
@@ -1714,11 +1716,31 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await makeTradeReady(page, address, [{ iban: TEST_COUNTERPARTY_IBAN, label: 'Wallet trade second BA' }]);
     const sell = walletPage(page, 'Sell');
     await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
-    await sell
-      .getByRole('button')
-      .filter({ hasText: /Wallet trade BA|Add or select your IBAN/ })
-      .click();
-    const ibanDialog = page.locator('.dfx-wallet-modal-backdrop');
+    const ibanButton = sell.getByRole('button').filter({ hasText: /Wallet trade BA|Add or select your IBAN/ });
+    const ibanDialog = page.getByRole('dialog', { name: 'Select payment account' });
+    const amountField = sell.getByRole('spinbutton').first();
+    const amountBefore = await amountField.inputValue();
+
+    // The dialog lies opaque over the form (#1905), and each way back returns to the form as it was: the close
+    // control, Escape and a click on the backdrop beside the card.
+    await ibanButton.click();
+    await expect(ibanDialog).toBeVisible();
+    await expect(ibanDialog).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await ibanDialog.getByRole('button', { name: 'Close' }).click();
+    await expect(ibanDialog).toHaveCount(0);
+    await ibanButton.click();
+    await expect(ibanDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(ibanDialog).toHaveCount(0);
+    await ibanButton.click();
+    await expect(ibanDialog).toBeVisible();
+    await page.mouse.click(4, 4);
+    await expect(ibanDialog).toHaveCount(0);
+    await expect(amountField).toHaveValue(amountBefore);
+    await expect(ibanButton).toBeVisible();
+
+    // Two IBANs on the account; the second one is chosen in the dialog.
+    await ibanButton.click();
     await expect(ibanDialog).toBeVisible();
     await ibanDialog.getByText('Wallet trade second BA').click();
     await expect(ibanDialog).toHaveCount(0);

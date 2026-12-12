@@ -308,7 +308,7 @@ test.describe('Passkey wallet home states', () => {
   });
 });
 
-// The balance chart of a build with the switch walletPortfolio off (Staging, Production). The visual gate builds
+// The balance chart of a build with the switch walletPortfolio off. The visual gate builds
 // with loc.json, where the switch is on, so these shots switch the portfolio off with the handbook flag of
 // passkey-desk.tsx, which exists only outside production builds and can only switch off.
 test.describe('Passkey wallet home states with the portfolio off', () => {
@@ -1001,7 +1001,7 @@ test.describe('Hardware wallets', () => {
 // (POST account with its importId) are fixtures. These shots do not prove what wallet-api stores, encrypts or syncs.
 test.describe('Passkey wallet list', () => {
   // The wallet list shots are about the settings and the wallets sheet, not the desk behind them: like the
-  // password shots of passkey-login.spec.ts they keep the balance chart that Staging and Production show
+  // password shots of passkey-login.spec.ts they keep the balance chart of a build with the portfolio off
   // (switch walletPortfolio off with the handbook flag of passkey-desk.tsx, which exists only outside
   // production builds and can only switch off).
   test.beforeEach(async ({ page }) => {
