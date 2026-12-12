@@ -247,7 +247,7 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   chart as well, and without `assetList` it leaves out the asset list and keeps the wallet rows it showed before.
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
-  keeps the balance chart that Staging and Production show; a production build ignores it.
+  keeps the balance chart of a build with the switch off; a production build ignores it.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

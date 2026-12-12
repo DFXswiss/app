@@ -6,7 +6,7 @@
   "walletInvitation": false,
   "pwaAppShell": false,
   "ultra": false,
-  "walletPortfolio": false,
+  "walletPortfolio": true,
   "walletExit": false,
   "hardwareWallets": false,
   "walletCreateOnError": false,

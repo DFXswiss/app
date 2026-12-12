@@ -415,7 +415,7 @@ async function confirmWarningsAndReveal(): Promise<void> {
 
 describe('PasskeyDesk', () => {
   beforeEach(() => {
-    // These cases cover the balance chart of a build with the switch walletPortfolio off (Staging, Production);
+    // These cases cover the balance chart of a build with the switch walletPortfolio off;
     // the portfolio cases below switch it on.
     FeatureFlags.walletPortfolio = false;
     jest.useRealTimers();
