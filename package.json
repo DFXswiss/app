@@ -80,8 +80,7 @@
     "typescript": "^5.4.5",
     "url": "^0.11.1",
     "viem": "^2.13.3",
-    "web-vitals": "^2.1.4",
-    "web3": "^1.8.1"
+    "web-vitals": "^2.1.4"
   },
   "scripts": {
     "start": "react-app-rewired start",
