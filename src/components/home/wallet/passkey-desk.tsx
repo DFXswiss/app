@@ -34,7 +34,7 @@ import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-tex
 import { exitDetails, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
 import { passkeyExitGuideUrl } from './passkey-help-links';
-import { passkeyMessage, walletEnvForHost } from './passkey-host';
+import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
 import { walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
@@ -371,6 +371,9 @@ export default function PasskeyDesk({
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
   // Names of the imported wallets only this passkey can open; the revoke sheet warns about them (M-03 part B).
   const [revokeImports, setRevokeImports] = useState<string[] | 'checking' | 'unknown'>([]);
+  // Whether the passkey to block is the last active one. It starts as true, so the warning is shown until
+  // wallet-api lists another active passkey; wallet-api itself refuses the last one without the confirmation.
+  const [revokeLast, setRevokeLast] = useState(true);
   const [busy, setBusy] = useState(false);
   const [dfxPending, setDfxPending] = useState(false);
   const [note, setNoteValue] = useState<string>();
@@ -386,6 +389,8 @@ export default function PasskeyDesk({
   const sheetSession = useRef<OpenPasskey | undefined>(undefined);
   const sheetOrigin = useRef<HTMLElement | null>(null);
   const sheetGeneration = useRef(0);
+  // The sheet generation whose passkey list may still change the last-passkey warning; cleared by a refusal.
+  const revokeList = useRef<number>();
   const wordsGeneration = useRef(0);
   const wordsKeys = useRef<KeyRing | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -459,6 +464,8 @@ export default function PasskeyDesk({
     setWords(undefined);
     setExit(undefined);
     setRevokeAcknowledged(false);
+    setRevokeLast(true);
+    revokeList.current = undefined;
     setNote(undefined);
   }
 
@@ -861,6 +868,69 @@ export default function PasskeyDesk({
   };
   const requestCloseSheet = () => {
     if (!busyRef.current) closeSheet();
+  };
+  // The block sheet opens with the warning for the last passkey and drops it only when wallet-api's credential list
+  // marks no passkey of this account as the last active one (`lastActive`); the app never counts the list itself. A
+  // failed list keeps the warning: it is the safe side. While the feature lastPasskeyWarning is off, the sheet is the
+  // one of develop: no warning, no list request, no confirmLast.
+  const openRevoke = () => {
+    // The confirmation itself can revoke the session. Do not open it over an outstanding send, also not over a payment
+    // of an imported wallet.
+    if (busyRef.current || getDeskSend()?.operation || importPaymentInFlight(getOpenPasskey())) return;
+    setRevokeAcknowledged(false);
+    const warn = FeatureFlags.lastPasskeyWarning;
+    setRevokeLast(warn);
+    // Imported wallets only this passkey opens (M-03 part B); without the switch walletSeedImport no check.
+    setRevokeImports(FeatureFlags.walletSeedImport ? 'checking' : []);
+    openSheet('revoke');
+    if (FeatureFlags.walletSeedImport) {
+      // An answer for a sheet that was closed or replaced in the meantime is dropped.
+      const importGeneration = sheetGeneration.current;
+      void importsOnlyThisPasskeyOpens(getOpenPasskey()).then((names) => {
+        if (importGeneration === sheetGeneration.current) setRevokeImports(names ?? 'unknown');
+      });
+    }
+    if (!warn) {
+      revokeList.current = undefined;
+      return;
+    }
+    const generation = sheetGeneration.current;
+    revokeList.current = generation;
+    createWalletClient()
+      .credentials(open)
+      .then((rows) => {
+        // A refusal of wallet-api (409 LastCredential) is newer than this list and keeps the warning.
+        if (revokeList.current !== generation || !sameSession(getOpenPasskey(), open)) return;
+        setRevokeLast(rows.some((row) => row.lastActive === true));
+      })
+      .catch(() => undefined);
+  };
+  const revoke = () => {
+    // A payment of an imported wallet runs on this session: no revoke until it ended.
+    if (importPaymentInFlight(getOpenPasskey())) return;
+    void run(async (client, session, isCurrent) => {
+      await withDeskRevocation(async () => {
+        try {
+          await client.revoke(session, { confirmLast: revokeLast });
+        } catch (caught) {
+          // Another passkey of the account was blocked since the sheet opened: show the warning and ask again.
+          if (!passkeyLastCredential(caught) || !isCurrent()) throw caught;
+          revokeList.current = undefined;
+          setRevokeLast(true);
+          setRevokeAcknowledged(false);
+          setNote(PASSKEY_NOW_ONLY_ONE);
+          return;
+        }
+        // A revoked passkey's wallet does not stay unlocked on this device.
+        await client.forgetOnDevice(session).catch(() => undefined);
+        setWords(undefined);
+        setSheet(undefined);
+        if (sameSession(getOpenPasskey(), session)) {
+          endSession();
+          onRevoked();
+        }
+      });
+    });
   };
   const copyText = async (text: string, done: string) => {
     try {
@@ -1479,23 +1549,7 @@ export default function PasskeyDesk({
                 }
               : undefined
           }
-          onRevoke={() => {
-            // The confirmation itself can revoke the session. Do not open it over an outstanding send.
-            if (busyRef.current || getDeskSend()?.operation || importPaymentInFlight(getOpenPasskey())) return;
-            // Without the switch walletSeedImport the sheet stays as before: no check of imported wallets.
-            if (!FeatureFlags.walletSeedImport) {
-              setRevokeImports([]);
-              openSheet('revoke');
-              return;
-            }
-            setRevokeImports('checking');
-            openSheet('revoke');
-            // An answer for a sheet that was closed or replaced in the meantime is dropped.
-            const generation = sheetGeneration.current;
-            void importsOnlyThisPasskeyOpens(getOpenPasskey()).then((names) => {
-              if (generation === sheetGeneration.current) setRevokeImports(names ?? 'unknown');
-            });
-          }}
+          onRevoke={openRevoke}
           // The bottom Close of the sheet closes the sheet, like its header button; it does not leave the wallet.
           onCancel={requestCloseSheet}
           onClose={requestCloseSheet}
@@ -1552,26 +1606,22 @@ export default function PasskeyDesk({
           note={note}
           acknowledged={revokeAcknowledged}
           busy={busy || submissionPending || importSending}
+          last={revokeLast}
           returnFocus={sheetOrigin.current}
           onAcknowledged={setRevokeAcknowledged}
           onClose={requestCloseSheet}
-          onRevoke={() => {
-            // A payment of an imported wallet runs on this session: no revoke until it ended.
-            if (importPaymentInFlight(getOpenPasskey())) return;
-            void run(async (client, session) => {
-              await withDeskRevocation(async () => {
-                await client.revoke(session);
-                // A revoked passkey's wallet does not stay unlocked on this device.
-                await client.forgetOnDevice(session).catch(() => undefined);
-                setWords(undefined);
-                setSheet(undefined);
-                if (sameSession(getOpenPasskey(), session)) {
-                  endSession();
-                  onRevoked();
+          onRevoke={revoke}
+          // The words open on their own sheet; blocking stays possible without looking at them.
+          onWords={
+            canUseKeys(open)
+              ? () => {
+                  if (busyRef.current) return;
+                  setRevokeAcknowledged(false);
+                  revokeList.current = undefined;
+                  openSheet('words');
                 }
-              });
-            });
-          }}
+              : undefined
+          }
         />
       )}
     </main>

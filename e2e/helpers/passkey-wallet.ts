@@ -447,7 +447,17 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/revoke/begin')) return fulfillJson(route, DESK_CHALLENGE);
     if (method === 'POST' && path.endsWith('/revoke/finish')) return fulfillJson(route, {});
     if (method === 'GET' && path.endsWith('/credentials')) {
-      return fulfillJson(route, [{ credentialId: DESK_SESSION.credentialId }]);
+      // wallet-api's answer for an account with one active passkey: it marks that one as the last active passkey.
+      return fulfillJson(route, [
+        {
+          id: DESK_SESSION.credentialId,
+          backupEligible: true,
+          backedUp: true,
+          revokedAt: null,
+          createdAt: '2026-12-01T00:00:00.000Z',
+          lastActive: true,
+        },
+      ]);
     }
     if (path.endsWith('/addresses')) {
       if (method !== 'GET') return fulfillJson(route, {});

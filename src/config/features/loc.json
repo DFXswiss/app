@@ -18,8 +18,10 @@
   "walletBtcAmount": true,
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
+  "lastPasskeyWarning": true,
   "walletPendingInvite": true,
   "walletSeedImport": true,
   "staffHardwareKey": true,
-  "optionalMails": true
+  "optionalMails": true,
+  "complianceOrganizationEdit": true
 }
