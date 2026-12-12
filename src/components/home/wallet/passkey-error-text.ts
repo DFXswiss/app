@@ -144,6 +144,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   FeeEstimatesUnavailable: PASSKEY_ERROR_SYNCING,
   FeeExceedsAmount: PASSKEY_ERROR_FEE_EXCEEDS,
   FeeRateChoiceInvalid: null,
+  // A custom fee rate outside wallet-api's bounds (feature customFeeRate, listed by @dfx.swiss/core of
+  // DFXswiss/packages#325 after its #328). The app sends no custom fee rate, so only an app error can cause it.
+  FeeRateOutOfRange: null,
   HistoryLimitInvalid: null,
   HttpError: null,
   InsufficientFunds: PASSKEY_ERROR_FUNDS,
