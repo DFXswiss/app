@@ -20,11 +20,14 @@ import { credentialBytes } from './passkey-bytes';
 import {
   browserStorage,
   credentialCacheStorageKey,
+  dropLegacyArchives,
   dropLegacyCredentialEntries,
   moveCredentialEntries,
 } from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
+import { forgetWalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
+import { forgetWalletLabels } from './passkey-wallet-labels';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
 // What WalletApiAuth.login() and register() hand back (WalletApiAuthResult). Taking the session fields
@@ -120,8 +123,20 @@ export function createWalletClient() {
       credentialCacheStorageKey(cachePrefix, rpId),
     );
   }
-  // Entries the earlier backend-passkey app left under the same key break registration; they go first.
-  dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId));
+  // Switch walletDataCentral (owner decision of 2026-12-12): wallet names and the display currency live on wallet-api,
+  // and the archived copies of the earlier app's passkey entries are not kept. Every wallet screen builds its client
+  // here before it reads anything, so what an earlier build kept on this device is deleted first, not uploaded: the
+  // names of watch-only wallets, the display currency and every `<credential key>.legacy-<timestamp>` copy. Off,
+  // everything stays as it was.
+  const dataCentral = FeatureFlags.walletDataCentral;
+  if (dataCentral) {
+    forgetWalletLabels();
+    forgetWalletCurrency();
+    dropLegacyArchives(browserStorage(), CREDENTIAL_CACHE_PREFIX);
+  }
+  // Entries the earlier backend-passkey app left under the same key break registration; they go first. With the switch
+  // on they are dropped without a copy.
+  dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId), Date.now, !dataCentral);
   const cache = new CredentialCache(undefined, cachePrefix, rpId);
   const ceremonies = new PasskeyCeremonies(env);
   const auth = new WalletApiAuth({ api, ceremonies, env, cache });

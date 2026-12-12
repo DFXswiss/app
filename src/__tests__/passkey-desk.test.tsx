@@ -194,11 +194,16 @@ const onRevoked = jest.fn();
 
 // The wallet-outside-DFX cases run with the switch walletExit on, independent of loc.json; one case turns it off.
 const walletExitDefault = FeatureFlags.walletExit;
+// The cases keep the display currency on the device (switch walletDataCentral off, Staging and Production); the block
+// "PasskeyDesk with the display currency on wallet-api" switches it on.
+const walletDataCentralDefault = FeatureFlags.walletDataCentral;
 beforeEach(() => {
   FeatureFlags.walletExit = true;
+  FeatureFlags.walletDataCentral = false;
 });
 afterAll(() => {
   FeatureFlags.walletExit = walletExitDefault;
+  FeatureFlags.walletDataCentral = walletDataCentralDefault;
 });
 
 // The desk reads its page from the router; the mocked navigation hook drives a real memory router.
@@ -4281,6 +4286,215 @@ describe('PasskeyDesk with the portfolio', () => {
     mockGetPortfolio.mockImplementation(() => new Promise(() => undefined));
     await renderDesk();
     expect(totalButton()).toHaveTextContent('Not available yet');
+  });
+});
+
+describe('PasskeyDesk with the display currency on wallet-api', () => {
+  const mockGetWalletSettings = jest.fn();
+  const mockSaveWalletSettings = jest.fn();
+
+  function deferred<T>() {
+    let resolve: (value: T) => void = () => undefined;
+    let reject: (reason: unknown) => void = () => undefined;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function settingsDialog(): HTMLElement {
+    return screen.getByRole('dialog', { name: 'Settings' });
+  }
+
+  beforeEach(() => {
+    FeatureFlags.walletDataCentral = true;
+    FeatureFlags.walletPortfolio = false;
+    jest.useRealTimers();
+    setOpenPasskey(undefined);
+    localStorage.clear();
+    sessionStorage.clear();
+    clearChartCache();
+    mockUseWalletApi.mockImplementation(() => ({
+      getConfig: mockGetConfig,
+      getBitcoinAccount: (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) =>
+        mockGetAccount(_blockchain, body),
+      getBitcoinFees: mockGetFees,
+      getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
+      getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
+      getWalletSettings: () => mockGetWalletSettings(),
+      saveWalletSettings: (request: unknown) => mockSaveWalletSettings(request),
+    }));
+    mockGetWalletSettings.mockReset();
+    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockSaveWalletSettings.mockReset();
+    mockSaveWalletSettings.mockImplementation((request: { currency: string }) => Promise.resolve(request));
+    mockGetBalanceHistory.mockReset();
+    mockGetBalanceHistory.mockImplementation(balanceHistory);
+    mockGetPriceHistory.mockReset();
+    mockGetPriceHistory.mockResolvedValue([{ time: 0, price: 80000 }]);
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetAccount.mockImplementation(
+      (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) => account(2)(body),
+    );
+    mockClient.bitcoinSend.mockImplementation((session: unknown) => ({
+      receiveAccount: () =>
+        mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
+    }));
+    mockClient.syncAddresses.mockResolvedValue(undefined);
+    mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
+    mockOwnSession = false;
+    mockIsOwnSession.mockImplementation(() => mockOwnSession);
+    mockConnect.mockResolvedValue(undefined);
+    mockInvitationPending = false;
+    mockNavigate.mockImplementation((to: string | number, options?: NavigateOptions) => {
+      if (typeof to === 'number') routerNavigate(to);
+      else routerNavigate(to, options);
+    });
+  });
+
+  it('asks no settings without an open session', async () => {
+    await renderDesk();
+    expect(mockGetWalletSettings).not.toHaveBeenCalled();
+  });
+
+  it('shows the currency wallet-api stores and ignores the choice an earlier build kept on the device', async () => {
+    localStorage.setItem('dfx.wallet.currency', 'USD');
+    mockGetWalletSettings.mockResolvedValue({ currency: 'EUR' });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('10.50 €'));
+    expect(mockGetWalletSettings).toHaveBeenCalledTimes(1);
+    expect(mockUseWalletApi).toHaveBeenCalledWith('wallet-token');
+    expect(mockGetBalanceHistory).toHaveBeenLastCalledWith(
+      'BitcoinRegtest',
+      expect.objectContaining({ currency: 'eur', period: '1w' }),
+    );
+    expect(localStorage.getItem('dfx.wallet.currency')).toBe('USD');
+  });
+
+  it('shows CHF while the settings load and when wallet-api answers no currency it knows', async () => {
+    const settings = deferred<unknown>();
+    mockGetWalletSettings.mockReturnValue(settings.promise);
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await act(async () => settings.resolve({ currency: 'GBP' }));
+    expect(totalButton()).toHaveTextContent('12.00 CHF');
+  });
+
+  it('saves a new choice on wallet-api, shows its answer and writes nothing on the device', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await click('Settings');
+    await click('USD', settingsDialog());
+    expect(mockSaveWalletSettings).toHaveBeenCalledWith({ currency: 'USD' });
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+    expect(localStorage.getItem('dfx.wallet.currency')).toBeNull();
+
+    // wallet-api answers the settings after the change; the desk shows what it stored.
+    mockSaveWalletSettings.mockResolvedValueOnce({ currency: 'CHF' });
+    await click('EUR', settingsDialog());
+    expect(mockSaveWalletSettings).toHaveBeenLastCalledWith({ currency: 'EUR' });
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+
+    // An answer with a currency the app does not know keeps the choice.
+    mockSaveWalletSettings.mockResolvedValueOnce({ currency: 'GBP' });
+    await click('USD', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+    await act(async () => undefined);
+    expect(totalButton()).toHaveTextContent('13.50 $');
+  });
+
+  it('keeps a choice made before the settings answered', async () => {
+    const settings = deferred<unknown>();
+    mockGetWalletSettings.mockReturnValue(settings.promise);
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click('USD', settingsDialog());
+    await act(async () => settings.resolve({ currency: 'EUR' }));
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+  });
+
+  it('shows only the answer of the newest choice', async () => {
+    const first = deferred<unknown>();
+    mockSaveWalletSettings.mockReturnValueOnce(first.promise);
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click('EUR', settingsDialog());
+    await click('USD', settingsDialog());
+    await act(async () => first.resolve({ currency: 'EUR' }));
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+    expect(mockSaveWalletSettings.mock.calls).toEqual([[{ currency: 'EUR' }], [{ currency: 'USD' }]]);
+  });
+
+  it('keeps choices in memory and sends none while wallet-api has walletSettings off', async () => {
+    mockGetWalletSettings.mockRejectedValue({ code: 'WalletFeatureDisabled', statusCode: 403 });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await click('Settings');
+    await click('EUR', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('10.50 €'));
+    expect(mockSaveWalletSettings).not.toHaveBeenCalled();
+    expect(localStorage.getItem('dfx.wallet.currency')).toBeNull();
+  });
+
+  it('keeps a failed save for this tab and stops sending once wallet-api reports the feature off', async () => {
+    mockGetWalletSettings.mockRejectedValue(new Error('offline'));
+    mockSaveWalletSettings.mockRejectedValueOnce(new Error('offline'));
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click('EUR', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('10.50 €'));
+    // A failed read is no report of the feature being off: the next choice is sent again.
+    mockSaveWalletSettings.mockRejectedValueOnce({ code: 'WalletFeatureDisabled' });
+    await click('USD', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+    await click('CHF', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    expect(mockSaveWalletSettings.mock.calls).toEqual([[{ currency: 'EUR' }], [{ currency: 'USD' }]]);
+    expect(localStorage.getItem('dfx.wallet.currency')).toBeNull();
+  });
+
+  it('drops a settings answer or failure of a session that is no longer open', async () => {
+    const first = deferred<unknown>();
+    const failed = deferred<unknown>();
+    mockGetWalletSettings
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(failed.promise)
+      .mockResolvedValue({ currency: 'CHF' });
+    open();
+    await renderDesk();
+    await act(async () => {
+      open(ring(), { token: 'second-token' });
+    });
+    await act(async () => {
+      open(ring(), { token: 'third-token' });
+    });
+    await act(async () => first.resolve({ currency: 'USD' }));
+    await act(async () => failed.reject({ code: 'WalletFeatureDisabled' }));
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    // The late failure of the second session does not stop the third from saving.
+    await click('Settings');
+    await click('EUR', settingsDialog());
+    expect(mockSaveWalletSettings).toHaveBeenCalledWith({ currency: 'EUR' });
+  });
+
+  it('drops a save answer that arrives after the desk closed', async () => {
+    const saving = deferred<unknown>();
+    mockSaveWalletSettings.mockReturnValue(saving.promise);
+    open();
+    const view = await renderDesk();
+    await click('Settings');
+    await click('USD', settingsDialog());
+    view.unmount();
+    await act(async () => saving.resolve({ currency: 'EUR' }));
+    expect(mockSaveWalletSettings).toHaveBeenCalledTimes(1);
   });
 });
 

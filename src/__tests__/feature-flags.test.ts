@@ -120,6 +120,7 @@ describe('exactFeatureFlags', () => {
       walletCreateOnError: true,
       walletReload: true,
       walletTradePages: false,
+      walletDataCentral: true,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -142,6 +143,7 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      walletDataCentral: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -159,6 +161,7 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      walletDataCentral: false,
     });
     expect(flags).not.toBe(config);
   });
@@ -250,6 +253,11 @@ describe('checkedFeatureFlags', () => {
       'a configuration without the wallet trade pages switch',
       Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletTradePages').map((name) => [name, true])),
       'Feature configuration of test does not set walletTradePages to true or false',
+    ],
+    [
+      'a configuration without the walletDataCentral switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletDataCentral').map((name) => [name, true])),
+      'Feature configuration of test does not set walletDataCentral to true or false',
     ],
     [
       'a configuration without the walletReload switch',

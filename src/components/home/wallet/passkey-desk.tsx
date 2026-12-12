@@ -54,6 +54,7 @@ import PasskeyPortfolioChart from './passkey-portfolio-chart';
 import {
   fiatKey,
   formatWalletAmount,
+  isWalletCurrency,
   readWalletCurrency,
   storeWalletCurrency,
   type WalletCurrency,
@@ -330,7 +331,15 @@ export default function PasskeyDesk({
   const deskSend = useSyncExternalStore(subscribeDeskSend, getDeskSend, getDeskSend);
   const walletApi = useWalletApi(open?.token);
   const dfxAccount = usePasskeyDfxAccount(invitation);
-  const [currentSymbol, setCurrentSymbol] = useState<WalletCurrency>(readWalletCurrency);
+  // The display currency. Switch walletDataCentral off: the choice this device kept (passkey-price.ts). On: CHF until
+  // wallet-api answers the account's settings (the effect after the session's load below), never from the device.
+  const [currentSymbol, setCurrentSymbol] = useState<WalletCurrency>(() =>
+    FeatureFlags.walletDataCentral ? 'CHF' : readWalletCurrency(),
+  );
+  // Counts the currency choices of this desk: a settings answer that arrives after a newer choice is dropped.
+  const currencyChoice = useRef(0);
+  // wallet-api answered that its feature walletSettings is off: choices stay in this tab's memory and are not sent.
+  const settingsOff = useRef(false);
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [chartSource, setChartSource] = useState<ChartSource>();
   const [chart, setChart] = useState<ChartState>();
@@ -670,6 +679,54 @@ export default function PasskeyDesk({
         });
     }
   }, [token, keys]);
+
+  // Switch walletDataCentral: the display currency of the account as wallet-api stores it (GET /v1/wallet/settings, its
+  // feature walletSettings), read once per session. Until it answers, and when it cannot (403 WalletFeatureDisabled
+  // while wallet-api has the feature off, or any other failure), the desk shows CHF; a choice made meanwhile wins over a
+  // later answer. Off, nothing is asked.
+  useEffect(() => {
+    if (!FeatureFlags.walletDataCentral || token === undefined) return;
+    settingsOff.current = false;
+    const choice = currencyChoice.current;
+    let current = true;
+    walletApiRef.current.getWalletSettings().then(
+      (settings) => {
+        if (current && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
+          setCurrentSymbol(settings.currency);
+        }
+      },
+      (error: unknown) => {
+        if (current && portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [token]);
+
+  // A new display currency. Switch walletDataCentral off: kept on this device as before. On: shown at once and saved on
+  // wallet-api (POST /v1/wallet/settings), whose answer is shown if no newer choice came meanwhile. A save that fails
+  // keeps the choice for this tab only, as does every choice while wallet-api has walletSettings off: it is display
+  // only, and the next session shows what wallet-api stored.
+  function chooseCurrency(symbol: WalletCurrency): void {
+    setCurrentSymbol(symbol);
+    if (!FeatureFlags.walletDataCentral) {
+      storeWalletCurrency(symbol);
+      return;
+    }
+    const choice = ++currencyChoice.current;
+    if (settingsOff.current) return;
+    walletApiRef.current.saveWalletSettings({ currency: symbol }).then(
+      (settings) => {
+        if (mounted.current && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
+          setCurrentSymbol(settings.currency);
+        }
+      },
+      (error: unknown) => {
+        if (portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
+      },
+    );
+  }
 
   // The DFX session is this wallet's own (signed in with its DFX login address): only then does a trade page show its
   // form, so a buy always pays out to this wallet and a sell is always paid by it.
@@ -1358,10 +1415,7 @@ export default function PasskeyDesk({
           busy={busy || submissionPending}
           onSignOut={signOut}
           currency={currentSymbol}
-          onCurrencyChange={(symbol) => {
-            setCurrentSymbol(symbol);
-            storeWalletCurrency(symbol);
-          }}
+          onCurrencyChange={chooseCurrency}
           note={note}
           noteKind={
             noteKind === 'refresh' || noteKind === 'status' || noteKind === 'diagnostics' ? noteKind : 'message'

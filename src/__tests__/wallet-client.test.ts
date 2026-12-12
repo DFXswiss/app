@@ -104,6 +104,7 @@ import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
 
 const switchedOn = FeatureFlags.walletManagement;
+const dataCentralDefault = FeatureFlags.walletDataCentral;
 const apiConfig = Api as { url: string };
 const originalApiUrl = apiConfig.url;
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
@@ -126,11 +127,64 @@ describe('createWalletClient', () => {
     window.localStorage.clear();
     // The sessions below are the ones without further wallets; the switch's own cases are at the end.
     FeatureFlags.walletManagement = false;
+    // The cases below keep the device data of a build with walletDataCentral off; its own cases switch it on.
+    FeatureFlags.walletDataCentral = false;
   });
 
   afterAll(() => {
     apiConfig.url = originalApiUrl;
     FeatureFlags.walletManagement = switchedOn;
+    FeatureFlags.walletDataCentral = dataCentralDefault;
+  });
+
+  describe('switch walletDataCentral on', () => {
+    beforeEach(() => {
+      FeatureFlags.walletDataCentral = true;
+    });
+
+    it('deletes the names, the currency and every archived passkey copy an earlier build kept, nothing else', () => {
+      const store = window.localStorage;
+      store.setItem('dfx.wallet.labels.v1', JSON.stringify({ 'xpub-1': 'Cold storage' }));
+      store.setItem('dfx.wallet.currency', 'EUR');
+      store.setItem('dfx.wallet.credentials.v1.stg-app.dfx.swiss.legacy-1700000000000', '[]');
+      store.setItem('dfx.wallet.credentials.v1.stg.localhost.legacy-1700000000001', 'not json');
+      store.setItem('dfx.wallet.credentials.v1.app.dfx.swiss.legacy-1', '[]');
+      const kept = JSON.stringify([{ credentialId: 'a2VwdA', rpId: 'stg-app.dfx.swiss', state: 'active' }]);
+      store.setItem('dfx.wallet.credentials.v1.stg-app.dfx.swiss', kept);
+      store.setItem('dfx.wallet.reload.v1', '1');
+      store.setItem('other.legacy-1700000000000', 'not ours');
+      store.setItem('dfx.wallet.credentials.v1.stg-app.dfx.swiss.legacy-draft', 'no timestamp');
+
+      createWalletClient();
+
+      expect(storageEntries().sort()).toEqual(
+        [
+          ['dfx.wallet.credentials.v1.stg-app.dfx.swiss', kept],
+          ['dfx.wallet.credentials.v1.stg-app.dfx.swiss.legacy-draft', 'no timestamp'],
+          ['dfx.wallet.reload.v1', '1'],
+          ['other.legacy-1700000000000', 'not ours'],
+        ].sort(),
+      );
+    });
+
+    it('drops the old backend-passkey app entry without archiving a copy', () => {
+      const key = 'dfx.wallet.credentials.v1.stg-app.dfx.swiss';
+      const current = { credentialId: 'bmV3', rpId: 'stg-app.dfx.swiss', state: 'active' };
+      window.localStorage.setItem(
+        key,
+        JSON.stringify([current, { credentialId: 'b2xk', publicData: { evm: [{ index: 0, address: '0x1' }] } }]),
+      );
+      let seenByCache: string | null = 'not built';
+      mockCacheCreated.mockImplementationOnce(() => {
+        seenByCache = window.localStorage.getItem(key);
+        return undefined;
+      });
+
+      createWalletClient();
+
+      expect(seenByCache).toBe(JSON.stringify([current]));
+      expect(storageEntries().map(([stored]) => stored)).toEqual([key]);
+    });
   });
 
   it('builds the wallet-api client on <api>/<version> without a customer token', () => {
