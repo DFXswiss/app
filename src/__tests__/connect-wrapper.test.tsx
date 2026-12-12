@@ -113,6 +113,7 @@ jest.mock('../contexts/layout.context', () => ({
   useLayoutContext: () => ({ scrollRef: mockScrollRef }),
 }));
 let mockInvite: string | undefined;
+let mockInvitePending = false;
 jest.mock('../hooks/app-params.hook', () => ({ useAppParams: () => ({ invite: mockInvite }) }));
 jest.mock('../contexts/app-handling.context', () => ({
   useAppHandlingContext: () => ({
@@ -120,6 +121,7 @@ jest.mock('../contexts/app-handling.context', () => ({
     params: {},
     setRedirectPath: () => undefined,
     isEmbedded: mockIsEmbedded,
+    invitePending: mockInvitePending,
   }),
 }));
 
@@ -177,6 +179,7 @@ import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ConnectWrapper, walletTrade } from '../components/home/connect-wrapper';
 import { WalletTrade } from '../components/home/wallet-trade';
+import { FeatureFlags } from '../config/feature-flags';
 import { WalletType } from '../contexts/wallet.context';
 import { appOrigin } from '../util/app-origin';
 
@@ -235,11 +238,24 @@ function renderConnect(wallet: WalletType) {
   );
 }
 
+const invitationSwitches = {
+  walletInvitation: FeatureFlags.walletInvitation,
+  walletPendingInvite: FeatureFlags.walletPendingInvite,
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockIsEmbedded = false;
   mockInvite = undefined;
+  mockInvitePending = false;
   localStorage.removeItem('dfx.srv.deliveredInvite');
+  // the device keeps the invite itself unless a test switches walletPendingInvite on
+  FeatureFlags.walletInvitation = true;
+  FeatureFlags.walletPendingInvite = false;
+});
+
+afterAll(() => {
+  Object.assign(FeatureFlags, invitationSwitches);
 });
 
 describe('ConnectWrapper', () => {
@@ -345,6 +361,53 @@ require(path);`,
 
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
     expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: true }));
+  });
+
+  describe('while the DFX API keeps the invite (walletPendingInvite)', () => {
+    beforeEach(() => {
+      FeatureFlags.walletPendingInvite = true;
+    });
+
+    it('tells the passkey connector that an invitation is pending while the DFX API reports it pending', async () => {
+      mockInvitePending = true;
+      renderConnect(WalletType.PASSKEY);
+
+      expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+      expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: true }));
+    });
+
+    it('tells the passkey connector nothing is pending for an invite the DFX API does not report', async () => {
+      mockInvite = 'Partner';
+      renderConnect(WalletType.PASSKEY);
+
+      expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+      expect(mockPasskeyProps).toHaveBeenLastCalledWith(
+        expect.objectContaining({ invitation: false, invite: 'Partner' }),
+      );
+    });
+
+    it('reads no delivery record', async () => {
+      mockInvite = 'Partner';
+      mockInvitePending = true;
+      localStorage.setItem('dfx.srv.deliveredInvite', '["Partner"]');
+      const getItem = jest.spyOn(Storage.prototype, 'getItem');
+      renderConnect(WalletType.PASSKEY);
+
+      expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+      expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: true }));
+      expect(getItem).not.toHaveBeenCalledWith('dfx.srv.deliveredInvite');
+      getItem.mockRestore();
+    });
+
+    it('keeps the earlier answer while walletInvitation is off', async () => {
+      FeatureFlags.walletInvitation = false;
+      mockInvite = 'Partner';
+      mockInvitePending = true;
+      renderConnect(WalletType.PASSKEY);
+
+      expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+      expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: true }));
+    });
   });
 
   it('hands the DFX buy and sell form to the passkey connector for the wallet pages /wallet/buy and /wallet/sell', async () => {

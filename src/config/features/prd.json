@@ -18,5 +18,6 @@
   "languageFromAccount": false,
   "walletBitcoinCancel": false,
   "walletOpaqueTxIds": false,
+  "walletPendingInvite": false,
   "staffHardwareKey": false
 }

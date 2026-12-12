@@ -15,6 +15,8 @@ jest.mock('@dfx.swiss/react', () => ({
   Utils: { createRules: () => ({}) },
   Validations: { Required: undefined, Mail: undefined, Custom: () => undefined },
   useSessionContext: () => ({ logout: jest.fn() }),
+  // the mail sign-in without the key of a pending invite stays the SDK's
+  useApi: () => ({ call: jest.fn() }),
   useAuth: () => ({
     requestMailLoginCode: mockRequestMailLoginCode,
     signInWithMail: mockSignInWithMail,
@@ -53,6 +55,8 @@ jest.mock('../contexts/app-handling.context', () => ({
     redirectPath: mockRedirectPath(),
     isWidget: mockIsWidget(),
     widgetPersonalIban: mockWidgetPersonalIban(),
+    // no pending invite: the mail sign-in stays the SDK's
+    inviteKeyForSignIn: () => Promise.resolve(undefined),
   }),
 }));
 
