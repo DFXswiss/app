@@ -354,16 +354,17 @@ test.describe('Passkey wallet home states with the portfolio off', () => {
   });
 });
 
-// An invitation link (?invite=<wallet name>, kept in the stored parameters) makes the open wallet sign in to DFX at
-// once. The home keeps its actions disabled while that sign-in runs and shows a toast when it fails. Like the
-// password shots of passkey-login.spec.ts, these shots switch the portfolio off with the handbook flag, so they keep
-// the balance-chart home of their baselines.
+// An invitation link (?invite=<wallet name>) makes the open wallet sign in to DFX at once. With walletPendingInvite
+// (on in loc.json) the DFX API keeps the invite and the device only its key: the key is in place and the API reports
+// its invite pending (installLoginRoutes). The home keeps its actions disabled while that sign-in runs and shows a toast when it fails.
+// Like the password shots of passkey-login.spec.ts, these shots switch the portfolio off with the handbook flag, so
+// they keep the balance-chart home of their baselines.
 test.describe('Passkey invitation states', () => {
   test('shows the home while the invitation signs in and the toast when that sign-in fails', async ({ page }) => {
     await page.addInitScript(() => {
       (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
-      if (!localStorage.getItem('dfx.srv.queryParams')) {
-        localStorage.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner' }));
+      if (!localStorage.getItem('dfx.srv.inviteKey')) {
+        localStorage.setItem('dfx.srv.inviteKey', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q');
       }
     });
     await page.setViewportSize(MOBILE);
@@ -697,6 +698,537 @@ test.describe('Passkey outgoing payments', () => {
     await expect(list.getByText('Being sent', { exact: true })).toBeVisible();
     await expect(list.getByText('Refused by the Bitcoin network', { exact: true })).toBeVisible();
     await shot(page, 'passkey-home-outgoing.png');
+  });
+});
+
+// The merged business history (switch walletBusinessHistory, on in loc.json) through useWalletApi of @dfx.swiss/react:
+// page.route answers wallet-api's routes (GET wallet/dfx-link, wallet/history, history/:id, its receipt and the
+// CoinTracking export). `business.mode` per call: 'hold' keeps the request open, 'fail' answers 502, any other mode
+// refuses it with that wallet-api code (TransactionDropped, PricesNotSynced, ReceiptRateLimited); an unknown entry
+// answers HistoryEntryNotFound. `business.history` picks the answered history: 'linked' (the default, the DFX account
+// is linked), 'chain-only' (never linked: only the wallet's own chain transactions), 'revoking', 'revoked' and 'refused'
+// (the link is being removed, was removed or was refused by DFX: the same transactions) or 'empty'. These shots prove no
+// wallet-api answer.
+type BusinessCall = 'getDfxLink' | 'getHistory' | 'getHistoryEntry' | 'getHistoryReceipt' | 'getCoinTrackingExport';
+type BusinessState = {
+  mode: Partial<Record<BusinessCall, string>>;
+  history: 'linked' | 'chain-only' | 'revoking' | 'revoked' | 'refused' | 'empty';
+};
+
+const LINK_STATES: Record<BusinessState['history'], string> = {
+  linked: 'active',
+  'chain-only': 'none',
+  revoking: 'revoking',
+  revoked: 'revoked',
+  refused: 'refused',
+  empty: 'active',
+};
+
+const REFUSAL_STATUS: Record<string, number> = {
+  TransactionDropped: 409,
+  PricesNotSynced: 503,
+  ReceiptRateLimited: 429,
+  HistoryEntryNotFound: 404,
+};
+
+// The wallet-api call of a request of the merged history, or undefined for every other route.
+function businessCall(method: string, path: string): { call: BusinessCall; id?: string } | undefined {
+  if (method !== 'GET') return undefined;
+  if (path.endsWith('/wallet/dfx-link')) return { call: 'getDfxLink' };
+  if (path.endsWith('/wallet/history')) return { call: 'getHistory' };
+  if (path.endsWith('/wallet/history/export/cointracking')) return { call: 'getCoinTrackingExport' };
+  const receipt = /\/wallet\/history\/([^/]+)\/receipt$/.exec(path);
+  if (receipt) return { call: 'getHistoryReceipt', id: decodeURIComponent(receipt[1]) };
+  const entry = /\/wallet\/history\/([^/]+)$/.exec(path);
+  return entry ? { call: 'getHistoryEntry', id: decodeURIComponent(entry[1]) } : undefined;
+}
+
+async function installBusinessHistory(
+  page: Page,
+  history: BusinessState['history'] = 'linked',
+): Promise<BusinessState> {
+  const state: BusinessState = { mode: {}, history };
+  {
+    const time = '2026-11-28T09:15:00.000Z';
+    const entries = [
+      {
+        id: 'h-swap',
+        kind: 'swap',
+        state: 'completed',
+        time,
+        legs: [
+          { assetId: 'bitcoin:BTC', amount: '1', direction: 'out' },
+          { assetId: 'ethereum:ETH', amount: '22', direction: 'in' },
+        ],
+        fiatLegs: [],
+        chainTxIds: [],
+        dfxReference: null,
+      },
+      {
+        id: 'h-buy',
+        kind: 'buy',
+        state: 'pending',
+        time: '2026-11-27T16:40:00.000Z',
+        legs: [{ assetId: 'bitcoin:BTC', amount: '0.0125', direction: 'in' }],
+        fiatLegs: [{ currency: 'CHF', amount: '1000.00', direction: 'out' }],
+        chainTxIds: [],
+        dfxReference: 'B-48213',
+      },
+      {
+        // A sell that ended without success: its state in red, not as pending. wallet-api answers a failed sell with
+        // the BTC paid only: no fiat proceeds, and a leg of what came back only once the BTC is returned (`returned`).
+        id: 'h-sell',
+        kind: 'sell',
+        state: 'failed',
+        time: '2026-11-26T14:20:00.000Z',
+        legs: [{ assetId: 'bitcoin:BTC', amount: '0.002', direction: 'out' }],
+        fiatLegs: [],
+        chainTxIds: [],
+        dfxReference: 'S-30117',
+      },
+      {
+        // A bank payout from the fiat balance that came back (wallet-api#120): what was paid out and what came back.
+        id: 'f-cGF5b3V0LTc3MzE',
+        kind: 'payout',
+        state: 'returned',
+        time: '2026-11-26T11:00:00.000Z',
+        legs: [],
+        fiatLegs: [
+          { currency: 'EUR', amount: '300.00', direction: 'out' },
+          { currency: 'EUR', amount: '300.00', direction: 'in' },
+        ],
+        chainTxIds: [],
+        dfxReference: '7731',
+      },
+      {
+        id: 'h-deposit',
+        kind: 'deposit',
+        state: 'unassigned',
+        time: '2026-11-26T08:05:00.000Z',
+        legs: [],
+        fiatLegs: [{ currency: 'EUR', amount: '250.00', direction: 'in' }],
+        chainTxIds: [],
+        dfxReference: null,
+      },
+      {
+        // A returned bank deposit: wallet-api keeps the deposit `in` and the amount sent back to the sender `out`;
+        // the app shows both legs as they are, never as what came back to the user.
+        id: 'd-T48C2A19F3B',
+        kind: 'deposit',
+        state: 'returned',
+        time: '2026-11-25T16:30:00.000Z',
+        legs: [],
+        fiatLegs: [
+          { currency: 'EUR', amount: '100.00', direction: 'in' },
+          { currency: 'EUR', amount: '99.00', direction: 'out' },
+        ],
+        chainTxIds: [],
+        dfxReference: 'T48C2A19F3B',
+      },
+      {
+        // A chain transaction of the wallet itself, the only kind a history without the DFX account holds.
+        id: `c-bitcoin-${'b'.repeat(64)}`,
+        kind: 'receive',
+        state: 'completed',
+        time: '2026-11-25T12:00:00.000Z',
+        legs: [{ assetId: 'bitcoin:BTC', amount: '0.0004', direction: 'in' }],
+        fiatLegs: [],
+        chainTxIds: [{ networkId: 'bitcoin', txId: 'b'.repeat(64) }],
+        dfxReference: null,
+      },
+    ];
+    const details: Record<string, unknown> = {
+      'h-swap': {
+        ...entries[0],
+        fees: [
+          { kind: 'dfx', currency: 'CHF', amount: '199.00' },
+          { kind: 'network', assetId: 'bitcoin:BTC', amount: '0.00002' },
+        ],
+        // Units of `from` per unit of `to` (WalletHistoryRate): one ETH cost 1/22.05 BTC; the page shows "1 ETH = 0.04535 BTC".
+        rates: [{ from: 'bitcoin:BTC', to: 'ethereum:ETH', rate: '0.04535', kind: 'exchange' }],
+        paymentMethod: 'crypto',
+        times: { created: time, updated: '2026-11-28T09:40:00.000Z', completed: '2026-11-28T09:41:00.000Z' },
+        chainTransactions: [
+          {
+            networkId: 'bitcoin',
+            txId: 'a'.repeat(64),
+            direction: 'out',
+            amount: '1',
+            assetId: 'bitcoin:BTC',
+            blockTime: '2026-11-28T09:30:00.000Z',
+          },
+          {
+            networkId: 'ethereum',
+            txId: `0x${'c'.repeat(64)}`,
+            direction: 'in',
+            amount: '22',
+            assetId: 'ethereum:ETH',
+            blockTime: '2026-11-28T09:41:00.000Z',
+          },
+        ],
+      },
+      'h-buy': {
+        ...entries[1],
+        fees: [{ kind: 'dfx', currency: 'CHF', amount: '9.90' }],
+        // 1000 CHF for 0.0125 BTC: 80000 CHF per BTC; the page shows "1 BTC = 80000 CHF".
+        rates: [{ from: 'CHF', to: 'bitcoin:BTC', rate: '80000', kind: 'exchange' }],
+        paymentMethod: 'bank',
+        times: { created: entries[1].time, updated: entries[1].time },
+        chainTransactions: [],
+        dfx: { uid: 'B-48213', state: 'KycRequired', reason: 'KycDataNeeded' },
+      },
+      'f-cGF5b3V0LTc3MzE': {
+        ...entries[3],
+        fees: [],
+        rates: [],
+        // wallet-api answers every payout of the fiat balance as a bank payment, and an ended one with the time of its
+        // last movement as completed.
+        paymentMethod: 'bank',
+        times: {
+          created: entries[3].time,
+          updated: '2026-11-27T10:00:00.000Z',
+          completed: '2026-11-27T10:00:00.000Z',
+        },
+        chainTransactions: [],
+        dfx: null,
+        fiatMovements: [
+          {
+            id: 'm-1',
+            type: 'PayoutReserved',
+            currency: 'EUR',
+            amount: '300.00',
+            direction: 'out',
+            time: entries[3].time,
+          },
+          {
+            id: 'm-2',
+            type: 'PayoutSent',
+            currency: 'EUR',
+            amount: '300.00',
+            direction: 'out',
+            time: '2026-11-26T15:00:00.000Z',
+          },
+          {
+            id: 'm-3',
+            type: 'PayoutReturned',
+            currency: 'EUR',
+            amount: '300.00',
+            direction: 'in',
+            time: '2026-11-27T10:00:00.000Z',
+          },
+        ],
+      },
+      'd-T48C2A19F3B': {
+        ...entries[5],
+        fees: [{ kind: 'bank', currency: 'EUR', amount: '1.00' }],
+        rates: [],
+        paymentMethod: 'bank',
+        times: {
+          created: entries[5].time,
+          updated: '2026-11-26T09:00:00.000Z',
+          completed: '2026-11-26T09:00:00.000Z',
+        },
+        chainTransactions: [],
+        dfx: { uid: 'T48C2A19F3B', state: 'Returned', reason: 'AccountHolderMismatch' },
+      },
+    };
+    const refuse = (route: Route, code: string) =>
+      fulfillJson(route, { statusCode: REFUSAL_STATUS[code] ?? 400, code, message: code }, REFUSAL_STATUS[code] ?? 400);
+    const file = (route: Route, contentType: string, name: string, body: string) =>
+      route.fulfill({
+        status: 200,
+        contentType,
+        headers: { 'content-disposition': `attachment; filename="${name}"` },
+        body,
+      });
+    // Registered after openDesk's wallet-api routes, so it answers first; every other route falls back to them.
+    await page.route('**/v1/wallet/**', async (route) => {
+      const request = route.request();
+      const target = businessCall(request.method(), new URL(request.url()).pathname);
+      if (!target) return route.fallback();
+      const mode = state.mode[target.call];
+      if (mode === 'hold') return;
+      if (mode === 'fail') return fulfillJson(route, { statusCode: 502, message: 'wallet-api did not answer' }, 502);
+      if (mode) return refuse(route, mode);
+      switch (target.call) {
+        case 'getDfxLink': {
+          const linked = LINK_STATES[state.history] === 'active';
+          return fulfillJson(route, {
+            state: LINK_STATES[state.history],
+            linkedAt: linked ? time : null,
+            lastSyncAt: linked ? time : null,
+            lastError: null,
+          });
+        }
+        case 'getHistory':
+          return fulfillJson(route, {
+            entries:
+              state.history === 'empty'
+                ? []
+                : LINK_STATES[state.history] !== 'active'
+                  ? entries.filter((entry) => entry.id.startsWith('c-'))
+                  : entries,
+            nextCursor: null,
+            matchedAt: time,
+          });
+        case 'getHistoryEntry':
+          return details[target.id as string]
+            ? fulfillJson(route, details[target.id as string])
+            : refuse(route, 'HistoryEntryNotFound');
+        case 'getHistoryReceipt':
+          return file(route, 'application/pdf', `dfx-receipt-${target.id}.pdf`, '%PDF-1.7');
+        default:
+          return file(route, 'text/csv', 'dfx-wallet-cointracking.csv', 'csv');
+      }
+    });
+  }
+  return state;
+}
+
+// openWallet with the business routes: installed after openDesk's wallet-api routes, so they answer first, and before
+// the login, whose desk loads the history.
+async function openWithBusinessHistory(
+  page: Page,
+  history: BusinessState['history'] = 'linked',
+  mode: BusinessState['mode'] = {},
+): Promise<BusinessState> {
+  await page.setViewportSize(MOBILE);
+  await openDesk(page, 'unlocked', true);
+  const state = await installBusinessHistory(page, history);
+  state.mode = mode;
+  await registerThroughGuidance(page);
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  return state;
+}
+
+async function openBusinessWallet(page: Page): Promise<BusinessState> {
+  const state = await openWithBusinessHistory(page);
+  await expect(page.getByText('Swapped', { exact: true })).toBeVisible();
+  return state;
+}
+
+async function openBusinessEntry(page: Page, name: RegExp, heading: string): Promise<BusinessState> {
+  const state = await openBusinessWallet(page);
+  await page.getByRole('button', { name }).click();
+  await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+  return state;
+}
+
+test.describe('Passkey business history', () => {
+  // The business history shots are about the history, its link notice, the exports and the entry pages, not the
+  // portfolio above them: they keep the balance-chart desk that Staging and Production show (switch walletPortfolio
+  // off with the handbook flag of passkey-desk.tsx, which exists only outside production builds and can only switch
+  // off), so the history stays inside the 844 px of the phone shot.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
+    });
+  });
+
+  test('shows the merged history with a swap as one entry, a pending buy and an unassigned deposit', async ({
+    page,
+  }) => {
+    await openBusinessWallet(page);
+    await expect(page.getByText('Unassigned bank deposit', { exact: true })).toBeVisible();
+    await expect(page.getByText('Failed', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeVisible();
+    await shot(page, 'passkey-business-history.png');
+  });
+
+  test('shows the chain transactions only while the DFX account was never linked, with when it is linked', async ({
+    page,
+  }) => {
+    await openWithBusinessHistory(page, 'chain-only');
+    await expect(
+      page.getByText('Your DFX account is not linked to this wallet. Only the transactions of this wallet are shown.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Your DFX account is linked the next time you sign in to DFX/)).toBeVisible();
+    // The grant belongs to the DFX login: no button and no consent screen on the history. (The second export button
+    // names the DFX account too, so the check looks for a link or grant button.)
+    await expect(page.getByRole('button', { name: /\b(link|connect|grant|allow)\b/i })).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByText('Received', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-history-chain-only.png');
+  });
+
+  test('shows a removed link of the DFX account without offering a new one', async ({ page }) => {
+    await openWithBusinessHistory(page, 'revoked');
+    await expect(
+      page.getByText('The link to your DFX account was removed. Only the transactions of this wallet are shown.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Your DFX account is linked the next time/)).toHaveCount(0);
+    await expect(page.getByText('Received', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-link-revoked.png');
+  });
+
+  for (const [history, notice] of [
+    ['revoking', 'The link to your DFX account is being removed. Only the transactions of this wallet are shown.'],
+    ['refused', 'DFX did not accept the link to your DFX account. Only the transactions of this wallet are shown.'],
+  ] as const) {
+    test(`shows the ${history} link of the DFX account without offering a new one`, async ({ page }) => {
+      await openWithBusinessHistory(page, history);
+      await expect(page.getByText(notice, { exact: true })).toBeVisible();
+      await expect(page.getByText(/^Your DFX account is linked the next time/)).toHaveCount(0);
+      await expect(page.getByText('Received', { exact: true })).toBeVisible();
+      await shot(page, `passkey-business-link-${history}.png`);
+    });
+  }
+
+  test('shows an empty merged history', async ({ page }) => {
+    await openWithBusinessHistory(page, 'empty');
+    await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeVisible();
+    await shot(page, 'passkey-business-history-empty.png');
+  });
+
+  test('shows the loading and the failed history', async ({ page }) => {
+    const business = await openWithBusinessHistory(page, 'linked', { getHistory: 'hold' });
+    await expect(page.getByText('Loading transactions…', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-history-loading.png');
+    business.mode = { getHistory: 'fail' };
+    // Leave the home page and come back: the list loads anew and fails.
+    await navigateInApp(page, '/wallet/receive?feature=Passkey');
+    await navigateInApp(page, '/wallet?feature=Passkey');
+    await expect(page.getByText('Could not load transactions.', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-history-error.png');
+  });
+
+  test('shows the CoinTracking export while it runs', async ({ page }) => {
+    const business = await openBusinessWallet(page);
+    business.mode.getCoinTrackingExport = 'hold';
+    await page.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
+    await expect(page.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeDisabled();
+    await shot(page, 'passkey-business-export-busy.png');
+  });
+
+  test('shows a failed CoinTracking export', async ({ page }) => {
+    const business = await openBusinessWallet(page);
+    business.mode.getCoinTrackingExport = 'fail';
+    await page.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
+    await expect(page.getByText('The export could not be downloaded. Try again.', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-export-error.png');
+  });
+
+  test('shows a merged swap with fees, rate, times and both chain transactions', async ({ page }) => {
+    await openBusinessEntry(page, /Swapped/, 'Swapped');
+    await expect(page.getByRole('region', { name: 'Chain transactions' })).toBeVisible();
+    await expect(page.getByText('1 ETH = 0.04535 BTC', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-detail-swap.png');
+  });
+
+  test('shows a returned bank payout of the fiat balance with what came back and its balance movements', async ({
+    page,
+  }) => {
+    await openBusinessEntry(page, /Bank payout/, 'Bank payout');
+    await expect(page.getByText('Returned to you', { exact: true })).toBeVisible();
+    await expect(page.getByText('7731', { exact: true })).toBeVisible();
+    await expect(page.getByText('Bank transfer', { exact: true })).toBeVisible();
+    await expect(page.getByText('Completed', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('business-fiat-movement')).toHaveCount(3);
+    await shot(page, 'passkey-business-detail-payout-returned.png');
+  });
+
+  test('shows a returned bank deposit with the deposit and the amount sent back to the sender', async ({ page }) => {
+    await openBusinessWallet(page);
+    // The sixth entry: the list shows five until Show more.
+    await page.getByRole('button', { name: 'Show more' }).click();
+    await page.getByRole('button', { name: /^Bank deposit/ }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Bank deposit' })).toBeVisible();
+    await expect(page.getByText('+100.00 EUR / −99.00 EUR', { exact: true })).toBeVisible();
+    await expect(page.getByText('Returned to you', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Refunded', { exact: true })).toBeVisible();
+    await expect(page.getByText('Account holder mismatch', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-detail-deposit-returned.png');
+  });
+
+  test('shows a pending buy with its bank payment', async ({ page }) => {
+    await openBusinessEntry(page, /Bought/, 'Bought');
+    await expect(page.getByText('Bank transfer', { exact: true })).toBeVisible();
+    await expect(page.getByText('KYC required', { exact: true })).toBeVisible();
+    await expect(page.getByText('KYC data needed', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 BTC = 80000 CHF', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-detail-buy.png');
+  });
+
+  test('shows the receipt download while it runs', async ({ page }) => {
+    const business = await openBusinessEntry(page, /Bought/, 'Bought');
+    business.mode.getHistoryReceipt = 'hold';
+    await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();
+    await expect(page.getByRole('button', { name: 'Preparing the receipt…' })).toBeDisabled();
+    await shot(page, 'passkey-business-receipt-busy.png');
+  });
+
+  test('shows the refused receipts', async ({ page }) => {
+    const business = await openBusinessEntry(page, /Bought/, 'Bought');
+    business.mode.getHistoryReceipt = 'TransactionDropped';
+    await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();
+    await expect(
+      page.getByText('This transaction was dropped by the network. There is no receipt for it.', { exact: true }),
+    ).toBeVisible();
+    await shot(page, 'passkey-business-receipt-error.png');
+    business.mode.getHistoryReceipt = 'PricesNotSynced';
+    await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();
+    await expect(
+      page.getByText('No exchange rate is stored for this receipt yet. Try again later.', { exact: true }),
+    ).toBeVisible();
+    await shot(page, 'passkey-business-receipt-rate.png');
+    business.mode.getHistoryReceipt = 'ReceiptRateLimited';
+    await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();
+    await expect(
+      page.getByText('Too many receipts were requested. Try again in a minute.', { exact: true }),
+    ).toBeVisible();
+    await shot(page, 'passkey-business-receipt-limited.png');
+    business.mode.getHistoryReceipt = 'fail';
+    await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();
+    await expect(page.getByText('The receipt could not be downloaded. Try again.', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-receipt-failed.png');
+  });
+
+  test('shows that the clipboard is not available on an entry', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    });
+    await openBusinessEntry(page, /Swapped/, 'Swapped');
+    await page.getByRole('button', { name: 'Copy transaction ID' }).first().click();
+    // The status line comes after the chain transactions, below the first screen of the phone: the shot shows it.
+    const status = page.getByText('Clipboard is not available.', { exact: true });
+    await expect(status).toBeVisible();
+    await status.scrollIntoViewIfNeeded();
+    await shot(page, 'passkey-business-detail-no-clipboard.png');
+  });
+
+  test('shows a copied chain transaction id', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openBusinessEntry(page, /Swapped/, 'Swapped');
+    await page.getByRole('button', { name: 'Copy transaction ID' }).first().click();
+    // The status line comes after the chain transactions, below the first screen of the phone: the shot shows it.
+    const status = page.getByText('Transaction ID copied', { exact: true });
+    await expect(status).toBeVisible();
+    await status.scrollIntoViewIfNeeded();
+    await shot(page, 'passkey-business-detail-copied.png');
+  });
+
+  test('shows the loading, the failed and the unknown entry', async ({ page }) => {
+    const business = await openBusinessWallet(page);
+    business.mode.getHistoryEntry = 'hold';
+    await navigateInApp(page, '/wallet/tx/h-swap?feature=Passkey');
+    await expect(page.getByText('Loading transaction…', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-detail-loading.png');
+    business.mode.getHistoryEntry = 'fail';
+    await navigateInApp(page, '/wallet/tx/h-buy?feature=Passkey');
+    await expect(page.getByText('Could not load the transaction.', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-detail-error.png');
+    delete business.mode.getHistoryEntry;
+    await navigateInApp(page, '/wallet/tx/h-unknown?feature=Passkey');
+    await expect(
+      page.getByText('This transaction is not in the history of this wallet.', { exact: true }),
+    ).toBeVisible();
+    await shot(page, 'passkey-business-detail-missing.png');
   });
 });
 

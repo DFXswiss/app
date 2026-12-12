@@ -101,7 +101,7 @@ test('a known orphan that got its baselines or left the metadata must leave the 
   );
 });
 
-test('the default known orphans are these five, and nothing else', () => {
+test('the default known orphans are these four, and nothing else', () => {
   // Pinned on purpose: a name added to KNOWN_ORPHANS must change this test too, so the addition is
   // visible in the diff and needs the reviewer's written grant (CONTRIBUTING.md, "Handbook").
   assert.deepEqual(KNOWN_ORPHANS, [
@@ -109,7 +109,6 @@ test('the default known orphans are these five, and nothing else', () => {
     'compliance-pending-merges',
     'support-kyc-file-transfer',
     'test-simulation',
-    'wallet-sell-bank-account-dialog',
   ]);
   const metadata = Object.fromEntries(KNOWN_ORPHANS.map((key) => [key, entry()]));
   assert.deepEqual(checkMetadata({ metadata, groups: new Set(), specs: new Set(KNOWN_ORPHANS) }), []);
