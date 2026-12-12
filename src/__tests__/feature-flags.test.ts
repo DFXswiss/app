@@ -120,6 +120,7 @@ describe('exactFeatureFlags', () => {
       walletCreateOnError: true,
       walletReload: true,
       walletTradePages: false,
+      walletBitcoinCancel: false,
       fiatBalances: false,
     };
 
@@ -143,6 +144,7 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      walletBitcoinCancel: true,
       fiatBalances: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -161,6 +163,7 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      walletBitcoinCancel: true,
       fiatBalances: false,
     });
     expect(flags).not.toBe(config);
@@ -287,6 +290,7 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        walletBitcoinCancel: true,
       },
       'Feature configuration of test does not set fiatBalances to true or false',
     ],
@@ -306,6 +310,7 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        walletBitcoinCancel: true,
         fiatBalances: false,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -326,6 +331,7 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        walletBitcoinCancel: true,
         fiatBalances: false,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
@@ -346,6 +352,7 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        walletBitcoinCancel: true,
         fiatBalances: false,
       },
       'Feature configuration of test does not set hardwareWallets to true or false',
@@ -366,6 +373,7 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        walletBitcoinCancel: true,
         fiatBalances: null,
       },
       'Feature configuration of test does not set fiatBalances to true or false',
@@ -386,6 +394,7 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        walletBitcoinCancel: true,
         fiatBalances: false,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -406,6 +415,7 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        walletBitcoinCancel: true,
         fiatBalances: false,
         passkey: true,
       },

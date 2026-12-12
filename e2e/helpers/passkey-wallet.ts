@@ -330,14 +330,56 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
   };
 }
 
+const CANCEL_FEE = 392; // 4 sat/vB × 98 vB, at most 110 vB: one P2WPKH input, one P2WPKH output.
+
+// A wallet-api cancellation (`POST outgoing/:txid/cancel`, feature bitcoinCancel) the SDK verifies: the input of the
+// payment, the account's balance on the wallet's first receive address (with its previous transaction), paid back to
+// that address. A fixture: no wallet-api decided it and no node will see it.
+export function preparedCancel(txid: string, own: string): Record<string, unknown> {
+  const funding = fundingTransaction(own);
+  const inputTxid = funding.getId();
+  const refund = DESK_BALANCE_SATS - CANCEL_FEE;
+  const psbt = new bitcoin.Psbt({ network: REGTEST });
+  psbt.addInput({
+    hash: inputTxid,
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: bitcoin.address.toOutputScript(own, REGTEST), value: BigInt(DESK_BALANCE_SATS) },
+    nonWitnessUtxo: funding.toBuffer(),
+  });
+  psbt.addOutput({ address: own, value: BigInt(refund) });
+  return {
+    prepareId: '33333333-3333-4333-8333-333333333333',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    blockchain: 'BitcoinRegtest',
+    replacesTxid: txid,
+    psbt: psbt.toBase64(),
+    txid: bitcoin.Transaction.fromBuffer(psbt.data.globalMap.unsignedTx.toBuffer()).getId(),
+    refundAddress: own,
+    refund,
+    fee: CANCEL_FEE,
+    feeRate: 4,
+    vsize: 110,
+    originalFee: 282,
+    originalAmount: SEND_AMOUNT,
+    totalInput: DESK_BALANCE_SATS,
+    inputs: [{ txid: inputTxid, vout: 0, value: DESK_BALANCE_SATS, address: own }],
+    outputs: [{ address: own, value: refund, kind: 'destination' }],
+  };
+}
+
 export interface DeskRouteOptions {
+  // How `POST outgoing/:txid/cancel` answers: a cancellation the SDK accepts, no answer at all (the review stays at
+  // "Preparing the cancellation…"), or a refusal of wallet-api.
+  cancel?: 'ok' | 'hold' | Record<string, unknown>;
   // wallet-api error answer of prepare (status in `statusCode`).
   prepareError?: Record<string, unknown>;
   // Answer prepare with a payment the SDK accepts (see preparedPayment).
   prepare?: boolean;
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
-  // or no answer at all (the payment stays at "Sending…").
-  submit?: 'ok' | 'already' | 'refused' | 'hold';
+  // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
+  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation.
+  submit?: 'ok' | 'already' | 'refused' | 'hold' | 'other-txid' | 'retryable' | 'expired';
   config?: WalletConfigFixture;
   account?: DeskAccountOptions;
   // Fee estimates fail.
@@ -368,6 +410,11 @@ export const FIAT_BALANCES_OFF = {
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
 export async function installDeskRoutes(page: Page, options: DeskRouteOptions = {}): Promise<void> {
   let preparedTxid = '';
+  // The wallet's first receive address, as the device sent it with the account request.
+  let firstReceive = '';
+  // The prepared cancellation, and the same once its submit was answered.
+  let cancelPrepared: { txid: string; replaces: string; refund: number } | undefined;
+  let cancelled: { txid: string; replaces: string; refund: number } | undefined;
   const session = options.slotKey ? { ...DESK_SESSION, accountId: DESK_ACCOUNT_ID } : DESK_SESSION;
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
@@ -393,7 +440,48 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     }
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
-      return fulfillJson(route, deskAccountAnswer(request.postData(), options.account));
+      firstReceive = postedReceiveAddresses(request.postData())?.[0] ?? firstReceive;
+      // After a cancellation was submitted, wallet-api reports it pending on its payment, which it no longer offers.
+      const done = cancelled;
+      const account =
+        done && options.account?.outgoing
+          ? {
+              ...options.account,
+              outgoing: options.account.outgoing.map((row) =>
+                row.txid === done.replaces
+                  ? {
+                      ...row,
+                      cancellable: false,
+                      cancellation: {
+                        txid: done.txid,
+                        state: 'pending',
+                        fee: CANCEL_FEE,
+                        refund: done.refund,
+                        reason: null,
+                      },
+                    }
+                  : row,
+              ),
+            }
+          : options.account;
+      return fulfillJson(route, deskAccountAnswer(request.postData(), account));
+    }
+    const cancel = /\/bitcoin\/BitcoinRegtest\/outgoing\/([0-9a-f]{64})\/cancel$/.exec(path);
+    if (method === 'POST' && cancel && options.cancel) {
+      if (options.cancel === 'hold') return;
+      if (options.cancel !== 'ok') return fulfillJson(route, options.cancel, Number(options.cancel.statusCode));
+      const prepared = preparedCancel(cancel[1], firstReceive);
+      preparedTxid = String(prepared.txid);
+      cancelPrepared = { txid: preparedTxid, replaces: cancel[1], refund: Number(prepared.refund) };
+      return fulfillJson(route, prepared, 201);
+    }
+    if (
+      method === 'POST' &&
+      path.endsWith('/bitcoin/BitcoinRegtest/submit') &&
+      cancelPrepared &&
+      options.submit === 'ok'
+    ) {
+      cancelled = cancelPrepared;
     }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) {
       if (options.feesFail) {
@@ -416,6 +504,19 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       if (options.submit === 'hold') return;
       if (options.submit === 'refused') {
         return fulfillJson(route, { statusCode: 400, code: 'TransactionRejected', message: 'Rejected' }, 400);
+      }
+      if (options.submit === 'other-txid') return fulfillJson(route, { txid: '0'.repeat(64) });
+      if (options.submit === 'retryable') {
+        const body = { statusCode: 409, code: 'PaymentUnresolved', message: 'PaymentUnresolved' };
+        return fulfillJson(
+          route,
+          { ...body, userMessage: 'Another payment is still being sent.', retryable: true },
+          409,
+        );
+      }
+      if (options.submit === 'expired') {
+        const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
+        return fulfillJson(route, { ...body, userMessage: 'This payment has expired.', retryable: false }, 410);
       }
       return fulfillJson(route, {
         txid: preparedTxid,

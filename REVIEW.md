@@ -88,10 +88,13 @@ wallet client rule above.
 
 Every wallet datum lives in the database of wallet-api, as defined under
 [The device never stores wallet data](CONTRIBUTING.md#the-device-never-stores-wallet-data) (owner decision of
-2026-12-12). Reject a pull request that stores a new wallet datum on the device (`localStorage`, `sessionStorage`,
-IndexedDB, a cookie, Cache Storage, a service worker or any other store that outlives the page), or adds another of the
-places that section leaves open for the owner's decision. The seed and the private keys stay on the device; that is
-no defect.
+2026-12-12, with the owner's decisions of the same day on the language, invitations, app-shell cache, browser history,
+reload and "Keep the wallet unlocked"). Reject a pull request that stores a new wallet datum on the device
+(`localStorage`, `sessionStorage`, IndexedDB, a cookie, Cache Storage, a service worker or any other store that outlives
+the page), adds another of the places that section leaves open for the owner's decision or names as known violations,
+or widens the exception for the reload and "Keep the wallet unlocked" beyond what that section names. The seed and the
+private keys stay on the device, and so do the entries of the reload and of "Keep the wallet unlocked" that section
+names; that is no defect.
 
 ## What else the review still checks
 

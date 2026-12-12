@@ -12,5 +12,6 @@
   "walletCreateOnError": false,
   "walletReload": false,
   "walletTradePages": false,
+  "walletBitcoinCancel": false,
   "fiatBalances": false
 }
