@@ -19,7 +19,9 @@
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
   "walletDataCentral": true,
+  "lastPasskeyWarning": true,
   "walletPendingInvite": true,
   "staffHardwareKey": true,
-  "optionalMails": true
+  "optionalMails": true,
+  "complianceOrganizationEdit": true
 }

@@ -371,8 +371,19 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/translations-setup.test.ts` and `src/__tests__/app-handling-context.test.tsx` test both positions,
   `src/__tests__/boot-standalone.test.ts` and `src/__tests__/app-widget-rerender.test.tsx` the standalone and the widget
   start, and `e2e-stack/specs/cross-cutting.spec.ts` (Language switching) tests it on.
+- `lastPasskeyWarning` (measure M-05): when it is off, the block-passkey sheet opens as the one without M-05: no
+  warning for the last passkey, no button to the recovery words, no `GET /v1/wallet/credentials` when the sheet opens,
+  and the block sends no `confirmLast`. It is switched on in `stg.json` and `prd.json` no later than wallet-api's
+  switch `lastPasskeyConfirmation`: with that one on and this one off, a block of the last passkey is refused with 409
+  `LastCredential`, and the sheet then shows the warning with the button to the recovery words, asks again, and the
+  confirmed block sends `confirmLast`. `src/__tests__/passkey-desk.test.tsx` tests both positions, the refusal while
+  the switch is off included.
 - `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
   `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
+- `complianceOrganizationEdit`: when it is off, the Organization Data section of the compliance dossier stays read
+  only: no "Edit organization data" entry point, the form cannot open and no request goes to
+  `PUT /v1/userData/:id/operatorMutation` with the organization keys; it has no route of its own, and
+  `src/__tests__/user-data-panel.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
@@ -2407,7 +2418,7 @@ therefore gets its real test in this harness like any other website function
 the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
-`passkey-custom-fee.spec.ts` and `passkey-fiat-values.spec.ts`;
+`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts` and `passkey-cancel.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
