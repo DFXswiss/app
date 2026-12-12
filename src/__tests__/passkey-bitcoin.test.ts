@@ -23,8 +23,15 @@ import {
   satsFromBtc,
   sendAddresses,
   shortMiddle,
+  isHistoryId,
+  opaqueTxLinks,
+  txPageId,
   walletTxPath,
 } from '../components/home/wallet/passkey-bitcoin';
+import { FeatureFlags } from '../config/feature-flags';
+
+// wallet-api's opaque id of a history entry: h- and 22 base64url characters.
+const HISTORY_ID = 'h-Ab3_xY9-Qr7tUv1wZk2mNo';
 
 function ring(): KeyRing & { bitcoinAddress: jest.Mock } {
   return {
@@ -282,6 +289,73 @@ describe('passkey bitcoin helpers', () => {
     expect(bitcoinExplorerTxUrl('mainnet', 'a/b')).toBe('https://mempool.space/tx/a%2Fb');
     expect(walletTxPath('abc')).toBe('/wallet/tx/abc');
     expect(walletTxPath('a/b?c')).toBe('/wallet/tx/a%2Fb%3Fc');
+    expect(walletTxPath(HISTORY_ID)).toBe(`/wallet/tx/${HISTORY_ID}`);
+  });
+
+  it("keeps wallet-api's opaque history id on the list row", () => {
+    const [row] = historyItems(
+      [{ txid: 'a', confirmed: true, netAmount: 1, direction: 'incoming', historyId: HISTORY_ID }],
+      (key: string) => key,
+      'en-US',
+    );
+    expect(row).toMatchObject({ txid: 'a', historyId: HISTORY_ID });
+  });
+
+  it('accepts as history id only h- with 22 base64url characters', () => {
+    expect(isHistoryId(HISTORY_ID)).toBe(true);
+    expect(isHistoryId(`h-${'A'.repeat(21)}_`)).toBe(true);
+    for (const value of [
+      undefined,
+      42,
+      '',
+      'a'.repeat(64),
+      'h-',
+      `h-${'A'.repeat(21)}`,
+      `h-${'A'.repeat(23)}`,
+      `H-${'A'.repeat(22)}`,
+      `h-${'A'.repeat(21)}+`,
+      `h-${'A'.repeat(21)}=`,
+      `h-${'A'.repeat(21)}/`,
+      ` ${HISTORY_ID}`,
+      'c-1-abc',
+      'd-123',
+    ]) {
+      expect(isHistoryId(value)).toBe(false);
+    }
+  });
+
+  describe('opaque transaction links', () => {
+    const original = FeatureFlags.walletOpaqueTxIds;
+    afterEach(() => {
+      FeatureFlags.walletOpaqueTxIds = original;
+    });
+
+    it("are on only while the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds are both on", () => {
+      const families = { bitcoin: true };
+      FeatureFlags.walletOpaqueTxIds = true;
+      expect(opaqueTxLinks({ families, features: { opaqueHistoryIds: true } })).toBe(true);
+      expect(opaqueTxLinks({ families, features: { opaqueHistoryIds: false } })).toBe(false);
+      expect(opaqueTxLinks({ families, features: {} })).toBe(false);
+      // An older wallet-api answers no features at all.
+      expect(opaqueTxLinks({ families })).toBe(false);
+      FeatureFlags.walletOpaqueTxIds = false;
+      expect(opaqueTxLinks({ families, features: { opaqueHistoryIds: true } })).toBe(false);
+      expect(opaqueTxLinks({ families })).toBe(false);
+    });
+
+    it('name the page of a row by its history id, and give a row without one no page', () => {
+      expect(txPageId({ txid: 'a', historyId: HISTORY_ID }, true)).toBe(HISTORY_ID);
+      expect(txPageId({ txid: 'a' }, true)).toBeUndefined();
+      expect(txPageId({ txid: 'a', historyId: 'c-1-a' }, true)).toBeUndefined();
+      expect(txPageId({ historyId: HISTORY_ID }, true)).toBe(HISTORY_ID);
+    });
+
+    it('keep the txid as page id while they are off', () => {
+      expect(txPageId({ txid: 'a', historyId: HISTORY_ID }, false)).toBe('a');
+      expect(txPageId({ txid: 'a' }, false)).toBe('a');
+      expect(txPageId({ txid: '' }, false)).toBeUndefined();
+      expect(txPageId({ historyId: HISTORY_ID }, false)).toBeUndefined();
+    });
   });
 
   it('prices no row in the app: wallet-api names no fiat value per transaction', () => {
