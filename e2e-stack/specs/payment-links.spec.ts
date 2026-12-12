@@ -1062,6 +1062,97 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(createPlBtn).toBeHidden();
   });
 
+  test('/routes: Download QR code names the file after the account and the external ID, every space replaced', async ({
+    page,
+  }) => {
+    const user = await createUser({ tag: 'pl-routes-qr', language: 'EN', kycLevel: 30, completePersonalData: true });
+    // an external ID with several spaces and capitals; the suffix keeps it apart from earlier runs
+    const suffix = Date.now().toString(36);
+    const pl = await createPaymentLink(user.jwt, {
+      tag: 'pl-routes-qr',
+      label: 'e2e-routes-qr-label',
+      externalId: `E2E Shop Till ${suffix}`,
+    });
+    await waitForRow(`SELECT id FROM payment_link WHERE id = $1`, [pl.paymentLinkId]);
+    const { accountId } = await apiGet<{ accountId: number }>('user', { jwt: user.jwt, version: 'v2' });
+
+    await openScreen(page, '/routes', user.jwt);
+    await page.getByText('e2e-routes-qr-label', { exact: true }).click();
+
+    const download = page.waitForEvent('download');
+    await page.getByText('Download QR code', { exact: true }).click();
+    const filename = (await download).suggestedFilename();
+
+    // `<account>_<external ID>` in lower case with every space replaced; the browser may add the extension
+    expect(filename.replace(/\.png$/, '')).toBe(`${accountId}_e2e_shop_till_${suffix}`);
+  });
+
+  test('/routes: a refused default configuration save stays in its form with the error, the next save is stored', async ({
+    page,
+  }) => {
+    const user = await createUser({
+      tag: 'pl-routes-config',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    await createPaymentLink(user.jwt, { tag: 'pl-routes-config', label: 'e2e-routes-config-label' });
+    const storedConfig = async () =>
+      (
+        await queryOne<{ paymentLinksConfig: string | null }>(
+          `SELECT "paymentLinksConfig" FROM user_data WHERE id = $1`,
+          [user.userDataId],
+        )
+      )?.paymentLinksConfig ?? null;
+    const before = await storedConfig();
+
+    await openScreen(page, '/routes', user.jwt);
+    // the row opens with its chevron, not with its text
+    await page.getByText('Default configuration', { exact: true }).locator('xpath=..').getByRole('img').click();
+    await page.getByRole('button', { name: 'Edit configuration', exact: true }).click();
+    // the payment timeout is the only number field of the form, which replaces the list while it is open
+    const timeout = page.getByRole('spinbutton');
+    await expect(timeout).toBeVisible();
+
+    // The API refuses the first save. This harness has no request the API itself refuses for a valid form, so the
+    // answer is injected for this one request only; every other request reaches the real API.
+    const message = 'E2E refused configuration';
+    let refused = 0;
+    await page.route('**/v1/paymentLink/config', async (route) => {
+      if (route.request().method() !== 'PUT' || refused > 0) return route.fallback();
+      refused++;
+      return route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 400, message, error: 'Bad Request' }),
+      });
+    });
+
+    await timeout.fill('120');
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toBeEnabled({ timeout: 15000 });
+    await save.click();
+
+    // the form stays open with the typed value and the error, and nothing was stored
+    await expect(page.getByText(message, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(timeout).toHaveValue('120');
+    expect(refused).toBe(1);
+    expect(await storedConfig()).toBe(before);
+
+    // the next save reaches the real API, closes the form and is stored
+    const stored = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/v1/paymentLink/config',
+    );
+    await save.click();
+    expect((await stored).ok()).toBe(true);
+    await expect(timeout).toBeHidden({ timeout: 15000 });
+    await expect(page.getByText(message, { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Default configuration', { exact: true })).toBeVisible();
+    await expect
+      .poll(async () => JSON.parse((await storedConfig()) ?? '{}').paymentTimeout, { timeout: 15000 })
+      .toBe(120);
+  });
+
   // =========================================================================
   // /pl
   // =========================================================================

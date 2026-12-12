@@ -378,7 +378,7 @@ const swapRoute = {
   annualVolume: 3000,
 };
 
-// an inactive swap route: the API sends it without deposit (backend swap.controller.ts)
+// a swap route on a switched-off chain: the API sends it without deposit (backend swap.controller.ts)
 const swapRouteWithoutDeposit = { ...swapRoute, id: 22, deposit: undefined };
 
 const recipient = {
