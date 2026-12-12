@@ -6,6 +6,7 @@ import {
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
 import { PropsWithChildren, ReactNode, useEffect, useRef } from 'react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { HardwareKeyGate as Gate, HardwareKeyGateStep, useHardwareKeyGate } from 'src/hooks/hardware-key-gate.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -13,11 +14,32 @@ import { HardwareKeyIllustration } from './hardware-key-illustration';
 
 const NS = 'screens/hardware-key';
 
-// Shows a staff screen only after the hardware-key proof. Until then it shows one guided screen per state, with
-// the next step and without a dead end. When the proof runs out while the screen is open, the screen stays
-// mounted (hidden) behind the gate, so the person continues where they were.
+// Switch staffHardwareKey on: while the API requires the hardware-key proof (or the session's role is in proofFor), a
+// staff screen opens after the proof, and also when a later hardware-key call answers that this session needs no proof
+// (HardwareKeyNotRequired, e.g. a user who lost the covered role). A staff session without a proof first waits for the
+// status answer; the screen opens once it says no proof is needed or the status route answers 404 (an API without the
+// hardware-key routes). It opens at once, without a request, only for a proven token, a token the API cleared before,
+// a non-staff session or no session; an expired staff token gets the session-expired step. While the
+// proof is pending the gate shows one guided screen per state, with the next step and without a dead end. When the
+// proof runs out while the screen is open, the screen stays mounted (hidden) behind the gate, so the person continues
+// where they were.
 // proofFor: roles that need the proof on this screen even while the API does not require it yet.
-export function HardwareKeyGate({ children, proofFor = [] }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
+// Switch staffHardwareKey off: the screen opens at once, without a request to the hardware-key routes or the helper,
+// without proofFor, and without the gate's wait for the wallet and its session-expired step.
+export function HardwareKeyGate({ children, proofFor }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
+  if (!FeatureFlags.staffHardwareKey) return <OpenContent>{children}</OpenContent>;
+  return <ProofGate proofFor={proofFor}>{children}</ProofGate>;
+}
+
+function OpenContent({ children }: PropsWithChildren): JSX.Element {
+  return (
+    <div style={{ display: 'contents' }} data-testid="hardware-key-gate-content">
+      {children}
+    </div>
+  );
+}
+
+function ProofGate({ children, proofFor = [] }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
   const gate = useHardwareKeyGate(proofFor);
   const isOpen = gate.step === 'open';
 
@@ -123,7 +145,9 @@ function useStepContent(gate: Gate): StepContent | undefined {
         title: t('The confirmation was cancelled'),
         text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
         primary: { label: t('Try again'), onClick: gate.retryTouch },
-        secondary: addKey,
+        // after a cancelled registration "Try again" adds the YubiKey already, or (an account with a WebAuthn
+        // credential) returns to the touch screen, which offers both buttons
+        secondary: gate.cancelledRegistration ? undefined : addKey,
       };
 
     case 'wrong-key':
@@ -176,10 +200,12 @@ function useStepContent(gate: Gate): StepContent | undefined {
             primary: { label: t('Try again'), onClick: gate.retry },
           };
         case 'already-registered':
+          // WebAuthn only (the helper path leads to the wrong-key screen instead): it can be the account's own YubiKey
+          // whose registration answer got lost; "Try again" reads the status and leads to the touch screen of that key
           return {
             title: t('This YubiKey is already registered'),
             text: t(
-              'This YubiKey is already registered and cannot be registered again. Use another YubiKey or contact a DFX administrator.',
+              'If this YubiKey is your registered one, press "Try again" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.',
             ),
             primary: { label: t('Try again'), onClick: gate.retry },
           };
