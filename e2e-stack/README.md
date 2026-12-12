@@ -202,7 +202,7 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the DEV build and wallet-api in DEV also for
 `specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-wallets.spec.ts`,
 `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
-`specs/passkey-fiat-values.spec.ts` and `specs/passkey-cancel.spec.ts`):
+`specs/passkey-fiat-values.spec.ts`, `specs/passkey-cancel.spec.ts` and `specs/passkey-tx-links.spec.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
