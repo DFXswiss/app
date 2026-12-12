@@ -30,6 +30,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletBtcAmount', // passkey wallet send: the amount in BTC (default) or sats with a unit switch; off means sats only
   'languageFromAccount', // app language: the visit's lang, else the signed-in DFX account's, else the browser's; nothing stored on the device
   'walletBitcoinCancel', // passkey wallet: Cancel payment of an unconfirmed outgoing payment (wallet-api bitcoinCancel); off means no entry and no request
+  'staffHardwareKey', // staff YubiKey sign-in: /hardware-key, /admin/hardware-keys, their menu and sitemap entries and the gate; off means staff screens open ungated
   'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
 ] as const;
 

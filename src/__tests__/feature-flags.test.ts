@@ -124,6 +124,7 @@ describe('exactFeatureFlags', () => {
       walletBtcAmount: true,
       languageFromAccount: false,
       walletBitcoinCancel: false,
+      staffHardwareKey: false,
       complianceCustomerBankData: true,
     };
 
@@ -151,6 +152,7 @@ describe('checkedFeatureFlags', () => {
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      staffHardwareKey: true,
       complianceCustomerBankData: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -173,6 +175,7 @@ describe('checkedFeatureFlags', () => {
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      staffHardwareKey: true,
       complianceCustomerBankData: false,
     });
     expect(flags).not.toBe(config);
@@ -275,6 +278,11 @@ describe('checkedFeatureFlags', () => {
       'a configuration without the BTC amount switch',
       Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletBtcAmount').map((name) => [name, true])),
       'Feature configuration of test does not set walletBtcAmount to true or false',
+    ],
+    [
+      'a configuration without the staff hardware key switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'staffHardwareKey').map((name) => [name, true])),
+      'Feature configuration of test does not set staffHardwareKey to true or false',
     ],
     [
       'a configuration without the walletReload switch',
