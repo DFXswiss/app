@@ -708,7 +708,11 @@ test.describe('Passkey cancel payment', () => {
   test('offers Cancel payment for a payment wallet-api can cancel, on the home page', async ({ page }) => {
     await openLoadedWallet(page, { account: { outgoing: [sent()] } });
     const list = page.getByTestId('passkey-outgoing');
-    await expect(list.getByRole('button', { name: 'Cancel payment' })).toBeVisible();
+    const cancel = list.getByRole('button', { name: 'Cancel payment' });
+    await expect(cancel).toBeVisible();
+    // The page scrolls inside its container: the state is in the picture only once it is scrolled into view.
+    await cancel.scrollIntoViewIfNeeded();
+    await expect(cancel).toBeInViewport();
     await shot(page, 'passkey-home-outgoing-cancel.png');
   });
 
@@ -719,6 +723,11 @@ test.describe('Passkey cancel payment', () => {
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByText('New network fee', { exact: true })).toBeVisible();
+    // The refund, both fees and both buttons in the picture.
+    const keep = page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' });
+    await keep.scrollIntoViewIfNeeded();
+    await expect(keep).toBeInViewport();
+    await expect(page.getByText('Refund to your wallet', { exact: true })).toBeInViewport();
     await shot(page, 'passkey-tx-cancel-review.png');
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible();
@@ -791,7 +800,12 @@ test.describe('Passkey cancel payment', () => {
     await openLoadedWallet(page, { account: { outgoing: [cancelling, cancelled] } });
     const list = page.getByTestId('passkey-outgoing');
     await expect(list.getByText('Cancelling…', { exact: true })).toBeVisible();
-    await expect(list.getByText('Cancelled', { exact: true })).toBeVisible();
+    const cancelledRow = list.getByText('Cancelled', { exact: true });
+    await expect(cancelledRow).toBeVisible();
+    // Both rows in the picture.
+    await cancelledRow.scrollIntoViewIfNeeded();
+    await expect(cancelledRow).toBeInViewport();
+    await expect(list.getByText('Cancelling…', { exact: true })).toBeInViewport();
     await shot(page, 'passkey-home-outgoing-cancelling.png');
   });
 
