@@ -199,17 +199,22 @@ const onCancel = jest.fn();
 const onRevoked = jest.fn();
 
 // The wallet-outside-DFX cases run with the switch walletExit on, independent of loc.json; one case turns it off.
+// These cases run with the switch walletOfflineView off: a failed load keeps the desk as it
+// was; passkey-offline.test.tsx covers the switch on.
 const walletExitDefault = FeatureFlags.walletExit;
 // The cases keep the display currency on the device (they set the switch walletDataCentral off themselves); the block
 // "PasskeyDesk with the display currency on wallet-api" switches it on.
 const walletDataCentralDefault = FeatureFlags.walletDataCentral;
+const walletOfflineViewDefault = FeatureFlags.walletOfflineView;
 beforeEach(() => {
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
+  FeatureFlags.walletOfflineView = false;
 });
 afterAll(() => {
   FeatureFlags.walletExit = walletExitDefault;
   FeatureFlags.walletDataCentral = walletDataCentralDefault;
+  FeatureFlags.walletOfflineView = walletOfflineViewDefault;
 });
 
 // The desk reads its page from the router; the mocked navigation hook drives a real memory router.
