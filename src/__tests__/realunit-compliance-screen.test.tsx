@@ -134,6 +134,29 @@ describe('RealunitComplianceScreen customer export switch', () => {
     // the screen itself never requests the export; only the panel does, on a click
     expect(mockExportCustomers).not.toHaveBeenCalled();
   });
+
+  it('hides the panel for the handbook flag outside production, but never shows it with the switch off', async () => {
+    window.__dfxHandbookCustomerExportOff = true;
+    try {
+      FeatureFlags.realunitCustomerExport = true;
+      const { unmount } = render(<RealunitComplianceScreen />);
+      await waitFor(() => expect(mockGetNameCheckBatch).toHaveBeenCalled());
+      expect(screen.queryAllByRole('button', { name: 'Download CSV' })).toHaveLength(0);
+      unmount();
+
+      // in a production build the flag is ignored
+      const env = process.env;
+      process.env = { ...env, NODE_ENV: 'production' };
+      try {
+        render(<RealunitComplianceScreen />);
+        await waitFor(() => expect(screen.getAllByRole('button', { name: 'Download CSV' })).toHaveLength(1));
+      } finally {
+        process.env = env;
+      }
+    } finally {
+      delete window.__dfxHandbookCustomerExportOff;
+    }
+  });
 });
 
 describe('RealunitComplianceScreen on-demand load and filters', () => {

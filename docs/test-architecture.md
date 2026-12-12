@@ -247,7 +247,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   the API's process `RealUnitCustomerExport`, which the harness enables. It does not prove which purchases the
   API counts beyond a completed buy without a payment to DFX (DFXswiss/backend
   `realunit-customer-export.projection.spec.ts` proves payments to DFX, confirmed orders and promo codes against a
-  real database). A second case shows the API's refusal of a period that ends before it starts.
+  real database). A second case shows the API's refusal of a period that ends before it starts. A third pauses the
+  export on purpose: it writes `["RealUnitCustomerExport"]` into the `disabledProcess` setting row, waits until the API
+  answers the export with HTTP 503, and checks that the panel shows the paused message of `TRANSACTIONS_PAUSED` and
+  offers the button again; it restores the row in a `finally` and waits until the export answers 200. A green run
+  does not prove how production writes the setting.
 - **The RealUnit holders list and holder count have no full-stack case with data.**
   `GET /v1/realunit/admin/holders` (RealUnitAdminController) and `GET /v1/realunit/admin/stats/holders`
   (RealUnitStatsController) are mounted but read the RealUnit graph, which the e2e API has no URL for, so they answer
@@ -406,7 +410,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `/v1/**` methods return `{}`, so a green visual run does not prove which other staff endpoints the
   screen calls. A green run proves those fixtures render, including the Screen / Screen-all confirm
   dialogs, the insider confirm dialog, a marked-insider dossier, a running-batch state, the export panel with a
-  period entered, and the export panel showing a refusal. It does not prove that the API returns that payload, that
+  period entered, the export panel showing a refusal, and the screen without the panel as with the switch
+  `realunitCustomerExport` off (the handbook flag `__dfxHandbookCustomerExportOff`, which exists only outside
+  production builds and can only switch the panel off). It does not prove that the API returns that payload, that
   login works, that the server filters to RealUnit wallets, that `PUT …/insider` persists `realUnitInsider`, or what
   the customer export holds. The export panel while a download runs (the button shows `…`) has no baseline: the
   state lasts only until the API answers, and the panel test (`src/__tests__/realunit-customer-export-panel.test.tsx`)

@@ -484,6 +484,20 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
     await expect(page).toHaveScreenshot('realunit-compliance-16-export-period.png', { fullPage: true });
   });
 
+  // the screen of a build with the switch realunitCustomerExport off (Staging, Production): the visual gate builds with
+  // loc.json, where the switch is on, so this shot switches the panel off with the handbook flag of the screen, which
+  // exists only outside production builds and can only switch off
+  test('search screen without the customer export, as with the switch off', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxHandbookCustomerExportOff?: boolean }).__dfxHandbookCustomerExportOff = true;
+    });
+    await installComplianceRoutes(page);
+    await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
+    await expect(page.getByRole('button', { name: 'Screen all' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
+    await expect(page).toHaveScreenshot('realunit-compliance-18-export-off.png', { fullPage: true });
+  });
+
   test('customer export shows the refusal of the API', async ({ page }) => {
     await installComplianceRoutes(page);
     await page.route(/\/realunit\/compliance\/customers\/export\?/, (route) =>

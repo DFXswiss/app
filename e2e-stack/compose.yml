@@ -59,8 +59,9 @@ services:
       # page /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess
       # setting), and three for the payment links: PaymentLinkPayment is the request gate of the payment-link routes, Lightning the
       # switch of the Lightning method every payment-link quote needs, and PaymentAddressPool the minute job that fills
-      # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy), and
-      # RealUnitCustomerExport, the request gate of the RealUnit customer export (GET /v1/realunit/compliance/customers/export).
+      # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy).
+      # RealUnitCustomerExport is no payment-link process: it is the request gate of the RealUnit customer export
+      # (GET /v1/realunit/compliance/customers/export).
       # env/api.env carries the same list; change both together.
       DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
