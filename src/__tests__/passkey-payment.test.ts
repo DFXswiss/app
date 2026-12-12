@@ -355,6 +355,20 @@ describe('passkey payment', () => {
     expect(confirm).toHaveBeenCalledWith(sample, own(2));
   });
 
+  it('sends a custom fee rate as feeRateSatPerVb, unchecked, and a choice as feeRate (switch walletCustomFee)', async () => {
+    setOpenPasskey(session);
+    mockSend.mockImplementation(async () => ({ txid: 'txid-custom' }));
+    await expect(
+      passkeySend({ destination: 'bc1qdest', amount: '5000', feeRate: { custom: 1234 } }, async () => true),
+    ).resolves.toEqual({ txid: 'txid-custom' });
+    // The bounds are wallet-api's: the app passes the number on as it was typed, also one wallet-api will refuse.
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ amount: BigInt(5000), feeRateSatPerVb: 1234 });
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('feeRate');
+    await passkeySend({ destination: 'bc1qdest', amount: '5000', feeRate: 'slow' }, async () => true);
+    expect(mockSend.mock.calls[1][0]).toMatchObject({ feeRate: 'slow' });
+    expect(mockSend.mock.calls[1][0]).not.toHaveProperty('feeRateSatPerVb');
+  });
+
   it('converts the sats string to bigint, keeps max and rejects anything else', async () => {
     expect(sendAmount('max')).toBe('max');
     expect(sendAmount('0')).toBe(BigInt(0));

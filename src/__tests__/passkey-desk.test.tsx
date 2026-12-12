@@ -421,7 +421,7 @@ describe('PasskeyDesk', () => {
   });
 
   beforeEach(() => {
-    // These cases cover the balance chart of a build with the switch walletPortfolio off (Staging, Production);
+    // These cases cover the balance chart of a build with the switch walletPortfolio off;
     // the portfolio cases below switch it on.
     FeatureFlags.walletPortfolio = false;
     jest.useRealTimers();
@@ -4128,7 +4128,7 @@ describe('PasskeyDesk', () => {
   });
 });
 
-// The switch walletPortfolio on (Develop, local runs): total, chart and asset list come from the pre-computed
+// The switch walletPortfolio on (all environments): total, chart and asset list come from the pre-computed
 // portfolio of wallet-api, read as soon as the session is open.
 describe('PasskeyDesk with the portfolio', () => {
   const mockGetPortfolio = jest.fn();

@@ -83,22 +83,25 @@ binds in this repository; a change of the rule comes into this section through a
   Staging.
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
 - Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
-  only Develop, `staging` deploys only Staging, and `main` is Production. Every deployment runs automatically after the
-  merge, with no manual step and no manual approval between the merge and the rollout.
+  only Develop, `staging` deploys only Staging, and `main` is the branch of Production. Today Develop and Staging
+  deploy automatically after the merge, with no manual step and no approval between the merge and the rollout.
+  Planned: a two-key gate for all environments, Develop and Staging included (owner decision 2026-12-12). Production is rolled out only after two SSH approvals from two different approver devices; a merge into `main` is
+  not the production rollout (see [Production rollout](#production-rollout)).
 - The release pull requests `develop` -> `staging` and `staging` -> `main` come only from the release automation of
   this repository. No person and no agent opens one by hand (no `gh pr create`, no `github.create_pull_request`, no
   pull request opened on the GitHub page).
 - An agent develops and tests locally, merges into `develop` and tests the feature on Develop, then merges the release
   pull request `develop` -> `staging` and tests on Staging that the feature is really off and that the existing
   functions still work. It goes to the next stage only after successful tests and then reports to a person that the
-  change is ready for Production. Only a person merges into Production.
+  change is ready for Production. Only a person merges into `main`, and Production is rolled out only after the two
+  device approvals.
 - Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
   files: no code, no fix, no refactoring and no unrelated configuration change. A test or a document that states the
   value of a switch counts as part of the feature configuration, so it changes in that same pull request. An agent
   prepares and opens it only after an explicit order of a person; it never decides on its own to switch a feature on
   or off. An activation changes `stg.json` and `prd.json` together; it is then merged into `develop`, reaches `staging`
-  through the release pull request, is tested on Staging, and a person merges the release pull request into `main`,
-  which switches the feature on in Production.
+  through the release pull request, is tested on Staging, and a person merges the release pull request into `main`;
+  the feature is on in Production once that commit is rolled out there after the two device approvals.
 - Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
   operational kill switch that can only switch off, and later back to the value of its file. Whoever does so opens
   the config pull request that follows it up. Switching a feature **on** beyond its file is never possible without a
@@ -128,7 +131,7 @@ or a local merge into `staging` is not allowed. The conditions are:
 The agent merges with one explicit merge at exactly that head, never with the auto-merge switch, and then checks that
 the merge commit is on the target branch. If a condition cannot be met for a reason outside its reach, for example an
 approval only a person can give, it does not merge and reports what is missing. An agent never merges into `main`:
-`main` is Production here, and only a person merges into it, including the release pull request `staging` -> `main`
+`main` is the branch of Production here, and only a person merges into it, including the release pull request `staging` -> `main`
 (see [Releases into main](#releases-into-main)).
 
 Not settled by the rule yet: the technical enforcement through GitHub permissions and CI checks, and the test procedure
@@ -165,9 +168,10 @@ with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with
 `walletPortfolio` on, `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
 (and wallet-api's `sessionReloadSecret`, on in its `dev` environment), `e2e-stack/specs/passkey-wallets.spec.ts`
 with `dev.json`, where it needs `walletManagement` on and expects a reload to keep the wallet without its further
-wallets (`walletReload` on), and `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json`, where it needs
-`walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev` environment). A pull request that changes
-`stg.json` or `dev.json` changes those cases with it where the switch matters to them.
+wallets (`walletReload` on), `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json`, where it needs
+`walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev` environment), and
+`e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json`, where it needs `walletCustomFee` on (and wallet-api's `customFeeRate`, on in its `dev` environment). A pull request that
+changes `stg.json` or `dev.json` changes those cases with it where the switch matters to them.
 
 #### The DFX feature configuration model
 
@@ -242,6 +246,13 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   wallet-api runs `loc`), the secret is refused with 403 and only a password wallet is kept; a wallet whose seed comes
   from the passkey asks for the passkey after a reload, as before. Point 5 is not met for one request: a DFX logout in
   a browser that kept an entry still ends that session with `POST /v1/wallet/logout` while the switch is off.
+- `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
+  as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
+  on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
+  wallet-api feature `customFeeRate`), and Apply prepares again with `feeRateSatPerVb`. The app checks no bound
+  (wallet-api's 422 `FeeRateOutOfRange` and its sentence decide), and a sell keeps `normal`. Neither position has a
+  route or a request of its own; `src/__tests__/passkey-custom-fee.test.tsx` tests both positions. When the app has it
+  on and wallet-api has `customFeeRate` off, Custom shows no hint and wallet-api takes any rate from 1 to 1000.
 - `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): when it is off,
   neither Outgoing payments on the home screen nor the transaction page shows Cancel payment, also for a row wallet-api
   answers `cancellable`, a link from the home screen opens no review, and no request goes to
@@ -254,7 +265,7 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   chart as well, and without `assetList` it leaves out the asset list and keeps the wallet rows it showed before.
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
-  keeps the balance chart that Staging and Production show; a production build ignores it.
+  keeps the balance chart of a build with the switch off; a production build ignores it.
 - `walletBtcAmount`: when it is off, the amount step of the passkey wallet send flow takes sats only, as before, and
   review and result show sats. When it is on, the amount field has a unit button BTC / sats (BTC first) and review and
   result show the unit the user chose. Either way the app sends wallet-api only the whole sats (or `max`), so the
@@ -324,7 +335,8 @@ changing what a person can see needs the owner's order.
 | Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
 
 Every pull request targets `develop`. The release path is `develop` -> `staging` -> `main`: a push to `develop`
-deploys DEV, a push to `staging` deploys STG and a push to `main` deploys PRD. `.github/workflows/auto-release-pr.yaml`
+deploys DEV and a push to `staging` deploys STG; `main` holds what may go to PRD, and PRD is rolled out only after two
+SSH approvals from two different approver devices (see [Production rollout](#production-rollout)). `.github/workflows/auto-release-pr.yaml`
 runs after every push to `develop` or `staging` (and by hand) and opens the release pull requests `develop` ->
 `staging` and `staging` -> `main` whenever the head has commits the base lacks and no such pull request is open;
 nobody opens a release pull request by hand. The check `Release source branch` runs only for the release pull requests
@@ -339,8 +351,10 @@ exception first: the job runs, fail-closed and for a few seconds, for every pull
 Release pull requests are merged with a merge commit. An AI agent may merge into `develop` and, under the conditions of
 this file, the release pull request `develop` -> `staging`; only a person merges `staging` -> `main`.
 
-In this repository each push deploys automatically, with no manual step and no manual approval between the merge and
-the rollout; `staging` deploys Staging with the feature configuration of Production. The check `Release source branch`
+In this repository each push to `develop` or `staging` deploys automatically today, with no manual step and no
+approval between the merge and the rollout (planned: a two-key gate for all environments, see
+[Production rollout](#production-rollout)); `staging` deploys Staging with the feature configuration of Production. A
+push to `main` deploys nothing (see [Production rollout](#production-rollout)). The check `Release source branch`
 (`.github/workflows/release-source-branch.yml`) also fails a pull request into `main` whose `staging` head carries a
 non-merge commit that is neither on `main` nor on `develop` (a commit made on `staging`, or a squash or rebase merge of
 the release into `staging`). The same check runs `scripts/release-ancestry.sh` on every release pull request: head
@@ -359,6 +373,22 @@ tests the script. A38 does not apply to the release pull requests (`.github/pr-g
 `staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
 `main`.
+
+### Production rollout
+
+Production is rolled out only after two SSH approvals from two different approver devices. A merge into `main` by a
+person is not the production rollout; nothing goes live with the merge.
+
+Today Develop and Staging deploy automatically from `develop` and `staging`, without an approval. Planned: Develop and
+Staging also need two key approvals; a two-key gate for all environments is designed and built in a task of its own
+(owner decision 2026-12-12).
+
+The workflow `PRD CI/CD` (`.github/workflows/prd.yml`) is disabled on GitHub, so a push to `main` starts no deploy;
+its file is unchanged. The deploy by hand ([When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)) is a
+production rollout as well and needs the same two device approvals before `publish`.
+
+Open point: no tool for the two device approvals exists yet. Without both approvals, Production of this app is not
+rolled out. Until the tool exists, it is rolled out only by hand, after the two approvals.
 
 ## Pull requests
 
@@ -505,7 +535,8 @@ other.
 | `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                                                                                 |
 | `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                            |
 | `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                       |
-| `dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`                                                           | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                  |
+| `dev.yml`, `stg.yml`, `handbook-deploy.yaml`                                                                      | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                  |
+| `prd.yml`                                                                                                         | deploy    | never; disabled on GitHub, starts on no push (see [Production rollout](#production-rollout))                                                                                                                                                                                                                   |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
 nothing left to say.
@@ -598,10 +629,11 @@ request:
 The runs that are no pull-request runs go on:
 
 - on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within about 8 minutes, Lint and
-  Markdown format about 2 minutes), the deploy of that branch (`dev.yml`, `stg.yml`, `prd.yml`: verify and the two
+  Markdown format about 2 minutes), the deploy of `develop` or `staging` (`dev.yml`, `stg.yml`: verify and the two
   builds side by side with 6-minute limits, then a deploy with a 3-minute limit; `handbook-deploy.yaml` on handbook
   changes of `develop`, about 1 to 2 minutes plus a smoke of at most 4 minutes) and, for `develop` and `staging`,
-  `auto-release-pr.yaml` (under 30 seconds);
+  `auto-release-pr.yaml` (under 30 seconds); `prd.yml`, the deploy of `main`, is disabled on GitHub and starts on no
+  push (see [Production rollout](#production-rollout));
 - the sweep of `dfx pr guard` twice an hour (`17,47 * * * *`; under 2 minutes per open pull request, limit 45 minutes);
 - a push of a branch and a closed pull request start the cancellers, which take no runner.
 
@@ -729,7 +761,8 @@ pull request `staging` -> `main` that the release automation opens (see
 [Branches and environments](#branches-and-environments)). Any other pull
 request into `main` is not allowed; its `Release source branch` job is skipped
 under the [CI start rule](#ci-start-rule). Only a person merges into `main`; an agent never does
-(see [Who merges](#who-merges)).
+(see [Who merges](#who-merges)). The merge is not the production rollout, which needs two SSH approvals from two
+different approver devices (see [Production rollout](#production-rollout)).
 
 ### Staging
 
@@ -783,10 +816,9 @@ hosts do not work on the new ones; test users create new passkeys on DEV and STG
 ### When the PRD workflow cannot run
 
 `PRD CI/CD` (`.github/workflows/prd.yml`) builds `main` and deploys it to the Cloudflare Pages project
-`dfx-app-prd`. When GitHub Actions does not run in this repository (no new runs, a dispatched run stays
-`queued` without jobs), a person with deploy rights on `dfx-app-prd` deploys by hand with the same steps (the
-fallback for an outage of GitHub Actions only, not a step of a release: normally `prd.yml` deploys every push to `main`
-automatically):
+`dfx-app-prd`. The workflow is disabled on GitHub (see [Production rollout](#production-rollout)). The script below
+does the same steps by hand; a person with deploy rights on `dfx-app-prd` uses it only for a production rollout that
+has the two SSH approvals from two different approver devices, and never as a way around them:
 
 ```bash
 # Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB); OUT defaults to
@@ -1165,6 +1197,97 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
   stored there, and handle that shape: a legacy entry under the same key as the
   SDK's `CredentialCache` broke registration until it was migrated.
 
+## Passkey wallet: permanent RP ID and frozen derivations
+
+**Both rules below are binding, approved by the owner on 2026-12-11, and every review checks them.** The seed of a PRF
+wallet exists nowhere but in the PRF output of its passkey, and that output depends on the RP ID and on every input of
+the derivation. Changing either makes every wallet of an environment unreachable, on every device and in every later
+client (browser extension, Android, iOS, desktop). The same rules are in the CONTRIBUTING.md of DFXswiss/wallet-api and
+DFXswiss/packages. A change of them needs the owner's decision, written into this section.
+
+### The WebAuthn RP ID is permanent
+
+1. The RP IDs are `app.dfx.swiss` (PRD), `stg-app.dfx.swiss` (STG) and `dev-app.dfx.swiss` (DEV) (DFXswiss/packages
+   `packages/wallet/src/config/environment.ts:13-27`; DFXswiss/wallet-api `src/config/relying-party.ts:8-13`). This app
+   takes them from the package only: `walletEnvForHost` (`src/components/home/wallet/passkey-host.ts:75-90`) maps the
+   page host onto an environment and `rpIdFor` (`wallet-client.ts:110-113`) gives its RP ID. They never change. A
+   passkey is bound to its RP ID for good, and the seed of a PRF wallet comes from the PRF output of that passkey
+   (DFXswiss/packages `packages/wallet/src/derivation/v1.ts:12-48`), so a new RP ID would orphan every passkey and every
+   wallet of its environment. `localhost` (a local run, see
+   [Local development against STG](#local-development-against-stg)) holds no customer wallet.
+2. `dfx.swiss` is never an RP ID, and neither is any other parent of `app.dfx.swiss`: a page may request a ceremony for
+   its own host or any registrable parent of it, so with `dfx.swiss` every subdomain of DFX could request the PRF output
+   and derive the seed.
+3. The domain `app.dfx.swiss` is never given up, let lapse or put to another use. No code of a third party is ever
+   hosted under it (no third-party script, widget or page served from it), and no other host that serves code lives
+   below it (see [Staging](#staging)). Its host must always be able to serve static files under `/.well-known/` with
+   status 200, without a redirect and as `application/json`: later clients prove there that they belong to the RP ID
+   (`assetlinks.json` for Android, `apple-app-site-association` for iOS and macOS, `webauthn` for related origins). In
+   this app Cloudflare Pages serves a file of `public/` as it is; a path without a file gets the app shell (status 200,
+   `text/html`) through the last rule of `public/_redirects` (`/* /index.html 200`), so a missing `assetlinks.json`
+   would look like an answer. A path listed in `public/_routes.json` goes through `functions/[[path]].js`, which answers
+   404 instead of the app shell. Today only `security.txt` is under `/.well-known/` and listed
+   (`src/__tests__/security-txt.test.ts`); a new file under `/.well-known/` comes with its entry in `_routes.json`, an
+   entry in `public/_headers` that sets `Content-Type: application/json` where Pages does not derive it from the name
+   (`apple-app-site-association` and `webauthn` have no extension), and a test like that one that also checks the
+   content type. No change to `_redirects`, `_headers` or the Pages setup may redirect or shadow `/.well-known/`.
+4. Later clients join through the same RP ID, never through a new one: a browser extension with a host permission for
+   the RP ID's host, an Android app through Digital Asset Links, an iOS or macOS app through Associated Domains, another
+   web origin through Related Origin Requests. Each signs in with the same passkey and derives the same seed. A pull
+   request that adds a second RP ID for an existing environment is rejected.
+
+### Frozen derivations and formats
+
+5. Version 1 of the following is frozen. Changing an input, a constant, an order or an encoding changes or breaks every
+   wallet or every stored secret. The derivations live in `@dfx.swiss/wallet` (DFXswiss/packages); this app only calls
+   them and changes none of their inputs:
+   - Seed derivation v1 (DFXswiss/packages `packages/wallet/src/derivation/v1.ts:12-24`, `:32-48`, `:75-77`): PRF input
+     (`prf.eval.first`) is SHA-256 of the UTF-8 label `dfx.swiss/passkey-seed/prf/v1`; HKDF-SHA-256 over the 32-byte
+     PRF output with salt `dfx.swiss/passkey-seed/hkdf/v1` and info `bip39-entropy-128` gives 16 bytes of entropy, 12
+     English BIP-39 words, with the empty BIP-39 passphrase; pinned by the known-answer vectors of
+     `packages/wallet/src/__tests__/fixtures/derivation-v1.json`.
+   - The key of a `passkey-prf` slot of an encrypted secret (DFXswiss/packages
+     `packages/wallet/src/encrypted-secret/encrypted-secret.ts:33-36` and `deriveSlotKey`): PRF input
+     (`prf.eval.second`) is SHA-256 of `dfx.swiss/encrypted-secret/prf/v1`; HKDF-SHA-256 with salt
+     `dfx.swiss/encrypted-secret/kek/v1` and info `passkey-prf|<wallet account id>|<credential id>`.
+   - Envelope v1 (DFXswiss/packages `packages/wallet/src/encrypted-secret/encrypted-secret.ts:7-36`, `payloadAad`
+     and `slotAad`): a random 256-bit data key, AES-256-GCM with a 12-byte nonce and a 128-bit tag, and these associated
+     data of the payload and of a slot:
+
+     ```text
+     dfx.swiss/encrypted-secret|v1|payload|<purpose>|<wallet account>|<secret id>
+     dfx.swiss/encrypted-secret|v1|slot|<purpose>|<wallet account>|<secret id>|<slot id>|<kind>|<binding>
+     ```
+
+     The binding of a `passphrase` slot is its Argon2id parameters as JSON without white space, fields in exactly the
+     order `name, version, memoryKiB, iterations, parallelism, salt` (`encrypted-secret.ts:56-64`, `checkPassphraseKdf`,
+     `passphraseKdfText`); the password key is Argon2id version 0x13 with one lane over the password in Unicode NFKC
+     as UTF-8 (`passphrase.ts:34-49`).
+
+   - The payload of a password wallet's seed (DFXswiss/packages
+     `packages/wallet/src/password-wallet/password-wallet.ts:91-129`): the UTF-8 JSON
+     `{ t: 'wallet-seed', v: 1, mnemonic, createdAt }`, 12 English words.
+   - The derivation paths (DFXswiss/packages `packages/wallet/src/derivation/bitcoin-keys.ts:12-17`, `:44-47`,
+     `evm-keys.ts:9-13`, `keyring.ts:99-103`, `spark-keys.ts:10`): Bitcoin BIP-84 `m/84'/0'/0'` on mainnet
+     (`m/84'/1'/0'` on testnet4 and regtest) with receive chain 0 and change chain 1; EVM `m/44'/60'/0'/0/i`; the Spark
+     identity `m/8797555'/1'/0'`. The wallet exit sheet ("Open your wallet outside DFX",
+     `src/components/home/wallet/passkey-exit.ts`) tells the user the Bitcoin and EVM paths.
+6. Every input of a derivation, a key or an associated data is a constant that is the same on every platform, or an
+   input of the user (the PRF output, the password) or an id wallet-api stores. Nothing specific to an origin, a host, a
+   browser, an operating system, a device or an app build enters it: no origin or RP ID text, user agent, client data,
+   authenticator data, credential public key, device id or local setting. This app passes no such value to the package
+   as an input of a derivation, and passes no own Argon2id parameters (it builds `PasswordWallet` with the package's
+   defaults, `wallet-client.ts:168-174`).
+7. A change comes only as a new version beside the old one, in the package, with known-answer vectors of its own; old
+   versions stay readable forever. A PRF wallet of v1 stays on v1; moving it would need a new seed and a transfer of its
+   coins, which only the owner decides.
+8. A new `passphrase` slot asks for at most 256 MiB of Argon2id memory (DFXswiss/packages
+   `PASSPHRASE_KDF_NEW_SLOT_MAX_MEMORY_KIB`; DFXswiss/wallet-api `MAX_KDF_MEMORY_KIB`), because phones and browser
+   extensions run Argon2id in one JavaScript thread and must unlock what a desktop set up; the defaults are 64 MiB and 3
+   passes. Raising the ceiling needs the owner's decision.
+9. A pull request that changes anything listed in 5 to 8 other than by a new version beside it is rejected; reviews
+   report it as a defect.
+
 ## Launch state
 
 A launch is a standalone page load whose URL brings login credentials:
@@ -1230,6 +1353,47 @@ owner's decision whether the wallet gets entries of its own): the KYC steps and 
 (`src/components/quote-error-hint.tsx`), "I am already verified with DFX" (`/link`), the sign-in after an expired
 session (`/login`), the personal IBAN of a buy (`/buy/personal-iban`), missing personal data of a sell (`/profile`),
 and the support issue and `/connect` of adding a bank account (`src/components/payment/add-bank-account.tsx`).
+
+## Password wallets are equal to PRF wallets
+
+**A password wallet is a full passkey wallet.** This is binding, decided by the owner on 2026-12-11, and every review
+checks it: "Password-protected wallets must be absolutely equal to passkey wallets. With a passkey that has PRF, the PRF
+module signs (unlocks the key material); with a passkey without PRF, the password signs." The same rule is in the
+CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet`).
+
+1. An account of the passkey wallet keeps its seed in one of two ways (wallet-api `seedProtection`): `prf`, derived from
+   the PRF output of the passkey, or `password`, a ciphertext opened with the personal password (switch
+   `passwordWallet`). The two differ in one thing only: the factor that unlocks the secrets. Every feature, screen,
+   route, settings entry and capability of the wallet is there for both alike, behind the same switch.
+2. Where a feature needs a key to encrypt, open or sign (the wallet seed, imported seeds, imported private keys, every
+   later secret), the key derived from the password (`PasswordWallet.slotKey()`, a `passphrase` slot) takes the role
+   that the PRF slot key (a `passkey-prf` slot) has for an account with PRF. Where a PRF account confirms with its
+   passkey, a password account enters its password, as the recovery words already do. When the key a feature needs is
+   not in memory (for example after "Keep the wallet unlocked on this device", which keeps no password key), the
+   feature asks for the factor; it does not disappear.
+3. In this app, each way to open a password wallet carries what its PRF counterpart carries: a session the password
+   opens (`openWithPassword` and `openFromDevice` in `wallet-client.ts`) carries everything a session of a PRF sign-in
+   (`open()`) carries, the further wallets (`wallets`) included, and a restored password session (`passkey-reload.ts`)
+   carries what a restored PRF session carries. `open.password` decides only which factor a screen asks for and shows
+   the screens of the password itself; it never hides another feature. Texts of a feature name the factor of the
+   account: a password account never reads that its passkey cannot do something.
+4. A violation is anything that leaves a password account with less than a PRF account: a feature, screen, route,
+   menu or settings entry that depends on PRF, on the slot key, on the login state `unlocked`, on
+   `seedProtection === 'prf'` or on a `passkey-prf` slot without the same path for a password account; a feature
+   hidden, disabled or refused for a password account, also through an error that names PRF; and a step where a
+   password account has to enter its factor while a PRF account does not need its own.
+5. Allowed differences are only those of the factor itself: registering as a password account, setting, entering and
+   changing the password, "Keep the wallet unlocked on this device", and the password field where a PRF account sees
+   the passkey prompt. Any other difference needs a decision of the owner, written into this section.
+6. A pull request that adds or changes a wallet feature states in its body how a password account gets it, or that the
+   feature needs no key and no login state. Its tests run the feature with a PRF session and with a password session.
+   A screen that differs between the two (a password field instead of a passkey prompt) has a baseline for each (see
+   [Passkey wallet coverage](#passkey-wallet-coverage)).
+7. Reviews report every violation as a defect, also one that a change only keeps or copies. The violations that existed
+   when this rule was written are listed in pull request #1906. They are fixed in pull requests of their own, and the
+   sections of this file that describe them ([Reload of the passkey wallet](#reload-of-the-passkey-wallet)) describe
+   today's state, not an exception. No new one may be added; a pull request that changes such a place brings it in
+   line or declares the deviation (see [Deviating from these guidelines](#deviating-from-these-guidelines)).
 
 ## Installable app
 
@@ -1493,12 +1657,13 @@ failed part (and fails), but when the run itself is cancelled, for example by a
 newer commit, it ends cancelled instead of leaving a red check (`always()` did
 that, run 48552670124); `scripts/checks/ci-start-rule.test.mjs` requires exactly
 this condition. The heavy
-suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploys that a push starts are
+suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows are
 built the same way: lint and test, the app build and the widget build run side
 by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
 PRD; on STG and PRD it also runs the smoke test, which waits at most 75
 seconds). The jobs of a DEV, STG or PRD run therefore take at most 9 minutes
-together; from the measured times such a run takes 3.5 to 7.5. The limits are guards, not targets: in the PR CI
+together; from the measured times such a run takes 3.5 to 7.5. `prd.yml` is disabled on GitHub and starts on no
+push (see [Production rollout](#production-rollout)). The limits are guards, not targets: in the PR CI
 runs 48532946977 and 48525661446 (whole Jest suite) Unit tests, the slowest part, took 4m31s (`npm ci` 1m34s, Jest
 2m33s) and 4m29s, Build app 3m4s and 3m9s, and Build widget 2m18s and 2m12s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
 the tenth for the jobs to get their runners. A run never queues behind another run unless it
@@ -1860,6 +2025,44 @@ languages or drop a placeholder of an English key. Run it locally before you
 push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.
 
+## Overlays
+
+An overlay is anything that lies over the page: a dialog, a full-screen list, a
+picker, a sheet, an image viewer. Every overlay keeps these five rules, and a
+reviewer checks each of them for every overlay a pull request adds or changes:
+
+1. **Opaque surface.** Nothing of the page behind shows through the overlay's
+   content or runs into it; a dimmed backdrop around a dialog is fine, a
+   transparent surface is not.
+2. **A visible close or back control** on the overlay itself. The app's header
+   is not enough: the passkey wallet and an embedded widget show none.
+3. **Escape closes it**, and so does a click on its backdrop where it has one.
+   Closing returns to the page with its state intact.
+4. **Checked on a mobile width** (390 px) as well as on the desktop width.
+5. **A screenshot test** in the visual gate (see
+   [Visual regression tests (Playwright)](#visual-regression-tests-playwright))
+   shows it open, on both widths.
+
+`src/components/modal.tsx` (`Modal`) owns rules 1 to 3, so an overlay goes
+through it: its `onClose` is required, it draws the opaque surface (`dialog`:
+a white card on a dimmed backdrop; `fullscreen`: a white page below the header),
+the header row with an optional `title` and the close control, Escape and the
+backdrop click. A `dialog` requires its accessible name (`label`); a
+`fullscreen` overlay is announced as a dialog only with a `label`, otherwise as
+part of the page the header names. A caller brings only its content;
+`closable={false}` keeps the close control visible but inert while an action
+must not be left. `src/__tests__/overlay-contract.test.ts` (unit tests) refuses
+a hand-made overlay (`fixed inset-0`, `createPortal`, `aria-modal`) anywhere
+else in `src/` unless it is listed there with the reason it cannot use `Modal`,
+checks that each listed one still has a dialog role, Escape and a Close control,
+and that every `Modal` has an `onClose` and every dialog a `label`.
+
+The rule comes from the add-bank-account dialog of the wallet's sell page
+(#1905): the `dialog` variant of `Modal` left the surface and the close control
+to each caller, and that caller had neither, so the sell form showed through the
+form and there was no way back. `e2e/wallet-sell-bank-account-dialog.spec.ts`
+pins it open on both widths.
+
 ## Colours come from the Tailwind theme
 
 `tailwind.config.js` sets `theme.colors`, not `theme.extend.colors`, so it
@@ -2111,7 +2314,8 @@ therefore gets its real test in this harness like any other website function
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
 the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
-also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts` and `passkey-wallets.spec.ts`;
+also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts` and
+`passkey-custom-fee.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
