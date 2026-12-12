@@ -26,6 +26,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletCreateOnError', // passkey login: "Create a new wallet" on the error card of a failed login; off means only Try again
   'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
+  'languageFromAccount', // app language: the visit's lang, else the signed-in DFX account's, else the browser's; nothing stored on the device
   'walletBitcoinCancel', // passkey wallet: Cancel payment of an unconfirmed outgoing payment (wallet-api bitcoinCancel); off means no entry and no request
   'walletOfflineView', // passkey wallet: offline, the last synced state read-only with "Last synchronized on"; off keeps nothing
 ] as const;

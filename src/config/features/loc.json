@@ -12,6 +12,7 @@
   "walletCreateOnError": true,
   "walletReload": true,
   "walletTradePages": true,
+  "languageFromAccount": true,
   "walletBitcoinCancel": true,
   "walletOfflineView": true
 }
