@@ -352,7 +352,7 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/passkey-offline.test.tsx` (the desk and the copy in memory) and `src/__tests__/passkey-reload.test.ts`
   (the copy on the device) test both positions, `src/__tests__/connect-passkey.test.tsx` the offline view after a
   restore, `src/__tests__/passkey-guard.test.ts` and `src/__tests__/passkey-lock.test.ts` its lock, and
-  `e2e-stack/specs/passkey-offline.spec.ts` and `e2e-stack/specs/passkey-reload.spec.ts` (DEV build) test it on.
+  `e2e-stack/specs/passkey-offline.spec.ts` and `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
 - `walletBtcAmount`: when it is off, the amount step of the passkey wallet send flow takes sats only, as before, and
   review and result show sats. When it is on, the amount field has a unit button BTC / sats (BTC first) and review and
   result show the unit the user chose. Either way the app sends wallet-api only the whole sats (or `max`), so the

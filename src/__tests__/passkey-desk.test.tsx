@@ -197,7 +197,7 @@ const onCancel = jest.fn();
 const onRevoked = jest.fn();
 
 // The wallet-outside-DFX cases run with the switch walletExit on, independent of loc.json; one case turns it off.
-// These cases run with the switch walletOfflineView off (Staging, Production): a failed load keeps the desk as it
+// These cases run with the switch walletOfflineView off: a failed load keeps the desk as it
 // was; passkey-offline.test.tsx covers the switch on.
 const walletExitDefault = FeatureFlags.walletExit;
 const walletOfflineViewDefault = FeatureFlags.walletOfflineView;

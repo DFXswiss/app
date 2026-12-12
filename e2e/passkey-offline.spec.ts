@@ -1,11 +1,11 @@
 import { expect, test, type Page } from './visual/fixtures';
 import { openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 
-// Baselines of the offline view of the passkey wallet (switch walletOfflineView, on in loc.json): the wallet loaded
-// from wallet-api, then the browser goes offline, and the desk shows the last synced state read-only with "Last
-// synchronized on <date time>" (PasskeyOfflineDesk of passkey-desk.tsx). Two variants: with the asset list of the
-// portfolio (walletPortfolio on in loc.json) and with the account's own Bitcoin row (the portfolio switched off with
-// the handbook flag of passkey-desk.tsx, as Staging and Production show it), opened with Show wallet. The page clock is
+// Baselines of the offline view of the passkey wallet (switch walletOfflineView): the wallet loaded from wallet-api,
+// then the browser goes offline, and the desk shows the last synced state read-only with "Last synchronized on <date
+// time>" (PasskeyOfflineDesk of passkey-desk.tsx). Two variants: with the asset list of the portfolio (switch
+// walletPortfolio on) and with the account's own Bitcoin row (the portfolio switched off with the handbook flag of
+// passkey-desk.tsx), opened with Show wallet. The page clock is
 // fixed, so the line shows the same date and time in every run. Every state is listed in
 // e2e/visual/passkey-catalog.json. The wallet-api answers are fixtures (see helpers/passkey-wallet.ts); these shots do
 // not prove the offline behaviour, which e2e-stack/specs/passkey-offline.spec.ts and passkey-reload.spec.ts test.

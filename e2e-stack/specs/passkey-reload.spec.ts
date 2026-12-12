@@ -4,7 +4,7 @@
  * session is valid, a new tab while the first holds the wallet reopens nothing (one tab, M-07), the words of a wallet
  * whose seed comes from the passkey are kept only under the session's reload secret and a non-extractable key of the
  * browser, and signing out or a session wallet-api ended opens nothing. The device is a Chromium virtual authenticator
- * with the PRF extension. With the switch `walletOfflineView` (on in dev.json) the desk keeps its display copy beside
+ * with the PRF extension. With the switch `walletOfflineView` on, the desk keeps its display copy beside
  * the reload entry, a reload while wallet-api cannot be reached (front-api's link to it switched off) shows that copy
  * read-only with "Last synchronized on", the next load once wallet-api answers opens the wallet, and signing out (also
  * from the offline view) removes the entry and the copy.
@@ -247,7 +247,7 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     expect(await openReceiveAddress(page)).toBe(address);
   });
 
-  // Switch walletOfflineView (on in dev.json): the desk keeps what it showed beside the reload entry, and a reload while
+  // Switch walletOfflineView on: the desk keeps what it showed beside the reload entry, and a reload while
   // wallet-api cannot be reached shows that state read-only with the time of its sync.
   test('the display copy lies beside the reload entry; a reload while wallet-api cannot be reached shows it read-only, and once it can the wallet opens again', async ({
     page,
