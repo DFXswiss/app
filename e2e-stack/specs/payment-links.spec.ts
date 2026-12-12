@@ -1114,8 +1114,9 @@ test.describe('Payment links / routes / invoice', () => {
     const timeout = page.getByRole('spinbutton');
     await expect(timeout).toBeVisible();
 
-    // The API refuses the first save. This harness has no request the API itself refuses for a valid form, so the
-    // answer is injected for this one request only; every other request reaches the real API.
+    // The API refuses the first save. No request the API itself refuses for a valid form is known to this test, so the
+    // answer is injected for this one request only; every other request reaches the real API
+    // (docs/test-architecture.md, reality declaration).
     const message = 'E2E refused configuration';
     let refused = 0;
     await page.route('**/v1/paymentLink/config', async (route) => {

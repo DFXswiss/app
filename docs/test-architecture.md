@@ -1387,6 +1387,18 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The file replaces `App` routes, `@dfx.swiss/react`, `useAppHandlingContext`, `useAppParams`, `InfoBannerComponent`, and `Navigation` (`forwardRef`). A green run does not prove those modules.
 - **`e2e-stack/specs/cross-cutting.spec.ts`: injected transaction errors.**
   The API-error tests fulfil transaction fetches with HTTP 500, 400 and 403 and with the injected message, and one test answers later API calls with 401. The 401 case accepts a Login control or a path of `/` or `/login` as logged out. A green run does not prove the API returns those statuses or that a real session ends that way.
+- **`e2e-stack/specs/payment-links.spec.ts`: injected refusal of the default configuration save.**
+  The case `/routes: a refused default configuration save stays in its form with the error, the next save is stored`
+  answers the first `PUT /v1/paymentLink/config` with HTTP 400 and the message `E2E refused configuration`; every other
+  request, the second save included, reaches the real API. A green run does not prove that the API refuses a default
+  configuration or sends that message; it proves the form's handling of a refused answer, and the stored value only
+  after the second, real save.
+- **`e2e/payment-routes-deposit.spec.ts`: payment link and refused save of handbook variant 04.**
+  The case `a failed save of the default configuration stays in its form with the error` switches the user's payment
+  links on in its mocked `GET /v2/user`, answers `GET /v1/paymentLink` with one fixture link, and answers
+  `PUT /v1/paymentLink/config` with HTTP 400 and the message `Invalid payment link configuration`. A green run does
+  not prove that the API lists such a link, refuses a save or sends that message; it only photographs the form in
+  that state.
 - **The wallet-client unit test replaces the wallet package and the core HTTP client.**
   `src/__tests__/wallet-client.test.ts` replaces `WalletApiAuth`, `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`,
   `walletApiBitcoinNetwork`, `rpIdFor` and `RP_IDS` from `@dfx.swiss/wallet` and `DfxHttpClient` and `WalletApi` from `@dfx.swiss/core`. It
