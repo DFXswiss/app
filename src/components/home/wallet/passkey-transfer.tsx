@@ -873,8 +873,13 @@ export function PasskeySendPanel({
   loadFeesRef.current = loadFees;
   sellBusyRef.current = sellBusy;
 
+  // Back during submitting can reopen the scanner before the payment ends. Done and send-failed leave the camera stage
+  // like every other way out: stopScan stops a live camera and, through the generation checks of onScan, a camera or
+  // QR reader that is still awaited; a paste still awaited is dropped as well.
   useEffect(() => {
     if (progress?.status === 'done' && progressStatusRef.current === 'submitting') {
+      pasteGenRef.current += 1;
+      stopScan();
       setFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setUnit(inputUnit(progress.input));
@@ -884,6 +889,8 @@ export function PasskeySendPanel({
       setSendError(undefined);
       setStage('done');
     } else if (progress?.status === 'failed' && progressStatusRef.current === 'submitting') {
+      pasteGenRef.current += 1;
+      stopScan();
       setFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setUnit(inputUnit(progress.input));
@@ -1156,7 +1163,7 @@ export function PasskeySendPanel({
   useEffect(() => {
     if (!cameraOpen) return;
     // onScan sets the reader and the stream before it opens the camera, and the camera stage renders the video with
-    // cameraOpen; every way out of that stage runs stopScan first.
+    // cameraOpen; every way out of that stage runs stopScan first, the progress effect included.
     const video = videoRef.current as HTMLVideoElement;
     const decode = decoderRef.current as QrDecoder;
     const media = streamRef.current as MediaStream;

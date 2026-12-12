@@ -10,11 +10,15 @@ jest.mock('jsqr', () => ({ __esModule: true, default: jest.fn(() => null) }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import jsQR from 'jsqr';
+import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
   bindCameraSurface,
   cameraHeaderStyle,
   cameraSurfaceStyle,
   PasskeySendPanel,
+  type SendInput,
+  type SendProgress,
+  type SendReview,
 } from '../components/home/wallet/passkey-transfer';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -727,6 +731,177 @@ describe('passkey send camera and paste', () => {
   });
 });
 
+describe('passkey send camera when the payment ends', () => {
+  const INPUT: SendInput = { destination: ADDR, amount: '15000', feeRate: 'normal' };
+  const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate: 2, change: 84859 };
+  const SUBMITTING: SendProgress = { status: 'submitting', input: INPUT, review: REVIEW };
+  const endings = [
+    ['succeeds', { status: 'done', input: INPUT, review: REVIEW, result: { txid: 'ended-tx' } }],
+    ['fails', { status: 'failed', input: INPUT, review: REVIEW, error: 'Broadcast failed' }],
+  ] as const;
+
+  function page(progress: SendProgress): JSX.Element {
+    return (
+      <PasskeyWalletPage title="Send" onBack={jest.fn()}>
+        <PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" progress={progress} />
+      </PasskeyWalletPage>
+    );
+  }
+
+  // The page's Back: while the payment submits, the panel's own Back is disabled.
+  function pageBack(): void {
+    const back = screen
+      .getAllByRole('button', { name: 'Back' })
+      .find((button) => !(button as HTMLButtonElement).disabled);
+    fireEvent.click(back as HTMLElement);
+  }
+
+  // Back during submitting, then Back again: the payment goes on and the scanner opens again.
+  function renderBackToScanner(): { end: (progress: SendProgress) => void } {
+    const view = render(page(SUBMITTING));
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    pageBack();
+    expect(screen.getByLabelText('Amount (sats)')).toBeVisible();
+    pageBack();
+    return { end: (progress) => view.rerender(page(progress)) };
+  }
+
+  async function expectEnded(progress: SendProgress): Promise<void> {
+    if (progress.status === 'done') expect(await screen.findByRole('status')).toHaveTextContent('Payment sent');
+    else expect(await screen.findByTestId('passkey-send-confirmed-error')).toHaveTextContent('Broadcast failed');
+    expect(screen.queryByTestId('passkey-send-scan')).not.toBeInTheDocument();
+  }
+
+  test.each(endings)('stops the live camera when the payment %s', async (_label, ended) => {
+    const previous = descriptors();
+    const stop = jest.fn();
+    const detect = jest.fn().mockResolvedValue([]);
+    let nextFrame: FrameRequestCallback | undefined;
+    class Detector {
+      detect = detect;
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    window.requestAnimationFrame = jest.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 5;
+    });
+    window.cancelAnimationFrame = jest.fn();
+    try {
+      const { end } = renderBackToScanner();
+      expect(await screen.findByTestId('passkey-send-scan')).toBeInTheDocument();
+      await waitFor(() => expect(nextFrame).toBeDefined());
+      expect(stop).not.toHaveBeenCalled();
+      act(() => end(ended));
+      await expectEnded(ended);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(window.cancelAnimationFrame).toHaveBeenCalledWith(5);
+      const scanned = detect.mock.calls.length;
+      await act(async () => nextFrame?.(0));
+      expect(detect).toHaveBeenCalledTimes(scanned);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+    } finally {
+      restore(previous);
+    }
+  });
+
+  test.each(endings)('stops a camera that opens after the payment %s', async (_label, ended) => {
+    const previous = descriptors();
+    let resolveMedia: (media: MediaStream) => void = () => undefined;
+    const stop = jest.fn();
+    const detect = jest.fn().mockResolvedValue([]);
+    class Detector {
+      detect = detect;
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    const getUserMedia = jest.fn(
+      () =>
+        new Promise<MediaStream>((resolve) => {
+          resolveMedia = resolve;
+        }),
+    );
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    window.requestAnimationFrame = jest.fn(() => 6);
+    window.cancelAnimationFrame = jest.fn();
+    try {
+      const { end } = renderBackToScanner();
+      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
+      act(() => end(ended));
+      await expectEnded(ended);
+      await act(async () => resolveMedia({ getTracks: () => [{ stop }] } as unknown as MediaStream));
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(detect).not.toHaveBeenCalled();
+      expect(window.requestAnimationFrame).not.toHaveBeenCalled();
+      await expectEnded(ended);
+    } finally {
+      restore(previous);
+    }
+  });
+
+  test.each(endings)('stops a camera whose QR reader is still chosen when the payment %s', async (_label, ended) => {
+    const previous = descriptors();
+    let resolveFormats: (formats: string[]) => void = () => undefined;
+    const stop = jest.fn();
+    const detect = jest.fn().mockResolvedValue([]);
+    class Detector {
+      static getSupportedFormats = () =>
+        new Promise<string[]>((resolve) => {
+          resolveFormats = resolve;
+        });
+      detect = detect;
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    window.requestAnimationFrame = jest.fn(() => 7);
+    window.cancelAnimationFrame = jest.fn();
+    try {
+      const { end } = renderBackToScanner();
+      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
+      await act(async () => undefined);
+      act(() => end(ended));
+      await expectEnded(ended);
+      await act(async () => resolveFormats(['qr_code']));
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(detect).not.toHaveBeenCalled();
+      expect(window.requestAnimationFrame).not.toHaveBeenCalled();
+      await expectEnded(ended);
+    } finally {
+      restore(previous);
+    }
+  });
+
+  test.each(endings)('keeps the outcome when a paste finishes after the payment %s', async (_label, ended) => {
+    const previous = descriptors();
+    let finishPaste: (text: string) => void = () => undefined;
+    Reflect.deleteProperty(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: jest.fn(
+          () =>
+            new Promise<string>((resolve) => {
+              finishPaste = resolve;
+            }),
+        ),
+      },
+    });
+    try {
+      const { end } = renderBackToScanner();
+      fireEvent.click(await screen.findByRole('button', { name: 'Paste' }));
+      act(() => end(ended));
+      await expectEnded(ended);
+      await act(async () => finishPaste(LATE_ADDR));
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      expect(screen.queryByText(LATE_SHORT)).not.toBeInTheDocument();
+      await expectEnded(ended);
+    } finally {
+      restore(previous);
+    }
+  });
+});
+
 function box(left: number, top: number, width: number, height: number): DOMRect {
   return {
     x: left,
@@ -1135,9 +1310,7 @@ describe('camera scrollport frame', () => {
   });
 
   it('does nothing when the layout scrollport is absent', () => {
-    render(
-      <PasskeySendPanel scrollRef={{ current: null }} loadFees={loadFees} send={send} onDone={jest.fn()} />,
-    );
+    render(<PasskeySendPanel scrollRef={{ current: null }} loadFees={loadFees} send={send} onDone={jest.fn()} />);
     expect(screen.getByTestId('passkey-send-camera').style.height).toBe('');
   });
 });

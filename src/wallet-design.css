@@ -389,14 +389,23 @@
   border-color: var(--wallet-line);
 }
 
-/* Practical blue actions share the wallet accent treatment. */
+/* Practical blue actions share the wallet accent treatment. A disabled one that names its own disabled background
+   (`disabled:bg-…`) keeps its disabled colours, so it does not look enabled; the :where keeps the specificity. */
 .dfx-wallet-shell
   .dfx-wallet-content
   :where(.bg-primary-blue, .bg-dfxBlue-400.text-white, .bg-dfxBlue-800.text-white) {
+  border-radius: 12px;
+}
+
+.dfx-wallet-shell
+  .dfx-wallet-content
+  :where(.bg-primary-blue, .bg-dfxBlue-400.text-white, .bg-dfxBlue-800.text-white):where(
+    :not(:disabled),
+    :not([class*='disabled:bg-'])
+  ) {
   border-color: var(--wallet-accent);
   background-color: var(--wallet-accent);
   color: #fff;
-  border-radius: 12px;
   box-shadow: 0 8px 20px rgba(30, 110, 247, 0.2);
 }
 

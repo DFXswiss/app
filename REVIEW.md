@@ -83,6 +83,18 @@ The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API; thi
 does not widen the wallet's exception above. Spark stays off by configuration until it is rule-conforming; see the
 wallet client rule above.
 
+## The device never stores wallet data
+
+Every wallet datum lives in the database of wallet-api, as defined under
+[The device never stores wallet data](CONTRIBUTING.md#the-device-never-stores-wallet-data) (owner decision of
+2026-12-12, with the owner's decisions of the same day on the language, invitations, app-shell cache, browser history,
+reload and "Keep the wallet unlocked"). Reject a pull request that stores a new wallet datum on the device
+(`localStorage`, `sessionStorage`, IndexedDB, a cookie, Cache Storage, a service worker or any other store that outlives
+the page), adds another of the places that section leaves open for the owner's decision or names as known violations,
+or widens the exception for the reload and "Keep the wallet unlocked" beyond what that section names. The seed and the
+private keys stay on the device, and so do the entries of the reload and of "Keep the wallet unlocked" that section
+names; that is no defect.
+
 ## What else the review still checks
 
 The other duties in CONTRIBUTING.md stay in force: the pull request is
