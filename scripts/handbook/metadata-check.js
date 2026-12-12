@@ -38,8 +38,6 @@ const KNOWN_ORPHANS = [
   'compliance-pending-merges',
   'support-kyc-file-transfer',
   'test-simulation',
-  // Merged with #1905 before its baselines were rendered; leaves the list with the commit of visual-update.yml.
-  'wallet-sell-bank-account-dialog',
 ];
 
 function isNonEmptyString(value) {
