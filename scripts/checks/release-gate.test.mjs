@@ -240,7 +240,9 @@ export const CASES = [
   },
   {
     name: 'a heavy run of a fork fails',
-    world: withRun('pr-review-bot.yml', [run(103, { head_repository: { full_name: 'someone/app' } })]),
+    world: withRun('pr-review-bot.yml', [
+      run(103, { display_title: botTitle(), head_repository: { full_name: 'someone/app' } }),
+    ]),
     final: 'failure',
   },
   {
@@ -933,7 +935,7 @@ export const MUTATIONS = [
   ['the head of a heavy run', 'select(.head_sha == $head and ', 'select('],
   ['the start by hand of a heavy run', '.event == "workflow_dispatch" and .conclusion', '.conclusion'],
   ['the success of a heavy run', ' and .conclusion == "success" and .head_repository', ' and .head_repository'],
-  ['the repository of a heavy run', ' and .head_repository.full_name == $repo) | .id', ') | .id'],
+  ['the repository of a heavy run', ' and .head_repository.full_name == $repo and ($titles', ' and ($titles'],
   ['the release review', "kinds='release-review cloudflare-security-review'", "kinds='cloudflare-security-review'"],
   ['the Cloudflare security review', "kinds='release-review cloudflare-security-review'", "kinds='release-review'"],
   [
