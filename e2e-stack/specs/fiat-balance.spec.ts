@@ -11,7 +11,7 @@
  */
 
 import type { Page } from '@playwright/test';
-import { apiGet, expect, gotoWithSession, normPath, test } from './fixtures';
+import { apiGet, expect, gotoWithSession, normPath, queryRows, test } from './fixtures';
 import { cleanupCreatedData, createBankAccount, createUser, TEST_IBAN } from './fixtures/factories';
 
 interface Deposit {
@@ -104,7 +104,10 @@ test.describe('Fiat balance orders', () => {
 
   test('refuses a payout from an empty balance to the own bank account', async ({ page }) => {
     const user = await verifiedUser('fiat-payout-empty');
-    await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Fiat payout' });
+    const { bankAccountId } = await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Fiat payout' });
+    // A verified own bank account is the visitor's starting state: the API pays out only to an approved account and
+    // checks it before the balance, so without this row the refusal would be BANK_ACCOUNT_NOT_VERIFIED.
+    await queryRows(`UPDATE bank_data SET approved = true, status = 'Completed' WHERE id = $1`, [bankAccountId]);
     await gotoWithSession(page, '/wallet/fiat-balance?action=payout&currency=CHF', user.jwt);
 
     const account = page.getByLabel('Bank account');
