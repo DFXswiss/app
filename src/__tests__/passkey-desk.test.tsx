@@ -3719,7 +3719,19 @@ describe('PasskeyDesk', () => {
     expect(onRevoked).toHaveBeenCalledTimes(1);
   });
 
-  describe('fiat balances', () => {
+  // A password wallet is a full passkey wallet: the section, its DFX sign-in and its actions are the same for a
+  // session the password opened (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
+  describe.each([
+    ['a PRF session', () => open()],
+    [
+      'a password session',
+      () =>
+        open(ring(), {
+          accountId: 'account-1',
+          password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+        }),
+    ],
+  ])('fiat balances with %s', (_kind, openSession) => {
     const syncedAt = '2026-12-08T08:00:00.000Z';
     const fiat = {
       state: 'ok',
@@ -3749,7 +3761,7 @@ describe('PasskeyDesk', () => {
     it('shows the EUR and CHF balances of wallet-api while the switch is on', async () => {
       FeatureFlags.fiatBalances = true;
       mockGetFiatBalances.mockResolvedValue(fiat);
-      open();
+      openSession();
       await renderDesk();
 
       const section = screen.getByRole('region', { name: 'Cash balances' });
@@ -3757,10 +3769,10 @@ describe('PasskeyDesk', () => {
       expect(within(section).getByTestId('passkey-fiat-available-CHF')).toHaveTextContent('CHF 0.00');
     });
 
-    it('signs in to DFX with the passkey and then opens the order page of the action', async () => {
+    it('signs in to DFX with the keys of the open wallet and then opens the order page of the action', async () => {
       FeatureFlags.fiatBalances = true;
       mockGetFiatBalances.mockResolvedValue(fiat);
-      const session = open();
+      const session = openSession();
       await renderDesk();
 
       await click('Pay out EUR');
@@ -3780,7 +3792,7 @@ describe('PasskeyDesk', () => {
       mockGetFiatBalances.mockResolvedValue(fiat);
       let fail: (error: Error) => void = () => undefined;
       mockConnect.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
-      open();
+      openSession();
       await renderDesk();
       const section = screen.getByRole('region', { name: 'Cash balances' });
 
@@ -3809,7 +3821,7 @@ describe('PasskeyDesk', () => {
     it('does not show the failed sign-in of a bank tile in the section', async () => {
       FeatureFlags.fiatBalances = true;
       mockGetFiatBalances.mockResolvedValue(fiat);
-      open();
+      openSession();
       await renderDesk();
       await click('Pay out EUR');
       expect(mockNavigate).toHaveBeenCalledWith({
@@ -3836,7 +3848,7 @@ describe('PasskeyDesk', () => {
         .mockImplementationOnce(() => Promise.resolve(fiat))
         .mockImplementationOnce(() => new Promise((_resolve, reject) => (lateFail = reject)))
         .mockImplementationOnce(() => Promise.resolve(fiat));
-      open();
+      openSession();
       await renderDesk();
       expect(screen.getByText('Loading balances…')).toBeInTheDocument();
 
@@ -3860,7 +3872,7 @@ describe('PasskeyDesk', () => {
     it('shows a failed load in the section only and loads again on Reload data', async () => {
       FeatureFlags.fiatBalances = true;
       mockGetFiatBalances.mockRejectedValueOnce(new Error('wallet-api offline'));
-      open();
+      openSession();
       await renderDesk();
 
       const section = screen.getByRole('region', { name: 'Cash balances' });
@@ -3876,7 +3888,7 @@ describe('PasskeyDesk', () => {
 
     it('hides the section while wallet-api has the balances switched off', async () => {
       FeatureFlags.fiatBalances = true;
-      open();
+      openSession();
       await renderDesk();
 
       expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
@@ -3890,7 +3902,7 @@ describe('PasskeyDesk', () => {
       mockGetFiatBalances
         .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
         .mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
-      open();
+      openSession();
       const first = await renderDesk();
       expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
       first.unmount();
@@ -3905,7 +3917,7 @@ describe('PasskeyDesk', () => {
 
     it('neither asks wallet-api nor shows the section while the switch is off', async () => {
       FeatureFlags.fiatBalances = false;
-      open();
+      openSession();
       await renderDesk();
 
       expect(mockGetFiatBalances).not.toHaveBeenCalled();

@@ -23,6 +23,10 @@
  *   would plant the outcome of that link.
  * - The 403 WalletFeatureDisabled answer: wallet-api's switch is fixed per environment, so the harness cannot turn it
  *   off for one case; Jest covers the app's handling (passkey-desk.test.tsx).
+ * - A password wallet: no harness spec registers one (fixtures/passkey-wallet.ts registers only with the PRF
+ *   authenticator, and passkey-reload.spec.ts leaves the password wallet to the unit tests as well). The section and
+ *   its DFX sign-in use no PRF-specific key; Jest runs them, and the sale payment, with a PRF and a password session
+ *   (passkey-desk.test.tsx, passkey-payment.test.ts).
  */
 
 import { expect, test } from './fixtures';
