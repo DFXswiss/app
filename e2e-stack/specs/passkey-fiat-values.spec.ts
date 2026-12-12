@@ -1,7 +1,7 @@
 /**
  * The values in the display currency of the passkey wallet's send flow against the real wallet-api (switch
- * `walletFiatValues` of the app, on in dev.json and loc.json; wallet-api's feature `fiatValues`, DFXswiss/wallet-api#139,
- * on only in its `dev` environment): the amount step's value from wallet-api's value route, the amount and the fee on
+ * `walletFiatValues` of the app, read from dev.json; wallet-api's feature `fiatValues`, DFXswiss/wallet-api#139, of
+ * its `dev` environment): the amount step's value from wallet-api's value route, the amount and the fee on
  * «Check the payment» from `fiat` of wallet-api's prepare answer, and the value on «Payment sent». The device is a
  * Chromium virtual authenticator with the PRF extension; the chain is the regtest chain of the harness.
  *

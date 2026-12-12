@@ -4,6 +4,7 @@ import { useAppParams } from '../../hooks/app-params.hook';
 import { useLayoutContext } from '../../contexts/layout.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { isInviteDelivered } from '../../util/invite-delivery';
+import { isPendingInviteOn } from '../../util/pending-invite';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
 import { WalletTrade, type WalletTradeKind } from './wallet-trade';
@@ -36,11 +37,13 @@ export function walletTrade(
 }
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
-  const { isEmbedded } = useAppHandlingContext();
+  const { isEmbedded, invitePending } = useAppHandlingContext();
   const { scrollRef } = useLayoutContext();
   // Read here, outside the wallet folder: the passkey wallet gets whether an invitation is still due, and the invitation
-  // itself only to put it in a link to another browser.
+  // itself only to put it in a link to another browser. While the DFX API keeps the invite (walletPendingInvite), it is
+  // due while the API reports it as pending; otherwise while no passkey sign-in of this browser has carried it.
   const { invite } = useAppParams();
+  const invitation = isPendingInviteOn() ? Boolean(invitePending) : Boolean(invite && !isInviteDelivered(invite));
 
   switch (props.wallet) {
     case WalletType.META_MASK:
@@ -104,13 +107,7 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
     case WalletType.PASSKEY:
       if (isEmbedded) return <PasskeyFrameNote invite={invite} />;
       return (
-        <ConnectPasskey
-          {...props}
-          scrollRef={scrollRef}
-          invitation={Boolean(invite && !isInviteDelivered(invite))}
-          invite={invite}
-          trade={walletTrade}
-        />
+        <ConnectPasskey {...props} scrollRef={scrollRef} invitation={invitation} invite={invite} trade={walletTrade} />
       );
   }
 }
