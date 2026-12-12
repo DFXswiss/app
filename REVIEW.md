@@ -87,6 +87,20 @@ an error report or analytics, or that encrypts or decrypts a seed in this app in
 does not widen the wallet's exception above. Spark stays off by configuration until it is rule-conforming; see the
 wallet client rule above.
 
+## The device never stores wallet data
+
+Every wallet datum lives centrally (wallet-api, or the DFX API for the DFX account), and the device keeps only what a
+function strictly requires, as defined under
+[The device never stores wallet data](CONTRIBUTING.md#the-device-never-stores-wallet-data) (owner decisions of
+2026-12-12; it covers the passkey wallet and its DFX account, not the storage of the app's other screens). Reject a
+pull request that stores a new wallet datum on the device (`localStorage`, `sessionStorage`, IndexedDB, a cookie, Cache
+Storage, a service worker, the URL or history state, or any other store that outlives the page); that lets the wallet
+keep a place not named in item 4 of that section, or keeps more in a named place than it names; that adds a place
+without its reason "required, because …" or whose function could work without it; that lets the offline display cache
+hold more than item 5 allows, survive a lock or logout, or allow a change offline; or that adds another of the places
+item 6 removes. The seed and the private keys stay on the device, and so do the places item 4 names with
+the content it names; that is no defect.
+
 ## What else the review still checks
 
 The other duties in CONTRIBUTING.md stay in force: the pull request is

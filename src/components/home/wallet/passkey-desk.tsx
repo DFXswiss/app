@@ -59,6 +59,7 @@ import {
   type WalletCurrency,
 } from './passkey-price';
 import { sendReview } from './passkey-send-review';
+import { lockWallet } from './passkey-guard';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
   clearDeskSendProgress,
@@ -859,6 +860,12 @@ export default function PasskeyDesk({
     setOpenPasskey(undefined);
     dfxAccount.disconnect().catch(() => undefined);
   };
+  // Sign out: locks the wallet, ends its wallet-api session and the DFX account session the passkey opened.
+  const signOut = () => {
+    closeSheet();
+    lockWallet('signed-out');
+    dfxAccount.disconnect().catch(() => undefined);
+  };
   const startAnother = () => {
     // A confirmed send still holds this passkey. Wiping the ring now would drop it before submission.
     if (getDeskSend()?.operation) return;
@@ -1126,7 +1133,7 @@ export default function PasskeyDesk({
           type="button"
           disabled={busy || submissionPending}
           onClick={() => startDfx(current, 'page')}
-          className="min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-dfxGray-500"
+          className="min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-dfxGray-500 disabled:text-dfxGray-800"
         >
           {t('Try again')}
         </button>
@@ -1346,6 +1353,7 @@ export default function PasskeyDesk({
           unresolved={account.unresolvedPayment ?? undefined}
           outgoing={account.outgoing ?? []}
           onOpen={(txid) => navigate(walletTxPath(txid))}
+          onCancel={(txid) => navigate(walletTxPath(txid), { state: { cancel: true } })}
         />
       ) : null}
       <PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />
@@ -1353,6 +1361,7 @@ export default function PasskeyDesk({
       {sheet === 'settings' && (
         <PasskeySettingsSheet
           busy={busy || submissionPending}
+          onSignOut={signOut}
           currency={currentSymbol}
           onCurrencyChange={(symbol) => {
             setCurrentSymbol(symbol);

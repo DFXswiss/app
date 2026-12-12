@@ -146,7 +146,12 @@ export function createWalletClient() {
     const accountId = typeof session.accountId === 'string' && session.accountId ? session.accountId : undefined;
     if (session.state !== 'unlocked') {
       session.keys?.wipe();
-      if (session.state === 'seed-mismatch') throw new Error(PASSKEY_SEED_MISMATCH);
+      if (session.state === 'seed-mismatch') {
+        // The session never opens a wallet and the caller never sees it, so wallet-api ends it right away (a failure
+        // leaves its 12-hour lifetime).
+        api.logout(session.token).catch(() => undefined);
+        throw new Error(PASSKEY_SEED_MISMATCH);
+      }
       // A locked session (a passkey without PRF) has no slot key: it holds no imported wallets.
       return { token: session.token, credentialId, accountId, bitcoinNetwork };
     }
@@ -189,7 +194,9 @@ export function createWalletClient() {
   }
 
   // Registers the addresses of a ring the password wallet opened, as after a PRF login: a stored address of another
-  // seed is a seed mismatch, and then the ring is wiped and the data key dropped.
+  // seed is a seed mismatch, and then the ring is wiped and the data key dropped. The session itself stays the
+  // caller's, which holds it as its locked session: the login screen ends it on wallet-api when it never opens the
+  // wallet (connect-passkey.tsx), for a seed mismatch as for every other reason.
   async function syncPasswordRing(session: OpenPasskey, wallet: PasswordWallet, keys: KeyRing): Promise<void> {
     try {
       await auth.syncAddresses(session.token, keys);
@@ -297,6 +304,8 @@ export function createWalletClient() {
     // wider key search an existing wallet may need.
     importSend: (session: OpenPasskey, opened: OpenedImportedWallet) =>
       new BitcoinSend({ api, keys: opened.keys, token: session.token, scan: IMPORT_SEND_SCAN }),
+    // Signs out: wallet-api ends this session, so its token is refused from then on.
+    logout: (session: OpenPasskey) => api.logout(session.token),
     // The balance of one further wallet of the list, as wallet-api answers it for that wallet (`importId`).
     walletAccount: (session: OpenPasskey, walletId: string) => {
       const wallet: WalletSelector = { importId: walletId };
