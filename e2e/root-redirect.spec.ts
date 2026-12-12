@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from './visual/fixtures';
+import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixtures';
 
 const LANGUAGES = [
   { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },
@@ -41,5 +41,6 @@ test('opening the bare root signed out shows the login page', async ({ page }) =
 
   await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
   await expect.poll(() => new URL(page.url()).pathname).toBe('/login');
+  await imagesLoaded(page);
   await expect(page).toHaveScreenshot('root-redirect-login.png');
 });
