@@ -273,7 +273,9 @@ describe('checkedFeatureFlags', () => {
     ],
     [
       'a configuration without the lastPasskeyWarning switch',
-      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'lastPasskeyWarning').map((name) => [name, true])),
+      Object.fromEntries(
+        FEATURE_FLAG_NAMES.filter((name) => name !== 'lastPasskeyWarning').map((name) => [name, true]),
+      ),
       'Feature configuration of test does not set lastPasskeyWarning to true or false',
     ],
     [
