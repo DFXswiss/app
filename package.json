@@ -30,7 +30,7 @@
     "@solana/web3.js": "^1.98.2",
     "@sumsub/websdk-react": "^2.3.16",
     "@tatumio/tatum": "^4.2.51",
-    "@trezor/connect-web": "^9.6.4",
+    "@trezor/connect-web": "^10.0.1",
     "@tronweb3/tronwallet-abstract-adapter": "^1.1.9",
     "@tronweb3/tronwallet-adapter-tronlink": "^1.1.12",
     "@tronweb3/tronwallet-adapter-trust": "^1.0.1",
@@ -197,7 +197,6 @@
     "@testing-library/jest-dom": "^5.16.5",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^13.5.0",
-    "@trezor/connect": "9.6.4",
     "@types/browser-lang": "^0.1.1",
     "@types/debounce": "^1.2.1",
     "@types/jest": "^27.5.2",
@@ -233,7 +232,7 @@
       "!src/**/*.d.ts"
     ],
     "transformIgnorePatterns": [
-      "node_modules/(?!(@dfx.swiss|@scure|@noble|@solana|bitcoinjs-lib|bitcoinjs-message|tronweb|tweetnacl)/)"
+      "node_modules/(?!(@dfx.swiss|@scure|@noble|@solana|@trezor|bitcoinjs-lib|bitcoinjs-message|tronweb|tweetnacl)/)"
     ],
     "testPathIgnorePatterns": [
       "/node_modules/"
