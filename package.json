@@ -80,8 +80,7 @@
     "typescript": "^5.4.5",
     "url": "^0.11.1",
     "viem": "^2.13.3",
-    "web-vitals": "^2.1.4",
-    "web3": "^1.8.1"
+    "web-vitals": "^2.1.4"
   },
   "scripts": {
     "start": "react-app-rewired start",
@@ -136,7 +135,14 @@
     "@dfx.swiss/wallet": {
       "bitbox-api": "$bitbox-api"
     },
-    "use-sync-external-store": "^1.7.0"
+    "use-sync-external-store": "^1.7.0",
+    "@synthetixio/synpress": {
+      "esbuild": "^0.28.2",
+      "glob": "^14.0.9",
+      "tsup": "^8.5.1",
+      "unzipper": "^0.12.5",
+      "viem": "$viem"
+    }
   },
   "eslintConfig": {
     "extends": [

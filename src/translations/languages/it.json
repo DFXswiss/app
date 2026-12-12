@@ -633,6 +633,8 @@
     "Connecting to your DFX account…": "Connessione al tuo account DFX…",
     "Sending is not available for this wallet yet.": "L’invio non è ancora disponibile per questo wallet.",
     "Data reloaded.": "Dati ricaricati.",
+    "Last synchronized on {{date}}": "Ultima sincronizzazione il {{date}}",
+    "You are offline. Sending, receiving and changes need a connection.": "Sei offline. Invio, ricezione e modifiche richiedono una connessione.",
     "Passkeys on this account: {{count}}.": "Passkey su questo conto: {{count}}.",
     "Transaction": "Transazione",
     "Loading transaction…": "Caricamento della transazione…",

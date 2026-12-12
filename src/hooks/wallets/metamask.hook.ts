@@ -3,15 +3,26 @@ import BigNumber from 'bignumber.js';
 import { Buffer } from 'buffer';
 import { useMemo } from 'react';
 import { isMobile } from 'react-device-detect';
-import Web3 from 'web3';
-import { TransactionConfig } from 'web3-core';
-import { Contract } from 'web3-eth-contract';
 import { AssetBalance } from '../../contexts/balance.context';
-import ERC20_ABI from '../../static/erc20.abi.json';
 import { TranslatedError } from '../../util/translated-error';
 import { USER_REJECTED_CODE, UserRejectedError } from '../../util/user-rejection';
 import { timeout } from '../../util/utils';
 import { useWeb3 } from '../web3.hook';
+import {
+  callToken,
+  checkAddress,
+  encodeTransfer,
+  getAccounts,
+  getBalance,
+  getChainId,
+  personalSign,
+  requestAccounts,
+  sendTransaction as sendMinedTransaction,
+  submitTransaction,
+  toChecksumAddress,
+  tokenAddress,
+  toWei,
+} from './injected-rpc';
 
 export enum WalletType {
   RABBY = 'Rabby',
@@ -49,6 +60,15 @@ export interface WalletTransaction {
   value: string;
 }
 
+/**
+ * An amount as text for a request. bignumber.js writes exponent notation below 1e-7 and from 1e21 on, which no request
+ * takes, so an amount with at most `decimals` decimals is written plainly; one with more keeps its text and fails with
+ * the same error as with web3.
+ */
+function amountText(amount: BigNumber, decimals: number): string {
+  return Number(amount.decimalPlaces()) <= decimals ? amount.toFixed() : amount.toString();
+}
+
 export interface MetaMaskInterface {
   isInstalled: () => boolean;
   getWalletType: () => WalletType | undefined;
@@ -84,31 +104,7 @@ interface MetaMaskError {
   message: string;
 }
 
-// web3 rewrites a rejection that is not an Error but carries data into a new Error, with the data appended to the
-// message and without the code. Injected wallets reject that way, so a cancel would no longer be recognised as one.
-// web3 only uses request and on of an EIP-1193 provider, so it gets a plain object that passes both on.
-function keepUserRejection(provider: any): any {
-  if (typeof provider?.request !== 'function') return provider;
-
-  return {
-    request: (args: unknown) =>
-      provider.request(args).catch((e: MetaMaskError) => {
-        const isPlainRejection = !(e instanceof Error) && e?.code === USER_REJECTED_CODE;
-        throw isPlainRejection ? Object.assign(new Error(e.message), e) : e;
-      }),
-    on: (...args: unknown[]) => provider.on?.(...args),
-  };
-}
-
 export function useMetaMask(): MetaMaskInterface {
-  const web3 = useMemo(() => {
-    try {
-      return new Web3(keepUserRejection(Web3.givenProvider));
-    } catch {
-      // conflicting wallet extensions may inject a provider proxy that throws on access
-      return new Web3();
-    }
-  }, []);
   const { toBlockchain, toChainHex, toChainObject } = useWeb3();
 
   function ethereum() {
@@ -137,12 +133,15 @@ export function useMetaMask(): MetaMaskInterface {
     onAccountChanged: (account?: string) => void,
     onBlockchainChanged: (blockchain?: Blockchain) => void,
   ) {
-    web3.eth.getAccounts((_err, accounts) => {
-      onAccountChanged(verifyAccount(accounts));
-    });
-    web3.eth.getChainId((_err, chainId) => {
-      onBlockchainChanged(toBlockchain(chainId));
-    });
+    // a failure reports no account and no chain
+    getAccounts(ethereum()).then(
+      (accounts) => onAccountChanged(verifyAccount(accounts)),
+      () => onAccountChanged(undefined),
+    );
+    getChainId(ethereum()).then(
+      (chainId) => onBlockchainChanged(toBlockchain(chainId)),
+      () => onBlockchainChanged(undefined),
+    );
     ethereum()?.on('accountsChanged', (accounts: string[]) => {
       onAccountChanged(verifyAccount(accounts));
     });
@@ -164,7 +163,7 @@ export function useMetaMask(): MetaMaskInterface {
   }
 
   async function getAccount(): Promise<string | undefined> {
-    return verifyAccount(await web3.eth.getAccounts());
+    return verifyAccount(await getAccounts(ethereum()));
   }
 
   async function checkConnection(): Promise<void> {
@@ -175,7 +174,7 @@ export function useMetaMask(): MetaMaskInterface {
     await checkConnection();
 
     try {
-      const accounts = await web3.eth.requestAccounts();
+      const accounts = await requestAccounts(ethereum());
       return verifyAccount(accounts);
     } catch (e) {
       handleError(e as MetaMaskError);
@@ -183,11 +182,11 @@ export function useMetaMask(): MetaMaskInterface {
   }
 
   async function requestBlockchain(): Promise<Blockchain | undefined> {
-    return toBlockchain(await web3.eth.getChainId());
+    return toBlockchain(await getChainId(ethereum()));
   }
 
   async function requestChainId(): Promise<number> {
-    return web3.eth.getChainId();
+    return getChainId(ethereum());
   }
 
   async function requestChangeToBlockchain(blockchain?: Blockchain): Promise<void> {
@@ -225,11 +224,11 @@ export function useMetaMask(): MetaMaskInterface {
   }
 
   async function requestBalance(account: string): Promise<string | undefined> {
-    return web3.eth.getBalance(account);
+    return getBalance(ethereum(), account);
   }
 
   async function sign(address: string, message: string): Promise<string> {
-    return web3.eth.personal.sign(message, address, '').catch(handleError);
+    return personalSign(ethereum(), message, address).catch(handleError);
   }
 
   async function addContract(asset: Asset, svgData: string, currentBlockchain?: Blockchain): Promise<boolean> {
@@ -237,10 +236,9 @@ export function useMetaMask(): MetaMaskInterface {
       await requestChangeToBlockchain(asset.blockchain);
       return false;
     }
-    const tokenContract = createContract(asset.chainId);
 
-    const symbol = await tokenContract.methods.symbol().call();
-    const decimals = await tokenContract.methods.decimals().call();
+    const symbol = await callToken(ethereum(), asset.chainId, 'symbol');
+    const decimals = await callToken(ethereum(), asset.chainId, 'decimals');
 
     return ethereum().request({
       method: 'wallet_watchAsset',
@@ -260,10 +258,11 @@ export function useMetaMask(): MetaMaskInterface {
   function verifyAccount(accounts: string[]): string | undefined {
     if ((accounts?.length ?? 0) <= 0) return undefined;
     // check if address is valid
-    return Web3.utils.toChecksumAddress(accounts[0]);
+    return toChecksumAddress(accounts[0]);
   }
 
-  function toUsableNumber(balance: any, decimals = 18): BigNumber {
+  // decimals as the token returns them, a decimal string
+  function toUsableNumber(balance: any, decimals: any = 18): BigNumber {
     return new BigNumber(balance).dividedBy(Math.pow(10, decimals));
   }
 
@@ -276,15 +275,17 @@ export function useMetaMask(): MetaMaskInterface {
 
     try {
       if (asset.type === AssetType.COIN) {
-        return web3.eth.getBalance(address).then((balance) => ({ asset, amount: toUsableNumber(balance).toNumber() }));
+        // web3 threw a wrong address at once, into the catch below; a failure of the wallet passes on unchanged
+        checkAddress(address);
+        return getBalance(ethereum(), address).then((balance) => ({
+          asset,
+          amount: toUsableNumber(balance).toNumber(),
+        }));
       }
 
-      const tokenContract = createContract(asset.chainId);
-      const decimals = await tokenContract.methods.decimals().call();
-      return await tokenContract.methods
-        .balanceOf(address)
-        .call()
-        .then((balance: any) => ({ asset, amount: toUsableNumber(balance, decimals).toNumber() }));
+      const decimals = await callToken(ethereum(), asset.chainId, 'decimals');
+      const balance = await callToken(ethereum(), asset.chainId, 'balanceOf', [address]);
+      return { asset, amount: toUsableNumber(balance, decimals).toNumber() };
     } catch (e) {
       if (throwExceptions) throw e;
 
@@ -299,43 +300,51 @@ export function useMetaMask(): MetaMaskInterface {
     to: string,
     config?: { isWeiAmount?: boolean; gasPrice?: number },
   ): Promise<string> {
+    const weiAmount = amountText(amount, 0);
+
+    // the empty fee fields, as web3 sent them, leave the fees to the wallet
     if (asset.type === AssetType.COIN) {
-      const transactionData: TransactionConfig = {
+      return sendMinedTransaction(ethereum(), {
         from,
         to,
-        value: config?.isWeiAmount ? amount.toString() : web3.utils.toWei(amount.toString(), 'ether'),
-        maxPriorityFeePerGas: null as any,
-        maxFeePerGas: null as any,
+        value: config?.isWeiAmount ? weiAmount : toWei(amountText(amount, 18)),
+        maxPriorityFeePerGas: null,
+        maxFeePerGas: null,
         gasPrice: config?.gasPrice,
-      };
-
-      return web3.eth.sendTransaction(transactionData).then((value) => value.transactionHash);
+      });
     } else {
-      const tokenContract = createContract(asset.chainId);
+      const token = tokenAddress(asset.chainId);
 
-      let adjustedAmount = amount.toString();
+      let adjustedAmount = weiAmount;
       if (!config?.isWeiAmount) {
-        const decimals = await tokenContract.methods.decimals().call();
-        adjustedAmount = amount.multipliedBy(Math.pow(10, decimals)).toFixed();
+        const decimals = await callToken(ethereum(), token, 'decimals');
+        adjustedAmount = amount.multipliedBy(Math.pow(10, decimals as any)).toFixed();
       }
 
-      return tokenContract.methods
-        .transfer(to, adjustedAmount)
-        .send({ from, maxPriorityFeePerGas: null, maxFeePerGas: null, gasPrice: config?.gasPrice })
-        .then((value: any) => value.transactionHash);
+      // web3's contract send refused a sender that is no address before it encoded the function, an empty one after
+      if (from) checkAddress(from);
+      const data = encodeTransfer(to, adjustedAmount);
+      // web3's contract send left out a gas price that is not set or zero
+      return sendMinedTransaction(
+        ethereum(),
+        {
+          from,
+          maxPriorityFeePerGas: null,
+          maxFeePerGas: null,
+          gasPrice: config?.gasPrice ? String(config.gasPrice) : undefined,
+          data,
+          gas: undefined,
+          to: token,
+        },
+        true,
+      );
     }
   }
 
   // hands the transaction to the wallet as it is and returns its hash as soon as the wallet answers, without waiting
   // for it to be mined; the wallet refuses a transaction for another network than its current one
   async function sendTransaction(transaction: WalletTransaction): Promise<string> {
-    return ethereum()
-      .request({ method: 'eth_sendTransaction', params: [transaction] })
-      .catch(handleError);
-  }
-
-  function createContract(chainId?: string): Contract {
-    return new web3.eth.Contract(ERC20_ABI as any, chainId);
+    return submitTransaction(ethereum(), transaction).catch(handleError);
   }
 
   /**
@@ -497,6 +506,6 @@ export function useMetaMask(): MetaMaskInterface {
       supportsEip5792Paymaster,
       signEip7702Authorization,
     }),
-    [web3, toBlockchain, toChainHex, toChainObject],
+    [toBlockchain, toChainHex, toChainObject],
   );
 }

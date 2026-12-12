@@ -2,34 +2,64 @@
  * The security boundary of the password wallet, through the real code path: this app's wallet client with the real
  * `@dfx.swiss/wallet` and `@dfx.swiss/core` (Argon2id, AES-GCM, the envelope, the HTTP client), and an in-memory
  * wallet-api behind `fetch` that records every request. Nothing of the password wallet is mocked except the memory-hard
- * work of Argon2id itself: one test derives with the real function, the others with a fast stand-in of the same shape
- * (deterministic, bound to the password and the salt), so the suite stays within the time of the CI job. The real test
- * computes each distinct derivation once at the package's own cost (64 MiB, 3 passes) and hands the same real result to
- * a repeated derivation of the same password, salt and parameters: Argon2id is deterministic, so this is exactly what a
- * second run would return, at a third of the time (three full derivations took 151 s under the load of the full CI run,
- * beyond the test's 120 s). The tests prove
+ * work of Argon2id itself: one test derives with the real function at the package's own cost (64 MiB, 3 passes), the
+ * others with a fast stand-in of the same shape (deterministic, bound to the password and the salt). The real function
+ * runs in a worker thread, outside Jest's sandbox: Jest evaluates every module inside a `vm` context, where each lookup
+ * of a global such as `Math` goes through the context's global object, and the package's Argon2id looks up `Math.imul`
+ * about a hundred million times per derivation. In the sandbox one derivation took 16 s instead of 1.5 s, and the three
+ * of this test 147-156 s under the load of the full CI run, beyond its timeout (issue #1867). The tests prove
  * that wallet-api never receives the personal password, the recovery words, the seed or an extended private key: not
  * when the wallet is set up, unlocked, opened from this device or its password changed, and not when an unlock fails.
  */
 import { webcrypto } from 'crypto';
 import { dirname } from 'path';
 import { TextDecoder, TextEncoder } from 'util';
+import { Worker } from 'worker_threads';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 
 // The package's Argon2id (`argon2idAsync` of the @noble/hashes the wallet package itself loads, which may be a copy of
 // its own below its folder): the real one while `realArgon2id` is set, otherwise SHA-256 of password, a separator and
-// salt (32 bytes, as the real one gives with dkLen 32). Registered before the client is loaded (below). A real result is
-// kept per password, salt and options, so a repeated derivation of the same input gets the bytes the real function
-// gave, and `realRuns` counts the derivations the real function actually ran, with the options it ran them with.
+// salt (32 bytes, as the real one gives with dkLen 32). Registered before the client is loaded (below). `realRuns`
+// records the options of every derivation the real function ran.
 const mockKdf = {
   realArgon2id: false,
   calls: 0,
   realRuns: [] as Record<string, unknown>[],
-  realResults: new Map<string, Uint8Array>(),
 };
 const walletDir = dirname(require.resolve('@dfx.swiss/wallet/package.json'));
 const walletArgon2 = require.resolve('@noble/hashes/argon2', { paths: [walletDir] });
 const walletSha2 = require.resolve('@noble/hashes/sha2', { paths: [walletDir] });
+
+// The worker's script: Node itself loads the same file of the package's Argon2id (no Jest sandbox, no transform) and
+// derives once. Every option the package passes is a number, so all of them reach the worker as they are.
+const ARGON2ID_WORKER = `
+const { parentPort, workerData } = require('worker_threads');
+const { file, password, salt, options } = workerData;
+require(file)
+  .argon2idAsync(password, salt, options)
+  .then((key) => parentPort.postMessage({ key }), (error) => parentPort.postMessage({ error: String(error) }));
+`;
+
+/** The package's real `argon2idAsync`, run in a worker thread outside Jest's sandbox (see the head of this file). */
+function argon2idOutsideSandbox(
+  password: Uint8Array,
+  salt: Uint8Array,
+  options: Record<string, unknown>,
+): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(ARGON2ID_WORKER, {
+      eval: true,
+      workerData: { file: walletArgon2, password: Uint8Array.from(password), salt: Uint8Array.from(salt), options },
+    });
+    worker.once('message', (answer: { key?: Uint8Array; error?: string }) => {
+      if (answer.key) resolve(Uint8Array.from(answer.key));
+      else reject(new Error(`Argon2id worker: ${answer.error}`));
+    });
+    worker.once('error', reject);
+    worker.once('exit', (code) => reject(new Error(`Argon2id worker ended with ${code} before it answered`)));
+  });
+}
+
 jest.doMock(walletArgon2, () => {
   const actual = jest.requireActual(walletArgon2);
   const { sha256 } = jest.requireActual(walletSha2);
@@ -38,17 +68,8 @@ jest.doMock(walletArgon2, () => {
     argon2idAsync: async (password: Uint8Array, salt: Uint8Array, options: Record<string, unknown>) => {
       mockKdf.calls += 1;
       if (mockKdf.realArgon2id) {
-        const key = [
-          Buffer.from(password).toString('hex'),
-          Buffer.from(salt).toString('hex'),
-          JSON.stringify(options, Object.keys(options).sort()),
-        ].join('|');
-        const known = mockKdf.realResults.get(key);
-        if (known) return known.slice();
         mockKdf.realRuns.push({ ...options });
-        const derived: Uint8Array = await actual.argon2idAsync(password, salt, options);
-        mockKdf.realResults.set(key, derived.slice());
-        return derived;
+        return argon2idOutsideSandbox(password, salt, options);
       }
       const joined = new Uint8Array(password.length + 1 + salt.length);
       joined.set(password, 0);
@@ -234,7 +255,6 @@ describe('password wallet: wallet-api never receives the password, the words or 
     mockKdf.realArgon2id = false;
     mockKdf.calls = 0;
     mockKdf.realRuns = [];
-    mockKdf.realResults.clear();
     api = new FakeWalletApi();
     Object.defineProperty(globalThis, 'fetch', {
       value: (input: unknown, init?: Record<string, unknown>) => api.fetch(input, init as never),
@@ -294,11 +314,28 @@ describe('password wallet: wallet-api never receives the password, the words or 
 
     expect(api.requests.length).toBeGreaterThan(5);
     expect(leaks(api.requests, secrets)).toEqual([]);
-    // Set-up, unlock and the words each derived the password key through the package's Argon2id; the real function ran
-    // once, at the cost the slot records (RFC 9106's 64 MiB, 3 passes, 1 lane), and the other two got its result.
+    // Set-up, unlock and the words each derived the password key with the package's real Argon2id, at the cost the slot
+    // records (RFC 9106's 64 MiB, 3 passes, 1 lane).
     expect(mockKdf.calls).toBe(3);
-    expect(mockKdf.realRuns).toEqual([expect.objectContaining({ t: 3, m: 65536, p: 1, dkLen: 32 })]);
-  }, 120000);
+    const productionCost = expect.objectContaining({ t: 3, m: 65536, p: 1, dkLen: 32 });
+    expect(mockKdf.realRuns).toEqual([productionCost, productionCost, productionCost]);
+  }, 60000);
+
+  it('derives outside the sandbox exactly what the package derives inside it', async () => {
+    // A small cost, so the sandbox's own run stays quick: the worker gives the bytes of the very function the package
+    // loads, and a wrong password or salt gives other bytes.
+    const options = { t: 2, m: 256, p: 1, dkLen: 32, version: 0x13 };
+    const password = new TextEncoder().encode(PASSWORD);
+    const salt = new Uint8Array(16).fill(9);
+    const inside: Uint8Array = await jest.requireActual(walletArgon2).argon2idAsync(password, salt, options);
+    const outside = await argon2idOutsideSandbox(password, salt, options);
+    expect(Buffer.from(outside).toString('hex')).toBe(Buffer.from(inside).toString('hex'));
+    const otherSalt = await argon2idOutsideSandbox(password, new Uint8Array(16).fill(8), options);
+    expect(Buffer.from(otherSalt).toString('hex')).not.toBe(Buffer.from(inside).toString('hex'));
+    const otherPassword = await argon2idOutsideSandbox(new TextEncoder().encode(NEW_PASSWORD), salt, options);
+    expect(Buffer.from(otherPassword).toString('hex')).not.toBe(Buffer.from(inside).toString('hex'));
+    await expect(argon2idOutsideSandbox(password, salt, { ...options, t: 0 })).rejects.toThrow('Argon2id worker');
+  });
 
   it('sends nothing but reads when the password is wrong, and nothing that names the password', async () => {
     const client = createWalletClient();
