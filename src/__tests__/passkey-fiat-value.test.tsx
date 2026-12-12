@@ -1,0 +1,422 @@
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    locale: 'en-US',
+    translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
+      text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
+  }),
+}));
+jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: jest.fn(), isCopying: false }) }));
+jest.mock('@dfx.swiss/react-components', () => ({
+  CopyButton: ({ onCopy }: { onCopy: () => void }) => (
+    <button type="button" onClick={onCopy}>
+      Copy
+    </button>
+  ),
+}));
+jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+}));
+jest.mock('react-qr-code', () => ({ __esModule: true, default: () => <svg data-testid="qr" /> }));
+
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  FIAT_VALUE_DEBOUNCE_MS,
+  formatFiatValue,
+  reviewFiat,
+  withPrepareFiat,
+  type FiatValueAnswer,
+  type SendFiat,
+} from '../components/home/wallet/passkey-fiat-value';
+import {
+  PasskeySendPanel,
+  type SendFees,
+  type SendInput,
+  type SendPayment,
+  type SendProgress,
+  type SendReview,
+} from '../components/home/wallet/passkey-transfer';
+import { TEST_VALUE_HINT } from '../components/home/wallet/passkey-wallet-card';
+import { FeatureFlags } from '../config/feature-flags';
+
+const ADDR = `bcrt1q${'q'.repeat(38)}`;
+const FEES: SendFees = { rates: { fast: 9, normal: 4, slow: 1 } };
+const INPUT: SendInput = { destination: ADDR, amount: '15000', feeRate: 'normal' };
+const FIAT = {
+  chf: { amount: '10.88', fee: '0.10' },
+  eur: { amount: '11.67', fee: '0.11' },
+  sourceTime: '2026-12-11T12:00:00.000Z',
+  stale: false,
+  testValue: false,
+};
+const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate: 4, change: 84859, fiat: FIAT };
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (error: unknown) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (error: unknown) => void = () => undefined;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe('the fiat value helpers', () => {
+  it('formats a value as the wallet formats money, marked as an approximation', () => {
+    expect(formatFiatValue('12.34', 'CHF', 'en-US')).toBe('≈ CHF 12.34');
+    expect(formatFiatValue('1234.5', 'EUR', 'en-US')).toBe('≈ € 1,234.50');
+    expect(formatFiatValue('0.00', 'USD', 'de-CH')).toBe('≈ $ 0.00');
+  });
+
+  it('reads the values of the display currency from fiat of the prepare answer', () => {
+    expect(reviewFiat(FIAT, 'CHF')).toEqual({ amount: '10.88', fee: '0.10', testValue: false });
+    expect(reviewFiat({ ...FIAT, testValue: true }, 'EUR')).toEqual({ amount: '11.67', fee: '0.11', testValue: true });
+    expect(reviewFiat(FIAT, 'USD')).toBeUndefined();
+    expect(reviewFiat(undefined, 'EUR')).toBeUndefined();
+  });
+
+  it('adds fiat of the prepare answer to the review only when wallet-api sent it', () => {
+    const review = { amount: '1' };
+    expect(withPrepareFiat(review, { fiat: FIAT })).toEqual({ amount: '1', fiat: FIAT });
+    expect(withPrepareFiat(review, {})).toBe(review);
+  });
+});
+
+describe('fiat values in the send flow', () => {
+  // The cases type the amount in sats, the position of the switch walletBtcAmount off, and see three fee options; the
+  // last cases switch walletBtcAmount and walletCustomFee on themselves.
+  const switches = { btc: FeatureFlags.walletBtcAmount, custom: FeatureFlags.walletCustomFee };
+  beforeEach(() => {
+    jest.useFakeTimers();
+    FeatureFlags.walletBtcAmount = false;
+    FeatureFlags.walletCustomFee = false;
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    FeatureFlags.walletBtcAmount = switches.btc;
+    FeatureFlags.walletCustomFee = switches.custom;
+  });
+
+  async function renderPanel(fiat: SendFiat | undefined, send: SendPayment = jest.fn(), progress?: SendProgress) {
+    const view = render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        fiat={fiat}
+        progress={progress}
+      />,
+    );
+    await act(async () => undefined);
+    return view;
+  }
+
+  function enterAddress(): void {
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+    fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: ADDR } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+  }
+
+  function typeAmount(value: string): void {
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value } });
+  }
+
+  async function wait(ms: number): Promise<void> {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  }
+
+  it('shows the value of a valid amount below the field, asked once after the typing stopped', async () => {
+    const load = jest.fn(async (): Promise<FiatValueAnswer> => ({ value: '10.88' }));
+    await renderPanel({ currency: 'CHF', load, blockchain: 'Bitcoin' });
+    enterAddress();
+    typeAmount('1');
+    await wait(100);
+    typeAmount('15');
+    await wait(100);
+    typeAmount('15000');
+    await wait(FIAT_VALUE_DEBOUNCE_MS - 1);
+    expect(load).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
+    await wait(1);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith('15000', 'chf', 'Bitcoin');
+    expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ CHF 10.88');
+    expect(screen.queryByTestId('passkey-amount-fiat-test')).not.toBeInTheDocument();
+
+    // A new amount hides the value of the old one at once.
+    typeAmount('150000');
+    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).toHaveBeenLastCalledWith('150000', 'chf', 'Bitcoin');
+  });
+
+  it("names the wallet's blockchain to wallet-api and marks a test value as the wallet card does", async () => {
+    const load = jest.fn(async (): Promise<FiatValueAnswer> => ({ value: '10.88', testValue: true }));
+    await renderPanel({ currency: 'CHF', load, blockchain: 'BitcoinRegtest' });
+    enterAddress();
+    typeAmount('15000');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).toHaveBeenCalledWith('15000', 'chf', 'BitcoinRegtest');
+    expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ CHF 10.88');
+    expect(screen.getByTestId('passkey-amount-fiat-test')).toHaveTextContent(TEST_VALUE_HINT);
+  });
+
+  it('asks without a blockchain when the page names none', async () => {
+    const load = jest.fn(async (): Promise<FiatValueAnswer> => ({ value: '1.00' }));
+    await renderPanel({ currency: 'USD', load });
+    enterAddress();
+    typeAmount('15000');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load.mock.calls).toEqual([['15000', 'usd', undefined]]);
+  });
+
+  it('drops the answer of an older amount', async () => {
+    const answers: Array<ReturnType<typeof deferred<FiatValueAnswer>>> = [];
+    const load = jest.fn(() => {
+      const answer = deferred<FiatValueAnswer>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    await renderPanel({ currency: 'EUR', load, blockchain: 'Bitcoin' });
+    enterAddress();
+    typeAmount('100');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    typeAmount('200');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load.mock.calls).toEqual([
+      ['100', 'eur', 'Bitcoin'],
+      ['200', 'eur', 'Bitcoin'],
+    ]);
+    await act(async () => answers[0].resolve({ value: '0.07' }));
+    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
+    await act(async () => answers[1].resolve({ value: '0.15' }));
+    expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ € 0.15');
+
+    // An older answer that arrives after the newer one never replaces it.
+    typeAmount('300');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    typeAmount('400');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    await act(async () => answers[3].resolve({ value: '0.30' }));
+    expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ € 0.30');
+    await act(async () => answers[2].resolve({ value: '0.22' }));
+    expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ € 0.30');
+  });
+
+  it('shows nothing and asks nothing for an empty or invalid amount, for Send everything, or after a failure', async () => {
+    const load = jest.fn(async (sats: string): Promise<FiatValueAnswer> => {
+      throw sats === '99999999999999999'
+        ? Object.assign(new Error('SatsInvalid'), { statusCode: 400, code: 'SatsInvalid' })
+        : Object.assign(new Error('PricesNotSynced'), { statusCode: 503, code: 'PricesNotSynced' });
+    });
+    await renderPanel({ currency: 'USD', load });
+    enterAddress();
+    for (const value of ['', '1.5', 'abc']) {
+      typeAmount(value);
+      await wait(FIAT_VALUE_DEBOUNCE_MS);
+    }
+    expect(load).not.toHaveBeenCalled();
+    // More than 21 million BTC is still whole sats: wallet-api decides that it values no such amount, and its
+    // refusal shows nothing.
+    typeAmount('99999999999999999');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).toHaveBeenLastCalledWith('99999999999999999', 'usd', undefined);
+    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
+    // Leading zeros are no other amount: the whole sats of the text are asked.
+    typeAmount('015');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).toHaveBeenLastCalledWith('15', 'usd', undefined);
+    typeAmount('15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).toHaveBeenCalledWith('15000', 'usd', undefined);
+    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing for an answer without a decimal value', async () => {
+    const answers: unknown[] = [undefined, [{ time: 1, price: 2 }], { value: 12.34 }];
+    const load = jest.fn(async () => answers.shift() as FiatValueAnswer);
+    await renderPanel({ currency: 'CHF', load });
+    enterAddress();
+    for (const value of ['1', '2', '3']) {
+      typeAmount(value);
+      await wait(FIAT_VALUE_DEBOUNCE_MS);
+    }
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing without the switch', async () => {
+    await renderPanel(undefined);
+    enterAddress();
+    typeAmount('15000');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
+  });
+
+  it('cancels a pending request when the page goes away', async () => {
+    const load = jest.fn(async (): Promise<FiatValueAnswer> => ({ value: '1.00' }));
+    const view = await renderPanel({ currency: 'CHF', load });
+    enterAddress();
+    typeAmount('15000');
+    view.unmount();
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('shows the values of the amount and the fee on Check the payment, in the display currency', async () => {
+    const send: SendPayment = (_input, confirm) => confirm(REVIEW).then(() => ({ txid: 'a'.repeat(64) }));
+    const load = jest.fn(async () => ({ value: '11.67' }));
+    await renderPanel({ currency: 'EUR', load }, send);
+    enterAddress();
+    typeAmount('15000');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    });
+    expect(screen.getByTestId('passkey-review-fiat')).toHaveTextContent('≈ € 11.67');
+    expect(screen.queryByTestId('passkey-review-fiat-test')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-review-fee-fiat')).toHaveTextContent('≈ € 0.11');
+    expect(screen.getByText('141 sats')).toBeInTheDocument();
+    // The values on Check the payment are those of the prepare answer: the value route is asked only on the amount step.
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
+  });
+
+  it('shows no fiat on Check the payment without values for the display currency or without the switch', async () => {
+    const send: SendPayment = (_input, confirm) => confirm(REVIEW).then(() => ({ txid: 'a'.repeat(64) }));
+    const view = await renderPanel({ currency: 'USD' }, send);
+    enterAddress();
+    typeAmount('15000');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    });
+    expect(screen.getByText('141 sats')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-review-fiat')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-review-fee-fiat')).not.toBeInTheDocument();
+    view.unmount();
+
+    await renderPanel(undefined, send);
+    enterAddress();
+    typeAmount('15000');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    });
+    expect(screen.getByText('141 sats')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-review-fiat')).not.toBeInTheDocument();
+  });
+
+  it('marks the values of a test network on Check the payment and Payment sent as the wallet card does', async () => {
+    const testReview: SendReview = { ...REVIEW, fiat: { ...FIAT, testValue: true } };
+    const send: SendPayment = (_input, confirm) => confirm(testReview).then(() => ({ txid: 'a'.repeat(64) }));
+    const view = await renderPanel({ currency: 'CHF', blockchain: 'BitcoinRegtest' }, send);
+    enterAddress();
+    typeAmount('15000');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    });
+    expect(screen.getByTestId('passkey-review-fiat')).toHaveTextContent('≈ CHF 10.88');
+    expect(screen.getByTestId('passkey-review-fiat-test')).toHaveTextContent(TEST_VALUE_HINT);
+    view.unmount();
+
+    const done: SendProgress = { status: 'done', input: INPUT, review: testReview, result: { txid: 'b'.repeat(64) } };
+    await renderPanel({ currency: 'CHF' }, jest.fn(), done);
+    expect(screen.getByTestId('passkey-send-done-fiat-test')).toHaveTextContent(TEST_VALUE_HINT);
+  });
+
+  it('shows the value of the amount on Payment sent, and none without the switch', async () => {
+    const done: SendProgress = { status: 'done', input: INPUT, review: REVIEW, result: { txid: 'b'.repeat(64) } };
+    const view = await renderPanel({ currency: 'CHF' }, jest.fn(), done);
+    expect(screen.getByText('Payment sent')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-send-done-fiat')).toHaveTextContent('≈ CHF 10.88');
+    expect(screen.queryByTestId('passkey-send-done-fiat-test')).not.toBeInTheDocument();
+    view.unmount();
+
+    await renderPanel(undefined, jest.fn(), done);
+    expect(screen.getByText('Payment sent')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-send-done-fiat')).not.toBeInTheDocument();
+  });
+
+  it('values an amount typed in BTC by its whole sats, the same in sats, and shows the review in BTC', async () => {
+    FeatureFlags.walletBtcAmount = true;
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>((_input, confirm) =>
+      confirm(REVIEW).then(() => ({ txid: 'a'.repeat(64) })),
+    );
+    const load = jest.fn(async (): Promise<FiatValueAnswer> => ({ value: '10.88' }));
+    await renderPanel({ currency: 'CHF', load, blockchain: 'Bitcoin' }, send);
+    enterAddress();
+    fireEvent.change(screen.getByLabelText('Amount (BTC)'), { target: { value: '0.00015' } });
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).toHaveBeenLastCalledWith('15000', 'chf', 'Bitcoin');
+    expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ CHF 10.88');
+
+    // The unit button converts the text; the sats and with them the value stay the same.
+    fireEvent.click(screen.getByRole('button', { name: 'BTC, switch to sats' }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue('15000');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load.mock.calls.every(([sats]) => sats === '15000')).toBe(true);
+    expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ CHF 10.88');
+    fireEvent.click(screen.getByRole('button', { name: 'sats, switch to BTC' }));
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ CHF 10.88');
+
+    // A value that is no amount in BTC (more than 8 decimals) has no sats and so no value.
+    fireEvent.change(screen.getByLabelText('Amount (BTC)'), { target: { value: '0.000150001' } });
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Amount (BTC)'), { target: { value: '0.00015' } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ amount: '15000', unit: 'btc' }), expect.any(Function));
+    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-review-fiat')).toHaveTextContent('≈ CHF 10.88');
+    expect(screen.getByTestId('passkey-review-fee-fiat')).toHaveTextContent('≈ CHF 0.10');
+  });
+
+  it('shows the values of the payment wallet-api prepared at an applied custom fee rate', async () => {
+    FeatureFlags.walletCustomFee = true;
+    const custom: SendReview = {
+      ...REVIEW,
+      fee: 1692,
+      feeRate: 12,
+      change: 83308,
+      fiat: { ...FIAT, chf: { amount: '10.88', fee: '1.23' } },
+    };
+    const reviews = [REVIEW, custom];
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
+      const accepted = await confirm(reviews.shift() as SendReview);
+      return accepted ? { txid: 'a'.repeat(64) } : new Promise(() => undefined);
+    });
+    await renderPanel({ currency: 'CHF', load: async () => ({ value: '10.88' }) }, send);
+    enterAddress();
+    typeAmount('15000');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    });
+    expect(screen.getByTestId('passkey-review-fee-fiat')).toHaveTextContent('≈ CHF 0.10');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '12' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    });
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ amount: '15000', feeRate: { custom: 12 } }),
+      expect.any(Function),
+    );
+    expect(screen.getByText('1692 sats')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-review-fiat')).toHaveTextContent('≈ CHF 10.88');
+    expect(screen.getByTestId('passkey-review-fee-fiat')).toHaveTextContent('≈ CHF 1.23');
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+  });
+});
