@@ -74,6 +74,7 @@ import {
   type WalletCurrency,
 } from './passkey-price';
 import { sendReview } from './passkey-send-review';
+import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
 import { keepWalletDisplay } from './passkey-reload';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
@@ -1022,7 +1023,9 @@ export default function PasskeyDesk({
     let held: { review: SendReview } | undefined;
     const slot: { operation?: Promise<SendResult> } = {};
     const operation = passkeySend(input, async (prepared, changeAddress) => {
-      const review = sendReview(prepared, { ...input, changeAddress });
+      const checked = sendReview(prepared, { ...input, changeAddress });
+      // Switch walletFiatValues: wallet-api's values of the amount and the fee ride along for display only.
+      const review = FeatureFlags.walletFiatValues ? withPrepareFiat(checked, prepared.prepare) : checked;
       const accepted = await confirm(review);
       if (!accepted) return false;
       // Reserve synchronously once this session is still the open one. A second confirmation sees the
@@ -1316,6 +1319,16 @@ export default function PasskeyDesk({
           network={network}
           availableSats={account ? String(account.balance.total) : undefined}
           dfxUnreachable={noteKind === 'dfx'}
+          fiat={
+            FeatureFlags.walletFiatValues
+              ? {
+                  currency: currentSymbol,
+                  load: walletApi.getBtcValue,
+                  // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
+                  blockchain: bitcoinBlockchain(network),
+                }
+              : undefined
+          }
           onDone={() => {
             clearDeskSendProgress(getOpenPasskey());
             navigate(WALLET_PATHS.home);

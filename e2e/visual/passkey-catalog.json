@@ -686,6 +686,24 @@
       "description": "Payment submitted"
     },
     {
+      "id": "send-amount-fiat",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-amount-fiat",
+      "description": "Amount with its value in the display currency (switch walletFiatValues)"
+    },
+    {
+      "id": "send-review-fiat",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-review-fiat",
+      "description": "Review with the values of amount and fee (switch walletFiatValues)"
+    },
+    {
+      "id": "send-done-fiat",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-done-fiat",
+      "description": "Payment submitted with the value of the amount (switch walletFiatValues)"
+    },
+    {
       "id": "send-already",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-already",
