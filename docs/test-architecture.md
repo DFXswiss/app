@@ -1257,6 +1257,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   runs with Chromium's fake camera, which plays a video of the QR code of a key made in the test
   (`e2e-stack/specs/fixtures/qr-camera.ts`), so a green run does not prove how a real camera or lens reads a code. It
   does not prove spending from a private-key wallet either, which the app does not offer yet.
+  The case "fiat values, on the DEV build against wallet-api in DEV" of `e2e-stack/specs/passkey-wallet.spec.ts`
+  (switch `walletFiatValues`) runs the same way on the DEV build, because wallet-api's `loc` environment keeps
+  `fiatValues` off and has no switch to turn it on; it fails when the value route answers anything but 200 after the
+  sync service's job `price-quotes` succeeded once. The price is the price mock's quote (72 514.31 CHF/BTC), stored by
+  that job; nothing is planted. A green run proves the value route's CHF value of 15000 regtest sats with
+  `testValue`, the amount step showing it, `fiat` of prepare for the amount and the fee on «Check the payment», the
+  value on «Payment sent», and the payment in sats in the outbox and the mempool. It does not prove EUR or USD (the
+  display currency stays CHF), a stale price (`stale`), the values on mainnet (no `testValue`) or with a real price
+  source, or the loc app, and it proves wallet-api with the switches of its `dev` environment.
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
   (`scripts/build.sh dev`, `dev.json`) on `http://localhost:3003` against wallet-api in its `dev` environment
   (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because
@@ -2267,7 +2276,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
   (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
   (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, `passkey-portfolio.spec.ts`,
-  `passkey-reload.spec.ts` and `passkey-wallets.spec.ts`, none of which checks anything about the worker. A green run
+  `passkey-reload.spec.ts`, `passkey-wallets.spec.ts` and the fiat values case of `passkey-wallet.spec.ts`, none of
+  which checks anything about the worker. A green run
   does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
   the unit tests of `src/pwa/` cover those paths without a browser.
 

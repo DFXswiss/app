@@ -12,9 +12,8 @@
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed), the
  * CHF values of the send flow on the DEV build against wallet-api in DEV (switch walletFiatValues and wallet-api's
- * feature fiatValues, DFXswiss/wallet-api#139: the amount step from the value route, the amount and the fee on
- * «Check the payment» from `fiat` of prepare, and Payment sent; skipped with its reason while wallet-api answers 403
- * or has no price stored), more
+ * feature fiatValues, on in its dev environment: the amount step from the value route, the amount and the fee on
+ * «Check the payment» from `fiat` of prepare, and Payment sent), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
  * with Try again, Receive without an address while wallet-api names no receive index, the passkey status and a
  * diagnostic from Settings, the recovery phrase checked against the shown address, the self-custody text of the
@@ -477,23 +476,17 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     test('the amount, the network fee and the sent payment show their CHF value from wallet-api', async ({ page }) => {
       test.setTimeout(480_000);
-      // The value route is public and checks its feature first: 403 WalletFeatureDisabled without fiatValues, 503
-      // PricesNotSynced until the sync service stored a price.
+      // The value route is public and checks its feature first: 403 WalletFeatureDisabled without fiatValues, which
+      // wallet-api's dev environment has on, so a 403 fails the case. A fresh stack answers 503 PricesNotSynced until
+      // the sync service's job price-quotes stored a price, so the case waits for that job once.
       let probe = await valueRoute(15_000);
-      test.skip(
-        probe.status === 403,
-        'wallet-api in DEV answers 403 on GET /v1/wallet/prices/btc/value: the stack runs a wallet-api without the ' +
-          'feature fiatValues (DFXswiss/wallet-api#139)',
-      );
       if (probe.status === 503) {
         await waitForSyncJobSuccess('price-quotes', 120_000, ENV);
         probe = await valueRoute(15_000);
       }
-      test.skip(
-        probe.status === 503,
-        'wallet-api in DEV has no BTC price stored (503 PricesNotSynced) although its job price-quotes succeeded',
+      expect(probe.status, `GET /v1/wallet/prices/btc/value of wallet-api in DEV: ${JSON.stringify(probe.body)}`).toBe(
+        200,
       );
-      expect(probe.status).toBe(200);
       // 15 000 sats at 72 514.31 CHF/BTC, and a regtest coin is a test value.
       expect(probe.body).toMatchObject({ sats: '15000', currency: 'chf', value: chfOf(15_000), testValue: true });
 
