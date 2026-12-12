@@ -799,10 +799,16 @@ export default function ConnectPasskey(
   }
 
   // /wallet/tx/:txid: after a reload the kept session (or the login above) opens first, then the same URL shows the entry.
+  // The segment is the page id (txPageId): wallet-api's opaque historyId with opaque links, else the txid. An old txid
+  // link under opaque links is replaced by the wallet home, so it leaves no transaction page in the browser history.
   if (open && txid) {
     return (
       <StyledVerticalStack gap={2} center full>
-        <PasskeyTxDetail txid={txid} onBack={() => navigate(WALLET_ROOT)} />
+        <PasskeyTxDetail
+          id={txid}
+          onBack={() => navigate(WALLET_ROOT)}
+          onUnknown={() => navigate(WALLET_ROOT, { replace: true })}
+        />
       </StyledVerticalStack>
     );
   }

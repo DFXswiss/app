@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 
 export interface PasskeyTx {
-  // On-chain transaction id; a row with one opens its detail page.
+  // On-chain transaction id.
   txid?: string;
+  // wallet-api's opaque id of the entry (feature `opaqueHistoryIds`); with opaque links it names the detail page.
+  historyId?: string;
   type: 'buy' | 'sell' | 'swap' | 'send' | 'receive' | 'pay';
   title: string;
   date: string;
@@ -35,12 +37,17 @@ const icons: Record<PasskeyTx['type'] | 'clock', string> = {
   clock: 'M12 7v5l3 2M12 3a9 9 0 110 18 9 9 0 010-18z',
 };
 
+// A row opens its detail page with the id pageId names; without pageId, with its txid.
+const txidPage = (tx: PasskeyTx): string | undefined => tx.txid;
+
 export default function PasskeyWalletHistory({
   history,
   onOpen,
+  pageId = txidPage,
 }: {
   history?: PasskeyHistory;
-  onOpen?: (txid: string) => void;
+  onOpen?: (id: string) => void;
+  pageId?: (tx: PasskeyTx) => string | undefined;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const [expanded, setExpanded] = useState(false);
@@ -138,14 +145,15 @@ export default function PasskeyWalletHistory({
             );
             const row =
               'grid min-h-[64px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-dfxGray-400 py-3 text-left';
-            const txid = tx.txid;
-            // An entry with a transaction id opens its own page; the button carries keyboard and focus.
-            return onOpen && txid ? (
+            const id = pageId(tx);
+            // An entry with a page id opens its own page; the button carries keyboard and focus. An entry without one
+            // (with opaque links: no historyId) is shown without a link.
+            return onOpen && id ? (
               <button
                 key={key}
                 type="button"
                 className={`${row} w-full cursor-pointer hover:bg-dfxGray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2`}
-                onClick={() => onOpen(txid)}
+                onClick={() => onOpen(id)}
               >
                 {content}
               </button>
