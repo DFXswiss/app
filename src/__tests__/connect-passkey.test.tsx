@@ -2014,6 +2014,13 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
   });
 
+  // Only a restore shows a kept copy instead: after a passkey sign-in the password step follows as before.
+  it('asks for the password after a sign-in whose device unlock cannot reach wallet-api', async () => {
+    mockUnlockFromDevice.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await loginLocked({ id: 'seed' });
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+  });
+
   it('refuses a passkey without PRF as such while wallet-api has the password wallet off', async () => {
     mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
     mockRegister.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
@@ -3302,6 +3309,99 @@ describe('ConnectPasskey offline after a reload', () => {
       expect(mockRestoreDisplay).toHaveBeenCalledTimes(2);
       expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    });
+
+    describe('when the seed state answers and the device unlock does not', () => {
+      const STATE = { seedProtection: 'password', walletSeed: { id: 'seed' } };
+
+      it('shows the copy when the device unlock cannot reach wallet-api', async () => {
+        mockUnreachable = false;
+        mockRestore.mockResolvedValue(LOCKED);
+        mockSeedState.mockResolvedValue(STATE);
+        mockUnlockFromDevice.mockRejectedValue(new TypeError('Failed to fetch'));
+        await renderReady();
+        expect(mockUnlockFromDevice).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('offline-desk')).toHaveTextContent(String(DISPLAY.syncedAt));
+        expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(mockForget).not.toHaveBeenCalled();
+        expect(mockEndSession).not.toHaveBeenCalled();
+      });
+
+      it('keeps the copy an earlier attempt showed when the device unlock gets a gateway without an answer', async () => {
+        await renderReady();
+        expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+        mockUnreachable = false;
+        mockRestore.mockResolvedValue(LOCKED);
+        mockSeedState.mockResolvedValue(STATE);
+        mockUnlockFromDevice.mockRejectedValue({ statusCode: 503, message: 'Service Unavailable' });
+        await click('offline-retry');
+        expect(mockRestoreDisplay).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+      });
+
+      it('shows the copy when the device unlock does not answer within the restore check', async () => {
+        mockUnreachable = false;
+        mockRestore.mockResolvedValue(LOCKED);
+        mockSeedState.mockResolvedValue(STATE);
+        mockUnlockFromDevice.mockReturnValue(new Promise(() => undefined));
+        const realSetTimeout = global.setTimeout;
+        const spy = jest
+          .spyOn(global, 'setTimeout')
+          .mockImplementation(((handler: () => void, ms?: number) =>
+            realSetTimeout(handler, ms === 8000 ? 10 : ms)) as typeof setTimeout);
+        try {
+          await renderReady();
+          expect(await screen.findByTestId('offline-desk')).toHaveTextContent(String(DISPLAY.syncedAt));
+          expect(mockUnlockFromDevice).toHaveBeenCalledTimes(1);
+          expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+          expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+          expect(mockEndSession).not.toHaveBeenCalled();
+        } finally {
+          spy.mockRestore();
+        }
+      });
+
+      it.each([
+        ['a failed device store', new Error('IndexedDB blocked')],
+        ['a device key that does not open the seed', { code: 'slot-auth-failed', message: 'slot-auth-failed' }],
+        ['a 500', { statusCode: 500, message: 'Internal server error' }],
+      ])('asks for the password after %s, and drops the copy shown before', async (_name, failure) => {
+        await renderReady();
+        expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+        mockUnreachable = false;
+        mockRestore.mockResolvedValue(LOCKED);
+        mockSeedState.mockResolvedValue(STATE);
+        mockUnlockFromDevice.mockRejectedValue(failure);
+        await click('offline-retry');
+        expect(mockRestoreDisplay).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+      });
+
+      it('asks for the password when the device unlock cannot reach wallet-api and no copy is kept', async () => {
+        mockUnreachable = false;
+        mockRestore.mockResolvedValue(LOCKED);
+        mockSeedState.mockResolvedValue(STATE);
+        mockUnlockFromDevice.mockRejectedValue(new TypeError('Failed to fetch'));
+        mockRestoreDisplay.mockResolvedValue(undefined);
+        await renderReady();
+        expect(mockRestoreDisplay).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+      });
+
+      it('shows the seed mismatch of the device key as before', async () => {
+        mockUnreachable = false;
+        mockRestore.mockResolvedValue(LOCKED);
+        mockSeedState.mockResolvedValue(STATE);
+        mockUnlockFromDevice.mockRejectedValue(new Error(SEED_MISMATCH));
+        await renderReady();
+        expect(mockRestoreDisplay).not.toHaveBeenCalled();
+        expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+        expect(screen.getByText(SEED_MISMATCH)).toBeInTheDocument();
+      });
     });
 
     it('shows no copy when a lock came while it was read', async () => {

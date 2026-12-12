@@ -378,6 +378,7 @@ export default function ConnectPasskey(
     step: number,
     registered = false,
     locked: () => boolean = () => false,
+    offline?: () => Promise<boolean>,
   ): Promise<SheetView | undefined> {
     // A ceremony that was given up, or one during which a session opened (still open, or closed again since: the step
     // counter `step` was taken when run() started it), ends here and after every later wait: its keys are wiped, its
@@ -398,7 +399,7 @@ export default function ConnectPasskey(
       return undefined;
     }
     try {
-      return await passwordStep(result, stale, registered);
+      return await passwordStep(result, stale, registered, offline);
     } catch (caught) {
       // A failed seed state (a rate limit, the network) or a seed mismatch of the device unlock ends the login.
       endUnlessKept(result);
@@ -410,6 +411,7 @@ export default function ConnectPasskey(
     result: OpenPasskey,
     stale: () => boolean,
     registered: boolean,
+    offline?: () => Promise<boolean>,
   ): Promise<SheetView | undefined> {
     // A registration that comes back without keys under this switch is the password account the package just created
     // (register with allowPassword): it has no seed yet, so the set step follows without asking wallet-api. A failed
@@ -437,9 +439,13 @@ export default function ConnectPasskey(
         // After this passkey sign-in, a data key this device kept from an earlier password entry opens the wallet
         // without the password. Without a usable one, also when the device store fails, the password step follows;
         // only a seed mismatch ends the login.
+        // A restore whose device unlock could not reach wallet-api shows the kept copy read-only instead (`offline`), as
+        // a PRF wallet whose reload secret got no answer; without a copy the password step follows as before.
         if (state.walletSeed) {
+          let unreachable = false;
           const opened = await client.unlockFromDevice(result).catch((caught: unknown) => {
             if (passkeySeedMismatch(caught)) throw caught;
+            unreachable = unreachableError(caught);
             return undefined;
           });
           if (opened) {
@@ -451,6 +457,7 @@ export default function ConnectPasskey(
             endUnlessKept(result);
             return undefined;
           }
+          if (unreachable && offline && (await offline())) return undefined;
         }
         // Another tab took the wallet over meanwhile: the password is asked there, not here.
         if (!holdsWalletTab()) {
@@ -727,10 +734,16 @@ export default function ConnectPasskey(
         // counts as stale, so a wallet the device unlocked late is wiped and locked. Only a password session gets there
         // (a session with keys opens at once): when its password part could not reach wallet-api, in time or at all, its
         // copy shows as for a PRF wallet whose reload secret got no answer; restoreWalletDisplay gives one only while the
-        // device unlock is kept. Without a copy, Log in or the error shows as before.
+        // device unlock is kept. Without a copy, Log in, the error or the password step shows as before. A device
+        // unlock that could not reach wallet-api asks for the copy through `offline` and shows no password step then.
         let gaveUp = false;
+        let shown = false;
         const locked = () => reloadRemovals() !== removals || gaveUp;
-        const opening = remember(restored, initialSession, step, false, locked);
+        const offline = async (): Promise<boolean> => {
+          if (await showKept()) shown = true;
+          return shown;
+        };
+        const opening = remember(restored, initialSession, step, false, locked, offline);
         opening.catch(() => undefined);
         let timer: ReturnType<typeof setTimeout> | undefined;
         const late = new Promise<undefined>((resolve) => {
@@ -739,7 +752,6 @@ export default function ConnectPasskey(
             resolve(undefined);
           }, RESTORE_CHECK_MS);
         });
-        let shown = false;
         try {
           const next = await Promise.race([opening, late]);
           if (gaveUp) shown = await showKept();
