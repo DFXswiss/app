@@ -91,10 +91,10 @@ function strictly requires, as defined under
 2026-12-12; it covers the passkey wallet and its DFX account, not the storage of the app's other screens). Reject a
 pull request that stores a new wallet datum on the device (`localStorage`, `sessionStorage`, IndexedDB, a cookie, Cache
 Storage, a service worker, the URL or history state, or any other store that outlives the page); that lets the wallet
-keep a place not named in item 4 of that section, or keeps more in a named place than it names; that
-adds a place without its reason "required, because …" or whose function could work without it; that lets the offline
-display cache hold more than item 5 allows, survive a lock or logout, or allow a change offline; or that adds another
-of the places item 6 removes. The seed and the private keys stay on the device, and so do the places item 4 names with
+keep a place not named in item 4 of that section, or keeps more in a named place than it names; that adds a place
+without its reason "required, because …" or whose function could work without it; that lets the offline display cache
+hold more than item 5 allows, survive a lock or logout, or allow a change offline; or that adds another of the places
+item 6 removes. The seed and the private keys stay on the device, and so do the places item 4 names with
 the content it names; that is no defect.
 
 ## What else the review still checks

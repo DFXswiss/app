@@ -932,9 +932,9 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
    - The passkeys of this browser (`localStorage` key `dfx.wallet.credentials.v1.<rpId>`, for a STG or DEV build on
-     localhost `dfx.wallet.credentials.v1.<env>.<rpId>`): the credential id, the RP ID, the state and the creation of each passkey, public
-     data only. Required, because a registration must exclude the passkeys this browser already holds
-     (`excludeCredentials`) before any session exists, and no server can name them before the sign-in.
+     localhost `dfx.wallet.credentials.v1.<env>.<rpId>`): the credential id, the RP ID, the state and the creation of
+     each passkey, public data only. Required, because a registration must exclude the passkeys this browser already
+     holds (`excludeCredentials`) before any session exists, and no server can name them before the sign-in.
    - The DFX session (`localStorage` keys `dfx.authenticationToken` and `dfx.srv.activeWallet`): the access token of
      the DFX API and the type of the wallet it belongs to. Required, because the sign-in to the DFX API must outlive a
      page load and only the device can hold its access credential; it holds no wallet datum, and a logout or a launch
@@ -946,9 +946,10 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because the flow a link configures must outlive a reload and the sign-in, which may leave the page (a mail link, a
      KYC step); they hold no wallet datum, and a logout or a launch removes them as today.
    - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, switch `walletPendingInvite`): only the
-     random key the DFX API returns for the invitation it keeps until the first sign-in, never the invitation itself. Required, because the invitation must be found again from the link to
-     the first sign-in, before any account exists; the device deletes the key after the sign-in, and whether the
-     invitation was redeemed is an answer of the DFX API.
+     random key the DFX API returns for the invitation it keeps until the first sign-in, never the invitation itself.
+     Required, because the invitation must be found again from the link to the first sign-in, before any account
+     exists; the device deletes the key after the sign-in, and whether the invitation was redeemed is an answer of the
+     DFX API.
    - The app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and
      `dfx-app-static`, switch `pwaAppShell`): the files of the app's own build only, never an API answer. Required,
      because the web app must start without internet.
