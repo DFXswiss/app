@@ -197,14 +197,16 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WalletDataNotFound: null,
   WalletFamilyDisabled: PASSKEY_ERROR_UNAVAILABLE,
   WalletListNotFound: null,
-  // Listed by @dfx.swiss/core 1.0.0-beta.2. prepare answers PaymentUnresolved while an earlier payment of the account
-  // is still being sent; submit answers PaymentNotSubmitted when the signed transaction never arrived (nothing sent).
+  // The cancel route (wallet-api feature bitcoinCancel, DFXswiss/packages#327); PaymentCancelled also answers a repeat
+  // submit of a payment whose cancellation is in a block.
   PaymentCancelled: PASSKEY_ERROR_PAYMENT_CANCELLED,
   PaymentConfirmed: PASSKEY_ERROR_CANCEL_CONFIRMED,
   PaymentHasDescendants: PASSKEY_ERROR_CANCEL_DESCENDANTS,
   PaymentNotBroadcast: PASSKEY_ERROR_CANCEL_NOT_SENT_YET,
   PaymentNotCancellable: PASSKEY_ERROR_CANCEL_NOT_POSSIBLE,
   PaymentNotFound: PASSKEY_ERROR_CANCEL_NOT_POSSIBLE,
+  // Listed by @dfx.swiss/core 1.0.0-beta.2. prepare answers PaymentUnresolved while an earlier payment of the account
+  // is still being sent; submit answers PaymentNotSubmitted when the signed transaction never arrived (nothing sent).
   PaymentNotSubmitted: PASSKEY_ERROR_NOT_SENT,
   PaymentUnresolved: PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
   // wallet-api develop d50bf67: a prepare request that mixes the addresses of several wallets; only an app error can

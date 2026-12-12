@@ -355,7 +355,11 @@ function TxFacts({
     <>
       <p
         className={`mt-4 text-3xl font-bold ${
-          !row.confirmed ? 'text-[#8A5A00]' : row.direction === 'incoming' ? 'text-dfxGreen-300' : ''
+          !row.confirmed && sending !== 'replaced'
+            ? 'text-[#8A5A00]'
+            : row.direction === 'incoming'
+              ? 'text-dfxGreen-300'
+              : ''
         }`}
       >
         {formatSignedBtc(row.netAmount)}

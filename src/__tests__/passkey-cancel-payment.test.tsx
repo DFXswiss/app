@@ -445,6 +445,8 @@ describe('Cancel payment on the transaction page', () => {
     const date = screen.getByText('Date', { selector: 'dt' }).nextElementSibling;
     expect(date).not.toHaveTextContent('Not yet in a block');
     expect(date).toHaveTextContent('2026');
+    // A finished payment: its amount is not marked as pending.
+    expect(screen.getByText('-0.00040282 BTC', { selector: 'p' })).not.toHaveClass('text-[#8A5A00]');
   });
 });
 
