@@ -925,8 +925,12 @@ export function PasskeySendPanel({
   }, [reportSendStep]);
 
   // The value of the typed amount in the display currency (switch walletFiatValues), asked only on the amount step:
-  // none while the amount is empty or invalid, or Send everything is on (`max` is no amount of sats).
-  const amountFiat = useFiatValue(fiat, stage === 'amount' || stage === 'preparing' ? satsAmount : undefined);
+  // none while the amount is empty or no whole number, or Send everything is on (`max` is no amount of sats). Which
+  // amounts wallet-api values is its decision; a refusal shows nothing.
+  const amountFiat = useFiatValue(
+    fiat,
+    (stage === 'amount' || stage === 'preparing') && satsAmount !== 'max' ? satsAmount : undefined,
+  );
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
   // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it.
   const fiatLine = (value: string, testValue: boolean, className: string, testId: string) => (
@@ -1572,7 +1576,7 @@ export function PasskeySendPanel({
             </label>
           )}
           {amountFiat !== undefined
-            ? fiatLine(amountFiat.value, amountFiat.testValue, '', 'passkey-amount-fiat')
+            ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat')
             : null}
           {availableSats !== undefined && availableSats !== '' ? (
             <p className="text-sm leading-[1.43] text-dfxGray-800">

@@ -298,9 +298,11 @@ Mit dem Schalter `walletFiatValues` (an in Develop und lokal, aus in Staging und
 der Wert des Betrags in der Anzeigewährung (Settings → Display: CHF, EUR oder USD), etwa **≈ CHF 108.77**, im
 selben Format wie die übrigen Geldbeträge der Wallet. Den Wert berechnet wallet-api aus den Sats und ihrem
 gespeicherten Kurs (`GET /v1/wallet/prices/btc/value`, ihre Funktion `fiatValues`); die App rechnet nichts um.
-Sie fragt erst 300 ms nach der letzten Eingabe und nur für eine ganze Zahl von Sats; eine Antwort zu einem älteren
-Betrag zeigt sie nicht. Bei leerem oder ungültigem Betrag, mit **Send everything** und wenn wallet-api keinen Wert
-liefert (Funktion aus, kein Kurs, Fehler), steht dort nichts, auch keine Fehlermeldung. Ein veralteter Kurs
+Sie fragt erst 300 ms nach der letzten Eingabe und nur für eine ganze Zahl von Sats; welche Beträge wallet-api
+bewertet (etwa höchstens 21 Millionen BTC), entscheidet wallet-api. Eine Antwort zu einem älteren Betrag zeigt sie
+nicht. Die Zeile steht zentriert unter dem Feld, der Testwert-Hinweis darunter. Bei leerem oder ungültigem Betrag,
+mit **Send everything** und wenn wallet-api keinen Wert liefert (Funktion aus, kein Kurs, Ablehnung, Fehler), steht
+dort nichts, auch keine Fehlermeldung. Ein veralteter Kurs
 (`stale`) wird nicht eigens markiert: das Zeichen **≈** zeigt, dass der Wert nur ungefähr ist, und bezahlt wird in
 Sats. Ohne den Schalter sieht der Schritt aus wie oben, und die App fragt wallet-api nach keinem Wert.
 

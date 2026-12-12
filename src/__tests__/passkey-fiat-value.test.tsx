@@ -23,7 +23,6 @@ import {
   FIAT_VALUE_DEBOUNCE_MS,
   formatFiatValue,
   reviewFiat,
-  valuableSats,
   withPrepareFiat,
   type FiatValueAnswer,
   type SendFiat,
@@ -61,21 +60,6 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
 }
 
 describe('the fiat value helpers', () => {
-  it.each([
-    ['0', '0'],
-    ['15000', '15000'],
-    ['2100000000000000', '2100000000000000'],
-    ['2100000000000001', undefined],
-    ['9999999999999999', undefined],
-    ['10000000000000000', undefined],
-    ['015', undefined],
-    ['1.5', undefined],
-    ['', undefined],
-    [undefined, undefined],
-  ])('asks wallet-api for %p sats as %p', (sats, asked) => {
-    expect(valuableSats(sats)).toBe(asked);
-  });
-
   it('formats a value as the wallet formats money, marked as an approximation', () => {
     expect(formatFiatValue('12.34', 'CHF', 'en-US')).toBe('≈ CHF 12.34');
     expect(formatFiatValue('1234.5', 'EUR', 'en-US')).toBe('≈ € 1,234.50');
@@ -216,20 +200,32 @@ describe('fiat values in the send flow', () => {
   });
 
   it('shows nothing and asks nothing for an empty or invalid amount, for Send everything, or after a failure', async () => {
-    const load = jest.fn(async (): Promise<FiatValueAnswer> => {
-      throw Object.assign(new Error('PricesNotSynced'), { statusCode: 503, code: 'PricesNotSynced' });
+    const load = jest.fn(async (sats: string): Promise<FiatValueAnswer> => {
+      throw sats === '99999999999999999'
+        ? Object.assign(new Error('SatsInvalid'), { statusCode: 400, code: 'SatsInvalid' })
+        : Object.assign(new Error('PricesNotSynced'), { statusCode: 503, code: 'PricesNotSynced' });
     });
     await renderPanel({ currency: 'USD', load });
     enterAddress();
-    for (const value of ['', '1.5', 'abc', '99999999999999999']) {
+    for (const value of ['', '1.5', 'abc']) {
       typeAmount(value);
       await wait(FIAT_VALUE_DEBOUNCE_MS);
     }
     expect(load).not.toHaveBeenCalled();
+    // More than 21 million BTC is still whole sats: wallet-api decides that it values no such amount, and its
+    // refusal shows nothing.
+    typeAmount('99999999999999999');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).toHaveBeenLastCalledWith('99999999999999999', 'usd', undefined);
+    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
+    // Leading zeros are no other amount: the whole sats of the text are asked.
+    typeAmount('015');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).toHaveBeenLastCalledWith('15', 'usd', undefined);
     typeAmount('15000');
     fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
     await wait(FIAT_VALUE_DEBOUNCE_MS);
-    expect(load).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
     await wait(FIAT_VALUE_DEBOUNCE_MS);
     expect(load).toHaveBeenCalledWith('15000', 'usd', undefined);

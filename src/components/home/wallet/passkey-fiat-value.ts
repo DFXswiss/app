@@ -17,9 +17,6 @@ import { fiatKey, formatMoney, type WalletCurrency } from './passkey-price';
 // Waits this long after the last change of the amount before it asks wallet-api, so typing sends one request.
 export const FIAT_VALUE_DEBOUNCE_MS = 300;
 
-// 21 million BTC in sats: wallet-api values no more, so a larger amount is not asked for.
-const MAX_SATS = '2100000000000000';
-
 // wallet-api's answer of the value route (`WalletBtcValue`), as far as the send flow reads it.
 export type FiatValueAnswer = Pick<WalletBtcValue, 'value'> & Partial<Pick<WalletBtcValue, 'testValue'>>;
 
@@ -58,13 +55,6 @@ export function withPrepareFiat<T extends object>(
   return prepare.fiat ? { ...review, fiat: prepare.fiat } : review;
 }
 
-// Whole sats wallet-api can value: a decimal string without leading zeros, at most 21 million BTC.
-export function valuableSats(sats: string | undefined): string | undefined {
-  if (sats === undefined || !/^(0|[1-9]\d{0,15})$/.test(sats)) return undefined;
-  if (sats.length === MAX_SATS.length && sats > MAX_SATS) return undefined;
-  return sats;
-}
-
 // "≈ CHF 12.34": the value as the wallet formats money (passkey-price), marked as an approximation.
 export function formatFiatValue(value: string, currency: WalletCurrency, locale: string): string {
   return `≈ ${formatMoney(Number(value), currency, locale)}`;
@@ -80,19 +70,19 @@ export function reviewFiat(
   return values ? { amount: values.amount, fee: values.fee, testValue: fiat?.testValue === true } : undefined;
 }
 
-// The value of `sats` in the display currency for the amount step: asked FIAT_VALUE_DEBOUNCE_MS after the amount
-// last changed, only for whole sats wallet-api can value. An answer for an older amount, currency or blockchain is
-// dropped, and a failure shows nothing. While `sats` is undefined (empty, invalid, Send everything) nothing is asked.
+// The value of `sats` (the whole sats of the typed amount) in the display currency for the amount step: asked
+// FIAT_VALUE_DEBOUNCE_MS after the amount last changed. Which amounts can be valued (format, at most 21 million BTC)
+// is wallet-api's decision: its refusal, like any failure, shows nothing. An answer for an older amount, currency or
+// blockchain is dropped. While `sats` is undefined (empty, invalid, Send everything) nothing is asked.
 export function useFiatValue(fiat: SendFiat | undefined, sats: string | undefined): ShownFiatValue | undefined {
   const [shown, setShown] = useState<{ key: string; value: ShownFiatValue }>();
   // The page builds `load` anew on every render; only the amount, the currency and the blockchain start a request.
   const loadRef = useRef(fiat?.load);
   loadRef.current = fiat?.load;
-  const asked = fiat ? valuableSats(sats) : undefined;
   const key =
-    fiat === undefined || asked === undefined
+    fiat === undefined || sats === undefined
       ? undefined
-      : JSON.stringify([asked, fiatKey(fiat.currency), fiat.blockchain ?? null]);
+      : JSON.stringify([sats, fiatKey(fiat.currency), fiat.blockchain ?? null]);
 
   useEffect(() => {
     if (key === undefined) return undefined;
