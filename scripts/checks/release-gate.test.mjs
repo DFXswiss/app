@@ -44,7 +44,10 @@ done
 printf '%s\\t%s\\t%s\\n' "$method" "$target" "$fields" >> "$GH_LOG"
 [ "$method" = POST ] && exit 0
 key=$(printf '%s' "$target" | tr -c 'A-Za-z0-9' '_')
-if [ -f "$GH_FIXTURES/$key.fail" ]; then echo 'gh: Server Error (HTTP 500)' >&2; exit 1; fi
+if [ -f "$GH_FIXTURES/$key.fail" ]; then
+  if [ -s "$GH_FIXTURES/$key.fail" ]; then cat "$GH_FIXTURES/$key.fail" >&2; else echo 'gh: Server Error (HTTP 500)' >&2; fi
+  exit 1
+fi
 if [ -f "$GH_FIXTURES/$key" ]; then cat "$GH_FIXTURES/$key"; exit 0; fi
 echo "gh: Not Found (HTTP 404) $target" >&2
 exit 1
@@ -145,7 +148,11 @@ export function runScript(script, world, env = {}) {
   for (const [login, permission] of Object.entries(world.permissions)) {
     put(`repos/${REPO}/collaborators/${login}/permission`, { permission, role_name: permission });
   }
-  for (const target of world.fail) fs.writeFileSync(path.join(fixtures, `${keyOf(target)}.fail`), '');
+  // A failure is a path (a plain HTTP 500) or [path, the text gh prints].
+  for (const entry of world.fail) {
+    const [target, message] = Array.isArray(entry) ? entry : [entry, ''];
+    fs.writeFileSync(path.join(fixtures, `${keyOf(target)}.fail`), message);
+  }
   const log = path.join(dir, 'log');
   const output = path.join(dir, 'output');
   fs.writeFileSync(log, '');
@@ -203,6 +210,7 @@ const withComments = (...comments) => change((w) => (w.comments = comments));
 const withRecorders = (recorders) => change((w) => (w.recorders = recorders));
 const passRecords = [comment('alice', record('release-review')), comment('bob', record('cloudflare-security-review'))];
 const EDITED_TEXT = 'edited record - post a new record comment';
+const MALFORMED_TEXT = 'malformed record - post a new record comment';
 
 // Each case of the job evaluate: its world, the number and event, and what must happen: `final` the last status state
 // on HEAD (or `none` when no status may be set), `exit` the exit status, `missing` a text the failure names.
@@ -481,6 +489,101 @@ export const CASES = [
       comment('erin', 'edited again', edited),
       comment('bob', record('cloudflare-security-review')),
     ),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  // Review 2: only runs started by hand in this repository count.
+  {
+    name: 'a green pull_request run at the head does not count for a heavy suite',
+    world: withRun('visual.yml', [run(300, { event: 'pull_request' })]),
+    final: 'failure',
+    missing: 'visual.yml',
+  },
+  {
+    name: 'a green pull_request run before a failed dispatch run does not count',
+    world: withRun('codeql.yml', [run(300, { event: 'pull_request' }), run(102, { conclusion: 'failure' })]),
+    final: 'failure',
+    missing: 'codeql.yml',
+  },
+  {
+    name: 'a green pull_request run of the full-stack E2E with the right names does not count',
+    world: change((w) => {
+      w.runs['full-stack-e2e.yml'] = [run(301, { event: 'pull_request', display_title: stackTitle() })];
+      w.jobs[301] = [job('Resolve heads'), job(stackJob())];
+    }),
+    final: 'failure',
+    missing: 'full-stack-e2e.yml',
+  },
+  {
+    name: 'a green pull_request run of the review bot with the right name does not count',
+    world: change((w) => {
+      w.runs['pr-review-bot.yml'] = [run(302, { event: 'pull_request', display_title: botTitle() })];
+      w.jobs[302] = [job('review')];
+    }),
+    final: 'failure',
+    missing: 'pr-review-bot.yml',
+  },
+  // Review 2: a permission answer of HTTP 404 is no write access; any other error stops the run.
+  {
+    name: 'a recorder GitHub answers with HTTP 404 has no write access',
+    world: change((w) => w.fail.push([`repos/${REPO}/collaborators/alice/permission`, 'gh: Not Found (HTTP 404)'])),
+    final: 'failure',
+    missing: 'release-review',
+  },
+  {
+    name: 'an HTTP 500 whose text holds 404 stops the run with the status pending',
+    world: change((w) =>
+      w.fail.push([
+        `repos/${REPO}/collaborators/alice/permission`,
+        'gh: Server Error (HTTP 500): {"message":"upstream answered 404"}',
+      ]),
+    ),
+    final: 'pending',
+    exit: 1,
+  },
+  // Review 2: a listed recorder's comment that names the marker where a record does not parse blocks both kinds.
+  ...[
+    ['an unclosed record', '<!-- A38-RELEASE-RECORD:v1 {"kind":"release-review" -->'],
+    ['an unknown kind', record('release review')],
+    ['a result other than pass or fail', record('release-review', 'PASS')],
+    ['a head that is no string', '<!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":7,"result":"pass"} -->'],
+    ['a head that is no 40-character SHA', record('release-review', 'pass', 'abc123')],
+    ['a mention of the marker without a record', 'See A38-RELEASE-RECORD:v1 above.'],
+    ['an object without kind, head and result', '<!-- A38-RELEASE-RECORD:v1 {"a":[1]} -->'],
+  ].map(([what, body]) => ({
+    name: `a recorder comment with ${what} blocks both kinds`,
+    world: withComments(...passRecords, comment('erin', body)),
+    final: 'failure',
+    missing: `release-review: ${MALFORMED_TEXT}`,
+  })),
+  {
+    name: 'a malformed record of a stranger blocks nothing',
+    world: withComments(...passRecords, comment('mallory', '<!-- A38-RELEASE-RECORD:v1 {"kind" -->')),
+    final: 'success',
+  },
+  {
+    name: 'a well-formed record of a recorder for another head is ignored',
+    world: withComments(...passRecords, comment('erin', record('release-review', 'fail', OLD))),
+    final: 'success',
+  },
+  {
+    name: 'newer records clear a malformed record',
+    world: withComments(
+      comment('erin', '<!-- A38-RELEASE-RECORD:v1 {"kind" -->'),
+      comment('alice', record('release-review')),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'success',
+  },
+  {
+    name: 'a malformed record newer than an edit names the malformed record',
+    world: withComments(...passRecords, comment('alice', 'x', edited), comment('erin', 'A38-RELEASE-RECORD:v1 ?')),
+    final: 'failure',
+    missing: `release-review: ${MALFORMED_TEXT}`,
+  },
+  {
+    name: 'an edit newer than a malformed record names the edit',
+    world: withComments(...passRecords, comment('erin', 'A38-RELEASE-RECORD:v1 ?'), comment('alice', 'x', edited)),
     final: 'failure',
     missing: `release-review: ${EDITED_TEXT}`,
   },
@@ -845,7 +948,28 @@ export const MUTATIONS = [
   ],
   ['the edit time of a blocking comment', 'select(.updated_at != .created_at or ', 'select('],
   ['the App of a blocking comment', ' or .performed_via_github_app != null) | .id', ') | .id'],
-  ['the newest blocking comment', '| .id] | max // 0', '| .id] | min // 0'],
+  ['the newest blocking comment', ' != null) | .id] | max // 0', ' != null) | .id] | min // 0'],
+  ['the block of a malformed record', 'taint="$malformed"', 'taint="$edited"'],
+  [
+    'the reason of the newest block',
+    'if [ "$malformed" -gt "$edited" ]; then',
+    'if [ "$malformed" -lt "$edited" ]; then',
+  ],
+  [
+    'the recorder scope of a malformed record',
+    'any(.[]; . == $l))\n  | select((.body',
+    'any(.[]; . == $l) or true)\n  | select((.body',
+  ],
+  ['every mention of the marker', '[scan("A38-RELEASE-RECORD:v1")]', '[]'],
+  ['the kind of a well-formed record', '(.kind == "release-review" or .kind == "cloudflare-security-review") and ', ''],
+  ['the result of a well-formed record', '(.result == "pass" or .result == "fail") and ', ''],
+  [
+    'the head of a well-formed record',
+    ' and (.head | if type == "string" then test("^[0-9a-f]{40}$") else false end)',
+    '',
+  ],
+  ['the exact HTTP 404', `grep -qF '(HTTP 404)' "$error"`, `grep -q '404' "$error"`],
+  ['a recorder unknown to GitHub', `elif grep -qF '(HTTP 404)' "$error"; then`, 'elif false; then'],
   ['only newer records after a block', ' and .id > $taint)] as $t', ')] as $t'],
   ['the fail records', 'if [ "$fails" != 0 ]; then', 'if false; then'],
   ['the head of a record', ' and $r.head == $head)', ')'],

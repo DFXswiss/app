@@ -1794,8 +1794,14 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   so an edit may have removed or broken a `fail` record. Then only records newer than the newest such comment count,
   and a newer record of a kind by a listed recorder clears the block for that kind: post a new comment instead of
   editing one. The same comment of anyone else counts for nothing, so no stranger can block a release on this public
-  repository. A `fail` record of a listed recorder blocks the head, whatever passes beside it. Residual: a `fail` record
-  that an account with issues write deletes leaves no trace in the API; the gate cannot see it.
+  repository. A comment of a listed recorder that names the marker where a record does not parse (no JSON object, an
+  unknown kind, a result other than `pass` or `fail`, or a head that is no 40-character SHA) blocks the same way
+  ("malformed record - post a new record comment"); a well-formed record of another head is ignored. A `fail` record of
+  a listed recorder blocks the head, whatever passes beside it. Heavy runs count only when started by hand
+  (`workflow_dispatch`) in this repository: a `pull_request` run at the same commit runs its base's workflow file and
+  never counts. Residuals: a `fail` record that an account with issues write deletes leaves no trace in the API, and an
+  edit within the same second as the comment's creation is invisible (`updated_at` has a resolution of one second); the
+  gate cannot see either.
 
 - **Enforced by** the workflow `release-gate-main.yml`. It sets the commit status `Release gate (main)` on the head of
   the release pull request: `success` only when, for exactly that head, every heavy suite of stage 3 has a successful

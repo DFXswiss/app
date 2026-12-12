@@ -52,8 +52,11 @@
 #   was edited or posted through an App, whatever it says now (the API shows no earlier body, so an edit may have
 #   removed or broken a fail record), blocks both kinds ("edited record - post a new record comment"); only records
 #   newer than the newest such comment count then, and a newer record of the kind clears the block for that kind. The
-#   same comment of anyone else counts for nothing, so no stranger can block a release. Residual: a fail record that an
-#   account with issues write deletes leaves no trace in the API. A `fail` record of
+#   same comment of anyone else counts for nothing, so no stranger can block a release. A comment of a listed recorder
+#   that names the marker where a record does not parse blocks the same way ("malformed record - post a new record
+#   comment"); a well-formed record of another head is ignored. Residuals: a fail record that an account with issues
+#   write deletes leaves no trace in the API, and an edit within the same second as the comment's creation is invisible
+#   (updated_at has a resolution of one second). A `fail` record of
 #   a listed recorder for that SHA and kind fails it, whatever passes beside it. A record for another SHA counts for
 #   nothing: a new head needs new records and new heavy runs.
 #
@@ -266,7 +269,21 @@ jobs:
           # The newest comment of a listed recorder on this pull request that was edited or posted through an App,
           # whatever it says now: the API shows no earlier body, so an edit may have removed or broken a fail record.
           # It blocks both kinds until a newer record of the kind follows (0: none). A stranger's comment blocks nothing.
-          taint="$(jq -r --argjson recorders "$recorders" '[.[] | select(((.user.login // "") | ascii_downcase) as $l | $recorders | any(.[]; . == $l)) | select(.updated_at != .created_at or .performed_via_github_app != null) | .id] | max // 0' <<< "$comments")"
+          edited="$(jq -r --argjson recorders "$recorders" '[.[] | select(((.user.login // "") | ascii_downcase) as $l | $recorders | any(.[]; . == $l)) | select(.updated_at != .created_at or .performed_via_github_app != null) | .id] | max // 0' <<< "$comments")"
+          # The same for a comment of a listed recorder that names the marker where a record does not parse: every
+          # mention of A38-RELEASE-RECORD:v1 must be a well-formed record (a JSON object with a known kind, a 40-character
+          # head and the result pass or fail). A well-formed record of another head is no taint; it is ignored.
+          malformed="$(jq -r --argjson recorders "$recorders" '[.[] | select(((.user.login // "") | ascii_downcase) as $l | $recorders | any(.[]; . == $l))
+            | select((.body // "") | ([scan("A38-RELEASE-RECORD:v1")] | length) != ([scan("<!-- A38-RELEASE-RECORD:v1 (\\{[^{}]*\\}) -->")[0] | (try fromjson catch null)
+              | select(type == "object" and (.kind == "release-review" or .kind == "cloudflare-security-review") and (.result == "pass" or .result == "fail") and (.head | if type == "string" then test("^[0-9a-f]{40}$") else false end))] | length))
+            | .id] | max // 0' <<< "$comments")"
+          if [ "$malformed" -gt "$edited" ]; then
+            taint="$malformed"
+            reason='malformed record - post a new record comment'
+          else
+            taint="$edited"
+            reason='edited record - post a new record comment'
+          fi
           # An edited or App-posted record of a recorder is never newer than the newest blocking comment, so the
           # comparison with taint below leaves it out.
           records="$(jq -c --arg head "$head" '[.[] | {id: .id, login: ((.user.login // "") | ascii_downcase), type: (.user.type // ""), body: (.body // "")} | . as $c
@@ -281,7 +298,18 @@ jobs:
               echo "::notice::${login} (${type}) is no listed recorder; the records of that account count for nothing."
               continue
             fi
-            permission="$(gh api "repos/${REPO}/collaborators/${login}/permission" | jq -r '.permission')"
+            # A login GitHub does not know (HTTP 404, matched exactly on gh's status line) has no write access; any other
+            # error stops the run, so the status stays pending.
+            error="$(mktemp)"
+            if answer="$(gh api "repos/${REPO}/collaborators/${login}/permission" 2> "$error")"; then
+              permission="$(jq -r '.permission' <<< "$answer")"
+            elif grep -qF '(HTTP 404)' "$error"; then
+              permission='none (HTTP 404)'
+            else
+              cat "$error" >&2
+              echo "::error::The permission of ${login} could not be read."
+              exit 1
+            fi
             case "$permission" in
               write | maintain | admin) trusted="$(jq -c --arg login "$login" '. + [$login]' <<< "$trusted")" ;;
               *) echo "::notice::${login} has no write access (${permission}); the records of that account count for nothing." ;;
@@ -296,8 +324,8 @@ jobs:
               echo "::warning::${kind}: recorded as failed for ${head}."
               missing+=("${kind} failed")
             elif [ "$passes" = 0 ] && [ "$taint" != 0 ]; then
-              echo "::warning::${kind}: a comment of a listed recorder was edited or posted through an App, and no newer record of the kind follows it."
-              missing+=("${kind}: edited record - post a new record comment")
+              echo "::warning::${kind}: a comment of a listed recorder was edited, posted through an App or holds a malformed record, and no newer record of the kind follows it."
+              missing+=("${kind}: ${reason}")
             elif [ "$passes" = 0 ]; then
               echo "::warning::${kind}: no record of a pass by a listed recorder for ${head}."
               missing+=("$kind")
