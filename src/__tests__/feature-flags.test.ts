@@ -127,6 +127,7 @@ describe('exactFeatureFlags', () => {
       walletBitcoinCancel: false,
       walletPendingInvite: true,
       staffHardwareKey: false,
+      optionalMails: true,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -156,6 +157,7 @@ describe('checkedFeatureFlags', () => {
       walletBitcoinCancel: true,
       walletPendingInvite: false,
       staffHardwareKey: true,
+      optionalMails: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -180,6 +182,7 @@ describe('checkedFeatureFlags', () => {
       walletBitcoinCancel: true,
       walletPendingInvite: false,
       staffHardwareKey: true,
+      optionalMails: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -328,6 +331,11 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletReload to true or false',
     ],
     [
+      'a configuration without the optional e-mails switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'optionalMails').map((name) => [name, true])),
+      'Feature configuration of test does not set optionalMails to true or false',
+    ],
+    [
       'a switch that is not true or false',
       {
         serviceNotice: 'true',
@@ -443,6 +451,7 @@ describe('checkedFeatureFlags', () => {
         hardwareWallets: null,
         walletCreateOnError: true,
         walletReload: true,
+        optionalMails: true,
       },
       'Feature configuration of test does not set hardwareWallets to true or false',
     ],
@@ -484,6 +493,7 @@ describe('checkedFeatureFlags', () => {
         walletTradePages: true,
         walletCustomFee: true,
         languageFromAccount: true,
+        optionalMails: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',
