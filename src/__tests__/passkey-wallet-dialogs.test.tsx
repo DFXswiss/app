@@ -651,16 +651,22 @@ describe('Passkey wallet dialogs', () => {
       view.rerender(<PasskeySettingsSheet {...props} busy note="Your wallet was refreshed too often." />);
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
 
+      // A repeated failure of the same action: the desk clears the note before it runs again, so the same sentence
+      // comes back as a new alert and is scrolled into view again.
+      view.rerender(<PasskeySettingsSheet {...props} />);
+      view.rerender(<PasskeySettingsSheet {...props} note="Your wallet was refreshed too often." />);
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
       // Another error replaces it: that one is scrolled into view as well.
       view.rerender(<PasskeySettingsSheet {...props} note="failure" />);
-      expect(scrollIntoView).toHaveBeenCalledTimes(2);
-      expect(scrolled[1]).toBe(screen.getByRole('alert'));
+      expect(scrollIntoView).toHaveBeenCalledTimes(3);
+      expect(scrolled[2]).toBe(screen.getByRole('alert'));
 
       // The result sentences of Reload data, the status check and the diagnostic stay at their row.
       view.rerender(<PasskeySettingsSheet {...props} noteKind="refresh" note="Konten: 1" />);
       view.rerender(<PasskeySettingsSheet {...props} noteKind="status" note="credential: Aktiv" />);
       view.rerender(<PasskeySettingsSheet {...props} noteKind="diagnostics" note="ignored" />);
-      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+      expect(scrollIntoView).toHaveBeenCalledTimes(3);
     } finally {
       if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
       else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;

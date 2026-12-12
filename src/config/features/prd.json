@@ -12,5 +12,7 @@
   "walletCreateOnError": false,
   "walletReload": false,
   "walletTradePages": false,
+  "languageFromAccount": false,
+  "walletBitcoinCancel": false,
   "optionalMails": false
 }

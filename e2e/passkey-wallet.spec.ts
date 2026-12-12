@@ -51,6 +51,13 @@ test.describe.configure({ mode: 'parallel' });
 
 installPasskeySpecHooks();
 
+// A primary button of the wallet shell: the wallet accent while enabled (src/wallet-design.css), its own
+// `disabled:bg-dfxGray-400 disabled:text-dfxGray-800` while disabled, so a disabled one never looks enabled.
+async function expectPrimaryLook(button: Locator, enabled: boolean): Promise<void> {
+  await expect(button).toHaveCSS('background-color', enabled ? 'rgb(30, 110, 247)' : 'rgb(234, 236, 240)');
+  await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(101, 114, 138)');
+}
+
 // The voluntary self-check (M-22) on the shown words, with one shot per state under `<prefix>-check…`. Zero bytes as
 // the random source make it repeatable: it asks positions 1, 2 and 3, and the choices for position 1 are words 4, 3,
 // 2 and 1 in this order. A first run makes one wrong choice (the end names it), a second run is right at once. Each
@@ -546,6 +553,7 @@ test.describe('Passkey wallet', () => {
       await expect(amount.getByText('bcrt1qw508…7kygt080', { exact: true })).toBeVisible();
       await expect(amount.getByLabel('Amount (sats)')).toHaveValue('');
       await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+      await expectPrimaryLook(amount.getByRole('button', { name: 'Continue', exact: true }), false);
       await expect(amount.getByText(/CHF|≈/)).toHaveCount(0);
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-empty'), amount);
     });
@@ -561,6 +569,7 @@ test.describe('Passkey wallet', () => {
       const input = amount.getByLabel('Amount (sats)');
       await input.fill('15000');
       await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+      await expectPrimaryLook(amount.getByRole('button', { name: 'Continue', exact: true }), true);
       await input.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-amount'), amount);
     });
@@ -723,7 +732,8 @@ test.describe('Passkey wallet', () => {
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
       const notice = page.getByTestId('passkey-send-confirmed-error');
-      await expect(notice).toContainText('Broadcast failed');
+      await expect(notice).toContainText('The payment was not sent. Please start it again.');
+      await expect(notice).not.toContainText('BroadcastFailed');
       await expect(notice).not.toContainText('Nothing was sent');
       await expect(notice).not.toContainText('The payment could not be prepared');
       await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
@@ -766,6 +776,29 @@ test.describe('Passkey wallet', () => {
         await shootFitted(page, sendShot(viewport.tag, `send-${submit.mode}`), review);
       });
     }
+
+    test(`names the reason of a refused submit without wallet-api's sentence at ${viewport.width}×${viewport.height}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await installHandbookSend(page, 'submit-refused-reason');
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const amount = await openSendAmount(page);
+      await amount.getByLabel('Amount (sats)').fill('15000');
+      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      const review = page.getByTestId('passkey-send-review');
+      await review.getByRole('button', { name: 'Confirm and send' }).click();
+      const notice = page.getByTestId('passkey-send-confirmed-error');
+      await expect(notice).toContainText('The payment was refused.');
+      await expect(notice).toContainText('This payment has expired. Nothing was sent. Please start it again.');
+      await expect(notice).not.toContainText('PrepareExpired');
+      // No sentence of wallet-api, so no retryable flag: a refusal of its own is final.
+      await expect(review.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+      await expect(review.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+      await shootFitted(page, sendShot(viewport.tag, 'send-submit-refused-reason'), review);
+    });
   }
 
   for (const viewport of [
@@ -859,12 +892,14 @@ test.describe('Passkey wallet', () => {
     const reveal = dialog.getByRole('button', { name: 'Show recovery phrase' });
     await expect(dialog.getByTestId('passkey-recovery-warnings')).toBeVisible();
     await expect(reveal).toBeDisabled();
+    await expectPrimaryLook(reveal, false);
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-desk-recovery-warnings.png', { fullPage: true });
     const boxes = dialog.getByRole('checkbox');
     await expect(boxes).toHaveCount(6);
     for (let index = 0; index < 6; index++) await boxes.nth(index).check();
     await expect(reveal).toBeEnabled();
+    await expectPrimaryLook(reveal, true);
     await expect(page).toHaveScreenshot('passkey-desk-recovery-confirmed.png', { fullPage: true });
     await reveal.click();
     await expect(page.getByTestId('passkey-recovery-reminder')).toBeVisible();
@@ -1014,7 +1049,7 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page.getByRole('button', { name: 'Show wallet' }).first().click();
     await expect(page.locator('li [title]')).toHaveCount(0);
-    await expect(page.getByText('Something went wrong. Please try again.')).toBeVisible();
+    await expect(page.getByText('Something went wrong. Your bitcoin is safe. Please try again.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-expanded-receive-error.png');
   });
 

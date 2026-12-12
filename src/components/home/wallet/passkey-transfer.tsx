@@ -11,9 +11,17 @@ import {
   shortMiddle,
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
-import { PASSKEY_GENERIC_ERROR, passkeyMessage } from './passkey-host';
+import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
+import { passkeyMessage } from './passkey-host';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
-import { PAYMENT_RESUBMIT_HINT, paymentFailure, paymentRefusal, submitFailureCode } from './passkey-submit';
+import {
+  PAYMENT_REFUSED,
+  PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  paymentRefusal,
+  refusalDetail,
+  submitFailureCode,
+} from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { useSendPageStep } from './passkey-wallet-page';
 
@@ -61,7 +69,8 @@ export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Pr
 // Submits the signed transaction of a payment that failed after signing again (passkeyResubmit).
 export type ResubmitPayment = (failure: unknown, input: SendInput, review: SendReview) => Promise<SendResult>;
 
-// The text of a payment error: wallet-api's sentence for the user where it sent one (see paymentFailure).
+// The text of a payment error: wallet-api's sentence for the user where it sent one, else the text of the error's
+// code (see paymentFailure); never a code or a raw message.
 export function paymentErrorText(error: unknown): string {
   return paymentFailure(error).text;
 }
@@ -783,6 +792,11 @@ export function PasskeySendPanel({
   const { translate, locale } = useSettingsContext();
   const { copy, isCopying } = useClipboard();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
+  // The reason of a refused submit is a text of the code table, translated like the rest of the notice.
+  const translatedRefusal = (failure: unknown): string | undefined => {
+    const reason = refusalDetail(failure);
+    return reason === undefined ? undefined : t(reason);
+  };
   const sendPageStep = useSendPageStep();
   const reportSendStep = sendPageStep?.report;
   const setSendBack = sendPageStep?.setBack;
@@ -834,8 +848,13 @@ export function PasskeySendPanel({
   loadFeesRef.current = loadFees;
   sellBusyRef.current = sellBusy;
 
+  // Back during submitting can reopen the scanner before the payment ends. Done and send-failed leave the camera stage
+  // like every other way out: stopScan stops a live camera and, through the generation checks of onScan, a camera or
+  // QR reader that is still awaited; a paste still awaited is dropped as well.
   useEffect(() => {
     if (progress?.status === 'done' && progressStatusRef.current === 'submitting') {
+      pasteGenRef.current += 1;
+      stopScan();
       setFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setAmount(progress.input.amount === 'max' ? '' : progress.input.amount);
@@ -844,6 +863,8 @@ export function PasskeySendPanel({
       setSendError(undefined);
       setStage('done');
     } else if (progress?.status === 'failed' && progressStatusRef.current === 'submitting') {
+      pasteGenRef.current += 1;
+      stopScan();
       setFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setAmount(progress.input.amount === 'max' ? '' : progress.input.amount);
@@ -1094,7 +1115,7 @@ export function PasskeySendPanel({
   useEffect(() => {
     if (!cameraOpen) return;
     // onScan sets the reader and the stream before it opens the camera, and the camera stage renders the video with
-    // cameraOpen; every way out of that stage runs stopScan first.
+    // cameraOpen; every way out of that stage runs stopScan first, the progress effect included.
     const video = videoRef.current as HTMLVideoElement;
     const decode = decoderRef.current as QrDecoder;
     const media = streamRef.current as MediaStream;
@@ -1336,7 +1357,7 @@ export function PasskeySendPanel({
 
   if (stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed') {
     const busyReview = stage === 'submitting' || refreshingReview;
-    const checkMessage = sendError !== undefined && sendError !== PASSKEY_GENERIC_ERROR ? t(sendError) : undefined;
+    const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.
     const retryable = submitFailure !== undefined && paymentFailure(submitFailure).retry;
@@ -1374,7 +1395,10 @@ export function PasskeySendPanel({
             testId="passkey-send-confirmed-error"
             title={t(sendError as string)}
             // The hint explains Try again where the outcome is unknown; wallet-api's own sentence says what to do.
+            // Without that sentence the title is "The payment was refused." and the line below names the reason by
+            // the text of wallet-api's code (M-14), when the code has one.
             hint={submitFailureCode(submitFailure) === 'submit-unknown' ? t(PAYMENT_RESUBMIT_HINT) : undefined}
+            extra={sendError === PAYMENT_REFUSED ? translatedRefusal(submitFailure) : undefined}
           />
         ) : null}
         {review ? (

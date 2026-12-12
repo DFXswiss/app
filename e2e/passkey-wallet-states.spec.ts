@@ -151,7 +151,7 @@ test.describe('Passkey entry states', () => {
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open a new account' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
     await shot(page, 'passkey-entry-seed-mismatch.png');
   });
 
@@ -410,8 +410,21 @@ test.describe('Passkey trade page states', () => {
     await navigateInApp(page, '/wallet/sell');
     const sell = region(page, 'Sell');
     await expect(sell.getByTestId('passkey-trade-dfx')).toBeVisible();
-    await expect(sell.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    const retry = sell.getByRole('button', { name: 'Try again' });
+    await expect(retry).toBeEnabled();
     await shot(page, 'passkey-trade-sell-dfx-error.png');
+    // Enabled, Try again has the wallet accent (src/wallet-design.css).
+    await expect(retry).toHaveCSS('background-color', 'rgb(30, 110, 247)');
+    await expect(retry).toHaveCSS('color', 'rgb(255, 255, 255)');
+    // Disabled while the desk is busy or a payment is being submitted (passkey-desk.tsx), a state no fixture holds
+    // still: the button set disabled as React does, after the shot. It takes its own disabled grey and a dark text,
+    // never white on grey.
+    await retry.evaluate((node) => {
+      (node as HTMLButtonElement).disabled = true;
+    });
+    await expect(retry).toBeDisabled();
+    await expect(retry).toHaveCSS('background-color', 'rgb(214, 219, 226)');
+    await expect(retry).toHaveCSS('color', 'rgb(101, 114, 138)');
   });
 });
 
@@ -683,6 +696,172 @@ test.describe('Passkey outgoing payments', () => {
     await expect(list.getByText('Refused by the Bitcoin network', { exact: true })).toBeVisible();
     await shot(page, 'passkey-home-outgoing.png');
   });
+});
+
+// Cancel payment (switch walletBitcoinCancel, on in loc): wallet-api's `cancellable` and `cancellation` of an
+// outgoing payment and its prepared replacement are fixtures; the SDK verifies and signs that replacement.
+test.describe('Passkey cancel payment', () => {
+  const TXID = '7'.repeat(64);
+  const sent = (change: Record<string, unknown> = {}) => ({
+    ...deskOutgoing(TXID, 'broadcast'),
+    broadcastAt: '2026-11-28T10:00:01.000Z',
+    replacesTxid: null,
+    cancellable: true,
+    cancellation: null,
+    ...change,
+  });
+  const cancellation = (state: string) => ({
+    txid: '6'.repeat(64),
+    state,
+    fee: 392,
+    refund: 99_608,
+    reason: state === 'failed' ? 'insufficient fee' : null,
+  });
+
+  // The page scrolls inside its container and the picture is the viewport: a review card that fits is scrolled into
+  // view whole, its border included, before its picture.
+  async function showCancelCard(page: Page): Promise<void> {
+    const card = page.getByTestId('passkey-cancel-payment');
+    await card.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    await expect(card).toBeInViewport({ ratio: 1 });
+  }
+
+  test('offers Cancel payment for a payment wallet-api can cancel, on the home page', async ({ page }) => {
+    await openLoadedWallet(page, { account: { outgoing: [sent()] } });
+    const list = page.getByTestId('passkey-outgoing');
+    const cancel = list.getByRole('button', { name: 'Cancel payment' });
+    await expect(cancel).toBeVisible();
+    // The page scrolls inside its container: the state is in the picture only once it is scrolled into view.
+    await cancel.scrollIntoViewIfNeeded();
+    await expect(cancel).toBeInViewport();
+    await shot(page, 'passkey-home-outgoing-cancel.png');
+  });
+
+  test('shows the review of the cancellation with the new fee and the refund, and the sent cancellation', async ({
+    page,
+  }) => {
+    await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'ok', submit: 'ok' });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('New network fee', { exact: true })).toBeVisible();
+    // The refund, both fees and both buttons in the picture.
+    const keep = page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' });
+    await keep.scrollIntoViewIfNeeded();
+    await expect(keep).toBeInViewport();
+    await expect(page.getByText('Refund to your wallet', { exact: true })).toBeInViewport();
+    await shot(page, 'passkey-tx-cancel-review.png');
+    await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible();
+    // The page reloaded wallet-api's answer: the cancellation is pending and the payment is no longer offered.
+    await expect(page.getByTestId('passkey-cancellation')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+    await shot(page, 'passkey-tx-cancel-sent.png');
+  });
+
+  test('shows the review while wallet-api prepares the cancellation', async ({ page }) => {
+    await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'hold' });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('Preparing the cancellation…', { exact: true })).toBeVisible();
+    await showCancelCard(page);
+    await shot(page, 'passkey-tx-cancel-preparing.png');
+  });
+
+  test('shows the review while the cancellation is sent', async ({ page }) => {
+    await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'ok', submit: 'hold' });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('Sending the cancellation…', { exact: true })).toBeVisible();
+    await showCancelCard(page);
+    await shot(page, 'passkey-tx-cancel-sending.png');
+  });
+
+  test('shows a cancellation whose submit wallet-api refused', async ({ page }) => {
+    await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'ok', submit: 'refused' });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment').getByRole('alert')).toHaveText(
+      'The cancellation was not sent. The payment is still waiting for confirmation.',
+    );
+    await showCancelCard(page);
+    await shot(page, 'passkey-tx-cancel-submit-refused.png');
+  });
+
+  for (const [submit, name, text] of [
+    [
+      'other-txid',
+      'passkey-tx-cancel-may-be-sent.png',
+      'The cancellation may have been sent. Try again submits this same cancellation again.',
+    ],
+    [
+      'retryable',
+      'passkey-tx-cancel-submit-retryable.png',
+      'The cancellation was not sent. The payment is still waiting for confirmation.',
+    ],
+    [
+      'expired',
+      'passkey-tx-cancel-expired.png',
+      'This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.',
+    ],
+  ] as const) {
+    test(`shows a cancellation whose submit ended as ${submit}`, async ({ page }) => {
+      await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'ok', submit });
+      await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+      await page.getByRole('button', { name: 'Cancel payment' }).click();
+      const review = page.getByTestId('passkey-cancel-payment');
+      await review.getByRole('button', { name: 'Cancel payment' }).click();
+      await expect(review.getByRole('alert')).toHaveText(text);
+      await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(submit === 'expired' ? 0 : 1);
+      await showCancelCard(page);
+      await shot(page, name);
+    });
+  }
+
+  test('shows a payment being cancelled and a cancelled payment on the home page', async ({ page }) => {
+    const cancelling = sent({ txid: '5'.repeat(64), cancellable: false, cancellation: cancellation('pending') });
+    const cancelled = sent({ status: 'replaced', cancellable: false, cancellation: cancellation('cancelled') });
+    await openLoadedWallet(page, { account: { outgoing: [cancelling, cancelled] } });
+    const list = page.getByTestId('passkey-outgoing');
+    await expect(list.getByText('Cancelling…', { exact: true })).toBeVisible();
+    const cancelledRow = list.getByText('Cancelled', { exact: true });
+    await expect(cancelledRow).toBeVisible();
+    // Both rows in the picture.
+    await cancelledRow.scrollIntoViewIfNeeded();
+    await expect(cancelledRow).toBeInViewport();
+    await expect(list.getByText('Cancelling…', { exact: true })).toBeInViewport();
+    await shot(page, 'passkey-home-outgoing-cancelling.png');
+  });
+
+  test('shows the refusal of wallet-api in the review', async ({ page }) => {
+    await openLoadedWallet(page, {
+      account: { outgoing: [sent()] },
+      cancel: { statusCode: 409, code: 'PaymentConfirmed', message: 'PaymentConfirmed', retryable: false },
+    });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await showCancelCard(page);
+    await shot(page, 'passkey-tx-cancel-error.png');
+  });
+
+  for (const [state, status, name] of [
+    ['pending', 'broadcast', 'passkey-tx-cancel-pending.png'],
+    ['cancelled', 'replaced', 'passkey-tx-cancelled.png'],
+    ['confirmedFirst', 'confirmed', 'passkey-tx-cancel-confirmed-first.png'],
+    ['failed', 'broadcast', 'passkey-tx-cancel-failed.png'],
+  ] as const) {
+    test(`shows the cancellation state ${state} on the transaction page`, async ({ page }) => {
+      // A payment confirmed first is in a block, with its time and height, as wallet-api answers it.
+      const block = status === 'confirmed' ? { confirmedAt: '2026-11-28T10:10:00.000Z', blockHeight: 412 } : {};
+      const row = sent({ status, ...block, cancellable: state === 'failed', cancellation: cancellation(state) });
+      await openLoadedWallet(page, { account: { outgoing: [row] } });
+      await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+      await expect(page.getByTestId('passkey-cancellation')).toBeVisible();
+      await shot(page, name);
+    });
+  }
 });
 
 // A device account as `GET wallet/wallets?kind=xpub&blockchain=BitcoinRegtest` answers it (wallet-api filters: only

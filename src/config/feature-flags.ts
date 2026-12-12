@@ -23,9 +23,11 @@ export const FEATURE_FLAG_NAMES = [
   'walletPortfolio', // passkey wallet: total balance chart and asset list from the pre-computed wallet-api portfolio
   'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row and no sheet
   'hardwareWallets', // Ledger, Trezor and BitBox02 accounts in the wallet (/wallet/hardware): route, menu entry and requests
-  'walletCreateOnError', // passkey login: "Open a new account" on the error card of a failed login; off means only Try again
+  'walletCreateOnError', // passkey login: "Create a new wallet" on the error card of a failed login; off means only Try again
   'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
+  'languageFromAccount', // app language: the visit's lang, else the signed-in DFX account's, else the browser's; nothing stored on the device
+  'walletBitcoinCancel', // passkey wallet: Cancel payment of an unconfirmed outgoing payment (wallet-api bitcoinCancel); off means no entry and no request
   'optionalMails', // Emails section of /settings (GET/PUT /v1/mailPreference) — needs the backend endpoint deployed
 ] as const;
 
