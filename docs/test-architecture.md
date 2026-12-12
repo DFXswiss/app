@@ -2035,8 +2035,42 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   transaction keeps the user on the sell form without "Transaction failed", and that a failing wallet still
   shows its error and is reported to the API. It does not prove that a real wallet extension or app rejects with
   exactly those shapes and codes, or answers an unknown chain with 4902 before the add-chain request, that a
-  transaction reaches a chain, a signature or transaction cancel in the Solana and Tron wallets, the swap
-  screen, or WalletConnect, whose relay the harness network cannot reach.
+  transaction reaches a chain, a signature or transaction cancel in the Solana and Tron wallets, or the swap
+  screen; WalletConnect has its own suite (`e2e-stack/specs/wallet-connect.spec.ts`, next entry).
+- **The WalletConnect full-stack cases replace the relay, the wallet app and the chain node.**
+  `e2e-stack/specs/fixtures/wallet-connect.ts` answers every WebSocket the page opens to
+  `wss://relay.walletconnect.org` with `page.routeWebSocket`, a relay in the test process that keeps the
+  messages of a topic until a subscriber other than the sender takes them and subscribes the proposer to the pairing
+  topic of `wc_proposeSession`; the wallet app on the other end is a peer in the test process that speaks the
+  WalletConnect v2 sign protocol (X25519, HKDF-SHA256, ChaCha20-Poly1305 envelopes of type 0), pairs with the URI the
+  login shows (copied with the copy button on its QR code, recorded from the page's `copy` event), approves a session
+  with the chains the test chooses (Ethereum and Polygon, or Polygon alone), signs with the dedicated test wallet's
+  key, and answers `eth_sendTransaction` (recorded, with a fixed hash), `wallet_switchEthereumChain` and
+  `wallet_addEthereumChain` as the test decides, rejects with WalletConnect's code 5000, sends the session event
+  `chainChanged` and the session update `wc_sessionUpdate` (new chains) when the test says so, and ends the session with
+  `wc_sessionDelete`. Every JSON-RPC POST to a host outside the stack (the chains' public RPC URLs) gets fixed answers
+  instead of a chain node: fee data, 21000 gas for a coin send, 65000 for a token transfer, `decimals()` 6 and
+  `transfer(...)` true, also inside Multicall3's `aggregate3`. `e2e-stack/specs/wallet-connect.spec.ts` signs in
+  through it on `/login` (a new account, and a signature rejected in the wallet) and sells ETH and a sellable
+  Ethereum token on `/sell` (the token is the first one, stablecoins first, whose sell quote the API accepts for the
+  customer), and a sellable Polygon asset (the coin first, then the tokens, the first whose sell quote the API accepts).
+  A green run proves, through the real frontend with its real WalletConnect SDK and wagmi connector, the
+  real API and Postgres, that the login signs the API's text and creates the user row, that a rejected signature
+  returns to the wallet selection without `POST /v1/auth` or a client-error report, that the coin send estimates its
+  gas before it asks the wallet and pays the deposit address of the API's sell route, that the token send asks for a
+  transfer of the sold amount to that address, that after the wallet changed itself to a chain outside the session
+  (Gnosis) the connection and the account stay and an ETH sell completes on Ethereum, that a Polygon sell while the
+  session is active on Ethereum completes on Polygon with only the send reaching the wallet, that an ETH sell with a
+  session on Polygon only completes on Ethereum when the wallet answers the switch with 4902, adds the chain and reports
+  the new chain only after its answer, that after a reload of `/sell` the session is restored without a new pairing or
+  signature and an ETH sell completes (each of these four shows "Nice! You are all set!" and the wallet gets exactly one
+  `eth_sendTransaction` on the expected chain), that a rejected transaction keeps the form without an error, that a
+  chain switch the wallet cannot make shows "Transaction failed. Click Retry …", and that after the wallet ended the
+  session a token send shows that message and a coin send ends as a cancel, both without asking the wallet. It does not
+  prove that the real relay delivers, stores or orders messages that way, that a real wallet app pairs, approves,
+  signs, rejects, adds a chain, updates the session or reports a chain change with exactly those payloads, codes and
+  timing, that the visitor's wallet app reads the QR code, that a transaction reaches a chain, the real gas, the token's
+  real decimals, or the swap screen.
 - **The EVM payment-link full-stack cases replace the in-app wallet and start from SQL rows.**
   `e2e-stack/specs/payment-links.spec.ts` ("Payment links: EVM payment to the own address of the quote") opens the
   pay page with a MetaMask-mobile user agent and installs the injected EIP-1193 wallet of
