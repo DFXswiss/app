@@ -44,6 +44,8 @@ interface AppParamsState {
   blockchain?: string;
   wallets?: string;
   assetOut?: string;
+  assets?: string;
+  blockchains?: string;
 }
 
 const mockState: {
@@ -1317,6 +1319,42 @@ describe('HomeScreen page service', () => {
     mockState.appParams = { mode: 'onramper' };
     setup('/');
 
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+  });
+
+  it('shows the wallet tiles when the link limits the assets', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'onramper', assets: 'BTC' };
+    const { container } = setup('/');
+
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    signIn(container, 'metamaskrabby');
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+  });
+
+  it('shows the wallet tiles when the link limits the blockchains', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'onramper', blockchains: 'Bitcoin' };
+    const { container } = setup('/');
+
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    signIn(container, 'metamaskrabby');
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+  });
+
+  it('shows the wallet tiles when the link limits the assets, also with a requested blockchain of the session', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum', assets: 'BTC' };
+    const { container } = setup('/');
+
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    signIn(container, 'metamaskrabby');
     expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
   });
 

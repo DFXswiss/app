@@ -245,12 +245,16 @@ function HomeScreenContent(): JSX.Element {
   // its link: this page load brought the mode itself (a mode an earlier visit stored shows the page), and a
   // requested blockchain has to be one of the session, without one the session needs an address. A link that names
   // the asset to receive without its blockchain shows the tiles, because the wallet of the session may not hold
-  // that asset. It replaces the page, so Back leaves the app instead of returning here, and it goes to the service
-  // itself, never to an older return path. A sign-in that is under way continues through start().
+  // that asset. A link that limits the assets or the blockchains (`assets`, `blockchains`) always shows the tiles:
+  // the buy screen may have nothing left to offer the wallet of the session, and no way to switch it. It replaces
+  // the page, so Back leaves the app instead of returning here, and it goes to the service itself, never to an
+  // older return path. A sign-in that is under way continues through start().
   const sessionFitsLink =
     pageTarget != null &&
     entryMode != null &&
     entryMode === appParams.mode &&
+    appParams.assets == null &&
+    appParams.blockchains == null &&
     (appParams.blockchain
       ? session?.blockchains.includes(appParams.blockchain as Blockchain)
       : session?.address != null && appParams.assetOut == null);
