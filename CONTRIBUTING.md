@@ -255,6 +255,12 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart that Staging and Production show; a production build ignores it.
+- `walletBtcAmount`: when it is off, the amount step of the passkey wallet send flow takes sats only, as before, and
+  review and result show sats. When it is on, the amount field has a unit button BTC / sats (BTC first) and review and
+  result show the unit the user chose. Either way the app sends wallet-api only the whole sats (or `max`), so the
+  switch has no route, menu entry or backend request of its own; `src/__tests__/passkey-send-amount-unit.test.tsx`
+  tests both positions, and `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`
+  run with it off.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
   on, the language is the `lang` link parameter of the current visit when the app offers it, else the language of the
   signed-in DFX account, else the browser's. A choice while signed in updates the account (`PUT /v2/user`) and applies;
@@ -906,8 +912,8 @@ existing buy and sell flows may use the DFX API (the exception below); swap, KYC
 
 ### The device never stores wallet data
 
-**Every wallet datum lives in the database of wallet-api; the device is only the frontend and the private-key manager,
-never a storage location.** This is binding, decided by the owner on 2026-12-12:
+**Every wallet datum lives centrally, in wallet-api or, for the DFX account, in the DFX API; the device keeps only what
+a function strictly requires, each place with its reason.** This is binding, decided by the owner on 2026-12-12:
 
 > zwingend alles zentral in die api datenbank, das gerät ist immer nur frontend und nur priv key manager, niemals
 > storage
@@ -918,52 +924,115 @@ On 2026-12-12 the owner also decided places that pull request #1920 had left ope
 
 > „neu laden ohne Anmeldung“, „Wallet entsperrt lassen“ sind gerätespezifische dinge
 
-1. Every wallet datum is stored centrally in the database of wallet-api: balances, history, addresses, the wallet list,
-   wallet names and labels, transaction notes, the settings of the wallet (for example its display currency), and
-   every such datum added later. The passkey wallet (this app and `@dfx.swiss/wallet` as the app uses it) reads it
-   from wallet-api and writes it to wallet-api.
-2. The device is only the frontend (rendering, collecting the user's intent, showing what wallet-api returns) and the
-   manager of the private keys. It stores no wallet datum: not in `localStorage`, `sessionStorage`, IndexedDB, a
-   cookie, Cache Storage or a service worker, and in no other store that outlives the page.
-3. The existing exception stays: the seed and the private keys stay on the device and never leave it; wallet-api holds
-   of them only ciphertexts made on the device, without the key to them (see
-   [Where the logic lives](#where-the-logic-lives)).
-4. A second exception, for two device-specific functions (owner decision of 2026-12-12): the reload without signing in
-   again and "Keep the wallet unlocked" may keep on the device exactly what they keep today, and nothing more. For the
-   reload ([Reload of the passkey wallet](#reload-of-the-passkey-wallet), switch `walletReload`): the one entry
-   `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record `ReloadRecord` of
-   `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id, the account id, its
-   end, the mark of a password wallet, and for a PRF wallet the words encrypted twice as that section describes), and
-   the end time of that entry in the `localStorage` key `dfx.wallet.reload.v1`. For "Keep the wallet unlocked" of a
-   password wallet: the entries `password-device-unlock` and `password-device-unlock-use` of the account in the same
-   store, as `@dfx.swiss/wallet` 1.0.0-beta.11 writes them today (the non-extractable data key of the seed with its
-   version, the id of the stored seed, its creation, its end, at most 7 days, and the time of its last use).
-   The exception covers no other datum, store or function; a pull request that keeps more for them, keeps it longer or
-   in another form, or uses this exception for anything else needs a new decision of the owner.
-5. Whether the device may keep anything else beyond the frontend and the keys is open for the owner's decision, and
-   nobody else decides it. These places are still open: the list of the passkeys of this browser
-   (`dfx.wallet.credentials.v1.<rpId>`), the archived copies of the earlier app's passkey entries
-   (`<credential key>.legacy-<timestamp>`), the DFX session of the wallet (`dfx.authenticationToken`,
-   `dfx.srv.activeWallet`), and the time of the last reload after a chunk-load error (`dfx.chunkReloadAt`). Pull
-   request #1920 lists every such place. Until the owner decides, they stay as they are, and no pull request adds
-   another one.
-6. The wallet data the device stores today are known violations: the names of watch-only wallets
-   (`passkey-wallet-labels.ts`, `localStorage` key `dfx.wallet.labels.v1`) and the display currency of the wallet
-   (`passkey-price.ts`, `localStorage` key `dfx.wallet.currency`). They may stay until wallet-api stores them; a pull
-   request that changes them other than by moving them to wallet-api declares that as a deviation. A pull request that
-   stores a new wallet datum on the device is incomplete: instead, it states in its body what wallet-api must store
-   and which endpoint reads and writes it, as [Where the logic lives](#where-the-logic-lives) asks for logic.
-7. By the owner's decision of 2026-12-12 these places are known violations as well; they belong centrally and not on
-   the device: the language of the app (`localStorage` key `dfx.srv.language`), the stored invitation (`invite` in the
-   `localStorage` key `dfx.srv.queryParams`) and the record of delivered invitations (`dfx.srv.deliveredInvite`), the
-   app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and `dfx-app-static`,
-   switch `pwaAppShell`), and the transaction ids and wallet paths in the browser history (the URL `/wallet/tx/<txid>`
-   of an opened transaction and the history state `walletParent`). They may stay until a central store replaces them
-   or they are removed from the device; a pull request that changes them otherwise declares that as a deviation, and
-   no pull request adds another such place.
+On 2026-12-12 the owner then set the test every place on the device must pass, and decided the remaining places:
+
+> alles was zwingend auf dem gerät gespeichert sein muss ist erlaubt. klare regel
+
+> soll weiter funktionieren, auch ohne internet soll der letzte stand angezeigt werden, es muss aber sowas stehen wie:
+> zuletzt synchronisiert am ...
+
+1. Every wallet datum is stored centrally: in the database of wallet-api (balances, history, addresses, the wallet
+   list, wallet names and labels, among them the names of watch-only wallets, transaction notes, the settings of the
+   wallet such as its display currency, and every such datum added later), and for the DFX account in the DFX API (its
+   language and an invitation that waits for the first sign-in). The passkey wallet (this app and `@dfx.swiss/wallet`
+   as the app uses it) reads it from there and writes it there.
+
+2. The device is the frontend (rendering, collecting the user's intent, showing what the APIs return) and the manager
+   of the private keys. This item and items 4 to 6 cover the passkey wallet and its DFX account: the places pull
+   request #1920 lists, among them the app-wide places the wallet shares (the DFX session, the link parameters, the
+   language and the chunk reload time), and every place the wallet adds; the storage of the app's other screens is
+   outside this rule. For the wallet, the device may keep something only when a function cannot work without it on the
+   device, and every such place is named in item 4 with the reason "required, because …". Every other place is not
+   allowed: not in `localStorage`, `sessionStorage`, IndexedDB, a cookie, Cache Storage, a service worker, the URL or
+   history state of the browser, or any other store that outlives the page. A pull request that needs a new place adds
+   it to item 4 with its reason; it is rejected when the function could work without it, for example because wallet-api
+   or the DFX API can hold the datum.
+
+3. The seed and the private keys stay on the device and never leave it; wallet-api holds of them only ciphertexts made
+   on the device, without the key to them (see [Where the logic lives](#where-the-logic-lives)).
+
+4. The places the device keeps, each required for the reason given, with exactly the content named and nothing more
+   (a pull request that keeps more, keeps it longer or in another form, or uses a place for another function, is
+   rejected):
+
+   - The reload without signing in again ([Reload of the passkey wallet](#reload-of-the-passkey-wallet), switch
+     `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
+     `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,
+     the account id, its end, the mark of a password wallet, and for a PRF wallet the words encrypted twice as that
+     section describes), and the end time of that entry in the `localStorage` key `dfx.wallet.reload.v1`. Required,
+     because a reload must open the wallet before any server knows who the user is, and the owner decided that this
+     function is specific to the device.
+   - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.11 writes them
+     today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
+     end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
+     key that left it would unlock the seed anywhere.
+   - The passkeys of this browser (`localStorage` key `dfx.wallet.credentials.v1.<rpId>`, for a STG or DEV build on
+     localhost `dfx.wallet.credentials.v1.<env>.<rpId>`): the credential id, the RP ID, the state and the creation of
+     each passkey, public data only. Required, because a registration must exclude the passkeys this browser already
+     holds (`excludeCredentials`) before any session exists, and no server can name them before the sign-in.
+   - The DFX session (`localStorage` keys `dfx.authenticationToken` and `dfx.srv.activeWallet`): the access token of
+     the DFX API and the type of the wallet it belongs to. Required, because the sign-in to the DFX API must outlive a
+     page load and only the device can hold its access credential; it holds no wallet datum, and a logout or a launch
+     removes it.
+   - The time of the last reload after a chunk-load error (`localStorage` key `dfx.chunkReloadAt`). Required, because
+     the guard against an endless reload must outlive the reload it starts; it holds only that time.
+   - The link parameters of the app (`localStorage` key `dfx.srv.queryParams`) other than `invite`: the parameters of
+     a link or partner integration (for example `wallet`, `refcode`, `blockchain` or the asset of a flow). Required,
+     because the flow a link configures must outlive a reload and the sign-in, which may leave the page (a mail link, a
+     KYC step); they hold no wallet datum, and a logout or a launch removes them as today.
+   - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, switch `walletPendingInvite`): only the
+     random key the DFX API returns for the invitation it keeps until the first sign-in, never the invitation itself.
+     Required, because the invitation must be found again from the link to the first sign-in, before any account
+     exists; the device deletes the key after the sign-in, and whether the invitation was redeemed is an answer of the
+     DFX API.
+   - The app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and
+     `dfx-app-static`, switch `pwaAppShell`): the files of the app's own build only, never an API answer. Required,
+     because the web app must start without internet.
+   - The display cache of the wallet offline (item 5).
+   - The browser history of the wallet: the wallet paths (for example `/wallet/receive`), the history state
+     `walletParent`, and `/wallet/tx/<id>` with the opaque id wallet-api gives the history entry, which does not reveal
+     the transaction id. These are no wallet data. A link the user opens on another site (a block explorer such as
+     mempool.space) is no storage of this app.
+
+5. The wallet works offline with the last state it received from wallet-api, as a display cache only: one entry for
+   the open wallet in the IndexedDB store `dfx-wallet`, with exactly what the wallet shows from wallet-api answers and
+   the time of that sync; no key, seed, session token or input of the user. Offline it shows that state read-only with
+   a visible line `Zuletzt synchronisiert am <date and time>` in every language of the app, and nothing can be
+   changed or sent. wallet-api stays the only source of truth: every successful sync replaces the entry, and it is
+   deleted on logout and lock and whenever the lock rules or the end of the reload entry close the wallet, so a locked
+   wallet shows nothing. It exists only while the wallet is open on this device.
+
+6. Not required, so removed from the device:
+
+   - the archived copies of the earlier app's passkey entries (`<credential key>.legacy-<timestamp>`): no function
+     reads them; the archive is no longer written and the existing copies are deleted;
+   - the names of watch-only wallets (`dfx.wallet.labels.v1`) and the display currency (`dfx.wallet.currency`): they
+     move to wallet-api, and the values on devices are deleted without upload (owner: "Einfach löschen");
+   - the language (`dfx.srv.language`): before the sign-in the browser language applies and nothing is stored; after
+     it the language of the DFX account (the DFX API user, `PUT /v2/user`) is the source;
+   - the invitation (`invite` in `dfx.srv.queryParams`) and the record of delivered invitations
+     (`dfx.srv.deliveredInvite`): the DFX API keeps the pending invitation and answers whether it was redeemed;
+   - the transaction id in the URL (`/wallet/tx/<txid>`): the opaque history id replaces it.
+
+   Each removal, and the display cache of item 5, comes with its pull request and feature switch; until the switch is
+   on in an environment, the old place stays there as a known violation, and no pull request adds another one. The pull
+   requests:
+
+   - archive, names and currency: #1930 (switch `walletDataCentral`), on DFXswiss/wallet-api#145 (switches
+     `walletSettings`, `walletNames`) and DFXswiss/packages#334;
+   - language: #1927 (switch `languageFromAccount`);
+   - invitation: #1933 (switch `walletPendingInvite`), on DFXswiss/backend#6886;
+   - transaction id: #1931 (switch `walletOpaqueTxIds`), on DFXswiss/wallet-api#146 (switch `opaqueHistoryIds`) and
+     DFXswiss/packages#334;
+   - offline display cache (item 5): #1928 (switch `walletOfflineView`).
+
+7. A pull request that stores a new wallet datum on the device is incomplete: instead, it states in its body what
+   wallet-api must store and which endpoint reads and writes it, as [Where the logic lives](#where-the-logic-lives)
+   asks for logic.
+
 8. Where another section of this file or a document of wallet-api says that the client keeps a wallet datum on the
-   device (for example the names of watch-only wallets in the wallet-api README, section "Wallets"), this rule comes
-   first and that text is out of date.
+   device, this rule comes first and that text is out of date.
 
 ### Wallet client rule
 
