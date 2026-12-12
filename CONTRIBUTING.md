@@ -162,9 +162,11 @@ and visual tests build with `loc.json` and test a feature in the state it has th
 `stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request. The
 exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
 with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
-`walletPortfolio` on, and `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
-(and wallet-api's `sessionReloadSecret`, on in its `dev` environment). A pull request that changes `stg.json` or
-`dev.json` changes those cases with it where the switch matters to them.
+`walletPortfolio` on, `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
+(and wallet-api's `sessionReloadSecret`, on in its `dev` environment), and `e2e-stack/specs/passkey-wallets.spec.ts`
+with `dev.json`, where it needs `walletManagement` on and expects a reload to keep the wallet without its further
+wallets (`walletReload` on). A pull request that changes `stg.json` or `dev.json` changes those cases with it where the
+switch matters to them.
 
 #### The DFX feature configuration model
 
@@ -205,7 +207,7 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   cannot open; it has no route and no backend request of its own (the data are derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
 - `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
-  "Open a new account" under it; the button opens the existing welcome step and has no route and no backend request
+  "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
   of its own, and `src/__tests__/connect-passkey.test.tsx` tests both positions.
 - `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
@@ -223,6 +225,11 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
   `src/__tests__/app-shell-worker.test.ts` test both positions.
+- `walletTradePages`: when it is off, the passkey wallet's Bank purchase and To bank tiles keep the earlier hand-off:
+  after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
+  themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has
+  a backend request of its own beyond the DFX sign-in and the forms' existing requests;
+  `src/__tests__/passkey-desk.test.tsx` tests both positions.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
@@ -871,6 +878,67 @@ that moves the seed or the private key off the device is incomplete.
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login and the
 existing buy and sell flows may use the DFX API (the exception below); swap, KYC, and banking are not part of it.
 
+### The device never stores wallet data
+
+**Every wallet datum lives in the database of wallet-api; the device is only the frontend and the private-key manager,
+never a storage location.** This is binding, decided by the owner on 2026-12-12:
+
+> zwingend alles zentral in die api datenbank, das gerät ist immer nur frontend und nur priv key manager, niemals
+> storage
+
+On 2026-12-12 the owner also decided places that pull request #1920 had left open:
+
+> Sprache, Einladungslinks, Web-App und Transaktions-IDs im Browser-Verlauf. soll alles zentral sein
+
+> „neu laden ohne Anmeldung“, „Wallet entsperrt lassen“ sind gerätespezifische dinge
+
+1. Every wallet datum is stored centrally in the database of wallet-api: balances, history, addresses, the wallet list,
+   wallet names and labels, transaction notes, the settings of the wallet (for example its display currency), and
+   every such datum added later. The passkey wallet (this app and `@dfx.swiss/wallet` as the app uses it) reads it
+   from wallet-api and writes it to wallet-api.
+2. The device is only the frontend (rendering, collecting the user's intent, showing what wallet-api returns) and the
+   manager of the private keys. It stores no wallet datum: not in `localStorage`, `sessionStorage`, IndexedDB, a
+   cookie, Cache Storage or a service worker, and in no other store that outlives the page.
+3. The existing exception stays: the seed and the private keys stay on the device and never leave it; wallet-api holds
+   of them only ciphertexts made on the device, without the key to them (see
+   [Where the logic lives](#where-the-logic-lives)).
+4. A second exception, for two device-specific functions (owner decision of 2026-12-12): the reload without signing in
+   again and "Keep the wallet unlocked" may keep on the device exactly what they keep today, and nothing more. For the
+   reload ([Reload of the passkey wallet](#reload-of-the-passkey-wallet), switch `walletReload`): the one entry
+   `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record `ReloadRecord` of
+   `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id, the account id, its
+   end, the mark of a password wallet, and for a PRF wallet the words encrypted twice as that section describes), and
+   the end time of that entry in the `localStorage` key `dfx.wallet.reload.v1`. For "Keep the wallet unlocked" of a
+   password wallet: the entries `password-device-unlock` and `password-device-unlock-use` of the account in the same
+   store, as `@dfx.swiss/wallet` 1.0.0-beta.11 writes them today (the non-extractable data key of the seed with its
+   version, the id of the stored seed, its creation, its end, at most 7 days, and the time of its last use).
+   The exception covers no other datum, store or function; a pull request that keeps more for them, keeps it longer or
+   in another form, or uses this exception for anything else needs a new decision of the owner.
+5. Whether the device may keep anything else beyond the frontend and the keys is open for the owner's decision, and
+   nobody else decides it. These places are still open: the list of the passkeys of this browser
+   (`dfx.wallet.credentials.v1.<rpId>`), the archived copies of the earlier app's passkey entries
+   (`<credential key>.legacy-<timestamp>`), the DFX session of the wallet (`dfx.authenticationToken`,
+   `dfx.srv.activeWallet`), and the time of the last reload after a chunk-load error (`dfx.chunkReloadAt`). Pull
+   request #1920 lists every such place. Until the owner decides, they stay as they are, and no pull request adds
+   another one.
+6. The wallet data the device stores today are known violations: the names of watch-only wallets
+   (`passkey-wallet-labels.ts`, `localStorage` key `dfx.wallet.labels.v1`) and the display currency of the wallet
+   (`passkey-price.ts`, `localStorage` key `dfx.wallet.currency`). They may stay until wallet-api stores them; a pull
+   request that changes them other than by moving them to wallet-api declares that as a deviation. A pull request that
+   stores a new wallet datum on the device is incomplete: instead, it states in its body what wallet-api must store
+   and which endpoint reads and writes it, as [Where the logic lives](#where-the-logic-lives) asks for logic.
+7. By the owner's decision of 2026-12-12 these places are known violations as well; they belong centrally and not on
+   the device: the language of the app (`localStorage` key `dfx.srv.language`), the stored invitation (`invite` in the
+   `localStorage` key `dfx.srv.queryParams`) and the record of delivered invitations (`dfx.srv.deliveredInvite`), the
+   app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and `dfx-app-static`,
+   switch `pwaAppShell`), and the transaction ids and wallet paths in the browser history (the URL `/wallet/tx/<txid>`
+   of an opened transaction and the history state `walletParent`). They may stay until a central store replaces them
+   or they are removed from the device; a pull request that changes them otherwise declares that as a deviation, and
+   no pull request adds another such place.
+8. Where another section of this file or a document of wallet-api says that the client keeps a wallet datum on the
+   device (for example the names of watch-only wallets in the wallet-api README, section "Wallets"), this rule comes
+   first and that text is out of date.
+
 ### Wallet client rule
 
 **The passkey wallet talks to wallet-api only.** This is binding and comes before the other sections of this file.
@@ -922,7 +990,8 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
 `walletApiBitcoinNetwork`, `WalletManagement`), the device store of a password wallet (`createDefaultKeyValueStore`),
 the key ring of the words a reload kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)),
-and
+`passkey-guard.ts` the guards of the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a
+Web Lock of this browser, no service), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
 `useWalletContext`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
@@ -1054,9 +1123,18 @@ passkey wallet over instead of showing the home grid (so Close shows there only 
 on a screen that would only show itself again), and the logo of the wallet card links to `/wallet`.
 `src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
-and `/sell`, which moves to own wallet pages in a task of its own, and two other sites the check cannot read from a
-variable: the block explorer and the exit guide on docs.dfx.swiss of "Open your wallet outside DFX". A new exit into
-the main app needs the owner's decision.
+and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
+`/wallet/buy` and `/wallet/sell`), and two other sites the check cannot read from a variable: the block explorer and
+the exit guide on docs.dfx.swiss of "Open your wallet outside DFX". A new exit into the main app needs the owner's
+decision.
+
+The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
+`src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this
+check reads. They keep the links of those forms into the app, a declared exception (pull request #1879, open for the
+owner's decision whether the wallet gets entries of its own): the KYC steps and the support issue of a quote error
+(`src/components/quote-error-hint.tsx`), "I am already verified with DFX" (`/link`), the sign-in after an expired
+session (`/login`), the personal IBAN of a buy (`/buy/personal-iban`), missing personal data of a sell (`/profile`),
+and the support issue and `/connect` of adding a bank account (`src/components/payment/add-bank-account.tsx`).
 
 ## Installable app
 
@@ -1531,9 +1609,11 @@ decision of the product owner:
 
 ## Reload of the passkey wallet
 
-A page reload of `/wallet`, or a new tab of the same browser, keeps the open passkey wallet while its wallet-api
-session is valid, without a passkey prompt (owner directive of 2026-12-10; the session lifetime stays 12 hours, owner
-decision of 2026-12-11). The switch `walletReload` (on in `dev.json` and `loc.json`, off in `stg.json` and `prd.json`)
+A page reload of `/wallet`, or a new tab of the same browser while no other tab holds the wallet, keeps the open
+passkey wallet while its wallet-api session is valid, without a passkey prompt (owner directive of 2026-12-10; the
+session lifetime stays 12 hours, owner decision of 2026-12-11). One open wallet per browser (measure M-07) comes
+first: the restore claims the tab like every sign-in, so a new tab while another tab holds the wallet reopens nothing
+and shows "Your wallet is open in another tab."; Use here there signs in with the passkey. The switch `walletReload` (on in `dev.json` and `loc.json`, off in `stg.json` and `prd.json`)
 decides it: while it is off nothing is kept, `/wallet` starts no restore and shows Log in at once, and an entry an
 earlier build kept is removed at the start of the app and its session ended. `src/components/home/wallet/passkey-reload.ts`
 keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyValueStore`, database `dfx-wallet`):
@@ -1559,12 +1639,13 @@ wallet-api refuses (a 4xx other than 408 and 429) is removed and the sign-in sho
 timeout and the screen shows only a spinner while it waits) the entry stays and the sign-in shows. Each step of a
 restore that waits for wallet-api has its own limit: the token check, the reload secret of a PRF wallet, and the
 password part of a password wallet (seed state and device unlock together), so a restore waits at most 16 seconds; a
-late answer of the password part counts as stale and opens nothing. Every lock removes the entry and ends its session
-on
-wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block passkey, a DFX logout (`lockOpenPasskey`),
-also on a page that never opened the wallet (the sign-out is sent without waiting for its answer, so a wallet-api that
-hangs holds up no later restore or keep); a lock during a restore wins over it, and a newer sign-in replaces the
-entry. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The timer
+late answer of the password part counts as stale and opens nothing; the screen then only wipes what it opened and ends
+no session, also when the restore is closed or its password step is left. Every lock removes the entry and ends its
+session on wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block passkey, the idle lock and Sign
+out of M-07, a DFX logout (`lockOpenPasskey`), also on a page that never opened the wallet (the sign-out is sent
+without waiting for its answer, so a wallet-api that hangs holds up no later restore or keep); a lock during a restore
+wins over it, and a newer sign-in replaces the entry. The lock of a tab whose wallet another tab took over removes only
+the entry of its own session, so the entry the other tab may have kept stays. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The timer
 of a session this page kept or restored removes only that session's entry and ends only that session, so a newer entry
 another tab kept stays; the timer of the app start reads the end again when it fires and waits for a later one. The
 localStorage key `dfx.wallet.reload.v1` holds only the end time of the entry, so a DFX logout and the start of the app
@@ -1600,8 +1681,15 @@ be exported, but it can be used. While the session is live such a script opens t
 does, for up to 12 hours and on any page of the origin, also one that never opened the wallet, without the passkey. For
 a password wallet the token together with the data key "Keep the wallet unlocked" kept opens the wallet the same way,
 and so does a copy of the profile taken while the session is live. Without the feature such a script could only use
-the wallet of a tab that has it open. Signing out ("Use another passkey"), Block passkey and a DFX logout end this at
-once. A change that keeps the
+the wallet of a tab that has it open. Signing out ("Use another passkey", Sign out), Block passkey, the idle lock and a
+DFX logout end this at once.
+
+The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open. A tab that was closed, discarded
+by the browser or crashed leaves its entry until the wallet-api session ends, so a reload or a new tab more than 15
+minutes later opens the wallet without the passkey while `walletReload` is on (develop and local builds). This deviates
+from E-07 until wallet-api refuses a token whose session had no user activity for 15 minutes (idle expiry on the
+server, named in DFXswiss/app#1779 as API work for wallet-api): the restore's token check then gets a 401 and removes
+the entry. A change that keeps the
 words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
 outlive the wallet-api session, or keeps it after a lock breaks this rule.
 
@@ -1927,7 +2015,8 @@ therefore gets its real test in this harness like any other website function
 (`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
 the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
-network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`,
+network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
+also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts` and `passkey-wallets.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

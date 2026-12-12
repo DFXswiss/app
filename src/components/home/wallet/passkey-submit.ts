@@ -1,5 +1,6 @@
 import type { ApiException, WalletApiRefusal } from '@dfx.swiss/core';
-import { PASSKEY_GENERIC_ERROR, passkeyMessage } from './passkey-host';
+import { passkeyErrorText } from './passkey-error-text';
+import { passkeyMessage } from './passkey-host';
 import type { BitcoinSubmitFailure } from './wallet-client';
 
 // BitcoinSend reports a failure after signing as a BitcoinSubmitError with the code `submit-unknown` (it may have
@@ -29,6 +30,14 @@ export function submitFailureCode(error: unknown): SubmitFailureCode | undefined
   return code === 'submit-unknown' || code === 'submit-refused' ? code : undefined;
 }
 
+// The reason of a refused submit that came without wallet-api's sentence: BitcoinSend keeps wallet-api's ApiException
+// as the cause. Its message only repeats wallet-api's code, so the reason is the text of that code (M-14), or nothing
+// when the code has no text of its own.
+export function refusalDetail(error: unknown): string | undefined {
+  const cause = typeof error === 'object' && error !== null ? (error as { cause?: unknown }).cause : undefined;
+  return cause === undefined ? undefined : passkeyErrorText(cause);
+}
+
 // wallet-api's refusal of a payment request, when it sent one: a BitcoinSubmitError carries it as `refusal`, a refused
 // prepare or outcome request is wallet-api's answer itself.
 export function paymentRefusal(error: unknown): PaymentRefusal | undefined {
@@ -36,16 +45,10 @@ export function paymentRefusal(error: unknown): PaymentRefusal | undefined {
   return refusalFields((error as { refusal?: unknown }).refusal) ?? refusalFields(error);
 }
 
-// An answer of the API (it names an HTTP status), as opposed to an error of this device.
-function apiAnswer(error: unknown): boolean {
-  return (
-    typeof error === 'object' && error !== null && typeof (error as { statusCode?: unknown }).statusCode === 'number'
-  );
-}
-
 // What the wallet shows for a failed payment request and whether it offers to send the same request again. wallet-api
-// decides both: the text is its `userMessage` and the retry its `retryable`. The app decides nothing from a code, and
-// shows none: an answer of the API without a user message gets the generic text.
+// decides both where it sent them: the text is its `userMessage` and the retry its `retryable`. Without its sentence
+// the text is the one of the error's code (M-14, passkeyMessage: the code table, the status texts, else the general
+// sentence), never the code itself.
 // - `submit-unknown`: the outcome is not known. The kept signed payment is submitted again (the package's protocol).
 //   When wallet-api answered the last attempt (for example a retryable refusal that outlasted the attempts), its
 //   sentence is shown, as the package asks ("Show `refusal.userMessage` when there is one").
@@ -58,10 +61,9 @@ export interface PaymentFailure {
 }
 
 // The text of a failed wallet-api request that is no payment (for example the account answer): wallet-api's sentence
-// for the user, the generic text for an API answer without one, never its code; an error of this device keeps its own
-// message.
+// for the user, else the text of the error's code (M-14), never the code or a raw message.
 export function walletAnswerText(error: unknown): string {
-  return paymentRefusal(error)?.userMessage ?? (apiAnswer(error) ? PASSKEY_GENERIC_ERROR : passkeyMessage(error));
+  return paymentRefusal(error)?.userMessage ?? passkeyMessage(error);
 }
 
 export function paymentFailure(error: unknown): PaymentFailure {
@@ -70,5 +72,5 @@ export function paymentFailure(error: unknown): PaymentFailure {
   if (code === 'submit-unknown') return { text: refusal?.userMessage ?? PAYMENT_MAY_HAVE_BEEN_SENT, retry: true };
   if (refusal) return { text: refusal.userMessage, retry: code === 'submit-refused' && refusal.retryable };
   if (code === 'submit-refused') return { text: PAYMENT_REFUSED, retry: false };
-  return { text: apiAnswer(error) ? PASSKEY_GENERIC_ERROR : passkeyMessage(error), retry: false };
+  return { text: passkeyMessage(error), retry: false };
 }
