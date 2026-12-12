@@ -201,7 +201,7 @@ rates there.
 STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
 `sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the DEV build and wallet-api in DEV also for
 `specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-wallets.spec.ts`,
-`specs/passkey-custom-fee.spec.ts` and `specs/passkey-tx-links.spec.ts`):
+`specs/passkey-custom-fee.spec.ts`, `specs/passkey-fiat-values.spec.ts` and `specs/passkey-tx-links.spec.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |

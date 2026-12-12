@@ -172,8 +172,9 @@ service notice on `/sell` and `/swap`), and the full-stack cases on the STG and 
 `sessionReloadSecret`), `e2e-stack/specs/passkey-wallets.spec.ts` with `dev.json` and depends on `walletManagement`
 and `walletReload` (it expects a reload to keep the wallet without its further wallets),
 `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json` and depends on `walletBitcoinCancel` (and wallet-api's
-`bitcoinCancel`), and `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
-(and wallet-api's `customFeeRate`).
+`bitcoinCancel`), `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
+(and wallet-api's `customFeeRate`), and `e2e-stack/specs/passkey-fiat-values.spec.ts` with `dev.json` and depends on
+`walletFiatValues` and `walletBtcAmount` (and wallet-api's `fiatValues`).
 
 #### Switch pull requests
 
@@ -352,6 +353,12 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `e2e-stack/specs/passkey-cancel.spec.ts`); the cases read the switches from the build's file in
   `src/config/features/` and follow them, with the merged history or the Bitcoin history, whichever the build shows.
   The history the build does not show under opaque links is a limit of the harness, covered by the unit tests only.
+- `walletFiatValues` (values in the display currency in the send flow, from wallet-api's feature `fiatValues`): when it
+  is off, the send page shows the amount step, "Check the payment" and "Payment sent" in BTC or sats only (the unit of
+  `walletBtcAmount`), as before, sends no request to `GET /v1/wallet/prices/btc/value`, and the review keeps no `fiat`
+  of the prepare answer; `src/__tests__/passkey-fiat-value.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test
+  both positions. When the app has it on and wallet-api has `fiatValues` off, the value route answers 403 and prepare
+  sends no `fiat`, so nothing is shown.
 - `walletBtcAmount`: when it is off, the amount step of the passkey wallet send flow takes sats only, as before, and
   review and result show sats. When it is on, the amount field has a unit button BTC / sats (BTC first) and review and
   result show the unit the user chose. Either way the app sends wallet-api only the whole sats (or `max`), so the
@@ -370,6 +377,8 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/translations-setup.test.ts` and `src/__tests__/app-handling-context.test.tsx` test both positions,
   `src/__tests__/boot-standalone.test.ts` and `src/__tests__/app-widget-rerender.test.tsx` the standalone and the widget
   start, and `e2e-stack/specs/cross-cutting.spec.ts` (Language switching) tests it on.
+- `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
+  `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
@@ -1074,7 +1083,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.11 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.19 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -2404,7 +2413,7 @@ therefore gets its real test in this harness like any other website function
 the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
-`passkey-custom-fee.spec.ts` and `passkey-tx-links.spec.ts`;
+`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts` and `passkey-tx-links.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
