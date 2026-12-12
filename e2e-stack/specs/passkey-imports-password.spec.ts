@@ -5,10 +5,10 @@
  * `prf: false`), so the app opens the wallet as a password account and the password key (a `passphrase` slot) takes
  * the role the passkey's PRF slot key has for an account with PRF.
  *
- * The case runs on the DEV build of the app (scripts/build.sh dev, dev.json: `passwordWallet` and `walletSeedImport`
- * on) on http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying
- * parties"), as passkey-wallets.spec.ts does: wallet-api's `loc` environment, which the loc app of this harness uses,
- * keeps `passwordWallet` off, while its `dev` environment has it on, as Develop runs it. The first case checks that.
+ * The case runs on the DEV build of the app (scripts/build.sh dev, dev.json; it depends on the switches `passwordWallet`
+ * and `walletSeedImport`) on http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The
+ * hosted relying parties"), as passkey-wallets.spec.ts does, because it needs wallet-api's switch `passwordWallet`,
+ * which its environment files set (src/config/environments/ of wallet-api). The first case checks that it is on there.
  *
  * Owns no route: the imports live in a sheet of the /wallet desk (Settings › Imported wallets), whose routes
  * auth.spec.ts claims (registry/auth-account.ts).
