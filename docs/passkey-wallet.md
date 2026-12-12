@@ -370,7 +370,7 @@ gibt es nicht.
 
 **Back** in der Kopfzeile führt zur Kamera zurück, nicht zur Startseite. Die Zeile **To** zeigt die kurze
 Adresse und **Change**. Ohne den Schalter `walletBtcAmount` (aus in Staging und Production) steht der Betrag in
-Sats. Darunter steht keine Fiat-Zeile. Ist das Bitcoin-Guthaben von wallet-api bekannt, steht **Available … sats**,
+Sats. Darunter steht keine Fiat-Zeile, ausser mit dem Schalter `walletFiatValues` (unten). Ist das Bitcoin-Guthaben von wallet-api bekannt, steht **Available … sats**,
 derselbe Wert wie auf der Startseite. Die Zahl im Feld beginnt bei 48 px und wird in Zweierschritten verkleinert,
 bis die Ziffern in das Feld passen, mindestens auf 16 px. Die Einheit **sats** liegt rechts im Feld.
 
@@ -423,6 +423,27 @@ wallet-api: die App prüft das nicht selbst und zeigt die Antwort von wallet-api
 
 ![Betragsseite auf dem Telefon mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-all-chromium-darwin.png)
 
+Mit dem Schalter `walletFiatValues` (sein Wert je Umgebung steht in `src/config/features/`) steht unter dem Feld
+der Wert des Betrags in der Anzeigewährung (Settings → Display: CHF, EUR oder USD), etwa **≈ CHF 108.77**, im
+selben Format wie die übrigen Geldbeträge der Wallet. Den Wert berechnet wallet-api aus den Sats und ihrem
+gespeicherten Kurs (`GET /v1/wallet/prices/btc/value`, ihre Funktion `fiatValues`); die App rechnet nichts um.
+Sie fragt erst 300 ms nach der letzten Eingabe und nur für einen gültigen Betrag, immer mit seinen ganzen Sats (ein
+Betrag in BTC genau umgerechnet, wie oben); welche Beträge wallet-api
+bewertet (etwa höchstens 21 Millionen BTC), entscheidet wallet-api. Eine Antwort zu einem älteren Betrag zeigt sie
+nicht. Die Zeile steht zentriert unter dem Feld, der Testwert-Hinweis darunter. Bei leerem oder ungültigem Betrag,
+mit **Send everything** und wenn wallet-api keinen Wert liefert (Funktion aus, kein Kurs, Ablehnung, Fehler), steht
+dort nichts, auch keine Fehlermeldung. Ein veralteter Kurs
+(`stale`) wird nicht eigens markiert: das Zeichen **≈** zeigt, dass der Wert nur ungefähr ist, und bezahlt wird in
+Sats. Ohne den Schalter sieht der Schritt aus wie oben, und die App fragt wallet-api nach keinem Wert.
+
+Die App nennt wallet-api dabei die Blockchain der Wallet (dieselbe wie für Gebühren und Vorbereitung). Antwortet
+wallet-api mit `testValue` (Münzen eines Testnetzes, `BitcoinTestnet4` oder `BitcoinRegtest`, zum Bitcoin-Kurs
+bewertet), steht unter dem Wert derselbe Hinweis wie auf der Wallet-Karte: **Test value at the Bitcoin price**. Das
+gilt auch für **Check the payment** und **Payment sent** (`testValue` in `fiat` der Vorbereitung). Ob ein Wert ein
+Testwert ist, entscheidet wallet-api, nicht die App nach dem Namen der Blockchain.
+
+![Betragsseite mit dem Wert in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-amount-fiat-chromium-linux.png)
+
 Lehnt wallet-api den Betrag ab (zum Beispiel `InsufficientFunds` oder `AmountInvalid`), zeigt **Check the
 payment** den Hinweis **The payment could not be prepared** mit dem Satz von wallet-api (`userMessage`), etwa
 **Your balance is not enough for this amount and the network fee.** Einen Code zeigt die App nie; eine Antwort ohne Satz zeigt den allgemeinen Text. Nennt
@@ -439,13 +460,24 @@ Prüfung gegen das Guthaben im Client und eine Höchstzahl gibt es nicht.
 ### Zahlung prüfen
 
 **Check the payment**. **Back** in der Kopfzeile und die Schaltfläche **Back** führen zum Betrag zurück, mit
-deinem Text und deiner Einheit. Der Betrag ist die grosse Zahl, ohne Fiat: in Sats, mit dem Schalter
+deinem Text und deiner Einheit. Der Betrag ist die grosse Zahl, ohne Fiat (mit dem Schalter `walletFiatValues` siehe
+unten): in Sats, mit dem Schalter
 `walletBtcAmount` in der Einheit, die du beim Betrag gewählt hast (in BTC genau aus den Sats von wallet-api, etwa
 **0.00015 BTC**; nennt wallet-api keine ganze Zahl von Sats, steht ihr Wert in Sats). **Network fee** ist die Wahl **Fast**, **Normal** und **Slow**
 mit dem sat/vB von wallet-api. Darunter stehen **To** (die gruppierte volle Adresse; bei einer
 Viewport-Höhe von 700 px oder weniger ersetzt die Kurzform sie; der zugängliche Name bleibt die volle
 Adresse) und **Network fee** in Sats, so wie wallet-api sie zurückgibt; eine Summe rechnet die App nicht selbst aus.
 Die Schaltflächen sind **Back** und **Confirm and send**.
+
+Mit dem Schalter `walletFiatValues` steht unter dem grossen Betrag sein Wert in der Anzeigewährung, und unter der
+Netzwerkgebühr in Sats deren Wert, etwa **≈ CHF 108.77** und **≈ CHF 0.32**. Beide Werte kommen aus `fiat` der
+Antwort von wallet-api auf die Vorbereitung; die App fragt dafür nichts nach. Fehlt `fiat` oder darin die
+Anzeigewährung, steht die Prüfung ohne Werte da, wie ohne den Schalter. Die Werte sind nur Anzeige: geprüft und
+signiert werden die Sats der PSBT. Meldet wallet-api `testValue`, steht unter dem Wert des Betrags **Test value at the
+Bitcoin price** (siehe «Betrag»). Das gilt für jede Wahl der Netzwerkgebühr, auch für **Custom**: nach **Apply**
+stammen beide Werte aus der neuen Vorbereitung mit diesem Satz.
+
+![Zahlungsprüfung mit den Werten von Betrag und Netzwerkgebühr in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-review-fiat-chromium-linux.png)
 
 ![Zahlungsprüfung am Desktop mit Normal, 0.00015 BTC und 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-chromium-darwin.png)
 
@@ -561,6 +593,11 @@ abgeschickt, bleibt der Satz **This payment was already submitted.**
 ![Payment sent bei 390×667](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h667-chromium-darwin.png)
 
 ![Payment sent bei 390×560](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h560-chromium-darwin.png)
+
+Mit dem Schalter `walletFiatValues` steht unter dem Betrag sein Wert in der Anzeigewährung aus derselben Antwort der
+Vorbereitung wie bei **Check the payment**, bei einem Testwert mit **Test value at the Bitcoin price**.
+
+![Payment sent mit dem Wert in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-fiat-chromium-linux.png)
 
 Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bleiben auf der Startseite **Settings**,
 **Receive** und **Send** gesperrt. **Bank purchase** und **To bank** sind dann ebenfalls deaktiviert; ein Verkauf an

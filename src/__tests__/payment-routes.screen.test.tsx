@@ -378,7 +378,7 @@ const swapRoute = {
   annualVolume: 3000,
 };
 
-// an inactive swap route: the API sends it without deposit (backend swap.controller.ts)
+// a swap route on a switched-off chain: the API sends it without deposit (backend swap.controller.ts)
 const swapRouteWithoutDeposit = { ...swapRoute, id: 22, deposit: undefined };
 
 const recipient = {
@@ -1079,6 +1079,39 @@ describe('PaymentRoutesScreen payment links', () => {
     await settlePosLinks();
   });
 
+  it('replaces every space of the QR file name and writes it in lower case', async () => {
+    const images: { onload?: () => void }[] = [];
+    const OriginalImage = window.Image;
+    (window as any).Image = class {
+      onload?: () => void;
+      constructor() {
+        images.push(this);
+      }
+    };
+    const context = { fillStyle: '', fillRect: jest.fn(), drawImage: jest.fn() };
+    const getContext = jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => context) as any);
+    const toDataURL = jest.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,QR');
+    const anchors: HTMLAnchorElement[] = [];
+    const anchorClick = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      anchors.push(this);
+    });
+    setContext({ paymentLinks: [link({ id: 'pl7', externalId: 'My Shop Till 2', label: 'Till' })] });
+
+    renderScreen();
+
+    click(within(linkCard('Till')).getByText('Download QR code'));
+    act(() => images[0].onload?.());
+    expect(anchors[0].download).toBe('42_my_shop_till_2');
+
+    window.Image = OriginalImage;
+    getContext.mockRestore();
+    toDataURL.mockRestore();
+    anchorClick.mockRestore();
+    await settlePosLinks();
+  });
+
   it('downloads nothing while the QR code is not rendered', async () => {
     mockRenderQrSvg = false;
     const createElement = jest.spyOn(document, 'createElement');
@@ -1621,14 +1654,68 @@ describe('PaymentRoutesScreen default configuration', () => {
   it.each([
     [{ message: 'Invalid config' }, 'Invalid config'],
     [{}, 'Unknown error'],
-  ])('shows the error of a failed save (%o)', async (error, message) => {
+  ])('shows the error of a failed save in the open form (%o)', async (error, message) => {
     mockUpdateUserPaymentLinksConfig.mockRejectedValueOnce(error);
     renderScreen();
 
     click(screen.getAllByText('Edit configuration')[0]);
     await press('Save');
 
+    // the form stays open with the error, so the user can try again
+    expect(lastLayout().title).toBe('Default configuration');
     expect(screen.getByTestId('error-hint')).toHaveTextContent(message);
+    expect(screen.getByText('Save')).toBeInTheDocument();
+
+    // a second save that succeeds closes the form and shows the routes without the error
+    await press('Save');
+    expect(mockUpdateUserPaymentLinksConfig).toHaveBeenCalledTimes(2);
+    expect(lastLayout().title).toBe('Payment routes');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('keeps the open form, its values and the error while the configuration loads during a failed save', async () => {
+    // the context of @dfx.swiss/react sets userPaymentLinksConfigLoading while it saves the configuration
+    const save = deferred<void>();
+    mockUpdateUserPaymentLinksConfig.mockReturnValueOnce(save.promise);
+    const { rerender } = renderScreen();
+
+    click(screen.getAllByText('Edit configuration')[0]);
+    type('configPaymentTimeout', '90');
+    await press('Save');
+
+    setContext({ userPaymentLinksConfigLoading: true });
+    rerender(<PaymentRoutesScreen />);
+    expect(lastLayout().title).toBe('Default configuration');
+    expect(screen.getByLabelText('configPaymentTimeout')).toHaveValue('90');
+
+    setContext({ userPaymentLinksConfigLoading: false });
+    rerender(<PaymentRoutesScreen />);
+    await act(async () => save.reject({ message: 'Invalid config' }));
+
+    expect(lastLayout().title).toBe('Default configuration');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Invalid config');
+    expect(screen.getByLabelText('configPaymentTimeout')).toHaveValue('90');
+  });
+
+  it('shows the spinner while the configuration loads and no form is open', () => {
+    setContext({ userPaymentLinksConfigLoading: true });
+    renderScreen();
+
+    expect(screen.queryAllByText('Edit configuration')).toHaveLength(0);
+  });
+
+  it('leaves a failed save with cancel and shows the routes without the error', async () => {
+    mockUpdateUserPaymentLinksConfig.mockRejectedValueOnce({ message: 'Invalid config' });
+    renderScreen();
+
+    click(screen.getAllByText('Edit configuration')[0]);
+    await press('Save');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Invalid config');
+
+    click(screen.getByText('Cancel'));
+    expect(lastLayout().title).toBe('Payment routes');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Edit configuration')[0]).toBeInTheDocument();
   });
 
   it('validates an empty configuration and takes the defaults once they are loaded', async () => {

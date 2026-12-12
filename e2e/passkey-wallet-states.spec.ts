@@ -5,6 +5,8 @@ import {
   DESK_UNCONFIRMED,
   SEND_AMOUNT,
   SEND_DESTINATION,
+  SEND_FIAT_VALUE,
+  SEND_PREPARE_FIAT,
   deskOutgoing,
   fulfillJson,
   installLoginRoutes,
@@ -71,6 +73,9 @@ async function openSendAmount(page: Page): Promise<Locator> {
   await expect(amount).toBeVisible();
   return amount;
 }
+
+// SEND_AMOUNT in BTC, as the fiat case types it.
+const SEND_AMOUNT_BTC = '0.0005';
 
 // The amount of the fixture payment in sats (the unit button of walletBtcAmount, on in loc.json, switches from the
 // default BTC), then Continue: the app asks wallet-api to prepare it.
@@ -495,6 +500,37 @@ test.describe('Passkey receive and send states', () => {
     await review.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('Payment sent', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-done.png');
+  });
+
+  // Switch walletFiatValues (as loc.json sets it) with wallet-api's feature fiatValues on: the value of the typed amount in
+  // the display currency (CHF) below the field, and the values of the prepare answer on the review and the sent payment.
+  test('shows the fiat values of the amount, the review and the sent payment', async ({ page }) => {
+    await openLoadedWallet(page, { prepare: true, submit: 'ok', fiat: true });
+    const amount = await openSendAmount(page);
+    // walletBtcAmount as loc.json sets it: the amount is typed in BTC, and the value is asked for its whole sats.
+    await amount.getByLabel('Amount (BTC)').fill(SEND_AMOUNT_BTC);
+    // A regtest wallet: wallet-api marks the values as test values, shown with the hint of the wallet card.
+    const hint = 'Test value at the Bitcoin price';
+    const amountFiat = amount.getByTestId('passkey-amount-fiat');
+    await expect(amountFiat).toHaveText(`≈ CHF ${SEND_FIAT_VALUE}${hint}`);
+    await shot(page, 'passkey-send-amount-fiat.png');
+    // The same sats in the other unit have the same value.
+    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await expect(amount.getByLabel('Amount (sats)')).toHaveValue(String(SEND_AMOUNT));
+    await expect(amountFiat).toHaveText(`≈ CHF ${SEND_FIAT_VALUE}${hint}`);
+    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    await expect(amount.getByLabel('Amount (BTC)')).toHaveValue(SEND_AMOUNT_BTC);
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const review = page.getByTestId('passkey-send-review');
+    await expect(review.getByText(`${SEND_AMOUNT_BTC} BTC`, { exact: true })).toBeVisible();
+    await expect(review.getByTestId('passkey-review-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}`);
+    await expect(review.getByTestId('passkey-review-fee-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.fee}`);
+    await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+    await shot(page, 'passkey-send-review-fiat.png');
+    await review.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByText('Payment sent', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-send-done-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}`);
+    await shot(page, 'passkey-send-done-fiat.png');
   });
 
   test('shows a payment that was already submitted', async ({ page }) => {
