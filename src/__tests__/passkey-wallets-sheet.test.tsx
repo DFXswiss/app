@@ -177,7 +177,7 @@ describe('walletMessage and addressLines', () => {
       'This passkey cannot encrypt keys on this device.',
     );
     // Anything else shows the general message, never the untranslated text of the service.
-    const general = 'Something went wrong. Please try again.';
+    const general = 'Something went wrong. Your bitcoin is safe. Please try again.';
     expect(walletMessage(new Error('Something else'))).toBe(general);
     expect(walletMessage(Object.assign(new Error('Unknown code'), { code: 'Other' }))).toBe(general);
     expect(walletMessage({ code: 'constructor' })).toBe(general);
