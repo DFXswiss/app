@@ -2302,8 +2302,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     the key Active without an approval, and the gate signs in with it at once (enrollment, then login signature).
   - A revoked key: the person adds a new YubiKey through the helper as the first key again; the revoked row stays.
   - The revoked YubiKey stays plugged in (with a genuine test-chain attestation): its registration answers
-    `HardwareKeyAlreadyRegistered` (409), "This is not your registered YubiKey", no new `hardware_key` row, no login
-    row. The stand-in then answers with a genuine new YubiKey, and the re-check of that screen signs in by itself:
+    `HardwareKeyAlreadyRegistered` (409), "This is not your registered YubiKey" without the link to `/hardware-key/add`
+    (that page would refuse it as well), no new `hardware_key` row, no login row. The stand-in then answers with a genuine new YubiKey, and the re-check of that screen signs in by itself:
     a new `Active` row with its login row, the revoked row unchanged.
   - A YubiKey planted `Active` on another staff account, plugged in for an account with its own active key: the login
     answers `HardwareKeyNotRegistered` and the sign-in registers nothing (owner decision 2026-12-12: no further key on
@@ -2337,6 +2337,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     registers the helper's new YubiKey (test-chain attestation): an `Active` row with one `Registered` event, the old
     key unchanged. "Continue" opens the staff sign-in, which proves with the new key by itself (login row of the new
     key, none of the old one).
+  - An account whose keys are WebAuthn credentials only (one planted), on a computer with the helper: the sign-in
+    signs and registers nothing ("This is not your registered YubiKey", "Try again", no add button, no enrollment
+    request, no row, no login row; owner decision 2026-12-12); its link opens `/hardware-key/add`, whose click
+    registers the helper's YubiKey (one `Registered` event), and "Continue" proves through the helper with it; the
+    WebAuthn credential stays `Active`.
   - A helper that refuses the signature with an error status: its own screen, asked again only with "Try again".
   - The end of the sign-in token with "Sign in again", and the renewal shortly before the proof runs out. These two
     move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not prove

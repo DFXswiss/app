@@ -442,6 +442,18 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-23-already-registered-webauthn.png');
   });
 
+  // a revoked YubiKey cannot be added on /hardware-key/add either: the wrong-key screen does not name that page
+  test('24 a revoked YubiKey is plugged in', async ({ page }) => {
+    await openGate(
+      page,
+      { helper: 'other-key', verifyCode: 'HardwareKeyRevoked', verifyStatus: 403 },
+      'Das ist nicht dein registrierter YubiKey',
+    );
+    await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toHaveCount(0);
+    await shot(page, 'hardware-key-24-wrong-key-revoked.png');
+  });
+
   test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
     await installSyntheticApi(page, WEBAUTHN);
     await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);

@@ -24,12 +24,13 @@ import { HardwareKeyErrorCode, HardwareKeyNextStep, HardwareKeyPath, useHardware
 import { useNavigation } from './navigation.hook';
 
 // The staff YubiKey proof in front of the staff screens (backend docs/hardware-key-login.md). The local signing helper
-// comes first: when it answers, the whole proof - and, when the account has no key on the helper path yet (no key at
-// all, or WebAuthn credentials only), the registration of its YubiKey - runs without a touch, a prompt or a click. Only
-// when the helper does not answer does the gate fall back to WebAuthn in the browser: one button, one touch. A person
-// registered on one path adds the key on the path that is available, and no screen waits for an approval or for a proof
-// with another key. A further YubiKey of an account with a key on that path (a replacement after a lost one, a second
-// key) is never added here (owner decision 2026-12-12): that happens on /hardware-key/add.
+// comes first: when it answers, the whole proof - and, for an account without any active key, the registration of its
+// first YubiKey - runs without a touch, a prompt or a click. Only when the helper does not answer does the gate fall back
+// to WebAuthn in the browser: one button, one touch; an account whose keys are on the helper path only adds its YubiKey
+// for this browser there. No screen waits for an approval or for a proof with another key. Through the helper the
+// sign-in adds no further YubiKey to an account that has a key (owner decision 2026-12-12), also not for an account
+// whose keys are WebAuthn credentials only: that happens on /hardware-key/add. Only the account's own Pending key is
+// still registered here, which activates it.
 export type HardwareKeyGateStep =
   | 'checking' // asking the API whether this session needs a hardware-key proof
   | 'open' // no proof needed (or proven): the staff screen shows
@@ -69,6 +70,9 @@ interface GateState {
   errorKind?: HardwareKeyGateErrorKind;
   // 'cancelled': the cancelled touch was a registration. "Try again" touches for the registration again
   cancelledRegistration?: boolean;
+  // 'wrong-key': the YubiKey is no key of any account yet, so /hardware-key/add can add it. False for a YubiKey that is
+  // registered already (revoked, rejected, or a key of another account), which that page would refuse as well
+  addable?: boolean;
 }
 
 // How often the gate looks again by itself while it waits for something outside the page. A WebAuthn screen is never
@@ -185,6 +189,7 @@ export interface HardwareKeyGate {
   accountHasKey?: boolean;
   errorKind?: HardwareKeyGateErrorKind;
   cancelledRegistration?: boolean;
+  addable?: boolean;
   confirm: () => void; // WebAuthn: touch to sign in
   register: () => void; // WebAuthn: touch to add the YubiKey and sign in
   retry: () => void;
@@ -299,7 +304,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           // after a touch ('confirm' reaches this point only with a refusal of the verification; confirm() handles a
           // refusal of the login options itself): the touched key is not one of the account's. Else the keys of the
           // account changed since the status: the next try reads it again
-          if (action === 'confirm') return update({ step: 'wrong-key' });
+          // only a credential the API does not know at all (NotRegistered) can be added on /hardware-key/add
+          if (action === 'confirm')
+            return update({ step: 'wrong-key', addable: apiError.code === HardwareKeyErrorCode.NOT_REGISTERED });
           retryAction.current = 'run';
           return update({ step: 'error', errorKind: 'network' });
         case HardwareKeyErrorCode.ATTESTATION_INVALID:
@@ -390,13 +397,14 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     [api],
   );
 
-  // The YubiKey in the helper cannot prove for this account (revoked, rejected, or a key of another account): another
-  // YubiKey has to be plugged in. The helper answers, so this stays on the helper path (WebAuthn only when the helper
-  // does not answer); the wrong-key screen re-checks by itself.
+  // The YubiKey in the helper cannot prove for this account (no key of the account, or revoked, rejected, or a key of
+  // another account): another YubiKey has to be plugged in. The helper answers, so this stays on the helper path
+  // (WebAuthn only when the helper does not answer); the wrong-key screen re-checks by itself. addable: the YubiKey is
+  // no key of any account, so the screen may name /hardware-key/add; a registered one would be refused there as well.
   const otherKey = useCallback(
-    (helper: HardwareKeyHelperStatus) => {
+    (helper: HardwareKeyHelperStatus, addable: boolean) => {
       refusedFingerprint.current = helper.fingerprint;
-      return update({ step: 'wrong-key' });
+      return update({ step: 'wrong-key', addable });
     },
     [update],
   );
@@ -424,14 +432,16 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
               await registerWithHelper(guard);
             } catch (r) {
               // registered already: revoked, rejected, or a key of another account
-              if (codeOf(r) === HardwareKeyErrorCode.ALREADY_REGISTERED) return otherKey(helper);
+              if (codeOf(r) === HardwareKeyErrorCode.ALREADY_REGISTERED) return otherKey(helper, false);
               // a refused registration: its own screen, as for the registration of run()
               if (REGISTRATION_REFUSAL_CODES.includes(codeOf(r) as string)) return fail(r, 'register');
               throw r;
             }
             continue;
           }
-          if (OTHER_KEY_CODES.includes(code as string)) return otherKey(helper);
+          // NotRegistered: no key of any account, /hardware-key/add can add it; Rejected, Revoked: an admin decided
+          if (OTHER_KEY_CODES.includes(code as string))
+            return otherKey(helper, code === HardwareKeyErrorCode.NOT_REGISTERED);
           throw e;
         }
       }
@@ -501,20 +511,25 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         )
           return;
 
-        if (nextStep === HardwareKeyNextStep.REGISTER || !paths.includes(HardwareKeyPath.PIV)) {
-          // no key of the account on the helper path (no key at all, or WebAuthn credentials only): the helper adds its
-          // YubiKey - adding a key is free - and signs in with it, without a touch or a click
+        if (nextStep === HardwareKeyNextStep.REGISTER) {
+          // no active key of the account at all: the helper adds its YubiKey as the first key and signs in with it,
+          // without a touch or a click
           update({ step: 'working' });
           try {
             await registerWithHelper(guard);
           } catch (e) {
-            // a YubiKey registered already (revoked, rejected, of another account): another YubiKey has to be plugged in,
-            // also for an account without any key; the wrong-key screen re-checks by itself
-            if (codeOf(e) === HardwareKeyErrorCode.ALREADY_REGISTERED) return otherKey(helper);
+            // a YubiKey registered already (revoked, rejected, of another account): another YubiKey has to be plugged in;
+            // the wrong-key screen re-checks by itself and names no page that would refuse it as well
+            if (codeOf(e) === HardwareKeyErrorCode.ALREADY_REGISTERED) return otherKey(helper, false);
             return fail(e, 'register');
           }
           return await loginWithHelper(guard, helper);
         }
+
+        // the account has keys, none on the helper path (WebAuthn credentials only): the helper's YubiKey cannot sign in,
+        // and the sign-in adds no further key (owner decision 2026-12-12); /hardware-key/add adds it, also with the first
+        // factor
+        if (!paths.includes(HardwareKeyPath.PIV)) return otherKey(helper, true);
 
         // from here on the sign-in runs: a quiet re-check shows it, which also ends the automatic re-checks
         update({ step: 'working' });
@@ -675,6 +690,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     accountHasKey: state.accountHasKey,
     errorKind: state.errorKind,
     cancelledRegistration: state.cancelledRegistration,
+    addable: state.addable,
     confirm: () => void confirm(),
     register: () => void register(),
     retry,

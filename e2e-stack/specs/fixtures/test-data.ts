@@ -71,6 +71,8 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   67: 'Compliance',
   68: 'Compliance',
   69: 'Compliance',
+  // 35: an account whose keys are WebAuthn credentials only, on a computer with the helper
+  35: 'Compliance',
   // 38 and 39: the switch-off cases of a client-side navigation from the sitemap (api-switch-off)
   38: 'Admin',
   39: 'Admin',

@@ -150,7 +150,9 @@ function useStepContent(gate: Gate): StepContent | undefined {
         ? {
             title: t('This is not your registered YubiKey'),
             text: t('The YubiKey you touched is not registered for your account. Use your registered YubiKey.'),
-            details: furtherKey,
+            // the page for a further YubiKey only for a YubiKey it can add: one registered already (revoked, rejected,
+            // or of another account) would be refused there as well
+            details: gate.addable ? furtherKey : undefined,
             primary: { label: t('Try again'), onClick: gate.confirm },
           }
         : {
@@ -158,8 +160,9 @@ function useStepContent(gate: Gate): StepContent | undefined {
             text: t(
               'The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.',
             ),
-            // a YubiKey that is no key of the account is not added here (owner decision 2026-12-12)
-            details: furtherKey,
+            // a YubiKey that is no key of the account is not added here (owner decision 2026-12-12); as above, the page
+            // is named only for a YubiKey it can add
+            details: gate.addable ? furtherKey : undefined,
             primary: { label: t('Try again'), onClick: gate.retry },
           };
 
