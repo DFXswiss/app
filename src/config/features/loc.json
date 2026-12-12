@@ -12,5 +12,6 @@
   "walletCreateOnError": true,
   "walletReload": true,
   "walletTradePages": true,
-  "walletBtcAmount": true
+  "walletBtcAmount": true,
+  "walletBitcoinCancel": true
 }
