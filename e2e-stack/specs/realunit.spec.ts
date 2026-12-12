@@ -33,6 +33,8 @@ import {
   queryRows,
   required,
   test,
+  TRANSACTIONS_PAUSED,
+  withDb,
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
 
@@ -929,6 +931,61 @@ test.describe('RealUnit area', () => {
     await expect(page.getByText('From must not be after to')).toBeVisible();
 
     assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The export paused on purpose: the API's runtime switch (setting `disabledProcess`, reloaded every 30 s) lists
+  // RealUnitCustomerExport, as on staging and production, so the panel shows the paused answer of the real API.
+  test('/realunit/compliance shows the paused customer export', async ({ page }) => {
+    test.setTimeout(300_000); // two waits of up to 120 s for the process map below
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const exportStatus = async (): Promise<number> => {
+      let status = 0;
+      await apiGet('realunit/compliance/customers/export?from=2000-01-01&to=2000-01-01', {
+        jwt,
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      return status;
+    };
+    const before = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = 'disabledProcess'`);
+
+    await withDb((client) =>
+      client.query(
+        `INSERT INTO setting (key, value) VALUES ('disabledProcess', $1)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [JSON.stringify(['RealUnitCustomerExport'])],
+      ),
+    );
+    try {
+      await expect.poll(exportStatus, { timeout: 120000, intervals: [2500] }).toBe(503);
+
+      await openScreen(page, '/realunit/compliance', jwt);
+      await page.getByLabel('From').fill('2000-01-01');
+      await page.getByLabel('Until').fill('2000-01-31');
+      const answered = page.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith('/v1/realunit/compliance/customers/export'),
+      );
+      await page.getByRole('button', { name: 'Download CSV' }).click();
+
+      const answer = await answered;
+      expect(answer.status(), 'GET compliance/customers/export answered 503').toBe(503);
+      const body = (await answer.json()) as { code?: string; message?: string };
+      expect(body.code).toBe(TRANSACTIONS_PAUSED);
+      await expect(page.getByText(required(body.message, 'the paused answer carries a message'))).toBeVisible();
+      // the clerk can try again once the export is back
+      await expect(page.getByRole('button', { name: 'Download CSV' })).toBeEnabled();
+    } finally {
+      await withDb((client) =>
+        before
+          ? client.query(`UPDATE setting SET value = $1 WHERE key = 'disabledProcess'`, [before.value])
+          : client.query(`DELETE FROM setting WHERE key = 'disabledProcess'`),
+      );
+      await expect.poll(exportStatus, { timeout: 120000, intervals: [2500] }).toBe(200);
+    }
+
+    // the one 503 of the download leaves its browser line
+    assertNoErrors(pageErrors, withoutCounted503(consoleErrors, 1));
   });
 
   test('/realunit/compliance/user/:id with implausible id shows clean ErrorHint', async ({ page }) => {

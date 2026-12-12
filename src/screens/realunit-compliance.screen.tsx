@@ -21,6 +21,14 @@ import {
 
 type PendingConfirm = { type: 'row'; id: number } | { type: 'all' };
 
+declare global {
+  interface Window {
+    // Handbook and visual gate only (never in a production build): shows the screen of a build with the switch
+    // realunitCustomerExport off. It can only switch the export panel off, never on.
+    __dfxHandbookCustomerExportOff?: boolean;
+  }
+}
+
 export default function RealunitComplianceScreen(): JSX.Element {
   useRealunitGuard();
 
@@ -253,7 +261,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
         {error && <ErrorHint message={error} />}
       </div>
 
-      {FeatureFlags.realunitCustomerExport && <CustomerExportPanel />}
+      {FeatureFlags.realunitCustomerExport && !handbookExportOff() && <CustomerExportPanel />}
 
       {isLoading && <StyledLoadingSpinner size={SpinnerSize.LG} />}
 
@@ -413,4 +421,8 @@ export default function RealunitComplianceScreen(): JSX.Element {
       />
     </div>
   );
+}
+
+function handbookExportOff(): boolean {
+  return process.env.NODE_ENV !== 'production' && window.__dfxHandbookCustomerExportOff === true;
 }
