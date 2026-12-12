@@ -174,6 +174,7 @@ import PasskeyDesk, {
   enabledFamilies,
   followPortfolio,
 } from '../components/home/wallet/passkey-desk';
+import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -414,7 +415,7 @@ async function confirmWarningsAndReveal(): Promise<void> {
 
 describe('PasskeyDesk', () => {
   beforeEach(() => {
-    // These cases cover the balance chart of a build with the switch walletPortfolio off (Staging, Production);
+    // These cases cover the balance chart of a build with the switch walletPortfolio off;
     // the portfolio cases below switch it on.
     FeatureFlags.walletPortfolio = false;
     jest.useRealTimers();
@@ -566,6 +567,42 @@ describe('PasskeyDesk', () => {
     mockNavigate.mockClear();
     fireEvent.click(within(list).getByRole('button'));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/q1');
+  });
+
+  it('opens Cancel payment of a payment wallet-api calls cancellable on its transaction page', async () => {
+    const original = FeatureFlags.walletBitcoinCancel;
+    (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
+    try {
+      const sent = {
+        txid: 'c1',
+        prepareId: 'prep-c1',
+        status: 'broadcast',
+        amount: 5000,
+        fee: 141,
+        destination: PAY,
+        createdAt: '2026-12-08T00:00:00.000Z',
+        broadcastAt: '2026-12-08T00:00:01.000Z',
+        confirmedAt: null,
+        blockHeight: null,
+        attempts: 1,
+        reason: null,
+        replacesTxid: null,
+        cancellable: true,
+        cancellation: null,
+      };
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+        ...(await account(2)(body)),
+        outgoing: [sent],
+      }));
+      open();
+      await renderDesk();
+      const list = await screen.findByTestId('passkey-outgoing');
+      mockNavigate.mockClear();
+      fireEvent.click(within(list).getByRole('button', { name: 'Cancel payment' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { cancel: true } });
+    } finally {
+      (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
+    }
   });
 
   it('asks wallet-api again while it is still syncing, a bounded number of times, and stops on unmount', async () => {
@@ -1834,7 +1871,9 @@ describe('PasskeyDesk', () => {
     expect(dialog).not.toHaveTextContent('AccountRateLimited');
     mockGetAccount.mockRejectedValueOnce(refusal('BadRequest'));
     await click('Reload data');
-    await waitFor(() => expect(dialog).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.'));
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.'),
+    );
     expect(dialog).not.toHaveTextContent('BadRequest');
   });
 
@@ -3091,6 +3130,24 @@ describe('PasskeyDesk', () => {
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
   });
 
+  // The end of the wallet-api session follows the closed session (passkey-guard.test.ts).
+  it('signs out: locks the wallet with the sign-out sentence and ends the passkey DFX session', async () => {
+    const keys = ring();
+    open(keys);
+    mockDisconnect.mockRejectedValueOnce(new Error('offline'));
+    await renderDesk();
+    await click('Settings');
+    expect(screen.getByRole('button', { name: 'Sign out' })).toHaveTextContent(
+      'Locks the wallet. Your passkey opens it again.',
+    );
+    await click('Sign out');
+    expect(keys.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(getWalletLockReason()).toBe('signed-out');
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+    setWalletLockReason(undefined);
+  });
+
   it('revokes with the wallet token, closes the wallet and reports it', async () => {
     const keys = ring();
     // The desk works on the live session, which carries the discovered receive index after loading.
@@ -3234,7 +3291,9 @@ describe('PasskeyDesk', () => {
     await click(/Open your wallet outside DFX/);
     const settings = screen.getByRole('dialog', { name: 'Settings' });
     // An error of this device shows the general sentence (M-14), never its raw message.
-    expect(within(settings).getByRole('alert')).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
+    expect(within(settings).getByRole('alert')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
     expect(within(settings).getByRole('alert')).not.toHaveTextContent('The key ring has been wiped');
     expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
   });
@@ -3820,7 +3879,7 @@ describe('PasskeyDesk', () => {
   });
 });
 
-// The switch walletPortfolio on (Develop, local runs): total, chart and asset list come from the pre-computed
+// The switch walletPortfolio on (all environments): total, chart and asset list come from the pre-computed
 // portfolio of wallet-api, read as soon as the session is open.
 describe('PasskeyDesk with the portfolio', () => {
   const mockGetPortfolio = jest.fn();
