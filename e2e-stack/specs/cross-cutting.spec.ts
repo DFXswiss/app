@@ -276,41 +276,47 @@ test.describe('Cross-cutting', () => {
 
     // languageFromAccount (on in loc.json): the link's lang for its visit, else the account's language, else the
     // browser's (en-US here); nothing of it is kept on the device. The home tiles show the language in their image.
-    test('the language comes from the link, the account or the browser, and stays off the device', async ({ page }) => {
-      const user = await createUser({ tag: 'cc-lang-account', language: 'FR' });
-      const homeTile = (language: string) => page.locator(`img[src$="/kaufen_${language}.jpg"]`);
+    test.describe('from the account', () => {
+      test.use({ locale: 'en-US' });
 
-      // A language an earlier version stored is removed at the start and does not apply.
-      await page.goto('/');
-      await page.evaluate(() => {
-        window.localStorage.setItem('dfx.srv.language', 'DE');
-        window.localStorage.setItem('i18nextLng', 'de');
-        window.localStorage.setItem('dfx.srv.queryParams', JSON.stringify({ lang: 'de' }));
+      test('the language comes from the link, the account or the browser, and stays off the device', async ({
+        page,
+      }) => {
+        const user = await createUser({ tag: 'cc-lang-account', language: 'FR' });
+        const homeTile = (language: string) => page.locator(`img[src$="/kaufen_${language}.jpg"]`);
+
+        // A language an earlier version stored is removed at the start and does not apply.
+        await page.goto('/');
+        await page.evaluate(() => {
+          window.localStorage.setItem('dfx.srv.language', 'DE');
+          window.localStorage.setItem('i18nextLng', 'de');
+          window.localStorage.setItem('dfx.srv.queryParams', JSON.stringify({ lang: 'de' }));
+        });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        await expect.poll(() => storedLanguage(page), { timeout: 15000 }).toEqual(NO_STORED_LANGUAGE);
+
+        // The link's language applies to its visit and is not kept for the next one.
+        await page.goto('/?lang=de');
+        await expect(homeTile('de')).toBeVisible({ timeout: 20000 });
+        await expectParamStripped(page, 'lang');
+        expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
+        await page.goto('/');
+        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+
+        // Signed in, the account's language applies; after logout the browser's applies again.
+        await openScreen(page, '/settings', user.jwt);
+        await expect(page.getByText('Paramètres', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+        await expect(page.getByText('Langue', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+        expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
+
+        await openNavMenu(page);
+        await page.getByRole('button', { name: 'Logout' }).click();
+        await expect.poll(async () => await authToken(page), { timeout: 15000 }).toBeFalsy();
+        await page.goto('/');
+        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
       });
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
-      await expect.poll(() => storedLanguage(page), { timeout: 15000 }).toEqual(NO_STORED_LANGUAGE);
-
-      // The link's language applies to its visit and is not kept for the next one.
-      await page.goto('/?lang=de');
-      await expect(homeTile('de')).toBeVisible({ timeout: 20000 });
-      await expectParamStripped(page, 'lang');
-      expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
-      await page.goto('/');
-      await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
-
-      // Signed in, the account's language applies; after logout the browser's applies again.
-      await openScreen(page, '/settings', user.jwt);
-      await expect(page.getByText('Paramètres', { exact: true }).first()).toBeVisible({ timeout: 20000 });
-      await expect(page.getByText('Langue', { exact: true }).first()).toBeVisible({ timeout: 15000 });
-      expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
-
-      await openNavMenu(page);
-      await page.getByRole('button', { name: 'Logout' }).click();
-      await expect.poll(async () => await authToken(page), { timeout: 15000 }).toBeFalsy();
-      await page.goto('/');
-      await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
-      expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
     });
   });
 

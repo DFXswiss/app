@@ -253,10 +253,13 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   signed-in DFX account, else the browser's. A choice while signed in updates the account (`PUT /v2/user`) and applies;
   a choice before sign-in applies only on that page. The app neither reads nor writes `dfx.srv.language`, keeps no
   `lang` in `dfx.srv.queryParams` and lets the i18next detector cache nothing (`i18nextLng`), and it removes such a
-  value an earlier build left at the start. When it is off, the app keeps the language there as before. It has no route,
-  menu entry or backend request of its own; `src/__tests__/settings-context-coverage.test.tsx`,
-  `src/__tests__/store.hook.test.ts` and `src/__tests__/translations-setup.test.ts` test both positions, and
-  `e2e-stack/specs/cross-cutting.spec.ts` (Language switching) tests it on.
+  value an earlier build left at the start. The standalone app alone removes `i18nextLng` (`boot-standalone.ts`): the
+  widget and the library run on the host page's origin, where that key may belong to the host page's own i18next, and
+  leave it alone (SEC-076). When it is off, the app keeps the language there as before. It has no route, menu entry or
+  backend request of its own; `src/__tests__/settings-context-coverage.test.tsx`, `src/__tests__/store.hook.test.ts`,
+  `src/__tests__/translations-setup.test.ts` and `src/__tests__/app-handling-context.test.tsx` test both positions,
+  `src/__tests__/boot-standalone.test.ts` and `src/__tests__/app-widget-rerender.test.tsx` the standalone and the widget
+  start, and `e2e-stack/specs/cross-cutting.spec.ts` (Language switching) tests it on.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

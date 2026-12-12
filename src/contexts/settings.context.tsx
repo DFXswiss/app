@@ -245,6 +245,9 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
       store,
       infoBanner,
       languages,
+      // changeLanguage keeps the account's language with a choice: a context made before a sign-in or a logout
+      // would keep the earlier account's language, and the choice would end at once
+      user,
     ],
   );
 

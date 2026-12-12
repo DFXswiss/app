@@ -319,6 +319,40 @@ describe('SettingsContextProvider', () => {
       expect(mockStoredLanguageSet).not.toHaveBeenCalled();
     });
 
+    it('keeps a choice made after a logout that changed neither language nor currency', async () => {
+      mockBrowserLang.mockReturnValue('en');
+      mockUser = { language: en };
+      const view = await renderSettings();
+      expect(settings.language).toBe(en);
+
+      // the logout leaves the language as it was (account and browser both English)
+      mockUser = undefined;
+      await rerender(view);
+      expect(settings.language).toBe(en);
+
+      act(() => settings.changeLanguage(de as never));
+      await rerender(view);
+
+      expect(settings.language).toBe(de);
+      expect(mockStoredLanguageSet).not.toHaveBeenCalled();
+    });
+
+    it('keeps a choice made right after a sign-in that changed neither language nor currency', async () => {
+      mockBrowserLang.mockReturnValue('en');
+      const view = await renderSettings();
+      expect(settings.language).toBe(en);
+
+      mockUser = { language: en };
+      await rerender(view);
+      expect(settings.language).toBe(en);
+
+      act(() => settings.changeLanguage(de as never));
+      await rerender(view);
+
+      expect(settings.language).toBe(de);
+      expect(mockUpdateLanguage).toHaveBeenCalledWith(de);
+    });
+
     it('sends a choice while signed in to the account and keeps it until the account has it', async () => {
       mockUser = { language: en };
       const view = await renderSettings();

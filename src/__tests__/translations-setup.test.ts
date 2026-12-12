@@ -1,5 +1,7 @@
-// setupLanguages: the language detector of i18next caches the language in localStorage (i18nextLng) unless the
-// switch languageFromAccount is on, which keeps the language off the device.
+// setupLanguages and removeCachedLanguage: the language detector of i18next caches the language in localStorage
+// (i18nextLng) unless the switch languageFromAccount is on, which keeps the language off the device. setupLanguages
+// runs in every build (App.tsx), the widget's included, so it never touches storage; only the standalone start
+// removes a cached value (boot-standalone.ts).
 
 const mockFeatureFlags = { languageFromAccount: true };
 const mockInit = jest.fn();
@@ -16,9 +18,9 @@ jest.mock('i18next', () => {
 // safe-storage reports failures through client-error, whose imports Jest cannot load here
 jest.mock('../util/client-error', () => ({ reportClientError: jest.fn() }));
 
-import { DETECTOR_LANGUAGE_KEY, setupLanguages } from '../translations';
+import { DETECTOR_LANGUAGE_KEY, removeCachedLanguage, setupLanguages } from '../translations';
 
-describe('setupLanguages', () => {
+describe('translations', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
@@ -30,27 +32,47 @@ describe('setupLanguages', () => {
     expect(DETECTOR_LANGUAGE_KEY).toBe('i18nextLng');
   });
 
-  it('removes the cached language and lets the detector read only the browser while languageFromAccount is on', () => {
-    mockFeatureFlags.languageFromAccount = true;
+  describe('setupLanguages', () => {
+    it('lets the detector read only the browser and cache nothing, and leaves storage alone, while on', () => {
+      mockFeatureFlags.languageFromAccount = true;
 
-    setupLanguages();
+      setupLanguages();
 
-    expect(localStorage.getItem(DETECTOR_LANGUAGE_KEY)).toBeNull();
-    expect(localStorage.getItem('other')).toBe('1');
-    expect(mockInit).toHaveBeenCalledWith(
-      expect.objectContaining({ detection: { order: ['navigator', 'htmlTag'], caches: [] }, nsSeparator: '>' }),
-    );
+      expect(localStorage.getItem(DETECTOR_LANGUAGE_KEY)).toBe('de');
+      expect(mockInit).toHaveBeenCalledWith(
+        expect.objectContaining({ detection: { order: ['navigator', 'htmlTag'], caches: [] }, nsSeparator: '>' }),
+      );
+    });
+
+    it('keeps the default detection while languageFromAccount is off', () => {
+      mockFeatureFlags.languageFromAccount = false;
+
+      setupLanguages();
+
+      expect(localStorage.getItem(DETECTOR_LANGUAGE_KEY)).toBe('de');
+      expect(mockInit).toHaveBeenCalledWith(expect.not.objectContaining({ detection: expect.anything() }));
+      expect(mockInit.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ resources: expect.any(Object), interpolation: { escapeValue: false } }),
+      );
+    });
   });
 
-  it('keeps the cached language and the default detection while languageFromAccount is off', () => {
-    mockFeatureFlags.languageFromAccount = false;
+  describe('removeCachedLanguage', () => {
+    it('removes the cached language, and nothing else, while languageFromAccount is on', () => {
+      mockFeatureFlags.languageFromAccount = true;
 
-    setupLanguages();
+      removeCachedLanguage();
 
-    expect(localStorage.getItem(DETECTOR_LANGUAGE_KEY)).toBe('de');
-    expect(mockInit).toHaveBeenCalledWith(expect.not.objectContaining({ detection: expect.anything() }));
-    expect(mockInit.mock.calls[0][0]).toEqual(
-      expect.objectContaining({ resources: expect.any(Object), interpolation: { escapeValue: false } }),
-    );
+      expect(localStorage.getItem(DETECTOR_LANGUAGE_KEY)).toBeNull();
+      expect(localStorage.getItem('other')).toBe('1');
+    });
+
+    it('keeps the cached language while languageFromAccount is off', () => {
+      mockFeatureFlags.languageFromAccount = false;
+
+      removeCachedLanguage();
+
+      expect(localStorage.getItem(DETECTOR_LANGUAGE_KEY)).toBe('de');
+    });
   });
 });
