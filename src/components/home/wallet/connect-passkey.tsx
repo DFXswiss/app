@@ -232,6 +232,11 @@ export default function ConnectPasskey(
     setPaymentTxid(txid);
     navigate(walletTxPath(txid), { replace: true, state: null });
   }, [startCancel, payment, txid]);
+  // Only while its page stays: ConnectPasskey stays mounted across the /wallet routes, and the remembered id is also the
+  // id of the payment's merged-history row, which must open its history entry once the visitor left the page.
+  useEffect(() => {
+    if (paymentTxid !== undefined && paymentTxid !== txid) setPaymentTxid(undefined);
+  }, [paymentTxid, txid]);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const lockReason = useSyncExternalStore(subscribeWalletLockReason, getWalletLockReason, getWalletLockReason);
   const [report, setReport] = useState<PlatformReport | undefined>();

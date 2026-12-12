@@ -14,7 +14,10 @@
  * They run with opaque transaction links on: the app's switch `walletOpaqueTxIds` is on in dev.json and wallet-api in
  * DEV has `opaqueHistoryIds` on (DFXswiss/wallet-api#146), so Cancel payment opens the transaction page as
  * /wallet/tx/<historyId>, wallet-api's opaque id of the payment's history entry, and the txid is in no URL
- * (e2e-stack/specs/passkey-tx-links.spec.ts covers the links themselves).
+ * (e2e-stack/specs/passkey-tx-links.spec.ts covers the links themselves). With the merged history of the DEV build
+ * (`walletBusinessHistory`, wallet-api's `dfxHistory`), a tap on a payment of Outgoing payments opens its Bitcoin page
+ * («Sent Bitcoin») under the same opaque id, and once that page is left, the payment's merged history row opens its
+ * history entry («Sent»).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -189,6 +192,47 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
       timeout: 60_000,
     });
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+  });
+
+  test('a tap on an unconfirmed payment opens its Bitcoin page by its opaque id, and its merged history row its entry', async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    const { txid } = await walletWithUnconfirmedPayment(page, 'E2E outgoing tap wallet');
+
+    // The merged history (walletBusinessHistory of the DEV build, dfxHistory of wallet-api in DEV) holds the payment
+    // once the sync service has read it from the mempool, titled «Sent»; the Bitcoin history then holds it too.
+    const history = page.getByRole('region', { name: 'History' });
+    const sentRow = history.getByRole('button').filter({ hasText: 'Sent' });
+    await reloadUntilShown(page, sentRow, 180_000);
+
+    // A tap on the payment in Outgoing payments opens its Bitcoin page («Sent Bitcoin», the txid among its facts), not
+    // the merged entry of the same id, under wallet-api's opaque id: the txid is in no URL.
+    const payment = page
+      .getByTestId('passkey-outgoing')
+      .getByRole('button')
+      .filter({ hasText: 'Sent, waiting for confirmation' });
+    await expect(payment).toBeVisible({ timeout: 30_000 });
+    await payment.click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin', exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    const historyId = lastSegment(page);
+    expect(historyId).toMatch(HISTORY_ID);
+    expect(page.url()).not.toContain(txid);
+    await expect(page.getByText(txid, { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Chain transactions' })).toHaveCount(0);
+
+    // Back on the desk the tab forgets the tap: the merged history row of the same payment, under the same opaque id,
+    // opens its history entry («Sent», the txid under «Chain transactions»), without a reload.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expectDesk(page);
+    await sentRow.click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sent', exact: true })).toBeVisible({ timeout: 30_000 });
+    expect(lastSegment(page)).toBe(historyId);
+    await expect(
+      page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true }),
+    ).toBeVisible();
   });
 
   test('a cancellation whose submit got no answer is submitted again with Try again, never a new one', async ({

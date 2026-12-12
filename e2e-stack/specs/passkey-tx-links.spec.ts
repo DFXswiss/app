@@ -2,7 +2,8 @@
  * Opaque transaction links of the passkey wallet against the real wallet-api (app switch `walletOpaqueTxIds`, on in
  * dev.json and loc.json; wallet-api feature `opaqueHistoryIds`, DFXswiss/wallet-api#146). While both are on, a
  * transaction opens as /wallet/tx/<historyId>, wallet-api's opaque id of its history entry, never with its txid, and an
- * old /wallet/tx/<txid> link opens no transaction page but the wallet home.
+ * old /wallet/tx/<txid> link opens no transaction page but the wallet home (the merged history answers
+ * HistoryEntryNotFound for it, and the Bitcoin page does not look it up).
  *
  * The cases of the "on" position run on the DEV build of the app (scripts/build.sh dev, dev.json) on
  * http://localhost:3003 against wallet-api in its `dev` environment (wallet-api-dev, wallet-sync-dev, wallet-db-dev,
@@ -12,15 +13,22 @@
  * /wallet/tx/<txid> there. The app's switch off is covered by the unit tests (passkey-desk, passkey-tx-detail,
  * passkey-bitcoin); no build of this harness has it off against a wallet-api with the feature on.
  *
+ * The DEV build also has the merged history on (`walletBusinessHistory` in dev.json, `dfxHistory` of wallet-api in
+ * DEV): its desk shows wallet-api's merged history, whose rows open the merged entry page (a received payment titled
+ * «Received», its txid under «Chain transactions»), not the Bitcoin page («Received Bitcoin»). A tap on a payment of
+ * Outgoing payments opens the Bitcoin page under its opaque id (passkey-cancel.spec.ts).
+ *
  * What the tests plant: nothing in wallet-api. The starting state is a payment from the funding wallet of the regtest
  * chain to the address the wallet shows, and the block the test mines. Outcomes are checked on the screen and in the
  * address bar first, then in wallet-api's table of opaque ids (`wallet_history_id`).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * Not covered here: a row without a historyId (an answer of a wallet-api without the feature while the app's switch is
- * on and the config says it is on cannot be produced by the harness); the unit tests show such a row without a page
- * link.
+ * Not covered here (limits of the harness, covered by the unit tests only):
+ * - a row of the Bitcoin history under opaque links (passkey-wallet-history, passkey-desk): the one build with opaque
+ *   links on, the DEV build, shows the merged history instead;
+ * - a row without a historyId (an answer of a wallet-api without the feature while the app's switch is on and the
+ *   config says it is on cannot be produced by the harness); the unit tests show such a row without a page link.
  */
 
 import type { Page } from '@playwright/test';
@@ -98,17 +106,25 @@ test.describe('Passkey wallet transaction links with wallet-api', () => {
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
 
-    // The history row opens the transaction page under wallet-api's opaque id; the txid is in no URL.
+    // The DEV build shows the merged history (walletBusinessHistory on in dev.json, dfxHistory on in wallet-api in DEV):
+    // the row is titled «Received», never «Received Bitcoin» as in the Bitcoin history of the wallet.
     const history = page.getByRole('region', { name: 'History' });
-    const received = history.getByRole('button').filter({ hasText: 'Received Bitcoin' });
-    await reloadUntilShown(page, received, 180_000);
+    const received = history.getByRole('button').filter({ hasText: 'Received' }).filter({ hasText: '+0.0003' });
+    await reloadUntilShown(page, received.filter({ hasNotText: /Pending|Processing/ }), 180_000);
+    await expect(history.getByText('Received Bitcoin')).toHaveCount(0);
+
+    // The row opens its history entry under wallet-api's opaque id; the txid is in no URL.
     await received.click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Received', exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
     const historyId = lastSegment(page);
     expect(historyId).toMatch(HISTORY_ID);
     expect(page.url()).not.toContain(txid);
-    // The page still names the txid, from wallet-api's answer, for the visitor to copy.
-    await expect(page.getByText(txid, { exact: true })).toBeVisible();
+    // The entry still names the txid, from wallet-api's answer, for the visitor to copy.
+    await expect(
+      page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true }),
+    ).toBeVisible();
 
     // Where wallet-api keeps it: the opaque id of this account's entry of that chain transaction.
     const [stored] = await walletDb<{ id: string; entry_key: string }>(
@@ -118,15 +134,21 @@ test.describe('Passkey wallet transaction links with wallet-api', () => {
     );
     expect(stored?.entry_key).toMatch(new RegExp(`^c-.+-${txid}$`));
 
-    // An old link with the txid opens no transaction page: the wallet home replaces it.
+    // An old link with the txid opens no transaction page: the merged history does not hold the txid
+    // (HistoryEntryNotFound), the Bitcoin page does not look it up under opaque links, and the wallet home replaces it.
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
     await openInApp(page, `/wallet/tx/${txid}`);
     await expect(page).toHaveURL(/\/wallet\/?(\?.*)?$/, { timeout: 30_000 });
     await expectDesk(page);
-    await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1, name: /^Received( Bitcoin)?$/ })).toHaveCount(0);
     // The opaque link of the same entry still opens it.
     await openInApp(page, `/wallet/tx/${historyId}`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Received', exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(
+      page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true }),
+    ).toBeVisible();
   });
 });

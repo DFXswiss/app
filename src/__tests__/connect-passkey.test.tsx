@@ -356,7 +356,7 @@ describe('ConnectPasskey', () => {
     };
     // wallet-api's opaque historyId of a Bitcoin payment (opaque links): GET /v1/wallet/history/:id resolves it too,
     // also for a payment that is still in the mempool.
-    const OPAQUE = 'h-0193002d00007000800000000000a1b2';
+    const OPAQUE = 'h-AZMALQAAcACAAAAAAKGy_w';
     const sent = {
       id: OPAQUE,
       kind: 'send',
@@ -439,6 +439,29 @@ describe('ConnectPasskey', () => {
       await act(async () => undefined);
       expect(screen.getByTestId('tx-detail')).toHaveTextContent(OPAQUE);
       expect(getHistoryEntry).not.toHaveBeenCalled();
+    });
+
+    it('forgets the payment of the hand-off once its page is left, so its history row opens the history entry', async () => {
+      mockParams = { txid: OPAQUE };
+      mockPathname = `/wallet/tx/${OPAQUE}`;
+      mockState = { payment: true };
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent(OPAQUE);
+      // Back on the wallet home: ConnectPasskey stays mounted, the route has no id any more.
+      mockParams = {};
+      mockPathname = '/wallet';
+      act(() => setOpenPasskey(session()));
+      await act(async () => undefined);
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+      // The payment's row of the merged history opens the same id without a hand-off: its history entry.
+      mockParams = { txid: OPAQUE };
+      mockPathname = `/wallet/tx/${OPAQUE}`;
+      act(() => setOpenPasskey(session()));
+      await act(async () => undefined);
+      expect(getHistoryEntry).toHaveBeenCalledWith(OPAQUE);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent');
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     });
 
     it('shows the history entry of the same opaque id without the hand-off of Outgoing payments', async () => {

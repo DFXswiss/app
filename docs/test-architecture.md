@@ -1311,12 +1311,19 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   real test.
   `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) the same
   way, on the DEV build against wallet-api in its `dev` environment, because wallet-api's `loc` environment keeps
-  `opaqueHistoryIds` off and has no switch to turn it on; its first case checks both environments. It opens a received
-  payment from the history under its opaque id, finds that id in `wallet_history_id`, and opens the old txid link in the
-  running app (a history entry, not a page load), which leads to the wallet home. A green run does not prove a row
-  without a `historyId` under opaque links (the harness cannot produce one), a payment of the outgoing list under
-  opaque links, nor the app's switch off against a wallet-api with the feature on; the unit tests `passkey-desk`,
-  `passkey-tx-detail`, `passkey-outgoing` and `passkey-wallet-history` cover those from wallet-api's documented answers.
+  `opaqueHistoryIds` off and has no switch to turn it on; its first case checks both environments. The DEV build also
+  shows the merged history (`walletBusinessHistory` in `dev.json`, wallet-api's `dfxHistory` in `dev`), so the case
+  opens a received payment from the merged history (row and page titled «Received», the txid under «Chain
+  transactions») under its opaque id, finds that id in `wallet_history_id`, and opens the old txid link in the running
+  app (a history entry, not a page load): the merged history does not hold it (`HistoryEntryNotFound`), the Bitcoin page
+  does not look it up, and the wallet home replaces it; the opaque link opens the entry again.
+  `e2e-stack/specs/passkey-cancel.spec.ts` taps an unconfirmed payment of Outgoing payments: it opens the Bitcoin page
+  («Sent Bitcoin») under the payment's opaque id, no txid in the URL, and once that page is left the payment's merged
+  history row opens its merged entry («Sent») under the same id. A green run does not prove a row of the Bitcoin
+  history under opaque links (the one build with opaque links on shows the merged history instead), a row without a
+  `historyId` under opaque links (the harness cannot produce one), nor the app's switch off against a wallet-api with
+  the feature on; the unit tests `passkey-desk`, `passkey-tx-detail`, `passkey-outgoing` and `passkey-wallet-history`
+  cover those from wallet-api's documented answers; they are limits of the harness.
   With the app's switch on and wallet-api's off, the loc cases of `passkey-wallet.spec.ts` open transactions under
   their txid as before.
   The case of a failure without a sentence of its own (M-14) makes wallet-api's database refuse the write itself: it
