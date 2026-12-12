@@ -1,7 +1,9 @@
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { ErrorHint } from 'src/components/error-hint';
+import { CustomerExportPanel } from 'src/components/realunit/customer-export-panel';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { RealUnitCustomerListDto, RealUnitNameCheckBatchDto } from 'src/dto/realunit-compliance.dto';
 import { useRealunitGuard } from 'src/hooks/guard.hook';
@@ -18,6 +20,14 @@ import {
 } from 'src/util/realunit-customer-filter';
 
 type PendingConfirm = { type: 'row'; id: number } | { type: 'all' };
+
+declare global {
+  interface Window {
+    // Handbook and visual gate only (never in a production build): shows the screen of a build with the switch
+    // realunitCustomerExport off. It can only switch the export panel off, never on.
+    __dfxHandbookCustomerExportOff?: boolean;
+  }
+}
 
 export default function RealunitComplianceScreen(): JSX.Element {
   useRealunitGuard();
@@ -36,10 +46,10 @@ export default function RealunitComplianceScreen(): JSX.Element {
   const [batch, setBatch] = useState<RealUnitNameCheckBatchDto>();
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>();
   const [isConfirming, setIsConfirming] = useState(false);
-  const lastSearchKeyRef = useRef<string | undefined>();
+  const lastSearchKeyRef = useRef<string | undefined>(undefined);
   const listRequestedRef = useRef(false);
   const listLoadGenerationRef = useRef(0);
-  const pollRef = useRef<ReturnType<typeof setInterval>>();
+  const pollRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const pollInFlightRef = useRef(false);
   const pollGenerationRef = useRef(0);
 
@@ -72,7 +82,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
       })
       .catch((e: Error) => {
         if (generation !== listLoadGenerationRef.current) return;
-        setError(e.message ?? 'Unknown error');
+        setError(e.message || translate('screens/compliance', 'Unknown error'));
       })
       .finally(() => {
         if (generation !== listLoadGenerationRef.current) return;
@@ -95,7 +105,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
         })
         .catch((e: Error) => {
           if (generation !== pollGenerationRef.current) return;
-          setError(e.message ?? 'Unknown error');
+          setError(e.message || translate('screens/compliance', 'Unknown error'));
         })
         .finally(() => {
           pollInFlightRef.current = false;
@@ -106,7 +116,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
   function settleBatch(status: RealUnitNameCheckBatchDto, reload: boolean): void {
     setBatch(status);
     if (status.status === 'Failed') {
-      setError(status.error ?? 'Unknown error');
+      setError(status.error || translate('screens/compliance', 'Unknown error'));
       return;
     }
     if (reload && status.status !== 'Running' && listRequestedRef.current) loadCustomers(lastSearchKeyRef.current);
@@ -123,7 +133,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
       })
       .catch((e: Error) => {
         if (generation !== pollGenerationRef.current) return;
-        setError(e.message ?? 'Unknown error');
+        setError(e.message || translate('screens/compliance', 'Unknown error'));
       });
     return () => {
       listLoadGenerationRef.current++;
@@ -159,7 +169,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
         })
         .catch((e: Error) => {
           if (listGeneration !== listLoadGenerationRef.current) return;
-          setError(e.message ?? 'Unknown error');
+          setError(e.message || translate('screens/compliance', 'Unknown error'));
         })
         .finally(() => {
           done();
@@ -176,7 +186,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
       })
       .catch((e: Error) => {
         if (generation !== pollGenerationRef.current) return;
-        setError(e.message ?? 'Unknown error');
+        setError(e.message || translate('screens/compliance', 'Unknown error'));
       })
       .finally(() => {
         if (generation !== pollGenerationRef.current) return;
@@ -251,6 +261,8 @@ export default function RealunitComplianceScreen(): JSX.Element {
         {error && <ErrorHint message={error} />}
       </div>
 
+      {FeatureFlags.realunitCustomerExport && !handbookExportOff() && <CustomerExportPanel />}
+
       {isLoading && <StyledLoadingSpinner size={SpinnerSize.LG} />}
 
       {!results && !isLoading && (
@@ -262,7 +274,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
       {results && !isLoading && (
         <div className="bg-white rounded-lg shadow-sm p-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-dfxBlue-800">
           <span className="font-semibold">
-            {translate('screens/compliance', 'Customers')}: {displayedResults?.length ?? 0}
+            {translate('screens/compliance', 'Customers')}: {results.length - hiddenCount}
             {hiddenCount > 0 ? ` / ${results.length}` : ''}
           </span>
           {!isSearchActive && (
@@ -292,7 +304,9 @@ export default function RealunitComplianceScreen(): JSX.Element {
                 >
                   <option value="all">{translate('screens/compliance', 'All')}</option>
                   <option value="insider">{translate('screens/compliance', 'Internal shareholders (insider)')}</option>
-                  <option value="normal">{translate('screens/compliance', 'Not internal shareholders (normal)')}</option>
+                  <option value="normal">
+                    {translate('screens/compliance', 'Not internal shareholders (normal)')}
+                  </option>
                 </select>
               </label>
             </>
@@ -360,7 +374,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
                       {u.balance != null ? u.balance.toLocaleString('de-CH') : '-'}
                     </td>
                     <td className="px-3 py-2 text-dfxBlue-800 group-hover:text-white">
-                      {u.realUnitInsider ? 'Yes' : 'No'}
+                      {translate('general/actions', u.realUnitInsider ? 'Yes' : 'No')}
                     </td>
                     <td className="px-3 py-2 text-dfxBlue-800 group-hover:text-white">
                       {u.lastNameCheckDate ? formatDate(u.lastNameCheckDate) : '-'}
@@ -407,4 +421,8 @@ export default function RealunitComplianceScreen(): JSX.Element {
       />
     </div>
   );
+}
+
+function handbookExportOff(): boolean {
+  return process.env.NODE_ENV !== 'production' && window.__dfxHandbookCustomerExportOff === true;
 }

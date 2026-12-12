@@ -19,6 +19,7 @@ import { test, expect, Page, Route } from './visual/fixtures';
  *
  * Intercepted endpoints (base `/v1/` is prepended by useApi):
  *   - GET  realunit/compliance/customers[?key=...] (on-demand load via Load all or keyed Search → RealUnitCustomerListDto[])
+ *   - GET  realunit/compliance/customers/export     (only the refusal case: a synthetic 400)
  *   - GET  realunit/compliance/customers/:id        (dossier → RealUnitCustomerDetailDto)
  *   - PUT  realunit/compliance/customers/:id/insider (mark / unmark insider)
  *   - GET  realunit/compliance/name-check           (batch status)
@@ -470,6 +471,51 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
     await expect(page).toHaveScreenshot('realunit-compliance-01-search.png', {
       fullPage: true,
     });
+  });
+
+  test('customer export with a period ready to download', async ({ page }) => {
+    await installComplianceRoutes(page);
+    await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
+    await page.getByLabel('From').fill('2026-12-01');
+    await page.getByLabel('Until').fill('2026-12-31');
+    await expect(page.getByRole('button', { name: 'Download CSV' })).toBeEnabled();
+    // loaded: the screening state answered, so "Screen all" is no longer dimmed
+    await expect(page.getByRole('button', { name: 'Screen all' })).toBeEnabled();
+    await expect(page).toHaveScreenshot('realunit-compliance-16-export-period.png', { fullPage: true });
+  });
+
+  // the screen of a build with the switch realunitCustomerExport off (Staging, Production): the visual gate builds with
+  // loc.json, where the switch is on, so this shot switches the panel off with the handbook flag of the screen, which
+  // exists only outside production builds and can only switch off
+  test('search screen without the customer export, as with the switch off', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxHandbookCustomerExportOff?: boolean }).__dfxHandbookCustomerExportOff = true;
+    });
+    await installComplianceRoutes(page);
+    await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
+    await expect(page.getByRole('button', { name: 'Screen all' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
+    await expect(page).toHaveScreenshot('realunit-compliance-18-export-off.png', { fullPage: true });
+  });
+
+  test('customer export shows the refusal of the API', async ({ page }) => {
+    await installComplianceRoutes(page);
+    await page.route(/\/realunit\/compliance\/customers\/export\?/, (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({ statusCode: 400, message: 'From must not be after to' }),
+      }),
+    );
+    await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
+    await page.getByLabel('From').fill('2026-12-31');
+    await page.getByLabel('Until').fill('2026-12-01');
+    await expect(page.getByRole('button', { name: 'Screen all' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+
+    await expect(page.getByText('From must not be after to')).toBeVisible();
+    await expect(page).toHaveScreenshot('realunit-compliance-17-export-refused.png', { fullPage: true });
   });
 
   test('Screen on a named row opens the Dilisense confirm dialog', async ({ page }) => {

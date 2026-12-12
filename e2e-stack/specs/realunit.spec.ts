@@ -18,6 +18,7 @@
  * no RealUnit graph URL; Aktionariat price is mocked.
  */
 
+import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import {
   apiGet,
@@ -32,6 +33,8 @@ import {
   queryRows,
   required,
   test,
+  TRANSACTIONS_PAUSED,
+  withDb,
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
 
@@ -68,6 +71,7 @@ const STAFF_READS = [
   'realunit/referral/admin/prize-wallet/alerts',
   'realunit/support/counts',
   'realunit/compliance/customers',
+  'realunit/compliance/customers/export?from=2000-01-01&to=2000-01-01',
 ];
 
 const IMPLAUSIBLE_ID = '999999999';
@@ -834,6 +838,154 @@ test.describe('RealUnit area', () => {
     expect(nameCheck200, 'GET compliance/name-check answered 200').toBeGreaterThan(0);
 
     assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  /**
+   * SQL seed: a RealUnit customer (the `RealUnit` service provider on the account, which is the API's export scope)
+   * with one completed REALU buy that RealUnit completed at `completedAt`. Not a buy through the app: the settlement
+   * that completes it runs outside this stack (see e2e-stack/docs/test-data.md).
+   */
+  async function seedRealUnitBuyer(tag: string, completedAt: string): Promise<{ mail: string }> {
+    const customer = await createUser({ tag });
+    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [customer.userDataId]);
+    const realu = await queryOne<{ id: number }>(
+      `SELECT id FROM asset WHERE name = 'REALU' AND blockchain = 'Sepolia' AND type = 'Token' ORDER BY id ASC LIMIT 1`,
+    );
+    const uid = `RX${Date.now().toString(36)}${customer.userId}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 20);
+    const row = await queryOne<{ id: number }>(
+      `INSERT INTO transaction_request
+         (type, "isComplete", "targetId", status, amount, "estimatedAmount", uid, "userId", "completedAt",
+          "routeId", "sourceId", "sourcePaymentMethod", "targetPaymentMethod", "exchangeRate", rate, "isValid")
+       VALUES ('Buy', true, $1, 'Completed', 100, 10, $2, $3, $4,
+               0, 0, 'Bank', 'Crypto', 1, 1, true)
+       RETURNING id`,
+      [required(realu?.id, 'loc REALU token on Sepolia'), uid, customer.userId, completedAt],
+    );
+    trackRow('transaction_request', required(row?.id, 'seeded transaction_request must return an id'));
+    return { mail: required(customer.mail, 'createUser sets a mail') };
+  }
+
+  // The customer export against the real API: Compliance downloads the CSV of a period. A RealUnit customer whose
+  // first REALU purchase falls in the period is in the file with that day, one whose purchase is after it is not, and
+  // the API records the export with its period and the clerk.
+  test('/realunit/compliance downloads the customer export of a period', async ({ page }) => {
+    const inside = await seedRealUnitBuyer('ru-export-in', '2001-02-03T10:00:00Z');
+    const outside = await seedRealUnitBuyer('ru-export-out', '2001-03-01T10:00:00Z');
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/realunit/compliance', jwt);
+    await page.getByLabel('From').fill('2001-02-01');
+    await page.getByLabel('Until').fill('2001-02-28');
+
+    const answered = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/v1/realunit/compliance/customers/export'),
+    );
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+
+    expect((await answered).status(), 'GET compliance/customers/export answered 200').toBe(200);
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('RealUnit_customers_2001-02-01_2001-02-28.csv');
+    const lines = (await readFile(required(await file.path(), 'download path'), 'utf8')).split('\r\n');
+    expect(lines[0]).toBe(
+      'E-Mail-Adresse,Vorname,Nachname,Telefon,Strasse und Hausnummer,PLZ,Ort,Wohnsitzland,Datum Erstkauf,' +
+        'Promo-Code,Lifecycle-Phase,Zielgruppe,Beteiligungs-Typ,Import Quelle',
+    );
+    const row = lines.find((line) => line.startsWith(`${inside.mail},`));
+    expect(row?.split(',')[8], 'the first purchase day of the customer in the period').toBe('2001-02-03');
+    expect(lines.some((line) => line.startsWith(`${outside.mail},`))).toBe(false);
+    await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
+
+    // the staff audit rows of the export (RealUnitStaffAuditService.run): no customer, the period, the clerk
+    const audit = (
+      await queryRows<{ message: string | null; clerk: string | null }>(
+        `SELECT message, clerk FROM support_log WHERE type = 'SupportLog' AND "userDataId" IS NULL ORDER BY id`,
+      )
+    )
+      .map((r) => ({ message: decryptPii(r.message), clerk: r.clerk }))
+      .filter((r) => r.message?.startsWith('RealUnit customer export 2001-02-01 to 2001-02-28 '));
+    expect(audit.slice(-2), 'the support log names the period and the verified name of the clerk').toEqual([
+      { message: 'RealUnit customer export 2001-02-01 to 2001-02-28 requested', clerk: 'E2E Test Staff' },
+      { message: 'RealUnit customer export 2001-02-01 to 2001-02-28 accepted', clerk: 'E2E Test Staff' },
+    ]);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The refusal of the real API: a period that ends before it starts answers 400, and the panel shows its sentence.
+  test('/realunit/compliance shows the refusal of the customer export', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/realunit/compliance', jwt);
+    await page.getByLabel('From').fill('2000-01-31');
+    await page.getByLabel('Until').fill('2000-01-01');
+
+    const answered = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/v1/realunit/compliance/customers/export'),
+    );
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+
+    expect((await answered).status(), 'GET compliance/customers/export answered 400').toBe(400);
+    await expect(page.getByText('From must not be after to')).toBeVisible();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The export paused on purpose: the API's runtime switch (setting `disabledProcess`, reloaded every 30 s) lists
+  // RealUnitCustomerExport, as on staging and production, so the panel shows the paused answer of the real API.
+  test('/realunit/compliance shows the paused customer export', async ({ page }) => {
+    test.setTimeout(300_000); // two waits of up to 120 s for the process map below
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const exportStatus = async (): Promise<number> => {
+      let status = 0;
+      await apiGet('realunit/compliance/customers/export?from=2000-01-01&to=2000-01-01', {
+        jwt,
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      return status;
+    };
+    const before = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = 'disabledProcess'`);
+
+    await withDb((client) =>
+      client.query(
+        `INSERT INTO setting (key, value) VALUES ('disabledProcess', $1)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [JSON.stringify(['RealUnitCustomerExport'])],
+      ),
+    );
+    try {
+      await expect.poll(exportStatus, { timeout: 120000, intervals: [2500] }).toBe(503);
+
+      await openScreen(page, '/realunit/compliance', jwt);
+      await page.getByLabel('From').fill('2000-01-01');
+      await page.getByLabel('Until').fill('2000-01-31');
+      const answered = page.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith('/v1/realunit/compliance/customers/export'),
+      );
+      await page.getByRole('button', { name: 'Download CSV' }).click();
+
+      const answer = await answered;
+      expect(answer.status(), 'GET compliance/customers/export answered 503').toBe(503);
+      const body = (await answer.json()) as { code?: string; message?: string };
+      expect(body.code).toBe(TRANSACTIONS_PAUSED);
+      await expect(page.getByText(required(body.message, 'the paused answer carries a message'))).toBeVisible();
+      // the clerk can try again once the export is back
+      await expect(page.getByRole('button', { name: 'Download CSV' })).toBeEnabled();
+    } finally {
+      await withDb((client) =>
+        before
+          ? client.query(`UPDATE setting SET value = $1 WHERE key = 'disabledProcess'`, [before.value])
+          : client.query(`DELETE FROM setting WHERE key = 'disabledProcess'`),
+      );
+      await expect.poll(exportStatus, { timeout: 120000, intervals: [2500] }).toBe(200);
+    }
+
+    // the one 503 of the download leaves its browser line
+    assertNoErrors(pageErrors, withoutCounted503(consoleErrors, 1));
   });
 
   test('/realunit/compliance/user/:id with implausible id shows clean ErrorHint', async ({ page }) => {
