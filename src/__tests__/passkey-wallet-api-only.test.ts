@@ -29,12 +29,13 @@ import { Api } from '../config/api';
 // `<api>/v1/wallet/`.
 //
 // The one named exception (owner decision of 2026-12-01, drawn narrowly): passkey-dfx-account.ts signs the DFX login
-// for the app's existing buy and sell flows and reads the DFX session contexts for it; the owner's order for the fiat
-// balances extends it to the orders of the EUR and CHF balances, which the page /wallet/fiat-balance places outside the
-// wallet files.
-// Wallet data (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes through
-// the DFX API. There is no exception for Spark: the Breez SDK is
-// reported like any SDK with its own connections.
+// for the app's existing buy and sell flows and reads the DFX session contexts for it. With that same login it may ask
+// the DFX API (`useApi`, POST historyGrant) for the read-only history credential, which it hands only to wallet-api
+// (the owner's order of 2026-12-08, wallet-api's docs/architecture-rule.md). The owner's order for the fiat balances
+// extends it to the orders of the EUR and CHF balances, which the page /wallet/fiat-balance places outside the wallet
+// files. Wallet data (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes
+// through the DFX API. There is no exception for Spark: the Breez SDK is reported like any SDK with its own
+// connections.
 
 const WALLET_DIR = join(__dirname, '../components/home/wallet');
 
@@ -215,7 +216,8 @@ const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '
 /**
  * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the
  * versioned API URL, checked below). `passkey-dfx-account.ts` is the named exception above: only the DFX login for buy
- * and sell, with the DFX session contexts and the app's wallet context for it. These names stay in their file: they may
+ * and sell, with the DFX session contexts and the app's wallet context for it, and `useApi` for the history credential
+ * at that login. These names stay in their file: they may
  * not be re-exported, and in the file they may only be called, constructed or have a member read.
  */
 const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
@@ -245,7 +247,7 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
     '@dfx.swiss/wallet': new Set(['IdleLock', 'TabLock']),
   },
   'passkey-dfx-account.ts': {
-    '@dfx.swiss/react': new Set(['useAuthContext', 'useSessionContext']),
+    '@dfx.swiss/react': new Set(['useApi', 'useAuthContext', 'useSessionContext']),
     'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),
   },
 };
@@ -1570,6 +1572,7 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', "import type { DfxApiClient } from '@dfx.swiss/core';"],
     ['a.ts', "const link = 'https://mempool.space/tx/';"],
     ['passkey-dfx-account.ts', "import { Blockchain, useAuthContext, useSessionContext } from '@dfx.swiss/react';"],
+    ['passkey-dfx-account.ts', "import { useApi } from '@dfx.swiss/react';\nconst { call } = useApi();"],
     ['passkey-dfx-account.ts', "import { WalletType, useWalletContext } from '../../../contexts/wallet.context';"],
     ['passkey-desk.tsx', "import { useSettingsContext } from '../../../contexts/settings.context';"],
     ['passkey-desk.tsx', "import PasskeyTxDetail from './passkey-tx-detail';"],

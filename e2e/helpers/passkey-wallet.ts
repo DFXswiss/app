@@ -28,6 +28,13 @@ export async function fulfillJson(route: Route, body: unknown, status = 200): Pr
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
+// wallet-api's refusal of a feature that is switched off (WalletFeatureGuard).
+export const WALLET_FEATURE_DISABLED = {
+  statusCode: 403,
+  code: 'WalletFeatureDisabled',
+  message: 'This wallet feature is disabled',
+};
+
 export async function installLoginRoutes(page: Page): Promise<void> {
   await page.route('https://geolocation-db.com/**', (route) => fulfillJson(route, { country_code: 'CH' }));
 
@@ -531,6 +538,11 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       return options.fiat ? fulfillJson(route, options.fiat) : fulfillJson(route, FIAT_BALANCES_OFF, 403);
     }
     if (method === 'GET' && /price/i.test(path)) return fulfillJson(route, deskPriceHistory());
+    // The merged history of wallet-api#96 is off here, as in wallet-api's loc environment: the desk keeps its Bitcoin
+    // history. passkey-wallet-states.spec.ts answers these routes with a handler of its own for its business shots.
+    if (path.includes('/wallet/history') || path.includes('/wallet/dfx-link')) {
+      return fulfillJson(route, WALLET_FEATURE_DISABLED, 403);
+    }
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);
   });
 }
