@@ -296,19 +296,43 @@ export const CASES = [
     missing: `release-review: ${EDITED_TEXT}`,
   },
   {
-    name: 'an edited record of anyone fails its kind, whatever passes beside it',
-    world: withComments(...passRecords, comment('mallory', record('cloudflare-security-review'), edited)),
+    name: 'an edited record of a listed recorder fails its kind, whatever passes beside it',
+    world: withComments(...passRecords, comment('erin', record('cloudflare-security-review'), edited)),
     final: 'failure',
     missing: `cloudflare-security-review: ${EDITED_TEXT}`,
   },
   {
-    name: 'a record posted through an App fails its kind',
+    name: 'an edited record of a listed recorder without write access still fails its kind',
+    world: withComments(...passRecords, comment('carol', record('release-review', 'fail'), edited)),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'an edited record of a stranger cannot block a release',
+    world: withComments(...passRecords, comment('mallory', record('cloudflare-security-review', 'fail'), edited)),
+    final: 'success',
+  },
+  {
+    name: 'an edited record of a writer who is no recorder cannot block a release',
+    world: withComments(...passRecords, comment('frank', record('release-review'), edited)),
+    final: 'success',
+  },
+  {
+    name: 'a record posted through an App by an account that is no recorder cannot block a release',
     world: withComments(
       ...passRecords,
       comment('dfx-agent[bot]', record('release-review'), { ...bot('dfx-agent[bot]'), ...viaApp }),
     ),
+    final: 'success',
+  },
+  {
+    name: 'an App-posted record of a stranger does not count either',
+    world: withComments(
+      passRecords[1],
+      comment('dfx-agent[bot]', record('release-review'), { ...bot('dfx-agent[bot]'), ...viaApp }),
+    ),
     final: 'failure',
-    missing: `release-review: ${EDITED_TEXT}`,
+    missing: 'release-review',
   },
   {
     name: 'a user record posted through an App fails its kind',
@@ -565,6 +589,11 @@ export const MUTATIONS = [
   ['the release review', "kinds='release-review cloudflare-security-review'", "kinds='cloudflare-security-review'"],
   ['the Cloudflare security review', "kinds='release-review cloudflare-security-review'", "kinds='release-review'"],
   ['the edited or App-posted records', 'if [ "$tainted" != 0 ]; then', 'if false; then'],
+  [
+    'the recorder scope of an edited or App-posted record',
+    'select((.clean | not) and (.login as $l | $recorders | any(.[]; . == $l)))',
+    'select(.clean | not)',
+  ],
   ['the edit time of a record', 'clean: (.updated_at == .created_at and ', 'clean: ('],
   ['the App of a record', ' and .performed_via_github_app == null)', ')'],
   ['the fail records', 'elif [ "$fails" != 0 ]; then', 'elif false; then'],

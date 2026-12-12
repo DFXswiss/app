@@ -35,8 +35,9 @@
 #   (updated_at equals created_at), was not posted through a GitHub App (performed_via_github_app is null), and its
 #   poster is a user (type User) listed in the Actions repository variable A38_RELEASE_RECORDERS (a JSON array of logins
 #   or a comma-separated list; only admins set it) with write, maintain or admin permission on this repository. An unset,
-#   empty or malformed variable lets no record count. A record comment for that SHA and kind that was edited or posted
-#   through an App fails that kind ("edited record - post a new record comment"), whoever posted it. A `fail` record of
+#   empty or malformed variable lets no record count. A record comment of a listed recorder for that SHA and kind that
+#   was edited or posted through an App fails that kind ("edited record - post a new record comment"); the same comment
+#   of anyone else counts for nothing, so no stranger can block a release. A `fail` record of
 #   a listed recorder for that SHA and kind fails it, whatever passes beside it. A record for another SHA counts for
 #   nothing: a new head needs new records and new heavy runs.
 #
@@ -248,12 +249,14 @@ jobs:
             esac
           done < <(jq -r '[.[] | select(.clean)] | unique_by([.login, .type]) | .[] | [.login, .type] | @tsv' <<< "$records")
           for kind in $kinds; do
-            counts="$(jq -r --arg kind "$kind" --argjson trusted "$trusted" '[.[] | select(.kind == $kind)] as $k
+            # Only a listed recorder's edited or App-posted record blocks a kind: a stranger's comment cannot block a
+            # release.
+            counts="$(jq -r --arg kind "$kind" --argjson trusted "$trusted" --argjson recorders "$recorders" '[.[] | select(.kind == $kind)] as $k
               | [$k[] | select(.clean and (.login as $l | $trusted | any(.[]; . == $l)))] as $t
-              | "\([$k[] | select(.clean | not)] | length) \([$t[] | select(.result == "pass")] | length) \([$t[] | select(.result == "fail")] | length)"' <<< "$records")"
+              | "\([$k[] | select((.clean | not) and (.login as $l | $recorders | any(.[]; . == $l)))] | length) \([$t[] | select(.result == "pass")] | length) \([$t[] | select(.result == "fail")] | length)"' <<< "$records")"
             read -r tainted passes fails <<< "$counts"
             if [ "$tainted" != 0 ]; then
-              echo "::warning::${kind}: a record comment for ${head} was edited or posted through an App."
+              echo "::warning::${kind}: a record comment of a listed recorder for ${head} was edited or posted through an App."
               missing+=("${kind}: edited record - post a new record comment")
             elif [ "$fails" != 0 ]; then
               echo "::warning::${kind}: recorded as failed for ${head}."

@@ -1789,8 +1789,9 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   listed in the Actions repository variable `A38_RELEASE_RECORDERS` (a JSON array of logins or a comma-separated list;
   only an admin sets it, and no file of this repository lists recorders); and that account has write, maintain or admin
   permission on this repository. An unset, empty or malformed variable (one entry that is no login spoils it) lets no
-  record count. A record comment for the head and a kind that was edited or posted through an App fails that kind
-  ("edited record - post a new record comment"), whoever posted it: post a new comment instead of editing one. A `fail`
+  record count. A record comment of a listed recorder for the head and a kind that was edited or posted through an App
+  fails that kind ("edited record - post a new record comment"): post a new comment instead of editing one. The same
+  comment of anyone else counts for nothing, so no stranger can block a release on this public repository. A `fail`
   record of a listed recorder blocks the head, whatever passes beside it.
 
 - **Enforced by** the workflow `release-gate-main.yml`. It sets the commit status `Release gate (main)` on the head of
