@@ -38,6 +38,7 @@ jest.mock('react-qr-code', () => ({
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { KeyRing } from '@dfx.swiss/wallet';
+import { FeatureFlags } from '../config/feature-flags';
 import { shortMiddle } from '../components/home/wallet/passkey-bitcoin';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
@@ -63,6 +64,16 @@ import {
   type SendResult,
   type SendReview,
 } from '../components/home/wallet/passkey-transfer';
+
+// These cases are the send amount in sats only, the position of the switch walletBtcAmount off;
+// passkey-send-amount-unit.test.tsx covers the panel with it on.
+const btcAmountDefault = FeatureFlags.walletBtcAmount;
+beforeAll(() => {
+  FeatureFlags.walletBtcAmount = false;
+});
+afterAll(() => {
+  FeatureFlags.walletBtcAmount = btcAmountDefault;
+});
 
 // wallet-api's answer as @dfx.swiss/core raises it: the code, and the message repeating it (M-14 shows the text
 // of the code, never the message).
