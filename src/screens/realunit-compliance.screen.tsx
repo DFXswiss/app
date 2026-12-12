@@ -2,6 +2,7 @@ import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { ErrorHint } from 'src/components/error-hint';
+import { CustomerExportPanel } from 'src/components/realunit/customer-export-panel';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { RealUnitCustomerListDto, RealUnitNameCheckBatchDto } from 'src/dto/realunit-compliance.dto';
 import { useRealunitGuard } from 'src/hooks/guard.hook';
@@ -251,6 +252,8 @@ export default function RealunitComplianceScreen(): JSX.Element {
         {error && <ErrorHint message={error} />}
       </div>
 
+      <CustomerExportPanel />
+
       {isLoading && <StyledLoadingSpinner size={SpinnerSize.LG} />}
 
       {!results && !isLoading && (
@@ -292,7 +295,9 @@ export default function RealunitComplianceScreen(): JSX.Element {
                 >
                   <option value="all">{translate('screens/compliance', 'All')}</option>
                   <option value="insider">{translate('screens/compliance', 'Internal shareholders (insider)')}</option>
-                  <option value="normal">{translate('screens/compliance', 'Not internal shareholders (normal)')}</option>
+                  <option value="normal">
+                    {translate('screens/compliance', 'Not internal shareholders (normal)')}
+                  </option>
                 </select>
               </label>
             </>

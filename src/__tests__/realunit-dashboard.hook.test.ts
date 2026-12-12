@@ -177,6 +177,19 @@ describe('useRealunitCompliance', () => {
     });
   });
 
+  it('requests the customer export of a period as a blob', async () => {
+    mockCall.mockResolvedValue({ data: new Blob(['csv']), headers: {} });
+    const { result } = renderHook(() => useRealunitCompliance());
+
+    await result.current.exportCustomers('2026-12-01', '2026-12-31');
+
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'realunit/compliance/customers/export?from=2026-12-01&to=2026-12-31',
+      method: 'GET',
+      responseType: ResponseType.BLOB,
+    });
+  });
+
   it('posts a per-customer Dilisense name-check', async () => {
     const { result } = renderHook(() => useRealunitCompliance());
 

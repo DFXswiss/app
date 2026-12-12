@@ -829,6 +829,7 @@ test.describe('RealUnit area', () => {
     await expect(page.getByRole('button', { name: 'Search' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Load all customers' })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Screen all' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download CSV' })).toBeDisabled();
     await expect(page.getByText('No customers loaded. Search for a name or load all customers.')).toBeVisible();
     await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
     expect(nameCheck200, 'GET compliance/name-check answered 200').toBeGreaterThan(0);
