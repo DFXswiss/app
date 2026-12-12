@@ -1817,6 +1817,11 @@
     "Verification may require a phone call. Should we call you?": "La verifica potrebbe richiedere una telefonata. Dobbiamo chiamarti?",
     "Phone verification": "Verifica telefonica",
     "Danger Zone": "Zona pericolosa",
+    "Emails": "E-mail",
+    "Optional emails (newsletters, marketing, announcements, community invitations)": "E-mail facoltative (newsletter, marketing, annunci, inviti della community)",
+    "Emails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.": "Le e-mail sulle tue transazioni e sui pagamenti, su KYC e compliance, su login e sicurezza e le comunicazioni previste dalla legge vengono sempre inviate.",
+    "Your email setting could not be loaded.": "Non è stato possibile caricare la tua impostazione e-mail.",
+    "Your email setting could not be saved.": "Non è stato possibile salvare la tua impostazione e-mail.",
     "Deleting your account, an address or a bank account does not work inside another page. Open the settings in their own tab to do it.": "L’eliminazione dell’account, di un indirizzo o di un conto bancario non funziona all’interno di un’altra pagina. Per farlo, aprire le impostazioni in una scheda separata.",
     "Open settings in their own tab": "Aprire le impostazioni in una scheda separata"
   },
