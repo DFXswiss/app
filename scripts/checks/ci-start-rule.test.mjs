@@ -93,10 +93,11 @@ export const cancelGroupOf = (target) =>
   target in LIGHT_PREFIX
     ? `${LIGHT_PREFIX[target]}-\${{ ${CANCEL_KEY} }}`
     : `${HEAVY[target].replace(/\$\{\{.*\}\}$/, '')}\${{ ${CANCEL_KEY} }}`;
-// The triggers of a canceller: a push (of every branch but develop, staging and main for the light checks, whose push
-// runs share the group; of every branch for a heavy suite) and a closed pull request.
-export const cancelTriggers = (target) => ({
-  push: target in LIGHT_PREFIX ? { 'branches-ignore': ['develop', 'staging', 'main'] } : {},
+// The triggers of a canceller: a push of every branch but develop, staging and main, and a closed pull request. The
+// push runs of the light checks on those branches share the group; a heavy run of those branches only ever starts by
+// hand, and a merge into them must not cancel it.
+export const cancelTriggers = () => ({
+  push: { 'branches-ignore': ['develop', 'staging', 'main'] },
   pull_request: { types: ['closed'] },
 });
 
@@ -364,12 +365,12 @@ export const PINNED_WORKFLOW_SHA256 = {
   'a38-guard.yml': '41b5c986d7f7e4ce78e6c3db906cc472ede2791289449878edcec376c18cfda4',
   'a38-pr-event.yml': 'c7e8b584b11a8143df160e5829a5daa36ec75a05a08a5f2b94bccbcd11fda2e9',
   'ci-after-review-1.yml': '3bb4969f94dae15c0e96f7db11bbe737651266f56af8d1ad4a462bf961b99938',
-  'heavy-cancel-codeql.yml': '872a24d07fcc413610a59ee5f5fae50297b3695baf02334e94c709c7b4da35f4',
-  'heavy-cancel-full-stack-e2e.yml': '749960da54597c60909fd86c56ca31b84c95b85326718b75445288dd0c367d4f',
-  'heavy-cancel-handbook-check.yml': 'b5d4adcfe0fc68fa48ada52998882bea797b0ffc27008b6fae7ac88cb80f7ade',
-  'heavy-cancel-pr-review-bot.yml': '22a89419de3161d0a903d0c753e5e1522fce021ab179ff8f55511906b74a5b74',
-  'heavy-cancel-visual-update.yml': '979f4439fc075f1b789d8b85dfb318bba668f59c36498694f511400c7a35e353',
-  'heavy-cancel-visual.yml': 'b014de146586f147f899d6fc1d1e881e99b130a82224d9ebcc0ee8442ccb3d8f',
+  'heavy-cancel-codeql.yml': '17f90cb9545dbd0714e73bbc9d087928a41e62b8a6f9dedcea3ff8181fd917ff',
+  'heavy-cancel-full-stack-e2e.yml': '34a8368b25a74c16b692a5e1be5c423e62a40cb080e7a6ad1e2b3d75b26c1edd',
+  'heavy-cancel-handbook-check.yml': '5f812d3568b2120aaee7d3ac3fc695c42407709aff03ae9f78e6e89f85721a71',
+  'heavy-cancel-pr-review-bot.yml': '875b2825a773c5cbeb4a6f67c25bcda452363c1c6c16f509fc231fa844da19fe',
+  'heavy-cancel-visual-update.yml': '8bd5e68e84db457934493e3ae6488a6a2d66d8faf4c6e5076ab94fc282c9f933',
+  'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'a3d1a7a55b42e23f8e534801a10471bdd49459e1a52c45ffb701d5a482d7abb2',
 };
@@ -1272,12 +1273,30 @@ export const ALLOWED_TRIGGERS = {
     push: { 'branches-ignore': ['develop', 'staging', 'main'] },
     pull_request: { types: ['closed'] },
   },
-  'heavy-cancel-codeql.yml': { push: {}, pull_request: { types: ['closed'] } },
-  'heavy-cancel-pr-review-bot.yml': { push: {}, pull_request: { types: ['closed'] } },
-  'heavy-cancel-visual.yml': { push: {}, pull_request: { types: ['closed'] } },
-  'heavy-cancel-visual-update.yml': { push: {}, pull_request: { types: ['closed'] } },
-  'heavy-cancel-handbook-check.yml': { push: {}, pull_request: { types: ['closed'] } },
-  'heavy-cancel-full-stack-e2e.yml': { push: {}, pull_request: { types: ['closed'] } },
+  'heavy-cancel-codeql.yml': {
+    push: { 'branches-ignore': ['develop', 'staging', 'main'] },
+    pull_request: { types: ['closed'] },
+  },
+  'heavy-cancel-pr-review-bot.yml': {
+    push: { 'branches-ignore': ['develop', 'staging', 'main'] },
+    pull_request: { types: ['closed'] },
+  },
+  'heavy-cancel-visual.yml': {
+    push: { 'branches-ignore': ['develop', 'staging', 'main'] },
+    pull_request: { types: ['closed'] },
+  },
+  'heavy-cancel-visual-update.yml': {
+    push: { 'branches-ignore': ['develop', 'staging', 'main'] },
+    pull_request: { types: ['closed'] },
+  },
+  'heavy-cancel-handbook-check.yml': {
+    push: { 'branches-ignore': ['develop', 'staging', 'main'] },
+    pull_request: { types: ['closed'] },
+  },
+  'heavy-cancel-full-stack-e2e.yml': {
+    push: { 'branches-ignore': ['develop', 'staging', 'main'] },
+    pull_request: { types: ['closed'] },
+  },
   'pr.yml': {
     pull_request: { branches: ['staging', 'main'], types: ['opened', 'synchronize', 'reopened'] },
     push: { branches: ['develop', 'staging', 'main'] },
@@ -1594,7 +1613,7 @@ export const FORK_AND_REMEDY_SENTENCES = [
   'A person with write access takes the change into a branch of this repository by a new commit, and only after a review confirmed that no `.github/` change and no workflow or script change of the fork is taken over unreviewed.',
   "Two runs belong to the review process itself and run only on A38 comments of the authors listed below (the gate then checks the poster's write permission, the guard judges the author itself), each without a checkout and without code of the pull request:",
   'The JSON of the Review 1 comment must be compact, as the review tools write it: `"defects":0`. A spaced form such as `"defects": 0` does not start the gate; a person then runs the gate by hand.',
-  'Every heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch or closing its pull request cancels the running heavy run of that branch.',
+  'Every heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch (not of `develop`, `staging` or `main`) or closing its pull request cancels the running heavy run of that branch.',
 ];
 // The exceptions, where the workflows run from, the race cost and the known limits of the cancellers, stated in
 // CONTRIBUTING.md.
@@ -3244,7 +3263,7 @@ export const MUTATIONS = [
   [
     'H07 heavy canceller only on some branches',
     'heavy-cancel-handbook-check.yml',
-    '  push:\n  pull_request:',
+    '  push:\n    branches-ignore: [develop, staging, main]\n  pull_request:',
     '  push:\n    branches: [develop]\n  pull_request:',
     ['d', 't'],
   ],
@@ -3985,6 +4004,13 @@ export const MUTATIONS = [
   [
     'M43 canceller also on develop',
     'light-cancel-pr-ci.yml',
+    'branches-ignore: [develop, staging, main]',
+    'branches-ignore: [staging, main]',
+    ['d'],
+  ],
+  [
+    'M43b heavy canceller also on develop',
+    'heavy-cancel-full-stack-e2e.yml',
     'branches-ignore: [develop, staging, main]',
     'branches-ignore: [staging, main]',
     ['d'],
