@@ -108,7 +108,13 @@ import {
 } from './passkey-wallet-routes';
 import PasskeyWalletsSheet from './passkey-wallets-sheet';
 import PasskeyWordsSheet from './passkey-words-sheet';
-import PasskeyImportsSheet, { attachImports, importsOnlyThisPasskeyOpens } from './passkey-imports-sheet';
+import PasskeyImportsSheet, {
+  attachImports,
+  importPaymentInFlight,
+  importPaymentsVersion,
+  importsOnlyThisPasskeyOpens,
+  subscribeImportPayments,
+} from './passkey-imports-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
@@ -804,6 +810,10 @@ export default function PasskeyDesk({
   }, [token, portfolioOn, currentSymbol, period, portfolioReload]);
 
   const submissionPending = deskSend?.operation !== undefined;
+  // A payment of an imported wallet that is still being sent after a page change closed its sheet; the desk renders
+  // again when one starts or ends.
+  useSyncExternalStore(subscribeImportPayments, importPaymentsVersion, importPaymentsVersion);
+  const importSending = importPaymentInFlight(open);
   const sendProgress =
     open && deskSend?.kind === 'desk' && sameSession(deskSend.session, open)
       ? (deskSend.progress as SendProgress | undefined)
@@ -868,8 +878,9 @@ export default function PasskeyDesk({
     dfxAccount.disconnect().catch(() => undefined);
   };
   const startAnother = () => {
-    // A confirmed send still holds this passkey. Wiping the ring now would drop it before submission.
-    if (getDeskSend()?.operation) return;
+    // A confirmed send still holds this passkey. Wiping the ring now would drop it before submission. The same holds for
+    // a payment of an imported wallet.
+    if (getDeskSend()?.operation || importPaymentInFlight(getOpenPasskey())) return;
     wordsGeneration.current += 1;
     wordsKeys.current = undefined;
     setWords(undefined);
@@ -1361,7 +1372,7 @@ export default function PasskeyDesk({
       {toastView}
       {sheet === 'settings' && (
         <PasskeySettingsSheet
-          busy={busy || submissionPending}
+          busy={busy || submissionPending || importSending}
           onSignOut={signOut}
           currency={currentSymbol}
           onCurrencyChange={(symbol) => {
@@ -1440,7 +1451,7 @@ export default function PasskeyDesk({
           }
           onRevoke={() => {
             // The confirmation itself can revoke the session. Do not open it over an outstanding send.
-            if (busyRef.current || getDeskSend()?.operation) return;
+            if (busyRef.current || getDeskSend()?.operation || importPaymentInFlight(getOpenPasskey())) return;
             // Without the switch walletSeedImport the sheet stays as before: no check of imported wallets.
             if (!FeatureFlags.walletSeedImport) {
               setRevokeImports([]);
@@ -1510,11 +1521,13 @@ export default function PasskeyDesk({
           importNames={revokeImports}
           note={note}
           acknowledged={revokeAcknowledged}
-          busy={busy || submissionPending}
+          busy={busy || submissionPending || importSending}
           returnFocus={sheetOrigin.current}
           onAcknowledged={setRevokeAcknowledged}
           onClose={requestCloseSheet}
-          onRevoke={() =>
+          onRevoke={() => {
+            // A payment of an imported wallet runs on this session: no revoke until it ended.
+            if (importPaymentInFlight(getOpenPasskey())) return;
             void run(async (client, session) => {
               await withDeskRevocation(async () => {
                 await client.revoke(session);
@@ -1527,8 +1540,8 @@ export default function PasskeyDesk({
                   onRevoked();
                 }
               });
-            })
-          }
+            });
+          }}
         />
       )}
     </main>

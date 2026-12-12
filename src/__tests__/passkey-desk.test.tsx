@@ -175,6 +175,7 @@ import PasskeyDesk, {
   enabledFamilies,
   followPortfolio,
 } from '../components/home/wallet/passkey-desk';
+import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import {
   getDeskSend,
@@ -3238,6 +3239,55 @@ describe('PasskeyDesk', () => {
     await click('Settings');
     await click('Block passkey');
     expect(await screen.findByRole('note')).toHaveTextContent('DFX could not check your imported wallets.');
+  });
+
+  it('blocks Use another passkey and Block passkey while a payment of an imported wallet is being sent', async () => {
+    const imports = {
+      available: true,
+      list: jest.fn(async () => []),
+      onlySlotOf: jest.fn(async () => []),
+      wipe: jest.fn(),
+    };
+    const keys = ring();
+    open(keys, { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
+    mockClient.revoke.mockResolvedValue(undefined);
+    const payments = paymentsOf(imports);
+    const sending = { kind: 'sending' as const, review: {} as never, settled: new Promise<void>(() => undefined) };
+    // As the imports sheet records a payment: the desk follows every start and end.
+    const start = () => act(async () => void (payments.set('one', sending), importPaymentsChanged()));
+    const end = () => act(async () => void (payments.delete('one'), importPaymentsChanged()));
+    await renderDesk();
+
+    // Opened while the payment runs (its sheet closed by a page change): both rows are disabled until it ends.
+    await start();
+    await click('Settings');
+    const settings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(settings).getByRole('button', { name: 'Use another passkey' })).toBeDisabled();
+    expect(within(settings).getByRole('button', { name: 'Block passkey' })).toBeDisabled();
+    await end();
+    expect(within(settings).getByRole('button', { name: 'Use another passkey' })).toBeEnabled();
+
+    // A click that comes before the desk rendered the new payment does nothing either.
+    payments.set('one', sending);
+    fireEvent.click(within(settings).getByRole('button', { name: 'Use another passkey' }));
+    fireEvent.click(within(settings).getByRole('button', { name: 'Block passkey' }));
+    expect(getOpenPasskey()?.imports).toBe(imports);
+    expect(imports.wipe).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Block passkey' })).not.toBeInTheDocument();
+
+    // The block sheet opened before the payment: its Block waits as well.
+    payments.delete('one');
+    fireEvent.click(within(settings).getByRole('button', { name: 'Block passkey' }));
+    fireEvent.click(await screen.findByLabelText('I understand that this cannot be undone.'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Block' })).toBeEnabled());
+    payments.set('one', sending);
+    await click('Block');
+    expect(mockClient.revoke).not.toHaveBeenCalled();
+
+    // Once the payment ended, the block goes through.
+    payments.delete('one');
+    await click('Block');
+    expect(mockClient.revoke).toHaveBeenCalledTimes(1);
   });
 
   it('shows no imported wallets and checks none before a block while the switch walletSeedImport is off', async () => {

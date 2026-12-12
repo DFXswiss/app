@@ -670,6 +670,33 @@ type StoredPayment =
 // kept. They end with the session (its ImportedWallets object), on success, or when a refused one is dropped.
 const storedPayments = new WeakMap<object, Map<string, StoredPayment>>();
 
+// The desk follows the payments of the imports (useSyncExternalStore): a payment that starts or ends changes the version.
+const paymentListeners = new Set<() => void>();
+let paymentsVersion = 0;
+
+export function importPaymentsChanged(): void {
+  paymentsVersion += 1;
+  paymentListeners.forEach((listener) => listener());
+}
+
+export function subscribeImportPayments(listener: () => void): () => void {
+  paymentListeners.add(listener);
+  return () => {
+    paymentListeners.delete(listener);
+  };
+}
+
+export function importPaymentsVersion(): number {
+  return paymentsVersion;
+}
+
+// Whether a payment of the session's imports is being sent, also after a page change closed its sheet: the desk then
+// blocks "Use another passkey" and "Block passkey", as for its own payment.
+export function importPaymentInFlight(session: OpenPasskey | undefined): boolean {
+  const payments = session?.imports ? storedPayments.get(session.imports) : undefined;
+  return payments !== undefined && [...payments.values()].some((payment) => payment.kind === 'sending');
+}
+
 export function paymentsOf(imports: object): Map<string, StoredPayment> {
   let payments = storedPayments.get(imports);
   if (!payments) {
@@ -720,6 +747,7 @@ function ImportDetail(props: {
     const payments = paymentsOf(imports);
     if (next && !(next.kind === 'sent' && !closed.current)) payments.set(props.id, next);
     else payments.delete(props.id);
+    importPaymentsChanged();
     if (closed.current) return;
     setPayment(next);
     // A payment closes an open remove confirmation: after it, removing is asked again.
