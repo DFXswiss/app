@@ -140,6 +140,26 @@ Relevant environment variables:
 | `E2E_PORT_FRONTEND`     | Host port for the frontend (default `3001`) — debugging only                                                    |
 | `E2E_WIDGET_URL`        | Internal URL of the widget host (default `http://frontend-widget`)                                              |
 
+## api-webauthn
+
+The WebAuthn fallback of the staff YubiKey login (`specs/hardware-key.spec.ts`) needs an API whose WebAuthn origin is
+the page the cases open, `http://localhost:3001`. The API takes that origin from the first entry of `SERVICES_URL`,
+which also builds every link it writes, so the `api` service keeps `http://frontend.e2e.test` there. `api-webauthn` is
+a second process of the same image on the same database (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`) with
+`http://localhost:3001` first. It trusts the root of a FIDO attestation test chain that `scripts/up.sh` generates per
+run (`scripts/fido-test-chain.mjs`, never committed) as `LOC_TEST_WEBAUTHN_ROOT_PEM`; the tests get the attestation
+certificate and key of that chain. Only the WebAuthn cases send their page's API requests there
+(`specs/fixtures/hardware-key-webauthn.ts`); every other spec talks to `api` through front-api.
+
+## api-switch-off
+
+The `api` service runs the API's `loc` file, where the API switch `hardwareKeyLogin` is on; DEV, STG and PRD run with
+it off. `api-switch-off` is a third process of the same image on the same database (`CRON_ROLE=api`,
+`SQL_SYNCHRONIZE=false`) with `LOC_HARDWARE_KEY_LOGIN=off`, which turns that switch off for this process only (the API
+honours the variable in `loc` only and refuses any value other than `off`). It trusts the PIV test chain root like
+`api`. The switch-off cases of `specs/hardware-key.spec.ts` log in there and send their page's API requests there
+(`specs/fixtures/hardware-key-switch-off.ts`).
+
 ## wallet-api
 
 The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
@@ -179,7 +199,9 @@ rates there.
 `@dfx.swiss/wallet` uses the page host as relying party on `stg-app.dfx.swiss` and `dev-app.dfx.swiss`, and
 `localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api in
 STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
-`sandbox` network (`specs/passkey-wallet-hosted.spec.ts`):
+`sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the DEV build and wallet-api in DEV also for
+`specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-wallets.spec.ts` and
+`specs/passkey-custom-fee.spec.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -232,9 +254,11 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. The one exception is the case with a failing price
-source, which deletes points of the EUR price series so that the sync service asks for the series again,
-and then puts them back.
+starting state; it does not write wallet-api's tables. Two exceptions: the case with a failing price source deletes
+points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
+case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
+for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
+the harness" in `docs/test-architecture.md`).
 
 ## Frontend widget service
 

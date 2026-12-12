@@ -242,17 +242,18 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   loaded panel without an error hint. A green run does not prove that the export writes a formula-leading cell as
   text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
-- **The RealUnit quote actions and the RealUnit compliance screening have no full-stack case.** The e2e API runs
+- **The RealUnit payment confirmation and the RealUnit compliance screening have no full-stack case.** The e2e API runs
   `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switch `realUnitStaffDashboard` is on
   (as on dev, stg and prd), so DFXswiss/backend mounts its RealUnit staff controllers (`realunit.module.ts`) for DFX
-  internal staff only and only for reading: every staff change answers `403` `REALUNIT_STAFF_READ_ONLY`.
+  internal staff only.
   `e2e-stack/specs/realunit.spec.ts` proves that the staff reads the screens call answer Compliance with `200` and the
   RealUnit role and a plain User with `403`; for a quote seeded by SQL, Compliance sees `Deactivate Quote` and
-  `Confirm Payment Received`, Support only `Deactivate Quote`, and the deactivation answers `403`, the overlay shows
-  the API's sentence and the row stays `WaitingForPayment` with no `deactivatedAt`; `/realunit/compliance` loads the
+  `Confirm Payment Received`, Support only `Deactivate Quote`, and the deactivation of either answers `200`, returns to
+  the quotes list, stores `deactivatedAt` on the row and writes the `requested` and `accepted` support log rows with
+  the clerk's verified name, while the deactivation by the RealUnit role, Marketing and a plain User answers `403` and
+  leaves the row and the support log unchanged; `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
-  deactivating or confirming a quote works (the API refuses both here), and not that the compliance search, list or
-  screening works.
+  confirming a payment works, and not that the compliance search, list or screening works.
 - **The RealUnit holders list and holder count have no full-stack case with data.**
   `GET /v1/realunit/admin/holders` (RealUnitAdminController) and `GET /v1/realunit/admin/stats/holders`
   (RealUnitStatsController) are mounted but read the RealUnit graph, which the e2e API has no URL for, so they answer
@@ -263,8 +264,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `Failed to load holder count.`. A green run proves only those states, not that the holders list or the holder count
   loads data. The quotes list proves the `200` of `GET /v1/realunit/admin/quotes` and a loaded list (empty or with a
   seeded quote). The Promo codes part of that case proves the `200` of `GET /v1/realunit/referral/promo` and
-  `GET /v1/realunit/referral/admin/relations` and the redemption table's empty hint for a search without a match, but
-  no promo code or relation row, because the e2e database holds none. The other RealUnit staff screens of that spec
+  `GET /v1/realunit/referral/admin/relations` and the redemption table's empty hint for a search without a match.
+  `Compliance opens a credited promo redemption from the list and sees its payment reference only on the detail`
+  seeds by SQL a RealUnit customer (the `serviceProviders` marker), a promo code, a credited binding and a completed
+  REALU buy with an Aktionariat payment reference, and proves against the real API that
+  `GET /v1/realunit/referral/admin/relations/:id` answers Compliance with that reference and the RealUnit role and a
+  plain User with `403`, that the list answers the row without it, that the redemption table shows no remittance
+  column and does not find the reference, that opening the row reads only that one relation and shows the reference,
+  and that an id that names no relation shows `Relation not found`. A green run does not prove that a settlement run
+  credits a relation or that Aktionariat answers with such a reference. The other RealUnit staff screens of that spec
   (transactions, support, referrals, and the quote detail and compliance dossier with an implausible id) accept an
   empty state or an error hint and prove no more than that the screen does not crash.
 - **The custody dashboard `/safe` has no full-stack case with data.** The e2e API runs `ENVIRONMENT=loc`, where the
@@ -359,13 +367,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   does not prove production auth, that the API returns those issues, that sending a message
   reaches the server, or the waiting times at the real time.
 - **The RealUnit referral visual spec answers the relation list and promo list itself.**
-  `e2e/realunit-referral.spec.ts` fulfils `GET /v1/realunit/referral/admin/relations` and
+  `e2e/realunit-referral.spec.ts` fulfils `GET /v1/realunit/referral/admin/relations` (the list,
+  without a payment reference), `GET /v1/realunit/referral/admin/relations/:id` (one relation of
+  that list with its payment reference, 404 for any other id) and
   `GET /v1/realunit/referral/promo` with synthetic fixtures: no promo codes for the referral
   list screenshots (that page does not show them) and for the empty promo list, one shareable
   campaign code on the landing-link, QR-dialog and inline-edit variants, plus one deactivated
   code on the activate and no-match variants, five codes covering every derived status on the overview, expired-hidden and
   deactivated-this-visit variants, two promo redemptions of one code (one credited with a
-  guest name and a remittance reference, one not credited without a guest name) for the
+  guest name, whose remittance reference only the single-relation read answers, one not credited without a guest name) for the
   redemption search, the credited filter and the incomplete rows hidden by default, and one
   invite with a guest name per review status (Open, Approved, Rejected) on the referral list. It also answers the deactivate call
   (`PUT /v1/realunit/referral/promo/:id/deactivate`) with an empty success, plus a synthetic
@@ -379,11 +389,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   every code, the promo code list with status, both filters and both sort orders, a filled promo row with `realunit.app/promo/{code}` and QR overlay, an
   inline edit (Save/Cancel), a deactivated row with Activate after turning off the filter, a
   row deactivated in the visit that stays visible, the redeemed promo codes with the search
-  over guest name, guest account and remittance info, the credited filter, the redemptions
+  over guest name and guest account (a remittance reference does not match, the list has none),
+  the credited filter, the redemptions
   without a guest name hidden until "Show incomplete" is ticked, and the
   "x of y shown" counter, the invite-only
   referral table with and without the review filter, and the referral and promo redemption
-  detail fixtures render, in English and with the German labels. It does not prove that the
+  detail fixtures render from the single-relation read with the remittance reference, in English
+  and with the German labels, and that an unknown relation shows "Relation not found". It does
+  not prove that the
   live promo or relations API returns those payloads, that login or token verification works,
   that create/deactivate succeed against the server, or how the status reads at another time of
   day than the fixed clock.
@@ -711,9 +724,22 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The partner onboarding-fee full-stack cases write the role, the ref and the starting status
   themselves.** `e2e-stack/specs/partner.spec.ts` elevates the Partner wallet's role by SQL (via
   `loginAs`), writes the partner's `ref` by SQL and restores it afterwards, sets the customer's status
-  to `NA` by SQL, and for the conflict case writes the customer's `usedRef` to another ref by SQL. A
-  green run does not prove how an account becomes a Partner, how a partner gets its ref, or how a
-  customer becomes attributed to another referrer.
+  to `NA` by SQL, and for the conflict case and the customer-overview case writes a customer's `usedRef`
+  to another ref by SQL. A green run does not prove how an account becomes a Partner, how a partner gets
+  its ref, or how a customer becomes attributed to another referrer. The customer-overview case with a
+  charged fee writes its starting state by SQL after the fee was assigned through the screen: a paid-out
+  buy (`createTransaction`), the buy's referral columns (`usedRef`, `refFactor`, `refProvision`,
+  `amountInEur`), a used `fee_claim` of the onboarding fee and a `Complete` bonus `ref_reward` of the
+  partner, and it attributes 20 further customers to the partner's ref by SQL for the second page. A green
+  run does not prove that the buy processing, the fee booking or the reward jobs write these rows; it proves
+  what the overview shows for them.
+- **The partner customer-overview visual answers every API call itself.** `e2e/partner-customer-overview.spec.ts`
+  builds a JWT with role `Partner`, answers `GET /v1/partner/onboardingFee/amounts`, `GET /v1/partner/customers`,
+  `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers, buys and commissions
+  (fake addresses, ids 92101 and up), answers the bootstrap GETs, `/v2/user` (with the capabilities
+  `canManagePartnerOnboardingFee` and `canViewPartnerCustomerOverview` granted) and the client-error report
+  `POST /v1/log/clientError`, and asserts that no other request was made. A green run proves how the overview renders those answers, not that the API reports these states for
+  any customer, nor that the API grants the capabilities to a Partner.
 - **The settings verification-call visual spec answers GET /v2/user itself.**
   `e2e/settings-verification-call.spec.ts` fulfils `/v2/user` with three synthetic kyc payloads
   (`phoneCallAccepted` unset / true / false) and fulfils the Settings bootstrap GETs
@@ -1036,36 +1062,77 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts` and `e2e/passkey-wallet.spec.ts`: fixed authenticator and wallet routes.**
   The desk and ceremony shots use a fixed in-page authenticator and one wallet fixture; recovery words and receive addresses derive from the fixed PRF bytes in `e2e/passkey-desk-authenticator.ts`. That authenticator's `credentials.get` ignores `allowCredentials`. A green run does not prove a real WebAuthn signature, authenticator PRF output or wallet address, and it does not prove that the browser offers only the stored credential when locking. `src/__tests__/wallet-client.test.ts` proves only that the wallet client passes the stored credential id to the ceremony; no test proves that the real ceremony sets `allowCredentials` or what a real browser offers.
 - **`e2e/passkey-login.spec.ts` and `e2e/passkey-wallet.spec.ts`: wallet-api fixtures.**
-  Every `/v1/wallet/**` call is fulfilled by the spec, matched by path suffix: `config` enables Bitcoin only (except the MetaMask shot of the wallet-outside-DFX sheet in `e2e/passkey-wallet.spec.ts`, where it enables Bitcoin and EVM), register and authenticate finish return a fixed wallet session token, `bitcoin/BitcoinRegtest/account` echoes the posted addresses with the first one used and 150 000 sats in one confirmed incoming transaction, `fees` returns the regtest fallback rates 3/2/1 sat/vB, a POST ending in `bitcoin/BitcoinRegtest/balance-history` returns two points (`[{ time, btc: '0', fiat: 0 }, { time, btc: '150000', fiat }]`) with `complete: true`, `testValue: true` and the `currency` and `period` of the posted body, where `fiat` is a fixed value per currency (CHF 120, EUR 105, USD 135), `credentials` returns one row, and `addresses` and `diagnostics` answer empty. The fiat values are placeholder values that look real. With the switch `walletPortfolio` on in `loc.json`, the desk takes its total from the portfolio routes, which `e2e/helpers/passkey-spec.ts` answers with the portfolio fixtures declared below (the same placeholder value per currency), and marks it as a test value; the EUR test asserts 105 and the visible test-value note. The desk asks for the balance history only where a spec switches the portfolio off with `__dfxHandbookPortfolioOff`, and then shows the last point's `fiat` as the total. Because the fixture wallet holds sats, the desk never asks for the BTC price history, and the spec does not answer that route. The spec answers the request shape of `@dfx.swiss/core` 1.0.0-beta.5 (a POST with `{ addresses, currency, period }`). A green run does not prove the real wallet-api routes (including balance and price history), their paths under `/v1/wallet`, their verbs or response shapes, a real Esplora balance or history, the price-history fallback of an empty wallet in a browser, how the chart looks, or that the SDK release sends exactly these requests.
+  Every `/v1/wallet/**` call is fulfilled by the spec, matched by path suffix: `config` enables Bitcoin only (except the MetaMask shot of the wallet-outside-DFX sheet in `e2e/passkey-wallet.spec.ts`, where it enables Bitcoin and EVM), register and authenticate finish return a fixed wallet session token, `bitcoin/BitcoinRegtest/account` echoes the posted addresses with the first one used and 150 000 sats in one confirmed incoming transaction, `fees` returns the regtest fallback rates 3/2/1 sat/vB and `custom: { min: 1, max: 15 }`, the bounds of a custom rate that wallet-api answers only while its feature `customFeeRate` is on (`DESK_FEES` in `e2e/helpers/passkey-spec.ts`; a green run does not prove that wallet-api names these bounds, or any), a POST ending in `bitcoin/BitcoinRegtest/balance-history` returns two points (`[{ time, btc: '0', fiat: 0 }, { time, btc: '150000', fiat }]`) with `complete: true`, `testValue: true` and the `currency` and `period` of the posted body, where `fiat` is a fixed value per currency (CHF 120, EUR 105, USD 135), `credentials` returns one row, and `addresses` and `diagnostics` answer empty. The fiat values are placeholder values that look real. With the switch `walletPortfolio` on in `loc.json`, the desk takes its total from the portfolio routes, which `e2e/helpers/passkey-spec.ts` answers with the portfolio fixtures declared below (the same placeholder value per currency), and marks it as a test value; the EUR test asserts 105 and the visible test-value note. The desk asks for the balance history only where a spec switches the portfolio off with `__dfxHandbookPortfolioOff`, and then shows the last point's `fiat` as the total. Because the fixture wallet holds sats, the desk never asks for the BTC price history, and the spec does not answer that route. The spec answers the request shape of `@dfx.swiss/core` 1.0.0-beta.5 (a POST with `{ addresses, currency, period }`). A green run does not prove the real wallet-api routes (including balance and price history), their paths under `/v1/wallet`, their verbs or response shapes, a real Esplora balance or history, the price-history fallback of an empty wallet in a browser, how the chart looks, or that the SDK release sends exactly these requests.
 - **`e2e/passkey-login.spec.ts` and `e2e/passkey-wallet.spec.ts`: revocation fixtures.**
   The successful-revocation scenes answer `revoke/finish` with `{}`; the revocation-error shot answers it with 400 `PasskeyInvalid`. A green run does not prove what the real wallet-api returns for either case.
+- **`e2e/passkey-login.spec.ts`: idle lock, sign-out and second tab (M-07).**
+  The idle tests install Playwright's clock and run it forward (15 minutes 30 seconds; 14 + 14 minutes around a
+  key press; 16 minutes while hidden). The hidden tab is simulated by redefining `document.visibilityState` and
+  dispatching `visibilitychange`. Every end of a session answers `POST wallet/logout` with 204, and nothing checks
+  that call. The second-tab test opens a second page of the same browser context, which shares the Web Locks of the
+  origin. A green run does not prove a real quarter of an hour, a real background tab whose timers the browser
+  throttles, that the real wallet-api ends the session, or two windows of a real browser profile;
+  `e2e-stack/specs/passkey-wallet-lock.spec.ts` checks the session end against the real wallet-api.
 - **`e2e/passkey-wallet.spec.ts`: DFX account sign-in is not exercised.**
   Receive opens the QR page at `/wallet/receive` and Send opens the camera at `/wallet/send`. There is no choice list and no `/wallet/pay` route. `Bank purchase` and `To bank` are pressed. While `**/v1/**` outside `/wallet/` and every `**/v2/**` never answer, the page stays on Receive or Send and the button stays disabled. When those routes answer 400 `PasskeyInvalid`, the same pages show `DFX could not be reached` with `Your wallet is fine. Try again in a moment.` The error shots assert `DFX sign-in failed.` is absent. The shots never reach `/buy`, `/sell`, `/wallet/buy` or `/wallet/sell`. So the `LoginAutoSigner` sign-in (BIP-137 P2WPKH) of the passkey Bitcoin login address to the DFX API never runs in a browser. A green run does not prove that the backend accepts the `bcrt1` address or its signature, or that the SDK accepts the login text the backend sends. It does not prove that the buy or sell page opens, or a reload on an unlocked subpage followed by a real unlock. `e2e/wallet-entry.spec.ts` is not this declaration.
 - **`e2e/passkey-wallet.spec.ts`: send and receive baselines.**
-  Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. No baseline in this change shows `/wallet/buy` or `/wallet/sell`.
+  Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame only (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture); the forms inside are the app's buy and sell screens with their own baselines.
 - **`e2e/passkey-wallet-states.spec.ts`: wallet-api fixtures (`e2e/helpers/passkey-wallet.ts`).**
   The states spec uses its own copy of the wallet-api fixtures: the same Bitcoin-only config, session, account with 150 000 sats in one confirmed incoming transaction, fees and balance history as above, plus variants per test: an empty account (no balance, zero history points; the desk then asks for the BTC price history, which the fixture answers with three placeholder prices), an account whose every asked address is used, a history with an unconfirmed and a sent row or a capped history, a config with EVM or without Bitcoin, and a failing `fees`. A green run does not prove the real wallet-api routes or answers.
 - **`e2e/passkey-wallet-states.spec.ts`: prepared payment and submit fixtures.**
   The send-flow shots answer `prepare` with a PSBT the spec builds with `bitcoinjs-lib`: one input of 150 000 sats at the first offered address, spending output 0 of a made-up previous transaction that pays those 150 000 sats to that address and travels in the PSBT as `nonWitnessUtxo` (the SDK signs an input only when that transaction hashes to the input's txid and proves its amount), 50 000 sats to a fixed regtest address and the rest less a fee of 282 sats (2 sat/vB × 141 vB) to the requested change address. The SDK verifies and signs it on the page. `submit` answers with the txid of that PSBT or the same marked `alreadySubmitted`. A green run proves that the review, sent and already-submitted screens render for a payment the SDK accepts; it does not prove a real wallet-api prepare, coin selection, fee, broadcast or the network seeing the transaction. The other send screens come from `e2e/passkey-wallet.spec.ts`, which replaces the payment with test props.
 - **`e2e/passkey-wallet-states.spec.ts`: held and failed answers.**
   The loading, busy and error shots hold or fail single routes (the Bitcoin account, `credentials`, `revoke/finish`, `prepare`), and `window.__deskGetMode` makes the fixed authenticator keep its next prompt open or dismiss it. The seed-mismatch shot answers `addresses` with a regtest address of another seed. The other-host shot opens the app on `127.0.0.1`, the frame shot frames `/wallet` in a test page, and the transaction shots open `/wallet/tx/<txid>` through a history push inside the app. A green run does not prove real wallet-api errors or timing, a real passkey prompt, a real framing site or a real deep link after a reload.
+- **`e2e/passkey-wallet-states.spec.ts`: merged business history through `page.route`.**
+  The business history shots switch the portfolio off with the handbook flag `__dfxHandbookPortfolioOff`, so the desk above the history is the balance-chart desk of Staging and Production. The business history shots go through `useWalletApi` of `@dfx.swiss/react` 1.12.0-beta.7, and the spec answers wallet-api's routes with `page.route('**/v1/wallet/**')` (registered after the desk's wallet-api routes, so it answers first): `GET wallet/dfx-link`, `GET wallet/history`, `GET wallet/history/:id`, `GET wallet/history/:id/receipt` and `GET wallet/history/export/cointracking`. The fixtures are a swap, a pending buy (its entry with the DFX state `KycRequired` and the reason `KycDataNeeded`), a failed sell (only the BTC paid, as wallet-api answers a failed sell: a leg of what came back only once it is returned), a returned bank payout of the fiat balance (`f-…`, its entry with the DFX order id, payment method bank, its completion time and three balance movements), an unassigned deposit, a returned bank deposit (`d-…`, the deposit `in` and the amount sent back to the sender `out`, its entry with the DFX status `Returned` and a reason) and a received payment of the wallet. `business.history` picks the answer: `linked` (the default, link `active`, every entry), `chain-only`, `revoking`, `revoked` and `refused` (that link state, only the received payment) or `empty` (no entry). `business.mode` per call holds the request (`hold`), answers 502 (`fail`) or refuses it with a wallet-api code (`TransactionDropped`, `PricesNotSynced`, `ReceiptRateLimited`); an unknown entry answers `HistoryEntryNotFound`; the receipt is a fixed `%PDF-1.7` body and the export a fixed `csv` body. A green run does not prove the real wallet-api routes, their answers, errors or timing, a real PDF or CSV, the history grant at the DFX login (no DFX login runs in these shots), or that a released wallet-api sends these shapes.
+- **`e2e-stack/specs/passkey-business-history.spec.ts`: switched off with `test.fixme`.**
+  The four real cases of the merged history each wait with `test.fixme` and the reason it names: (1) a regtest payment shown in the history without a linked DFX account, with its entry page, waits for the harness's wallet-api (its branch head, or the `wallet_api` override of `full-stack-e2e.yml`) with the merged history (wallet-api#96) and its switch `dfxHistory` on in loc; (2) the DFX login of a buy links the DFX account once and the history says so, which also waits for the DFX API's history grant routes (`POST /v1/historyGrant`, `GET /v1/historyGrant/transactions`, `DELETE /v1/historyGrant/:id`) in the harness's API image and the credential key pair `WALLET_DFX_CREDENTIAL_PUBLIC_KEY` / `SYNC_DFX_CREDENTIAL_KEY` in `e2e-stack/compose.yml`; (3) the PDF receipt and (4) both CoinTracking exports, checked in the downloaded files, which also wait for wallet-api's business receipts (wallet-api#97, switch `businessReceipts`). Until they run, a green full run proves none of the merged history, the history grant, the receipts or the exports. The entries of the fiat balance (wallet-api#120: a bank payout, ids `f-<hash>`, the balance movements of an entry and what came back of a failed or returned one) have no real case at all yet: one needs wallet-api's switch `fiatBalances` on in loc and a DFX account with fiat balance movements in the harness's API, which the harness cannot produce; only the unit tests `passkey-business.test.ts` and `passkey-business-detail.test.tsx` and the visual states of `e2e/passkey-wallet-states.spec.ts` (the payout row of `business-history`, `business-detail-payout-returned`, `business-detail-deposit-returned`) check them, against fixtures, and none of them is a real test.
 - **`e2e/passkey-wallet-states.spec.ts`: further wallets (switch `walletManagement`).**
-  The wallets shots answer `GET /v1/wallet/wallets` with a fixed list (or a list with an unreadable key, recovery words, a failed sync and a refused balance, a held list, or 403 `WalletFeatureDisabled`) and the Bitcoin account of each listed wallet by its `importId` with a fixed balance, `complete: false` or 429 `AccountRateLimited`. The adding and removing shots leave every change under `/v1/wallet/wallets` unanswered, and the refused removal answers `wallets/*/delete` with 409 `WalletPaymentPending`. The camera shots replace `navigator.mediaDevices.getUserMedia` with a stream-like object, a start that never ends, `NotAllowedError` or `NotFoundError`, and the scan shot installs a `BarcodeDetector` that returns no detections. These shots switch the portfolio off with the handbook flag `__dfxHandbookPortfolioOff`, so the desk behind the sheet is the balance-chart desk of Staging and Production. These shots only bring the sheet into the state they photograph; that no secret leaves the device is checked against the real wallet-api in `e2e-stack/specs/passkey-wallets.spec.ts`. A green run does not prove the real wallet-api list, balances, errors or timing of further wallets, or a real camera.
+  The wallets shots answer `GET /v1/wallet/wallets` with a fixed list (or a list with an unreadable key, recovery words, a failed sync and a refused balance, a held list, or 403 `WalletFeatureDisabled`) and the Bitcoin account of each listed wallet by its `importId` with a fixed balance, `complete: false` or 429 `AccountRateLimited`. The adding and removing shots leave every change under `/v1/wallet/wallets` unanswered, and the refused removal answers `wallets/*/delete` with 409 `WalletPaymentPending`. The camera shots replace `navigator.mediaDevices.getUserMedia` with a stream-like object, a start that never ends, `NotAllowedError` or `NotFoundError`, and the scan shot installs a `BarcodeDetector` that returns no detections. These shots switch the portfolio off with the handbook flag `__dfxHandbookPortfolioOff`, so the desk behind the sheet is the balance-chart desk of a build with the switch `walletPortfolio` off. These shots only bring the sheet into the state they photograph; that no secret leaves the device is checked against the real wallet-api in `e2e-stack/specs/passkey-wallets.spec.ts`. A green run does not prove the real wallet-api list, balances, errors or timing of further wallets, or a real camera.
 - **`e2e/passkey-login.spec.ts`, `e2e/passkey-wallet.spec.ts`, `e2e/passkey-wallet-states.spec.ts` and `e2e/wallet-entry.spec.ts`: portfolio fixtures (`e2e/helpers/passkey-portfolio.ts`).**
   `GET wallet/portfolio`, `GET wallet/portfolio/history` and `GET wallet/assets` are answered by `portfolioRoute` in the shape of DFXswiss/wallet-api#87 and #89. The registry has three entries (BTC on Bitcoin Regtest and Bitcoin Testnet4, ETH on Ethereum) in a fixed display order. The fixtures are `synced` (the account's 150 000 sats worth CHF 120, EUR 105 or USD 135, marked as a test value), `syncing` (every value `null`), `stale` (`pricesStale` true), `empty` (0), `none` (an account without a wallet: total 0, no assets and no history points; `e2e/wallet-entry.spec.ts` answers this one), `assets` (three registry assets and a custom token the registry does not list), `fail` (503 `PricesNotSynced`), `gaps` (the third and fifth history point without a value, so the fourth is a lone value), `registryOff` (`/assets` answers 403 `WalletFeatureDisabled`), `fiat` (the BTC holding and the EUR and CHF balances of a linked DFX account, source `fiat`, `fiat:EUR` and `fiat:CHF` in cents) and, in the states spec, `hold` (never answered). The history has six points of a fixed shape whose last point equals the total, and `syncedAt` is a fixed time. All values are placeholder values that look real. A green run does not prove a real wallet-api portfolio, a real sync of the `portfolio` job, real prices, that a real wallet-api history has gaps in this shape, the real answer of wallet-api with its switch `assetList` off, or the timing of a real `syncing` or `stale` answer.
 - **`e2e/passkey-wallet-states.spec.ts`: invitation sign-in answer.**
-  The invitation shots store `{ "invite": "Partner" }` in the stored parameters before the page loads, hold
+  The invitation shots store the key of a pending invite in `dfx.srv.inviteKey` before the page loads (switch
+  `walletPendingInvite`, on in `loc.json`); `installLoginRoutes` answers `GET /v1/auth/invite` with `Pending`. They hold
   `GET /v1/auth/signMessage` for the busy home and then answer it with 503. They switch the portfolio off with
   `__dfxHandbookPortfolioOff`, so the home shows the balance chart, not the portfolio. A green run does not prove a real DFX
-  sign-in, a real API error or that the API knows the invitation wallet.
+  sign-in, a real API error, a real pending invite or that the API knows the invitation wallet.
 - **Visual gate: closed API port and no other host.**
   The gate's dev server talks to `http://127.0.0.1:9`, a closed port, and `playwright.config.ts` sends every request to another host through a proxy that refuses it; the specs answer what they need with `page.route`. Every gate spec takes its `test` from `e2e/visual/fixtures.ts`, which answers pictures of other hosts (the DFX logo, the wallet card background, tiles, partner logos) from copies taken once into `e2e/fixtures/external/<host>/<path>`; a picture without a copy fails the test with its address. `e2e/visual/screenshot.css` hides the moving arc of the loading spinner (spinners-react `SpinnerCircular`) in every gate screenshot. A green run does not prove what those hosts serve today, any answer of a deployed environment, or how that spinner arc looks.
 - **`e2e/test-simulation.spec.ts`: simulation fixtures.**
   The spec runs against the local API for the buy and sell routes but fulfils every `**/simulatePayment**` and `**/simulatePayout**` request itself (200 `{}` or a 400 error). A green run shows the buttons, the request body (currency and the per-payment idempotency key) and the three states. It does not prove that the API books a simulated bank payment or payout, the real route path or verb, or that the API rejects the call on PRD.
 - **`src/__tests__/passkey-desk.test.tsx`: wallet-api, SDK send and panel substitutes.**
-  `useWalletApi`, `createWalletClient`, `passkeySend`, `passkeyResubmit`, `usePasskeyDfxAccount`, `checkPasskeyPlatform` and `passkeyDiagnostic` are stubs, and the send and receive panels are replaced by components that record their props. The `getBitcoinBalanceHistory` stub answers two points whose `fiat` is a fixed value per currency (CHF 12, EUR 10.50, USD 13.50 for 15 000 sats) and marks every network but mainnet as a test value; the `getBtcPriceHistory` stub answers fixed prices as a plain array `[{ time, price }]`, and one test lets it reject for an empty wallet to show that the total (`CHF0.00`) and the test-value note stay while the chart says «Chart not available». Both are placeholder values that look real. With the portfolio, the `getPortfolio`, `getPortfolioHistory` and `getAssets` stubs answer a registry with one Bitcoin Regtest entry, a portfolio whose total and Bitcoin value are a fixed value per currency with a custom token the registry does not list, and a history of two points, each also as `syncing` (values `null`) or `stale`; single tests let them reject (403 `WalletFeatureDisabled`, 429 `PortfolioRateLimited`, 503 `PricesNotSynced`, a lost connection) or hold them. These are placeholder values that look real too. The settings-context stub has no languages. Receive navigates to `/wallet/receive` and Send to `/wallet/send`; the QR and camera panels are the stubs above, and the page shell is real. The send confirm path calls the real `sendReview` with the change address `passkeySend` names. The desk runs inside a `MemoryRouter`; the stubbed `useNavigation` hands every call to that router's `navigate` unchanged, so it does not keep the query string the real hook keeps (`src/__tests__/navigation-link.test.tsx` covers the real hook). Buy and sell are checked only as a `navigate('/buy')` or `navigate('/sell')` call after the stubbed sign-in (a push from the bank tiles, a replace from the old `/wallet/buy` and `/wallet/sell` addresses), and a history entry only as a `navigate('/wallet/tx/<txid>')` call. A green run does not prove a real wallet-api balance or price history or its shape, a real portfolio, history or registry answer or its timing, a real language list, a real wallet-api answer, a real `BitcoinSend`, a real DFX sign-in, the real buy or sell page, the real transaction page, the real query string on a wallet page, or the real panels inside the desk (those are tested in `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`).
+  `useWalletApi`, `createWalletClient`, `passkeySend`, `passkeyResubmit`, `usePasskeyDfxAccount`, `checkPasskeyPlatform` and `passkeyDiagnostic` are stubs, and the send and receive panels are replaced by components that record their props. The `getBitcoinBalanceHistory` stub answers two points whose `fiat` is a fixed value per currency (CHF 12, EUR 10.50, USD 13.50 for 15 000 sats) and marks every network but mainnet as a test value; the `getBtcPriceHistory` stub answers fixed prices as a plain array `[{ time, price }]`, and one test lets it reject for an empty wallet to show that the total (`CHF0.00`) and the test-value note stay while the chart says «Chart not available». Both are placeholder values that look real. With the portfolio, the `getPortfolio`, `getPortfolioHistory` and `getAssets` stubs answer a registry with one Bitcoin Regtest entry, a portfolio whose total and Bitcoin value are a fixed value per currency with a custom token the registry does not list, and a history of two points, each also as `syncing` (values `null`) or `stale`; single tests let them reject (403 `WalletFeatureDisabled`, 429 `PortfolioRateLimited`, 503 `PricesNotSynced`, a lost connection) or hold them. These are placeholder values that look real too. The settings-context stub has no languages. Receive navigates to `/wallet/receive` and Send to `/wallet/send`; the QR and camera panels are the stubs above, and the page shell is real. The send confirm path calls the real `sendReview` with the change address `passkeySend` names. The desk runs inside a `MemoryRouter`; the stubbed `useNavigation` hands every call to that router's `navigate` unchanged, so it does not keep the query string the real hook keeps (`src/__tests__/navigation-link.test.tsx` covers the real hook). Buy and sell are checked as a push of `/wallet/buy` or `/wallet/sell` from the bank tiles after the stubbed sign-in, and the wallet's own trade page as a stand-in form (`trade`) that shows only while the stubbed `isOwnSession` answers true (the stub turns true once the stubbed `connect` resolves); a history entry is checked only as a `navigate('/wallet/tx/<txid>')` call. A green run does not prove a real wallet-api balance or price history or its shape, a real portfolio, history or registry answer or its timing, a real language list, a real wallet-api answer, a real `BitcoinSend`, a real DFX sign-in or DFX session, the real buy or sell form inside the wallet page, the real transaction page, the real query string on a wallet page, or the real panels inside the desk (those are tested in `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`).
 - **`src/__tests__/passkey-desk.test.tsx`: held answers, clicks before a render and a click behind a sheet.**
   Some of the stubs above return a promise the test answers or rejects later (`getConfig`, `getBitcoinAccount`, `getBitcoinBalanceHistory`, `syncAddresses`, `credentials`, `diagnostics`), `disconnect` rejects once, and `dfx.wallet.currency` is preset in jsdom's `localStorage`. One test clicks three settings rows inside one `act()`, so the later clicks land before React renders the busy state, and one clicks the card's Settings button behind the open words sheet, which jsdom does not make inert. A green run proves the desk's guards against a second run, a closed sheet, a replaced session and a changed ring in these orders, that «Reload data» and the reload after a send show no total or fiat row from before them from the moment they start (also while `getConfig` and discovery are still open) until the fresh balance history arrives, that such a reload which fails shows «Chart not available» and still no older total, and that the in-memory chart cache is empty after «Use another passkey» and takes no late answer of an older source or an ended session; it does not prove that a real browser can deliver such clicks, the real timing of wallet-api answers, or real browser storage.
+- **The wallet mode of the buy and sell forms: unit substitutes only.** `src/__tests__/buy-screen-race-protection.test.tsx`
+  and `src/__tests__/sell-screen-cleared-amount.test.tsx` render the real `BuyScreen` and `SellScreen` with `wallet`
+  set, with the DFX SDK hooks, `useTxHelper`, the guard, the layout hook, the bank account selector and the payment
+  components replaced by stubs that record their arguments; the quote carries a synthetic deposit address. A green run
+  proves that the forms set no address, show no address choice, receiving address, deposit address or payment QR code,
+  ask only for the assets of the wallet chain, switch the guard and the layout off, never end in a manual transfer and
+  close into the wallet. It does not prove the real DFX API answers, a real payment from the passkey wallet, the real
+  pages `/wallet/buy` and `/wallet/sell` in a browser, or the buy order on the wallet's own account; the full-stack
+  cases below drive those.
+- **The full-stack buy and sell cases of the passkey wallet plant the account state and a deposit address.** The
+  block "Passkey wallet: own buy and sell pages" in `e2e-stack/specs/passkey-wallet.spec.ts` lets the wallet's real
+  sign-in open its DFX account, then sets KYC level 50, a deposit limit and complete personal data on it by SQL (no
+  public endpoint sets them), adds the IBANs through `POST /v1/bankAccount` before a reload, and inserts one unused
+  `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only. Two
+  failures are planted in the browser: the DFX sign-in gets a 503 for its message to sign (`page.route`), first
+  at the To bank tile and then on the sell page opened directly by a link inside the app, and the first submission of the signed sell payment switches wallet-api off for front-api
+  (`setWalletApiReachable(false)`) the moment the request leaves the page, so front-api answers 503. A
+  green run proves that the tiles open the wallet pages on the wallet's chain, that the sign-in uses the wallet's own
+  address, that a failed sign-in keeps the tile on Send, that a failed sign-in of the page is tried again with Try
+  again, that the IBAN is chosen in the sell page's
+  dialog, that the real buy and sell quotes render without any address, that the confirmed buy order is a
+  `BitcoinRegtest/BTC` route of the user of the wallet's login address, that both completions close into `/wallet`,
+  that a reload keeps the page, that the wallet pays the sell to the quoted deposit address through wallet-api and
+  the chain, and that a sell whose submission got no answer is kept with its order across leaving the page and is
+  submitted again with Try again as exactly one transaction to that deposit. It does not prove the KYC steps that
+  reach level 50, a buy payout (the processing chain is off, see Known gaps), that the DFX API books the received
+  sell, the deposit pool of a deployed environment, a lost answer after wallet-api took the payment (the cut is
+  before it), or that the kept payment survives a reload (it lives in tab memory only, by design).
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
 - **`src/__tests__/passkey-outgoing.test.tsx`: settings-context substitute.**
@@ -1090,6 +1157,16 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The `/wallet/tx/:txid` case opens a synthetic 64-character txid without a passkey session and checks only that the unlock form appears on that URL. A green run of it does not prove that a login on that URL opens the transaction page or the not-found state against real data; `e2e-stack/specs/passkey-wallet.spec.ts` opens the page of a real regtest payment from the history.
 - **`src/__tests__/passkey-transfer.test.tsx`: send callback substitute.**
   The send callback is a test function that calls `confirm` with a fixed summary, and the resubmit callback is a `jest.fn`; a failed submit is an `Error` with the `code` (`submit-unknown`, `submit-refused`), a placeholder `prepared` and `signed`, and for a refusal a cause with a fixed message; a refusal for missing funds is an `Error` with wallet-api's code `InsufficientFunds` and a placeholder message. A green run proves the review, confirm, back, error, Try again and result states of the panel, and that Try again calls the resubmit with the kept failure and never the send callback again; it does not prove that the SDK verified the summary, signed the PSBT, that wallet-api broadcast it, or that the published SDK throws exactly that shape.
+- **`src/__tests__/passkey-send-amount-unit.test.tsx`: settings and send callback substitutes.**
+  The settings context is a stub whose `locale` the test sets (`en-US`, `de-DE`, `fr-FR`, `it-IT`) and whose
+  `translate` returns the English text; `navigator.languages` is a getter the test sets (the browser's languages); the send and resubmit callbacks are test functions that call `confirm` with a
+  fixed summary, and the switch `walletBtcAmount` is set by the test. A green run proves that the panel turns the
+  user's BTC or sats text into the whole sats it hands the send callback, which unit it shows on the amount step,
+  the review and the result, and how it converts the text on a unit change; it does not prove the language the real
+  settings context chooses, the languages a real browser names or the separator a real device keypad offers, that wallet-api receives those sats (the full-stack case
+  `e2e-stack/specs/passkey-wallet.spec.ts`, «a payment is prepared by wallet-api…», does on the loc build: it types
+  `0.00015` BTC, switches to sats and back with the unit button, and finds exactly 15000 sats in wallet-api's outbox
+  and in the mempool output to the destination), or the switch's value in any environment.
 - **`src/__tests__/passkey-transfer.test.tsx`: clipboard-hook substitute.**
   `useClipboard` is a stub whose `copy` is a `jest.fn` and whose `isCopying` is a test-controlled flag; one case sets it to `true` to show the «Copied» label. A green run does not prove that the real hook writes the address to a clipboard, nor when it sets or clears `isCopying` (that hook is tested in `src/__tests__/clipboard.hook.test.ts`).
 - **`src/__tests__/passkey-payment.test.ts` and `src/__tests__/tx-helper-passkey.test.ts`: BitcoinSend substitute.**
@@ -1122,7 +1199,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   or confirms a hand-built fee table and then returns a fixed txid, throws (for the failed-submit
   shots an error with the code `submit-unknown` or `submit-refused` and a fixed refusal text, but
   no kept payment), or never settles, and never signs. The failed-submit shots do not press Try
-  again. Amount shots do not install it. A green run does not prove a real clipboard read,
+  again. Amount shots do not install it. The three custom fee shots (`send-review-custom`, `-applied` and
+  `-refused`, switch `walletCustomFee`) use the same callback: for `{ custom: n }` it confirms a fee of 141 sats × n
+  at n sat/vB, i.e. a fixed size of 141 vB, about twice the size the preset fees imply (about 71 vB), and above
+  15 sat/vB, the `max` of the `fees` answer, it throws
+  wallet-api's refusal 422 `FeeRateOutOfRange` in the shape `@dfx.swiss/core` hands over (`userMessage`,
+  `retryable: false`, `min`, `max`). A green run of them does not prove wallet-api's bounds, the size of a real
+  payment, the fee wallet-api prepares for a custom rate or its refusal. A green run does not prove a real clipboard read,
   a real camera permission, a real camera, a real QR image, a wallet-api prepare, a signature or
   a broadcast. It does not prove a prepared, verified, signed or submitted payment, and it does
   not prove a PSBT the SDK accepts for the fixed ring.
@@ -1185,17 +1268,46 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   from the passkey wallet is not exercised at all (see above): the stack's API offers no Bitcoin sale on regtest, so
   neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,
   `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
-  documented answers.
+  documented answers. Cancel payment (switch `walletBitcoinCancel`) runs in `e2e-stack/specs/passkey-cancel.spec.ts` on
+  the DEV build against wallet-api in DEV, the one wallet-api of the harness with `bitcoinCancel` on: the replacement
+  replaces the payment in the mempool and in a block, Keep payment releases the prepared cancellation, a cancellation
+  whose submit got no answer (wallet-api cut off behind front-api) is submitted again with Try again and queued once,
+  and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
+  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
+  `walletReload`) runs in
+  `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
+  harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the
+  passkey and nothing of the words is kept. The DEV case of a session wallet-api ended sets `expires_at` of that
+  session's row to now instead of waiting 12 hours; it does not prove the end of the token's own `exp`, which only the
+  app's unit tests cover. They read the kept entry through the page, so a green run does not prove what a copy of a
+  real browser profile on disk holds; that the browser's key alone does not open the words is a unit test of
+  `passkey-reload.ts` with real WebCrypto. Both DEV cases keep wallet-api reachable: a reload while wallet-api cannot
+  answer or hangs (the entry stays, Log in shows after `RESTORE_CHECK_MS`) is covered only by the unit tests of
+  `passkey-reload.ts` and `connect-passkey.tsx`, and so is the reload of a password wallet (only its token is kept).
+  The DEV case also opens a new tab while the first one holds the wallet and checks the other-tab view (one tab,
+  M-07); the reloads of these specs pass only because the restore asks for the tab claim again for about 3 seconds
+  (`RESTORE_CLAIM_TRIES`, `RESTORE_CLAIM_WAIT_MS`) until the page before the reload gave its Web Lock back. How long a
+  real browser takes for that is not proven; Jest covers the retries with shortened waits.
   `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
   Chromium's fake camera playing a video of the QR code of a fixed regtest address
   (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the
   frames with its own decoder as Safari, Firefox and Chrome on Windows and Linux do. A green run does not prove how a
   real camera or lens reads a code, nor the native `BarcodeDetector` of Chromium on Android, ChromeOS and macOS.
-  `e2e-stack/specs/passkey-wallets.spec.ts` runs the further wallets (switch `walletManagement`) the same way; the
-  keys and addresses the visitor brings are made in the test. The QR scan of the import runs with Chromium's fake
-  camera, which plays a video of the QR code of a key made in the test (`e2e-stack/specs/fixtures/qr-camera.ts`), so
-  a green run does not prove how a real camera or lens reads a code. It does not prove spending from a private-key
-  wallet either, which the app does not offer yet.
+  `e2e-stack/specs/passkey-wallets.spec.ts` runs the further wallets (switch `walletManagement`) the same way, but on
+  the DEV build against wallet-api in its `dev` environment, like `passkey-portfolio.spec.ts` below, because
+  wallet-api's `loc` environment keeps `walletManagement` off and has no switch to turn it on; its first case checks
+  that the switch is on. The keys and addresses the visitor brings are made in the test. The QR scan of the import
+  runs with Chromium's fake camera, which plays a video of the QR code of a key made in the test
+  (`e2e-stack/specs/fixtures/qr-camera.ts`), so a green run does not prove how a real camera or lens reads a code. It
+  does not prove spending from a private-key wallet either, which the app does not offer yet.
+  `e2e-stack/specs/passkey-custom-fee.spec.ts` (switch `walletCustomFee`) runs the same way on the DEV build, because wallet-api's `loc` environment keeps
+  `customFeeRate` off and has no switch to turn it on; it fails when wallet-api in DEV names no bounds. Regtest has no
+  fee estimates, so wallet-api's rates and with them its bounds are its fallback rates, and the case picks a rate
+  inside the bounds that no preset has. A green run proves the bounds, the 422 `FeeRateOutOfRange` refusal above
+  them, and a payment prepared, sent and confirmed at the custom rate (the outbox fee equals the prepared fee and
+  the mempool entry pays that rate on its virtual size). It does not prove the bounds from real fee estimates of
+  mainnet or testnet4, the refusal of a rate below wallet-api's minimum of 1 sat/vB, or the loc app, and it proves
+  wallet-api with the switches of its `dev` environment.
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
   (`scripts/build.sh dev`, `dev.json`) on `http://localhost:3003` against wallet-api in its `dev` environment
   (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because
@@ -1213,6 +1325,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` and the visual state `passkey-home-fiat`
   of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
   real test.
+  The case of a failure without a sentence of its own (M-14) makes wallet-api's database refuse the write itself: it
+  adds a `CHECK (false) NOT VALID` constraint on `passkey_diagnostic` by SQL and drops it afterwards, so wallet-api
+  answers 500 `InternalServerError`. A green run proves how the app behaves when wallet-api's database refuses the
+  write (the general sentence, the code in the next diagnostic), not which real failure would cause a 500 in
+  production.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
   and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on
@@ -1353,6 +1470,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The tests stub `QrBasic`; a green run does not prove a real QR renderer or image.
 - **`src/__tests__/passkey-send-scan.test.tsx`: camera and video substitutes.**
   The tests render the send panel in an open/close harness instead of the desk and replace `navigator.mediaDevices.getUserMedia`, `BarcodeDetector`, `window.requestAnimationFrame`, `window.cancelAnimationFrame`, and the `srcObject` setter and `play` of `HTMLMediaElement.prototype`; a green run does not prove a real camera, BarcodeDetector or the desk's send page.
+  The cases of a payment that ends while the scanner is open again render the panel in the wallet page with a `progress` the test sets itself, and go Back from the submitting payment through the page's Back, which the desk holds while its payment is sent (`sendBusy` in `passkey-desk.tsx`); a green run proves the panel's stop of the camera and of a late paste, not a way a visitor reaches that state on `/wallet/send`.
 - **`src/__tests__/connect-passkey.test.tsx`: navigation substitute.**
   Navigation is stubbed; a green run does not prove the real router.
 - **`src/__tests__/connect-passkey.test.tsx`: user-agent substitute.**
@@ -1368,7 +1486,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`src/__tests__/connect-passkey.test.tsx`: wallet name reaches only the stubbed client.**
   The stubbed `createWalletClient().register` records the name the welcome step hands over. A green run proves the trimmed name, the default name and the same name on Try again reach that stub, and that a stub rejection whose `code` names the wallet name (`invalid-wallet-name`) brings back the welcome step with the name kept, the rejection sentence on the focused field and no ceremony until the name changes. It does not prove the code the real `@dfx.swiss/wallet` WalletError carries for an invalid name, nor that the passkey the device saves carries the name (see the wallet-client entry below).
 - **`src/__tests__/passkey-welcome.test.tsx` and `src/__tests__/passkey-wallet-name.test.ts`: welcome step without a ceremony.**
-  `src/__tests__/passkey-welcome.test.tsx` stubs `useSettingsContext` so `translate` returns the key with `{{max}}` filled in and `language` is a test value (none or `DE`), and `onCreate` and `onBack` are test functions. jsdom drops the gradient background, so the test checks the shared card background as a value. A green run proves the texts, the focus on the heading and on the invalid field, the validation messages (including the 64-byte limit), that a `nameError` handed in by the parent shows on the focused field and blocks `onCreate` until the name changes, `aria-invalid` and `aria-describedby`, and that a valid name reaches `onCreate` trimmed from the button and from Enter. For `PasskeyCreating`, it proves the focused centred H2 and signup frame, the wallet card and its SVG marker with the chosen name, the animated loader and reduced-motion source, the centred browser-confirmation status, and the grey-and-white Cancel button calling `onCancel`. It does not prove a real translation, the rendered card picture, the mountain or loader images being served, a real browser prompt, or that a real browser keeps the click's user activation through to the passkey prompt. `src/__tests__/passkey-wallet-name.test.ts` builds the default name from fixed local `Date` values; a green run does not prove it equals the name the wallet package writes at the same moment or in another time zone. Its length, byte and character cases mirror the rule `@dfx.swiss/wallet` 0.2.0-beta.1 documented for `register({ walletName })` (1–64 code points, at most 64 UTF-8 bytes, no control, separator or bidi characters); the pinned 1.0.0-beta.11 checks the trimmed name in `normalizeWalletName` (not empty, at most 64 UTF-8 bytes, no control, line or paragraph separator, surrogate or bidi characters) and sets no separate code-point limit, so a green run does not prove the real SDK accepts and refuses exactly the same names, and its invalid-name cases use hand-written error codes.
+  `src/__tests__/passkey-welcome.test.tsx` stubs `useSettingsContext` so `translate` returns the key with `{{max}}` filled in and `language` is a test value (none or `DE`), and `onCreate` and `onBack` are test functions. jsdom drops the gradient background, so the test checks the shared card background as a value. A green run proves the texts, the focus on the heading and on the invalid field, the validation messages (including the 64-byte limit), that a `nameError` handed in by the parent shows on the focused field and blocks `onCreate` until the name changes, `aria-invalid` and `aria-describedby`, and that a valid name reaches `onCreate` trimmed from the button and from Enter. For `PasskeyCreating`, it proves the focused centred H2 and signup frame, the wallet card and its SVG marker with the chosen name, the animated loader and reduced-motion source, the centred browser-confirmation status, and the grey-and-white Cancel button calling `onCancel`. It does not prove a real translation, the rendered card picture, the mountain or loader images being served, a real browser prompt, or that a real browser keeps the click's user activation through to the passkey prompt, also across the tab claim (a Web Lock request of `@dfx.swiss/wallet` `TabLock`) that `run()` in `connect-passkey.tsx` awaits before every ceremony. `src/__tests__/passkey-wallet-name.test.ts` builds the default name from fixed local `Date` values; a green run does not prove it equals the name the wallet package writes at the same moment or in another time zone. Its length, byte and character cases mirror the rule `@dfx.swiss/wallet` 0.2.0-beta.1 documented for `register({ walletName })` (1–64 code points, at most 64 UTF-8 bytes, no control, separator or bidi characters); the pinned 1.0.0-beta.11 checks the trimmed name in `normalizeWalletName` (not empty, at most 64 UTF-8 bytes, no control, line or paragraph separator, surrogate or bidi characters) and sets no separate code-point limit, so a green run does not prove the real SDK accepts and refuses exactly the same names, and its invalid-name cases use hand-written error codes.
 - **The history unit test replaces the scroll observer.**
   `src/__tests__/passkey-wallet-history.test.tsx` replaces `IntersectionObserver`; a green run does not prove a real scroll observer. Its settings-context stub is declared above.
 - **`src/__tests__/layout.test.tsx`: replaced shell modules.**
@@ -1459,6 +1577,25 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `keys.wipe`; a green run proves the lock wipes the ring, closes the session and asks for both caches to be
   cleared. Neither proves a real DFX logout, that the real chart or portfolio cache is emptied, or destruction of
   actual key material.
+- **The idle-lock, tab-lock and sign-out unit tests replace the package locks and the wallet client (M-07).**
+  `src/__tests__/passkey-guard.test.ts` replaces `IdleLock` and `TabLock` of `@dfx.swiss/wallet` with objects
+  that record their options and handlers, and `createWalletClient` with a `logout` stub; a green run proves that
+  the guards lock with the right reason, end a closed session on wallet-api, wait for a running payment, claim and
+  give back the tab and lock when another tab takes over, not the package's timers, `visibilitychange` handling or
+  Web Locks. `src/__tests__/connect-passkey.test.tsx` replaces `passkey-guard` with stubs whose tab claim answers
+  `acquired` or `busy`, and `src/__tests__/passkey-payment.test.ts` replaces `holdWalletLock`. None proves a real
+  lock after 15 minutes or a real wallet-api sign-out.
+- **`e2e-stack/specs/passkey-wallet-lock.spec.ts`: the idle lock runs on the page clock, and both tabs report
+  one fixed PRF result (M-07).**
+  The cases run against the real wallet-api of the harness (see "wallet-api in the harness") and check the screen,
+  the `wallet_session` rows and wallet-api's 401 for the token the browser used. The idle case installs Playwright's
+  clock and runs it forward (14 + 14 minutes around a key press, then 16 minutes). The Use here case opens a second
+  page of the same browser context and puts a copy of the passkey on that page's virtual authenticator; Chromium's
+  virtual authenticator lives in one tab and cannot export the secret of its PRF output, so both pages report one
+  fixed PRF result for every ceremony, as a synced passkey answers the same PRF output on every device. The
+  signatures stay the authenticators' own and wallet-api verifies them. A green run does not prove a real quarter
+  of an hour, a background tab whose timers the browser throttles, a real synced passkey's PRF output, or two
+  windows of a real browser profile.
 - **The CSP report function test calls the Pages Function by hand.**
   `src/__tests__/csp-report-function.test.ts` calls `onRequest` with a hand-built `{ request }` context
   instead of the Cloudflare runtime, captures `console.log` (the Workers Logs sink) with a spy and spies on
@@ -1793,6 +1930,24 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `KycRequired`, and `POST /v1/log/clientError`. Unmatched `/v1/**` and `/v2/**` calls get `501`. A green run proves
   how `/sell/info` renders those two answers. It does not prove production auth, that the API returns them for a
   given amount or account, or that the client-error endpoint stores the report.
+- **The wallet sell bank-account dialog visual answers the DFX API itself.**
+  `e2e/wallet-sell-bank-account-dialog.spec.ts` opens the fixture passkey wallet of `e2e/helpers/passkey-wallet.ts`
+  (its wallet-api answers and in-page authenticator) and answers the wallet's DFX sign-in itself:
+  `GET /v1/auth/signMessage` with the local API's login text for the address asked (`[loc]_` prefix), which the
+  wallet's SDK signs, and `POST /v1/auth` with a synthetic unsigned JWT (`alg: none`, role User) for the address that
+  signed. It fulfils `GET /v2/user` with a synthetic customer at KYC level 30, `GET /v1/asset` (one BitcoinRegtest
+  BTC), `GET /v1/fiat`, `GET /v1/bankAccount` with an empty list, `GET /v1/sell/address-check`, the sell quote
+  (`PUT /v1/sell/paymentInfos` or `/v1/sell/quote`) from `quoteFixture` and `POST /v1/log/clientError`; any other
+  `/v2/**` call gets `404` and fails the test. A green run proves how the add-bank-account dialog of `/wallet/sell`
+  renders over the sell form and that its close control, Escape and its backdrop return to the form with the amount
+  kept. It does not prove a DFX sign-in or its signature check, a quote, that a bank account is stored, or any sell.
+  The same spec opens the app's own `/sell` with a synthetic unsigned session JWT (`alg: none`, role User, Ethereum
+  address) and fulfils `GET /v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount` (one synthetic account),
+  `/v1/country`, `/v1/setting/infoBanner`, `/v1/sell/address-check`, `/v2/user`, `PUT /v1/sell/paymentInfos` from
+  `quoteFixture` and `POST /v1/log/clientError`; any other `/v1/**` or `/v2/**` call gets `501` and fails the test. A
+  green run proves how the full-screen bank-account list renders below the app header and that its close control and
+  Escape return to the form; it does not prove the session, the account list of a real customer or a quote. The real
+  test of the wallet dialog's ways back is the `/wallet/sell` case of `e2e-stack/specs/passkey-wallet.spec.ts`.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,
@@ -2095,57 +2250,156 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
   renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
   renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
-- **The full-stack hardware-key cases replace the local signing helper and plant the keys.**
+  The app's feature switch `staffHardwareKey` (on in `loc.json` and `dev.json`, off in `stg.json` and `prd.json`) is
+  tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
+  without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key` and
+  `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys" and no "Staff sign-in") and
+  `sitemap-personal-iban.test.tsx` (off: neither page listed). The handbook spec and the full-stack cases build with
+  `loc.json`, where the switch is on, so a green run of them proves nothing about the position Staging and Production
+  ship.
+- **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
-  Ed25519 key and real SSHSIG signatures, and plants keys in `hardware_key` as the starting state, one wallet per case
-  (`plantHardwareKey`, `specs/fixtures/hardware-key-proof.ts`). It plants two kinds of row:
-  - a helper key (method `PivSshSignature`, Pending, Active or Revoked, firmware `5.7.4`, a fixed serial, placeholder
-    attestation and intermediate);
-  - a WebAuthn credential (`{ credentialId }`): method `WebAuthn`, a random base64url `credentialId`, `signCount` 0,
-    `aaguid`, `firmware` and `serial` NULL, as migration `AddHardwareKeyWebAuthn1797060000000` stores one. Its public
-    key is the stand-in's Ed25519 SSH key, not a COSE key of an authenticator, and its attestation and intermediate are
-    placeholders. Nothing checks them, because no case completes a WebAuthn ceremony with that row.
+  Ed25519 key and real SSHSIG signatures. `e2e-stack/specs/fixtures/hardware-key-webauthn.ts` stands in for the
+  YubiKey of the WebAuthn fallback: the page's `navigator.credentials.create/get` hand the options to Node
+  (`page.exposeFunction`), which answers as a YubiKey does (packed attestation signed with the attestation key of this
+  run's FIDO test chain, x5c holding that certificate alone; authenticator data with the SHA-256 of the RP ID, flag UP
+  without UV, the counter and the COSE key; assertions signed by the credential's own P-256 key with a growing
+  counter). Unlike a browser, it also answers `get()` with a credential that `allowCredentials` does not name, which
+  the wrong-key case uses. A case can switch it to answer `NotAllowedError`, as a browser does for a cancelled or
+  timed-out prompt. Keys are planted in `hardware_key` as the starting state, one wallet per case:
+  - a helper key (`plantHardwareKey`, `specs/fixtures/hardware-key-proof.ts`: method `PivSshSignature`, Pending,
+    Active or Revoked, firmware `5.7.4`, a fixed serial, placeholder attestation and intermediate);
+  - a WebAuthn credential of a stand-in YubiKey (`plantWebAuthnKey`: method `WebAuthn`, its credential id, its real
+    P-256 public key and fingerprint, `signCount` 0, the YubiKey 5 AAGUID, placeholder attestation). The API verifies
+    every assertion against that key.
 
-  The staff sign-in and the admin page of `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every
-  position of the API's `hardwareKeyLogin` switch. Stage 1 has no approval for a self-registered key, and the spec has
-  no approval-wait case. Covered on the staff sign-in:
+  **The WebAuthn ceremonies run against a second API process.** The API takes its WebAuthn origin from the first entry
+  of `SERVICES_URL`, which also builds every link the API writes (mail login, KYC, transaction status). The `api`
+  service keeps `http://frontend.e2e.test` there, so it has no WebAuthn origin. `api-webauthn` (`e2e-stack/compose.yml`)
+  is the same image on the same database with `SERVICES_URL=http://localhost:3001;http://frontend.e2e.test`, so its
+  origin is the page the WebAuthn cases open and its RP ID `localhost`, with `CRON_ROLE=api` and
+  `SQL_SYNCHRONIZE=false`. It trusts the root of a FIDO attestation test chain that every `scripts/up.sh` generates in
+  memory (`scripts/fido-test-chain.mjs`, never committed) as `LOC_TEST_WEBAUTHN_ROOT_PEM`, which the API honours in loc
+  only. `useWebAuthnApi` sends the page's API requests (`http://localhost:3000`, except `/v1/wallet`) there instead of
+  front-api. A green run therefore does not prove the WebAuthn routes behind front-api, nor a WebAuthn origin taken
+  from the `api` service's own configuration.
+
+  **Which position of the API's `hardwareKeyLogin` switch runs where.** The `api` service runs the backend's `loc`
+  file, where the switch is on; its staff login gives a pending account token. Every case of
+  `e2e-stack/specs/hardware-key.spec.ts` outside its describe "API switch hardwareKeyLogin off" runs in that position.
+  That describe runs against `api-switch-off` (`e2e-stack/compose.yml`), a third process of the same image on the same
+  database with `LOC_HARDWARE_KEY_LOGIN=off`, which the API honours in `loc` only and which turns the switch off for that
+  process: the position DEV, STG and PRD run. Its staff login gives the role token itself, and `useSwitchOffApi`
+  (`specs/fixtures/hardware-key-switch-off.ts`) sends the page's API requests there (`http://localhost:3000`, except
+  `/v1/wallet`). Covered there, each case first checking that the API answers `required: false` for its role token:
+  - the pass-through: a Support role token opens `/support/dashboard` without a screen of the gate, no challenge
+    request and no `hardware_key_login` row;
+  - the staff sign-in (`proofFor`): a Compliance account without a key registers its first YubiKey through the helper
+    (test-chain attestation, `Active`, `PivSshSignature`) and proves the role token; the page keeps the minted token,
+    which carries `hardwareKey` with that key's id, and the compliance dashboard opens;
+  - the admin page (`proofFor: ['Admin']`): an Admin with an active helper key is proven by the gate by itself, one
+    `hardware_key_login` row, and the key administration lists the key;
+  - a client-side navigation from the open sitemap (gate without `proofFor`, unproven Admin role token) by its link
+    "Hardware keys": the gate of `/admin/hardware-keys` proves through the helper before the key list shows. The
+    verification is the first answer, every key-list request after it answers 200 with the proven token, the list
+    shows the key and no "The hardware keys could not be loaded.", one `hardware_key_login` row;
+  - the same by the sitemap's link "Staff sign-in": the gate of `/hardware-key` proves through the helper, and only
+    then the staff home redirect sends the Admin back to `/sitemap` with the minted token (`hardwareKey` with the key's
+    id), one `hardware_key_login` row.
+
+  The admin route depends on its `key` in `App.tsx` (its gate has the type of the sitemap's gate); the element of
+  `/hardware-key` is `HardwareKeyScreen`, so React mounts a new gate there anyway. The gate's check also starts again
+  when `proofFor` changes; `hardware-key-gate.test.tsx` re-renders one gate with another `proofFor` and
+  `app-routes.test.tsx` checks the admin route's key.
+
+  No case of the spec skips. No registration waits for an approval, and the spec has no approval-wait case. Covered
+  on the staff sign-in with the switch on:
   - Self-registration through the helper for real. Every `scripts/up.sh` generates a fresh PIV attestation test chain
     in memory (`scripts/piv-test-chain.mjs`, never committed). It passes the root certificate to the API, whose local
     environment alone trusts it, and the f9 certificate and key to the tests. The stand-in's `/attestation` answers a
     slot certificate signed with that f9 key (`specs/fixtures/hardware-key-attestation.ts`). The API checks it, stores
     the key Active without an approval, and the gate signs in with it at once (enrollment, then login signature).
   - A revoked key: the person adds a new YubiKey through the helper as the first key again; the revoked row stays.
-  - A key registered Pending before stage 1: the plugged-in YubiKey replaces it. The API revokes the Pending row and
-    stores the new key Active, again without an approval.
+  - The revoked YubiKey stays plugged in (with a genuine test-chain attestation): its registration answers
+    `HardwareKeyAlreadyRegistered` (409), "This is not your registered YubiKey", no new `hardware_key` row, no login
+    row. The stand-in then answers with a genuine new YubiKey, and the re-check of that screen signs in by itself:
+    a new `Active` row with its login row, the revoked row unchanged.
+  - A YubiKey planted `Active` on another staff account, plugged in for an account with its own active key: the login
+    answers `HardwareKeyNotRegistered`, the registration `HardwareKeyAlreadyRegistered`; the same wrong-key screen,
+    and nothing is written (no row for the account, no second row of that YubiKey, no login row on either account).
+  - A blocked staff user (its `user` row set `Blocked` after the first factor, restored at the end of the case): the
+    login challenge answers `HardwareKeyUserInactive` (403), "The staff area is not available for your account", no
+    signature and no login row.
+  - A signature the API refuses: the stand-in signs another text than the challenge with the registered key, the
+    verification answers `HardwareKeySignatureInvalid` (401), "The sign-in with your YubiKey did not go through", no
+    login row and no retry by itself; "Try again" with a correct signature signs in.
+  - A Pending key of the account and another plugged-in YubiKey: the API stores the new key Active, again without an
+    approval, and leaves the Pending row `Pending`.
+  - The account's own Pending YubiKey plugged in, once as the only key of the account and once next to another active
+    key (the login answers `HardwareKeyPending`): the gate registers it through the helper and signs in. The same row
+    is `Active`, its `Registered` event goes from `Pending` to `Active`, and a `hardware_key_login` row exists; no
+    second row.
   - Another YubiKey than the registered one: with placeholder certificates the API refuses it as not genuine; the
     registered one then signs in with "Try again".
   - A registration the API refuses with `HardwareKeyAttestationInvalid` (placeholder certificates), which writes no
     key.
+  - A registration the API refuses inside the helper sign-in: an active helper key, another YubiKey plugged in whose
+    attestation names a third key. The login answers `HardwareKeyNotRegistered`, the registration
+    `HardwareKeyMismatch` (400): "The YubiKey could not be registered", no new `hardware_key` row, no login row. "Try
+    again" runs the helper path again and, with the registered YubiKey plugged in, signs in.
   - A missing YubiKey, and a helper whose status route fails: both ask to plug in the YubiKey and continue by
     themselves.
   - A helper that refuses the signature with an error status: its own screen, asked again only with "Try again".
   - The end of the sign-in token with "Sign in again", and the renewal shortly before the proof runs out. These two
     move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not prove
     that the API refuses a token that ran out.
-  - The WebAuthn fallback (helper not running): a helper key with no WebAuthn credential, an account without a key,
-    and an account with the planted WebAuthn credential that adds another YubiKey from the confirm screen ("Add this
-    YubiKey"). The browser offers WebAuthn only in a secure context, and the stack's app host
-    (`http://frontend.e2e.test`) is none. So these cases, and the end of the sign-in token, open the staff sign-in
-    through the loopback forwarder (`ensurePasskeyPage()`, `PASSKEY_PAGE_ORIGIN` = `http://localhost:3001`). The API
-    takes its WebAuthn origin from `SERVICES_URL` (`http://frontend.e2e.test`), so it has none and answers the
-    registration options with `HardwareKeyWebAuthnUnavailable` (503). The cases check that the gate then ends on an
-    explanation and writes no key.
+  - The WebAuthn fallback (helper not running). The browser offers WebAuthn only in a secure context, and the stack's
+    app host (`http://frontend.e2e.test`) is none. So these cases, and the end of the sign-in token, open the staff
+    sign-in through the loopback forwarder (`ensurePasskeyPage()`, `PASSKEY_PAGE_ORIGIN` = `http://localhost:3001`).
+    Real ceremonies against `api-webauthn`:
+    - the first YubiKey of an account added with one touch: row `WebAuthn`/`Active` with the stand-in's credential id
+      and fingerprint, a `hardware_key_login` row, the compliance dashboard opens, no second touch;
+    - a sign-in with the touch of a registered credential: a `hardware_key_login` row, and the stored `signCount`
+      grows from 0 to the stand-in's counter;
+    - "Add this YubiKey" on the confirm screen of an account with a WebAuthn credential: the options exclude that
+      credential, a second `WebAuthn`/`Active` row with its login row, the first credential unchanged;
+    - the answer of a credential that is not the account's: `HardwareKeyNotRegistered` (403), the wrong-key screen
+      with "Add this YubiKey", no login row and no counter change;
+    - "Add this YubiKey" on that wrong-key screen: a second `WebAuthn`/`Active` row for the touched YubiKey with its
+      login row, the registered credential unchanged;
+    - a cancelled prompt (the stand-in answers `NotAllowedError`), then "Try again": for a sign-in a
+      `hardware_key_login` row of the registered credential, for a first registration the new `WebAuthn`/`Active` row
+      with its login row;
+    - "Add this YubiKey" with the registered YubiKey plugged in: the stand-in answers `InvalidStateError` for the
+      excluded credential, the already-registered screen, no new row; "Try again" returns to the confirm screen and
+      the touch signs in;
+    - a first registration whose answer is lost: `POST /v1/auth/hardwareKey/webAuthn/registration` reaches
+      `api-webauthn` (`route.fetch()`), the answer to the page is aborted. "Connection problem", exactly one
+      `WebAuthn`/`Active` row with the login row of the registration; "Try again" reads the status (no touch by
+      itself) and leads to "Confirm with your YubiKey", whose touch writes a second `hardware_key_login` row. The
+      browser's clock is held (`page.clock`), so the gate does not retry by itself first;
+    - "Add this YubiKey" on the confirm screen of an account with a WebAuthn credential, cancelled at the prompt, then
+      "Try again": no touch by itself, the confirm screen with both buttons, and its touch writes a login row of the
+      registered credential, no new row;
+    - "Add this YubiKey" on the wrong-key screen, cancelled at the prompt, then "Try again": the confirm screen with
+      both buttons, no wrong-key screen and no new row; the touch of the registered YubiKey signs in;
+    - the renewal by touch: with the helper down, the browser's clock (`page.clock`) moves to shortly before the
+      proof runs out, the confirm screen opens over the page, and its touch writes a second `hardware_key_login` row
+      while the page stays loaded.
+
+    One case keeps the `api` service behind the page (a helper key, no WebAuthn credential): its registration options
+    answer `HardwareKeyWebAuthnUnavailable` (503), the explanation stays past the re-check of that screen without
+    offering the touch again, and the gate signs in by itself once the helper answers.
 
   The menu entries "Staff sign-in" (pending session) and "Hardware keys" (proven admin) are clicked, not opened by URL.
-  The admin page approves and rejects a key registered Pending before stage 1 and revokes an active key. The admin
-  role check runs in every position: while the API requires the proof it runs the guided proof first, otherwise the
-  page's role check refuses at once. The gate of another staff area is covered only while the switch is on, the
-  pass-through of a staff area only while it is off. The full stack runs the backend's local environment with the
-  switch on, so a green full-stack run does not prove the pass-through. All of them need an API that serves the
-  hardware-key routes. A green run does not prove:
-  - a WebAuthn ceremony: the stack's API has no WebAuthn origin, so no case registers or verifies a WebAuthn
-    credential, and the planted credential is never checked (the API's flow spec with a virtual authenticator and the
-    app's unit tests cover the ceremony);
+  The admin page approves and rejects a Pending key and revokes an active key (switch on). The admin role check for a
+  non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
+  The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of
+  them need an API that serves the hardware-key routes. A green run does not prove:
+  - the switch-off position as the DEV, STG and PRD environment files configure it: `api-switch-off` runs the `loc`
+    file with only this switch turned off, so every other setting of those files is not exercised;
+  - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
+    of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
   - that a real YubiKey's attestation chains to a Yubico root, or a FIDO attestation of a real YubiKey;
   - the helper program, Chrome's access to the loopback port, or a YubiKey itself.
 
@@ -2159,9 +2413,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   that open a staff screen (`compliance-account-merge`, `compliance-bank-tx-unassigned`, `compliance-call-queue-list`,
   `compliance-call-queue-outcome`, `compliance-review-kyc-status`, `compliance-tag-list`, `compliance`,
   `dashboard-financial-kundengelder`, `dashboard-financial-log-validity`, `realunit-compliance`, `realunit-dashboard`,
-  `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap` and `support-message-origin`) name a hardware
-  key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
-  gate.
+  `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap`, `support-debug` and `support-message-origin`)
+  name a hardware key, so the gate lets them through without asking the API. A green run of them does not prove
+  anything about the gate.
 - **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
   `context.setOffline(true)`, which the harness applies to the worker too
   (`PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS` in `e2e-stack/compose.tests.yml`), instead of losing a real
@@ -2180,7 +2434,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   Pages rewrite of `/wallet`.
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
   (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
-  (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, which checks nothing about the worker. A green run
+  (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, `passkey-portfolio.spec.ts`,
+  `passkey-reload.spec.ts`, `passkey-wallets.spec.ts` and `passkey-custom-fee.spec.ts`, none of
+  which checks anything about the worker. A green run
   does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
   the unit tests of `src/pwa/` cover those paths without a browser.
 

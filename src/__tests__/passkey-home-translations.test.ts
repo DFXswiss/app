@@ -1,6 +1,7 @@
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
+import { DFX_REASON_TEXTS, DFX_STATE_TEXTS } from '../components/home/wallet/passkey-business';
 
 it('keeps the home translation keys aligned across German, French and Italian', () => {
   const keys = (translation: { 'screens/home': Record<string, string> }) =>
@@ -42,12 +43,12 @@ const addedHomeKeys = [
   'Preparing your login…',
   'Creating your wallet',
   'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
-  'Do you already have an account?',
-  'Log in with existing account',
-  'Open a new account',
+  'Do you already have a DFX wallet?',
+  'Log in with existing wallet',
+  'Create a new wallet',
   'Continue',
-  'This passkey is not an account',
-  'This device offered a passkey that DFX does not recognize. Open a new account. If the device offers that same passkey again, delete the saved DFX passkey in your password settings, then try again.',
+  'This passkey does not belong to a DFX wallet',
+  'This device offered a passkey that DFX does not recognize. Create a new wallet. If the device offers that same passkey again, delete the saved DFX passkey in your password settings, then try again.',
   'Open this page in your browser',
   'Passkeys do not work inside Telegram or other in-app browsers. Open this page in Safari or Chrome to log in.',
   "On iPhone, you'll find the compass or Safari icon at the top right.",
@@ -57,7 +58,7 @@ const addedHomeKeys = [
   'The wallet does not open inside another page. Open it in its own tab to log in with your passkey.',
   'Open in its own tab',
   'Open your passkey wallet first.',
-  'This passkey does not match the addresses of this account. The wallet was not opened.',
+  'This passkey does not match the addresses of this wallet. The wallet was not opened.',
   'The wallet is not available on this host.',
   'The network fee rate of this payment is above the current fast rate.',
   'The network fee of this payment is too high for its amount.',
@@ -154,6 +155,10 @@ const addedHomeKeys = [
   'To',
   'Change',
   'Available {{amount}} sats',
+  'Amount (BTC)',
+  'Available {{amount}} BTC',
+  'BTC, switch to sats',
+  'sats, switch to BTC',
   'Send everything',
   'The network fee is taken from the amount.',
   'Network fee',
@@ -443,6 +448,19 @@ it('no longer mentions a Safe key the Bitcoin-only passkey wallet does not have'
     for (const [key, value] of Object.entries(messages)) {
       expect(key).not.toMatch(/Safe key/);
       expect(value).not.toMatch(/Safe-Schlüssel|clé du Safe|chiave del Safe/);
+    }
+  }
+});
+
+// The entry page of the merged history shows the DFX state and reason in the texts of the app's transaction screen
+// (screens/payment); each one it can show needs a translation there.
+it('translates every DFX state and reason text of the history entry page in German, French and Italian', () => {
+  const texts = [...Object.values(DFX_STATE_TEXTS), ...Object.values(DFX_REASON_TEXTS)];
+  for (const messages of [de['screens/payment'], fr['screens/payment'], italian['screens/payment']]) {
+    const payment = messages as Record<string, string>;
+    for (const text of texts) {
+      expect([text, typeof payment[text]]).toEqual([text, 'string']);
+      expect(payment[text].trim()).not.toBe('');
     }
   }
 });

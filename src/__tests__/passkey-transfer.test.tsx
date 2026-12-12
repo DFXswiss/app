@@ -1,10 +1,13 @@
 const mockCopy = jest.fn();
 let mockIsCopying = false;
 const mockShownQr: string[] = [];
+// Texts a test wants to see in another language; every other text passes through.
+const mockTranslations = new Map<string, string>();
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
+      mockTranslations.get(text) ??
       text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
   }),
 }));
@@ -35,6 +38,7 @@ jest.mock('react-qr-code', () => ({
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { KeyRing } from '@dfx.swiss/wallet';
+import { FeatureFlags } from '../config/feature-flags';
 import { shortMiddle } from '../components/home/wallet/passkey-bitcoin';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
@@ -60,6 +64,22 @@ import {
   type SendResult,
   type SendReview,
 } from '../components/home/wallet/passkey-transfer';
+
+// These cases are the send amount in sats only, the position of the switch walletBtcAmount off;
+// passkey-send-amount-unit.test.tsx covers the panel with it on.
+const btcAmountDefault = FeatureFlags.walletBtcAmount;
+beforeAll(() => {
+  FeatureFlags.walletBtcAmount = false;
+});
+afterAll(() => {
+  FeatureFlags.walletBtcAmount = btcAmountDefault;
+});
+
+// wallet-api's answer as @dfx.swiss/core raises it: the code, and the message repeating it (M-14 shows the text
+// of the code, never the message).
+function coded(code: string, statusCode = 422): Error {
+  return Object.assign(new Error(code), { statusCode, code });
+}
 
 const ADDR = `bcrt1q${'q'.repeat(38)}`;
 const SHORT_ADDR = 'bcrt1qqqqq…qqqqqqqq';
@@ -331,7 +351,7 @@ describe('PasskeyReceivePanel', () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByRole('button', { name: 'Bank purchase' })).toHaveTextContent('Bank purchase');
     fireEvent.click(screen.getByRole('button', { name: 'Spark' }));
-    expect(onReceiveError).toHaveBeenLastCalledWith('No spark');
+    expect(onReceiveError).toHaveBeenLastCalledWith('Something went wrong. Your bitcoin is safe. Please try again.');
     expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
     const notice = screen.getByTestId('passkey-receive-dfx');
     expect(notice).toHaveTextContent('Your wallet is fine. Try again in a moment.');
@@ -1951,7 +1971,7 @@ describe('PasskeySendPanel', () => {
         return { txid: 'unused' };
       })
       .mockImplementationOnce(async () => {
-        throw new Error('Broadcast failed');
+        throw coded('BroadcastFailed', 502);
       })
       .mockImplementationOnce(async (_input, confirm) => {
         await confirm({ ...REVIEW, feeRate: FEES.rates.fast });
@@ -1970,7 +1990,7 @@ describe('PasskeySendPanel', () => {
     const alert = await screen.findByTestId('passkey-send-review-error');
     expect(alert).toHaveTextContent('The payment could not be prepared');
     expect(alert).toHaveTextContent('Nothing was sent. Try again.');
-    expect(alert).toHaveTextContent('Broadcast failed');
+    expect(alert).toHaveTextContent('The payment was not sent. Please start it again.');
     expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
     expect(send).toHaveBeenNthCalledWith(
       2,
@@ -2170,7 +2190,7 @@ describe('PasskeySendPanel', () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
-  it("reads the payment error text from wallet-api's answer, never from a code", () => {
+  it("reads the payment error text from wallet-api's answer, else from the text of its code, never the code", () => {
     expect(
       paymentErrorText(
         Object.assign(new Error('x'), {
@@ -2181,23 +2201,31 @@ describe('PasskeySendPanel', () => {
         }),
       ),
     ).toBe('Too small.');
+    expect(paymentErrorText(Object.assign(new Error('x'), { code: 'InsufficientFunds' }))).toBe(
+      'Your balance is not enough for this (including the network fee).',
+    );
     expect(paymentErrorText(Object.assign(new Error('x'), { code: 'submit-unknown' }))).toBe(
       'The payment may have been sent.',
     );
     expect(paymentErrorText(Object.assign(new Error('x'), { code: 'submit-refused' }))).toBe(
       'The payment was refused.',
     );
-    expect(paymentErrorText(Object.assign(new Error('BadRequest'), { statusCode: 400, code: 'BadRequest' }))).toBe(
-      'Something went wrong. Please try again.',
+    expect(paymentErrorText(Object.assign(new Error('AmountBelowDust'), { code: 'AmountBelowDust' }))).toBe(
+      'The amount is too small to send. Enter a larger amount.',
     );
-    expect(paymentErrorText(new Error('Broadcast failed'))).toBe('Broadcast failed');
+    expect(paymentErrorText(new Error('Broadcast failed'))).toBe(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
+    expect(paymentErrorText(Object.assign(new Error('BadRequest'), { statusCode: 400, code: 'BadRequest' }))).toBe(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
     expect(paymentErrorText(null)).toBe(paymentErrorText(undefined));
   });
 
   it('shows the wallet-api message as the extra line when preparation fails before a review exists', async () => {
     await renderSend(
       async () => {
-        throw new Error('AmountBelowDust');
+        throw coded('AmountBelowDust');
       },
       () => Promise.reject(new Error('503')),
     );
@@ -2207,7 +2235,7 @@ describe('PasskeySendPanel', () => {
     const alert = await screen.findByTestId('passkey-send-review-error');
     expect(alert).toHaveTextContent('The payment could not be prepared');
     expect(alert).toHaveTextContent('Nothing was sent. Try again.');
-    expect(alert).toHaveTextContent('AmountBelowDust');
+    expect(alert).toHaveTextContent('The amount is too small to send. Enter a larger amount.');
     expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
     expect(screen.queryByText('Fee estimates are not available.')).not.toBeInTheDocument();
     expect(screen.queryByText('141 sats')).not.toBeInTheDocument();
@@ -2314,28 +2342,29 @@ describe('PasskeySendPanel', () => {
 
   it('shows a destination rejection under the review notice', async () => {
     await renderSend(async () => {
-      throw new Error('Invalid destination address');
+      throw coded('DestinationInvalid', 400);
     });
     enterAmount(ADDR, '100');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     const notice = await screen.findByTestId('passkey-send-review-error');
     expect(notice.querySelector('strong')).toHaveTextContent('The payment could not be prepared');
     expect(notice).toHaveTextContent('Nothing was sent. Try again.');
-    expect(notice).toHaveTextContent('Invalid destination address');
+    expect(notice).toHaveTextContent('This is not a valid address. Check it and try again.');
     expect(notice.querySelectorAll('p')).toHaveLength(2);
     expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
   });
 
-  it('does not repeat the generic passkey message under the review notice', async () => {
+  it('does not repeat the general sentence under the review notice', async () => {
     await renderSend(async () => {
-      throw new Error('Something went wrong. Please try again.');
+      throw new Error('raw text of an error without a code');
     });
     enterAmount(ADDR, '100');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     const notice = await screen.findByTestId('passkey-send-review-error');
     expect(notice.querySelector('strong')).toHaveTextContent('The payment could not be prepared');
     expect(notice).toHaveTextContent('Nothing was sent. Try again.');
-    expect(notice).not.toHaveTextContent('Something went wrong. Please try again.');
+    expect(notice).not.toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
+    expect(notice).not.toHaveTextContent('raw text of an error without a code');
     expect(notice.querySelectorAll('p')).toHaveLength(1);
   });
 
@@ -2409,10 +2438,10 @@ describe('PasskeySendPanel', () => {
         return { txid: 'unused' };
       })
       .mockImplementationOnce(async () => {
-        throw new Error('AmountBelowDust');
+        throw coded('AmountBelowDust');
       })
       .mockImplementationOnce(async () => {
-        throw new Error('AmountBelowDust');
+        throw coded('AmountBelowDust');
       });
     await renderSend(send);
     enterAmount(ADDR, '15000');
@@ -2425,7 +2454,7 @@ describe('PasskeySendPanel', () => {
     const alert = await screen.findByTestId('passkey-send-review-error');
     expect(alert).toHaveTextContent('The payment could not be prepared');
     expect(alert).toHaveTextContent('Nothing was sent. Try again.');
-    expect(alert).toHaveTextContent('AmountBelowDust');
+    expect(alert).toHaveTextContent('The amount is too small to send. Enter a larger amount.');
     expect(screen.queryByText('15000 sats')).not.toBeInTheDocument();
     expect(screen.queryByText('141 sats')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Normal/ })).not.toBeInTheDocument();
@@ -2444,7 +2473,7 @@ describe('PasskeySendPanel', () => {
     const send = jest
       .fn<ReturnType<SendPayment>, Parameters<SendPayment>>()
       .mockImplementationOnce(async () => {
-        throw new Error('Broadcast failed');
+        throw coded('BroadcastFailed', 502);
       })
       .mockImplementationOnce(() => new Promise<never>(() => undefined));
     await renderSend(send);
@@ -2453,7 +2482,7 @@ describe('PasskeySendPanel', () => {
     const failed = await screen.findByTestId('passkey-send-review-error');
     expect(failed).toHaveTextContent('The payment could not be prepared');
     expect(failed).toHaveTextContent('Nothing was sent. Try again.');
-    expect(failed).toHaveTextContent('Broadcast failed');
+    expect(failed).toHaveTextContent('The payment was not sent. Please start it again.');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(send).toHaveBeenLastCalledWith(
       { destination: ADDR, amount: '15000', feeRate: 'normal' },
@@ -2483,7 +2512,7 @@ describe('PasskeySendPanel', () => {
     await renderSend(
       async (_input, confirm) => {
         await confirm(REVIEW);
-        throw new Error('Broadcast failed');
+        throw coded('BroadcastFailed', 502);
       },
       () => Promise.reject(new Error('503')),
     );
@@ -2492,7 +2521,7 @@ describe('PasskeySendPanel', () => {
     await screen.findByTestId('passkey-send-review');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     const alert = await screen.findByTestId('passkey-send-confirmed-error');
-    expect(alert).toHaveTextContent('Broadcast failed');
+    expect(alert).toHaveTextContent('The payment was not sent. Please start it again.');
     expect(alert).not.toHaveTextContent('The payment could not be prepared');
     expect(alert).not.toHaveTextContent('Nothing was sent');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
@@ -2780,6 +2809,29 @@ describe('PasskeySendPanel after a failed submit', () => {
     expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
   });
 
+  it('names the reason of a refused submit without wallet-api sentence by its code, translated', async () => {
+    const expired = 'This payment has expired. Nothing was sent. Please start it again.';
+    mockTranslations.set(expired, 'Diese Zahlung ist abgelaufen. Es wurde nichts gesendet. Bitte starte sie neu.');
+    try {
+      const refused = Object.assign(submitError('submit-refused'), { cause: coded('PrepareExpired', 410) });
+      const { notice } = await failAfterConfirm(refused, jest.fn());
+      expect(notice).toHaveTextContent('The payment was refused.');
+      expect(notice).toHaveTextContent('Diese Zahlung ist abgelaufen. Es wurde nichts gesendet. Bitte starte sie neu.');
+      expect(notice).not.toHaveTextContent(expired);
+      expect(notice).not.toHaveTextContent('PrepareExpired');
+    } finally {
+      mockTranslations.clear();
+    }
+  });
+
+  it('shows no reason line for a refused submit whose code has no text of its own', async () => {
+    const refused = Object.assign(submitError('submit-refused'), { cause: coded('TransactionInvalid', 400) });
+    const { notice } = await failAfterConfirm(refused, jest.fn());
+    expect(notice).toHaveTextContent('The payment was refused.');
+    expect(notice).not.toHaveTextContent('TransactionInvalid');
+    expect(notice).not.toHaveTextContent('Something went wrong');
+  });
+
   it('offers no Try again for a refusal outside the catalog, or one wallet-api calls final', async () => {
     const generic = await failAfterConfirm(submitError('submit-refused'), jest.fn());
     expect(generic.notice).toHaveTextContent('The payment was refused.');
@@ -2806,8 +2858,8 @@ describe('PasskeySendPanel after a failed submit', () => {
   });
 
   it('offers no Try again for a failure without a kept payment or without a resubmit', async () => {
-    const plain = await failAfterConfirm(new Error('Broadcast failed'), jest.fn());
-    expect(plain.notice).toHaveTextContent('Broadcast failed');
+    const plain = await failAfterConfirm(coded('BroadcastFailed', 502), jest.fn());
+    expect(plain.notice).toHaveTextContent('The payment was not sent. Please start it again.');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     plain.view.unmount();
 

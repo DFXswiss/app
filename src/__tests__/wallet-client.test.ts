@@ -23,6 +23,8 @@ const mockDeviceStore = { deviceStore: true };
 let mockStoresCreated = 0;
 const mockPasswordWalletCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockDiagnostics = jest.fn();
+const mockApiLogout = jest.fn();
+const mockReloadSecret = jest.fn();
 const mockBitcoinAccount = jest.fn();
 const mockManagementCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockHttpCreated = jest.fn((_options: unknown, _instance: unknown) => undefined);
@@ -35,7 +37,10 @@ const mockNetwork = jest.fn((_env: unknown) => 'regtest');
 const mockWalletEnvForHost = jest.fn((_hostname: unknown) => 'stg');
 const mockRpIdFor = jest.fn((_env: unknown, _hostname: unknown) => 'stg-app.dfx.swiss');
 
+const mockFromMnemonic = jest.fn();
+
 jest.mock('@dfx.swiss/wallet', () => ({
+  KeyRing: { fromMnemonic: (words: unknown, options: unknown) => mockFromMnemonic(words, options) },
   RP_IDS: { stg: 'stg-app.dfx.swiss', prd: 'app.dfx.swiss', loc: 'localhost' },
   rpIdFor: (env: unknown, hostname: unknown) => mockRpIdFor(env, hostname),
   CredentialCache: function CredentialCache(storage: unknown, key: unknown, rpId: unknown) {
@@ -76,7 +81,12 @@ jest.mock('@dfx.swiss/core', () => ({
     return http;
   },
   WalletApi: function WalletApi(http: unknown) {
-    const api = { diagnostics: mockDiagnostics, bitcoinAccount: mockBitcoinAccount };
+    const api = {
+      diagnostics: mockDiagnostics,
+      logout: mockApiLogout,
+      sessionReloadSecret: mockReloadSecret,
+      bitcoinAccount: mockBitcoinAccount,
+    };
     mockWalletApiCreated(http, api);
     return api;
   },
@@ -89,7 +99,7 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 
 import { credentialBytes } from '../components/home/wallet/passkey-bytes';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
-import { createWalletApi, createWalletClient } from '../components/home/wallet/wallet-client';
+import { createWalletApi, createWalletClient, reloadDevice } from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -276,15 +286,20 @@ describe('createWalletClient', () => {
     const otherKeys = () => ({ wipe: jest.fn() }) as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };
     const client = createWalletClient();
 
-    // The account holds addresses of another seed: the SDK still hands back the derived keys.
+    // The account holds addresses of another seed: the SDK still hands back the derived keys. The session that
+    // wallet-api issued opens nothing, so it is ended there at once; a failure of that call changes nothing.
     const mismatch = otherKeys();
+    mockApiLogout.mockResolvedValueOnce(undefined);
     mockAuth.login.mockResolvedValueOnce({ token: 'login-token', keys: mismatch, state: 'seed-mismatch' });
     await expect(client.login()).rejects.toThrow('seed mismatch');
     expect(mismatch.wipe).toHaveBeenCalledTimes(1);
+    expect(mockApiLogout).toHaveBeenLastCalledWith('login-token');
     const registered = otherKeys();
+    mockApiLogout.mockRejectedValueOnce(new Error('offline'));
     mockAuth.register.mockResolvedValueOnce({ token: 'register-token', keys: registered, state: 'seed-mismatch' });
     await expect(client.register('My wallet')).rejects.toThrow('seed mismatch');
     expect(registered.wipe).toHaveBeenCalledTimes(1);
+    expect(mockApiLogout).toHaveBeenLastCalledWith('register-token');
 
     // Any other state opens a session without keys, so the form reports that the wallet did not unlock.
     for (const state of ['locked', 'compromised', 'open-elsewhere']) {
@@ -395,6 +410,15 @@ describe('createWalletClient', () => {
     expect(mockAuth.exportMnemonic).toHaveBeenCalledWith(credentialBytes('AQID'));
     await client.diagnostics(session, { stage: 'Capability' } as never);
     expect(mockDiagnostics).toHaveBeenCalledWith({ stage: 'Capability' }, 'wallet-token');
+  });
+
+  it('signs out with the wallet token through the wallet-api client', async () => {
+    mockApiLogout.mockResolvedValue(undefined);
+    const client = createWalletClient();
+    await expect(
+      client.logout({ token: 'wallet-token', credentialId: 'AQID', bitcoinNetwork: 'regtest' }),
+    ).resolves.toBeUndefined();
+    expect(mockApiLogout).toHaveBeenCalledWith('wallet-token');
   });
 
   describe('password wallet', () => {
@@ -543,6 +567,8 @@ describe('createWalletClient', () => {
       await expect(client.unlockFromDevice(locked)).rejects.toThrow('seed mismatch');
       expect(foreign.wipe).toHaveBeenCalledTimes(1);
       expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(1);
+      // The locked session stays the caller's: the login screen ends it on wallet-api (connect-passkey.tsx).
+      expect(mockApiLogout).not.toHaveBeenCalled();
     });
 
     it('gives the words of a password wallet after its password and wipes and locks what it opened', async () => {
@@ -597,6 +623,7 @@ describe('createWalletClient', () => {
       expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
       expect(offline.wipe).toHaveBeenCalledTimes(1);
       expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(2);
+      expect(mockApiLogout).not.toHaveBeenCalled();
     });
 
     it('changes the password with the passkey step-up of the wallet package', async () => {
@@ -630,6 +657,51 @@ describe('createWalletClient', () => {
       keys,
       token: 'wallet-token',
     });
+  });
+
+  // passkey-reload.ts keeps the open session in the device store and derives the ring of its words again.
+  it('hands the reload the one device store of this tab and derives its ring as the sign-in does', () => {
+    const client = createWalletClient();
+    const before = mockStoresCreated;
+    const store = client.reloadStore();
+    expect(client.reloadStore()).toBe(store);
+    expect(createWalletClient().reloadStore()).toBe(store);
+    expect(mockStoresCreated - before).toBeLessThanOrEqual(1);
+
+    const ring = { ring: true };
+    mockFromMnemonic.mockReturnValue(ring);
+    expect(client.keysFromWords('abandon ability')).toBe(ring);
+    expect(mockFromMnemonic).toHaveBeenCalledWith('abandon ability', { bitcoinNetwork: 'regtest', env: 'stg' });
+  });
+
+  // The reload opens the kept words only with the session's reload secret (wallet-api sessionReloadSecret).
+  it('asks wallet-api for the reload secret of the session it restores, with its token', async () => {
+    mockReloadSecret.mockResolvedValue({ secret: 's' });
+    const client = createWalletClient();
+    await expect(client.reloadSecret({ token: 'kept-token', bitcoinNetwork: 'regtest' })).resolves.toEqual({
+      secret: 's',
+    });
+    expect(mockReloadSecret).toHaveBeenCalledWith('kept-token');
+  });
+
+  // Removing the reload entry needs only the device store and the sign-out, not the whole client.
+  it('hands the reload the same device store and ends a session on wallet-api, without building the client', async () => {
+    const store = createWalletClient().reloadStore();
+    jest.clearAllMocks();
+    const device = reloadDevice();
+    expect(device.store).toBe(store);
+    expect(mockAuthCreated).not.toHaveBeenCalled();
+    expect(mockCacheCreated).not.toHaveBeenCalled();
+
+    mockApiLogout.mockResolvedValue(undefined);
+    await device.logout('kept-token');
+    expect(mockApiLogout).toHaveBeenCalledWith('kept-token');
+    expect(mockHttpCreated.mock.calls[0][0]).toEqual({ apiUrl: `${Api.url.replace(/\/$/, '')}/${Api.version}` });
+
+    mockReloadSecret.mockResolvedValue({ secret: 's' });
+    await expect(device.reloadSecret('new-token')).resolves.toEqual({ secret: 's' });
+    expect(mockReloadSecret).toHaveBeenCalledWith('new-token');
+    expect(mockAuthCreated).not.toHaveBeenCalled();
   });
 
   describe('with the switch walletManagement on', () => {

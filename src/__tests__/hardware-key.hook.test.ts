@@ -7,7 +7,26 @@ jest.mock('@dfx.swiss/react', () => ({ useApi: () => ({ call: mockCall }) }));
 jest.mock('src/hooks/guarded-api.hook', () => ({ useGuardedApi: () => ({ call: mockGuardedCall }) }));
 
 import { renderHook } from '@testing-library/react';
-import { HardwareKeyState, useHardwareKeyAdmin, useHardwareKeyAuth } from 'src/hooks/hardware-key.hook';
+import {
+  HardwareKey,
+  HardwareKeyPath,
+  HardwareKeyState,
+  HardwareKeyWebAuthnRegistrationResult,
+  useHardwareKeyAdmin,
+  useHardwareKeyAuth,
+} from 'src/hooks/hardware-key.hook';
+
+// the API's HardwareKeyDto: the own registration answers the key without account and person
+const ownKey: HardwareKey = {
+  id: 3,
+  status: HardwareKeyState.ACTIVE,
+  path: HardwareKeyPath.WEBAUTHN,
+  fingerprint: 'SHA256:abc',
+  publicKey: 'ssh-ed25519 AAAA',
+  serial: 12345678,
+  firmware: '5.7.1',
+  created: '2026-12-01T00:00:00.000Z',
+};
 
 beforeEach(() => {
   mockCall.mockReset().mockResolvedValue('answer');
@@ -60,8 +79,11 @@ describe('useHardwareKeyAuth', () => {
       attestation: 'PEM',
       attestationIntermediate: 'F9',
     };
+    mockCall.mockResolvedValueOnce({ ...ownKey, path: HardwareKeyPath.PIV });
     const { result } = renderHook(() => useHardwareKeyAuth());
-    await result.current.enroll(dto);
+    const key: HardwareKey = await result.current.enroll(dto);
+    expect(key).toEqual({ ...ownKey, path: HardwareKeyPath.PIV });
+    expect(key).not.toHaveProperty('userDataId');
     expect(mockCall).toHaveBeenCalledWith({
       url: 'auth/hardwareKey',
       method: 'POST',
@@ -95,8 +117,11 @@ describe('useHardwareKeyAuth', () => {
       authenticatorData: 'ad',
       signature: 's',
     };
+    mockCall.mockResolvedValueOnce({ key: ownKey, accessToken: 'token' });
     const { result } = renderHook(() => useHardwareKeyAuth());
-    await result.current.registerWebAuthn(registration);
+    const registered: HardwareKeyWebAuthnRegistrationResult = await result.current.registerWebAuthn(registration);
+    expect(registered).toEqual({ key: ownKey, accessToken: 'token' });
+    expect(registered.key).not.toHaveProperty('userDataId');
     await result.current.verifyWebAuthnLogin(assertion);
     expect(mockCall).toHaveBeenCalledWith({
       url: 'auth/hardwareKey/webAuthn/registration',
