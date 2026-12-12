@@ -126,9 +126,12 @@ describe('exactFeatureFlags', () => {
       walletBtcAmount: true,
       languageFromAccount: false,
       walletBitcoinCancel: false,
+      walletOpaqueTxIds: true,
+      lastPasskeyWarning: false,
       walletPendingInvite: true,
       staffHardwareKey: false,
       optionalMails: true,
+      complianceOrganizationEdit: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -157,9 +160,12 @@ describe('checkedFeatureFlags', () => {
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      walletOpaqueTxIds: false,
+      lastPasskeyWarning: true,
       walletPendingInvite: false,
       staffHardwareKey: true,
       optionalMails: true,
+      complianceOrganizationEdit: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -183,9 +189,12 @@ describe('checkedFeatureFlags', () => {
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      walletOpaqueTxIds: false,
+      lastPasskeyWarning: true,
       walletPendingInvite: false,
       staffHardwareKey: true,
       optionalMails: true,
+      complianceOrganizationEdit: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -306,6 +315,11 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletTradePages to true or false',
     ],
     [
+      'a configuration without the opaque transaction links switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletOpaqueTxIds').map((name) => [name, true])),
+      'Feature configuration of test does not set walletOpaqueTxIds to true or false',
+    ],
+    [
       'a configuration without the walletFiatValues switch',
       Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletFiatValues').map((name) => [name, true])),
       'Feature configuration of test does not set walletFiatValues to true or false',
@@ -337,6 +351,13 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
       },
       'Feature configuration of test does not set walletReload to true or false',
+    ],
+    [
+      'a configuration without the lastPasskeyWarning switch',
+      Object.fromEntries(
+        FEATURE_FLAG_NAMES.filter((name) => name !== 'lastPasskeyWarning').map((name) => [name, true]),
+      ),
+      'Feature configuration of test does not set lastPasskeyWarning to true or false',
     ],
     [
       'a configuration without the optional e-mails switch',
@@ -502,6 +523,7 @@ describe('checkedFeatureFlags', () => {
         walletFiatValues: true,
         walletCustomFee: true,
         languageFromAccount: true,
+        lastPasskeyWarning: true,
         optionalMails: true,
         passkey: true,
       },

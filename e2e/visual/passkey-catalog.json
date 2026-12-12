@@ -962,6 +962,30 @@
       "description": "wallet-api refused the block"
     },
     {
+      "id": "revoke-other-active",
+      "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-revoke-other-active",
+      "description": "Block sheet without the last-passkey warning: another passkey stays active"
+    },
+    {
+      "id": "revoke-now-last",
+      "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-revoke-now-last",
+      "description": "wallet-api answered 409 LastCredential: the warning and the request to confirm again"
+    },
+    {
+      "id": "revoke-last-busy",
+      "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-revoke-last-busy",
+      "description": "Blocking the last passkey runs: the words button is disabled"
+    },
+    {
+      "id": "revoke-last-no-words",
+      "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
+      "description": "Block sheet with the last-passkey warning but without the words button: the session has no keys",
+      "unreachable": "The block sheet of an open passkey session without keys: no visitor can open the wallet desk without its keys (the unlock always yields the key ring); passkey-desk.test.tsx ('keeps the warning without the words button for a session that cannot show them') covers the warning without the button."
+    },
+    {
       "id": "tx-loading",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-loading",

@@ -12,13 +12,16 @@
   "hardwareWallets": false,
   "walletCreateOnError": true,
   "walletReload": false,
-  "walletTradePages": false,
+  "walletTradePages": true,
   "walletFiatValues": false,
   "walletCustomFee": false,
   "walletBtcAmount": false,
   "languageFromAccount": false,
   "walletBitcoinCancel": false,
+  "walletOpaqueTxIds": false,
+  "lastPasskeyWarning": false,
   "walletPendingInvite": false,
   "staffHardwareKey": false,
-  "optionalMails": false
+  "optionalMails": false,
+  "complianceOrganizationEdit": false
 }
