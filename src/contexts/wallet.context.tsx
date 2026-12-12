@@ -1,6 +1,6 @@
 import { Blockchain, Utils, useApiSession, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
@@ -121,6 +121,24 @@ export const WalletBlockchains: { [w in WalletType]?: Blockchain[] } = {
 export function supportsBlockchain(wallet: WalletType, blockchain: Blockchain): boolean {
   const supportedChains = WalletBlockchains[wallet];
   return !supportedChains || supportedChains.includes(blockchain);
+}
+
+// The in-app target of the `redirect` URL parameter. React Router 6 opened the path of an absolute http(s) URL
+// of any origin in the app (`https://host/buy?x=1` -> `/buy?x=1`); version 7 refuses another origin, so the
+// path is taken here. Every other value goes to the router as it is: a relative one (`?tab=1`, `#h`, `sell`)
+// resolves against the current page as before, and the router refuses another scheme such as javascript:.
+const ABSOLUTE_HTTP_URL = /^(?:https?:)?\/\//i;
+
+function redirectTarget(redirect: string): string {
+  if (!ABSOLUTE_HTTP_URL.test(redirect.trim())) return redirect;
+  try {
+    // The pattern admits only http(s) and protocol-relative URLs, which take the protocol of the page.
+    const target = new URL(redirect.trim(), window.location.origin);
+    return `${target.pathname}${target.search}${target.hash}`;
+  } catch {
+    // not a valid URL
+    return redirect;
+  }
 }
 
 const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
@@ -258,7 +276,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       handleParamSession().then((hasSession) => {
         if (hasSession) {
           setWallet(appParams.type as WalletType);
-          appParams.redirect && props.router.navigate(appParams.redirect);
+          // The router refuses an external target (a scheme such as javascript:) with a rejection; the
+          // customer then stays on the current page.
+          appParams.redirect && props.router.navigate(redirectTarget(appParams.redirect)).catch(() => undefined);
         }
         setIsInitialized(true);
       });

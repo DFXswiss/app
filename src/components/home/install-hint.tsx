@@ -1,4 +1,5 @@
 import { StyledButton, StyledButtonWidth, StyledLink, StyledVerticalStack } from '@dfx.swiss/react-components';
+import type { JSX } from 'react';
 import { isMobile } from 'react-device-detect';
 import { Trans } from 'react-i18next';
 import { useSettingsContext } from '../../contexts/settings.context';
@@ -113,17 +114,20 @@ function WebHidHint({ onConfirm }: { onConfirm: () => void }): JSX.Element {
   );
 }
 
+// Trezor Connect 10 runs every call in Trezor Suite; this shows when Trezor Connect could not start in this browser.
 function TrezorHint({ onConfirm }: { onConfirm: () => void }): JSX.Element {
   const { translate } = useSettingsContext();
 
   return (
     <StyledVerticalStack gap={4}>
-      <h1 className="text-dfxGray-700">{translate('screens/home', 'Trezor Bridge not installed!')}</h1>
+      <h1 className="text-dfxGray-700">{translate('screens/home', 'Trezor Suite not available!')}</h1>
       <p className="text-dfxGray-700">
-        {translate('screens/home', 'Please install the Trezor Bridge to be able to use this service.')}{' '}
+        {translate(
+          'screens/home',
+          'Please install the Trezor Suite desktop app, or use a Chromium browser (e.g. Chrome) for Trezor Suite Web, to be able to use this service.',
+        )}{' '}
         <Trans i18nKey="screens/home.visit">
-          Visit <StyledLink label="trezor.io" url="https://trezor.io/learn/a/what-is-trezor-bridge" dark /> for more
-          details.
+          Visit <StyledLink label="trezor.io" url="https://trezor.io/trezor-suite" dark /> for more details.
         </Trans>
       </p>
 

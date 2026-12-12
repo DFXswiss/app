@@ -49,7 +49,9 @@ its own files and uses no network global. The signers load their device SDK them
 Reasons: a web page reaches a device only through WebHID, WebUSB or Web Bluetooth. Firefox and Safari implement none
 of them; on iOS every browser is WebKit and has none either, also as an installed app. Chrome on Android has WebUSB and
 Web Bluetooth but no WebHID: a Ledger connects there only over Bluetooth (a Nano S and Nano S Plus have none), and a
-BitBox02 only through the BitBoxApp. Trezor Connect needs WebUSB (Trezor Bridge, its other way, is retired).
+BitBox02 only through the BitBoxApp. Trezor Connect 10 runs every call in Trezor Suite: the desktop app when it runs,
+otherwise Suite Web in a popup, which reaches the device over WebUSB; the page offers a Trezor only where WebUSB
+exists. When the browser refuses the local network access to Suite desktop, the signer starts again with Suite Web.
 
 The app's Permissions-Policy switches Web Bluetooth off for every page (`bluetooth=()` in `public/_headers`), and
 Chrome on Android still has `navigator.bluetooth` then, so a Bluetooth connect would always fail. The page offers
@@ -62,8 +64,8 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
 ## Findings and recommendation
 
 - **Trezor Connect is a named exception of the wallet client rule** (CONTRIBUTING.md, "Wallet client rule"), only in
-  `src/hardware/`. `@trezor/connect-web` runs its code in a popup of `connect.trezor.io`, which talks to the device,
-  and makes its own backend calls for the device flow. The wallet files may not load it, and wallet data still comes
+  `src/hardware/`. `@trezor/connect-web` 10 runs every call in Trezor Suite (the desktop app, or Suite Web in a
+  popup), which talks to the device, and makes its own backend calls for the device flow. The wallet files may not load it, and wallet data still comes
   only from wallet-api. The Trezor signer hands Connect every previous transaction of a payment (`refTxs`) from the
   prepared PSBT, so Connect fetches no wallet data to sign; wallet-api#95 puts them into the prepared payment.
 - **No device on iOS.** iPhone and iPad cannot reach any of these devices from a browser or a PWA. The recommendation
@@ -94,8 +96,12 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
 - wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
 - The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
   open wallet there today and, since the harness runs wallet-api in its `loc` environment with `walletManagement` off,
-  sees the load error; its cases for adding a device account and paying from it are pending (`test.fixme`) until
-  `walletManagement` is on in the wallet-api the harness runs and the harness has a device emulator for the signer.
+  sees the load error. Its Trezor cases connect through a stand-in of Trezor Suite
+  (`e2e-stack/specs/fixtures/trezor-suite.ts`): the page sends wallet-api the account key of the Trezor
+  (`POST wallet/wallets/xpub`) and shows its refusal, and without Suite desktop it shows the refused Suite Web
+  handshake. Its cases for a registered device account and paying from it are pending (`test.fixme`) until
+  `walletManagement` is on in the wallet-api the harness runs; Ledger and BitBox02 also need a device emulator in the
+  harness.
 
 ## Required API work
 
