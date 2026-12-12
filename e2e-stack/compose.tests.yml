@@ -14,6 +14,12 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      # The API process with the WebAuthn origin (compose.yml), for the WebAuthn cases of hardware-key.spec.ts.
+      api-webauthn:
+        condition: service_healthy
+      # The API process with the switch hardwareKeyLogin off (compose.yml), for the switch-off cases of hardware-key.spec.ts.
+      api-switch-off:
+        condition: service_healthy
       # Wait until nginx is actually accepting requests (healthcheck on `frontend` in compose.yml).
       # service_started alone can let tests hit the container before nginx is ready.
       frontend:
@@ -95,6 +101,16 @@ services:
       # the stand-in YubiKey of hardware-key.spec.ts signs its attestation with them. Generated per run, never committed.
       E2E_PIV_TEST_F9_CERT: ${E2E_PIV_TEST_F9_CERT:-}
       E2E_PIV_TEST_F9_KEY: ${E2E_PIV_TEST_F9_KEY:-}
+      # The same for the WebAuthn fallback (scripts/fido-test-chain.mjs via up.sh): the attestation certificate and key
+      # with which the stand-in YubiKey of hardware-key.spec.ts signs the packed attestation of a new credential.
+      E2E_WEBAUTHN_TEST_LEAF_CERT: ${E2E_WEBAUTHN_TEST_LEAF_CERT:-}
+      E2E_WEBAUTHN_TEST_LEAF_KEY: ${E2E_WEBAUTHN_TEST_LEAF_KEY:-}
+      # The API process with the WebAuthn origin http://localhost:3001 (compose.yml, api-webauthn): the WebAuthn cases
+      # send the API requests of their page there (specs/fixtures/hardware-key-webauthn.ts).
+      E2E_WEBAUTHN_API_URL: ${E2E_WEBAUTHN_API_URL:-http://api-webauthn:3000}
+      # The API process with the switch hardwareKeyLogin off (compose.yml, api-switch-off): the switch-off cases log in
+      # there and send the API requests of their page there (specs/fixtures/hardware-key-switch-off.ts).
+      E2E_SWITCH_OFF_API_URL: ${E2E_SWITCH_OFF_API_URL:-http://api-switch-off:3000}
     volumes:
       - e2e-test-results:/work/test-results
       - e2e-playwright-report:/work/playwright-report

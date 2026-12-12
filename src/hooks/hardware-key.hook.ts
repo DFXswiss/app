@@ -30,9 +30,11 @@ export enum HardwareKeyErrorCode {
   REVOKED = 'HardwareKeyRevoked',
   CHALLENGE_INVALID = 'HardwareKeyChallengeInvalid', // unknown, expired, used or of another user
   SIGNATURE_INVALID = 'HardwareKeySignatureInvalid',
-  ALREADY_ACTIVE = 'HardwareKeyAlreadyActive',
   ALREADY_REGISTERED = 'HardwareKeyAlreadyRegistered',
   ATTESTATION_INVALID = 'HardwareKeyAttestationInvalid', // not a genuine YubiKey (or a synced passkey)
+  PUBLIC_KEY_INVALID = 'HardwareKeyPublicKeyInvalid', // the public key is no ssh-ed25519 key line
+  KEY_MISMATCH = 'HardwareKeyMismatch', // public key, signing key and attested key are not the same key
+  STATUS_CONFLICT = 'HardwareKeyStatusConflict', // the key is not in the status the action needs
   PROOF_REQUIRED = 'HardwareKeyProofRequired', // an admin route needs a session proven with a key (adding a key never does)
   CLIENT_DATA_INVALID = 'HardwareKeyClientDataInvalid', // WebAuthn: another origin, RP ID or challenge
   COUNTER_REGRESSION = 'HardwareKeyCounterRegression', // WebAuthn: the signature counter did not grow
@@ -56,9 +58,8 @@ export interface HardwareKeyStatus {
   keyState: HardwareKeyState;
   fingerprint?: string;
   proven: boolean;
-  // an API before stage 1 sends neither: the gate then reads the key state
-  paths?: HardwareKeyPath[];
-  nextStep?: HardwareKeyNextStep;
+  paths: HardwareKeyPath[];
+  nextStep: HardwareKeyNextStep;
 }
 
 export interface HardwareKeyChallenge {
@@ -76,6 +77,19 @@ export interface HardwareKeyEnrollment {
   attestationIntermediate: string;
 }
 
+// One key as the API's HardwareKeyDto answers it to the staff member's own registration (no account, no person).
+export interface HardwareKey {
+  id: number;
+  status: HardwareKeyState;
+  path: HardwareKeyPath;
+  fingerprint: string;
+  publicKey: string;
+  firmware?: string;
+  serial?: number;
+  created: string;
+  lastUsed?: string;
+}
+
 // One key as the admin list shows it. Person, serial and firmware come from the account and the attestation.
 export interface StaffHardwareKey {
   id: number;
@@ -83,17 +97,17 @@ export interface StaffHardwareKey {
   name?: string;
   mail?: string;
   fingerprint: string;
-  publicKey?: string;
+  publicKey: string;
   serial?: number;
   firmware?: string;
   status: HardwareKeyState;
-  path?: HardwareKeyPath;
+  path: HardwareKeyPath;
   created: string;
   lastUsed?: string;
 }
 
 export interface HardwareKeyWebAuthnRegistrationResult {
-  key: StaffHardwareKey;
+  key: HardwareKey;
   accessToken: string;
 }
 
@@ -104,7 +118,7 @@ export function useHardwareKeyAuth(): {
   createLoginChallenge: () => Promise<HardwareKeyChallenge>;
   verifyLogin: (challenge: string, signature: string) => Promise<{ accessToken: string }>;
   createEnrollmentChallenge: () => Promise<HardwareKeyChallenge>;
-  enroll: (dto: HardwareKeyEnrollment) => Promise<StaffHardwareKey>;
+  enroll: (dto: HardwareKeyEnrollment) => Promise<HardwareKey>;
   createWebAuthnRegistrationOptions: () => Promise<HardwareKeyWebAuthnRegistrationOptions>;
   registerWebAuthn: (
     dto: HardwareKeyWebAuthnRegistration & { challenge: string },
@@ -134,7 +148,7 @@ export function useHardwareKeyAuth(): {
           skipAuthHandling: true,
         }),
       enroll: (dto: HardwareKeyEnrollment) =>
-        call<StaffHardwareKey>({ url: 'auth/hardwareKey', method: 'POST', data: dto, skipAuthHandling: true }),
+        call<HardwareKey>({ url: 'auth/hardwareKey', method: 'POST', data: dto, skipAuthHandling: true }),
       createWebAuthnRegistrationOptions: () =>
         call<HardwareKeyWebAuthnRegistrationOptions>({
           url: 'auth/hardwareKey/webAuthn/registration/options',

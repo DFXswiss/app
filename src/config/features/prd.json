@@ -16,5 +16,6 @@
   "walletBtcAmount": false,
   "languageFromAccount": false,
   "walletBitcoinCancel": false,
-  "walletSeedImport": false
+  "walletSeedImport": false,
+  "staffHardwareKey": false
 }

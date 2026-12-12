@@ -31,6 +31,7 @@ export const FEATURE_FLAG_NAMES = [
   'languageFromAccount', // app language: the visit's lang, else the signed-in DFX account's, else the browser's; nothing stored on the device
   'walletBitcoinCancel', // passkey wallet: Cancel payment of an unconfirmed outgoing payment (wallet-api bitcoinCancel); off means no entry and no request
   'walletSeedImport', // passkey wallet: imported BIP39 seeds (M-03 part B, wallet-api imported-seeds); off means no Settings row, no sheet and no request
+  'staffHardwareKey', // staff YubiKey sign-in: /hardware-key, /admin/hardware-keys, their menu and sitemap entries and the gate; off means staff screens open ungated
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
