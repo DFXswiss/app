@@ -17,5 +17,6 @@
   "walletBtcAmount": true,
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
+  "walletPendingInvite": true,
   "staffHardwareKey": true
 }

@@ -281,6 +281,19 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
   `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
   test both positions.
+- `walletPendingInvite` (only together with `walletInvitation`; DFX API switch `pendingInvite`, DFXswiss/backend#6886):
+  when it is on, the app sends the `invite` of a link or widget at once to `POST /v1/auth/invite` and keeps only the
+  returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes
+  `dfx.srv.deliveredInvite` and a stored `invite` of `dfx.srv.queryParams` at the start and stores no `invite` there.
+  The key outlives a reload, a logout and a launch; a sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
+  `inviteKey` (one that starts while the invite of its link is still being handed to the API waits for the key; a
+  failed registration lets it go on) and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
+  the invite redeemed), and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
+  expired or unknown key is deleted). When it is off, the app sends neither request, keeps the invitation as
+  `walletInvitation` describes and removes a `dfx.srv.inviteKey` an earlier start stored (a widget leaves the host
+  page's storage alone). `src/__tests__/app-handling-context.test.tsx`, `src/__tests__/wallet-context.test.tsx`,
+  `src/__tests__/connect-mail-code.test.tsx`, `src/__tests__/connect-wrapper.test.tsx` and
+  `src/__tests__/safe-storage.test.ts` test both positions.
 - `pwaAppShell`: when it is off, a page registers no service worker and leaves the viewport as it is, and it and the
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
@@ -1064,8 +1077,8 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, switch `walletPendingInvite`): only the
      random key the DFX API returns for the invitation it keeps until the first sign-in, never the invitation itself.
      Required, because the invitation must be found again from the link to the first sign-in, before any account
-     exists; the device deletes the key after the sign-in, and whether the invitation was redeemed is an answer of the
-     DFX API.
+     exists; the device deletes the key after the sign-in, and at the start while the switch is off, and whether the
+     invitation was redeemed is an answer of the DFX API.
    - The app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and
      `dfx-app-static`, switch `pwaAppShell`): the files of the app's own build only, never an API answer. Required,
      because the web app must start without internet.

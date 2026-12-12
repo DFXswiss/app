@@ -46,6 +46,8 @@ export async function installLoginRoutes(page: Page): Promise<void> {
       return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
     }
     if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+    // walletPendingInvite: only a page that keeps the key of a pending invite asks for its status
+    if (request.method() === 'GET' && path === '/v1/auth/invite') return fulfillJson(route, { status: 'Pending' });
     if (request.method() === 'GET' && ['/v1/country', '/v1/asset', '/v1/bankAccount'].includes(path)) {
       return fulfillJson(route, []);
     }
