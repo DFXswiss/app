@@ -98,6 +98,41 @@ describe('usePendingHardwareKeyRedirect', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
+  // a page below the staff sign-in works with the first factor alone, for example adding a key after a lost one
+  it.each(['/hardware-key/add', '/hardware-key/add/', '/HARDWARE-KEY/Add', '/hardware-key/add/step'])(
+    'stays on a page below the staff sign-in (%s)',
+    (pathname) => {
+      mockLocation = { pathname, search: '?lang=en' };
+
+      renderHook(() => usePendingHardwareKeyRedirect());
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['/hardware-keys', '/hardware-keyring', '/admin/hardware-keys'])(
+    'sends it away from a look-alike that is no page of the staff sign-in (%s)',
+    (pathname) => {
+      mockLocation = { pathname, search: '' };
+
+      renderHook(() => usePendingHardwareKeyRedirect());
+
+      expect(mockNavigate).toHaveBeenCalledWith('/hardware-key', {
+        replace: true,
+        state: { hardwareKeyTarget: pathname },
+      });
+    },
+  );
+
+  it('does not keep a page of the staff sign-in as the page to return to', () => {
+    mockLocation = { pathname: '/login', search: '' };
+    mockRedirectPath = '/hardware-key/add';
+
+    renderHook(() => usePendingHardwareKeyRedirect());
+
+    expect(mockNavigate).toHaveBeenCalledWith('/hardware-key', { replace: true, state: undefined });
+  });
+
   it.each([
     ['a customer account token', jwt({ role: 'Account', account: 7 })],
     ['a customer user token', jwt({ role: 'User', address: '0xA' })],
@@ -159,5 +194,12 @@ describe('pendingProofTarget', () => {
   it('is the page that sent the person to sign in on a sign-in page', () => {
     expect(pendingProofTarget('/login/mail', '?x=1', '/kyc')).toBe('/kyc');
     expect(pendingProofTarget('/login/mail', '', undefined)).toBeUndefined();
+  });
+
+  it('is never a page of the staff sign-in', () => {
+    expect(pendingProofTarget('/login', '', '/hardware-key')).toBeUndefined();
+    expect(pendingProofTarget('/login', '', '/hardware-key/add?x=1')).toBeUndefined();
+    expect(pendingProofTarget('/hardware-key/add', '?x=1', '/buy')).toBeUndefined();
+    expect(pendingProofTarget('/login', '', '/hardware-keyring')).toBe('/hardware-keyring');
   });
 });

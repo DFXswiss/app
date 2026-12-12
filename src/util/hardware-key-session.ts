@@ -16,12 +16,20 @@ export interface HardwareKeyProofState {
   hardwareKeyTarget: string;
 }
 
+// A page of the staff sign-in: /hardware-key itself and every path below it (for example a page that adds a key with
+// the first factor alone), with or without a query, in any case and with a trailing slash. A pending session belongs
+// there, and none of them is a page to return to after the proof.
+export function isHardwareKeyPath(path: string): boolean {
+  const route = normalizeRoute(path.split('?')[0]);
+  return route === HARDWARE_KEY_ROUTE || route.startsWith(`${HARDWARE_KEY_ROUTE}/`);
+}
+
 // The page the staff sign-in opens after the proof, from its location state: a path of this app (with its query), never
-// the staff sign-in itself; undefined: the staff home of the role.
+// a page of the staff sign-in; undefined: the staff home of the role.
 export function hardwareKeyTarget(state: unknown): string | undefined {
   const target = (state as Partial<HardwareKeyProofState> | null | undefined)?.hardwareKeyTarget;
   if (typeof target !== 'string' || !target.startsWith('/')) return undefined;
-  return normalizeRoute(target.split('?')[0]) === HARDWARE_KEY_ROUTE ? undefined : target;
+  return isHardwareKeyPath(target) ? undefined : target;
 }
 
 interface HardwareKeyClaims {

@@ -4,6 +4,7 @@ import {
   HARDWARE_KEY_ROLES,
   HARDWARE_KEY_ROUTE,
   hardwareKeyTarget,
+  isHardwareKeyPath,
   readHardwareKeySession,
 } from 'src/util/hardware-key-session';
 
@@ -21,8 +22,39 @@ describe('hardwareKeyTarget', () => {
     ['a relative path', { hardwareKeyTarget: 'buy' }],
     ['the staff sign-in itself', { hardwareKeyTarget: HARDWARE_KEY_ROUTE }],
     ['the staff sign-in in another case, with a slash and a query', { hardwareKeyTarget: '/Hardware-Key/?lang=en' }],
+    ['a page below the staff sign-in', { hardwareKeyTarget: '/hardware-key/add?lang=en' }],
   ])('has no target for %s', (_name, state) => {
     expect(hardwareKeyTarget(state)).toBeUndefined();
+  });
+
+  it('keeps a look-alike that is no page of the staff sign-in', () => {
+    expect(hardwareKeyTarget({ hardwareKeyTarget: '/admin/hardware-keys' })).toBe('/admin/hardware-keys');
+  });
+});
+
+describe('isHardwareKeyPath', () => {
+  it.each([
+    '/hardware-key',
+    '/hardware-key/',
+    '/Hardware-Key',
+    '/hardware-key?lang=en',
+    '/hardware-key/add',
+    '/HARDWARE-KEY/add/',
+    '/hardware-key/add/step?x=1',
+  ])('counts %s as a page of the staff sign-in', (path) => {
+    expect(isHardwareKeyPath(path)).toBe(true);
+  });
+
+  it.each([
+    '/',
+    '/buy',
+    '/hardware-keys',
+    '/hardware-keyring',
+    '/hardware-key-add',
+    '/admin/hardware-keys',
+    '/x/hardware-key',
+  ])('does not count %s', (path) => {
+    expect(isHardwareKeyPath(path)).toBe(false);
   });
 });
 
