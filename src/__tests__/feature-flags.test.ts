@@ -130,6 +130,7 @@ describe('exactFeatureFlags', () => {
       walletPendingInvite: true,
       staffHardwareKey: false,
       optionalMails: true,
+      complianceOrganizationEdit: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -162,6 +163,7 @@ describe('checkedFeatureFlags', () => {
       walletPendingInvite: false,
       staffHardwareKey: true,
       optionalMails: true,
+      complianceOrganizationEdit: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -189,6 +191,7 @@ describe('checkedFeatureFlags', () => {
       walletPendingInvite: false,
       staffHardwareKey: true,
       optionalMails: true,
+      complianceOrganizationEdit: true,
     });
     expect(flags).not.toBe(config);
   });

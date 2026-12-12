@@ -368,6 +368,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   the switch is off included.
 - `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
   `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
+- `complianceOrganizationEdit`: when it is off, the Organization Data section of the compliance dossier stays read
+  only: no "Edit organization data" entry point, the form cannot open and no request goes to
+  `PUT /v1/userData/:id/operatorMutation` with the organization keys; it has no route of its own, and
+  `src/__tests__/user-data-panel.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

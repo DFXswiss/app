@@ -21,5 +21,6 @@
   "lastPasskeyWarning": false,
   "walletPendingInvite": false,
   "staffHardwareKey": false,
-  "optionalMails": false
+  "optionalMails": false,
+  "complianceOrganizationEdit": false
 }
