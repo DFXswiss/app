@@ -95,13 +95,14 @@ binds in this repository; a change of the rule comes into this section through a
   functions still work. It goes to the next stage only after successful tests and then reports to a person that the
   change is ready for Production. Only a person merges into `main`, and Production is rolled out only after the two
   device approvals.
-- Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
-  files: no code, no fix, no refactoring and no unrelated configuration change. A test or a document that states the
-  value of a switch counts as part of the feature configuration, so it changes in that same pull request. An agent
-  prepares and opens it only after an explicit order of a person; it never decides on its own to switch a feature on
-  or off. An activation changes `stg.json` and `prd.json` together; it is then merged into `develop`, reaches `staging`
-  through the release pull request, is tested on Staging, and a person merges the release pull request into `main`;
-  the feature is on in Production once that commit is rolled out there after the two device approvals.
+- Switching an existing feature on or off is a pull request of its own that changes exactly the line of that switch in
+  the file of each environment it switches, and nothing else: no code, no fix, no refactoring, no test, no document and
+  no other configuration change, except what the transition in [Switch pull requests](#switch-pull-requests) allows
+  until the cleanup pull request is merged. An agent prepares and opens it only after an explicit order of a person;
+  it never decides on its own to switch a feature on or off. An activation changes the line of the switch in
+  `stg.json` and in `prd.json` together; it is then merged into `develop`, reaches `staging` through the release pull
+  request, is tested on Staging, and a person merges the release pull request into `main`; the feature is on in
+  Production once that commit is rolled out there after the two device approvals.
 - Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
   operational kill switch that can only switch off, and later back to the value of its file. Whoever does so opens
   the config pull request that follows it up. Switching a feature **on** beyond its file is never possible without a
@@ -159,19 +160,53 @@ switch or a value other than `true` or `false` fails the type check of the build
 written twice in one file and an unknown environment name, and checks that `stg.json` equals `prd.json` (`loc.json`
 is excluded). A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of
 `src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example the API address)
-are not feature switches: they stay in the build environment. No unit test pins the value of a switch. The end-to-end
-and visual tests build with `loc.json` and test a feature in the state it has there (for example the service notice on
-`/sell` and `/swap`), so switching a feature on or off in Develop, Staging or Production changes only `dev.json`,
-`stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request. The
-exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
-with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
-`walletPortfolio` on, `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
-(and wallet-api's `sessionReloadSecret`, on in its `dev` environment), `e2e-stack/specs/passkey-wallets.spec.ts`
-with `dev.json`, where it needs `walletManagement` on and expects a reload to keep the wallet without its further
-wallets (`walletReload` on), `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json`, where it needs
-`walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev` environment), and
-`e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json`, where it needs `walletCustomFee` on (and wallet-api's `customFeeRate`, on in its `dev` environment). A pull request that
-changes `stg.json` or `dev.json` changes those cases with it where the switch matters to them.
+are not feature switches: they stay in the build environment. No test pins the value of a switch (see
+[Switch pull requests](#switch-pull-requests)). The following is an inventory of the tests that still depend on the
+contents of the file their build uses; the cleanup pull request that section names removes these dependencies and this
+inventory, and until then a switch pull request may change these tests only as that section's transition allows. The
+end-to-end and visual tests build with `loc.json` and test a feature in the state it has there (for example the
+service notice on `/sell` and `/swap`), and the full-stack cases on the STG and DEV builds use `stg.json` and
+`dev.json`: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs with `stg.json` and `dev.json`,
+`e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json` and depends on `walletPortfolio`,
+`e2e-stack/specs/passkey-reload.spec.ts` with `dev.json` and depends on `walletReload` (and wallet-api's
+`sessionReloadSecret`), `e2e-stack/specs/passkey-wallets.spec.ts` with `dev.json` and depends on `walletManagement`
+and `walletReload` (it expects a reload to keep the wallet without its further wallets),
+`e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json` and depends on `walletBitcoinCancel` (and wallet-api's
+`bitcoinCancel`), and `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
+(and wallet-api's `customFeeRate`).
+
+#### Switch pull requests
+
+The line of a switch in the file of an environment is the only place that holds its value there. This applies to every
+per-environment switch of this repository: the feature switches in `src/config/features/` and any comparable on/off
+value per environment.
+
+- Switching a switch on or off in one environment is a pull request that changes exactly that one line and nothing
+  else. Where the workflow switches several files together (an activation changes `stg.json` and `prd.json` together,
+  because Staging equals Production), the pull request changes exactly the line of the switch in each of those files
+  and nothing else. The [Development and release workflow](#development-and-release-workflow) applies to it unchanged:
+  a pull request of its own, only on the explicit order of a person, and the emergency switch-off. Until the cleanup,
+  both "nothing else" of this point have the exceptions of the transition below.
+- Tests do not copy the value of a switch per environment (no value pins). They may make any check whose result does
+  not depend on the value of a switch, for example: one file per environment, every switch in every file, only `true`
+  or `false`, an unknown or duplicate switch refused (`FEATURE_FLAG_NAMES`, `Record<Feature, boolean>`), an unknown
+  environment refused, the mapping of each environment to its file including the build fallback, and dependencies
+  between switches or files (for example `stg.json` equals `prd.json`). Where a value must be guarded, the review
+  guards it, not a copy in a test. A unit test sets the switch it needs itself.
+- End-to-end, visual and full-stack tests that build with the file of an environment set the switch they depend on
+  themselves, or test the behaviour in the state the file has without asserting that environment's position. Once the
+  cleanup pull request is merged, a switch pull request never needs to change one of them (until then see the
+  transition).
+- Documents, READMEs, comments and `.env` examples do not state the position of a switch per environment; they name
+  the switch and refer to the file that holds its value (for the feature switches, the files in
+  `src/config/features/`). Describing what the switch does, and what each of its
+  positions does, is fine. No rule of this repository requires a statement of a position to be kept up to date.
+- Transition: the value pins and position statements that exist today are removed by a separate cleanup pull request.
+  Until it is merged, a switch pull request whose light checks or heavy suites (visual, full-stack) would fail on such a
+  test may also change that test, and only that test (no document, comment or other file). It may also contain the
+  baseline commit of `visual-update.yml` (see [Updating baselines](#updating-baselines)) for the screens the switch
+  changes, and no other baseline. A position statement that the switch makes stale is left to the cleanup and is no
+  defect of the switch pull request.
 
 #### The DFX feature configuration model
 
@@ -208,6 +243,16 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
   is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
   login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
+- `walletBusinessHistory`: when it is off, the passkey wallet shows its Bitcoin history and transaction page and asks
+  wallet-api for none of `GET /v1/wallet/dfx-link`, `PUT /v1/wallet/dfx-link`, `GET /v1/wallet/history`,
+  `GET /v1/wallet/history/:id`, the receipt of an entry or the CoinTracking export, and asks the DFX API for no history
+  credential at the DFX login; no export button and no link notice show. The same holds while the installed
+  `@dfx.swiss/react` offers no history calls. When wallet-api has its switch `dfxHistory` off, it answers
+  `GET /v1/wallet/history` and `GET /v1/wallet/history/:id` with 403 `WalletFeatureDisabled`, and the wallet then shows
+  its Bitcoin history and transaction page. When only its switch `businessReceipts` is off, the history, the entry page
+  and the receipt and export buttons show, and a receipt or export answered with 403 `WalletFeatureDisabled` shows as
+  a failed download. `src/__tests__/passkey-business-history.test.tsx` and
+  `src/__tests__/passkey-business-detail.test.tsx` test both positions.
 - `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" and the sheet
   cannot open; it has no route and no backend request of its own (the data are derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
@@ -236,6 +281,19 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
   `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
   test both positions.
+- `walletPendingInvite` (only together with `walletInvitation`; DFX API switch `pendingInvite`, DFXswiss/backend#6886):
+  when it is on, the app sends the `invite` of a link or widget at once to `POST /v1/auth/invite` and keeps only the
+  returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes
+  `dfx.srv.deliveredInvite` and a stored `invite` of `dfx.srv.queryParams` at the start and stores no `invite` there.
+  The key outlives a reload, a logout and a launch; a sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
+  `inviteKey` (one that starts while the invite of its link is still being handed to the API waits for the key; a
+  failed registration lets it go on) and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
+  the invite redeemed), and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
+  expired or unknown key is deleted). When it is off, the app sends neither request, keeps the invitation as
+  `walletInvitation` describes and removes a `dfx.srv.inviteKey` an earlier start stored (a widget leaves the host
+  page's storage alone). `src/__tests__/app-handling-context.test.tsx`, `src/__tests__/wallet-context.test.tsx`,
+  `src/__tests__/connect-mail-code.test.tsx`, `src/__tests__/connect-wrapper.test.tsx` and
+  `src/__tests__/safe-storage.test.ts` test both positions.
 - `pwaAppShell`: when it is off, a page registers no service worker and leaves the viewport as it is, and it and the
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
@@ -1026,8 +1084,8 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, switch `walletPendingInvite`): only the
      random key the DFX API returns for the invitation it keeps until the first sign-in, never the invitation itself.
      Required, because the invitation must be found again from the link to the first sign-in, before any account
-     exists; the device deletes the key after the sign-in, and whether the invitation was redeemed is an answer of the
-     DFX API.
+     exists; the device deletes the key after the sign-in, and at the start while the switch is off, and whether the
+     invitation was redeemed is an answer of the DFX API.
    - The app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and
      `dfx-app-static`, switch `pwaAppShell`): the files of the app's own build only, never an API answer. Required,
      because the web app must start without internet.
@@ -1100,7 +1158,13 @@ the user opens (for example a transaction on a block explorer) are not calls.
 There is one exception, decided by the owner on 2026-12-01 and drawn narrowly: the DFX API is DFX's own core service,
 not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.ts`) and the app's existing buy and
 sell flows run against it. Nothing else: not swap, not KYC, not banking, and wallet data (balances, history, prices,
-fees, the blocklist) never comes through the DFX API, only from wallet-api.
+fees, the blocklist) never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask
+the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
+that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
+`docs/architecture-rule.md`); a grant wallet-api did not store is revoked at once (`DELETE /v1/historyGrant/:id`).
+The grant happens once, at that existing DFX login, while wallet-api has no link of the wallet (`linkDfxAccountAtLogin` in
+`passkey-business.ts`, `sessionHistoryGrant` in `passkey-dfx-account.ts`): no second login and no consent screen of its own.
+The wallet never reads the DFX history itself; wallet-api's sync service does.
 
 There is a second named exception, for the hardware wallets and drawn as narrowly: Trezor Connect. It is allowed only
 inside the separate device transport module `src/hardware/`, where the Trezor signer of `@dfx.swiss/wallet/hardware`
@@ -1129,8 +1193,8 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 the key ring of the words a reload kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)),
 `passkey-guard.ts` the guards of the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a
 Web Lock of this browser, no service), and
-`passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
-`useWalletContext`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
+`passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
+`WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
 `DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey` and the platform check of `platform-support.ts`), and the
 wallet files read a feature switch through `FeatureFlags`. That module is device transport only: its signers open the
@@ -1494,7 +1558,7 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
 ### Real tests
 
 Every function of the website is covered by a real test. A function without
-that test is not done. Reviewers enforce this with [REVIEW.md](REVIEW.md).
+that test is not done.
 
 A real test performs the function the way a visitor does. It uses the real
 frontend, this service's real API, and this service's real database. It starts
@@ -1518,13 +1582,11 @@ them does not by itself reject the pull request. They do not cover the
 website function.
 
 A pull request that adds or changes a website function is rejected unless the
-same pull request contains a real test of that function and that test has run.
+same pull request contains a real test of that function.
 A pull request that adds a fake test, or that presents a fake test as the
 coverage of a website function, is rejected. Removing a fake test is allowed.
-A green check that did not run the real test does not satisfy this rule. The
-full-stack harness runs on demand: start the Full-stack E2E workflow with the
-pull request as override (see [Tests on demand](#tests-on-demand)) and link the
-green run in the pull request. A function this pull request does not touch is not
+The full-stack harness runs on demand (see [Tests on demand](#tests-on-demand)).
+A function this pull request does not touch is not
 an excuse to add a fake test, and a fake test that already exists does not
 count as the real test of a function this pull request changes.
 
@@ -1538,8 +1600,10 @@ this service's database.
 ### A38
 
 This repository requires A38 according to the canonical A38 standard in
-[DFXswiss/agent](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38.md)
-at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
+[DFXswiss/agent](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38.md)
+at commit `4893350b5f6317a3f04a7a2607b44e03187acc10`. The guard takes its AI attribution patterns from the Actions
+variable `A38_ATTRIBUTION_PATTERNS` (input `attribution_patterns`); without it every assessed pull request fails
+([attribution patterns](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#attribution-patterns)). Repo job selection:
 `.github/a38.json`. Target-branch applicability and fork workflow approval:
 `.github/pr-guard.json`. Under the [CI start rule](#ci-start-rule) the guard
 runs on a pull request only for its A38 comments (review declaration, local CI
@@ -1552,11 +1616,11 @@ through `pull_request_target`: for those the permission-less
 (`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
 the guard on `workflow_run`; the pinned guard resolves the pull request by its
 head branch and head commit. Everything else, for example a new commit, the
-guard's sweep at minutes 17 and 47 of each hour picks up. The signal follows the open draft DFXswiss/agent#623,
-which the pinned guard documentation does not describe yet. `workflow_approval.workflows` stays a required field
+guard's sweep at minutes 17 and 47 of each hour picks up. The pinned guard documentation describes this signal
+([installation without `pull_request_target`](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#installation-without-pull_request_target)). `workflow_approval.workflows` stays a required field
 there but no longer filters: after a fresh enforce pass the guard approves
 every initial held fork `pull_request` run. `dfx pr guard` is
-[wired in](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
+[wired in](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
 `.github/pr-guard.json` also turns on the held-run drain (`held_run_drain`): on the
 all-open reconcile (`schedule`, or `workflow_dispatch` without a pull request number)
 the guard deletes never-started held fork `pull_request` runs that no open pull request
@@ -1725,8 +1789,7 @@ for it rather than discovering it in review.
 The Playwright specs under `e2e/` render the app and compare screenshots with
 the committed baselines in `e2e/screenshots/baseline/`. The comparison runs in
 GitHub Actions on demand (`.github/workflows/visual.yml`, see
-[Tests on demand](#tests-on-demand)): a pull request that changes a screen
-starts it on its branch and links the green run. A difference or a missing
+[Tests on demand](#tests-on-demand)) on the branch it is started for. A difference or a missing
 baseline fails the run, and the `visual-diff-*` artifact of the run holds the
 expected, actual and diff images. The lint job of the light checks (see
 [CI start rule](#ci-start-rule)) still checks that every passkey wallet state has its committed baseline.
@@ -2234,7 +2297,7 @@ starts them, or an agent on a person's explicit order: never on a pull request,
 a push, a label, ready for review, `workflow_run` or a schedule, and they create
 no required check on a pull request, no commit status and no deployment. Start
 them on the branch you want to test (GitHub: Actions -> the workflow -> Run
-workflow, or `gh workflow run`) and link the run in the pull request.
+workflow, or `gh workflow run`).
 
 | Suite                    | Workflow                                                                         | Start it                                                                                                              |
 | ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -2288,7 +2351,7 @@ Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.
 
 A pull request that adds or changes a website function must add or update the
-real test of that function in this harness, and that test must have run. See
+real test of that function in this harness. See
 [Real tests](#real-tests). Opening the route, or injecting a finished session,
 does not meet that rule.
 

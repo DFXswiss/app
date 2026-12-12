@@ -2,6 +2,7 @@
   "serviceNotice": true,
   "passwordWallet": true,
   "walletManagement": true,
+  "walletBusinessHistory": true,
   "debugQuery": true,
   "walletInvitation": true,
   "pwaAppShell": true,
@@ -17,5 +18,6 @@
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
   "lastPasskeyWarning": true,
+  "walletPendingInvite": true,
   "staffHardwareKey": true
 }

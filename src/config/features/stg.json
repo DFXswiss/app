@@ -2,6 +2,7 @@
   "serviceNotice": true,
   "passwordWallet": false,
   "walletManagement": false,
+  "walletBusinessHistory": false,
   "debugQuery": true,
   "walletInvitation": false,
   "pwaAppShell": false,
@@ -17,5 +18,6 @@
   "languageFromAccount": false,
   "walletBitcoinCancel": false,
   "lastPasskeyWarning": false,
+  "walletPendingInvite": false,
   "staffHardwareKey": false
 }
