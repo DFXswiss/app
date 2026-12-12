@@ -711,4 +711,19 @@ describe('AccountScreen address switch', () => {
     expect(mockSetWallet).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('address-select')).toHaveValue('0xB');
   });
+
+  // while staffHardwareKey is off a pending staff session stays on its page; choosing an address mints no token
+  it('does not switch for a pending staff session when another address is chosen (no POST /v1/user/change)', async () => {
+    mockAuthToken = PENDING_TOKEN;
+    mockGetUser.mockResolvedValue(user);
+    mockChangeUserAddress.mockResolvedValue({ accessToken: PENDING_TOKEN });
+
+    renderWithUser(<AccountScreen />);
+    await settle();
+    fireEvent.change(screen.getByTestId('address-select'), { target: { value: '0xB' } });
+    await settle();
+
+    expect(mockChangeUserAddress).not.toHaveBeenCalled();
+    expect(mockSetWallet).not.toHaveBeenCalled();
+  });
 });

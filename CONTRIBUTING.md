@@ -230,8 +230,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   the proof (from a sign-in page the page that sent the person to sign in, else the staff home of the role); while it
   is off, nothing is sent there and the session stays on its page (`usePendingHardwareKeyRedirect`,
   `src/__tests__/pending-hardware-key-redirect.hook.test.tsx` tests both positions). In either position no screen asks
-  the API for another token with a pending one: neither `/connect` (`POST /v1/user/change`, a custody address) nor the
-  address guard, which sends a pending session to `/connect` no more (`usePendingHardwareKeySession`). Before, such a
+  the API for another token with a pending one (`usePendingHardwareKeySession`): neither `/connect`
+  (`POST /v1/user/change`, a custody address) nor the Safe (custody address and switch), the address choice of
+  `/account` or the swap quote (the SDK's `receiveFor` switches to the receiver address first), and the address guard
+  sends a pending session to `/connect` no more. The API answers such a switch with a pending token again. Before, such a
   session looped between `/buy` and `/connect` on DEV.
   On in `dev` and `loc`, so the full-stack and visual cases of the staff sign-in run; off in `stg` and `prd` until a
   configuration pull request switches it on. While it is off and the API requires the proof, staff requests are

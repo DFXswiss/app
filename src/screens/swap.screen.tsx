@@ -61,6 +61,7 @@ import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { usePendingHardwareKeySession } from '../hooks/pending-hardware-key-session.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 
 enum Side {
@@ -120,6 +121,9 @@ export default function SwapScreen(): JSX.Element {
     setParams,
   } = useAppParams();
   const { receiveFor } = useSwap();
+  // receiveFor switches to the receiver address first (POST /v1/user/change) when it is not the active one, and a
+  // pending staff session has none before its hardware-key proof: it requests no quote
+  const pendingProof = usePendingHardwareKeySession();
   const { toString } = useBlockchain();
   const { rootRef } = useLayoutContext();
   const walletDesign = useWalletDesign();
@@ -446,7 +450,7 @@ export default function SwapScreen(): JSX.Element {
     setIsQuoteFinal(false);
     setIsLoading(undefined);
 
-    if (!validatedData) return;
+    if (!validatedData || pendingProof) return;
 
     const generation = quoteGeneration.current;
     const data: SwapPaymentInfo = { ...validatedData, externalTransactionId };
@@ -508,7 +512,7 @@ export default function SwapScreen(): JSX.Element {
     return () => {
       isRunning = false;
     };
-  }, [useDebounce(validatedData, 500), retryToken]);
+  }, [useDebounce(validatedData, 500), retryToken, pendingProof]);
 
   function validateSwap(swap: Swap): void {
     setCustomAmountError(undefined);
