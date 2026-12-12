@@ -1,4 +1,11 @@
-import { Asset, Sell, useAssetContext, useAuthContext, useBankAccountContext } from '@dfx.swiss/react';
+import {
+  Asset,
+  Sell,
+  useAssetContext,
+  useAuthContext,
+  useBankAccountContext,
+  useSessionContext,
+} from '@dfx.swiss/react';
 import {
   SpinnerSize,
   StyledButton,
@@ -13,12 +20,14 @@ import { ErrorHint } from '../components/error-hint';
 import { resubmitSellPayment } from '../components/home/wallet/passkey-payment';
 import { formatMoney } from '../components/home/wallet/passkey-price';
 import {
-  PAYMENT_MAY_HAVE_BEEN_SENT,
-  PAYMENT_REFUSED,
-  PAYMENT_RESUBMIT_HINT,
-  submitFailureCode,
-} from '../components/home/wallet/passkey-submit';
+  dropKeptSellPayment,
+  getOpenPasskey,
+  keepSellPayment,
+  keptSellPayment,
+} from '../components/home/wallet/passkey-session';
+import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
 import { useSettingsContext } from '../contexts/settings.context';
+import { useWalletContext } from '../contexts/wallet.context';
 import {
   FIAT_BALANCE_CURRENCIES,
   FiatBalanceCurrency,
@@ -28,7 +37,6 @@ import {
   newIdempotencyKey,
   useFiatBalance,
 } from '../hooks/fiat-balance.hook';
-import { useAddressGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
@@ -180,13 +188,12 @@ export const KEPT_PAYMENT_WAITS =
 const WALLET_INSUFFICIENT_FUNDS = 'InsufficientFunds';
 
 // The text of a failed wallet payment of a sale, read like the passkey desk reads it (paymentErrorText of
-// passkey-transfer.tsx): the two submit codes of BitcoinSend and every message of the wallet's payment path are the
-// desk's texts and are translated with it (screens/home); a payment the wallet cannot fund gets a sentence of this page,
-// and an error without a message this page's fallback.
+// passkey-transfer.tsx): a failure after signing shows wallet-api's sentence or the text of its submit code
+// (paymentFailure, as the wallet's sell page shows it), and every message of the wallet's payment path is the desk's
+// text and is translated with it (screens/home); a payment the wallet cannot fund gets a sentence of this page, and an
+// error without a message this page's fallback.
 export function walletPaymentText(error: unknown, translate: (namespace: string, key: string) => string): string {
-  const code = submitFailureCode(error);
-  if (code === 'submit-unknown') return translate('screens/home', PAYMENT_MAY_HAVE_BEEN_SENT);
-  if (code === 'submit-refused') return translate('screens/home', PAYMENT_REFUSED);
+  if (submitFailureCode(error)) return translate('screens/home', paymentFailure(error).text);
   if (fiatErrorCode(error) === WALLET_INSUFFICIENT_FUNDS) {
     return translate(SCREEN, 'Your wallet does not hold enough for this payment and its network fee.');
   }
@@ -206,8 +213,24 @@ function failureOf(caught: unknown): Failure {
   return { code, text: known ?? (typeof message === 'string' && message ? message : UNKNOWN_ERROR) };
 }
 
+// The order page is a page of the passkey wallet, which opens no page of the main app (#1876): a visit without a DFX
+// session (an expired one, a direct visit, a sign-out in another tab), or with a session without an address, goes back
+// to the wallet in place of this page and without the order's action and currency, never to /login or /connect. The
+// wallet signs in to DFX again from its own section.
+export function useWalletOrderGuard(): void {
+  const { isLoggedIn } = useSessionContext();
+  const { session } = useAuthContext();
+  const { isInitialized } = useWalletContext();
+  const { navigate } = useNavigation();
+  const leave = isInitialized && (!isLoggedIn || !session?.address);
+
+  useEffect(() => {
+    if (leave) navigate({ pathname: '/wallet' }, { replace: true, clearParams: ['action', 'currency'] });
+  }, [leave]);
+}
+
 export default function FiatBalanceScreen(): JSX.Element {
-  useAddressGuard('/login');
+  useWalletOrderGuard();
 
   const { translate } = useSettingsContext();
   const [params] = useSearchParams();
@@ -224,6 +247,7 @@ export default function FiatBalanceScreen(): JSX.Element {
     return (
       <StyledVerticalStack gap={4} full>
         <ErrorHint message={translate(SCREEN, 'This page needs an action and a currency (EUR or CHF).')} />
+        <BackToWallet />
       </StyledVerticalStack>
     );
   }
@@ -298,7 +322,14 @@ function DepositPanel({ currency }: PanelProps): JSX.Element {
     };
   }, [currency]);
 
-  if (failure) return <FailureView failure={failure} />;
+  if (failure) {
+    return (
+      <StyledVerticalStack gap={4} full>
+        <FailureView failure={failure} />
+        <BackToWallet />
+      </StyledVerticalStack>
+    );
+  }
   if (!deposit) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
 
   const address = [
@@ -522,8 +553,28 @@ function BuyPanel({ currency }: PanelProps): JSX.Element {
           void order.submit(() => buy(request, orderKey(request)));
         }}
       />
+      <BackToWallet />
     </StyledVerticalStack>
   );
+}
+
+// A wallet payment of a sale that failed after signing (a BitcoinSubmitError, which keeps its signed transaction and may
+// have been broadcast), with the sale it pays. It is kept for the open wallet session in tab memory
+// (keepSellPayment of passkey-session.ts, where the wallet's sell page keeps its payment), so leaving this page and
+// opening it again restores it instead of offering a second payment. `failure` and `paymentInfo` have the shape the
+// wallet's sell page keeps (its paymentInfo with the target currency), so either page shows and submits the one kept
+// payment; `fiatSale` marks a payment of this page and holds its sale and currency.
+export interface KeptFiatSale {
+  failure: unknown;
+  paymentInfo: Sell;
+  fiatSale: { info: FiatBalanceSell; currency: FiatBalanceCurrency };
+}
+
+// The kept payment of this page for the open wallet session; a payment the wallet's sell page kept is not one of its
+// sales.
+export function keptFiatSale(): KeptFiatSale | undefined {
+  const kept = keptSellPayment(getOpenPasskey()) as Partial<KeptFiatSale> | undefined;
+  return kept?.fiatSale ? (kept as KeptFiatSale) : undefined;
 }
 
 function SellPanel({ currency }: PanelProps): JSX.Element {
@@ -537,31 +588,59 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   const [paying, setPaying] = useState(false);
   const [paid, setPaid] = useState<string>();
   const [paymentError, setPaymentError] = useState<unknown>();
-  // A payment that failed after signing (BitcoinSubmitError) keeps its signed transaction, which may have been broadcast.
-  // From then on Try again submits only that transaction again (resubmitSellPayment); a new payment never follows it.
-  const [keptPayment, setKeptPayment] = useState<unknown>();
+  // From a failure after signing on, Try again submits only the kept transaction again (resubmitSellPayment), never a new
+  // payment, until it went through or wallet-api refused it for good (paymentFailure(error).retry false): then nothing
+  // was sent and it is dropped. A kept payment found on mount is shown alone, with its sale and Try again.
+  const [kept, setKeptState] = useState<KeptFiatSale | undefined>(keptFiatSale);
+  const [restored] = useState(() => kept?.fiatSale);
+  function setKept(next: KeptFiatSale | undefined): void {
+    const session = getOpenPasskey();
+    if (next && session) keepSellPayment(session, next);
+    else dropKeptSellPayment(session);
+    setKeptState(next);
+  }
   const parsed = parseFiatAmount(amount, locale, 'any');
-  const info = order.result;
+  const info = order.result ?? restored?.info;
+  const saleCurrency = restored?.currency ?? currency;
+  const shownError = paymentError ?? kept?.failure;
 
-  async function pay(transfer: Sell): Promise<void> {
+  // `transfer` is the new payment of `sale`; with a kept payment only that one is submitted again.
+  async function pay(sale: FiatBalanceSell, transfer: Sell): Promise<void> {
     setPaying(true);
     try {
-      setPaid(keptPayment !== undefined ? await resubmitSellPayment(keptPayment) : await sendTransaction(transfer));
+      const txid = kept ? await resubmitSellPayment(kept.failure) : await sendTransaction(transfer);
+      setKept(undefined);
       setPaymentError(undefined);
+      setPaid(txid);
     } catch (caught) {
-      if (submitFailureCode(caught)) setKeptPayment(caught);
-      setPaymentError(caught);
+      if (submitFailureCode(caught) && paymentFailure(caught).retry) {
+        setKept(
+          kept
+            ? { ...kept, failure: caught }
+            : {
+                failure: caught,
+                paymentInfo: { ...transfer, currency: sale.currency } as Sell,
+                fiatSale: { info: sale, currency: saleCurrency },
+              },
+        );
+        setPaymentError(undefined);
+      } else {
+        // A payment wallet-api refused for good sent nothing: it is no longer kept. Without a submit code nothing was
+        // signed, or the kept payment got no answer and stays kept.
+        if (submitFailureCode(caught)) setKept(undefined);
+        setPaymentError(caught);
+      }
     } finally {
       setPaying(false);
     }
   }
 
-  if (info && paid) {
+  if (paid) {
     return (
       <StyledVerticalStack gap={4} full>
         <p className="font-semibold text-dfxBlue-800" role="status">
           {translate(SCREEN, 'Your payment was sent. The proceeds are credited to your {{currency}} balance.', {
-            currency,
+            currency: saleCurrency,
           })}
         </p>
         <BackToWallet />
@@ -587,7 +666,8 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   }
 
   if (info) {
-    const transfer = plainTransfer(info, assets);
+    // The kept payment is the one to submit again; without one, the plain transfer of the sale is a new payment.
+    const payment = kept?.paymentInfo ?? plainTransfer(info, assets);
     return (
       <StyledVerticalStack gap={4} full>
         <div className="rounded-md bg-dfxGray-300/50 px-4 py-2" data-testid="fiat-sell-details">
@@ -595,31 +675,30 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
             label={translate(SCREEN, 'You send')}
             value={`${formatAssetAmount(info.amount, locale)} ${info.asset.name}`}
           />
-          {/* The API answers the target currency as an object (FiatDto); the sale is in the currency of this page. */}
+          {/* The API answers the target currency as an object (FiatDto); the sale is in the currency of this page, or of
+              the restored sale. */}
           <Row
             label={translate(SCREEN, 'You receive about')}
-            value={formatFiat(info.estimatedAmount, currency, locale)}
+            value={formatFiat(info.estimatedAmount, saleCurrency, locale)}
           />
           {info.depositAddress && <Row label={translate(SCREEN, 'Deposit address')} value={info.depositAddress} />}
         </div>
-        {paymentError !== undefined && (
+        {shownError !== undefined && (
           <StyledVerticalStack gap={2} full>
-            <ErrorHint message={walletPaymentText(paymentError, translate)} />
-            {submitFailureCode(paymentError) === 'submit-unknown' && (
+            <ErrorHint message={walletPaymentText(shownError, translate)} />
+            {submitFailureCode(shownError) === 'submit-unknown' && (
               <p className="text-sm text-dfxGray-800">{translate('screens/home', PAYMENT_RESUBMIT_HINT)}</p>
             )}
           </StyledVerticalStack>
         )}
-        {transfer && canSendTransaction() ? (
+        {payment && canSendTransaction() ? (
           <StyledButton
             width={StyledButtonWidth.FULL}
-            label={
-              keptPayment !== undefined ? translate('screens/home', 'Try again') : translate(SCREEN, 'Pay from wallet')
-            }
+            label={kept ? translate('screens/home', 'Try again') : translate(SCREEN, 'Pay from wallet')}
             isLoading={paying}
-            onClick={() => void pay(transfer)}
+            onClick={() => void pay(info, payment)}
           />
-        ) : keptPayment !== undefined ? (
+        ) : kept ? (
           // The kept payment may have been sent: never ask for a transfer by hand next to it.
           <p className="text-dfxGray-800">{translate(SCREEN, KEPT_PAYMENT_WAITS)}</p>
         ) : info.depositAddress ? (
@@ -627,6 +706,8 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
         ) : (
           <ErrorHint message={translate(SCREEN, UNKNOWN_ERROR)} />
         )}
+        {/* A kept payment stays kept for the wallet session: this page restores it when it is opened again. */}
+        <BackToWallet />
       </StyledVerticalStack>
     );
   }
@@ -646,6 +727,7 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
         disabled={parsed === undefined || !assetId}
         onClick={() => void order.submit(() => sell({ assetId: Number(assetId), currency, amount: parsed as number }))}
       />
+      <BackToWallet />
     </StyledVerticalStack>
   );
 }
@@ -704,6 +786,7 @@ function PayoutPanel({ currency }: PanelProps): JSX.Element {
           void order.submit(() => payout(request, orderKey(request)));
         }}
       />
+      <BackToWallet />
     </StyledVerticalStack>
   );
 }

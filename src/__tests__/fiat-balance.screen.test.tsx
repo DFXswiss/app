@@ -13,11 +13,14 @@ const mockSendTransaction = jest.fn();
 const mockCanSendTransaction = jest.fn();
 const mockNavigate = jest.fn();
 const mockLayoutOptions = jest.fn();
-let mockSession: { blockchains: string[] } | undefined;
+let mockSession: { blockchains: string[]; address?: string } | undefined;
+let mockLoggedIn: boolean;
+let mockInitialized: boolean;
 let mockBankAccounts: { bankAccounts?: unknown[]; isLoading: boolean; error?: string };
 
 jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ session: mockSession }),
+  useSessionContext: () => ({ isLoggedIn: mockLoggedIn }),
   useAssetContext: () => ({ getAssets: mockGetAssets }),
   useBankAccountContext: () => mockBankAccounts,
 }));
@@ -49,7 +52,8 @@ jest.mock('../components/error-hint', () => ({
   ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
 }));
 
-jest.mock('../hooks/guard.hook', () => ({ useAddressGuard: () => undefined }));
+// The page's own session guard runs as it is; only the contexts it reads are replaced.
+jest.mock('../contexts/wallet.context', () => ({ useWalletContext: () => ({ isInitialized: mockInitialized }) }));
 
 // The app's locales are en-US, de-DE, fr-FR and it-IT (settings.context.tsx). Texts of the passkey desk's namespace
 // (screens/home) are marked, so a test sees where a text is translated.
@@ -87,10 +91,18 @@ jest.mock('../hooks/fiat-balance.hook', () => ({
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { webcrypto } from 'crypto';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import {
+  dropKeptSellPayment,
+  keepSellPayment,
+  keptSellPayment,
+  setOpenPasskey,
+  type OpenPasskey,
+} from '../components/home/wallet/passkey-session';
 import FiatBalanceScreen, {
   fiatErrorCode,
   formatAssetAmount,
   KEPT_PAYMENT_WAITS,
+  keptFiatSale,
   formatFiat,
   numberSeparators,
   parseFiatAction,
@@ -114,6 +126,11 @@ const fiat = (value: number, currency: 'EUR' | 'CHF') => formatFiat(value, curre
 // A failure of BitcoinSend after signing: it keeps the prepared payment and the signed transaction.
 function submitError(code: 'submit-unknown' | 'submit-refused'): Error {
   return Object.assign(new Error('submit failed'), { code, prepared: { prepare: {} }, signed: { txid: 't' } });
+}
+
+// A submit wallet-api refused with its sentence: `retryable` says whether the same payment may be submitted again.
+function refusedSubmit(userMessage: string, retryable: boolean): Error {
+  return Object.assign(submitError('submit-refused'), { refusal: { userMessage, retryable } });
 }
 
 const ORDER = {
@@ -165,10 +182,20 @@ async function press(name: string): Promise<void> {
   });
 }
 
+// The open wallet session whose tab memory keeps a sale payment (passkey-session.ts, the real store).
+const WALLET: OpenPasskey = { token: 'wallet-session', bitcoinNetwork: 'regtest' } as OpenPasskey;
+
+afterEach(() => {
+  dropKeptSellPayment(WALLET);
+  setOpenPasskey(undefined);
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockLocale = 'en-US';
-  mockSession = { blockchains: ['Bitcoin'] };
+  mockSession = { blockchains: ['Bitcoin'], address: 'bcrt1qcustomer' };
+  mockLoggedIn = true;
+  mockInitialized = true;
   mockBankAccounts = {
     isLoading: false,
     bankAccounts: [
@@ -287,6 +314,10 @@ describe('parsers', () => {
       'screens/home:The payment may have been sent.',
     );
     expect(walletPaymentText(submitError('submit-refused'), translate)).toBe('screens/home:The payment was refused.');
+    // wallet-api's own sentence of a refused submit, as the wallet's sell page shows it.
+    expect(walletPaymentText(refusedSubmit('The payment cannot be sent.', false), translate)).toBe(
+      'screens/home:The payment cannot be sent.',
+    );
     expect(walletPaymentText(new Error('Open your passkey wallet first.'), translate)).toBe(
       'screens/home:Open your passkey wallet first.',
     );
@@ -339,6 +370,9 @@ describe('FiatBalanceScreen', () => {
       'This page needs an action and a currency (EUR or CHF).',
     );
     expect(mockLayoutOptions).toHaveBeenCalledWith(expect.objectContaining({ title: 'Cash balance' }));
+    // The way back to the wallet, as on every state of the page.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to wallet' }));
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/wallet' }, { clearParams: ['action', 'currency'] });
   });
 
   it('refuses a page without a currency', () => {
@@ -346,6 +380,47 @@ describe('FiatBalanceScreen', () => {
 
     expect(screen.getByTestId('error-hint')).toBeInTheDocument();
     expect(mockGetDeposit).not.toHaveBeenCalled();
+  });
+
+  describe('session guard', () => {
+    const TO_WALLET = [{ pathname: '/wallet' }, { replace: true, clearParams: ['action', 'currency'] }];
+
+    it('stays on the page with a DFX session that has an address', () => {
+      mockGetDeposit.mockReturnValue(new Promise(() => undefined));
+      renderAt('?action=deposit&currency=EUR');
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('decides nothing before the wallet context is initialized', () => {
+      mockInitialized = false;
+      mockLoggedIn = false;
+      mockGetDeposit.mockReturnValue(new Promise(() => undefined));
+      renderAt('?action=deposit&currency=EUR');
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('sends a visit without a DFX session back to the wallet, never to the main app', () => {
+      mockLoggedIn = false;
+      mockSession = undefined;
+      mockGetDeposit.mockReturnValue(new Promise(() => undefined));
+      renderAt('?action=deposit&currency=EUR');
+
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledWith(...TO_WALLET);
+      expect(mockNavigate).not.toHaveBeenCalledWith('/login', expect.anything());
+    });
+
+    it('sends a DFX session without an address back to the wallet, never to /connect', () => {
+      mockSession = { blockchains: [] };
+      mockGetDeposit.mockReturnValue(new Promise(() => undefined));
+      renderAt('?action=deposit&currency=EUR');
+
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledWith(...TO_WALLET);
+      expect(mockNavigate).not.toHaveBeenCalledWith('/connect', expect.anything());
+    });
   });
 
   describe('deposit', () => {
@@ -586,14 +661,15 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
     });
 
-    async function failAfterSigning(failure: unknown): Promise<void> {
+    async function failAfterSigning(failure: unknown): Promise<ReturnType<typeof renderAt>> {
       mockSell.mockResolvedValue(SELL);
       mockSendTransaction.mockRejectedValue(failure);
-      renderAt('?action=sell&currency=CHF');
+      const view = renderAt('?action=sell&currency=CHF');
       fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
       type('Amount of the asset', '0.001');
       await press('Continue');
       await press('Pay from wallet');
+      return view;
     }
 
     it('submits only the kept signed payment again after an unknown outcome, never a new one', async () => {
@@ -632,9 +708,10 @@ describe('FiatBalanceScreen', () => {
     });
 
     it('keeps the newest kept payment when the resubmission is refused again', async () => {
-      await failAfterSigning(submitError('submit-refused'));
+      // wallet-api refused the submit but allows the same payment again.
+      await failAfterSigning(refusedSubmit('Please try again in a moment.', true));
 
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] The payment was refused.');
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Please try again in a moment.');
       expect(screen.queryByText('[home] Try again submits this same payment again.')).not.toBeInTheDocument();
 
       const again = submitError('submit-unknown');
@@ -646,6 +723,104 @@ describe('FiatBalanceScreen', () => {
       await press('[home] Try again');
       expect(mockResubmitSellPayment).toHaveBeenLastCalledWith(again);
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps no payment that wallet-api refused for good, so the sale can be paid anew', async () => {
+      setOpenPasskey(WALLET);
+      await failAfterSigning(submitError('submit-refused'));
+
+      // Nothing was sent: no Try again of that payment, and nothing kept for the wallet session.
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] The payment was refused.');
+      expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Pay from wallet' })).toBeInTheDocument();
+      expect(keptSellPayment(WALLET)).toBeUndefined();
+    });
+
+    it('restores a kept payment after the page was left and opened again, and drops it once sent', async () => {
+      setOpenPasskey(WALLET);
+      const failure = submitError('submit-unknown');
+      const first = await failAfterSigning(failure);
+      // The payment is kept for the wallet session with the sale it pays, in the shape the wallet's sell page reads.
+      expect(keptSellPayment(WALLET)).toEqual({
+        failure,
+        paymentInfo: { asset: ASSETS[0], amount: 0.001, depositAddress: 'bcrt1qdeposit', currency: SELL.currency },
+        fiatSale: { info: SELL, currency: 'CHF' },
+      });
+
+      // The customer leaves (Back to wallet, the browser's Back) and opens the sale again.
+      await press('Back to wallet');
+      first.unmount();
+      mockSell.mockClear();
+      renderAt('?action=sell&currency=CHF');
+
+      // Only that sale and Try again: no form, no new quote, no new payment.
+      const details = screen.getByTestId('fiat-sell-details');
+      expect(details).toHaveTextContent('0.001 BTC');
+      expect(details).toHaveTextContent(fiat(80.12, 'CHF'));
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] The payment may have been sent.');
+      expect(screen.getByText('[home] Try again submits this same payment again.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+      expect(mockSell).not.toHaveBeenCalled();
+
+      // A resubmission that gets no answer about the payment keeps it.
+      mockResubmitSellPayment.mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
+      await press('[home] Try again');
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Open your passkey wallet first.');
+      expect(keptSellPayment(WALLET)).toMatchObject({ failure });
+
+      mockResubmitSellPayment.mockResolvedValueOnce('txid-kept');
+      await press('[home] Try again');
+      expect(mockResubmitSellPayment).toHaveBeenLastCalledWith(failure);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Your payment was sent. The proceeds are credited to your CHF balance.',
+      );
+      expect(keptSellPayment(WALLET)).toBeUndefined();
+
+      // Once sent, the next visit starts a new sale.
+      renderAt('?action=sell&currency=CHF');
+      expect(screen.getAllByRole('button', { name: 'Continue' })).toHaveLength(1);
+    });
+
+    it('shows a restored sale in its own currency and drops it when wallet-api refuses it for good', async () => {
+      setOpenPasskey(WALLET);
+      const first = await failAfterSigning(submitError('submit-unknown'));
+      first.unmount();
+
+      // Opened again from the EUR balance: the kept sale is the CHF one, and it is the only one offered.
+      renderAt('?action=sell&currency=EUR');
+      expect(screen.getByTestId('fiat-sell-details')).toHaveTextContent(fiat(80.12, 'CHF'));
+
+      mockResubmitSellPayment.mockRejectedValueOnce(refusedSubmit('This payment cannot be sent.', false));
+      await press('[home] Try again');
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] This payment cannot be sent.');
+      expect(keptSellPayment(WALLET)).toBeUndefined();
+      // Nothing was sent: the sale stays on the page and may be paid anew.
+      expect(screen.getByTestId('fiat-sell-details')).toBeInTheDocument();
+      mockSendTransaction.mockResolvedValueOnce('txid-new');
+      await press('Pay from wallet');
+      expect(screen.getByRole('status')).toHaveTextContent('credited to your CHF balance');
+    });
+
+    it('does not take the kept payment of the wallet sell page for one of its sales', () => {
+      setOpenPasskey(WALLET);
+      keepSellPayment(WALLET, { failure: submitError('submit-unknown'), paymentInfo: { amount: 1 } });
+      expect(keptFiatSale()).toBeUndefined();
+
+      renderAt('?action=sell&currency=CHF');
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+    });
+
+    it('asks to open the wallet again for a restored payment while the wallet cannot submit', async () => {
+      setOpenPasskey(WALLET);
+      const first = await failAfterSigning(submitError('submit-unknown'));
+      first.unmount();
+      mockCanSendTransaction.mockReturnValue(false);
+
+      renderAt('?action=sell&currency=CHF');
+      expect(screen.getByText(KEPT_PAYMENT_WAITS)).toBeInTheDocument();
+      expect(screen.queryByText('Send exactly this amount to the deposit address.')).not.toBeInTheDocument();
     });
 
     it('says so when the wallet cannot fund the payment', async () => {
