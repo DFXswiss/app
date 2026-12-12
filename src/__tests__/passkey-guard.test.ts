@@ -56,6 +56,22 @@ function load(): { guard: Guard; session: Session; lock: Lock } {
   return loaded as { guard: Guard; session: Session; lock: Lock };
 }
 
+type Offline = typeof import('../components/home/wallet/passkey-offline');
+
+// As load(), with the display copy of the offline view of the same module state.
+function loadWithOffline(): { guard: Guard; session: Session; lock: Lock; offline: Offline } {
+  let loaded: { guard: Guard; session: Session; lock: Lock; offline: Offline } | undefined;
+  jest.isolateModules(() => {
+    loaded = {
+      guard: jest.requireActual<Guard>('../components/home/wallet/passkey-guard'),
+      session: jest.requireActual<Session>('../components/home/wallet/passkey-session'),
+      lock: jest.requireActual<Lock>('../components/home/wallet/passkey-lock'),
+      offline: jest.requireActual<Offline>('../components/home/wallet/passkey-offline'),
+    };
+  });
+  return loaded as { guard: Guard; session: Session; lock: Lock; offline: Offline };
+}
+
 function session(token = 'wallet-token'): OpenPasskey & { keys: { wipe: jest.Mock } } {
   return {
     token,
@@ -331,6 +347,59 @@ describe('passkey wallet guards', () => {
       store.setOpenPasskey(session());
       guard.installWalletGuards()();
       expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+    });
+
+    // Switch walletOfflineView: the offline view of a kept wallet (a restore that could not reach wallet-api shows the
+    // display copy without a session) locks after the same idle time; the lock removes the entry and the copy.
+    describe('the offline view of a kept wallet', () => {
+      const display = {
+        v: 1 as const,
+        accountId: 'account-1',
+        syncedAt: 1,
+        currency: 'CHF' as const,
+        network: 'regtest' as const,
+      };
+
+      it('runs the idle lock while the copy shows and locks with the reason idle when it fires', () => {
+        const { guard, offline, lock } = loadWithOffline();
+        const uninstall = guard.installWalletGuards();
+        offline.showWalletDisplay({ display });
+        expect(mockIdleLocks).toHaveLength(1);
+        expect(mockIdleLocks[0].options.delay).toBe(guard.WALLET_IDLE_MS);
+        // Another copy of the same kind starts no second lock.
+        offline.showWalletDisplay({ display: { ...display, syncedAt: 2 } });
+        expect(mockIdleLocks).toHaveLength(1);
+
+        mockIdleLocks[0].options.onIdle();
+        expect(offline.getWalletDisplay()).toBeUndefined();
+        expect(lock.getWalletLockReason()).toBe('idle');
+        expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+        uninstall();
+      });
+
+      it('stops it when a session opens, and runs none for the copy of an open session', () => {
+        const { guard, offline, session: store } = loadWithOffline();
+        const uninstall = guard.installWalletGuards();
+        offline.showWalletDisplay({ display });
+        store.setOpenPasskey(session());
+        expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+        // The session's own idle lock runs; its copy (with its token) starts no second one.
+        expect(mockIdleLocks).toHaveLength(2);
+        offline.showWalletDisplay({ token: 'wallet-token', display });
+        expect(mockIdleLocks).toHaveLength(2);
+        uninstall();
+      });
+
+      it('stops it when the copy is dropped or the guards are uninstalled', () => {
+        const { guard, offline } = loadWithOffline();
+        const uninstall = guard.installWalletGuards();
+        offline.showWalletDisplay({ display });
+        offline.dropWalletDisplay();
+        expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+        offline.showWalletDisplay({ display });
+        uninstall();
+        expect(mockIdleLocks[1].stop).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });

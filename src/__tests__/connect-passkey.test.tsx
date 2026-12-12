@@ -201,7 +201,7 @@ import {
   passkeyUnknownCredential,
   walletEnvForHost,
 } from '../components/home/wallet/passkey-host';
-import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
+import { getWalletLockReason, lockOpenPasskey, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
 const READY = { available: true, prf: 'yes' };
@@ -2998,6 +2998,20 @@ describe('ConnectPasskey offline after a reload', () => {
     expect(mockForget).toHaveBeenCalledWith(undefined);
     expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+  });
+
+  // The idle lock of the offline view (installWalletGuards, passkey-guard.test.ts) sets the reason idle and locks.
+  it('ends the offline view with the idle lock: the entry and its copy go, and Unlock shows', async () => {
+    await renderReady();
+    expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+    act(() => {
+      setWalletLockReason('idle');
+      lockOpenPasskey('idle');
+    });
+    expect(mockForget).toHaveBeenCalledWith(undefined);
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unlock' })).toBeInTheDocument();
+    setWalletLockReason(undefined);
   });
 
   it('does not look for the copy while the switch walletReload is off', async () => {

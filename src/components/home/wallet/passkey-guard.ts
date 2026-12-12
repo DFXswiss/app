@@ -1,5 +1,6 @@
 import { IdleLock, TabLock } from '@dfx.swiss/wallet';
-import { lockOpenPasskey, type WalletLockReason } from './passkey-lock';
+import { lockOpenPasskey, setWalletLockReason, type WalletLockReason } from './passkey-lock';
+import { getWalletDisplay, subscribeWalletDisplay } from './passkey-offline';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 
@@ -125,13 +126,34 @@ function releaseUnusedWalletTab(): void {
 // and a session that ends (lock, Sign out, "Use another passkey", DFX logout, a newer login) is ended on
 // wallet-api as well. A sign-out that does not reach wallet-api leaves a session that ends with its 12-hour
 // lifetime. Installed once, when the wallet entry loads; a session can only open through it.
+// The offline view of a kept wallet (switch walletOfflineView: a restore found wallet-api unreachable and shows the
+// display copy without an open session) has the same idle lock: after WALLET_IDLE_MS without activity it locks with
+// the reason `idle`, which removes the reload entry and the copy (lockOpenPasskey), so the data do not stay visible.
 let installed: (() => void) | undefined;
 
 export function installWalletGuards(): () => void {
   if (installed) return installed;
   let open: OpenPasskey | undefined;
   let idle: IdleLock | undefined;
+  let offlineIdle: IdleLock | undefined;
+  const syncOffline = (): void => {
+    const shown = getWalletDisplay();
+    const restored = getOpenPasskey() === undefined && shown !== undefined && shown.token === undefined;
+    if (restored && !offlineIdle) {
+      offlineIdle = new IdleLock({
+        delay: WALLET_IDLE_MS,
+        onIdle: () => {
+          setWalletLockReason('idle');
+          lockOpenPasskey('idle');
+        },
+      });
+    } else if (!restored && offlineIdle) {
+      offlineIdle.stop();
+      offlineIdle = undefined;
+    }
+  };
   const sync = (): void => {
+    syncOffline();
     const next = getOpenPasskey();
     if (next?.token === open?.token) {
       open = next;
@@ -146,9 +168,13 @@ export function installWalletGuards(): () => void {
   };
   sync();
   const unsubscribe = subscribeOpenPasskey(sync);
+  const unsubscribeDisplay = subscribeWalletDisplay(syncOffline);
   installed = () => {
     unsubscribe();
+    unsubscribeDisplay();
     idle?.stop();
+    offlineIdle?.stop();
+    offlineIdle = undefined;
     installed = undefined;
   };
   return installed;

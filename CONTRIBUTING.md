@@ -250,13 +250,16 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   keeps the balance chart that Staging and Production show; a production build ignores it.
 - `walletOfflineView` (owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized
   on"): when it is off, the desk keeps no display copy, shows no offline view and behaves as before, and a display copy
-  an earlier build kept (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`) is removed at the start
-  of the app. When it is on, the desk keeps the state it showed after each successful load from wallet-api (in memory,
-  and beside the reload entry of `walletReload` while that switch is on), and while the browser is offline or
-  wallet-api cannot be reached it shows that state read-only with the time of the sync and sends nothing. It has no
-  route and no backend request of its own. `src/__tests__/passkey-offline.test.tsx` (the desk and the copy in memory)
+  an earlier build kept (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`, marked by the
+  `localStorage` key `dfx.wallet.display.v1`) is removed at the start of the app; so is a copy left without a valid
+  reload entry, whatever the switches. When it is on, the desk keeps the state it showed after each successful load
+  from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), and while the
+  browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and sends
+  nothing; the offline view of a kept wallet locks after the idle time like an open wallet. It has no route and no
+  backend request of its own. `src/__tests__/passkey-offline.test.tsx` (the desk and the copy in memory)
   and `src/__tests__/passkey-reload.test.ts` (the copy on the device) test both positions,
-  `src/__tests__/connect-passkey.test.tsx` the offline view after a restore.
+  `src/__tests__/connect-passkey.test.tsx` the offline view after a restore and `src/__tests__/passkey-guard.test.ts`
+  its idle lock.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
@@ -1638,6 +1641,11 @@ keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyVa
   passkey;
 - for a password wallet: nothing of its seed. Its reload goes on as after its passkey sign-in: the data key the device
   kept ("Keep the wallet unlocked"), otherwise the password step.
+
+Beside the entry, and only while it exists and the switch `walletOfflineView` is on, the display copy of the offline
+view is kept in the same store (`wallet-display-cache` / `current`, marked by the `localStorage` key
+`dfx.wallet.display.v1`) and removed with the entry; what it holds and when it goes is in
+[The device never stores wallet data](#the-device-never-stores-wallet-data).
 
 Never stored: the words or the seed in plaintext, the reload secret, a private key, the password, the PRF output. A
 restore of a PRF wallet asks wallet-api for the secret after the token check; a refusal (a 4xx other than 408 and 429,

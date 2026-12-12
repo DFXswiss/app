@@ -47,6 +47,11 @@ export const RELOAD_VERSION = 2;
 // unreadable entry), by a newer session, and at the start of the app while the switch is off.
 export const DISPLAY_NAMESPACE = 'wallet-display-cache';
 export const DISPLAY_ENTRY = 'current';
+// That a display copy may exist on the device, in localStorage: no wallet datum, only the mark "1". It is set before
+// the copy is written and cleared once it is removed, so the start of the app knows, without loading the wallet
+// package, that a copy is left without a valid reload entry (a page that ended right after a sign-out, before the
+// queued removal ran; a build with `walletReload` or `walletOfflineView` off) and removes it.
+export const DISPLAY_MARKER = 'dfx.wallet.display.v1';
 
 // The words under the session's reload secret (`innerIv`), and that ciphertext under the browser's key (`key`, `iv`).
 interface SealedWords {
@@ -126,6 +131,30 @@ function writeMarker(expiresAt: number | undefined): void {
   } catch {
     void 0;
   }
+}
+
+function displayMarked(): boolean {
+  try {
+    return window.localStorage.getItem(DISPLAY_MARKER) !== null;
+  } catch {
+    // Unreadable: a copy may exist.
+    return true;
+  }
+}
+
+function markDisplay(kept: boolean): void {
+  try {
+    if (kept) window.localStorage.setItem(DISPLAY_MARKER, '1');
+    else window.localStorage.removeItem(DISPLAY_MARKER);
+  } catch {
+    void 0;
+  }
+}
+
+// Removes the display copy and its mark.
+async function deleteDisplay(store: KeyValueStore): Promise<void> {
+  await store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+  markDisplay(false);
 }
 
 const RELOAD_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -271,7 +300,7 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
     const { store } = device;
     // A new session starts without the display copy of the one before (another account, or the same one signed in
     // again): it gets its own after its first sync, never a merge.
-    await store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+    await deleteDisplay(store);
     const record = await recordOf(session, Date.now(), device).catch(() => undefined);
     // A sign-out (or a newer session) came while the secret was fetched: nothing of this session is written, so a page
     // that ends before the queued removal runs leaves no entry behind.
@@ -313,7 +342,8 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
   }
   clearTimeout(endTimer);
   if (own) dropWalletDisplay();
-  if (marker === undefined && token === undefined && ownToken === undefined) return queue;
+  // Without a marker of either kind this browser keeps neither an entry nor a display copy.
+  if (marker === undefined && token === undefined && ownToken === undefined && !displayMarked()) return queue;
   return enqueue(async () => {
     const device = await loadDevice();
     const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined)) as
@@ -321,7 +351,7 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
     const storedToken = typeof stored?.token === 'string' ? stored.token : undefined;
     if (token === undefined || storedToken === token) {
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
-      await device.store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+      await deleteDisplay(device.store);
       writeMarker(undefined);
     } else {
       if (cleared && storedToken !== undefined && typeof stored?.expiresAt === 'number') {
@@ -343,7 +373,7 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
 async function dropDisplayUnlessOf(store: KeyValueStore, accountId: unknown): Promise<void> {
   const display = await store.get(DISPLAY_NAMESPACE, DISPLAY_ENTRY).catch(() => undefined);
   if (accountId === undefined || !isWalletDisplay(display) || display.accountId !== accountId) {
-    await store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+    await deleteDisplay(store);
   }
 }
 
@@ -356,7 +386,7 @@ function dropEntry(): Promise<void> {
   return enqueue(async () => {
     const { store } = await loadDevice();
     await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
-    await store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+    await deleteDisplay(store);
     writeMarker(undefined);
   });
 }
@@ -370,8 +400,10 @@ export function keepWalletDisplay(session: OpenPasskey, display: WalletDisplay):
   return enqueue(async () => {
     if (keptToken !== session.token || readMarker() === undefined) return;
     const { store } = await loadDevice();
+    // Marked before it is written: a page that ends during the write leaves a mark, and the next start removes the copy.
+    markDisplay(true);
     await store.set(DISPLAY_NAMESPACE, DISPLAY_ENTRY, display);
-    if (keptToken !== session.token) await store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+    if (keptToken !== session.token) await deleteDisplay(store);
   });
 }
 
@@ -502,7 +534,8 @@ let unsubscribe: (() => void) | undefined;
 export function installReloadPersistence(): () => void {
   if (unsubscribe) return unsubscribe;
   if (!FeatureFlags.walletReload) {
-    if (readMarker() !== undefined) void forgetOpenPasskey();
+    // An entry or a display copy an earlier build kept goes, and that session ends.
+    if (readMarker() !== undefined || displayMarked()) void forgetOpenPasskey();
     unsubscribe = () => {
       unsubscribe = undefined;
     };
@@ -518,13 +551,15 @@ export function installReloadPersistence(): () => void {
     void keepOpenPasskey(open);
   });
   const end = readMarker();
-  if (end !== undefined) {
-    if (!(end > Date.now())) void dropEntry();
-    else removeAt(end);
+  if (end !== undefined && !(end > Date.now())) {
+    void dropEntry();
+  } else if (end !== undefined) {
+    removeAt(end);
     // Switch walletOfflineView off: a display copy an earlier build kept goes, the reload entry stays.
-    if (!FeatureFlags.walletOfflineView) {
-      void enqueue(async () => (await loadDevice()).store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY));
-    }
+    if (!FeatureFlags.walletOfflineView) void enqueue(async () => deleteDisplay((await loadDevice()).store));
+  } else if (displayMarked()) {
+    // A display copy without a reload entry (the page ended after a sign-out before the queued removal ran) goes.
+    void enqueue(async () => deleteDisplay((await loadDevice()).store));
   }
   unsubscribe = () => {
     stop();

@@ -56,6 +56,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 import { FeatureFlags } from '../config/feature-flags';
 import {
   DISPLAY_ENTRY,
+  DISPLAY_MARKER,
   DISPLAY_NAMESPACE,
   RELOAD_ENTRY,
   RELOAD_MARKER,
@@ -1223,6 +1224,72 @@ describe('passkey-reload', () => {
       installReloadPersistence()();
       FeatureFlags.walletReload = true;
       installReloadPersistence();
+    });
+
+    it('marks that a copy exists while it is kept, and clears the mark when it goes', async () => {
+      const session = await keptSession();
+      expect(window.localStorage.getItem(DISPLAY_MARKER)).toBeNull();
+      await keepWalletDisplay(session, copy());
+      expect(window.localStorage.getItem(DISPLAY_MARKER)).toBe('1');
+      // The mark holds nothing of the wallet.
+      expect(JSON.stringify({ ...window.localStorage })).not.toContain('account-1');
+      await forgetOpenPasskey();
+      expect(window.localStorage.getItem(DISPLAY_MARKER)).toBeNull();
+    });
+
+    it('removes at the start a copy left without its reload entry (the page ended after a sign-out)', async () => {
+      installReloadPersistence()();
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      // The sign-out cleared the reload marker at once; the page ended before the queued removal ran.
+      window.localStorage.removeItem(RELOAD_MARKER);
+      mockDeviceLoads = 0;
+      installReloadPersistence();
+      await settle(() => storedDisplay() === undefined);
+      expect(storedDisplay()).toBeUndefined();
+      expect(window.localStorage.getItem(DISPLAY_MARKER)).toBeNull();
+      expect(mockDeviceLoads).toBeGreaterThan(0);
+    });
+
+    it('removes at the start a copy left without its reload entry while the switch walletReload is off', async () => {
+      installReloadPersistence()();
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      window.localStorage.removeItem(RELOAD_MARKER);
+      FeatureFlags.walletReload = false;
+      installReloadPersistence();
+      await settle(() => storedDisplay() === undefined);
+      expect(storedDisplay()).toBeUndefined();
+      expect(window.localStorage.getItem(DISPLAY_MARKER)).toBeNull();
+      installReloadPersistence()();
+      FeatureFlags.walletReload = true;
+      installReloadPersistence();
+    });
+
+    it('counts an unreadable mark as a copy that may exist, and a mark it cannot write as none', async () => {
+      const getItem = Storage.prototype.getItem;
+      const read = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key: string) {
+        if (key === DISPLAY_MARKER) throw new Error('denied');
+        return getItem.call(this, key);
+      });
+      mockStoreData.set(DISPLAY, copy());
+      mockDeviceLoads = 0;
+      await forgetOpenPasskey();
+      expect(mockDeviceLoads).toBe(1);
+      expect(storedDisplay()).toBeUndefined();
+      read.mockRestore();
+
+      const setItem = Storage.prototype.setItem;
+      const write = jest
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(function (this: Storage, key: string, value: string) {
+          if (key === DISPLAY_MARKER) throw new Error('denied');
+          setItem.call(this, key, value);
+        });
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      expect(storedDisplay()).toEqual(copy());
+      write.mockRestore();
     });
 
     describe('restoreWalletDisplay', () => {

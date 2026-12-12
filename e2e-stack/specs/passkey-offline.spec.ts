@@ -17,7 +17,7 @@
  * Not covered here (docs/test-architecture.md): the display copy on the device beside the reload entry and the offline
  * view after a reload, because the loc app's wallet-api keeps `sessionReloadSecret` off, so the loc app keeps no reload
  * entry for a PRF wallet (passkey-reload.spec.ts runs the reload on the DEV build); the unit tests of passkey-reload.ts
- * and connect-passkey.tsx cover them.
+ * and connect-passkey.tsx cover them, and those of passkey-guard.ts the idle lock of that view.
  */
 
 import type { Page } from '@playwright/test';
