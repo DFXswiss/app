@@ -14,10 +14,13 @@ import { HardwareKeyIllustration } from './hardware-key-illustration';
 
 const NS = 'screens/hardware-key';
 
-// Shows a staff screen only after the hardware-key proof while the switch staffHardwareKey is on and the API requires
-// the proof (or the session's role is in proofFor); otherwise the screen opens at once. While the proof is pending it
-// shows one guided screen per state, with the next step and without a dead end. When the proof runs out while the screen is open, the screen stays
-// mounted (hidden) behind the gate, so the person continues where they were.
+// Switch staffHardwareKey on: a staff screen opens only after the hardware-key proof while the API requires it (or the
+// session's role is in proofFor). A staff session without a proof first waits for the status answer; the screen opens
+// once it says no proof is needed. It opens at once, without a request, only for a proven token, a token the API
+// cleared before, a non-staff session or no session; an expired staff token gets the session-expired step. While the
+// proof is pending the gate shows one guided screen per state, with the next step and without a dead end. When the
+// proof runs out while the screen is open, the screen stays mounted (hidden) behind the gate, so the person continues
+// where they were.
 // proofFor: roles that need the proof on this screen even while the API does not require it yet.
 // Switch staffHardwareKey off: the screen opens at once, without a request to the hardware-key routes or the helper,
 // without proofFor, and without the gate's wait for the wallet and its session-expired step.
