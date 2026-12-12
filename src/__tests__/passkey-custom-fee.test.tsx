@@ -146,12 +146,15 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(apply).toHaveClass('bg-dfxGray-400');
     expect(apply).not.toHaveClass('bg-dfxBlue-800');
     // Enter in the empty field prepares nothing either.
-    fireEvent.submit(field.closest('form') as HTMLFormElement);
+    fireEvent.keyDown(field, { key: 'Enter' });
     expect(send).toHaveBeenCalledTimes(1);
     // Digits only; the bounds are wallet-api's, so a number above them is kept as typed.
     fireEvent.change(field, { target: { value: '1a2.' } });
     expect(field).toHaveValue('12');
     expect(apply).toHaveClass('bg-dfxBlue-800', 'text-white');
+    // Only Enter applies from the field; another key prepares nothing.
+    fireEvent.keyDown(field, { key: 'Tab' });
+    expect(send).toHaveBeenCalledTimes(1);
     fireEvent.click(apply);
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     expect(send).toHaveBeenNthCalledWith(
@@ -164,7 +167,7 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent('Custom12 sat/vB');
     expect(screen.getByText('1692 sats')).toBeInTheDocument();
     // Apply of the same rate prepares nothing again.
-    fireEvent.submit(field.closest('form') as HTMLFormElement);
+    fireEvent.keyDown(field, { key: 'Enter' });
     expect(send).toHaveBeenCalledTimes(2);
 
     // Back to the amount and Continue again: the custom rate stays.
@@ -218,7 +221,8 @@ describe('the custom fee rate on "Check the payment"', () => {
     const field = screen.getByLabelText('Fee rate (sat/vB)');
     expect(field).toHaveValue('400');
     fireEvent.change(field, { target: { value: '12' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    // Enter in the field applies like Apply.
+    fireEvent.keyDown(field, { key: 'Enter' });
     await screen.findByRole('button', { name: 'Confirm and send' });
     expect(send).toHaveBeenNthCalledWith(
       3,

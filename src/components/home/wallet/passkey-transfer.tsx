@@ -1528,14 +1528,9 @@ export function PasskeySendPanel({
               </div>
               {customFeeOn && customOpen && stage !== 'send-failed' ? (
                 // Label and wallet-api's bounds share the first row, field and Apply the second, so the review still
-                // fits a 1280×720 desktop with the field open.
-                <form
-                  className="passkey-custom-fee mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    applyCustom();
-                  }}
-                >
+                // fits a 1280×720 desktop with the field open. No <form>: a wallet file renders no element that loads
+                // from a URL (passkey-wallet-api-only.test.ts), so Enter in the field applies the rate itself.
+                <div className="passkey-custom-fee mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
                   <label htmlFor={customFieldId} className="text-sm font-semibold leading-[1.43] text-dfxBlue-800">
                     {t('Fee rate (sat/vB)')}
                   </label>
@@ -1554,20 +1549,26 @@ export function PasskeySendPanel({
                     value={customEntry}
                     aria-describedby={fees?.custom ? customHintId : undefined}
                     onChange={(event) => setCustomEntry(event.target.value.replace(/\D/g, ''))}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter') return;
+                      event.preventDefault();
+                      applyCustom();
+                    }}
                     className="min-h-[48px] w-full min-w-0 rounded-[12px] border border-dfxGray-500 bg-white px-3 text-base font-semibold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
                   />
                   {/* The colours follow the state: the wallet shell paints every bg-dfxBlue-800 text-white button in
                       its accent, also a disabled one (wallet-design.css). */}
                   <button
-                    type="submit"
+                    type="button"
                     disabled={customEntry === ''}
+                    onClick={applyCustom}
                     className={`min-h-[48px] rounded-[12px] px-4 text-base font-semibold ${
                       customEntry === '' ? 'bg-dfxGray-400 text-dfxGray-800' : 'bg-dfxBlue-800 text-white'
                     }`}
                   >
                     {t('Apply')}
                   </button>
-                </form>
+                </div>
               ) : null}
             </fieldset>
             {feesFailed ? (
