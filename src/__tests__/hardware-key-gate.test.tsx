@@ -308,6 +308,27 @@ describe('HardwareKeyGate', () => {
       expect(mockApi.verifyLogin).not.toHaveBeenCalled();
     });
 
+    it('opens the screen at once while the wallet is not initialised and the switch is off', () => {
+      FeatureFlags.staffHardwareKey = false;
+      mockIsInitialized = false;
+      renderGate();
+
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Please sign in again' })).not.toBeInTheDocument();
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+    });
+
+    it('opens the screen of an expired staff token at once while the switch is off', () => {
+      FeatureFlags.staffHardwareKey = false;
+      renderGate(jwt({ role: 'Account', hardwareKeyUser: 7, exp: inSeconds(-5) }));
+
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Please sign in again' })).not.toBeInTheDocument();
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+    });
+
     it('asks a staff session that still needs its proof for it while the switch is on', async () => {
       FeatureFlags.staffHardwareKey = true;
       renderGate();
@@ -370,30 +391,6 @@ describe('HardwareKeyGate', () => {
       ]);
       expect(mockWebAuthn.create).not.toHaveBeenCalled();
       expect(screen.queryByText('Waiting for approval')).not.toBeInTheDocument();
-    });
-
-    it('reads the key state of a status without paths and next step', async () => {
-      mockApi.getStatus.mockResolvedValue({ required: true, keyState: 'None', proven: false });
-      renderGate();
-      expect(await tool()).toBeInTheDocument();
-      expect(mockApi.enroll).toHaveBeenCalled();
-    });
-
-    it('reads an active key of a status without paths as a helper key and signs in without adding a key', async () => {
-      mockApi.getStatus.mockResolvedValue({
-        required: true,
-        keyState: 'Active',
-        fingerprint: FINGERPRINT,
-        proven: false,
-      });
-      renderGate();
-
-      expect(await tool()).toBeInTheDocument();
-      // paths fall back to [Piv] and the next step to Login: the helper signs in, it registers nothing
-      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
-      expect(mockApi.enroll).not.toHaveBeenCalled();
-      expect(mockApi.createEnrollmentChallenge).not.toHaveBeenCalled();
-      expect(mockHelper.signWithHelper).toHaveBeenCalledWith('sign me', 'login@api.dfx.swiss');
     });
 
     it('asks once more silently when the challenge ran out', async () => {
@@ -1328,27 +1325,6 @@ describe('HardwareKeyGate', () => {
       expect(await tool()).toBeInTheDocument();
       expect(mockApi.registerWebAuthn).toHaveBeenCalledTimes(1);
       expect(mockWebAuthn.get).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      [
-        'an active key',
-        'Active',
-        'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
-      ],
-      [
-        'no active key',
-        'None',
-        'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
-      ],
-    ])('reads %s of a status without paths and next step for the touch', async (_case, keyState, text) => {
-      mockApi.getStatus.mockResolvedValue({ required: true, keyState, proven: false });
-      renderGate();
-
-      // an active key there is a helper key: the touch adds one for this browser; no key: the first one is added
-      expect(await heading('Add your YubiKey')).toBeInTheDocument();
-      expect(screen.getByText(text)).toBeVisible();
-      expect(screen.queryByRole('button', { name: 'Confirm with YubiKey' })).not.toBeInTheDocument();
     });
 
     it.each(['HardwareKeyNotRegistered', 'HardwareKeyPending', 'HardwareKeyRejected'])(

@@ -20,14 +20,7 @@ import {
   HardwareKeyWebAuthnError,
   isWebAuthnSupported,
 } from 'src/util/hardware-key-webauthn';
-import {
-  HardwareKeyErrorCode,
-  HardwareKeyNextStep,
-  HardwareKeyPath,
-  HardwareKeyState,
-  HardwareKeyStatus,
-  useHardwareKeyAuth,
-} from './hardware-key.hook';
+import { HardwareKeyErrorCode, HardwareKeyNextStep, HardwareKeyPath, useHardwareKeyAuth } from './hardware-key.hook';
 import { useNavigation } from './navigation.hook';
 
 // The staff YubiKey proof in front of the staff screens (backend docs/hardware-key-login.md). The local signing helper
@@ -150,15 +143,6 @@ function forwardTo(ref: { readonly current: HardwareKeyApi }): HardwareKeyApi {
     registerWebAuthn: (dto) => ref.current.registerWebAuthn(dto),
     createWebAuthnLoginOptions: () => ref.current.createWebAuthnLoginOptions(),
     verifyWebAuthnLogin: (dto) => ref.current.verifyWebAuthnLogin(dto),
-  };
-}
-
-// A status without paths and next step comes from an API that knows PIV keys only: its active key is a helper key.
-function stageOneStatus(status: HardwareKeyStatus): Required<Pick<HardwareKeyStatus, 'paths' | 'nextStep'>> {
-  const active = status.keyState === HardwareKeyState.ACTIVE;
-  return {
-    paths: status.paths ?? (active ? [HardwareKeyPath.PIV] : []),
-    nextStep: status.nextStep ?? (active ? HardwareKeyNextStep.LOGIN : HardwareKeyNextStep.REGISTER),
   };
 }
 
@@ -495,7 +479,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
       try {
         const [helper, status] = await guard(Promise.all([probeHelper(), api.getStatus()]));
-        const { paths, nextStep } = stageOneStatus(status);
+        const { paths, nextStep } = status;
         accountHasWebAuthn.current = paths.includes(HardwareKeyPath.WEBAUTHN);
         update({ fingerprint: status.fingerprint });
         // a retry starts over from here, whatever an attempt before left behind: a refused helper registration must not

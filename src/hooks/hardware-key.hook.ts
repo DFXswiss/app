@@ -58,9 +58,8 @@ export interface HardwareKeyStatus {
   keyState: HardwareKeyState;
   fingerprint?: string;
   proven: boolean;
-  // optional: an API that sends neither has PIV keys only, and the gate then reads the key state
-  paths?: HardwareKeyPath[];
-  nextStep?: HardwareKeyNextStep;
+  paths: HardwareKeyPath[];
+  nextStep: HardwareKeyNextStep;
 }
 
 export interface HardwareKeyChallenge {
