@@ -598,6 +598,27 @@ describe('PasskeyDesk', () => {
       expect(pathname()).toBe('/wallet/buy');
     });
 
+    // CONTRIBUTING.md, "Password wallets are equal to PRF wallets": the grant rides on the DFX login of the open key
+    // ring, which a password wallet opens as a PRF wallet does; it needs no password and no PRF.
+    it('grants the history at the DFX login of a password wallet as of a PRF wallet', async () => {
+      mockGrantHistory.mockResolvedValueOnce({ credential: CREDENTIAL, revoke: jest.fn() });
+      const { saveDfxLink, getHistory } = withLink('none');
+      const session = open(ring(), {
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+      await renderDesk();
+      expect(getHistory).toHaveBeenCalled();
+
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+      await waitFor(() => expect(saveDfxLink).toHaveBeenCalledTimes(1));
+
+      expect(mockConnect).toHaveBeenCalledWith(session.keys);
+      expect(mockGrantHistory).toHaveBeenCalledTimes(1);
+      expect(saveDfxLink).toHaveBeenCalledWith({ credential: CREDENTIAL });
+      expect(pathname()).toBe('/wallet/buy');
+    });
+
     it('asks for no credential while the link is active, removed or refused', async () => {
       const { saveDfxLink, getDfxLink, getHistory } = withLink('revoked');
       open();
@@ -671,6 +692,25 @@ describe('PasskeyDesk', () => {
     );
     open();
     await renderDesk();
+    mockNavigate.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /Bought/ }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/h7');
+    expect(screen.queryByRole('button', { name: /Received Bitcoin/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the merged business history of a password wallet and opens an entry as for a PRF wallet', async () => {
+    const getHistory = jest.fn().mockResolvedValue({
+      entries: [{ id: 'h7', kind: 'buy', state: 'completed', time: '2026-12-01T10:30:00.000Z', legs: [] }],
+      nextCursor: null,
+    });
+    withBusinessHistory(getHistory);
+    open(ring(), {
+      token: 'password-token',
+      password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+    });
+    await renderDesk();
+    expect(mockUseWalletApi).toHaveBeenCalledWith('password-token');
+    expect(getHistory).toHaveBeenCalled();
     mockNavigate.mockClear();
     fireEvent.click(screen.getByRole('button', { name: /Bought/ }));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/h7');

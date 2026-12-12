@@ -494,6 +494,29 @@ describe('PasskeyBusinessHistory', () => {
     expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-wallet-cointracking-withoutDfxExport.csv');
   });
 
+  // CONTRIBUTING.md, "Password wallets are equal to PRF wallets": the history and its export need no key and no login
+  // state beyond the wallet-api session, so a session the password opened gets them alike.
+  it('loads the history and the export of a password wallet as of a PRF wallet', async () => {
+    setOpenPasskey({
+      token: 'password-token',
+      bitcoinNetwork: 'mainnet',
+      password: { lock: jest.fn() } as never,
+    });
+    const file = { data: new Blob(['csv']), headers: {} };
+    const api = client({ getCoinTrackingExport: jest.fn().mockResolvedValue(file) });
+    mockUseWalletApi.mockReturnValue(api);
+
+    await show();
+
+    expect(mockUseWalletApi).toHaveBeenCalledWith('password-token');
+    expect(api.getHistory).toHaveBeenCalledWith({ limit: 20 });
+    fireEvent.click(screen.getByRole('button', { name: /Swapped/ }));
+    expect(onOpen).toHaveBeenCalledWith('h1');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })));
+    expect(api.getCoinTrackingExport).toHaveBeenCalledWith({ scope: 'all' });
+    expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-wallet-cointracking-all.csv');
+  });
+
   it('takes no answers of the page in place of wallet-api', async () => {
     mockUseWalletApi.mockReturnValue({ getConfig: jest.fn() });
     (window as unknown as { __dfxHandbookBusinessHistory?: unknown }).__dfxHandbookBusinessHistory = client();
