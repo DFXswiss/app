@@ -137,7 +137,11 @@ export function runScript(script, world, env = {}) {
   for (const [id, jobs] of Object.entries(world.jobs)) {
     put(`repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100`, { total_count: jobs.length, jobs });
   }
-  put(`repos/${REPO}/issues/${PR}/comments?per_page=100`, world.comments);
+  // Comment ids grow with their position, as on GitHub: a later comment is a newer one.
+  put(
+    `repos/${REPO}/issues/${PR}/comments?per_page=100`,
+    world.comments.map((c, index) => ({ id: 9000 + index, ...c })),
+  );
   for (const [login, permission] of Object.entries(world.permissions)) {
     put(`repos/${REPO}/collaborators/${login}/permission`, { permission, role_name: permission });
   }
@@ -382,22 +386,109 @@ export const CASES = [
     final: 'success',
   },
   {
-    name: 'an edited record of a recorder fails its kind',
+    name: 'an edited record of a recorder blocks its kind until a newer record follows',
     world: withComments(comment('alice', record('release-review'), edited), passRecords[1]),
     final: 'failure',
     missing: `release-review: ${EDITED_TEXT}`,
   },
   {
-    name: 'an edited record of a listed recorder fails its kind, whatever passes beside it',
+    name: 'an edited comment of a listed recorder blocks both kinds, whatever passes before it',
     world: withComments(...passRecords, comment('erin', record('cloudflare-security-review'), edited)),
     final: 'failure',
-    missing: `cloudflare-security-review: ${EDITED_TEXT}`,
+    missing: `release-review: ${EDITED_TEXT}`,
   },
   {
-    name: 'an edited record of a listed recorder without write access still fails its kind',
+    name: 'an edited comment of a listed recorder without write access still blocks',
     world: withComments(...passRecords, comment('carol', record('release-review', 'fail'), edited)),
     final: 'failure',
     missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'a newer fail whose marker an edit removed does not let the older passes count',
+    world: withComments(...passRecords, comment('erin', 'Nothing to see here.', edited)),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'a newer fail whose marker an edit broke does not let the older passes count',
+    world: withComments(
+      ...passRecords,
+      comment('erin', '<!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"broken" -->', edited),
+    ),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'an App-posted comment of a listed recorder without a record blocks too',
+    world: withComments(...passRecords, comment('alice', 'Posted through an App.', viaApp)),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'newer records of both kinds clear the block',
+    world: withComments(
+      comment('alice', record('release-review'), edited),
+      comment('bob', record('cloudflare-security-review')),
+      comment('alice', record('release-review')),
+    ),
+    final: 'success',
+  },
+  {
+    name: 'a block is cleared per kind: the kind without a newer record stays blocked',
+    world: withComments(
+      comment('alice', record('release-review')),
+      comment('erin', 'edited', edited),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'a newer record of an account that is no recorder does not clear a block',
+    world: withComments(
+      comment('erin', 'edited', edited),
+      comment('frank', record('release-review')),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'a newer fail record clears the block and fails its kind',
+    world: withComments(
+      comment('erin', 'edited', edited),
+      comment('alice', record('release-review', 'fail')),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'failure',
+    missing: 'release-review failed',
+  },
+  {
+    name: 'a newer record that was itself edited does not clear the block',
+    world: withComments(
+      comment('erin', 'edited', edited),
+      comment('alice', record('release-review'), edited),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'a record between two blocking comments does not clear the newer block',
+    world: withComments(
+      comment('erin', 'edited once', edited),
+      comment('alice', record('release-review')),
+      comment('erin', 'edited again', edited),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'an older fail record still fails its kind after newer passes',
+    world: withComments(comment('erin', record('release-review', 'fail')), ...passRecords),
+    final: 'failure',
+    missing: 'release-review failed',
   },
   {
     name: 'an edited record of a stranger cannot block a release',
@@ -427,15 +518,16 @@ export const CASES = [
     missing: 'release-review',
   },
   {
-    name: 'a user record posted through an App fails its kind',
+    name: 'a user record posted through an App blocks its kind',
     world: withComments(comment('alice', record('release-review'), viaApp), passRecords[1]),
     final: 'failure',
     missing: `release-review: ${EDITED_TEXT}`,
   },
   {
-    name: 'an edited record for an older head changes nothing',
+    name: 'an edited comment of a recorder blocks whatever head it names',
     world: withComments(...passRecords, comment('alice', record('release-review', 'pass', OLD), edited)),
-    final: 'success',
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
   },
   {
     name: 'a record of a bot account without an App fails',
@@ -741,20 +833,30 @@ export const MUTATIONS = [
   ['the repository of a heavy run', ' and .head_repository.full_name == $repo) | .id', ') | .id'],
   ['the release review', "kinds='release-review cloudflare-security-review'", "kinds='cloudflare-security-review'"],
   ['the Cloudflare security review', "kinds='release-review cloudflare-security-review'", "kinds='release-review'"],
-  ['the edited or App-posted records', 'if [ "$tainted" != 0 ]; then', 'if false; then'],
   [
-    'the recorder scope of an edited or App-posted record',
-    'select((.clean | not) and (.login as $l | $recorders | any(.[]; . == $l)))',
-    'select(.clean | not)',
+    'the block of an edited or App-posted comment',
+    'elif [ "$passes" = 0 ] && [ "$taint" != 0 ]; then',
+    'elif false; then',
   ],
-  ['the edit time of a record', 'clean: (.updated_at == .created_at and ', 'clean: ('],
-  ['the App of a record', ' and .performed_via_github_app == null)', ')'],
-  ['the fail records', 'elif [ "$fails" != 0 ]; then', 'elif false; then'],
+  [
+    'the recorder scope of a blocking comment',
+    'select(((.user.login // "") | ascii_downcase) as $l | $recorders | any(.[]; . == $l)) | select(.updated_at',
+    'select(.updated_at',
+  ],
+  ['the edit time of a blocking comment', 'select(.updated_at != .created_at or ', 'select('],
+  ['the App of a blocking comment', ' or .performed_via_github_app != null) | .id', ') | .id'],
+  ['the newest blocking comment', '| .id] | max // 0', '| .id] | min // 0'],
+  ['only newer records after a block', ' and .id > $taint)] as $t', ')] as $t'],
+  ['the fail records', 'if [ "$fails" != 0 ]; then', 'if false; then'],
   ['the head of a record', ' and $r.head == $head)', ')'],
   ['the write permission', 'write | maintain | admin)', 'write | maintain | admin | read | none)'],
   ['the user type of a recorder', `if [ "$type" != 'User' ] || `, 'if '],
   ['the recorder list', ` || ! jq -e --arg login "$login" 'any(.[]; . == $login)' <<< "$recorders" > /dev/null`, ''],
-  ['the trust of a record', '.clean and (.login as $l | $trusted | any(.[]; . == $l))', '.clean'],
+  [
+    'the trust of a record',
+    'select(.kind == $kind and (.login as $l | $trusted | any(.[]; . == $l)) and',
+    'select(.kind == $kind and',
+  ],
   ['the logins of a JSON recorder list', 'all(.[]; type == "string" and test($re))', 'all(.[]; type == "string")'],
   ['the logins of a comma-separated recorder list', 'if all(.[]; test($re)) then', 'if true then'],
   [

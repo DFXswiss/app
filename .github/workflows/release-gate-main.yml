@@ -48,9 +48,12 @@
 #   (updated_at equals created_at), was not posted through a GitHub App (performed_via_github_app is null), and its
 #   poster is a user (type User) listed in the Actions repository variable A38_RELEASE_RECORDERS (a JSON array of logins
 #   or a comma-separated list; only admins set it) with write, maintain or admin permission on this repository. An unset,
-#   empty or malformed variable lets no record count. A record comment of a listed recorder for that SHA and kind that
-#   was edited or posted through an App fails that kind ("edited record - post a new record comment"); the same comment
-#   of anyone else counts for nothing, so no stranger can block a release. A `fail` record of
+#   empty or malformed variable lets no record count. Any comment of a listed recorder on the release pull request that
+#   was edited or posted through an App, whatever it says now (the API shows no earlier body, so an edit may have
+#   removed or broken a fail record), blocks both kinds ("edited record - post a new record comment"); only records
+#   newer than the newest such comment count then, and a newer record of the kind clears the block for that kind. The
+#   same comment of anyone else counts for nothing, so no stranger can block a release. Residual: a fail record that an
+#   account with issues write deletes leaves no trace in the API. A `fail` record of
 #   a listed recorder for that SHA and kind fails it, whatever passes beside it. A record for another SHA counts for
 #   nothing: a new head needs new records and new heavy runs.
 #
@@ -260,11 +263,17 @@ jobs:
 
           # 2. The release review and the Cloudflare security review, recorded for exactly this head.
           comments="$(gh api --paginate "repos/${REPO}/issues/${NUMBER}/comments?per_page=100" | jq -s 'add // []')"
-          records="$(jq -c --arg head "$head" '[.[] | {login: ((.user.login // "") | ascii_downcase), type: (.user.type // ""), body: (.body // ""), clean: (.updated_at == .created_at and .performed_via_github_app == null)} | . as $c
+          # The newest comment of a listed recorder on this pull request that was edited or posted through an App,
+          # whatever it says now: the API shows no earlier body, so an edit may have removed or broken a fail record.
+          # It blocks both kinds until a newer record of the kind follows (0: none). A stranger's comment blocks nothing.
+          taint="$(jq -r --argjson recorders "$recorders" '[.[] | select(((.user.login // "") | ascii_downcase) as $l | $recorders | any(.[]; . == $l)) | select(.updated_at != .created_at or .performed_via_github_app != null) | .id] | max // 0' <<< "$comments")"
+          # An edited or App-posted record of a recorder is never newer than the newest blocking comment, so the
+          # comparison with taint below leaves it out.
+          records="$(jq -c --arg head "$head" '[.[] | {id: .id, login: ((.user.login // "") | ascii_downcase), type: (.user.type // ""), body: (.body // "")} | . as $c
             | ($c.body | [scan("<!-- A38-RELEASE-RECORD:v1 (\\{[^{}]*\\}) -->")[0]])[]
             | (try fromjson catch null) as $r
             | select(($r | type) == "object" and $r.head == $head)
-            | {login: $c.login, type: $c.type, clean: $c.clean, kind: $r.kind, result: $r.result}]' <<< "$comments")"
+            | {id: $c.id, login: $c.login, type: $c.type, kind: $r.kind, result: $r.result}]' <<< "$comments")"
           trusted='[]'
           while IFS=$'\t' read -r login type; do
             [ -n "$login" ] || continue
@@ -277,20 +286,18 @@ jobs:
               write | maintain | admin) trusted="$(jq -c --arg login "$login" '. + [$login]' <<< "$trusted")" ;;
               *) echo "::notice::${login} has no write access (${permission}); the records of that account count for nothing." ;;
             esac
-          done < <(jq -r '[.[] | select(.clean)] | unique_by([.login, .type]) | .[] | [.login, .type] | @tsv' <<< "$records")
+          done < <(jq -r 'unique_by([.login, .type]) | .[] | [.login, .type] | @tsv' <<< "$records")
           for kind in $kinds; do
-            # Only a listed recorder's edited or App-posted record blocks a kind: a stranger's comment cannot block a
-            # release.
-            counts="$(jq -r --arg kind "$kind" --argjson trusted "$trusted" --argjson recorders "$recorders" '[.[] | select(.kind == $kind)] as $k
-              | [$k[] | select(.clean and (.login as $l | $trusted | any(.[]; . == $l)))] as $t
-              | "\([$k[] | select((.clean | not) and (.login as $l | $recorders | any(.[]; . == $l)))] | length) \([$t[] | select(.result == "pass")] | length) \([$t[] | select(.result == "fail")] | length)"' <<< "$records")"
-            read -r tainted passes fails <<< "$counts"
-            if [ "$tainted" != 0 ]; then
-              echo "::warning::${kind}: a record comment of a listed recorder for ${head} was edited or posted through an App."
-              missing+=("${kind}: edited record - post a new record comment")
-            elif [ "$fails" != 0 ]; then
+            # Only records of trusted recorders count, and after a blocking comment only the newer ones.
+            counts="$(jq -r --arg kind "$kind" --argjson trusted "$trusted" --argjson taint "$taint" '[.[] | select(.kind == $kind and (.login as $l | $trusted | any(.[]; . == $l)) and .id > $taint)] as $t
+              | "\([$t[] | select(.result == "pass")] | length) \([$t[] | select(.result == "fail")] | length)"' <<< "$records")"
+            read -r passes fails <<< "$counts"
+            if [ "$fails" != 0 ]; then
               echo "::warning::${kind}: recorded as failed for ${head}."
               missing+=("${kind} failed")
+            elif [ "$passes" = 0 ] && [ "$taint" != 0 ]; then
+              echo "::warning::${kind}: a comment of a listed recorder was edited or posted through an App, and no newer record of the kind follows it."
+              missing+=("${kind}: edited record - post a new record comment")
             elif [ "$passes" = 0 ]; then
               echo "::warning::${kind}: no record of a pass by a listed recorder for ${head}."
               missing+=("$kind")

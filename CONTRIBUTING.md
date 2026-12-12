@@ -1789,10 +1789,13 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   listed in the Actions repository variable `A38_RELEASE_RECORDERS` (a JSON array of logins or a comma-separated list;
   only an admin sets it, and no file of this repository lists recorders); and that account has write, maintain or admin
   permission on this repository. An unset, empty or malformed variable (one entry that is no login spoils it) lets no
-  record count. A record comment of a listed recorder for the head and a kind that was edited or posted through an App
-  fails that kind ("edited record - post a new record comment"): post a new comment instead of editing one. The same
-  comment of anyone else counts for nothing, so no stranger can block a release on this public repository. A `fail`
-  record of a listed recorder blocks the head, whatever passes beside it.
+  record count. Any comment of a listed recorder on the release pull request that was edited or posted through an App,
+  whatever it says now, blocks both kinds ("edited record - post a new record comment"): the API shows no earlier body,
+  so an edit may have removed or broken a `fail` record. Then only records newer than the newest such comment count,
+  and a newer record of a kind by a listed recorder clears the block for that kind: post a new comment instead of
+  editing one. The same comment of anyone else counts for nothing, so no stranger can block a release on this public
+  repository. A `fail` record of a listed recorder blocks the head, whatever passes beside it. Residual: a `fail` record
+  that an account with issues write deletes leaves no trace in the API; the gate cannot see it.
 
 - **Enforced by** the workflow `release-gate-main.yml`. It sets the commit status `Release gate (main)` on the head of
   the release pull request: `success` only when, for exactly that head, every heavy suite of stage 3 has a successful
