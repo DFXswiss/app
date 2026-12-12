@@ -1800,7 +1800,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   has a skip it proves legitimate). The full-stack E2E counts only on branch `staging` without an override but
   `app` = the head: its run name is `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or
   `app <head>`), and its summary job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>,
-  front-api <sha>)` names every commit that ran. The review bot counts only for this pull request into `main`: its run
+front-api <sha>)` names every commit that ran. The review bot counts only for this pull request into `main`: its run
   name is `PR Review Bot #<number> into main`. And a release review record and a Cloudflare security review record
   count as passed. Otherwise it sets `failure` naming what is missing, and `pending` while it judges or after an error.
   On a `pull_request` event a failing gate also fails its job, and so does a head that moved since the event. It judges
