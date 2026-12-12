@@ -18,11 +18,19 @@ describe('useCountryField', () => {
     delete mockSettings.language;
   });
 
-  it('keeps the English order and names without an app language', () => {
+  it('labels and sorts by the English name without an app language, whatever the list order', () => {
+    const { result } = renderHook(() => useCountryField([CH, DE, AT]));
+
+    expect(result.current.items.map((c) => c.symbol)).toEqual(['AT', 'DE', 'CH']);
+    expect(result.current.labelFunc(CH)).toBe('Switzerland');
+  });
+
+  it('labels and sorts the countries in Italian', () => {
+    mockSettings.language = { symbol: 'IT' };
     const { result } = renderHook(() => useCountryField(COUNTRIES));
 
-    expect(result.current.items).toEqual(COUNTRIES);
-    expect(result.current.labelFunc(CH)).toBe('Switzerland');
+    expect(result.current.items.map((c) => c.symbol)).toEqual(['AT', 'DE', 'CH']);
+    expect(result.current.items.map((c) => result.current.labelFunc(c))).toEqual(['Austria', 'Germania', 'Svizzera']);
   });
 
   it('labels and sorts the countries in the app language', () => {

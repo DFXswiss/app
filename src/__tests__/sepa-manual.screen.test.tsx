@@ -189,16 +189,17 @@ describe('SepaManualScreen', () => {
     expect(screen.getByTestId('direction-option-1')).toHaveTextContent('Debit (outgoing)');
   });
 
-  it('names the missing fields when the disabled Upload is clicked', async () => {
+  it('names the missing fields when Upload is clicked', async () => {
     render(<SepaManualScreen />);
-    expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
     expect(screen.queryByText('error:required')).not.toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId('submit-reason'));
+      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
     });
 
     expect((await screen.findAllByText('error:required')).length).toBe(Object.keys(REQUIRED_TEXT).length);
+    expect(screen.getByRole('alert')).toHaveTextContent('Please complete the marked fields.');
     expect(mockCall).not.toHaveBeenCalled();
   });
 

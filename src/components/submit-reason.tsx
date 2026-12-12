@@ -1,29 +1,27 @@
-import type { JSX, PropsWithChildren } from 'react';
+import type { JSX } from 'react';
+import { FieldErrors } from 'react-hook-form';
+import { useSettingsContext } from 'src/contexts/settings.context';
 
 interface SubmitReasonProps {
-  /** True while the submit button inside is disabled because the form is invalid. */
-  readonly disabled: boolean;
-  /** Validates the form so that every invalid field shows its error, e.g. `() => trigger()` of react-hook-form. */
-  readonly onDisabledClick: () => void;
+  /** `formState.isSubmitted` of react-hook-form: true once the customer tried to submit (click, Enter or Space). */
+  readonly isSubmitted: boolean;
+  /** `formState.errors` of react-hook-form. */
+  readonly errors: FieldErrors;
 }
 
 /**
- * Wraps the submit button of a form that stays disabled while the form is invalid. A disabled button receives no
- * click, so the disabled button lets the pointer through to this wrapper, and a click on it validates the form: each
- * invalid field then names why the form cannot be sent, instead of a button that silently does nothing.
+ * Says why a form was not sent. The submit button of such a form stays enabled and submits through
+ * `handleSubmit(onSubmit)`, so react-hook-form validates every field and each invalid field shows its error; this hint
+ * is announced to screen readers (`role="alert"`) for as long as a submit attempt left errors.
  */
-export function SubmitReason({
-  disabled,
-  onDisabledClick,
-  children,
-}: PropsWithChildren<SubmitReasonProps>): JSX.Element {
+export function SubmitReason({ isSubmitted, errors }: SubmitReasonProps): JSX.Element | null {
+  const { translate } = useSettingsContext();
+
+  if (!isSubmitted || !Object.keys(errors).length) return null;
+
   return (
-    <div
-      className={disabled ? 'w-full cursor-not-allowed [&_button:disabled]:pointer-events-none' : 'w-full'}
-      data-testid="submit-reason"
-      onClick={disabled ? onDisabledClick : undefined}
-    >
-      {children}
-    </div>
+    <p role="alert" className="w-full text-sm text-center text-dfxRed-100">
+      {translate('general/errors', 'Please complete the marked fields.')}
+    </p>
   );
 }

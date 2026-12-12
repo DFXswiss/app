@@ -1010,8 +1010,7 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
     getValues,
     setValue,
     reset,
-    trigger,
-    formState: { isValid, errors },
+    formState: { errors, isSubmitted },
   } = useForm<KycPersonalData>({
     mode: 'onTouched',
     defaultValues: { ...prefill.personalData, accountType: prefill.accountType, organizationAddress: {} },
@@ -1251,16 +1250,14 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
               </div>
             )}
 
-            <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
-              <StyledButton
-                type="submit"
-                label={translate('general/actions', 'Next')}
-                onClick={handleSubmit(onSubmit)}
-                width={StyledButtonWidth.FULL}
-                disabled={!isValid}
-                isLoading={isUpdating || isLoading}
-              />
-            </SubmitReason>
+            <SubmitReason isSubmitted={isSubmitted} errors={errors} />
+            <StyledButton
+              type="submit"
+              label={translate('general/actions', 'Next')}
+              onClick={handleSubmit(onSubmit)}
+              width={StyledButtonWidth.FULL}
+              isLoading={isUpdating || isLoading}
+            />
           </>
         )}
       </StyledVerticalStack>
@@ -1379,8 +1376,7 @@ function NationalityData({ rootRef, code, isLoading, step, onDone }: EditProps):
   const {
     control,
     handleSubmit,
-    trigger,
-    formState: { isValid, errors },
+    formState: { errors, isSubmitted },
   } = useForm<KycNationalityData>({ mode: 'onTouched' });
 
   function onSubmit(data: KycNationalityData) {
@@ -1424,16 +1420,14 @@ function NationalityData({ rootRef, code, isLoading, step, onDone }: EditProps):
           </div>
         )}
 
-        <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
-          <StyledButton
-            type="submit"
-            label={translate('general/actions', 'Next')}
-            onClick={handleSubmit(onSubmit)}
-            width={StyledButtonWidth.FULL}
-            disabled={!isValid}
-            isLoading={isUpdating || isLoading}
-          />
-        </SubmitReason>
+        <SubmitReason isSubmitted={isSubmitted} errors={errors} />
+        <StyledButton
+          type="submit"
+          label={translate('general/actions', 'Next')}
+          onClick={handleSubmit(onSubmit)}
+          width={StyledButtonWidth.FULL}
+          isLoading={isUpdating || isLoading}
+        />
       </StyledVerticalStack>
     </Form>
   );
@@ -1772,9 +1766,8 @@ function BeneficialOwner({ rootRef, code, isLoading, step, onDone }: EditProps):
   const {
     control,
     handleSubmit,
-    formState: { isValid, errors },
+    formState: { errors, isSubmitted },
     setValue,
-    trigger,
   } = useForm<BeneficialOwnerFormData>({ mode: 'onTouched' });
 
   const maxOwnerCount = 4;
@@ -2009,16 +2002,14 @@ function BeneficialOwner({ rootRef, code, isLoading, step, onDone }: EditProps):
           )}
 
           <div className="w-full flex flex-col gap-2">
-            <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
-              <StyledButton
-                type="submit"
-                label={translate('general/actions', 'Next')}
-                onClick={handleSubmit(onSubmit)}
-                width={StyledButtonWidth.FULL}
-                disabled={!isValid}
-                isLoading={isUpdating || isLoading}
-              />
-            </SubmitReason>
+            <SubmitReason isSubmitted={isSubmitted} errors={errors} />
+            <StyledButton
+              type="submit"
+              label={translate('general/actions', 'Next')}
+              onClick={handleSubmit(onSubmit)}
+              width={StyledButtonWidth.FULL}
+              isLoading={isUpdating || isLoading}
+            />
             {currentStep !== BeneficialDataStep.OWNER_COUNT && !(isUpdating || isLoading) && (
               <StyledButton
                 type="button"
@@ -2455,8 +2446,7 @@ function ManualIdent({ rootRef, code, step, onDone }: EditProps): JSX.Element {
     control,
     handleSubmit,
     setValue,
-    trigger,
-    formState: { isValid, isDirty, errors },
+    formState: { isDirty, errors, isSubmitted },
   } = useForm<KycManualIdentFormData>({ mode: 'onTouched' });
 
   async function onSubmit(data: KycManualIdentFormData) {
@@ -2613,16 +2603,14 @@ function ManualIdent({ rootRef, code, step, onDone }: EditProps): JSX.Element {
           </div>
         )}
 
-        <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
-          <StyledButton
-            type="submit"
-            label={translate('general/actions', 'Next')}
-            onClick={handleSubmit(onSubmit)}
-            width={StyledButtonWidth.FULL}
-            disabled={!isValid}
-            isLoading={isUpdating}
-          />
-        </SubmitReason>
+        <SubmitReason isSubmitted={isSubmitted} errors={errors} />
+        <StyledButton
+          type="submit"
+          label={translate('general/actions', 'Next')}
+          onClick={handleSubmit(onSubmit)}
+          width={StyledButtonWidth.FULL}
+          isLoading={isUpdating}
+        />
       </StyledVerticalStack>
     </Form>
   );
@@ -2724,8 +2712,7 @@ function AddressChangeData({ rootRef, code, isLoading, step, onDone, onCancel, i
   const {
     control,
     handleSubmit,
-    trigger,
-    formState: { isValid, errors },
+    formState: { errors, isSubmitted },
   } = useForm<AddressChangeFormData>({ mode: 'onTouched', defaultValues: { address: { country: ipCountry } } });
 
   async function onSubmit(data: AddressChangeFormData) {
@@ -2834,6 +2821,8 @@ function AddressChangeData({ rootRef, code, isLoading, step, onDone, onCancel, i
           </div>
         )}
 
+        <SubmitReason isSubmitted={isSubmitted} errors={errors} />
+
         <StyledHorizontalStack gap={4} spanAcross>
           {onCancel && (
             <StyledButton
@@ -2844,16 +2833,13 @@ function AddressChangeData({ rootRef, code, isLoading, step, onDone, onCancel, i
               isLoading={isCanceling}
             />
           )}
-          <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
-            <StyledButton
-              type="submit"
-              label={translate('general/actions', 'Next')}
-              onClick={handleSubmit(onSubmit)}
-              width={StyledButtonWidth.FULL}
-              disabled={!isValid}
-              isLoading={isUpdating || isLoading}
-            />
-          </SubmitReason>
+          <StyledButton
+            type="submit"
+            label={translate('general/actions', 'Next')}
+            onClick={handleSubmit(onSubmit)}
+            width={StyledButtonWidth.FULL}
+            isLoading={isUpdating || isLoading}
+          />
         </StyledHorizontalStack>
       </StyledVerticalStack>
     </Form>

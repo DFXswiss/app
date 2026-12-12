@@ -137,7 +137,7 @@ jest.mock('@dfx.swiss/react-components', () => {
   );
 
   const dropdown = field(
-    ({ name, onChange, onBlur, items = [], labelFunc, descriptionFunc, filterFunc, matchFunc }: any) => {
+    ({ name, value, onChange, onBlur, items = [], labelFunc, descriptionFunc, filterFunc, matchFunc }: any) => {
       const firstItem = items[0];
       const filterResults =
         firstItem && filterFunc
@@ -175,6 +175,7 @@ jest.mock('@dfx.swiss/react-components', () => {
           : null,
         // Mirrors the text input of the real StyledSearchDropdown: a typed or autofilled text selects the one item
         // matchFunc accepts.
+        matchFunc ? React.createElement('output', { 'data-testid': `${name}-value` }, value?.symbol ?? '') : null,
         matchFunc
           ? React.createElement('input', {
               'data-testid': `${name}-search`,
@@ -555,7 +556,7 @@ describe('KycScreen personal data', () => {
     );
   });
 
-  it('lists the residence country and the organization country from separate allow-lists', async () => {
+  it('lists the residence country and the organization country from separate allow-lists, sorted by name', async () => {
     mockSettings.allowedCountries = [{ id: 1, symbol: 'CH', name: 'Switzerland' }];
     mockSettings.allowedOrganizationCountries = [
       { id: 3, symbol: 'US', name: 'United States' },
@@ -568,8 +569,8 @@ describe('KycScreen personal data', () => {
 
     expect(screen.getByTestId('address.country-option-0')).toHaveTextContent('Switzerland');
     expect(screen.queryByTestId('address.country-option-1')).not.toBeInTheDocument();
-    expect(screen.getByTestId('organizationAddress.country-option-0')).toHaveTextContent('United States');
-    expect(screen.getByTestId('organizationAddress.country-option-1')).toHaveTextContent('Germany');
+    expect(screen.getByTestId('organizationAddress.country-option-0')).toHaveTextContent('Germany');
+    expect(screen.getByTestId('organizationAddress.country-option-1')).toHaveTextContent('United States');
   });
 });
 
@@ -770,7 +771,7 @@ describe('KycScreen forms pre-filled from the link', () => {
     mockAppParams = { ...LINK_DATA, accountType: 'Personal', country: undefined };
     await renderStep('PersonalData');
     expect(await screen.findByTestId('address.street', undefined, { timeout: 10000 })).toHaveValue('Link Street');
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(screen.getByTestId('address.country-value')).toBeEmptyDOMElement();
 
     await lateCountryCode('CH');
 
@@ -813,9 +814,10 @@ describe('KycScreen country autofill', () => {
     'selects Switzerland for the autofilled address country %p and submits it',
     async (text) => {
       await fillPersonalAddressWithoutCountry();
-      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+      expect(screen.getByTestId('address.country-value')).toBeEmptyDOMElement();
 
       await autofill('address.country', text);
+      expect(screen.getByTestId('address.country-value')).toHaveTextContent('CH');
       await clickButton('Next');
 
       expect(mockSetPersonalData).toHaveBeenCalledWith(
@@ -826,31 +828,28 @@ describe('KycScreen country autofill', () => {
     },
   );
 
-  it('names the empty country when the disabled button is clicked after an unknown text', async () => {
+  it('names the empty country when Next is clicked after an unknown text', async () => {
     await fillPersonalAddressWithoutCountry();
 
     await autofill('address.country', 'Schwei');
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
-    expect(screen.queryByText('error:required')).not.toBeInTheDocument();
+    expect(screen.getByTestId('address.country-value')).toBeEmptyDOMElement();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('submit-reason'));
-    });
+    await clickButton('Next');
 
     expect(await screen.findByText('error:required', undefined, { timeout: 10000 })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Please complete the marked fields.');
     expect(mockSetPersonalData).not.toHaveBeenCalled();
   });
 
-  it('names the missing nationality when the disabled button is clicked', async () => {
+  it('names the missing nationality when Next is clicked', async () => {
     await renderStep('NationalityData');
     await autofill('nationality', 'Atlantis');
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('submit-reason'));
-    });
+    await clickButton('Next');
 
     expect(await screen.findByText('error:required', undefined, { timeout: 10000 })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Please complete the marked fields.');
     expect(mockSetNationalityData).not.toHaveBeenCalled();
   });
 
@@ -939,14 +938,17 @@ describe('KycScreen nationality data', () => {
     mockSettings.nationalityCountries = undefined;
     await renderStep('NationalityData');
     expect(screen.queryByTestId('nationality-option-0')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await clickButton('Next');
+    expect(await screen.findByText('error:required', undefined, { timeout: 10000 })).toBeInTheDocument();
+    expect(mockSetNationalityData).not.toHaveBeenCalled();
   });
 
   it('submits the nationality and exercises every search and match result', async () => {
     await renderStep('NationalityData');
     expect(screen.getByTestId('nationality-filter-results')).toHaveTextContent('true,true,true,false');
     expect(screen.getByTestId('nationality-match-results')).toHaveTextContent('true,false,false');
-    await pick('nationality', 0);
+    // sorted by name: Germany, Switzerland
+    await pick('nationality', 1);
     await clickButton('Next');
     expect(mockSetNationalityData).toHaveBeenCalledWith('kyc-code', 'step-url', { nationality: COUNTRY_CH });
     await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledWith('kyc-code'), { timeout: 10000 });
@@ -965,7 +967,7 @@ describe('KycScreen nationality data', () => {
   ])('shows the nationality API error fallback for %j', async (apiError, expectedMessage) => {
     mockSetNationalityData.mockRejectedValue(apiError);
     await renderStep('NationalityData');
-    await pick('nationality', 1);
+    await pick('nationality', 0);
     await clickButton('Next');
     expect(await screen.findByText(expectedMessage, undefined, { timeout: 10000 })).toBeInTheDocument();
     expect(mockSetNationalityData).toHaveBeenCalledWith('kyc-code', 'step-url', { nationality: COUNTRY_DE });

@@ -44,7 +44,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { KeyboardEvent, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
@@ -488,7 +488,12 @@ export default function PaymentRoutesScreen(): JSX.Element {
                 const linkConfig = { ...userPaymentLinksConfig, ...removeNullFields(link.config) };
 
                 return (
-                  <div key={link.id} ref={(el) => paymentLinkRefs.current && (paymentLinkRefs.current[link.id] = el)}>
+                  <div
+                    key={link.id}
+                    ref={(el) => {
+                      paymentLinkRefs.current[link.id] = el;
+                    }}
+                  >
                     <StyledCollapsible
                       full
                       isExpanded={expandedPaymentLinkId ? expandedPaymentLinkId === link.id : undefined}

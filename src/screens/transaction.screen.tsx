@@ -47,7 +47,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation, useParams } from 'react-router-dom';
 import CoinTracking from 'src/components/cointracking';
@@ -340,7 +340,7 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
   const { isLoggedIn } = useSessionContext();
   const { getTransactionByUid, getTransactionRefund, setTransactionRefundTarget } = useTransaction();
   const { getRefund, setRefund } = useTransactionGuest();
-  const refetchTimeout = useRef<ReturnType<typeof setTimeout> | undefined>();
+  const refetchTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const [isLoading, setIsLoading] = useState(false);
   const [refundDetails, setRefundDetails] = useState<RefundDetails>();
@@ -354,8 +354,7 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
   const {
     control,
     handleSubmit,
-    trigger,
-    formState: { errors, isValid },
+    formState: { errors, isSubmitted },
   } = useForm<FormData>({ mode: 'onTouched', defaultValues: { iban: state?.newIban } });
 
   useEffect(() => {
@@ -616,20 +615,18 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
             </>
           )}
           {localError && <p className="text-dfxRed-100 text-center">{localError}</p>}
-          <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
-            <StyledButton
-              className="dfx-wallet-danger"
-              type="submit"
-              label={translate(
-                'general/actions',
-                transaction.state === TransactionState.FAILED ? 'Confirm refund' : 'Request refund',
-              )}
-              onClick={handleSubmit((data) => onSubmit(data))}
-              width={StyledButtonWidth.FULL}
-              disabled={!isValid}
-              isLoading={isLoading}
-            />
-          </SubmitReason>
+          <SubmitReason isSubmitted={isSubmitted} errors={errors} />
+          <StyledButton
+            className="dfx-wallet-danger"
+            type="submit"
+            label={translate(
+              'general/actions',
+              transaction.state === TransactionState.FAILED ? 'Confirm refund' : 'Request refund',
+            )}
+            onClick={handleSubmit((data) => onSubmit(data))}
+            width={StyledButtonWidth.FULL}
+            isLoading={isLoading}
+          />
         </StyledVerticalStack>
       </Form>
     </StyledVerticalStack>

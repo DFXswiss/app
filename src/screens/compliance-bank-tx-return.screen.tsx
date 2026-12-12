@@ -8,7 +8,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation, useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
@@ -72,9 +72,8 @@ export default function ComplianceBankTxReturnScreen(): JSX.Element {
   const {
     control,
     handleSubmit,
-    formState: { isValid, errors },
+    formState: { errors, isSubmitted },
     setValue,
-    trigger,
   } = useForm<FormData>({ mode: 'onTouched' });
 
   useEffect(() => {
@@ -262,17 +261,15 @@ export default function ComplianceBankTxReturnScreen(): JSX.Element {
             </div>
           )}
 
-          <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
-            <StyledButton
-              className="dfx-wallet-danger"
-              type="submit"
-              label={translate('general/actions', 'Confirm refund')}
-              onClick={handleSubmit(onSubmit)}
-              width={StyledButtonWidth.FULL}
-              disabled={!isValid}
-              isLoading={isSubmitting}
-            />
-          </SubmitReason>
+          <SubmitReason isSubmitted={isSubmitted} errors={errors} />
+          <StyledButton
+            className="dfx-wallet-danger"
+            type="submit"
+            label={translate('general/actions', 'Confirm refund')}
+            onClick={handleSubmit(onSubmit)}
+            width={StyledButtonWidth.FULL}
+            isLoading={isSubmitting}
+          />
 
           <StyledButton
             label={translate('general/actions', 'Cancel')}

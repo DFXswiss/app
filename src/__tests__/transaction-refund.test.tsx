@@ -536,7 +536,7 @@ async function fillBankCreditorFields(options?: { houseNumber?: string; name?: s
   changeAndBlur('creditorHouseNumber', houseNumber);
   changeAndBlur('creditorZip', '8000');
   changeAndBlur('creditorCity', 'Zurich');
-  selectDropdownOption('creditorCountry', 0);
+  selectDropdownOption('creditorCountry', 1);
 
   await waitFor(() => {
     expect(screen.getByTestId('creditorCountry-trigger')).toHaveTextContent('Switzerland');
@@ -856,7 +856,7 @@ describe('TransactionRefund onSubmit', () => {
     changeAndBlur('creditorHouseNumber', '3');
     changeAndBlur('creditorZip', '8001');
     changeAndBlur('creditorCity', 'Bern');
-    selectDropdownOption('creditorCountry', 0);
+    selectDropdownOption('creditorCountry', 1);
     await waitForSubmitEnabled('Confirm refund');
 
     await act(async () => {
@@ -1563,25 +1563,35 @@ describe('TransactionRefund country autofill', () => {
     },
   );
 
-  it('keeps the form invalid for an unknown country and names the empty field when the button is clicked', async () => {
+  it('keeps an unknown country empty and names the reason when the enabled button is clicked', async () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillAddressWithoutCountry();
 
     autofillCountry('Schwei');
 
+    // the button stays enabled and focusable; the click validates instead of sending
     const button = screen.getByRole('button', { name: 'Confirm refund' });
-    await waitFor(() => expect(button).toBeDisabled());
+    expect(button).toBeEnabled();
     expect(screen.getByTestId('creditorCountry-trigger')).toHaveTextContent('Select...');
-    expect(screen.queryByText('required')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId('submit-reason'));
+      fireEvent.click(button);
     });
 
     await waitFor(() => {
       expect(screen.getByTestId('creditorCountry-search-dropdown')).toHaveTextContent('required');
     });
+    expect(screen.getByRole('alert')).toHaveTextContent('Please complete the marked fields.');
     expect(mockSetGuestRefund).not.toHaveBeenCalled();
+
+    // choosing the country removes the hint and sends the refund
+    autofillCountry('Schweiz');
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(mockSetGuestRefund).toHaveBeenCalled());
   });
 });

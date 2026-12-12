@@ -135,14 +135,18 @@ describe('countryLabel', () => {
 });
 
 describe('sortCountries', () => {
-  it('keeps the order of the list in English or without a language', () => {
-    expect(sortCountries(LIST, 'en')).toEqual(LIST);
-    expect(sortCountries(LIST)).toEqual(LIST);
-    expect(sortCountries(LIST, 'en')).not.toBe(LIST);
+  it('sorts by the English name in English or without a language, whatever the list order', () => {
+    const shuffled = [CH, DE, CI, AT];
+    expect(sortCountries(shuffled, 'en').map((c) => c.symbol)).toEqual(['AT', 'CI', 'DE', 'CH']);
+    expect(sortCountries(shuffled, 'EN').map((c) => c.symbol)).toEqual(['AT', 'CI', 'DE', 'CH']);
+    expect(sortCountries(shuffled).map((c) => c.symbol)).toEqual(['AT', 'CI', 'DE', 'CH']);
+    expect(sortCountries(shuffled, '').map((c) => c.symbol)).toEqual(['AT', 'CI', 'DE', 'CH']);
+    expect(shuffled.map((c) => c.symbol)).toEqual(['CH', 'DE', 'CI', 'AT']);
   });
 
   it('sorts by the name in the app language', () => {
     expect(sortCountries([CH, AT, DE], 'de').map((c) => c.symbol)).toEqual(['DE', 'AT', 'CH']);
     expect(sortCountries([CH, AT, DE], 'fr').map((c) => c.symbol)).toEqual(['DE', 'AT', 'CH']);
+    expect(sortCountries([CH, AT, DE], 'it').map((c) => c.symbol)).toEqual(['AT', 'DE', 'CH']);
   });
 });

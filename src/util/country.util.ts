@@ -100,9 +100,8 @@ export function countryLabel(country: CountryWithNames, language?: string): stri
   return regionName(country.symbol, lang) ?? country.name;
 }
 
-/** The countries sorted by their label in the app language (English keeps the order of the list). */
+/** The countries sorted by their label in the app language (English without a language), whatever their list order. */
 export function sortCountries<T extends CountryWithNames>(list: readonly T[], language?: string): T[] {
-  const lang = language?.toLowerCase();
-  if (!lang || lang === 'en') return [...list];
+  const lang = language?.toLowerCase() || 'en';
   return [...list].sort((a, b) => countryLabel(a, lang).localeCompare(countryLabel(b, lang), lang));
 }

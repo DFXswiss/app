@@ -412,7 +412,7 @@ async function clickBackAndFlushReload() {
   });
 }
 
-async function fillContact(prefix: string, suffix: string, countryIndex = 0) {
+async function fillContact(prefix: string, suffix: string, countryIndex = 1) {
   await typeField(`${prefix}.firstName`, `First${suffix}`);
   await typeField(`${prefix}.lastName`, `Last${suffix}`);
   await typeField(`${prefix}.street`, `Main ’Street${suffix}`);
@@ -661,20 +661,18 @@ describe('KycScreen signatory power data', () => {
 });
 
 describe('KycScreen beneficial owner data', () => {
-  it('names the missing answer when the disabled Next is clicked', async () => {
+  it('names the missing answer when Next is clicked, without a hint on the step that follows a valid one', async () => {
     await renderStep('BeneficialOwner', { url: 'step-url', type: 'Browser', additionalInfo: {} });
     jest.useFakeTimers();
     await pick('ownerCount', 0);
     await clickNextAndFlushReload();
     expect(screen.getByText('Is the account holder the managing director?')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
-    expect(screen.queryByText('error:required')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('submit-reason'));
-    });
+    await clickNext();
 
     expect(await screen.findByText('error:required', undefined, { timeout: 10000 })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Please complete the marked fields.');
     expect(mockSetBeneficialData).not.toHaveBeenCalled();
   });
 
@@ -698,7 +696,7 @@ describe('KycScreen beneficial owner data', () => {
       '[true,true,true,false,false,true,false]',
     );
 
-    await fillContact('director', '0', 1);
+    await fillContact('director', '0', 0);
     await clickNext();
 
     expect(mockSetBeneficialData).toHaveBeenCalledWith('TESTCODE', 'step-url', {
@@ -737,7 +735,7 @@ describe('KycScreen beneficial owner data', () => {
     await fillContact('owners.0', '0');
     await clickNextAndFlushReload();
     expect(screen.getByText('Beneficial owner 2/2')).toBeInTheDocument();
-    await fillContact('owners.1', '1', 1);
+    await fillContact('owners.1', '1', 0);
     await clickNext();
 
     expect(mockSetBeneficialData).toHaveBeenCalledWith('TESTCODE', 'step-url', {

@@ -2,10 +2,10 @@ const mockGetTransactionRefundData = jest.fn();
 const mockChargebackTransaction = jest.fn();
 const mockSetValue = jest.fn();
 const mockReset = jest.fn();
-const mockTrigger = jest.fn();
 
 let mockFormData: Record<string, unknown> = {};
-let mockIsValid = true;
+let mockIsSubmitted = false;
+let mockErrors: Record<string, unknown> = {};
 let mockAllowedCountries: ReadonlyArray<{ symbol: string; name: string }> | undefined = [];
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -78,10 +78,9 @@ jest.mock('react-hook-form', () => ({
   useForm: () => ({
     control: {},
     handleSubmit: (submit: (data: Record<string, unknown>) => void) => () => submit(mockFormData),
-    formState: { isValid: mockIsValid, errors: {} },
+    formState: { isSubmitted: mockIsSubmitted, errors: mockErrors },
     setValue: mockSetValue,
     reset: mockReset,
-    trigger: mockTrigger,
   }),
 }));
 
@@ -155,7 +154,8 @@ describe('ChargebackModal', () => {
       creditorCity: 'Berlin',
       creditorCountry: { symbol: 'DE', name: 'Germany' },
     };
-    mockIsValid = true;
+    mockIsSubmitted = false;
+    mockErrors = {};
     mockAllowedCountries = [{ symbol: 'DE', name: 'Germany' }];
     mockGetTransactionRefundData.mockResolvedValue(refundData);
     mockChargebackTransaction.mockResolvedValue(undefined);
@@ -402,20 +402,18 @@ describe('ChargebackModal', () => {
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
-  it('keeps Confirm refund disabled when the form is invalid', async () => {
-    mockIsValid = false;
+  it('keeps Confirm refund enabled and shows no hint before a submit attempt', async () => {
     renderModal();
-    expect(await screen.findByRole('button', { name: 'Confirm refund' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Confirm refund' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('validates the form when the disabled Confirm refund is clicked, so the invalid fields show their reason', async () => {
-    mockIsValid = false;
+  it('announces the marked fields after a submit attempt left field errors', async () => {
+    mockIsSubmitted = true;
+    mockErrors = { creditorCountry: { type: 'required', message: 'required' } };
     renderModal();
-    await screen.findByRole('button', { name: 'Confirm refund' });
 
-    fireEvent.click(screen.getByTestId('submit-reason'));
-
-    expect(mockTrigger).toHaveBeenCalledTimes(1);
-    expect(mockChargebackTransaction).not.toHaveBeenCalled();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Please complete the marked fields.');
+    expect(screen.getByRole('button', { name: 'Confirm refund' })).toBeEnabled();
   });
 });

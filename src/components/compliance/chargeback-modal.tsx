@@ -11,7 +11,7 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';
@@ -76,10 +76,9 @@ export function ChargebackModal({
   const {
     control,
     handleSubmit,
-    formState: { isValid, errors },
+    formState: { errors, isSubmitted },
     setValue,
     reset,
-    trigger,
   } = useForm<ChargebackFormData>({ mode: 'onTouched' });
 
   useEffect(() => {
@@ -339,22 +338,20 @@ export function ChargebackModal({
                     color={StyledButtonColor.STURDY_WHITE}
                     disabled={isSubmitting}
                   />
-                  <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
-                    <StyledButton
-                      className="dfx-wallet-danger"
-                      type="submit"
-                      label={translate('general/actions', 'Confirm refund')}
-                      onClick={handleSubmit(onSubmit)}
-                      width={StyledButtonWidth.FULL}
-                      disabled={
-                        !isValid ||
-                        (manualAmount !== '' &&
-                          (parseFloat(manualAmount) <= 0 || parseFloat(manualAmount) > refundData.inputAmount))
-                      }
-                      isLoading={isSubmitting}
-                    />
-                  </SubmitReason>
+                  <StyledButton
+                    className="dfx-wallet-danger"
+                    type="submit"
+                    label={translate('general/actions', 'Confirm refund')}
+                    onClick={handleSubmit(onSubmit)}
+                    width={StyledButtonWidth.FULL}
+                    disabled={
+                      manualAmount !== '' &&
+                      (parseFloat(manualAmount) <= 0 || parseFloat(manualAmount) > refundData.inputAmount)
+                    }
+                    isLoading={isSubmitting}
+                  />
                 </div>
+                <SubmitReason isSubmitted={isSubmitted} errors={errors} />
               </StyledVerticalStack>
             </Form>
           </StyledVerticalStack>

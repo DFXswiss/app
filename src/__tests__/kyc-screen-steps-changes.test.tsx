@@ -585,16 +585,17 @@ describe('KycScreen address change', () => {
     expect(screen.getByTestId('address.country-match-empty')).toHaveTextContent('false');
   });
 
-  it('names the missing fields when the disabled Next is clicked', async () => {
+  it('names the missing fields when Next is clicked', async () => {
     await renderStep('AddressChange');
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
     expect(screen.queryByText('error:required')).not.toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId('submit-reason'));
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     });
 
     expect((await screen.findAllByText('error:required', undefined, { timeout: 10000 })).length).toBeGreaterThan(0);
+    expect(screen.getByRole('alert')).toHaveTextContent('Please complete the marked fields.');
     expect(mockSetAddressChangeData).not.toHaveBeenCalled();
   });
 

@@ -6,11 +6,11 @@ const mockGoBack = jest.fn();
 const mockUseComplianceGuard = jest.fn();
 const mockTranslate = jest.fn((ns: string, key: string) => key);
 const mockSetValue = jest.fn();
-const mockTrigger = jest.fn();
 
 let mockLocationState: unknown = undefined;
 let mockRouteId: string | undefined = '9002';
-let mockIsValid = true;
+let mockIsSubmitted = false;
+let mockErrors: Record<string, unknown> = {};
 let mockAllowedCountries: ReadonlyArray<{ symbol: string; name: string }> = [{ symbol: 'DE', name: 'Germany' }];
 let mockFormData = {
   iban: 'DE89370400440532013000',
@@ -58,9 +58,8 @@ jest.mock('react-hook-form', () => ({
   useForm: () => ({
     control: {},
     handleSubmit: (fn: (data: unknown) => void) => () => fn(mockFormData),
-    formState: { isValid: mockIsValid, errors: {} },
+    formState: { isSubmitted: mockIsSubmitted, errors: mockErrors },
     setValue: mockSetValue,
-    trigger: mockTrigger,
   }),
 }));
 
@@ -144,7 +143,8 @@ describe('ComplianceBankTxReturnScreen', () => {
     jest.clearAllMocks();
     mockLocationState = undefined;
     mockRouteId = '9002';
-    mockIsValid = true;
+    mockIsSubmitted = false;
+    mockErrors = {};
     mockAllowedCountries = [{ symbol: 'DE', name: 'Germany' }];
     mockFormData = {
       iban: 'DE89370400440532013000',
@@ -299,22 +299,20 @@ describe('ComplianceBankTxReturnScreen', () => {
     expect(bannerWithoutAsset).not.toHaveTextContent('95 EUR');
   });
 
-  it('disables Confirm refund while the creditor form is invalid', async () => {
-    mockIsValid = false;
+  it('keeps Confirm refund enabled and shows no hint before a submit attempt', async () => {
     render(<ComplianceBankTxReturnScreen />);
 
-    expect(await screen.findByRole('button', { name: 'Confirm refund' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Confirm refund' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('validates the form when the disabled Confirm refund is clicked, so the invalid fields show their reason', async () => {
-    mockIsValid = false;
+  it('announces the marked fields after a submit attempt left field errors', async () => {
+    mockIsSubmitted = true;
+    mockErrors = { creditorCountry: { type: 'required', message: 'required' } };
     render(<ComplianceBankTxReturnScreen />);
-    await screen.findByRole('button', { name: 'Confirm refund' });
 
-    fireEvent.click(screen.getByTestId('submit-reason'));
-
-    expect(mockTrigger).toHaveBeenCalledTimes(1);
-    expect(mockChargebackTransaction).not.toHaveBeenCalled();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Please complete the marked fields.');
+    expect(screen.getByRole('button', { name: 'Confirm refund' })).toBeEnabled();
   });
 
   it('maps already-charged-back API errors to plain language', async () => {

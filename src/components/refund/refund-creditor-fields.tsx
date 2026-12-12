@@ -1,5 +1,5 @@
 import { StyledHorizontalStack, StyledInput, StyledSearchDropdown } from '@dfx.swiss/react-components';
-import { MutableRefObject } from 'react';
+import { MutableRefObject, type JSX } from 'react';
 import { Control, FieldError } from 'react-hook-form';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useCountryField } from 'src/hooks/country-field.hook';

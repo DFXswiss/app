@@ -12,7 +12,7 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { SubmitReason } from 'src/components/submit-reason';
@@ -67,8 +67,7 @@ export default function SepaManualScreen(): JSX.Element {
     control,
     handleSubmit,
     reset,
-    trigger,
-    formState: { isValid, errors },
+    formState: { errors, isSubmitted },
   } = useForm<ManualBankTxForm>({
     mode: 'onChange',
     defaultValues: {
@@ -248,15 +247,13 @@ export default function SepaManualScreen(): JSX.Element {
           </div>
         )}
 
-        <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
-          <StyledButton
-            label={translate('general/actions', 'Upload')}
-            onClick={handleSubmit(onSubmit)}
-            width={StyledButtonWidth.FULL}
-            disabled={!isValid}
-            isLoading={isUploading}
-          />
-        </SubmitReason>
+        <SubmitReason isSubmitted={isSubmitted} errors={errors} />
+        <StyledButton
+          label={translate('general/actions', 'Upload')}
+          onClick={handleSubmit(onSubmit)}
+          width={StyledButtonWidth.FULL}
+          isLoading={isUploading}
+        />
       </StyledVerticalStack>
     </Form>
   );
