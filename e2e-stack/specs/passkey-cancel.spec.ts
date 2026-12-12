@@ -65,7 +65,7 @@ function lastSegment(page: Page): string {
   return decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
 }
 
-type Outbox ={ txid: string; status: string; replaces_txid: string | null; amount: string; fee: string };
+type Outbox = { txid: string; status: string; replaces_txid: string | null; amount: string; fee: string };
 
 const outbox = (accountId: string) =>
   walletDb<Outbox>(
