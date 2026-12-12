@@ -905,12 +905,15 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    language and an invitation that waits for the first sign-in). The passkey wallet (this app and `@dfx.swiss/wallet`
    as the app uses it) reads it from there and writes it there.
 2. The device is the frontend (rendering, collecting the user's intent, showing what the APIs return) and the manager
-   of the private keys. It may keep something only when a function cannot work without it on the device: every place
-   it keeps is named in item 4 with the reason "required, because …". Every other place is not allowed: not in
-   `localStorage`, `sessionStorage`, IndexedDB, a cookie, Cache Storage, a service worker, the URL or history state of
-   the browser, or any other store that outlives the page. A pull request that needs a new place adds it to item 4
-   with its reason; it is rejected when the function could work without it, for example because wallet-api or the DFX
-   API can hold the datum.
+   of the private keys. This item and items 4 to 6 cover the passkey wallet and its DFX account: the places pull
+   request #1920 lists, among them the app-wide places the wallet shares (the DFX session, the link parameters, the
+   language and the chunk reload time), and every place the wallet adds; the storage of the app's other screens is
+   outside this rule. For the wallet, the device may keep something only when a function cannot work without it on the
+   device, and every such place is named in item 4 with the reason "required, because …". Every other place is not
+   allowed: not in `localStorage`, `sessionStorage`, IndexedDB, a cookie, Cache Storage, a service worker, the URL or
+   history state of the browser, or any other store that outlives the page. A pull request that needs a new place adds
+   it to item 4 with its reason; it is rejected when the function could work without it, for example because wallet-api
+   or the DFX API can hold the datum.
 3. The seed and the private keys stay on the device and never leave it; wallet-api holds of them only ciphertexts made
    on the device, without the key to them (see [Where the logic lives](#where-the-logic-lives)).
 4. The places the device keeps, each required for the reason given, with exactly the content named and nothing more
@@ -928,8 +931,8 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
-   - The passkeys of this browser (`localStorage` key `dfx.wallet.credentials.v1.<rpId>`, with the `.<env>` suffix for
-     a STG or DEV build on localhost): the credential id, the RP ID, the state and the creation of each passkey, public
+   - The passkeys of this browser (`localStorage` key `dfx.wallet.credentials.v1.<rpId>`, for a STG or DEV build on
+     localhost `dfx.wallet.credentials.v1.<env>.<rpId>`): the credential id, the RP ID, the state and the creation of each passkey, public
      data only. Required, because a registration must exclude the passkeys this browser already holds
      (`excludeCredentials`) before any session exists, and no server can name them before the sign-in.
    - The DFX session (`localStorage` keys `dfx.authenticationToken` and `dfx.srv.activeWallet`): the access token of
@@ -942,8 +945,8 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      a link or partner integration (for example `wallet`, `refcode`, `blockchain` or the asset of a flow). Required,
      because the flow a link configures must outlive a reload and the sign-in, which may leave the page (a mail link, a
      KYC step); they hold no wallet datum, and a logout or a launch removes them as today.
-   - The key of a pending invitation: only the random key the DFX API returns for the invitation it keeps until the
-     first sign-in, never the invitation itself. Required, because the invitation must be found again from the link to
+   - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, switch `walletPendingInvite`): only the
+     random key the DFX API returns for the invitation it keeps until the first sign-in, never the invitation itself. Required, because the invitation must be found again from the link to
      the first sign-in, before any account exists; the device deletes the key after the sign-in, and whether the
      invitation was redeemed is an answer of the DFX API.
    - The app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and
@@ -978,7 +981,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    - archive, names and currency: #1930 (switch `walletDataCentral`), on DFXswiss/wallet-api#145 (switches
      `walletSettings`, `walletNames`) and DFXswiss/packages#334;
    - language: #1927 (switch `languageFromAccount`);
-   - invitation: DFXswiss/backend#6886 and the app's pull request that uses it;
+   - invitation: the app's pull request with switch `walletPendingInvite`, on DFXswiss/backend#6886;
    - transaction id: #1931 (switch `walletOpaqueTxIds`), on DFXswiss/wallet-api#146 (switch `opaqueHistoryIds`) and
      DFXswiss/packages#334;
    - offline display cache (item 5): #1928 (switch `walletOfflineView`).
