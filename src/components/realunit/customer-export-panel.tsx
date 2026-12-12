@@ -20,7 +20,8 @@ export function CustomerExportPanel(): JSX.Element {
     setIsLoading(true);
     setError(undefined);
     exportCustomers(from, to)
-      .catch((e: Error) => setError(e.message ?? 'Unknown error'))
+      // an empty message (a proxy's error page over HTTP/2 has no status text) still shows the hint
+      .catch((e: Error) => setError(e.message || 'Unknown error'))
       .finally(() => setIsLoading(false));
   }
 

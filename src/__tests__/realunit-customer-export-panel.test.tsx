@@ -53,7 +53,8 @@ describe('CustomerExportPanel', () => {
     let fail: (reason: unknown) => void = () => undefined;
     mockExport
       .mockRejectedValueOnce(new Error('Daily limit reached'))
-      .mockReturnValueOnce(new Promise<void>((_resolve, reject) => (fail = reject)));
+      .mockReturnValueOnce(new Promise<void>((_resolve, reject) => (fail = reject)))
+      .mockRejectedValueOnce(new Error(''));
     period('2026-12-01', '2026-12-31');
 
     fireEvent.click(button());
@@ -62,6 +63,11 @@ describe('CustomerExportPanel', () => {
     fireEvent.click(button());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fail({});
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unknown error');
+
+    // a refusal without a message text
+    fireEvent.click(button());
+    await waitFor(() => expect(mockExport).toHaveBeenCalledTimes(3));
     expect(await screen.findByRole('alert')).toHaveTextContent('Unknown error');
   });
 });

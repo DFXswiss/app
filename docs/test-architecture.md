@@ -238,11 +238,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   the clerk's verified name, while the deactivation by the RealUnit role, Marketing and a plain User answers `403` and
   leaves the row and the support log unchanged; `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
-  confirming a payment works, and not that the compliance search, list or screening works. The customer export downloads its CSV for Compliance from the real API for a period without
-  customers (`/realunit/compliance downloads the customer export of a period`) and shows the API's refusal of a period that
-  ends before it starts: a green run proves the route, the role, the column names and the refusal, not the staff
-  audit row (DFXswiss/backend `realunit-staff-audit.customer-flow.spec.ts` proves it) and not which customers a file
-  holds.
+  confirming a payment works, and not that the compliance search, list or screening works. The customer export
+  downloads its CSV for Compliance from the real API for a period without customers (`/realunit/compliance downloads
+the customer export of a period`) and shows the API's refusal of a period that ends before it starts: a green run
+  proves the route, the role, the column names and the refusal, not the staff audit row (DFXswiss/backend
+  `realunit-staff-audit.customer-flow.spec.ts` proves it) and not which customers a file holds.
 - **The RealUnit holders list and holder count have no full-stack case with data.**
   `GET /v1/realunit/admin/holders` (RealUnitAdminController) and `GET /v1/realunit/admin/stats/holders`
   (RealUnitStatsController) are mounted but read the RealUnit graph, which the e2e API has no URL for, so they answer
