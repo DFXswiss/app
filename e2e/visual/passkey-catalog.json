@@ -1097,7 +1097,7 @@
       "id": "desk-send-amount",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount",
-      "description": "Amount with the available sats (desktop)"
+      "description": "Amount in BTC with the available BTC, walletBtcAmount on (desktop)"
     },
     {
       "id": "desk-send-amount-21",
@@ -1110,6 +1110,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-empty",
       "description": "Amount without a value (desktop)"
+    },
+    {
+      "id": "desk-send-amount-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-sats",
+      "description": "Amount in sats after the unit button, walletBtcAmount on (desktop)"
     },
     {
       "id": "desk-send-bank-error",
@@ -1140,6 +1146,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-done",
       "description": "Payment sent (desktop)"
+    },
+    {
+      "id": "desk-send-done-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-done-sats",
+      "description": "Payment sent with the amount in sats, walletBtcAmount on (desktop)"
     },
     {
       "id": "desk-send-error",
@@ -1206,6 +1218,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-fast",
       "description": "Review with the Fast fee (desktop)"
+    },
+    {
+      "id": "desk-send-review-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-sats",
+      "description": "Check the payment with the amount in sats, walletBtcAmount on (desktop)"
     },
     {
       "id": "desk-send-review-sending",
@@ -1301,7 +1319,7 @@
       "id": "phone-send-amount",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount",
-      "description": "Amount with the available sats (phone)"
+      "description": "Amount in BTC with the available BTC, walletBtcAmount on (phone)"
     },
     {
       "id": "phone-send-amount-21",
@@ -1314,6 +1332,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-empty",
       "description": "Amount without a value (phone)"
+    },
+    {
+      "id": "phone-send-amount-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-sats",
+      "description": "Amount in sats after the unit button, walletBtcAmount on (phone)"
     },
     {
       "id": "phone-send-amount-h560",
@@ -1374,6 +1398,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done",
       "description": "Payment sent (phone)"
+    },
+    {
+      "id": "phone-send-done-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done-sats",
+      "description": "Payment sent with the amount in sats, walletBtcAmount on (phone)"
     },
     {
       "id": "phone-send-done-h560",
@@ -1458,6 +1488,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-h667",
       "description": "Review, 667 px high (phone)"
+    },
+    {
+      "id": "phone-send-review-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-sats",
+      "description": "Check the payment with the amount in sats, walletBtcAmount on (phone)"
     },
     {
       "id": "phone-send-review-sending",
@@ -1584,6 +1620,96 @@
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sending",
       "description": "A payment wallet-api still sends, on its transaction page"
+    },
+    {
+      "id": "home-outgoing-cancel",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel",
+      "description": "Cancel payment under a payment wallet-api can cancel, on the home page (walletBitcoinCancel)"
+    },
+    {
+      "id": "tx-cancel-review",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review",
+      "description": "The review of a cancellation: what comes back, the new network fee and the fee paid so far"
+    },
+    {
+      "id": "home-outgoing-cancelling",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling",
+      "description": "A payment being cancelled (Cancelling…) and a cancelled payment (Cancelled), on the home page"
+    },
+    {
+      "id": "tx-cancel-preparing",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-preparing",
+      "description": "Preparing the cancellation… while wallet-api prepares it"
+    },
+    {
+      "id": "tx-cancel-submit-refused",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-submit-refused",
+      "description": "wallet-api refused the signed cancellation with a final refusal: not sent, no Try again"
+    },
+    {
+      "id": "tx-cancel-may-be-sent",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-may-be-sent",
+      "description": "The submit of the cancellation got no clear answer: it may have been sent, Try again submits the same one"
+    },
+    {
+      "id": "tx-cancel-submit-retryable",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-submit-retryable",
+      "description": "wallet-api refused the signed cancellation for now (retryable): not sent, with Try again"
+    },
+    {
+      "id": "tx-cancel-expired",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-expired",
+      "description": "The prepared cancellation expired before its submit: nothing was sent"
+    },
+    {
+      "id": "tx-cancel-sending",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-sending",
+      "description": "Sending the cancellation… after the user confirmed it"
+    },
+    {
+      "id": "tx-cancel-sent",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-sent",
+      "description": "The transaction page after the cancellation was submitted"
+    },
+    {
+      "id": "tx-cancel-error",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-error",
+      "description": "wallet-api refused the cancellation, in the words of the wallet"
+    },
+    {
+      "id": "tx-cancel-pending",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-pending",
+      "description": "A cancellation wallet-api still sends or that waits for a block"
+    },
+    {
+      "id": "tx-cancelled",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancelled",
+      "description": "A payment whose cancellation is in a block, with the refund"
+    },
+    {
+      "id": "tx-cancel-confirmed-first",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-confirmed-first",
+      "description": "A payment that reached a block before its cancellation"
+    },
+    {
+      "id": "tx-cancel-failed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-failed",
+      "description": "A cancellation the Bitcoin network refused, with Cancel payment again"
     },
     {
       "id": "trade-buy-connecting",

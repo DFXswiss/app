@@ -1125,6 +1125,16 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The `/wallet/tx/:txid` case opens a synthetic 64-character txid without a passkey session and checks only that the unlock form appears on that URL. A green run of it does not prove that a login on that URL opens the transaction page or the not-found state against real data; `e2e-stack/specs/passkey-wallet.spec.ts` opens the page of a real regtest payment from the history.
 - **`src/__tests__/passkey-transfer.test.tsx`: send callback substitute.**
   The send callback is a test function that calls `confirm` with a fixed summary, and the resubmit callback is a `jest.fn`; a failed submit is an `Error` with the `code` (`submit-unknown`, `submit-refused`), a placeholder `prepared` and `signed`, and for a refusal a cause with a fixed message; a refusal for missing funds is an `Error` with wallet-api's code `InsufficientFunds` and a placeholder message. A green run proves the review, confirm, back, error, Try again and result states of the panel, and that Try again calls the resubmit with the kept failure and never the send callback again; it does not prove that the SDK verified the summary, signed the PSBT, that wallet-api broadcast it, or that the published SDK throws exactly that shape.
+- **`src/__tests__/passkey-send-amount-unit.test.tsx`: settings and send callback substitutes.**
+  The settings context is a stub whose `locale` the test sets (`en-US`, `de-DE`, `fr-FR`, `it-IT`) and whose
+  `translate` returns the English text; `navigator.languages` is a getter the test sets (the browser's languages); the send and resubmit callbacks are test functions that call `confirm` with a
+  fixed summary, and the switch `walletBtcAmount` is set by the test. A green run proves that the panel turns the
+  user's BTC or sats text into the whole sats it hands the send callback, which unit it shows on the amount step,
+  the review and the result, and how it converts the text on a unit change; it does not prove the language the real
+  settings context chooses, the languages a real browser names or the separator a real device keypad offers, that wallet-api receives those sats (the full-stack case
+  `e2e-stack/specs/passkey-wallet.spec.ts`, «a payment is prepared by wallet-api…», does on the loc build: it types
+  `0.00015` BTC, switches to sats and back with the unit button, and finds exactly 15000 sats in wallet-api's outbox
+  and in the mempool output to the destination), or the switch's value in any environment.
 - **`src/__tests__/passkey-transfer.test.tsx`: clipboard-hook substitute.**
   `useClipboard` is a stub whose `copy` is a `jest.fn` and whose `isCopying` is a test-controlled flag; one case sets it to `true` to show the «Copied» label. A green run does not prove that the real hook writes the address to a clipboard, nor when it sets or clears `isCopying` (that hook is tested in `src/__tests__/clipboard.hook.test.ts`).
 - **`src/__tests__/passkey-payment.test.ts` and `src/__tests__/tx-helper-passkey.test.ts`: BitcoinSend substitute.**
@@ -1226,7 +1236,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   from the passkey wallet is not exercised at all (see above): the stack's API offers no Bitcoin sale on regtest, so
   neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,
   `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
-  documented answers. A reload that keeps the wallet (switch `walletReload`) runs in
+  documented answers. Cancel payment (switch `walletBitcoinCancel`) runs in `e2e-stack/specs/passkey-cancel.spec.ts` on
+  the DEV build against wallet-api in DEV, the one wallet-api of the harness with `bitcoinCancel` on: the replacement
+  replaces the payment in the mempool and in a block, Keep payment releases the prepared cancellation, a cancellation
+  whose submit got no answer (wallet-api cut off behind front-api) is submitted again with Try again and queued once,
+  and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
+  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
+  `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
   harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the
   passkey and nothing of the words is kept. The DEV case of a session wallet-api ended sets `expires_at` of that

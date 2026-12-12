@@ -62,6 +62,18 @@ export const PASSKEY_ERROR_LOGIN_MISMATCH = 'The DFX login request does not matc
 export const PASSKEY_ERROR_PASSWORD_WRONG = 'This password is not correct.';
 export const PASSKEY_ERROR_PASSWORD_TOO_SHORT = 'The password needs at least {{min}} characters.';
 export const PASSKEY_ERROR_PASSWORD_RATE_LIMITED = 'Too many attempts. Please wait a while and try again.';
+// Cancel payment (feature walletBitcoinCancel): wallet-api's refusals of the cancellation and the device's own check.
+export const PASSKEY_ERROR_CANCEL_NOT_POSSIBLE = 'This payment can no longer be cancelled.';
+export const PASSKEY_ERROR_CANCEL_CONFIRMED = 'This payment is already confirmed and can no longer be cancelled.';
+export const PASSKEY_ERROR_CANCEL_NOT_SENT_YET = 'This payment is still being sent. Please try again in a minute.';
+export const PASSKEY_ERROR_CANCEL_PENDING = 'A cancellation of this payment is already being sent.';
+export const PASSKEY_ERROR_CANCEL_DESCENDANTS =
+  'Another payment already spends an output of this payment. Please wait until it is confirmed.';
+export const PASSKEY_ERROR_CANCEL_TOO_SMALL =
+  'This payment is too small to cancel: the network fee would take all of it.';
+export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The amount is back in your wallet.';
+export const PASSKEY_ERROR_CANCEL_MISMATCH =
+  'The prepared cancellation does not pay back to this wallet. Nothing was signed.';
 
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
@@ -101,6 +113,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   BroadcastFailed: PASSKEY_ERROR_NOT_SENT,
   BroadcastRejected: PASSKEY_ERROR_NOT_SENT,
   ChainNotSynced: PASSKEY_ERROR_SYNCING,
+  CancelNotAffordable: PASSKEY_ERROR_CANCEL_TOO_SMALL,
+  CancelPending: PASSKEY_ERROR_CANCEL_PENDING,
   ChainSyncStale: PASSKEY_ERROR_SYNCING,
   ChallengeInvalid: null,
   // A passkey begin waited too long for its lock (503 with Retry-After: 2); nothing was stored.
@@ -189,6 +203,14 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WalletDataNotFound: null,
   WalletFamilyDisabled: PASSKEY_ERROR_UNAVAILABLE,
   WalletListNotFound: null,
+  // The cancel route (wallet-api feature bitcoinCancel, DFXswiss/packages#327); PaymentCancelled also answers a repeat
+  // submit of a payment whose cancellation is in a block.
+  PaymentCancelled: PASSKEY_ERROR_PAYMENT_CANCELLED,
+  PaymentConfirmed: PASSKEY_ERROR_CANCEL_CONFIRMED,
+  PaymentHasDescendants: PASSKEY_ERROR_CANCEL_DESCENDANTS,
+  PaymentNotBroadcast: PASSKEY_ERROR_CANCEL_NOT_SENT_YET,
+  PaymentNotCancellable: PASSKEY_ERROR_CANCEL_NOT_POSSIBLE,
+  PaymentNotFound: PASSKEY_ERROR_CANCEL_NOT_POSSIBLE,
   // Listed by @dfx.swiss/core 1.0.0-beta.2. prepare answers PaymentUnresolved while an earlier payment of the account
   // is still being sent; submit answers PaymentNotSubmitted when the signed transaction never arrived (nothing sent).
   PaymentNotSubmitted: PASSKEY_ERROR_NOT_SENT,
@@ -264,6 +286,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   'amount-below-dust': PASSKEY_ERROR_DUST,
   'async-key-use': null,
+  'cancel-mismatch': PASSKEY_ERROR_CANCEL_MISMATCH,
   'ceremony-cancelled': PASSKEY_ERROR_NOT_CONFIRMED,
   'ceremony-superseded': PASSKEY_ERROR_NOT_CONFIRMED,
   'chain-unavailable': PASSKEY_ERROR_UNAVAILABLE,

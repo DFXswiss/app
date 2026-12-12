@@ -5,11 +5,18 @@ import { useClipboard } from '../../../hooks/clipboard.hook';
 import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
 import {
+  amountSats,
+  amountText,
   bitcoinAddressHint,
-  parseSats,
+  browserLanguages,
+  btcText,
+  decimalSeparator,
   RECEIVE_PENDING,
   receiveAddress as bitcoinReceiveAddress,
   shortMiddle,
+  switchAmountUnit,
+  typedSeparator,
+  type AmountUnit,
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
 import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
@@ -67,8 +74,12 @@ export interface SendFees {
 
 export interface SendInput {
   destination: string;
+  // Whole sats as a decimal string, or 'max'. wallet-api receives only this amount, never the unit below.
   amount: string;
   feeRate: SendFeeRate;
+  // The unit the user typed the amount in (switch walletBtcAmount), so review and result show it in that unit also
+  // after the panel mounts again. Only the panel reads it; it is not part of the request to wallet-api.
+  unit?: AmountUnit;
 }
 
 // The prepared payment as wallet-api returned it and the SDK verified it. Amounts are whole sats.
@@ -180,6 +191,9 @@ function paddedColumn(panel: HTMLElement, scroll: HTMLElement): HTMLElement | nu
   }
   return null;
 }
+
+// The left padding of the amount input without the unit button (wallet-transfer.css, `.passkey-amount-field input`).
+const AMOUNT_EDGE_PX = 12;
 
 function paddingPx(value: string): number {
   const parsed = Number.parseFloat(value);
@@ -830,9 +844,19 @@ export function PasskeySendPanel({
   const [destination, setDestination] = useState(progress?.review.destination ?? '');
   const [manualOpen, setManualOpen] = useState(false);
   const [entry, setEntry] = useState('');
-  const [amount, setAmount] = useState(
-    progress === undefined || progress.input.amount === 'max' ? '' : progress.input.amount,
+  // With walletBtcAmount the user types the amount in BTC (the default) or sats; without it in sats only. The text
+  // stays the user's own; only the whole sats it names go to wallet-api.
+  const btcAmount = FeatureFlags.walletBtcAmount;
+  // Shown texts use the app language's separator; typed text may also use the comma of the browser's languages.
+  const separator = decimalSeparator(locale);
+  const typed = typedSeparator([locale, ...browserLanguages()]);
+  const inputUnit = (input: SendInput): AmountUnit => (btcAmount ? (input.unit ?? 'btc') : 'sats');
+  const inputText = (input: SendInput): string =>
+    input.amount === 'max' ? '' : amountText(input.amount, inputUnit(input), separator);
+  const [unit, setUnit] = useState<AmountUnit>(() =>
+    progress === undefined ? (btcAmount ? 'btc' : 'sats') : inputUnit(progress.input),
   );
+  const [amount, setAmount] = useState(() => (progress === undefined ? '' : inputText(progress.input)));
   const [sendMax, setSendMax] = useState(progress?.input.amount === 'max');
   const [feeRate, setFeeRate] = useState<SendFeeRate>(progress?.input.feeRate ?? 'normal');
   // Switch walletCustomFee: a fourth fee option "Custom" with a field for a whole number of sat/vB. `customOpen` is
@@ -896,7 +920,8 @@ export function PasskeySendPanel({
       stopScan();
       restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
-      setAmount(progress.input.amount === 'max' ? '' : progress.input.amount);
+      setUnit(inputUnit(progress.input));
+      setAmount(inputText(progress.input));
       setReview(progress.review);
       setResult(progress.result);
       setSendError(undefined);
@@ -906,7 +931,8 @@ export function PasskeySendPanel({
       stopScan();
       restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
-      setAmount(progress.input.amount === 'max' ? '' : progress.input.amount);
+      setUnit(inputUnit(progress.input));
+      setAmount(inputText(progress.input));
       setReview(progress.review);
       setResult(undefined);
       setSendError(progress.error);
@@ -933,8 +959,22 @@ export function PasskeySendPanel({
     };
   }, []);
 
-  const satsAmount = sendMax ? 'max' : parseSats(amount);
+  const satsAmount = sendMax ? 'max' : amountSats(amount, unit, typed);
   const canContinue = destination.trim() !== '' && satsAmount !== undefined && stage === 'amount';
+  // The unit is passed along only with the switch on, so a request without it stays as it was.
+  const unitInput = btcAmount ? { unit } : {};
+
+  // Amounts of wallet-api (whole sats) in the unit the user chose; anything that is no whole number stays in sats.
+  function shownAmount(sats: number | string): string {
+    const btc = unit === 'btc' ? btcText(sats, separator) : undefined;
+    return btc === undefined ? `${sats} ${t('sats')}` : `${btc} BTC`;
+  }
+
+  function switchUnit(): void {
+    const next: AmountUnit = unit === 'btc' ? 'sats' : 'btc';
+    setAmount(switchAmountUnit(amount, unit, next, separator, typed));
+    setUnit(next);
+  }
 
   const goToScanRef = useRef(goToScan);
   const backToAmountRef = useRef(backToAmount);
@@ -978,6 +1018,7 @@ export function PasskeySendPanel({
     const input = amountInputRef.current;
     if (!input) return;
     const fit = (): void => {
+      input.style.removeProperty('padding-left');
       const style = getComputedStyle(input);
       const room =
         input.clientWidth -
@@ -996,6 +1037,10 @@ export function PasskeySendPanel({
         size -= 2;
         input.style.fontSize = `${size}px`;
       }
+      // Beside the unit button the input keeps the button's room on the left as well, so the digits stay centred.
+      // Text that does not fit even at 16px gives that room up: the digits then reach from the left edge to the
+      // button and never run under it.
+      if (input.scrollWidth > input.clientWidth) input.style.paddingLeft = `${AMOUNT_EDGE_PX}px`;
     };
     fit();
     // The fit writes only font-size. A height-only notice must not refit, or the next notice would loop.
@@ -1011,7 +1056,7 @@ export function PasskeySendPanel({
       observer.observe(input);
     }
     return () => observer?.disconnect();
-  }, [amount, sendMax, stage]);
+  }, [amount, sendMax, stage, unit]);
 
   // The fee of a payment the page shows again (its outcome arrived after a remount): a custom rate opens its option.
   function restoreFeeRate(rate: SendFeeRate): void {
@@ -1028,7 +1073,8 @@ export function PasskeySendPanel({
     setRefreshingReview(keepReview);
     if (!keepReview) setStage('preparing');
     try {
-      const sent = await send({ destination: destination.trim(), amount: requested, feeRate: choice }, (prepared) => {
+      const input: SendInput = { destination: destination.trim(), amount: requested, feeRate: choice, ...unitInput };
+      const sent = await send(input, (prepared) => {
         if (generation !== sendGenerationRef.current) return Promise.resolve(false);
         setReview(prepared);
         setRefreshingReview(false);
@@ -1081,8 +1127,9 @@ export function PasskeySendPanel({
     const generation = ++sendGenerationRef.current;
     const input: SendInput = {
       destination: destination.trim(),
-      amount: (sendMax ? 'max' : parseSats(amount)) as string,
+      amount: satsAmount as string,
       feeRate,
+      ...unitInput,
     };
     setSendError(undefined);
     setStage('submitting');
@@ -1106,7 +1153,7 @@ export function PasskeySendPanel({
     decideRef.current = undefined;
     resolve?.(false);
     setFeeRate(choice);
-    void prepareSend(choice, (sendMax ? 'max' : parseSats(amount)) as string, true);
+    void prepareSend(choice, satsAmount as string, true);
   }
 
   // One of wallet-api's rates: closes the Custom option and prepares again when the rate changes.
@@ -1346,7 +1393,7 @@ export function PasskeySendPanel({
               <span role="status">{t('Payment sent')}</span>
             </h2>
             <p className="passkey-send-done-amount font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
-              {review.amount} {t('sats')}
+              {shownAmount(review.amount)}
             </p>
           </div>
           {result.alreadySubmitted ? (
@@ -1486,7 +1533,7 @@ export function PasskeySendPanel({
                 className={`grid justify-items-center gap-1 text-center ${customPending ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}
               >
                 <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
-                  {review.amount} {t('sats')}
+                  {shownAmount(review.amount)}
                 </p>
               </div>
             ) : null}
@@ -1615,11 +1662,7 @@ export function PasskeySendPanel({
         <div className={`passkey-review-actions ${actions}`}>
           {stage === 'review-error' ? (
             prepareFinal ? null : (
-              <button
-                type="button"
-                className={primary}
-                onClick={() => void prepareSend(feeRate, sendMax ? 'max' : (parseSats(amount) as string))}
-              >
+              <button type="button" className={primary} onClick={() => void prepareSend(feeRate, satsAmount as string)}>
                 {t('Try again')}
               </button>
             )
@@ -1675,6 +1718,35 @@ export function PasskeySendPanel({
                 {t(SEND_ALL_NOTE)}
               </span>
             </p>
+          ) : btcAmount ? (
+            // The unit button sits in the field; the input keeps the same room on both sides, so the digits stay
+            // centred and the font fit shrinks them before they reach the button.
+            <div className="passkey-amount-field relative block w-full">
+              <input
+                type="text"
+                ref={amountInputRef}
+                inputMode={unit === 'btc' ? 'decimal' : 'numeric'}
+                aria-label={t(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)')}
+                aria-describedby={feesFailed ? feeHelpId : undefined}
+                value={amount}
+                disabled={stage === 'preparing'}
+                placeholder="0"
+                onChange={(event) => {
+                  setSendMax(false);
+                  setAmount(event.target.value);
+                }}
+                className="passkey-amount-input h-full w-full rounded-[16px] border border-dfxGray-500 bg-white text-center font-bold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:bg-white"
+              />
+              <button
+                type="button"
+                className="passkey-amount-unit absolute right-2 top-1/2 min-h-[44px] min-w-[60px] -translate-y-1/2 rounded-[12px] bg-dfxGray-300 px-3 text-base font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800"
+                aria-label={t(unit === 'btc' ? 'BTC, switch to sats' : 'sats, switch to BTC')}
+                disabled={stage === 'preparing'}
+                onClick={switchUnit}
+              >
+                {unit === 'btc' ? 'BTC' : t('sats')}
+              </button>
+            </div>
           ) : (
             <label className="passkey-amount-field relative block w-full">
               <span className="sr-only">{t('Amount (sats)')}</span>
@@ -1700,7 +1772,9 @@ export function PasskeySendPanel({
           )}
           {availableSats !== undefined && availableSats !== '' ? (
             <p className="text-sm leading-[1.43] text-dfxGray-800">
-              {t('Available {{amount}} sats', { amount: availableSats })}
+              {unit === 'btc' && btcText(availableSats, separator) !== undefined
+                ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
+                : t('Available {{amount}} sats', { amount: availableSats })}
             </p>
           ) : null}
         </div>

@@ -12,5 +12,8 @@
   "walletCreateOnError": false,
   "walletReload": false,
   "walletTradePages": false,
-  "walletCustomFee": false
+  "walletCustomFee": false,
+  "walletBtcAmount": false,
+  "languageFromAccount": false,
+  "walletBitcoinCancel": false
 }
