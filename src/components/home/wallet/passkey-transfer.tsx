@@ -166,6 +166,9 @@ function paddedColumn(panel: HTMLElement, scroll: HTMLElement): HTMLElement | nu
   return null;
 }
 
+// The left padding of the amount input without the unit button (wallet-transfer.css, `.passkey-amount-field input`).
+const AMOUNT_EDGE_PX = 12;
+
 function paddingPx(value: string): number {
   const parsed = Number.parseFloat(value);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -970,6 +973,7 @@ export function PasskeySendPanel({
     const input = amountInputRef.current;
     if (!input) return;
     const fit = (): void => {
+      input.style.removeProperty('padding-left');
       const style = getComputedStyle(input);
       const room =
         input.clientWidth -
@@ -988,6 +992,10 @@ export function PasskeySendPanel({
         size -= 2;
         input.style.fontSize = `${size}px`;
       }
+      // Beside the unit button the input keeps the button's room on the left as well, so the digits stay centred.
+      // Text that does not fit even at 16px gives that room up: the digits then reach from the left edge to the
+      // button and never run under it.
+      if (input.scrollWidth > input.clientWidth) input.style.paddingLeft = `${AMOUNT_EDGE_PX}px`;
     };
     fit();
     // The fit writes only font-size. A height-only notice must not refit, or the next notice would loop.

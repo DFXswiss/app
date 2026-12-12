@@ -381,10 +381,37 @@ describe('send amount with walletBtcAmount on', () => {
     });
     type(field, '0.12345678');
     expect(field.style.fontSize).toBe('30px');
+    // Text that fits keeps the button's room on both sides, so it stays centred.
+    expect(field.style.paddingLeft).toBe('');
     // Switching the unit refits the converted text.
     Object.defineProperty(field, 'scrollWidth', { configurable: true, get: () => 10000 });
     fireEvent.click(screen.getByRole('button', { name: 'BTC, switch to sats' }));
     expect(satsField().style.fontSize).toBe('16px');
+    expect(satsField().style.paddingLeft).toBe('12px');
+  });
+
+  it('gives up the left room of the unit button for text that does not fit at 16px', async () => {
+    await renderPanel(jest.fn());
+    openAmount();
+    fireEvent.click(screen.getByRole('button', { name: 'BTC, switch to sats' }));
+    const field = satsField();
+    // 10px a digit at 16px. The field is 300px wide; the padding is 76px on both sides (21 digits: 362px at 16px),
+    // or 12px on the left once that room is given up (298px).
+    Object.defineProperty(field, 'clientWidth', { configurable: true, get: () => 300 });
+    Object.defineProperty(field, 'scrollWidth', {
+      configurable: true,
+      get: () =>
+        (Number.parseFloat(field.style.fontSize) / 16) * 10 * field.value.length +
+        (field.style.paddingLeft ? 12 : 76) +
+        76,
+    });
+    type(field, '9'.repeat(21));
+    expect(field.style.fontSize).toBe('16px');
+    expect(field.style.paddingLeft).toBe('12px');
+    expect(field.scrollWidth).toBeLessThanOrEqual(field.clientWidth);
+    // A shorter amount fits centred again.
+    type(field, '15000');
+    expect(field.style.paddingLeft).toBe('');
   });
 });
 

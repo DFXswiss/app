@@ -291,7 +291,8 @@ section:has(.passkey-amount-view[data-send-desk]) #passkey-wallet-page-title,
 }
 
 /* With the unit button (switch walletBtcAmount) the input keeps the button's room on both sides: the digits stay
-   centred, and the font fit shrinks them before they reach the button. */
+   centred, and the font fit shrinks them before they reach the button. Text that does not fit even at 16px gets
+   the left padding of 12px back from the font fit (passkey-transfer.tsx). */
 .passkey-amount-field input.passkey-amount-input {
   padding: 0 76px;
 }
