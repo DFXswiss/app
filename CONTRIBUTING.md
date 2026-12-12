@@ -172,9 +172,8 @@ service notice on `/sell` and `/swap`), and the full-stack cases on the STG and 
 `sessionReloadSecret`), `e2e-stack/specs/passkey-wallets.spec.ts` with `dev.json` and depends on `walletManagement`
 and `walletReload` (it expects a reload to keep the wallet without its further wallets),
 `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json` and depends on `walletBitcoinCancel` (and wallet-api's
-`bitcoinCancel`), `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
-(and wallet-api's `customFeeRate`), and `e2e-stack/specs/passkey-tx-links.spec.ts` with `dev.json` and depends on
-`walletOpaqueTxIds` (and wallet-api's `opaqueHistoryIds`).
+`bitcoinCancel`), and `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
+(and wallet-api's `customFeeRate`).
 
 #### Switch pull requests
 
@@ -342,16 +341,17 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   without a page link and without Cancel payment, so no URL holds its txid; the cancel request itself still names the
   txid to wallet-api, as its route asks. A `/wallet/tx/<txid>` link opens no transaction page: the wallet home
   replaces it in the browser history. The page still shows the txid and links it to the block explorer. When either
-  switch is off, a transaction opens as `/wallet/tx/<txid>` as before. With the merged history (`walletBusinessHistory`
-  and wallet-api's `dfxHistory`, both on in DEV) a history row opens the merged entry under its opaque id, while a tap
-  on a payment of Outgoing payments (or its Cancel payment) opens the payment's Bitcoin page under the same id; the tab
-  forgets that tap once the page is left, so the payment's history row opens its merged entry again. It has no route,
-  menu entry or backend request of its own (it reads the config the wallet reads anyway);
+  switch is off, a transaction opens as `/wallet/tx/<txid>` as before. While the merged history is shown
+  (`walletBusinessHistory` and wallet-api's `dfxHistory` on) a history row opens the merged entry under its opaque id,
+  while a tap on a payment of Outgoing payments (or its Cancel payment) opens the payment's Bitcoin page under the same
+  id; the tab forgets that tap once the page is left, so the payment's history row opens its merged entry again. It has
+  no route, menu entry or backend request of its own (it reads the config the wallet reads anyway);
   `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
   `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
-  stack runs it on the DEV build, which shows the merged history (`e2e-stack/specs/passkey-tx-links.spec.ts`,
-  `e2e-stack/specs/passkey-cancel.spec.ts`); a row of the Bitcoin history under opaque links is a limit of the harness,
-  covered by the unit tests only.
+  stack runs it on the DEV build against wallet-api in DEV (`e2e-stack/specs/passkey-tx-links.spec.ts`,
+  `e2e-stack/specs/passkey-cancel.spec.ts`); the cases read the switches from the build's file in
+  `src/config/features/` and follow them, with the merged history or the Bitcoin history, whichever the build shows.
+  The history the build does not show under opaque links is a limit of the harness, covered by the unit tests only.
 - `walletBtcAmount`: when it is off, the amount step of the passkey wallet send flow takes sats only, as before, and
   review and result show sats. When it is on, the amount field has a unit button BTC / sats (BTC first) and review and
   result show the unit the user chose. Either way the app sends wallet-api only the whole sats (or `max`), so the
