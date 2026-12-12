@@ -2218,7 +2218,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     (test-chain attestation, `Active`, `PivSshSignature`) and proves the role token; the page keeps the minted token,
     which carries `hardwareKey` with that key's id, and the compliance dashboard opens;
   - the admin page (`proofFor: ['Admin']`): an Admin with an active helper key is proven by the gate by itself, one
-    `hardware_key_login` row, and the key administration lists the key.
+    `hardware_key_login` row, and the key administration lists the key;
+  - a client-side navigation from the open sitemap (gate without `proofFor`, unproven Admin role token) by its link
+    "Hardware keys": the gate of `/admin/hardware-keys` proves through the helper before the key list shows. The
+    verification is the first answer, every key-list request after it answers 200 with the proven token, the list
+    shows the key and no "The hardware keys could not be loaded.", one `hardware_key_login` row;
+  - the same by the sitemap's link "Staff sign-in": the gate of `/hardware-key` proves through the helper, and only
+    then the staff home redirect sends the Admin back to `/sitemap` with the minted token (`hardwareKey` with the key's
+    id), one `hardware_key_login` row.
+
+  Each gate with `proofFor` has its own `key` per route (`App.tsx`, `hardware-key.screen.tsx`), and the gate's check
+  also starts again when `proofFor` changes; `hardware-key-gate.test.tsx` re-renders one gate with another `proofFor`
+  and `app-routes.test.tsx` checks both keys.
 
   No case of the spec skips. No registration waits for an approval, and the spec has no approval-wait case. Covered
   on the staff sign-in with the switch on:

@@ -71,6 +71,9 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   67: 'Compliance',
   68: 'Compliance',
   69: 'Compliance',
+  // 38 and 39: the switch-off cases of a client-side navigation from the sitemap (api-switch-off)
+  38: 'Admin',
+  39: 'Admin',
   // 40 and 41 belong to cross-cutting.spec.ts
   42: 'Compliance',
   43: 'Compliance',

@@ -17,10 +17,11 @@ export const STAFF_HOME: Record<string, string> = {
 
 // The staff sign-in: the hardware-key gate on its own, for a person who signed in on the home page. A staff session
 // proves its key here even while the API does not require it yet. After the proof it opens the staff area of the
-// role; without a staff role it goes back to the home page.
+// role; without a staff role it goes back to the home page. The key gives the gate the identity of this route (as the
+// key of the route element in App.tsx), so the proof never comes from a gate of another route.
 export default function HardwareKeyScreen(): JSX.Element {
   return (
-    <HardwareKeyGate proofFor={HARDWARE_KEY_ROLES}>
+    <HardwareKeyGate key="hardware-key" proofFor={HARDWARE_KEY_ROLES}>
       <StaffHomeRedirect />
     </HardwareKeyGate>
   );

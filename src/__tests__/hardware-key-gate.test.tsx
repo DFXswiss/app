@@ -1446,6 +1446,33 @@ describe('HardwareKeyGate', () => {
       expect(await tool()).toBeInTheDocument();
       expect(mockApi.verifyLogin).not.toHaveBeenCalled();
     });
+
+    // a client-side navigation from a gated route without proofFor (the sitemap) to one with it: React reuses the gate
+    it('checks again and asks for the proof when the same gate gets another proofFor', async () => {
+      const token = adminToken();
+      const gate = (proofFor?: string[]) => (
+        <Harness initialToken={token}>
+          <HardwareKeyGate proofFor={proofFor}>
+            <Tool />
+          </HardwareKeyGate>
+        </Harness>
+      );
+      const { rerender } = render(gate());
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(1);
+
+      // a new array of the same (no) roles is no other route: no new check
+      rerender(gate([]));
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(1);
+
+      rerender(gate(['Admin']));
+      await waitFor(() => expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1));
+      expect(mockApi.getStatus.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(mockHelper.signWithHelper).toHaveBeenCalledWith('sign me', 'login@api.dfx.swiss');
+      expect(mockSetToken).toHaveBeenCalledTimes(1);
+      expect(await tool()).toBeInTheDocument();
+    });
   });
 
   describe('expired session', () => {

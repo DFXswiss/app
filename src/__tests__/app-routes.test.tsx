@@ -336,6 +336,17 @@ describe('App routes', () => {
       expect(gate.type).toBe(HardwareKeyGate);
       expect(gate.props.proofFor).toEqual(['Admin']);
     });
+
+    // React Router renders sibling routes without a key: without its own key, a gate with proofFor would take over the
+    // open gate of the route before (for example the sitemap) and skip the proof
+    it.each([
+      ['admin/hardware-keys', 'admin-hardware-keys'],
+      ['hardware-key', 'hardware-key'],
+    ])('gives the gate of /%s its own identity (key %s)', (path, key) => {
+      const element = findRoute(Routes as RouteObject[], path).element as JSX.Element;
+
+      expect((element.props.children as JSX.Element).key).toBe(key);
+    });
   });
 
   describe('switch staffHardwareKey', () => {

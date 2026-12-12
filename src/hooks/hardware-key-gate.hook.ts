@@ -213,6 +213,11 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const token = getAuthToken();
   const hardwareKeySession = useMemo(() => readHardwareKeySession(token), [token]);
 
+  // The roles of proofFor as one value: React may hand a reused gate the list of another route (a client-side
+  // navigation between two gated routes), and the check starts again for it; a new array of the same roles does not.
+  const proofForKey = proofFor.join(',');
+  const proofRoles = useMemo(() => (proofForKey ? proofForKey.split(',') : []), [proofForKey]);
+
   // a gate that can decide without the API opens at once, without a spinner in between
   const [state, setState] = useState<GateState>(() => ({
     step: stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn, proofFor) ?? 'checking',
@@ -552,7 +557,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const check = useCallback(async () => {
     // a new session (token) may try WebAuthn again
     webAuthnUnavailable.current = false;
-    const known = stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn, proofFor);
+    const known = stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn, proofRoles);
     // a new proven token (another tab) neither closes a renewal nor stops the renewal that is running
     if (known === 'open' && renewalRef.current && hardwareKeySession?.proven) return;
 
@@ -564,7 +569,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     update({ step: 'checking' });
     try {
       const status = await guard(api.getStatus());
-      const forced = proofFor.includes(hardwareKeySession?.role as string);
+      const forced = proofRoles.includes(hardwareKeySession?.role as string);
       if ((status.required || forced) && !status.proven) return void run(false);
       openTokens.add(sessionToken);
       update({ step: 'open' });
@@ -576,8 +581,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       }
       fail(e, 'check');
     }
-    // proofFor is a constant of the route, so it is no dependency
-  }, [api, fail, hardwareKeySession, isInitialized, isLoggedIn, run, startAttempt, token, update]);
+    // proofRoles is a dependency: a reused gate that gets the list of another route checks again for that route
+  }, [api, fail, hardwareKeySession, isInitialized, isLoggedIn, proofRoles, run, startAttempt, token, update]);
 
   useEffect(() => {
     check();

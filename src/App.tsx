@@ -582,15 +582,17 @@ export const Routes = [
         // staff sign-in with a YubiKey (switch staffHardwareKey): while it is off, the path answers like an unknown one
         path: 'hardware-key',
         loader: () => featureRoute('staffHardwareKey'),
-        element: withSuspense(<HardwareKeyScreen />),
+        // its own key: React must not reuse the gate of the route before (sitemap), which would skip the proof
+        element: withSuspense(<HardwareKeyScreen key="hardware-key" />),
       },
       {
         path: 'admin/hardware-keys',
         // switch staffHardwareKey: while it is off, the path answers like an unknown one, so no key is registered
         loader: () => featureRoute('staffHardwareKey'),
-        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet
+        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet; the
+        // key gives the gate its own identity, so React does not reuse the open gate of the route before (sitemap)
         element: withSuspense(
-          <HardwareKeyGate proofFor={['Admin']}>
+          <HardwareKeyGate key="admin-hardware-keys" proofFor={['Admin']}>
             <AdminHardwareKeysScreen />
           </HardwareKeyGate>,
         ),

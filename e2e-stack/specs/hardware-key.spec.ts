@@ -38,7 +38,9 @@
  * sends the page's API requests there). With the switch off, a staff screen without proofFor opens without the gate;
  * the staff sign-in (proofFor: every role of the hardware-key login) registers a first key through the helper and
  * proves the role token, and the admin page (proofFor: Admin) proves it, because the API's key administration refuses
- * a session without the proof. No case skips. See docs/test-architecture.md.
+ * a session without the proof. Two of them reach those gates by a client-side navigation from the open sitemap (its
+ * links "Hardware keys" and "Staff sign-in"): the gate of the new route proves before the key list or the staff home
+ * shows. No case skips. See docs/test-architecture.md.
  */
 
 import type { Page } from '@playwright/test';
@@ -1166,6 +1168,72 @@ test.describe('Staff hardware-key login', () => {
       await expect.poll(() => loginCount(keyId)).toBe(1);
       const { accessToken } = (await (await verified).json()) as { accessToken: string };
       expect(tokenClaims(accessToken)).toEqual(expect.objectContaining({ role: 'Admin', hardwareKey: keyId }));
+      expect(await authToken(page)).toBe(accessToken);
+    });
+
+    // A client-side navigation from the open gate of the sitemap (no proofFor) to a route whose gate has proofFor:
+    // the gate of the new route proves the unproven role token instead of staying open (review r54).
+    async function adminOnSitemap(page: Page, walletIndex: HardwareKeyStaffWallet) {
+      const { jwt, account } = await loginStaffSwitchOff(walletIndex);
+      expect(tokenClaims(jwt)).toEqual(expect.objectContaining({ role: 'Admin' }));
+      expect(tokenClaims(jwt).hardwareKey).toBeUndefined();
+      expect(await switchOffStatus(jwt)).toEqual(expect.objectContaining({ required: false, proven: false }));
+      const key = createFakeHardwareKey();
+      const keyId = await plantHardwareKey(account, key, 'Active');
+      const signed = await serveFakeHelper(page, key);
+      await useSwitchOffApi(page);
+      // the order of the proof and of the key list, as the page receives them
+      const events: string[] = [];
+      page.on('response', (r) => {
+        const path = new URL(r.url()).pathname;
+        const answer = r.ok() ? 'ok' : r.status();
+        if (path.endsWith('/auth/hardwareKey/verify')) events.push(`verify ${answer}`);
+        else if (path.endsWith('/hardwareKey')) events.push(`list ${answer}`);
+      });
+
+      await openScreen(page, '/sitemap', jwt);
+      // the sitemap opens with the unproven role token: its gate has no proofFor and the API requires no proof
+      await expect(page.getByRole('link', { name: /^Hardware keys/ })).toBeVisible();
+      expect(signed).toEqual([]);
+      expect(await authToken(page)).toBe(jwt);
+      return { key, keyId, signed, events };
+    }
+
+    test('the sitemap link "Hardware keys" proves the role token before the key list shows', async ({ page }) => {
+      const admin = await adminOnSitemap(page, 38);
+
+      await page.getByRole('link', { name: /^Hardware keys/ }).click();
+
+      await waitForPath(page, '/admin/hardware-keys', 'the sitemap link opens the key administration');
+      await provenByHelper(page);
+      await expect(
+        page.getByRole('region', { name: 'Active keys' }).getByRole('row').filter({ hasText: admin.key.fingerprint }),
+      ).toHaveCount(1, { timeout: 15000 });
+      await expect(page.getByText('The hardware keys could not be loaded.')).toHaveCount(0);
+      expect(admin.signed).toEqual(['login@api.dfx.swiss']);
+      await expect.poll(() => loginCount(admin.keyId)).toBe(1);
+      // the proof came first, and every list request was answered with the proven token
+      expect(admin.events[0]).toBe('verify ok');
+      expect(admin.events.slice(1).length).toBeGreaterThan(0);
+      expect(admin.events.slice(1).every((event) => event === 'list ok')).toBe(true);
+      const token = (await authToken(page)) as string;
+      expect(tokenClaims(token)).toEqual(expect.objectContaining({ role: 'Admin', hardwareKey: admin.keyId }));
+    });
+
+    test('the sitemap link "Staff sign-in" proves the role token before the staff home', async ({ page }) => {
+      const admin = await adminOnSitemap(page, 39);
+      const verified = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/verify') && r.ok());
+
+      await page.getByRole('link', { name: /^Staff sign-in/ }).click();
+
+      // the staff sign-in proves first; only then it sends the Admin to the staff home, the sitemap
+      const { accessToken } = (await (await verified).json()) as { accessToken: string };
+      await waitForPath(page, '/sitemap', 'the staff sign-in opens the admin home after the proof');
+      await expect(page.getByRole('link', { name: /^Hardware keys/ })).toBeVisible();
+      await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
+      expect(admin.signed).toEqual(['login@api.dfx.swiss']);
+      await expect.poll(() => loginCount(admin.keyId)).toBe(1);
+      expect(tokenClaims(accessToken)).toEqual(expect.objectContaining({ role: 'Admin', hardwareKey: admin.keyId }));
       expect(await authToken(page)).toBe(accessToken);
     });
   });
