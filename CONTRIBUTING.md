@@ -256,11 +256,11 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart that Staging and Production show; a production build ignores it.
 - `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
-  wallets come from wallet-api and go to it (the name of a create request and the rename of the wallets sheet,
-  `POST /v1/wallet/wallets/:id/name`; wallet-api's switch `walletNames`), and the display currency is read with
+  wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
+  in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
   `GET /v1/wallet/settings` and saved with `POST /v1/wallet/settings` (switch `walletSettings`); the desk shows CHF until
   that answer. While wallet-api has `walletSettings` off (403 `WalletFeatureDisabled`) or a save fails, a choice stays in
-  the memory of the tab; while it has `walletNames` off, it ignores the name of a create request and the rename says that
+  the memory of the tab; while it has `walletNames` off, a new wallet is added without its name and the sheet says that
   names are not available yet. Every wallet screen builds its client first (`wallet-client.ts`), which deletes
   `dfx.wallet.labels.v1`, `dfx.wallet.currency` and every `<credential key>.legacy-<timestamp>` copy without uploading
   them, and the cleanup of the earlier app's passkey entries writes no copy. When it is off, the names and the currency

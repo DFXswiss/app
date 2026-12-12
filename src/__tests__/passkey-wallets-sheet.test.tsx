@@ -1,4 +1,6 @@
 const mockWalletAccount = jest.fn();
+// POST wallet/wallets/:id/name of the wallet client (switch walletDataCentral).
+const mockRenameWallet = jest.fn();
 // The package's check of a secret answers for the two secrets of these tests; the real check (and that nothing is sent)
 // runs against the real wallet-api with the real package: e2e-stack/specs/passkey-wallets.spec.ts, "a secret typed into
 // a watch-only field or as its name is refused on the device and never sent".
@@ -11,7 +13,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
     ].includes(input),
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
-  createWalletClient: () => ({ walletAccount: (...args: unknown[]) => mockWalletAccount(...args) }),
+  createWalletClient: () => ({
+    walletAccount: (...args: unknown[]) => mockWalletAccount(...args),
+    renameWallet: (...args: unknown[]) => mockRenameWallet(...args),
+  }),
 }));
 
 jest.mock('../contexts/settings.context', () => ({
@@ -37,7 +42,11 @@ jest.mock('../components/home/wallet/passkey-qr-scan', () => {
   };
 });
 
-import type { ManagedWallet, WalletManagement } from '../components/home/wallet/passkey-wallet-management';
+import {
+  listedWalletName,
+  type ManagedWallet,
+  type WalletManagement,
+} from '../components/home/wallet/passkey-wallet-management';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import { WALLET_LABELS_KEY } from '../components/home/wallet/passkey-wallet-labels';
@@ -117,7 +126,6 @@ function management() {
     addExtendedKey: jest.fn(),
     addPrivateKey: jest.fn(),
     remove: jest.fn(),
-    rename: jest.fn(),
   };
 }
 
@@ -226,7 +234,7 @@ describe('PasskeyWalletsSheet', () => {
     renderSheet(wallets);
     fireEvent.click(await screen.findByRole('button', { name: /Extended public key/ }));
     expect(screen.queryByRole('button', { name: 'Rename wallet' })).not.toBeInTheDocument();
-    expect(wallets.rename).not.toHaveBeenCalled();
+    expect(mockRenameWallet).not.toHaveBeenCalled();
   });
 
   it('lists the wallets with their names, kinds, watch-only marks and balances', async () => {
@@ -923,7 +931,12 @@ describe('PasskeyWalletsSheet', () => {
 // Switch walletDataCentral on (Develop, local runs): wallet-api stores the names of watch-only wallets, the device none.
 describe('PasskeyWalletsSheet with the names on wallet-api', () => {
   const DEVICE_NAMES = JSON.stringify({ 'xpub-1': 'Device name', 'addr-1': 'Device till' });
-  const named: ManagedWallet = { ...xpub, name: 'Cold storage' };
+  // The name as wallet-api lists it (`name` of the entry); the pinned package hands it on in the entry only.
+  const listed = (item: ManagedWallet, name: string | null): ManagedWallet => ({
+    ...item,
+    wallet: { ...item.wallet, name } as Entry,
+  });
+  const named = listed(xpub, 'Cold storage');
   const till: ManagedWallet = {
     wallet: entry({ id: 'addr-1', kind: 'address', watchOnly: true, readOnlyReason: 'WatchOnly' }),
     name: null,
@@ -934,7 +947,16 @@ describe('PasskeyWalletsSheet with the names on wallet-api', () => {
     window.localStorage.clear();
     mockWalletAccount.mockReset();
     mockWalletAccount.mockResolvedValue({ balance: { total: 0 } });
+    mockRenameWallet.mockReset();
+    mockRenameWallet.mockResolvedValue({});
     FeatureFlags.walletDataCentral = true;
+  });
+
+  it('reads the listed name only when it is a non-empty text', () => {
+    expect(listedWalletName(named.wallet)).toBe('Cold storage');
+    expect(listedWalletName(listed(xpub, '').wallet)).toBeUndefined();
+    expect(listedWalletName(listed(xpub, null).wallet)).toBeUndefined();
+    expect(listedWalletName(xpub.wallet)).toBeUndefined();
   });
 
   async function openAdd(wallets: ReturnType<typeof management>, choice: RegExp): Promise<void> {
@@ -963,63 +985,73 @@ describe('PasskeyWalletsSheet with the names on wallet-api', () => {
     expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBe(DEVICE_NAMES);
   });
 
-  it('sends the name of new addresses to wallet-api and keeps none on the device', async () => {
+  it('stores the name of new addresses on wallet-api right after the create and keeps none on the device', async () => {
     const wallets = management();
-    wallets.list.mockResolvedValueOnce([passkey]).mockResolvedValueOnce([passkey, { ...till, name: 'Shop till' }]);
+    wallets.list.mockResolvedValueOnce([passkey]).mockResolvedValueOnce([passkey, listed(till, 'Shop till')]);
     wallets.addAddresses.mockResolvedValue({ id: 'addr-1' });
+    const naming = deferred<unknown>();
+    mockRenameWallet.mockReturnValue(naming.promise);
     await openAdd(wallets, /Watch up to 50 Bitcoin addresses/);
     fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone bcrt1qtwo' } });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: '  Shop till  ' } });
     click('Add wallet');
-    expect(wallets.addAddresses).toHaveBeenCalledWith(['bcrt1qone', 'bcrt1qtwo'], { name: 'Shop till' });
+    expect(wallets.addAddresses).toHaveBeenCalledWith(['bcrt1qone', 'bcrt1qtwo']);
+    await waitFor(() => expect(mockRenameWallet).toHaveBeenCalledWith(session, 'addr-1', 'Shop till'));
+    // The list waits for the name.
+    expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled();
+    await act(async () => naming.resolve({}));
     expect(await screen.findByRole('list', { name: 'Wallets' })).toHaveTextContent('Shop till');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
   });
 
-  it('sends no name for addresses added without one', async () => {
+  it('stores no name for watch-only wallets added without one, and none for a private key', async () => {
     const wallets = management();
     wallets.list.mockResolvedValue([passkey]);
     wallets.addAddresses.mockResolvedValue({ id: 'addr-1' });
+    wallets.addExtendedKey.mockResolvedValue({ id: 'xpub-2' });
+    wallets.addPrivateKey.mockResolvedValue({ id: 'key-3' });
     await openAdd(wallets, /Watch up to 50 Bitcoin addresses/);
     fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone' } });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: '   ' } });
     click('Add wallet');
-    expect(wallets.addAddresses).toHaveBeenCalledWith(['bcrt1qone']);
-    expect(wallets.addAddresses.mock.calls[0]).toHaveLength(1);
     await screen.findByRole('list', { name: 'Wallets' });
+    click('Add wallet');
+    click(/Watch a whole account/);
+    fireEvent.change(screen.getByLabelText('Extended public key'), { target: { value: 'tpub-text' } });
+    click('Add wallet');
+    await screen.findByRole('list', { name: 'Wallets' });
+    // A private key keeps its name inside its ciphertext, as before.
+    click('Add wallet');
+    click(/Add a private key \(WIF\)/);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Paper key' } });
+    fireEvent.change(screen.getByLabelText('Private key (WIF)'), { target: { value: 'cVwif' } });
+    click('Add wallet');
+    await screen.findByRole('list', { name: 'Wallets' });
+    expect(wallets.addAddresses).toHaveBeenCalledWith(['bcrt1qone']);
+    expect(wallets.addExtendedKey).toHaveBeenCalledWith('tpub-text');
+    expect(wallets.addPrivateKey).toHaveBeenCalledWith({ wif: 'cVwif', name: 'Paper key' });
+    expect(mockRenameWallet).not.toHaveBeenCalled();
     expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
   });
 
-  it('sends the name of an extended public key to wallet-api, and none without one', async () => {
+  it.each([
+    ['WalletFeatureDisabled', NAMES_DISABLED],
+    ['WalletNameInvalid', 'Enter a name of 1 to 64 characters.'],
+  ])('keeps a wallet whose name wallet-api refused (%s) and says why', async (code, message) => {
     const wallets = management();
-    wallets.list.mockResolvedValue([passkey]);
-    wallets.addExtendedKey.mockResolvedValue({ id: 'xpub-2' });
+    wallets.list.mockResolvedValueOnce([passkey]).mockResolvedValueOnce([passkey, xpub]);
+    wallets.addExtendedKey.mockResolvedValue({ id: 'xpub-1' });
+    mockRenameWallet.mockRejectedValue({ code });
     await openAdd(wallets, /Watch a whole account/);
     fireEvent.change(screen.getByLabelText('Extended public key'), { target: { value: 'tpub-text' } });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Vault' } });
     click('Add wallet');
-    expect(wallets.addExtendedKey).toHaveBeenCalledWith('tpub-text', undefined, { name: 'Vault' });
-    await screen.findByRole('list', { name: 'Wallets' });
-
-    click('Add wallet');
-    click(/Watch a whole account/);
-    fireEvent.change(screen.getByLabelText('Extended public key'), { target: { value: 'tpub-other' } });
-    click('Add wallet');
-    expect(wallets.addExtendedKey).toHaveBeenLastCalledWith('tpub-other');
-    expect(wallets.addExtendedKey.mock.calls[1]).toHaveLength(1);
-    await screen.findByRole('list', { name: 'Wallets' });
-    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
-  });
-
-  it('shows the message of a name wallet-api refuses on create', async () => {
-    const wallets = management();
-    wallets.list.mockResolvedValue([passkey]);
-    wallets.addAddresses.mockRejectedValue({ code: 'WalletNameInvalid' });
-    await openAdd(wallets, /Watch up to 50 Bitcoin addresses/);
-    fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone' } });
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Shop' } });
-    click('Add wallet');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a name of 1 to 64 characters.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    const list = await screen.findByRole('list', { name: 'Wallets' });
+    await waitFor(() => expect(within(list).getAllByRole('button')).toHaveLength(2));
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(mockRenameWallet).toHaveBeenCalledWith(session, 'xpub-1', 'Vault');
   });
 
   it('adds a private key with its name inside the ciphertext, as before', async () => {
@@ -1052,9 +1084,9 @@ describe('PasskeyWalletsSheet with the names on wallet-api', () => {
 
   it('renames a watch-only wallet on wallet-api and shows the list it answers', async () => {
     const wallets = management();
-    wallets.list.mockResolvedValueOnce([passkey, named]).mockResolvedValueOnce([passkey, { ...named, name: 'Vault' }]);
+    wallets.list.mockResolvedValueOnce([passkey, named]).mockResolvedValueOnce([passkey, listed(xpub, 'Vault')]);
     const renaming = deferred<unknown>();
-    wallets.rename.mockReturnValue(renaming.promise);
+    mockRenameWallet.mockReturnValue(renaming.promise);
     await openRename(wallets, /Cold storage/);
 
     expect(screen.getByRole('heading', { name: 'Rename wallet' })).toBeInTheDocument();
@@ -1063,7 +1095,7 @@ describe('PasskeyWalletsSheet with the names on wallet-api', () => {
     expect(field).toHaveFocus();
     fireEvent.change(field, { target: { value: '  Vault  ' } });
     click('Save');
-    expect(wallets.rename).toHaveBeenCalledWith('xpub-1', 'Vault');
+    expect(mockRenameWallet).toHaveBeenCalledWith(session, 'xpub-1', 'Vault');
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(screen.getByLabelText('Name')).toBeDisabled();
@@ -1077,11 +1109,10 @@ describe('PasskeyWalletsSheet with the names on wallet-api', () => {
   it('clears the name with an empty field and starts an unnamed wallet with an empty field', async () => {
     const wallets = management();
     wallets.list.mockResolvedValue([passkey, till]);
-    wallets.rename.mockResolvedValue({ id: 'addr-1' });
     await openRename(wallets, /^Addresses/);
     expect(screen.getByLabelText('Name')).toHaveValue('');
     click('Save');
-    expect(wallets.rename).toHaveBeenCalledWith('addr-1', null);
+    expect(mockRenameWallet).toHaveBeenCalledWith(session, 'addr-1', null);
     expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
   });
 
@@ -1094,17 +1125,18 @@ describe('PasskeyWalletsSheet with the names on wallet-api', () => {
       click('Save');
       expect(screen.getByRole('alert')).toHaveTextContent(NAME_IS_SECRET);
     }
-    expect(wallets.rename).not.toHaveBeenCalled();
+    expect(mockRenameWallet).not.toHaveBeenCalled();
   });
 
   it.each([
     ['WalletFeatureDisabled', NAMES_DISABLED],
-    ['invalid-wallet-name', 'Enter a name of 1 to 64 characters.'],
+    ['WalletNameInvalid', 'Enter a name of 1 to 64 characters.'],
+    ['WalletNameNotSupported', 'The name could not be saved. Please try again.'],
     ['WalletNotFound', 'This wallet no longer exists.'],
   ])('keeps the form with the message of a refused rename (%s)', async (code, message) => {
     const wallets = management();
     wallets.list.mockResolvedValue([named]);
-    wallets.rename.mockRejectedValue({ code });
+    mockRenameWallet.mockRejectedValue({ code });
     await openRename(wallets, /Cold storage/);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Vault' } });
     click('Save');
@@ -1137,7 +1169,7 @@ describe('PasskeyWalletsSheet with the names on wallet-api', () => {
     const wallets = management();
     wallets.list.mockResolvedValue([named]);
     const renaming = deferred<unknown>();
-    wallets.rename.mockReturnValue(renaming.promise);
+    mockRenameWallet.mockReturnValue(renaming.promise);
     const view = renderSheet(wallets);
     fireEvent.click(await screen.findByRole('button', { name: /Cold storage/ }));
     click('Rename wallet');

@@ -8,12 +8,13 @@ import PasskeyQrScan from './passkey-qr-scan';
 import type { OpenPasskey } from './passkey-session';
 import PasskeySheet from './passkey-sheet';
 import { dropWalletLabel, storeWalletLabel, walletLabels } from './passkey-wallet-labels';
-import type {
-  ManagedWallet,
-  ManagedWalletAddress,
-  ManagedWalletKind as WalletKind,
-  WalletBalanceAnswer,
-  WalletManagement,
+import {
+  listedWalletName,
+  type ManagedWallet,
+  type ManagedWalletAddress,
+  type ManagedWalletKind as WalletKind,
+  type WalletBalanceAnswer,
+  type WalletManagement,
 } from './passkey-wallet-management';
 import { createWalletClient } from './wallet-client';
 
@@ -74,8 +75,9 @@ const MESSAGES: Record<string, string> = {
   'invalid-private-key': 'This is not a valid private key (WIF).',
   PublicKeyInvalid: 'This is not a valid private key (WIF).',
   'invalid-import-name': 'Enter a name of 1 to 64 characters.',
-  // A name wallet-api refuses (switch walletDataCentral): on create (`WalletNameInvalid`) and on rename (the package's
-  // `invalid-wallet-name`); a wallet that keeps its name in its ciphertext cannot be renamed there.
+  // A name wallet-api refuses (switch walletDataCentral, POST wallet/wallets/:id/name), and the same codes as
+  // WalletManagement of DFXswiss/packages#334 passes them on; a wallet that keeps its name in its ciphertext cannot be
+  // renamed there.
   WalletNameInvalid: 'Enter a name of 1 to 64 characters.',
   'invalid-wallet-name': 'Enter a name of 1 to 64 characters.',
   WalletNameNotSupported: 'The name could not be saved. Please try again.',
@@ -122,6 +124,13 @@ export const NAME_IS_SECRET = 'The name looks like a key or recovery words. It w
 // A rename while wallet-api has its switch walletNames off (403 WalletFeatureDisabled).
 export const NAMES_DISABLED = 'Wallet names are not available yet.';
 
+// The text of a name wallet-api did not store: its feature walletNames off, else the code's text.
+export function nameMessage(error: unknown): string {
+  return (error as { code?: unknown } | undefined)?.code === 'WalletFeatureDisabled'
+    ? NAMES_DISABLED
+    : walletMessage(error);
+}
+
 // A code this table does not know (or none) shows the text of that code (M-14, passkeyMessage: the code table, the
 // status texts, else the general sentence), never an untranslated text of the service.
 export function walletMessage(error: unknown): string {
@@ -139,9 +148,9 @@ export function addressLines(text: string): string[] {
 // The further wallets of the account (wallet-api walletManagement): the list with balances, adding addresses and
 // extended public keys (watch-only) and private keys, and removing one. Keys are checked and encrypted on this device
 // by the wallet package; only addresses, public keys and ciphertexts are sent.
-// The name of a watch-only wallet: with the switch walletDataCentral, wallet-api stores it (the name of the create
-// request, renaming, `name` of the list; its feature walletNames) and this device keeps none; while wallet-api has
-// walletNames off it ignores the name of a create request and refuses a rename, and the wallet shows its kind.
+// The name of a watch-only wallet: with the switch walletDataCentral, wallet-api stores it (POST
+// wallet/wallets/:id/name right after the create and on a rename, `name` of the list; its feature walletNames) and this
+// device keeps none; while wallet-api has walletNames off it refuses the name, and the wallet shows its kind.
 // Without the switch, the name is kept on this device (passkey-wallet-labels.ts) as before.
 export default function PasskeyWalletsSheet({
   session,
@@ -258,8 +267,9 @@ export default function PasskeyWalletsSheet({
     if (kind === 'passkey') return t(KIND_LABELS.passkey);
     if (item.name) return item.name;
     if (!item.readable) return t('Not readable with this passkey');
-    // With the switch walletDataCentral, `labels` stays empty: the name came from wallet-api above.
-    return labels[id] ?? t(KIND_LABELS[kind]);
+    // With the switch walletDataCentral the name of a watch-only wallet is the one wallet-api lists and `labels` stays
+    // empty; without it, wallet-api lists none and the name is the one this device kept.
+    return (central ? listedWalletName(item.wallet) : labels[id]) ?? t(KIND_LABELS[kind]);
   }
 
   function balanceText(item: ManagedWallet): string {
@@ -293,29 +303,29 @@ export default function PasskeyWalletsSheet({
     }
     setBusy(true);
     setError(undefined);
-    // With the switch walletDataCentral the name goes to wallet-api with the new wallet; without it, or without a name,
-    // the request carries none.
-    const named = central && label !== '' ? { name: label } : undefined;
     try {
-      let createdId: string;
-      if (kind === 'private-key') {
-        createdId = (await wallets.addPrivateKey({ wif: value, name })).id;
-      } else if (kind === 'address') {
-        const lines = addressLines(value);
-        const adding = named ? wallets.addAddresses(lines, named) : wallets.addAddresses(lines);
-        createdId = (await adding).id;
-      } else {
-        const adding = named ? wallets.addExtendedKey(value, undefined, named) : wallets.addExtendedKey(value);
-        createdId = (await adding).id;
+      const created =
+        kind === 'address'
+          ? await wallets.addAddresses(addressLines(value))
+          : kind === 'xpub'
+            ? await wallets.addExtendedKey(value)
+            : await wallets.addPrivateKey({ wif: value, name });
+      // With the switch walletDataCentral the name of a watch-only wallet goes to wallet-api. The pinned wallet package
+      // sends no name with the create request yet (DFXswiss/packages#334 adds it), so it follows right after; a refusal
+      // leaves the wallet added without a name and says why.
+      let nameError: string | undefined;
+      if (central && kind !== 'private-key' && label !== '') {
+        nameError = await client.renameWallet(session, created.id, label).then(() => undefined, nameMessage);
       }
       if (!central) {
-        if (kind !== 'private-key' && label !== '') storeWalletLabel(createdId, label);
+        if (kind !== 'private-key' && label !== '') storeWalletLabel(created.id, label);
         setLabels(walletLabels());
       }
       setValue('');
       setName('');
       show({ name: 'list' });
       if (mounted.current) void load();
+      if (nameError) setError(nameError);
     } catch (caught) {
       setError(walletMessage(caught));
     } finally {
@@ -346,7 +356,7 @@ export default function PasskeyWalletsSheet({
   }
 
   function startRename(item: ManagedWallet): void {
-    setName(item.name ?? '');
+    setName(listedWalletName(item.wallet) ?? '');
     show({ name: 'rename', item });
   }
 
@@ -361,13 +371,12 @@ export default function PasskeyWalletsSheet({
     setBusy(true);
     setError(undefined);
     try {
-      await wallets.rename(item.wallet.id, label === '' ? null : label);
+      await client.renameWallet(session, item.wallet.id, label === '' ? null : label);
       setName('');
       show({ name: 'list' });
       if (mounted.current) void load();
     } catch (caught) {
-      const code = (caught as { code?: unknown } | undefined)?.code;
-      setError(code === 'WalletFeatureDisabled' ? NAMES_DISABLED : walletMessage(caught));
+      setError(nameMessage(caught));
     } finally {
       setBusy(false);
     }

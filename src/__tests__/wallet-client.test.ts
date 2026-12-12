@@ -28,6 +28,7 @@ const mockReloadSecret = jest.fn();
 const mockBitcoinAccount = jest.fn();
 const mockManagementCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockHttpCreated = jest.fn((_options: unknown, _instance: unknown) => undefined);
+const mockHttpRequest = jest.fn();
 const mockWalletApiCreated = jest.fn((_http: unknown, _instance: unknown) => undefined);
 const mockCacheCreated = jest.fn((_storage: unknown, _key: unknown, _rpId: unknown) => undefined);
 const mockAuthCreated = jest.fn((_deps: unknown) => undefined);
@@ -76,7 +77,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
 
 jest.mock('@dfx.swiss/core', () => ({
   DfxHttpClient: function DfxHttpClient(options: unknown) {
-    const http = { http: true };
+    const http = { http: true, request: (config: unknown) => mockHttpRequest(config) };
     mockHttpCreated(options, http);
     return http;
   },
@@ -140,6 +141,35 @@ describe('createWalletClient', () => {
   describe('switch walletDataCentral on', () => {
     beforeEach(() => {
       FeatureFlags.walletDataCentral = true;
+    });
+
+    it('reads and saves the settings and renames a wallet below wallet/ with the session token', async () => {
+      apiConfig.url = 'https://api.example.test/';
+      mockHttpRequest.mockResolvedValueOnce({ currency: 'EUR' }).mockResolvedValueOnce({ currency: 'USD' });
+      mockHttpRequest.mockResolvedValueOnce({ id: 'xpub/1', name: 'Vault' }).mockResolvedValueOnce({ id: 'a' });
+      const client = createWalletClient();
+
+      await expect(client.walletSettings(session)).resolves.toEqual({ currency: 'EUR' });
+      await expect(client.saveWalletSettings(session, 'USD')).resolves.toEqual({ currency: 'USD' });
+      await expect(client.renameWallet(session, 'xpub/1', 'Vault')).resolves.toEqual({ id: 'xpub/1', name: 'Vault' });
+      await client.renameWallet(session, 'a', null);
+
+      expect(mockHttpRequest.mock.calls.map(([config]) => config)).toEqual([
+        { url: 'wallet/settings', method: 'GET', token: 'wallet-token' },
+        { url: 'wallet/settings', method: 'POST', data: { currency: 'USD' }, token: 'wallet-token' },
+        { url: 'wallet/wallets/xpub%2F1/name', method: 'POST', data: { name: 'Vault' }, token: 'wallet-token' },
+        { url: 'wallet/wallets/a/name', method: 'POST', data: { name: null }, token: 'wallet-token' },
+      ]);
+      // Each on a DfxHttpClient on the versioned DFX API URL, the one WalletApi uses.
+      for (const [options] of mockHttpCreated.mock.calls) {
+        expect(options).toEqual({ apiUrl: `https://api.example.test/${Api.version}` });
+      }
+    });
+
+    it('hands a refusal of wallet-api on as it is', async () => {
+      const refused = Object.assign(new Error('off'), { code: 'WalletFeatureDisabled', statusCode: 403 });
+      mockHttpRequest.mockRejectedValueOnce(refused);
+      await expect(createWalletClient().walletSettings(session)).rejects.toBe(refused);
     });
 
     it('deletes the names, the currency and every archived passkey copy an earlier build kept, nothing else', () => {

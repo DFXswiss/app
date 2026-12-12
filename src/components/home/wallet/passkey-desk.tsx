@@ -685,20 +685,23 @@ export default function PasskeyDesk({
   // while wallet-api has the feature off, or any other failure), the desk shows CHF; a choice made meanwhile wins over a
   // later answer. Off, nothing is asked.
   useEffect(() => {
-    if (!FeatureFlags.walletDataCentral || token === undefined) return;
+    const session = getOpenPasskey();
+    if (!FeatureFlags.walletDataCentral || !session) return;
     settingsOff.current = false;
     const choice = currencyChoice.current;
     let current = true;
-    walletApiRef.current.getWalletSettings().then(
-      (settings) => {
-        if (current && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
-          setCurrentSymbol(settings.currency);
-        }
-      },
-      (error: unknown) => {
-        if (current && portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
-      },
-    );
+    createWalletClient()
+      .walletSettings(session)
+      .then(
+        (settings) => {
+          if (current && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
+            setCurrentSymbol(settings.currency);
+          }
+        },
+        (error: unknown) => {
+          if (current && portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
+        },
+      );
     return () => {
       current = false;
     };
@@ -708,7 +711,7 @@ export default function PasskeyDesk({
   // wallet-api (POST /v1/wallet/settings), whose answer is shown if no newer choice came meanwhile. A save that fails
   // keeps the choice for this tab only, as does every choice while wallet-api has walletSettings off: it is display
   // only, and the next session shows what wallet-api stored.
-  function chooseCurrency(symbol: WalletCurrency): void {
+  function chooseCurrency(symbol: WalletCurrency, session: OpenPasskey): void {
     setCurrentSymbol(symbol);
     if (!FeatureFlags.walletDataCentral) {
       storeWalletCurrency(symbol);
@@ -716,16 +719,18 @@ export default function PasskeyDesk({
     }
     const choice = ++currencyChoice.current;
     if (settingsOff.current) return;
-    walletApiRef.current.saveWalletSettings({ currency: symbol }).then(
-      (settings) => {
-        if (mounted.current && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
-          setCurrentSymbol(settings.currency);
-        }
-      },
-      (error: unknown) => {
-        if (portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
-      },
-    );
+    createWalletClient()
+      .saveWalletSettings(session, symbol)
+      .then(
+        (settings) => {
+          if (mounted.current && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
+            setCurrentSymbol(settings.currency);
+          }
+        },
+        (error: unknown) => {
+          if (portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
+        },
+      );
   }
 
   // The DFX session is this wallet's own (signed in with its DFX login address): only then does a trade page show its
@@ -1416,7 +1421,7 @@ export default function PasskeyDesk({
           busy={busy || submissionPending}
           onSignOut={signOut}
           currency={currentSymbol}
-          onCurrencyChange={chooseCurrency}
+          onCurrencyChange={(symbol) => chooseCurrency(symbol, open)}
           note={note}
           noteKind={
             noteKind === 'refresh' || noteKind === 'status' || noteKind === 'diagnostics' ? noteKind : 'message'

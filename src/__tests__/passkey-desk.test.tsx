@@ -29,6 +29,8 @@ const mockClient = {
   deviceUnlockUntil: jest.fn(),
   forgetOnDevice: jest.fn(),
   passwordWords: jest.fn(),
+  walletSettings: jest.fn(),
+  saveWalletSettings: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
 const mockSendPanel = jest.fn();
@@ -4358,9 +4360,12 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
       getBitcoinFees: mockGetFees,
       getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
       getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
-      getWalletSettings: () => mockGetWalletSettings(),
-      saveWalletSettings: (request: unknown) => mockSaveWalletSettings(request),
     }));
+    // The wallet client's settings routes (GET and POST wallet/settings) with the token of the session they get.
+    mockClient.walletSettings.mockImplementation((session: OpenPasskey) => mockGetWalletSettings(session.token));
+    mockClient.saveWalletSettings.mockImplementation((_session: OpenPasskey, currency: string) =>
+      mockSaveWalletSettings({ currency }),
+    );
     mockGetWalletSettings.mockReset();
     mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
     mockSaveWalletSettings.mockReset();
@@ -4401,7 +4406,7 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
     await renderDesk();
     await waitFor(() => expect(totalButton()).toHaveTextContent('10.50 €'));
     expect(mockGetWalletSettings).toHaveBeenCalledTimes(1);
-    expect(mockUseWalletApi).toHaveBeenCalledWith('wallet-token');
+    expect(mockGetWalletSettings).toHaveBeenCalledWith('wallet-token');
     expect(mockGetBalanceHistory).toHaveBeenLastCalledWith(
       'BitcoinRegtest',
       expect.objectContaining({ currency: 'eur', period: '1w' }),
@@ -4426,6 +4431,10 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
     await click('Settings');
     await click('USD', settingsDialog());
     expect(mockSaveWalletSettings).toHaveBeenCalledWith({ currency: 'USD' });
+    expect(mockClient.saveWalletSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'wallet-token' }),
+      'USD',
+    );
     await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
     expect(localStorage.getItem('dfx.wallet.currency')).toBeNull();
 
