@@ -31,7 +31,8 @@ services:
       wallet-sync:
         condition: service_healthy
       # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts; the DEV build also for
-      # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts and specs/passkey-wallets.spec.ts): tls-edge is
+      # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts and
+      # specs/passkey-custom-fee.spec.ts): tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
       # are healthy only after their wallet-api.
       tls-edge:
@@ -53,7 +54,8 @@ services:
       E2E_WALLET_SYNC_URL: ${E2E_WALLET_SYNC_URL:-http://wallet-sync:3001}
       E2E_WALLET_PG_URL: ${E2E_WALLET_PG_URL:-postgres://wallet:wallet@wallet-db:5432/wallet}
       # The same for wallet-api in DEV (the DEV build of passkey-portfolio.spec.ts, passkey-reload.spec.ts,
-      # passkey-wallets.spec.ts and passkey-tx-links.spec.ts; fixtures/wallet-api.ts, env `dev`).
+      # passkey-wallets.spec.ts, passkey-custom-fee.spec.ts and passkey-tx-links.spec.ts; fixtures/wallet-api.ts,
+      # env `dev`).
       E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}
