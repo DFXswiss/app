@@ -277,7 +277,10 @@ export function createWalletClient() {
     },
     // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived.
     syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),
-    revoke: (session: OpenPasskey) => auth.revoke(session.token, credentialBytesOf(session)),
+    // confirmLast only after the sheet showed that this is the last passkey; while its switch lastPasskeyConfirmation
+    // is on, wallet-api refuses the last passkey otherwise.
+    revoke: (session: OpenPasskey, options: { confirmLast: boolean }) =>
+      auth.revoke(session.token, credentialBytesOf(session), options),
     credentials: (session: OpenPasskey) => auth.credentials(session.token),
     // The reload secret of the session (passkey-reload.ts opens the kept words with it), only while it is live.
     reloadSecret: (session: OpenPasskey) => api.sessionReloadSecret(session.token),
