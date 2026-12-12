@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useEffect, useRef, type JSX } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
@@ -22,6 +22,7 @@ interface PasskeySettingsSheetProps {
   onStatus: () => void;
   onDiagnostics: () => void;
   onAnotherPasskey: () => void;
+  onSignOut: () => void;
   // DFX Ultra; without it (switch `ultra` off) the entry is not shown.
   onUltra?: () => void;
   onRevoke: () => void;
@@ -38,6 +39,7 @@ const icons = {
   status: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 8h.01M11 12h1v4h1',
   diagnostic: 'M4 12h3l2-6 4 12 2-6h5',
   another: 'M16 17l5-5-5-5M21 12H9M12 21H5a2 2 0 01-2-2V5a2 2 0 012-2h7',
+  signOut: 'M7 11V8a5 5 0 0110 0v3M5 11h14v10H5zM12 15v2',
   revoke: 'M12 3a9 9 0 110 18 9 9 0 010-18zM5.6 5.6l12.8 12.8',
   ultra: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
   hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
@@ -101,6 +103,14 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   const refreshResult = props.noteKind === 'refresh';
   const diagnosticsResult = props.noteKind === 'diagnostics';
   const statusResult = props.noteKind === 'status';
+  const alertText = props.note && !refreshResult && !diagnosticsResult && !statusResult ? props.note : undefined;
+  // The error of a failed action sits at the top of the sheet while its button may be far below (Reload data on a
+  // phone), so a new sentence is scrolled into view, as in the words sheet; scroll-mt keeps it clear of the sticky
+  // title (84px, see passkey-words-sheet.tsx).
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (alertText) alertRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [alertText]);
   return (
     <PasskeySheet title={t('Settings')} onClose={props.onClose} busy={props.busy}>
       <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4">
@@ -112,9 +122,9 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
         </div>
       </div>
-      {props.note && !refreshResult && !diagnosticsResult && !statusResult && (
-        <p role="alert" className="my-3 break-all text-dfxRedBlue-400">
-          {t(props.note)}
+      {alertText && (
+        <p ref={alertRef} role="alert" className="my-3 scroll-mt-[84px] break-words text-dfxRedBlue-400">
+          {t(alertText)}
         </p>
       )}
       <h3 className={group}>{t('Display')}</h3>
@@ -265,6 +275,14 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <span className={text}>
             {t('Use another passkey')}
             <small className={sub}>{t('You will sign in again')}</small>
+          </span>
+          <Chevron />
+        </button>
+        <button className={row} aria-label={t('Sign out')} disabled={props.busy} onClick={props.onSignOut}>
+          <Icon path={icons.signOut} />
+          <span className={text}>
+            {t('Sign out')}
+            <small className={sub}>{t('Locks the wallet. Your passkey opens it again.')}</small>
           </span>
           <Chevron />
         </button>

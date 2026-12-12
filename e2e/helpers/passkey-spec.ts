@@ -14,7 +14,7 @@ export type HistoryWindow = {
   __dfxHandbookShared?: ShareData;
   __dfxHandbookPasskeyBalance?: { chf: number; eur: number };
   __dfxHandbookPasskeySend?: (
-    input: { destination: string; amount: string; feeRate: 'fast' | 'normal' | 'slow' },
+    input: { destination: string; amount: string; feeRate: 'fast' | 'normal' | 'slow' | { custom: number } },
     confirm: (review: {
       destination: string;
       amount: number;
@@ -184,7 +184,14 @@ const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false } };
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
 
-const DESK_FEES = { blockchain: 'BitcoinRegtest', source: 'fallback', unit: 'sat/vB', rates: { fast: 3, normal: 2, slow: 1 } };
+// `custom`: the bounds of a custom rate wallet-api answers while its feature customFeeRate is on (1 to 5 × fast).
+const DESK_FEES = {
+  blockchain: 'BitcoinRegtest',
+  source: 'fallback',
+  unit: 'sat/vB',
+  rates: { fast: 3, normal: 2, slow: 1 },
+  custom: { min: 1, max: 15 },
+};
 
 // The fiat value wallet-api names for the account's 150 000 sats per currency (the SDK asks in lower
 // case). The app shows it as it is and converts nothing. Placeholder values, not real prices.
@@ -249,7 +256,9 @@ function deskAccount(addresses: string[]): Record<string, unknown> {
 function postedAddresses(raw: string | null): string[] {
   try {
     const body = JSON.parse(raw ?? '{}') as { addresses?: unknown };
-    return Array.isArray(body.addresses) ? body.addresses.filter((item): item is string => typeof item === 'string') : [];
+    return Array.isArray(body.addresses)
+      ? body.addresses.filter((item): item is string => typeof item === 'string')
+      : [];
   } catch {
     return [];
   }
@@ -299,6 +308,7 @@ async function installDeskRoutes(page: Page): Promise<void> {
     }
     if (path.endsWith('/addresses')) return fulfillJson(route, method === 'GET' ? [] : {});
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
+    if (method === 'POST' && path.endsWith('/wallet/logout')) return route.fulfill({ status: 204 });
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
       return fulfillJson(route, deskAccountAnswer(request.postData()));
     }
@@ -476,7 +486,12 @@ export async function captureBankPurchasePending(page: Page, device: BankBaselin
   await expect(page.getByTestId('passkey-handoff-spinner')).toHaveCount(0);
   await expect(page.getByText('Connecting to your DFX account…')).toHaveCount(0);
   await expect(buy).toBeDisabled();
-  await shootFitted(page, `passkey-${device}-receive-bank-pending.png`, receive.getByTestId('passkey-receive-stage'), buy);
+  await shootFitted(
+    page,
+    `passkey-${device}-receive-bank-pending.png`,
+    receive.getByTestId('passkey-receive-stage'),
+    buy,
+  );
 }
 
 export async function captureBankSalePending(page: Page, device: BankBaselineDevice): Promise<void> {
@@ -515,7 +530,12 @@ export async function captureBankPurchaseError(page: Page, device: BankBaselineD
   await expect(notice).toContainText('Your wallet is fine. Try again in a moment.');
   await expect(receive.getByText('DFX sign-in failed.')).toHaveCount(0);
   await expect(buy).toBeEnabled();
-  await shootFitted(page, `passkey-${device}-receive-bank-error.png`, receive.getByTestId('passkey-receive-stage'), buy);
+  await shootFitted(
+    page,
+    `passkey-${device}-receive-bank-error.png`,
+    receive.getByTestId('passkey-receive-stage'),
+    buy,
+  );
 }
 
 export async function captureBankSaleError(page: Page, device: BankBaselineDevice): Promise<void> {
@@ -548,6 +568,7 @@ type HandbookSendMode =
   | 'confirmed-error'
   | 'submit-unknown'
   | 'submit-refused'
+  | 'submit-refused-reason'
   | 'insufficient';
 
 // Replaces only the desk send callback. wallet-api still answers fees; nothing is signed or broadcast.
@@ -572,7 +593,22 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
       if (next === 'prepare-error') {
         throw new Error('The network fee rate of this payment is above the current fast rate.');
       }
-      const summary = fees[input.feeRate];
+      // A custom rate (switch walletCustomFee): 141 sats × n, i.e. a fixed size of 141 vB, about twice the size the
+      // preset fees imply (about 71 vB); one above the bounds of DESK_FEES (max 15) is refused with wallet-api's
+      // FeeRateOutOfRange, as @dfx.swiss/core hands it over.
+      const custom = typeof input.feeRate === 'object' ? input.feeRate.custom : undefined;
+      if (custom !== undefined && custom > 15) {
+        throw Object.assign(new Error('FeeRateOutOfRange'), {
+          statusCode: 422,
+          code: 'FeeRateOutOfRange',
+          userMessage: 'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
+          retryable: false,
+          min: 1,
+          max: 15,
+        });
+      }
+      const summary =
+        custom === undefined ? fees[input.feeRate as keyof typeof fees] : { fee: 141 * custom, feeRate: custom };
       const amount = input.amount === 'max' ? 15000 : Number(input.amount);
       const accepted = await confirm({
         destination: input.destination,
@@ -582,7 +618,10 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
         change: 0,
       });
       if (!accepted) throw new Error('Payment cancelled');
-      if (next === 'confirmed-error') throw new Error('Broadcast failed');
+      // wallet-api's answers as @dfx.swiss/core raises them: the code, and the message repeating it.
+      if (next === 'confirmed-error') {
+        throw Object.assign(new Error('BroadcastFailed'), { statusCode: 502, code: 'BroadcastFailed' });
+      }
       // The shape of a BitcoinSubmitError after signing: its documented code and, when refused, wallet-api's answer.
       if (next === 'submit-unknown') throw Object.assign(new Error('submit failed'), { code: 'submit-unknown' });
       if (next === 'submit-refused') {
@@ -592,9 +631,18 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
           refusal: {
             statusCode: 409,
             code: 'PaymentUnresolved',
-            userMessage: 'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
+            userMessage:
+              'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
             retryable: true,
           },
+        });
+      }
+      if (next === 'submit-refused-reason') {
+        // A refusal without wallet-api's sentence: the BitcoinSubmitError keeps wallet-api's ApiException as the
+        // cause, here PrepareExpired (410), whose text the notice shows as the reason line (M-14).
+        throw Object.assign(new Error('wallet-api refused the transaction'), {
+          code: 'submit-refused',
+          cause: Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' }),
         });
       }
       if (next === 'sending') return new Promise(() => undefined);
@@ -611,7 +659,8 @@ export async function openSendAmount(page: Page): Promise<Locator> {
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
   const amount = page.getByTestId('passkey-send-amount');
   await expect(amount).toBeVisible();
-  await expect(amount.getByText('Available 150000 sats', { exact: true })).toBeVisible();
+  // The gate builds with loc.json, where walletBtcAmount is on: the amount step opens in BTC.
+  await expect(amount.getByText('Available 0.0015 BTC', { exact: true })).toBeVisible();
   return amount;
 }
 
@@ -1039,12 +1088,12 @@ export async function expectRevealedRecoveryWords(page: Page): Promise<void> {
   }
 }
 
-// wallet-api registers without an e-mail. "Open a new account" opens the welcome step with the editable wallet
+// wallet-api registers without an e-mail. "Create a new wallet" opens the welcome step with the editable wallet
 // name; its "Create wallet" button starts the passkey ceremony.
 export async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have an account?')).toBeVisible();
-  await page.getByRole('button', { name: 'Open a new account' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
 }
