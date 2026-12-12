@@ -408,7 +408,7 @@ describe('passkey wallet guards', () => {
         uninstall();
       });
 
-      it("ends the view when another tab takes the wallet over, without touching the entry that tab uses", async () => {
+      it('ends the view when another tab takes the wallet over, without touching the entry that tab uses', async () => {
         const { guard, offline, lock, session: store } = loadWithOffline();
         const uninstall = guard.installWalletGuards();
         await guard.claimWalletTab();

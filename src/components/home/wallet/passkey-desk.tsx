@@ -1625,7 +1625,13 @@ export interface PasskeyOfflineDeskProps {
 // The last synced state of the wallet, read-only, while the browser is offline or wallet-api cannot be reached: the
 // time of that sync, the total, the asset rows and the history as wallet-api answered them then. Nothing here changes
 // or sends anything: Receive, Send and Settings only point to the notice, which offers Try again and Sign out.
-export function PasskeyOfflineDesk({ display, busy, onHome, onRetry, onSignOut }: PasskeyOfflineDeskProps): JSX.Element {
+export function PasskeyOfflineDesk({
+  display,
+  busy,
+  onHome,
+  onRetry,
+  onSignOut,
+}: PasskeyOfflineDeskProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const [expanded, setExpanded] = useState(false);

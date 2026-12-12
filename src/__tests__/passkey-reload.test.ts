@@ -1306,6 +1306,18 @@ describe('passkey-reload', () => {
       installReloadPersistence();
     });
 
+    it('removes at the start a copy that cannot be read, beside a valid entry of its account', async () => {
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      // The reload entry reads; the copy does not.
+      mockStore.get
+        .mockImplementationOnce(async (namespace: string, key: string) => mockStoreData.get(`${namespace}/${key}`))
+        .mockRejectedValueOnce(new Error('store'));
+      await sweepDisplay();
+      expect(storedDisplay()).toBeUndefined();
+      expect(stored()).toBeDefined();
+    });
+
     it('removes at the start a copy whose reload entry cannot be read', async () => {
       await keptSession();
       mockStoreData.set(DISPLAY, copy());

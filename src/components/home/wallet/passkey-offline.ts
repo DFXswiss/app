@@ -80,7 +80,8 @@ export function formatSyncedTime(syncedAt: number, locale: string): string {
 }
 
 // The messages a browser gives a request that got no answer (fetch rejects with a TypeError): Chromium, Firefox, Safari.
-const NETWORK_FAILURE = /^(Failed to fetch|NetworkError when attempting to fetch resource\.|Load failed|Network request failed)$/;
+const NETWORK_FAILURE =
+  /^(Failed to fetch|NetworkError when attempting to fetch resource\.|Load failed|Network request failed)$/;
 // The statuses of a request that got no answer from wallet-api itself: a timeout or a gateway without an answer.
 const NO_ANSWER_STATUS = [408, 502, 503, 504];
 

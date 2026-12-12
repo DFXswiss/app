@@ -111,7 +111,14 @@ import {
 const SYNCED = Date.UTC(2026, 11, 12, 9, 30);
 
 function display(patch: Partial<WalletDisplay> = {}): WalletDisplay {
-  return { v: DISPLAY_VERSION, accountId: 'account-1', syncedAt: SYNCED, currency: 'CHF', network: 'regtest', ...patch };
+  return {
+    v: DISPLAY_VERSION,
+    accountId: 'account-1',
+    syncedAt: SYNCED,
+    currency: 'CHF',
+    network: 'regtest',
+    ...patch,
+  };
 }
 
 function setOnline(online: boolean): void {
@@ -159,7 +166,16 @@ describe('passkey-offline', () => {
       address: 'bcrt1qsomething',
     };
     expect(displayHistoryRows([row])).toEqual([
-      { txid: 't1', confirmed: true, height: 7, time: 1, confirmations: 2, netAmount: 5, fee: 1, direction: 'incoming' },
+      {
+        txid: 't1',
+        confirmed: true,
+        height: 7,
+        time: 1,
+        confirmations: 2,
+        netAmount: 5,
+        fee: 1,
+        direction: 'incoming',
+      },
     ]);
   });
 
@@ -460,7 +476,8 @@ describe('PasskeyDesk offline', () => {
         truncated: false,
       },
     });
-    expect(mockKeepDisplay).toHaveBeenLastCalledWith(session, kept?.display);
+    // The session as it is open now (the desk stored wallet-api's receive index on it).
+    expect(mockKeepDisplay).toHaveBeenLastCalledWith(expect.objectContaining({ token: session.token }), kept?.display);
     expect(JSON.stringify(kept?.display)).not.toContain('wallet-token');
     expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
   });
@@ -491,7 +508,10 @@ describe('PasskeyDesk offline', () => {
     await click('Show wallet');
     expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
     expect(screen.getByText('CHF 12.00')).toBeInTheDocument();
-    await click('Wallet home');
+    // The logo link leads to the wallet's own start.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('link', { name: 'Wallet home' }));
+    });
     // Nothing is written or loaded while offline.
     expect(mockKeepDisplay.mock.calls.length).toBe(writes);
     expect(mockGetConfig.mock.calls.length).toBe(loads);
