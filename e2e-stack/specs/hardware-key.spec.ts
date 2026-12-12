@@ -1172,7 +1172,7 @@ test.describe('Staff hardware-key login', () => {
     });
 
     // A client-side navigation from the open gate of the sitemap (no proofFor) to a route whose gate has proofFor:
-    // the gate of the new route proves the unproven role token instead of staying open (review r54).
+    // the gate of the new route proves the unproven role token instead of staying open.
     async function adminOnSitemap(page: Page, walletIndex: HardwareKeyStaffWallet) {
       const { jwt, account } = await loginStaffSwitchOff(walletIndex);
       expect(tokenClaims(jwt)).toEqual(expect.objectContaining({ role: 'Admin' }));

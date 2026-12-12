@@ -337,8 +337,9 @@ describe('App routes', () => {
       expect(gate.props.proofFor).toEqual(['Admin']);
     });
 
-    // React Router renders sibling routes without a key: without its own key, a gate with proofFor would take over the
-    // open gate of the route before (for example the sitemap) and skip the proof
+    // React Router renders sibling routes without a key: the gate of /admin/hardware-keys has the same type as the
+    // sitemap's gate, so only its own key keeps it from taking over that open gate; the key of the lazy /hardware-key
+    // screen is a safeguard
     it.each([
       ['admin/hardware-keys', 'admin-hardware-keys'],
       ['hardware-key', 'hardware-key'],

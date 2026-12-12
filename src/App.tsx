@@ -582,7 +582,7 @@ export const Routes = [
         // staff sign-in with a YubiKey (switch staffHardwareKey): while it is off, the path answers like an unknown one
         path: 'hardware-key',
         loader: () => featureRoute('staffHardwareKey'),
-        // its own key: React must not reuse the gate of the route before (sitemap), which would skip the proof
+        // a lazy screen, so React mounts a new gate anyway; the key is a safeguard should the import stop being lazy
         element: withSuspense(<HardwareKeyScreen key="hardware-key" />),
       },
       {

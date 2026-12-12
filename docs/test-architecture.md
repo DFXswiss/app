@@ -2227,9 +2227,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     then the staff home redirect sends the Admin back to `/sitemap` with the minted token (`hardwareKey` with the key's
     id), one `hardware_key_login` row.
 
-  Each gate with `proofFor` has its own `key` per route (`App.tsx`, `hardware-key.screen.tsx`), and the gate's check
-  also starts again when `proofFor` changes; `hardware-key-gate.test.tsx` re-renders one gate with another `proofFor`
-  and `app-routes.test.tsx` checks both keys.
+  The admin route depends on its `key` in `App.tsx` (its gate has the type of the sitemap's gate); the lazy
+  `/hardware-key` screen mounts a new gate anyway and keeps its key as a safeguard. The gate's check also starts again
+  when `proofFor` changes; `hardware-key-gate.test.tsx` re-renders one gate with another `proofFor` and
+  `app-routes.test.tsx` checks both route keys.
 
   No case of the spec skips. No registration waits for an approval, and the spec has no approval-wait case. Covered
   on the staff sign-in with the switch on:
