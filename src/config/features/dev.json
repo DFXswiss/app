@@ -16,5 +16,6 @@
   "walletBtcAmount": true,
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
-  "walletDataCentral": true
+  "walletDataCentral": true,
+  "staffHardwareKey": true
 }
