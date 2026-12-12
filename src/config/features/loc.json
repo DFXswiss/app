@@ -18,6 +18,7 @@
   "walletBtcAmount": true,
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
+  "walletOfflineView": true,
   "walletOpaqueTxIds": true,
   "lastPasskeyWarning": true,
   "walletPendingInvite": true,

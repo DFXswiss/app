@@ -527,4 +527,102 @@ describe('PasskeyBusinessHistory', () => {
       delete (window as unknown as { __dfxHandbookBusinessHistory?: unknown }).__dfxHandbookBusinessHistory;
     }
   });
+
+  // Switch walletOfflineView: the desk keeps exactly the list that shows, so it learns which one that is.
+  describe('reports the list it shows', () => {
+    const onShown = jest.fn();
+    const DATE = new Date('2026-12-01T10:30:00.000Z').toLocaleString('en-US', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+
+    async function report(reload = 0) {
+      const view = render(
+        <MemoryRouter>
+          <PasskeyBusinessHistory onOpen={onOpen} fallback={fallback} reload={reload} onShown={onShown} />
+        </MemoryRouter>,
+      );
+      await act(async () => undefined);
+      return view;
+    }
+
+    beforeEach(() => onShown.mockReset());
+
+    it('names the fallback while the switch is off, the package has no calls or wallet-api has it off', async () => {
+      FeatureFlags.walletBusinessHistory = false;
+      mockUseWalletApi.mockReturnValue(client());
+      const off = await report();
+      expect(onShown).toHaveBeenLastCalledWith({ token: 'wallet-token', list: 'bitcoin' });
+      off.unmount();
+
+      FeatureFlags.walletBusinessHistory = true;
+      mockUseWalletApi.mockReturnValue(
+        client({ getHistory: jest.fn().mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' }) }),
+      );
+      onShown.mockReset();
+      await report();
+      expect(onShown).toHaveBeenLastCalledWith({ token: 'wallet-token', list: 'bitcoin' });
+    });
+
+    it('names nothing while the first page loads and none when it failed', async () => {
+      const first = deferred<never>();
+      mockUseWalletApi.mockReturnValue(client({ getHistory: jest.fn().mockReturnValue(first.promise) }));
+      await report();
+      expect(onShown).not.toHaveBeenCalled();
+      await act(async () => first.reject(new Error('down')));
+      expect(onShown).toHaveBeenLastCalledWith({ token: 'wallet-token', list: 'none' });
+    });
+
+    it('names the merged rows as the list shows them, without entry ids, and the mark of more pages', async () => {
+      mockUseWalletApi.mockReturnValue(
+        client({
+          getHistory: jest.fn().mockResolvedValue({
+            entries: [entry('h1', { chainTxIds: [{ networkId: 'bitcoin', txId: 'f'.repeat(64) }] as never })],
+            nextCursor: 'c2',
+          }),
+        }),
+      );
+      await report();
+      expect(onShown).toHaveBeenLastCalledWith({
+        token: 'wallet-token',
+        list: 'merged',
+        rows: [
+          {
+            type: 'swap',
+            title: 'Swapped',
+            date: DATE,
+            amount: '−1 BTC / +22 ETH',
+            direction: 'out',
+            fiatValue: '',
+            pending: false,
+          },
+        ],
+        truncated: true,
+      });
+      const [shown] = onShown.mock.calls[onShown.mock.calls.length - 1];
+      expect(Object.keys(shown.rows[0])).not.toContain('txid');
+      expect(JSON.stringify(shown)).not.toContain('h1');
+    });
+
+    it('names the rows of the answer that replaced the list on a reload', async () => {
+      mockUseWalletApi.mockReturnValue(
+        client({
+          getHistory: jest
+            .fn()
+            .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: null })
+            .mockResolvedValueOnce({ entries: [entry('h2', { kind: 'sell' })], nextCursor: null }),
+        }),
+      );
+      const view = await report();
+      expect(onShown).toHaveBeenLastCalledWith(expect.objectContaining({ list: 'merged', truncated: false }));
+      view.rerender(
+        <MemoryRouter>
+          <PasskeyBusinessHistory onOpen={onOpen} fallback={fallback} reload={1} onShown={onShown} />
+        </MemoryRouter>,
+      );
+      await act(async () => undefined);
+      const [shown] = onShown.mock.calls[onShown.mock.calls.length - 1];
+      expect(shown.rows.map((row: { title: string }) => row.title)).toEqual(['Sold']);
+    });
+  });
 });

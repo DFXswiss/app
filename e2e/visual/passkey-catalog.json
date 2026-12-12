@@ -4,6 +4,7 @@
     "passkey-login.spec.ts",
     "passkey-wallet.spec.ts",
     "passkey-wallet-states.spec.ts",
+    "passkey-offline.spec.ts",
     "wallet-entry.spec.ts",
     "passkey-imports.spec.ts"
   ],
@@ -492,6 +493,18 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-registry-off",
       "description": "Registry off in wallet-api: no asset list, the expanded wallet keeps the account's own rows"
+    },
+    {
+      "id": "desk-offline-assets",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-offline.spec.ts-passkey-offline-assets",
+      "description": "Offline (switch walletOfflineView): the last synced state with the asset list, read-only, with \"Last synchronized on\""
+    },
+    {
+      "id": "desk-offline-bitcoin",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-offline.spec.ts-passkey-offline-bitcoin",
+      "description": "Offline with the portfolio off: the last synced state with the account's Bitcoin row, read-only"
     },
     {
       "id": "balance-chart-loading",

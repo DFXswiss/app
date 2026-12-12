@@ -1407,14 +1407,30 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `npm run start:stg` or `start:dev` (port 3001, `loc.json` feature switches), and wallet-api's `PASSKEY_LOCAL_ORIGIN`
   names those ports; that the development server on port 3001 works against the deployed STG or DEV wallet-api is
   not proven by them.
-- **The hardware wallet full-stack case has no device.** `e2e-stack/specs/hardware-wallet.spec.ts` opens
-  `/wallet/hardware` from the settings of a real passkey wallet in the same harness. It plants nothing and answers no
-  request. A green run proves only the page of an open wallet with the pinned wallet management client: the connect
-  buttons this Chromium offers, only `GET wallet/wallets` asked, and the load error, because the harness runs
-  wallet-api in its local environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub
-  wallets of wallet-api#93 are merged). It does not prove connecting a Ledger, Trezor or BitBox02, registering an
-  account key, the address check on the device or a payment from it; those cases are `test.fixme` until
-  `walletManagement` is on in the wallet-api the harness runs and a device emulator is there.
+- **The hardware wallet full-stack cases replace Trezor Suite and have no device.**
+  `e2e-stack/specs/hardware-wallet.spec.ts` opens `/wallet/hardware` from the settings of a real passkey wallet in the
+  same harness. It plants nothing and answers no request to the API or wallet-api. Its Trezor cases replace Trezor
+  Suite with the stand-in of `e2e-stack/specs/fixtures/trezor-suite.ts` (see "The Trezor full-stack cases replace
+  Trezor Suite"), which also answers `getPublicKey` with the public node of the test seed (`m/84'/1'/0'` as a `tpub`
+  for the coin `regtest`, `m/0'` for the master fingerprint, no `rootFingerprint`). A green run proves the page of an
+  open wallet with the pinned wallet management client: the connect buttons this Chromium offers, only
+  `GET wallet/wallets` asked on opening, and the load error, because the harness runs wallet-api in its local
+  environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub wallets of wallet-api#93
+  are merged); that "Connect with USB" of the Trezor runs the real Trezor Connect 10 of the page's signer (coreMode
+  `auto`) through Suite desktop, asks it for exactly these two public keys, sends wallet-api exactly one
+  `POST wallet/wallets/xpub` with the account key and its origin, and shows wallet-api's refusal of it; and that
+  without Suite desktop Connect falls back to Suite Web by itself and the page shows the refused handshake of its
+  bootstrap frame as the device's error and sends wallet-api nothing. It does not prove a registered device account
+  (the answered wallet, its receive address, the address check on the device) or a payment from it, which wait for
+  `walletManagement` in the wallet-api the harness runs; nor Ledger or BitBox02, which need a device emulator; nor a
+  real Trezor Suite or device. It does not prove the retry with coreMode `suite-web` after Connect rejected `auto`
+  with `Browser_LocalNetworkPermissionMissing`: Connect reports that only when the browser answers the permission
+  `local-network-access` as `denied`, and the Chromium of the harness cannot be made to answer it so: the headless
+  shell of Playwright 1.56 (Chromium 141) answers `prompt` on every page, the DevTools command `Browser.setPermission`
+  with `denied` leaves that answer unchanged, and Playwright's `grantPermissions` does not know the permission.
+  Without Suite desktop the harness's Connect therefore always takes its own fallback to Suite Web; the Jest suite
+  `src/__tests__/hardware-device-transport.test.ts` checks the retry against a replaced signer only.
+  The cases still pending are `test.fixme`.
 - **`e2e-stack/specs/passkey-wallet.spec.ts`: Bitcoin Core stands in for the other wallet of "Open your wallet
   outside DFX".** The case gives the descriptors of the sheet to the harness's bitcoind, which plays the standard
   wallet (Sparrow, BlueWallet, Electrum or Blockstream App) a user would open. A green run proves that Bitcoin Core
@@ -1678,6 +1694,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   signatures stay the authenticators' own and wallet-api verifies them. A green run does not prove a real quarter
   of an hour, a background tab whose timers the browser throttles, a real synced passkey's PRF output, or two
   windows of a real browser profile.
+- **`e2e-stack/specs/passkey-offline.spec.ts`: the network goes away with Playwright's `setOffline`
+  (switch `walletOfflineView`).**
+  The case runs the loc build against the real wallet-api of the harness and takes the browser context offline after
+  the desk loaded, which sets `navigator.onLine` and fires the offline and online events. The display copy beside the
+  reload entry and the offline view after a reload run in `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build,
+  where wallet-api cannot be reached because the harness switches front-api's link to it off. A green run of either
+  does not prove a real loss of the network (a radio, a captive portal, a wallet-api that hangs without answering),
+  the idle lock of the offline view after a reload (only the unit tests cover it), or what a real browser shows from
+  the app-shell cache.
 - **The CSP report function test calls the Pages Function by hand.**
   `src/__tests__/csp-report-function.test.ts` calls `onRequest` with a hand-built `{ request }` context
   instead of the Cloudflare runtime, captures `console.log` (the Workers Logs sink) with a spy and spies on
@@ -2058,7 +2083,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/compliance.spec.ts` covers that.
 - **The wallet rejection unit test answers for the wallets and their SDKs.**
   `src/__tests__/connect-wallet-rejection.test.tsx` renders the real connect components, wallet hooks,
-  `ConnectBase` and `ConnectError` with the real web3 and viem (its mock installs Node's `TextEncoder` and
+  `ConnectBase` and `ConnectError` with the real viem (its mock installs Node's `TextEncoder` and
   `TextDecoder` from `util` on the jsdom global, which has none), but replaces the injected EIP-1193 provider
   with an object that rejects the way an injected wallet does, `@wagmi/core` with functions that throw the real
   viem `UserRejectedRequestError` with a fixed connected account and one WalletConnect connector, the wagmi
@@ -2067,13 +2092,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `AssetType` and `Blockchain` values, translation, styled controls, `SignHint` and the client-error reporter
   are replaced as well; the app's web3 hook has a fixed chain mapping, the Solana and
   Tron hooks are empty, `ethers.encodeBase58` returns a placeholder, device detection and the Tron wallet and
-  in-app detection are fixed, `global.fetch` rejects the WalletConnect wallet list, `console.warn` is silenced,
-  and web3's address checksum, which jsdom's `Uint8Array` breaks, returns the address unchanged. A green run
+  in-app detection are fixed, `global.fetch` rejects the WalletConnect wallet list and `console.warn` is
+  silenced. A green run
   proves that a cancel shaped that way shows and reports nothing and goes back to the wallet selection, and that
   other failures on the same paths are still shown and reported. It does not prove that a real wallet,
   extension or app rejects with exactly that shape or code, that the real reporter sends the report, that the
   wallet list loads, that a real WalletConnect connector or session is used, the chain mapping, the signature
-  encoding, the wallet and mobile detection, the SDK's enum values, that the checksum is computed, that viem
+  encoding, the wallet and mobile detection, the SDK's enum values, that viem
   encodes and decodes with the browser's own `TextEncoder` and `TextDecoder` as it does with Node's, or that a
   real login completes.
 - **The wallet cancel full-stack cases replace the wallet extensions with injected wallets.**
@@ -2100,6 +2125,27 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   exactly those shapes and codes, or answers an unknown chain with 4902 before the add-chain request, that a
   transaction reaches a chain, a signature or transaction cancel in the Solana and Tron wallets, the swap
   screen, or WalletConnect, whose relay the harness network cannot reach.
+- **The Trezor full-stack cases replace Trezor Suite.** `e2e-stack/specs/fixtures/trezor-suite.ts` answers the
+  WebSocket that Trezor Connect 10 opens to Suite desktop (`ws://127.0.0.1:21335/connect-ws`) inside the page with
+  `page.routeWebSocket`, so no socket leaves the browser: it answers the handshake and pings, leaves a cancel
+  (`core-call-cancel`) unanswered as Suite desktop does, and derives the addresses and signs the login message with the
+  keys of the public development seed (`test … junk`), as native SegWit mainnet addresses with BIP-137 compact
+  signatures for Bitcoin and as `personal_sign` signatures without `0x` for EVM; in one case it answers the first call
+  like a closed Suite dialog (`Method_Interrupted`, "Popup closed"), in another it leaves the first call open and
+  answers each later call only after 25 seconds, longer than the 20 seconds Connect waits for the answer to a message
+  without a deadline of its own before it closes the socket. Without Suite desktop it
+  answers `https://suite.trezor.io` (the Suite Web popup and its hidden bootstrap frame) with a page that refuses the
+  handshake of the bootstrap frame (`storage-access-denied`). `e2e-stack/specs/trezor-suite.spec.ts` uses it, and so
+  does `e2e-stack/specs/hardware-wallet.spec.ts` (see "The hardware wallet full-stack cases replace Trezor Suite and
+  have no device"). A green
+  run proves, through the real frontend, the real Trezor Connect 10 in the page, the API's signature check and
+  Postgres, that a Trezor signs in on Bitcoin with an address chosen from the loaded address list and on an EVM chain
+  (Arbitrum), that a closed Suite dialog returns to the wallet selection with no error, no `POST /v1/log/clientError`,
+  no `POST /v1/auth` and no user row, that a retry behind a call Suite leaves open signs in on the same socket although
+  Suite confirms it only after 25 seconds, and that a refused Suite Web handshake is shown and reported. It does not prove
+  that real Trezor Suite (desktop or Suite Web) or a Trezor device answers with exactly these shapes and codes, the
+  Suite permission prompt, device choice and passphrase in Suite, Chrome's local network access prompt, quitting
+  Suite desktop during a request, a popup the browser blocks, or a successful call through the Suite Web popup.
 - **The EVM payment-link full-stack cases replace the in-app wallet and start from SQL rows.**
   `e2e-stack/specs/payment-links.spec.ts` ("Payment links: EVM payment to the own address of the quote") opens the
   pay page with a MetaMask-mobile user agent and installs the injected EIP-1193 wallet of
@@ -2176,22 +2222,30 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   something went wrong" and with no client-error report. It does not prove the API's real answers, a real
   wallet connection, or anything beyond how these three screens render.
 - **The MetaMask rejection hook test replaces the injected provider.**
-  `src/hooks/wallets/__tests__/metamask-rejection.hook.test.ts` runs `useMetaMask` against the real web3 with
-  an in-memory EIP-1193 provider (and a legacy `sendAsync` provider) that answers or rejects each method, and
-  replaces web3's address checksum, which jsdom's `Uint8Array` breaks, the app's web3 hook with a fixed chain
-  mapping, device detection, and `@dfx.swiss/react` with copies of its `AssetType` and `Blockchain` values. A green run proves that web3 keeps the EIP-1193 code of a rejection that is not
-  an Error, while other failures keep the message web3 builds for them. It does not prove that a real wallet
-  rejects with that shape, the chain mapping, the SDK's enum values, that the checksum is computed, or that a transaction reaches a
-  chain.
-- **The MetaMask calls hook test replaces web3 and the injected provider.**
-  `src/hooks/wallets/__tests__/metamask-calls.hook.test.ts` runs `useMetaMask` against a hand-written web3
-  object, an in-memory `window.ethereum`, a replaced `timeout`, `window.location`, `navigator.userAgent` and
-  device detection, the app's web3 hook with a placeholder chain mapping, `@dfx.swiss/react` with copies of its
-  `AssetType` and `Blockchain` values, and a `setTimeout` that fires at once
-  so the two-minute status poll ends immediately. A green run proves which web3 and wallet calls the hook makes
-  and how it treats their answers. It does not prove that web3 or a real wallet behaves like those objects, the
-  chain mapping, the SDK's enum values, the real poll timing, the detection of a wallet app by its user agent, or that a page reload
-  happens.
+  `src/hooks/wallets/__tests__/metamask-rejection.hook.test.ts` runs `useMetaMask` with the real
+  `injected-rpc.ts` and viem against an in-memory EIP-1193 provider (and a legacy `sendAsync` provider) that
+  answers or rejects each method, and replaces the app's web3 hook with a fixed chain mapping, device detection,
+  and `@dfx.swiss/react` with copies of its `AssetType` and `Blockchain` values. A green run proves that a
+  rejection by the user keeps its EIP-1193 code although it is not an Error, while other failures keep the
+  message web3 built for them. It does not prove that a real wallet rejects with that shape, the chain mapping,
+  the SDK's enum values, or that a transaction reaches a chain.
+- **The MetaMask calls hook test replaces the injected provider.**
+  `src/hooks/wallets/__tests__/metamask-calls.hook.test.ts` runs `useMetaMask` with the real `injected-rpc.ts`
+  and viem against an in-memory `window.ethereum` with fixed answers (accounts, chain, balance, token calls,
+  signatures and a mined receipt), a replaced `timeout`, `window.location`, `navigator.userAgent` and device
+  detection, the app's web3 hook with a placeholder chain mapping, `@dfx.swiss/react` with copies of its
+  `AssetType` and `Blockchain` values, and a `setTimeout` that fires at once so the two-minute status poll ends
+  immediately. A green run proves which requests the wallet receives, with which parameters, and how the hook
+  treats their answers. It does not prove that a real wallet answers like that object, the chain mapping, the
+  SDK's enum values, the real poll timing, the detection of a wallet app by its user agent, or that a page
+  reload happens.
+- **The injected wallet request test replaces the injected provider.**
+  `src/hooks/wallets/__tests__/injected-rpc.test.ts` runs the requests of `injected-rpc.ts` with the real viem
+  against in-memory EIP-1193 and legacy `sendAsync`/`send` providers with fixed answers and failures, and a
+  `setTimeout` that fires at once so the receipt poll ends immediately. A green run proves the requests and
+  parameters the wallet receives (the ones web3 1.x sent), how results are formatted and how failures are passed
+  on. It does not prove that a real wallet answers like those objects, that a transaction reaches a chain, or the
+  real poll timing.
 - **The Solana wallet hook test replaces the wallet adapters and the Solana hook.**
   `src/hooks/wallets/__tests__/solana-wallets.hook.test.ts` runs `usePhantom` and `useTrustSol` against
   hand-written Phantom and Trust adapter objects that answer or reject `connect`, `signMessage` and
