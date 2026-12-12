@@ -121,6 +121,7 @@ describe('exactFeatureFlags', () => {
       walletCreateOnError: true,
       walletReload: true,
       walletTradePages: false,
+      walletBtcAmount: true,
       languageFromAccount: false,
       walletBitcoinCancel: false,
     };
@@ -146,6 +147,7 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
     };
@@ -166,6 +168,7 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
     });
@@ -281,6 +284,11 @@ describe('checkedFeatureFlags', () => {
       'a configuration without the wallet trade pages switch',
       Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletTradePages').map((name) => [name, true])),
       'Feature configuration of test does not set walletTradePages to true or false',
+    ],
+    [
+      'a configuration without the BTC amount switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletBtcAmount').map((name) => [name, true])),
+      'Feature configuration of test does not set walletBtcAmount to true or false',
     ],
     [
       'a configuration without the walletReload switch',
