@@ -705,6 +705,14 @@ test.describe('Passkey cancel payment', () => {
     reason: state === 'failed' ? 'insufficient fee' : null,
   });
 
+  // The page scrolls inside its container and the picture is the viewport: a review card that fits is scrolled into
+  // view whole, its border included, before its picture.
+  async function showCancelCard(page: Page): Promise<void> {
+    const card = page.getByTestId('passkey-cancel-payment');
+    await card.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    await expect(card).toBeInViewport({ ratio: 1 });
+  }
+
   test('offers Cancel payment for a payment wallet-api can cancel, on the home page', async ({ page }) => {
     await openLoadedWallet(page, { account: { outgoing: [sent()] } });
     const list = page.getByTestId('passkey-outgoing');
@@ -742,6 +750,7 @@ test.describe('Passkey cancel payment', () => {
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByText('Preparing the cancellation…', { exact: true })).toBeVisible();
+    await showCancelCard(page);
     await shot(page, 'passkey-tx-cancel-preparing.png');
   });
 
@@ -751,6 +760,7 @@ test.describe('Passkey cancel payment', () => {
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByText('Sending the cancellation…', { exact: true })).toBeVisible();
+    await showCancelCard(page);
     await shot(page, 'passkey-tx-cancel-sending.png');
   });
 
@@ -762,6 +772,7 @@ test.describe('Passkey cancel payment', () => {
     await expect(page.getByTestId('passkey-cancel-payment').getByRole('alert')).toHaveText(
       'The cancellation was not sent. The payment is still waiting for confirmation.',
     );
+    await showCancelCard(page);
     await shot(page, 'passkey-tx-cancel-submit-refused.png');
   });
 
@@ -790,6 +801,7 @@ test.describe('Passkey cancel payment', () => {
       await review.getByRole('button', { name: 'Cancel payment' }).click();
       await expect(review.getByRole('alert')).toHaveText(text);
       await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(submit === 'expired' ? 0 : 1);
+      await showCancelCard(page);
       await shot(page, name);
     });
   }
@@ -817,6 +829,7 @@ test.describe('Passkey cancel payment', () => {
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByRole('alert')).toBeVisible();
+    await showCancelCard(page);
     await shot(page, 'passkey-tx-cancel-error.png');
   });
 
