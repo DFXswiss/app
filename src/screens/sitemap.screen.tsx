@@ -1,4 +1,5 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
+import type { JSX } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Feature, FeatureFlags } from 'src/config/feature-flags';
 import { useAdminGuard } from 'src/hooks/guard.hook';

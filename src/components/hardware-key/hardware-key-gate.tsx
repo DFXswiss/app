@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { PropsWithChildren, ReactNode, useEffect, useRef } from 'react';
+import { PropsWithChildren, ReactNode, useEffect, useRef, type JSX } from 'react';
 import { FeatureFlags } from 'src/config/feature-flags';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { HardwareKeyGate as Gate, HardwareKeyGateStep, useHardwareKeyGate } from 'src/hooks/hardware-key-gate.hook';
@@ -158,7 +158,9 @@ function useStepContent(gate: Gate): StepContent | undefined {
             text: t(
               'The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.',
             ),
-            primary: { label: t('Check again'), onClick: gate.retry },
+            // a YubiKey that is no key of the account is not added here (owner decision 2026-12-12)
+            details: furtherKey,
+            primary: { label: t('Try again'), onClick: gate.retry },
           };
 
     case 'unsupported':

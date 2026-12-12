@@ -2306,8 +2306,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     row. The stand-in then answers with a genuine new YubiKey, and the re-check of that screen signs in by itself:
     a new `Active` row with its login row, the revoked row unchanged.
   - A YubiKey planted `Active` on another staff account, plugged in for an account with its own active key: the login
-    answers `HardwareKeyNotRegistered`, the registration `HardwareKeyAlreadyRegistered`; the same wrong-key screen,
-    and nothing is written (no row for the account, no second row of that YubiKey, no login row on either account).
+    answers `HardwareKeyNotRegistered` and the sign-in registers nothing (owner decision 2026-12-12: no further key on
+    the sign-in); the wrong-key screen with the link to `/hardware-key/add`, and nothing is written (no row for the
+    account, no second row of that YubiKey, no login row on either account).
   - A blocked staff user (its `user` row set `Blocked` after the first factor, restored at the end of the case): the
     login challenge answers `HardwareKeyUserInactive` (403), "The staff area is not available for your account", no
     signature and no login row.
@@ -2320,14 +2321,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     key (the login answers `HardwareKeyPending`): the gate registers it through the helper and signs in. The same row
     is `Active`, its `Registered` event goes from `Pending` to `Active`, and a `hardware_key_login` row exists; no
     second row.
-  - Another YubiKey than the registered one: with placeholder certificates the API refuses it as not genuine; the
-    registered one then signs in with "Try again".
+  - Another genuine YubiKey than the registered one, for an account with an active helper key: the login answers
+    `HardwareKeyNotRegistered`, the wrong-key screen with "Try again" and the link to `/hardware-key/add`, no add
+    button, no enrollment request, no row and no login row; the registered one then signs in with "Try again".
   - A registration the API refuses with `HardwareKeyAttestationInvalid` (placeholder certificates), which writes no
     key.
-  - A registration the API refuses inside the helper sign-in: an active helper key, another YubiKey plugged in whose
-    attestation names a third key. The login answers `HardwareKeyNotRegistered`, the registration
-    `HardwareKeyMismatch` (400): "The YubiKey could not be registered", no new `hardware_key` row, no login row. "Try
-    again" runs the helper path again and, with the registered YubiKey plugged in, signs in.
+  - A registration the API refuses inside the helper sign-in (the only one left there: the account's own Pending key,
+    next to an active key): its attestation names a third key. The login answers `HardwareKeyPending`, the
+    registration `HardwareKeyMismatch` (400): "The YubiKey could not be registered", the Pending row stays, no login
+    row. "Try again" runs the helper path again and, with the registered YubiKey plugged in, signs in.
   - A missing YubiKey, and a helper whose status route fails: both ask to plug in the YubiKey and continue by
     themselves.
   - A person who lost the YubiKey, on a computer with the helper: the pending session (an active key of the account

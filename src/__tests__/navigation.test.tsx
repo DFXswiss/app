@@ -102,7 +102,7 @@ jest.mock('src/components/navigation-link', () => ({
 }));
 
 import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MutableRefObject, useState } from 'react';
+import { MutableRefObject, useState, type JSX } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Navigation } from 'src/components/navigation';
 import { FeatureFlags } from 'src/config/feature-flags';

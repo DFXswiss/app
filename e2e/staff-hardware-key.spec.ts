@@ -345,16 +345,12 @@ test.describe('Staff hardware-key gate', () => {
   test('09 another YubiKey than the registered one is plugged in', async ({ page }) => {
     await openGate(
       page,
-      // a YubiKey of another account: not a key of this one, and the helper cannot add it (registered already)
-      {
-        helper: 'other-key',
-        verifyCode: 'HardwareKeyNotRegistered',
-        verifyStatus: 403,
-        enroll: 409,
-        enrollCode: 'HardwareKeyAlreadyRegistered',
-      },
+      // a YubiKey that is no key of this account: the sign-in adds none, it names the page for a further YubiKey
+      { helper: 'other-key', verifyCode: 'HardwareKeyNotRegistered', verifyStatus: 403 },
       'Das ist nicht dein registrierter YubiKey',
     );
+    await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toBeVisible();
     await shot(page, 'hardware-key-09-wrong-key.png');
   });
 

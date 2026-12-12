@@ -230,8 +230,11 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   configuration pull request switches it on. While it is on, the sign-in of an account with a registered YubiKey
   offers only the confirmation (owner decision 2026-12-12); a further YubiKey (a replacement after a lost one, a second
   key) is added on `/hardware-key/add`, which the menu offers every staff session (the pending one of the first factor
-  as well) and which the cancelled and wrong-key screens of the sign-in name. The first YubiKey of an account without
-  a key is still added on `/hardware-key`. While it is off and the API requires the proof, staff requests are
+  as well) and which the cancelled and wrong-key screens of the sign-in name. The sign-in adds no YubiKey by itself
+  either: through the DFX YubiKey app, a plugged-in YubiKey that is no key of an account with a key on that path ends
+  on the wrong-key screen. The first YubiKey of an account without a key, the YubiKey of the other path (an account
+  whose keys work only in the browser, or only through the app) and the account's own Pending key are still added on
+  `/hardware-key`. While it is off and the API requires the proof, staff requests are
   refused by the API itself; switch it on before the API enforces the proof in that environment.
 - `walletManagement` (the wallet list and the import of addresses, extended public keys and private keys): when it is
   off, the session builds no `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet

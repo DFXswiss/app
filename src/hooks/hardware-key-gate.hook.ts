@@ -24,11 +24,12 @@ import { HardwareKeyErrorCode, HardwareKeyNextStep, HardwareKeyPath, useHardware
 import { useNavigation } from './navigation.hook';
 
 // The staff YubiKey proof in front of the staff screens (backend docs/hardware-key-login.md). The local signing helper
-// comes first: when it answers, the whole proof - and, when its YubiKey is not yet a key of the account, the
-// registration of that YubiKey - runs without a touch, a prompt or a click. Only when the helper does not answer does
-// the gate fall back to WebAuthn in the browser: one button, one touch. Adding a key is always free and it counts at
-// once: a person registered on one path simply adds the key on the path that is available, and no screen waits for an
-// approval or for a proof with another key.
+// comes first: when it answers, the whole proof - and, when the account has no key on the helper path yet (no key at
+// all, or WebAuthn credentials only), the registration of its YubiKey - runs without a touch, a prompt or a click. Only
+// when the helper does not answer does the gate fall back to WebAuthn in the browser: one button, one touch. A person
+// registered on one path adds the key on the path that is available, and no screen waits for an approval or for a proof
+// with another key. A further YubiKey of an account with a key on that path (a replacement after a lost one, a second
+// key) is never added here (owner decision 2026-12-12): that happens on /hardware-key/add.
 export type HardwareKeyGateStep =
   | 'checking' // asking the API whether this session needs a hardware-key proof
   | 'open' // no proof needed (or proven): the staff screen shows
@@ -79,9 +80,10 @@ export const HARDWARE_KEY_POLL_MS: Partial<Record<HardwareKeyGateStep, number>> 
   error: 15000,
 };
 
-// Refusals of a helper sign-in that name a YubiKey which cannot prove for the account: NotRegistered: a YubiKey that
-// the helper added once and that is still no key of the account; Rejected and Revoked: an admin decided against the
-// key. A Pending key of the account is no such key: its own registration activates it (see loginWithHelper).
+// Refusals of a helper sign-in that name a YubiKey which cannot prove for the account: NotRegistered: a YubiKey that is
+// no key of the account (a further one is added on /hardware-key/add, never on the sign-in); Rejected and Revoked: an
+// admin decided against the key. A Pending key of the account is no such key: its own registration activates it (see
+// loginWithHelper).
 const OTHER_KEY_CODES: string[] = [
   HardwareKeyErrorCode.NOT_REGISTERED,
   HardwareKeyErrorCode.REJECTED,
@@ -231,7 +233,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const modeRef = useRef<HardwareKeyGateMode | undefined>(state.mode);
   modeRef.current = state.mode;
   // the fingerprint of the helper's YubiKey that the API refused: a re-check signs again only for another one
-  const refusedFingerprint = useRef<string | undefined>();
+  const refusedFingerprint = useRef<string | undefined>(undefined);
   // the API (HardwareKeyWebAuthnUnavailable) or the browser (NotSupportedError) refused WebAuthn: until the helper
   // answers or the session changes, the gate stays on the unsupported screen instead of offering the touch again
   const webAuthnUnavailable = useRef(false);
@@ -400,8 +402,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   );
 
   // challenge -> signature -> verification; a challenge that ran out between request and answer is asked for once more.
-  // A YubiKey that is no key of the account yet is added (adding a key is free) and signs in right after, once. The
-  // same holds for the account's own Pending key: its own registration activates it, without an admin decision.
+  // The account's own Pending key is registered once and signs in right after: its own registration activates it,
+  // without an admin decision. A YubiKey that is no key of the account (HardwareKeyNotRegistered) is never added here
+  // (owner decision 2026-12-12): the wrong-key screen names /hardware-key/add, where a further YubiKey is added.
   const loginWithHelper = useCallback(
     async (guard: Guard, helper: HardwareKeyHelperStatus): Promise<void> => {
       let added = false;
@@ -415,8 +418,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         } catch (e) {
           const code = codeOf(e);
           if (retry === 0 && code === HardwareKeyErrorCode.CHALLENGE_INVALID) continue;
-          const addable = code === HardwareKeyErrorCode.NOT_REGISTERED || code === HardwareKeyErrorCode.PENDING;
-          if (addable && !added) {
+          if (code === HardwareKeyErrorCode.PENDING && !added) {
             added = true;
             try {
               await registerWithHelper(guard);
@@ -597,7 +599,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // and repeat until the token runs out.
   const expiresAt = hardwareKeySession?.expiresAt;
   const proven = hardwareKeySession?.proven === true;
-  const renewedToken = useRef<string | undefined>();
+  const renewedToken = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (state.step !== 'open' || !proven || expiresAt == null || renewedToken.current === token) return;
     return runAt(expiresAt - HARDWARE_KEY_RENEWAL_LEAD_MS, () => {

@@ -5,7 +5,7 @@ import {
   StyledButtonWidth,
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type JSX } from 'react';
 import { HardwareKeyIllustration } from 'src/components/hardware-key/hardware-key-illustration';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { HardwareKeyAdd, useHardwareKeyAdd } from 'src/hooks/hardware-key-add.hook';
