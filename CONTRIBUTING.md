@@ -262,11 +262,23 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   history entry (`h-` and 22 base64url characters), from the history, the outgoing payments (also their Cancel payment)
   and the transaction page, which then finds its row only by that id. A row or payment without a `historyId` is shown
   without a page link and without Cancel payment, so no URL holds its txid; the cancel request itself still names the
-  txid to wallet-api, as its route asks. A `/wallet/tx/<txid>` link opens no transaction page: the wallet home replaces it in the
-  browser history. The page still shows the txid and links it to the block explorer. When either switch is off, a
-  transaction opens as `/wallet/tx/<txid>` as before. It has no route, menu entry or backend request of its own (it
-  reads the config the wallet reads anyway); `src/__tests__/passkey-bitcoin.test.ts`,
+  txid to wallet-api, as its route asks. A `/wallet/tx/<txid>` link opens no transaction page: the wallet home
+  replaces it in the browser history. The page still shows the txid and links it to the block explorer. When either
+  switch is off, a transaction opens as `/wallet/tx/<txid>` as before. It has no route, menu entry or backend request
+  of its own (it reads the config the wallet reads anyway); `src/__tests__/passkey-bitcoin.test.ts`,
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions.
+- `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
+  on, the language is the `lang` link parameter of the current visit when the app offers it, else the language of the
+  signed-in DFX account, else the browser's. A choice while signed in updates the account (`PUT /v2/user`) and applies;
+  a choice before sign-in applies only on that page. The app neither reads nor writes `dfx.srv.language`, keeps no
+  `lang` in `dfx.srv.queryParams` and lets the i18next detector cache nothing (`i18nextLng`), and it removes such a
+  value an earlier build left at the start. The standalone app alone removes `i18nextLng` (`boot-standalone.ts`): the
+  widget and the library run on the host page's origin, where that key may belong to the host page's own i18next, and
+  leave it alone (SEC-076). When it is off, the app keeps the language there as before. It has no route, menu entry or
+  backend request of its own; `src/__tests__/settings-context-coverage.test.tsx`, `src/__tests__/store.hook.test.ts`,
+  `src/__tests__/translations-setup.test.ts` and `src/__tests__/app-handling-context.test.tsx` test both positions,
+  `src/__tests__/boot-standalone.test.ts` and `src/__tests__/app-widget-rerender.test.tsx` the standalone and the widget
+  start, and `e2e-stack/specs/cross-cutting.spec.ts` (Language switching) tests it on.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

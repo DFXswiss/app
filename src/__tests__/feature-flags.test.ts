@@ -120,6 +120,7 @@ describe('exactFeatureFlags', () => {
       walletCreateOnError: true,
       walletReload: true,
       walletTradePages: false,
+      languageFromAccount: false,
       walletBitcoinCancel: false,
       walletOpaqueTxIds: true,
     };
@@ -144,6 +145,7 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      languageFromAccount: true,
       walletBitcoinCancel: true,
       walletOpaqueTxIds: false,
     };
@@ -163,6 +165,7 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      languageFromAccount: true,
       walletBitcoinCancel: true,
       walletOpaqueTxIds: false,
     });
@@ -367,6 +370,7 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        languageFromAccount: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',
