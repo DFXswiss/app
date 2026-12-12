@@ -1073,6 +1073,7 @@
     "Custom": "Personalizzata",
     "Fee rate (sat/vB)": "Tariffa commissione (sat/vB)",
     "Apply": "Applica",
+    "Apply the fee rate to update the payment.": "Applica la tariffa commissione per aggiornare il pagamento.",
     "{{min}} to {{max}} sat/vB": "da {{min}} a {{max}} sat/vB",
     "This fee rate is not possible right now. Please enter a fee rate within the limits shown.": "Questa tariffa di commissione non è possibile al momento. Inserire una tariffa entro i limiti indicati.",
     "The history could not be loaded with these settings.": "Non è stato possibile caricare la cronologia con queste impostazioni.",

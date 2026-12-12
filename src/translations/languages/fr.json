@@ -1073,6 +1073,7 @@
     "Custom": "Personnalisé",
     "Fee rate (sat/vB)": "Taux de frais (sat/vB)",
     "Apply": "Appliquer",
+    "Apply the fee rate to update the payment.": "Appliquez le taux de frais pour mettre à jour le paiement.",
     "{{min}} to {{max}} sat/vB": "{{min}} à {{max}} sat/vB",
     "This fee rate is not possible right now. Please enter a fee rate within the limits shown.": "Ce taux de frais n'est pas possible pour le moment. Veuillez saisir un taux de frais dans les limites indiquées.",
     "The history could not be loaded with these settings.": "L’historique n’a pas pu être chargé avec ces paramètres.",

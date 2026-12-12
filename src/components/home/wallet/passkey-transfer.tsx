@@ -111,6 +111,9 @@ const PASTE_INVALID_HINT = 'Copy a Bitcoin address first, or enter it by hand.';
 const SEND_ALL_NOTE = 'The network fee is taken from the amount.';
 const PREPARE_FAILED = 'The payment could not be prepared';
 const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
+// Under the Custom field while the payment on the review does not have the rate in the field yet (switch
+// walletCustomFee); it describes the disabled Confirm and send.
+export const CUSTOM_APPLY_HINT = 'Apply the fee rate to update the payment.';
 
 const ACTION_TILE =
   'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -842,6 +845,7 @@ export function PasskeySendPanel({
     progress !== undefined && isCustomFeeRate(progress.input.feeRate) ? String(progress.input.feeRate.custom) : '',
   );
   const customHintId = useId();
+  const applyHintId = useId();
   const customFieldId = useId();
   const [fees, setFees] = useState<SendFees>();
   const [feesFailed, setFeesFailed] = useState(false);
@@ -1422,6 +1426,14 @@ export function PasskeySendPanel({
     // A refused custom rate keeps the fee choice on the screen, so another rate (or one of wallet-api's) can be
     // applied without going back: Back and Continue would prepare the refused rate again.
     const customRetry = customFeeOn && stage === 'review-error' && customOpen && isCustomFeeRate(feeRate);
+    // The open Custom option shows a rate the prepared payment does not have yet (none applied, or the field holds
+    // another number than the applied one): the review still shows the payment of the earlier rate, so it cannot be
+    // confirmed until Apply prepares it with the rate in the field.
+    const customPending =
+      customFeeOn &&
+      stage === 'review' &&
+      customOpen &&
+      !(isCustomFeeRate(feeRate) && String(feeRate.custom) === customEntry);
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.
@@ -1469,7 +1481,10 @@ export function PasskeySendPanel({
         {review || customRetry ? (
           <>
             {review ? (
-              <div className="grid justify-items-center gap-1 pb-2 pt-4 text-center">
+              // With the line that asks for Apply the amount takes less room, so the review still fits 1280×720.
+              <div
+                className={`grid justify-items-center gap-1 text-center ${customPending ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}
+              >
                 <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
                   {review.amount} {t('sats')}
                 </p>
@@ -1568,6 +1583,11 @@ export function PasskeySendPanel({
                   >
                     {t('Apply')}
                   </button>
+                  {customPending ? (
+                    <p id={applyHintId} className="col-span-2 text-sm leading-[1.43] text-dfxGray-800">
+                      {t(CUSTOM_APPLY_HINT)}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
             </fieldset>
@@ -1613,7 +1633,13 @@ export function PasskeySendPanel({
               </button>
             ) : null
           ) : (
-            <button type="button" className={primary} disabled={busyReview} onClick={() => decide(true)}>
+            <button
+              type="button"
+              className={primary}
+              disabled={busyReview || customPending}
+              aria-describedby={customPending ? applyHintId : undefined}
+              onClick={() => decide(true)}
+            >
               {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}
             </button>
           )}

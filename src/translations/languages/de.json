@@ -1073,6 +1073,7 @@
     "Custom": "Eigene",
     "Fee rate (sat/vB)": "Gebührenrate (sat/vB)",
     "Apply": "Übernehmen",
+    "Apply the fee rate to update the payment.": "Übernimm die Gebührenrate, um die Zahlung zu aktualisieren.",
     "{{min}} to {{max}} sat/vB": "{{min}} bis {{max}} sat/vB",
     "This fee rate is not possible right now. Please enter a fee rate within the limits shown.": "Diese Gebührenrate ist gerade nicht möglich. Bitte gib eine Gebührenrate innerhalb der angezeigten Grenzen ein.",
     "The history could not be loaded with these settings.": "Der Verlauf konnte mit diesen Einstellungen nicht geladen werden.",

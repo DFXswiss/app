@@ -22,6 +22,7 @@ jest.mock('react-qr-code', () => ({ __esModule: true, default: () => <svg data-t
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FeatureFlags } from '../config/feature-flags';
 import {
+  CUSTOM_APPLY_HINT,
   PasskeySendPanel,
   isCustomFeeRate,
   sameFeeRate,
@@ -80,6 +81,8 @@ async function toReview(amount = '15000'): Promise<void> {
   await screen.findByRole('button', { name: 'Confirm and send' });
 }
 
+const confirmButton = () => screen.getByRole('button', { name: 'Confirm and send' });
+
 function feeOptions(): HTMLElement[] {
   return within(screen.getByRole('group', { name: 'Network fee' })).getAllByRole('button');
 }
@@ -132,11 +135,19 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(feeOptions()[0].parentElement).toHaveClass('grid-cols-4');
     expect(screen.getByRole('button', { name: /Normal/ })).toHaveAttribute('aria-pressed', 'true');
 
-    // Choosing Custom opens the field and prepares nothing yet.
+    expect(confirmButton()).toBeEnabled();
+    expect(screen.queryByText(CUSTOM_APPLY_HINT)).not.toBeInTheDocument();
+
+    // Choosing Custom opens the field and prepares nothing yet. The review still shows the payment at Normal, which
+    // no option marks any more: it cannot be confirmed until Apply prepares the payment with the rate in the field.
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     expect(screen.getByRole('button', { name: 'Custom' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: /Normal/ })).toHaveAttribute('aria-pressed', 'false');
     expect(send).toHaveBeenCalledTimes(1);
+    expect(confirmButton()).toBeDisabled();
+    expect(confirmButton()).toHaveAccessibleDescription(CUSTOM_APPLY_HINT);
+    fireEvent.click(confirmButton());
+    expect(decisions).toEqual([]);
     const field = screen.getByLabelText('Fee rate (sat/vB)');
     expect(field).toHaveAttribute('inputMode', 'numeric');
     expect(field).toHaveAccessibleDescription('1 to 45 sat/vB');
@@ -155,6 +166,8 @@ describe('the custom fee rate on "Check the payment"', () => {
     // Only Enter applies from the field; another key prepares nothing.
     fireEvent.keyDown(field, { key: 'Tab' });
     expect(send).toHaveBeenCalledTimes(1);
+    // A typed rate that is not applied yet does not make the old payment confirmable.
+    expect(confirmButton()).toBeDisabled();
     fireEvent.click(apply);
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     expect(send).toHaveBeenNthCalledWith(
@@ -166,6 +179,16 @@ describe('the custom fee rate on "Check the payment"', () => {
     await waitFor(() => expect(decisions[0]).toBe(false));
     expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent('Custom12 sat/vB');
     expect(screen.getByText('1692 sats')).toBeInTheDocument();
+    // The payment has the rate in the field now: it can be confirmed.
+    expect(confirmButton()).toBeEnabled();
+    expect(confirmButton()).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByText(CUSTOM_APPLY_HINT)).not.toBeInTheDocument();
+    // Another number in the field is not the rate of the payment until it is applied; the applied one again is.
+    fireEvent.change(field, { target: { value: '13' } });
+    expect(confirmButton()).toBeDisabled();
+    expect(screen.getByText(CUSTOM_APPLY_HINT)).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: '12' } });
+    expect(confirmButton()).toBeEnabled();
     // Apply of the same rate prepares nothing again.
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(send).toHaveBeenCalledTimes(2);
@@ -192,10 +215,14 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(screen.getByLabelText('Fee rate (sat/vB)')).not.toHaveAttribute('aria-describedby');
     expect(screen.queryByText(/ to .* sat\/vB/)).not.toBeInTheDocument();
     // Normal is the rate of the shown review: choosing it again closes Custom and prepares nothing.
+    expect(confirmButton()).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /Normal/ }));
     expect(screen.queryByLabelText('Fee rate (sat/vB)')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Normal/ })).toHaveAttribute('aria-pressed', 'true');
     expect(send).toHaveBeenCalledTimes(1);
+    // The payment at Normal is the shown one again: it can be confirmed.
+    expect(confirmButton()).toBeEnabled();
+    expect(screen.queryByText(CUSTOM_APPLY_HINT)).not.toBeInTheDocument();
   });
 
   it("shows wallet-api's refusal of a rate as final and keeps the fee choice to correct it", async () => {

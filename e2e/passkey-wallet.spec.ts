@@ -713,13 +713,20 @@ test.describe('Passkey wallet', () => {
       await expect(field).toBeVisible();
       await expect(review.getByText('1 to 15 sat/vB', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: 'Apply' })).toBeDisabled();
+      // The shown payment is still the one at Normal: no confirm before Apply, and the line under the field says why.
+      const confirm = review.getByRole('button', { name: 'Confirm and send' });
+      await expect(confirm).toBeDisabled();
+      await expect(confirm).toHaveAccessibleDescription('Apply the fee rate to update the payment.');
+      await expect(review.getByText('Apply the fee rate to update the payment.', { exact: true })).toBeVisible();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom'), review);
 
       await field.fill('12');
+      await expect(confirm).toBeDisabled();
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
-      await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+      await expect(confirm).toBeEnabled();
+      await expect(review.getByText('Apply the fee rate to update the payment.', { exact: true })).toHaveCount(0);
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-applied'), review);
 
