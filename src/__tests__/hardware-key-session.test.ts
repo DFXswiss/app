@@ -23,6 +23,11 @@ describe('hardwareKeyTarget', () => {
     ['the staff sign-in itself', { hardwareKeyTarget: HARDWARE_KEY_ROUTE }],
     ['the staff sign-in in another case, with a slash and a query', { hardwareKeyTarget: '/Hardware-Key/?lang=en' }],
     ['a page below the staff sign-in', { hardwareKeyTarget: '/hardware-key/add?lang=en' }],
+    // protocol-relative: an address on another host, which relativeUrl cannot build (TypeError: Invalid base URL)
+    ['a protocol-relative address', { hardwareKeyTarget: '//example.com/' }],
+    ['a protocol-relative look-alike of a page', { hardwareKeyTarget: '//buy' }],
+    ['a protocol-relative address with a query', { hardwareKeyTarget: '//evil.example/login?x=1' }],
+    ['a backslash after the slash', { hardwareKeyTarget: '/\\evil.example/login' }],
   ])('has no target for %s', (_name, state) => {
     expect(hardwareKeyTarget(state)).toBeUndefined();
   });

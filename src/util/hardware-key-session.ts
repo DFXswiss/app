@@ -24,12 +24,24 @@ export function isHardwareKeyPath(path: string): boolean {
   return route === HARDWARE_KEY_ROUTE || route.startsWith(`${HARDWARE_KEY_ROUTE}/`);
 }
 
-// The page the staff sign-in opens after the proof, from its location state: a path of this app (with its query), never
-// a page of the staff sign-in; undefined: the staff home of the role.
+// A page to return to after the proof: a path of this app (with its query), never a page of the staff sign-in. A path
+// that starts with `//` or `/\` is none: the browser and relativeUrl read it as an address on another host
+// (protocol-relative), which would leave the app or fail.
+export function isProofTarget(target: unknown): target is string {
+  return (
+    typeof target === 'string' &&
+    target.startsWith('/') &&
+    !target.startsWith('//') &&
+    !target.startsWith('/\\') &&
+    !isHardwareKeyPath(target)
+  );
+}
+
+// The page the staff sign-in opens after the proof, from its location state (isProofTarget); undefined: the staff home
+// of the role.
 export function hardwareKeyTarget(state: unknown): string | undefined {
   const target = (state as Partial<HardwareKeyProofState> | null | undefined)?.hardwareKeyTarget;
-  if (typeof target !== 'string' || !target.startsWith('/')) return undefined;
-  return isHardwareKeyPath(target) ? undefined : target;
+  return isProofTarget(target) ? target : undefined;
 }
 
 interface HardwareKeyClaims {

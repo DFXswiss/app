@@ -104,6 +104,14 @@ describe('HardwareKeyScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/sitemap', { replace: true });
   });
 
+  it('opens the staff area for a protocol-relative target, which would leave the app', () => {
+    mockSession = { role: 'Admin' };
+    mockLocationState = { hardwareKeyTarget: '//evil.example/login?x=1' };
+    render(<HardwareKeyScreen />);
+    expect(mockNavigate).toHaveBeenCalledWith('/sitemap', { replace: true });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
   it('waits until the wallet is initialised', () => {
     mockIsInitialized = false;
     render(<HardwareKeyScreen />);

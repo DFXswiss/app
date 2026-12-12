@@ -124,6 +124,15 @@ describe('usePendingHardwareKeyRedirect', () => {
     },
   );
 
+  it('does not keep a protocol-relative address as the page to return to', () => {
+    mockLocation = { pathname: '/login', search: '' };
+    mockRedirectPath = '//evil.example/login?x=1';
+
+    renderHook(() => usePendingHardwareKeyRedirect());
+
+    expect(mockNavigate).toHaveBeenCalledWith('/hardware-key', { replace: true, state: undefined });
+  });
+
   it('does not keep a page of the staff sign-in as the page to return to', () => {
     mockLocation = { pathname: '/login', search: '' };
     mockRedirectPath = '/hardware-key/add';
@@ -201,5 +210,12 @@ describe('pendingProofTarget', () => {
     expect(pendingProofTarget('/login', '', '/hardware-key/add?x=1')).toBeUndefined();
     expect(pendingProofTarget('/hardware-key/add', '?x=1', '/buy')).toBeUndefined();
     expect(pendingProofTarget('/login', '', '/hardware-keyring')).toBe('/hardware-keyring');
+  });
+
+  it('is never an address on another host (a path that starts with // or /\\)', () => {
+    expect(pendingProofTarget('/login', '', '//example.com/')).toBeUndefined();
+    expect(pendingProofTarget('/login', '', '/\\evil.example/login')).toBeUndefined();
+    expect(pendingProofTarget('//buy', '', '/kyc')).toBeUndefined();
+    expect(pendingProofTarget('//evil.example/login', '?x=1', undefined)).toBeUndefined();
   });
 });
