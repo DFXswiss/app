@@ -1356,6 +1356,7 @@ export default function PasskeyDesk({
           outgoing={account.outgoing ?? []}
           pageId={(row) => txPageId(row, opaqueIds)}
           onOpen={(id) => navigate(walletTxPath(id))}
+          onCancel={(id) => navigate(walletTxPath(id), { state: { cancel: true } })}
         />
       ) : null}
       <PasskeyWalletHistory

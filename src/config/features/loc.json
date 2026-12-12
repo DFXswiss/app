@@ -12,5 +12,6 @@
   "walletCreateOnError": true,
   "walletReload": true,
   "walletTradePages": true,
+  "walletBitcoinCancel": true,
   "walletOpaqueTxIds": true
 }

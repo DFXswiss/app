@@ -163,10 +163,12 @@ and visual tests build with `loc.json` and test a feature in the state it has th
 exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
 with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
 `walletPortfolio` on, `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
-(and wallet-api's `sessionReloadSecret`, on in its `dev` environment), and `e2e-stack/specs/passkey-wallets.spec.ts`
+(and wallet-api's `sessionReloadSecret`, on in its `dev` environment), `e2e-stack/specs/passkey-wallets.spec.ts`
 with `dev.json`, where it needs `walletManagement` on and expects a reload to keep the wallet without its further
-wallets (`walletReload` on), and `e2e-stack/specs/passkey-tx-links.spec.ts` with `dev.json`, where it needs
-`walletOpaqueTxIds` on (and wallet-api's `opaqueHistoryIds`, on in its `dev` environment). A pull request that changes
+wallets (`walletReload` on), `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json`, where it needs
+`walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev` environment), and
+`e2e-stack/specs/passkey-tx-links.spec.ts` with `dev.json`, where it needs `walletOpaqueTxIds` on (and wallet-api's
+`opaqueHistoryIds`, on in its `dev` environment). A pull request that changes
 `stg.json` or `dev.json` changes those cases with it where the switch matters to them.
 
 #### The DFX feature configuration model
@@ -242,6 +244,12 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   wallet-api runs `loc`), the secret is refused with 403 and only a password wallet is kept; a wallet whose seed comes
   from the passkey asks for the passkey after a reload, as before. Point 5 is not met for one request: a DFX logout in
   a browser that kept an entry still ends that session with `POST /v1/wallet/logout` while the switch is off.
+- `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): when it is off,
+  neither Outgoing payments on the home screen nor the transaction page shows Cancel payment, also for a row wallet-api
+  answers `cancellable`, a link from the home screen opens no review, and no request goes to
+  `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
+  while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
+  `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
 - `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
   asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
   and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
@@ -251,9 +259,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   keeps the balance chart that Staging and Production show; a production build ignores it.
 - `walletOpaqueTxIds` (opaque transaction links): only while it is on and wallet-api's `GET /v1/wallet/config` answers
   `features.opaqueHistoryIds: true` does a transaction open as `/wallet/tx/<historyId>`, wallet-api's opaque id of its
-  history entry (`h-` and 22 base64url characters), from the history, the outgoing payments and the transaction page,
-  which then finds its row only by that id. A row or payment without a `historyId` is shown without a page link, so no
-  URL holds its txid, and a `/wallet/tx/<txid>` link opens no transaction page: the wallet home replaces it in the
+  history entry (`h-` and 22 base64url characters), from the history, the outgoing payments (also their Cancel payment)
+  and the transaction page, which then finds its row only by that id. A row or payment without a `historyId` is shown
+  without a page link and without Cancel payment, so no URL holds its txid; the cancel request itself still names the
+  txid to wallet-api, as its route asks. A `/wallet/tx/<txid>` link opens no transaction page: the wallet home replaces it in the
   browser history. The page still shows the txid and links it to the block explorer. When either switch is off, a
   transaction opens as `/wallet/tx/<txid>` as before. It has no route, menu entry or backend request of its own (it
   reads the config the wallet reads anyway); `src/__tests__/passkey-bitcoin.test.ts`,

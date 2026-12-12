@@ -660,6 +660,65 @@ describe('PasskeyDesk', () => {
       fireEvent.click(within(await screen.findByTestId('passkey-outgoing')).getByRole('button'));
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/p1');
     });
+
+    it('opens Cancel payment by the historyId, and offers none for a payment without one', async () => {
+      const cancelDefault = FeatureFlags.walletBitcoinCancel;
+      (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
+      try {
+        withRows([], [{ ...sending('p1', SENDING_ID), cancellable: true }]);
+        open();
+        const first = await renderDesk();
+        mockNavigate.mockClear();
+        fireEvent.click(
+          within(await screen.findByTestId('passkey-outgoing')).getByRole('button', { name: 'Cancel payment' }),
+        );
+        expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { cancel: true } });
+        first.unmount();
+
+        withRows([], [{ ...sending('p1'), cancellable: true }]);
+        await renderDesk();
+        const list = await screen.findByTestId('passkey-outgoing');
+        expect(within(list).queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
+      } finally {
+        (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = cancelDefault;
+      }
+    });
+  });
+
+  it('opens Cancel payment of a payment wallet-api calls cancellable on its transaction page', async () => {
+    const original = FeatureFlags.walletBitcoinCancel;
+    (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
+    try {
+      const sent = {
+        txid: 'c1',
+        prepareId: 'prep-c1',
+        status: 'broadcast',
+        amount: 5000,
+        fee: 141,
+        destination: PAY,
+        createdAt: '2026-12-08T00:00:00.000Z',
+        broadcastAt: '2026-12-08T00:00:01.000Z',
+        confirmedAt: null,
+        blockHeight: null,
+        attempts: 1,
+        reason: null,
+        replacesTxid: null,
+        cancellable: true,
+        cancellation: null,
+      };
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+        ...(await account(2)(body)),
+        outgoing: [sent],
+      }));
+      open();
+      await renderDesk();
+      const list = await screen.findByTestId('passkey-outgoing');
+      mockNavigate.mockClear();
+      fireEvent.click(within(list).getByRole('button', { name: 'Cancel payment' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { cancel: true } });
+    } finally {
+      (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
+    }
   });
 
   it('asks wallet-api again while it is still syncing, a bounded number of times, and stops on unmount', async () => {
