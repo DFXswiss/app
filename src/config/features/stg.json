@@ -16,5 +16,6 @@
   "walletCustomFee": false,
   "walletBtcAmount": false,
   "languageFromAccount": false,
-  "walletBitcoinCancel": false
+  "walletBitcoinCancel": false,
+  "staffHardwareKey": false
 }

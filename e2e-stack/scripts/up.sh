@@ -128,6 +128,10 @@ printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
 # f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests
 # always read the same one from this file.
 node "$STACK_DIR/scripts/piv-test-chain.mjs" >> "$generated_env"
+# The same for the WebAuthn fallback: a fresh FIDO attestation test chain. Its root goes to api-webauthn (the API process
+# with the WebAuthn origin http://localhost:3001, compose.yml), its attestation certificate and key to the tests, whose
+# stand-in YubiKey answers navigator.credentials with attestations of that chain (hardware-key.spec.ts).
+node "$STACK_DIR/scripts/fido-test-chain.mjs" >> "$generated_env"
 # A fresh payment webhook signing key for this run, made in memory and never committed: the API signs the webhooks of
 # payment links with it (P-256 PKCS#8 PEM; the API reads newlines as <br>, so the PEM fits on one line).
 node -e "
@@ -295,6 +299,33 @@ compose restart api
 if ! wait_for_healthy api 540; then
   log_error "API failed to become healthy after the seed restart. Recent API logs:"
   service_logs --tail=200 api || true
+  exit 1
+fi
+
+# The second API process, with the WebAuthn origin of the staff YubiKey fallback (compose.yml, api-webauthn): only now,
+# on the schema and the seeded rows of the api service, which it neither creates nor changes. Same healthcheck budget.
+log_info "Starting api-webauthn (the API process with the WebAuthn origin http://localhost:3001)..."
+if ! compose up -d --no-deps api-webauthn; then
+  log_error "api-webauthn did not start. Recent logs:"
+  service_logs --tail=200 api-webauthn || true
+  exit 1
+fi
+if ! wait_for_healthy api-webauthn 540; then
+  log_error "api-webauthn failed to become healthy. Recent logs:"
+  service_logs --tail=200 api-webauthn || true
+  exit 1
+fi
+
+# The third API process, with the switch hardwareKeyLogin off (compose.yml, api-switch-off): the same reasons and budget.
+log_info "Starting api-switch-off (the API process with the switch hardwareKeyLogin off)..."
+if ! compose up -d --no-deps api-switch-off; then
+  log_error "api-switch-off did not start. Recent logs:"
+  service_logs --tail=200 api-switch-off || true
+  exit 1
+fi
+if ! wait_for_healthy api-switch-off 540; then
+  log_error "api-switch-off failed to become healthy. Recent logs:"
+  service_logs --tail=200 api-switch-off || true
   exit 1
 fi
 
