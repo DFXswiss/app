@@ -1762,11 +1762,13 @@ function BeneficialOwner({ rootRef, code, isLoading, step, onDone }: EditProps):
   const [reload, setReload] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string>();
+  // the sub-steps share one form, whose isSubmitted stays true after the first step: track the attempt per step
+  const [stepAttempted, setStepAttempted] = useState(false);
 
   const {
     control,
     handleSubmit,
-    formState: { errors, isSubmitted },
+    formState: { errors },
     setValue,
   } = useForm<BeneficialOwnerFormData>({ mode: 'onTouched' });
 
@@ -1825,6 +1827,8 @@ function BeneficialOwner({ rootRef, code, isLoading, step, onDone }: EditProps):
   }
 
   function clearInputs() {
+    // a new sub-step starts without a submit attempt of its own
+    setStepAttempted(false);
     // reload input fields to trigger UI refresh
     setReload(true);
     setTimeout(() => setReload(false));
@@ -1881,8 +1885,10 @@ function BeneficialOwner({ rootRef, code, isLoading, step, onDone }: EditProps):
         (currentOwner === 1 && ownerCount === 1 ? '' : ` ${currentOwner}/${ownerCount}`);
   const contactPersonPrefix = ownerCount === 0 ? 'director' : `owners.${ownerIndex}`;
 
+  const submitStep = handleSubmit(onSubmit, () => setStepAttempted(true));
+
   return (
-    <Form control={control} rules={rules} errors={errors} onSubmit={handleSubmit(onSubmit)} translate={translateError}>
+    <Form control={control} rules={rules} errors={errors} onSubmit={submitStep} translate={translateError}>
       {!reload && (
         <StyledVerticalStack gap={6} full center>
           {currentStep === BeneficialDataStep.OWNER_COUNT ? (
@@ -2002,11 +2008,11 @@ function BeneficialOwner({ rootRef, code, isLoading, step, onDone }: EditProps):
           )}
 
           <div className="w-full flex flex-col gap-2">
-            <SubmitReason isSubmitted={isSubmitted} errors={errors} />
+            <SubmitReason isSubmitted={stepAttempted} errors={errors} />
             <StyledButton
               type="submit"
               label={translate('general/actions', 'Next')}
-              onClick={handleSubmit(onSubmit)}
+              onClick={submitStep}
               width={StyledButtonWidth.FULL}
               isLoading={isUpdating || isLoading}
             />

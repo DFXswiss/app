@@ -552,10 +552,13 @@ async function fillBankRefundForm(options?: { ibanIndex?: number; houseNumber?: 
   await fillBankCreditorFields(options);
 }
 
-async function waitForSubmitEnabled(label: string | RegExp = /refund/i) {
+// The submit button is always enabled (it validates on click); before submitting, wait until the filled form shows no
+// field error and no hint, and the button is not busy.
+async function waitForCompleteForm(label: string | RegExp = /refund/i) {
   await waitFor(() => {
-    const btn = screen.getByRole('button', { name: label });
-    expect(btn).not.toBeDisabled();
+    expect(screen.queryByText('required')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: label })).toBeEnabled();
   });
 }
 
@@ -785,7 +788,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm({ ibanIndex: 0, houseNumber: '12', name: 'Jane Doe' });
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -814,7 +817,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm({ houseNumber: '' });
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -857,7 +860,7 @@ describe('TransactionRefund onSubmit', () => {
     changeAndBlur('creditorZip', '8001');
     changeAndBlur('creditorCity', 'Bern');
     selectDropdownOption('creditorCountry', 1);
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -892,7 +895,7 @@ describe('TransactionRefund onSubmit', () => {
 
     expect(screen.getByTestId('creditorName')).toBeInTheDocument();
     await fillBankCreditorFields({ name: 'Fallback Name' });
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -918,7 +921,7 @@ describe('TransactionRefund onSubmit', () => {
     expect(screen.queryByTestId('creditorName')).not.toBeInTheDocument();
     expect(screen.queryByTestId('creditorStreet')).not.toBeInTheDocument();
 
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
     });
@@ -948,7 +951,7 @@ describe('TransactionRefund onSubmit', () => {
 
     expect(screen.getByRole('button', { name: 'Request refund' })).toBeInTheDocument();
     changeAndBlur('refundAddress', '0xcrypto2');
-    await waitForSubmitEnabled('Request refund');
+    await waitForCompleteForm('Request refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Request refund' }));
@@ -973,7 +976,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -998,7 +1001,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1036,7 +1039,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     async function submit(expectedText: string) {
       await act(async () => {
@@ -1069,7 +1072,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1089,7 +1092,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1376,7 +1379,7 @@ describe('TransactionRefund logged-in list path', () => {
     expect(mockGetTransactionRefund).toHaveBeenCalledWith(42);
     expect(mockGetGuestRefund).not.toHaveBeenCalled();
 
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
     });
@@ -1409,7 +1412,7 @@ describe('TransactionRefund guest uid path', () => {
     expect(mockGetTransactionRefund).not.toHaveBeenCalled();
 
     await fillBankCreditorFields();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1443,7 +1446,7 @@ describe('TransactionRefund guest uid path', () => {
     expect(screen.queryByTestId('address-dropdown')).not.toBeInTheDocument();
 
     changeAndBlur('refundAddress', '0xabc');
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1474,7 +1477,7 @@ describe('TransactionRefund guest uid path', () => {
     expect(screen.queryByTestId('iban-dropdown')).not.toBeInTheDocument();
 
     await fillBankCreditorFields();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1505,7 +1508,7 @@ describe('TransactionRefund guest uid path', () => {
     mockIsLoggedIn = false;
     await act(async () => resolveRefund?.(makeRefund()));
     await waitForRefundFormLoaded();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
 
     expect(mockSetTransactionRefundTarget).not.toHaveBeenCalled();
@@ -1547,7 +1550,7 @@ describe('TransactionRefund country autofill', () => {
       await waitFor(() => {
         expect(screen.getByTestId('creditorCountry-trigger')).toHaveTextContent('Switzerland');
       });
-      await waitForSubmitEnabled('Confirm refund');
+      await waitForCompleteForm('Confirm refund');
 
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));

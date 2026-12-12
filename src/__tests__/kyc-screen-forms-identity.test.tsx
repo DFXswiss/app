@@ -557,10 +557,10 @@ describe('KycScreen personal data', () => {
   });
 
   it('lists the residence country and the organization country from separate allow-lists, sorted by name', async () => {
-    mockSettings.allowedCountries = [{ id: 1, symbol: 'CH', name: 'Switzerland' }];
+    mockSettings.allowedCountries = [COUNTRY_CH];
     mockSettings.allowedOrganizationCountries = [
-      { id: 3, symbol: 'US', name: 'United States' },
-      { id: 2, symbol: 'DE', name: 'Germany' },
+      { id: 3, symbol: 'US', symbol3: 'USA', name: 'United States', foreignName: 'United States' },
+      COUNTRY_DE,
     ];
 
     await renderStep('PersonalData');
