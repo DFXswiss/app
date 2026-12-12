@@ -30,6 +30,11 @@
  * new YubiKey signs in by itself. A blocked staff user gets the blocked screen, and a signature the API refuses gets
  * its own screen.
  *
+ * A pending session goes from every page to the staff sign-in by itself - from the home page, from /buy and from
+ * /account - and the staff sign-in opens the page it wanted after the proof, or the staff home from the home page; no
+ * page asks the API for another token with the pending one (POST /v1/user/change), which looped on DEV before
+ * (describe 'pending session').
+ *
  * Which position of the API's hardwareKeyLogin switch runs where: the api service runs the backend's loc file, where
  * the switch is on, so every case above and the menu and admin cases run with it on; the login there gives a pending
  * account token. The switch-off cases (describe 'API switch hardwareKeyLogin off') run against api-switch-off, a third
@@ -1238,19 +1243,86 @@ test.describe('Staff hardware-key login', () => {
     });
   });
 
-  test.describe('menu', () => {
-    test('"Staff sign-in" leads a pending staff session from the home page to the proof', async ({ page }) => {
+  // DEV 2026-12-12: a staff account that signed in with a wallet got the pending token and looped between /buy and
+  // /connect (POST /v1/user/change and GET /v1/buy/personalIban, dozens of times a minute) instead of reaching the proof.
+  // Every page sends a pending session to the staff sign-in now, which opens the page it wanted after the proof.
+  test.describe('pending session', () => {
+    /** Records every POST /v1/user/change of the page that a pending token sent. */
+    function pendingAddressSwitches(page: Page): string[] {
+      const sent: string[] = [];
+      page.on('request', (request) => {
+        if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/user/change')) return;
+        const token = (request.headers()['authorization'] ?? '').replace(/^Bearer /, '');
+        if (token && tokenClaims(token).hardwareKeyUser != null) sent.push(request.url());
+      });
+      return sent;
+    }
+
+    function visitedPaths(page: Page): string[] {
+      const visited: string[] = [];
+      page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame()) visited.push(normPath(new URL(frame.url()).pathname));
+      });
+      return visited;
+    }
+
+    test('the home page leads a pending staff session to the proof by itself, then to the staff area', async ({
+      page,
+    }) => {
       const staff = await staffWithKey(page, 72);
       // the api service runs the loc file, where the switch is on: the login gives a pending account token
       expect(tokenClaims(staff.jwt).hardwareKeyUser).toEqual(expect.any(Number));
+      const visited = visitedPaths(page);
 
       await gotoWithSession(page, '/', staff.jwt);
-      await openMenuEntry(page, 'Staff sign-in');
 
-      await waitForPath(page, '/compliance', 'the menu entry opens the staff sign-in, which proves by itself');
       await expectComplianceDashboard(page);
+      expect(visited).toContain('/hardware-key');
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
     });
 
+    test('/buy sends a pending admin session to the proof without asking for another token, and back to /buy', async ({
+      page,
+    }) => {
+      const staff = await staffWithKey(page, 36);
+      expect(tokenClaims(staff.jwt)).toEqual(expect.objectContaining({ role: 'Account' }));
+      expect(tokenClaims(staff.jwt).hardwareKeyUser).toEqual(expect.any(Number));
+      const switches = pendingAddressSwitches(page);
+      const visited = visitedPaths(page);
+
+      await gotoWithSession(page, '/buy', staff.jwt);
+
+      await expect.poll(() => loginRecorded(staff.keyId), { timeout: 15000 }).toBe(true);
+      await expect
+        .poll(() => visited.slice(visited.indexOf('/hardware-key')), {
+          message: 'the staff sign-in opens /buy, the page the session wanted, after the proof',
+          timeout: 15000,
+        })
+        .toContain('/buy');
+      // the loop asked for another token dozens of times a minute; a pending token asks for none
+      await page.waitForTimeout(2000);
+      expect(switches).toEqual([]);
+      expect(visited.filter((path) => path === '/hardware-key')).toHaveLength(1);
+    });
+
+    test('the staff sign-in returns a pending session to the page it opened', async ({ page }) => {
+      const staff = await staffWithKey(page, 37);
+      const visited = visitedPaths(page);
+
+      await gotoWithSession(page, '/account', staff.jwt);
+
+      // /account is the first page as well: wait for the way through the staff sign-in, then for the way back
+      await expect.poll(() => visited.includes('/hardware-key'), { timeout: 15000 }).toBe(true);
+      await expect.poll(() => loginRecorded(staff.keyId), { timeout: 15000 }).toBe(true);
+      await expect
+        .poll(() => visited.slice(visited.indexOf('/hardware-key')), { timeout: 15000 })
+        .toContain('/account');
+      await waitForPath(page, '/account', 'the staff sign-in opens /account again after the proof');
+      await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
+    });
+  });
+
+  test.describe('menu', () => {
     test('"Hardware keys" leads a proven admin to the key administration', async ({ page }) => {
       const admin = await staffWithKey(page, 73);
 

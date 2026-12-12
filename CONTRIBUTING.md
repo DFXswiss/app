@@ -225,6 +225,14 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   helper and without the gate's wait for the wallet and its session-expired step (also on `/admin/hardware-keys`'s forced proof for Admin, which is
   unreachable then). `src/__tests__/app-routes.test.tsx`, `src/__tests__/navigation.test.tsx`,
   `src/__tests__/sitemap-personal-iban.test.tsx` and `src/__tests__/hardware-key-gate.test.tsx` test both positions.
+  While it is on, every page sends a pending staff session (the API's pending account token, claim `hardwareKeyUser`)
+  to `/hardware-key`, right after the sign-in as well, and the staff sign-in opens the page the session wanted after
+  the proof (from a sign-in page the page that sent the person to sign in, else the staff home of the role); while it
+  is off, nothing is sent there and the session stays on its page (`usePendingHardwareKeyRedirect`,
+  `src/__tests__/pending-hardware-key-redirect.hook.test.tsx` tests both positions). In either position no screen asks
+  the API for another token with a pending one: neither `/connect` (`POST /v1/user/change`, a custody address) nor the
+  address guard, which sends a pending session to `/connect` no more (`usePendingHardwareKeySession`). Before, such a
+  session looped between `/buy` and `/connect` on DEV.
   On in `dev` and `loc`, so the full-stack and visual cases of the staff sign-in run; off in `stg` and `prd` until a
   configuration pull request switches it on. While it is off and the API requires the proof, staff requests are
   refused by the API itself; switch it on before the API enforces the proof in that environment.
