@@ -13,10 +13,11 @@ import { expect, Page, Route, test } from './visual/fixtures';
  * bootstrap GETs. A green run does not prove the live promo or relations API returns these payloads.
  *
  * Intercepted endpoints:
- *   - GET realunit/referral/admin/relations → RealUnitReferralRelation[]
+ *   - GET realunit/referral/admin/relations → RealUnitReferralRelation[] (no payment reference)
+ *   - GET realunit/referral/admin/relations/:id → RealUnitReferralRelationDetail (the list row plus its
+ *     payment reference), 404 for an id the list does not hold
  *   - GET realunit/referral/promo → RealUnitPromoCode[] (empty on the list
  *     screenshot; one shareable campaign code on the landing/QR variants)
- * The detail screen sources a single relation from that same list (there is no single-relation GET).
  *
  * Synthetic fixtures: fake ids (8100+), fixed ISO dates, fake codes/accounts, guest names and payment
  * references — no production data.
@@ -37,7 +38,8 @@ const RELATION_ID = 8101;
 
 // ---------------------------------------------------------------------------
 // Synthetic fixtures (mirror src/dto/realunit-referral.dto.ts RealUnitReferralRelation). Date fields are
-// ISO strings over the wire.
+// ISO strings over the wire. The list carries no payment reference; DETAIL_REFERENCES adds it to the
+// single-relation read.
 // ---------------------------------------------------------------------------
 const RELATIONS = [
   {
@@ -65,7 +67,6 @@ const RELATIONS = [
     guestName: 'Test Guest B',
     code: 'WOV2026',
     credited: true,
-    qualifyingBuyReference: 'REALU-100002',
     consumedAt: '2026-10-01T09:30:00.000Z',
     created: '2026-10-01T09:00:00.000Z',
   },
@@ -113,7 +114,12 @@ const RELATIONS = [
   },
 ];
 
+// Payment reference of a credited relation, answered only by the single-relation read.
+const PROMO_REFERENCE = 'REALU-100002';
+const DETAIL_REFERENCES: Record<number, string> = { 8102: PROMO_REFERENCE };
+
 const LIST_RE = /\/v1\/realunit\/referral\/admin\/relations(\?|$)/;
+const DETAIL_RE = /^\/v1\/realunit\/referral\/admin\/relations\/(\d+)$/;
 const PROMO_RE = /\/v1\/realunit\/referral\/promo(\?|$)/;
 
 async function json(route: Route, body: unknown): Promise<void> {
@@ -160,6 +166,19 @@ async function mockReferralApi(page: Page, promo: unknown[] = [], { german = fal
     const url = request.url();
     const path = new URL(url).pathname;
     if (LIST_RE.test(url)) return json(route, RELATIONS);
+    const detail = DETAIL_RE.exec(path);
+    if (detail && request.method() === 'GET') {
+      const id = Number(detail[1]);
+      const relation = RELATIONS.find((r) => r.id === id);
+      if (!relation) {
+        return route.fulfill({
+          status: 404,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: 404, message: 'Relation not found', error: 'Not Found' }),
+        });
+      }
+      return json(route, { ...relation, qualifyingBuyReference: DETAIL_REFERENCES[id] });
+    }
     if (PROMO_RE.test(url) && request.method() === 'GET') return json(route, promo);
     if (DEACTIVATE_RE.test(path) && request.method() === 'PUT') return json(route, {});
     if (german && request.method() === 'GET' && path === '/v1/language') {
@@ -332,7 +351,7 @@ test.describe('RealUnit Referral admin', () => {
     });
   });
 
-  test('redeemed promo codes can be searched by name, guest account or remittance info', async ({ page }) => {
+  test('redeemed promo codes can be searched by name or guest account', async ({ page }) => {
     await mockReferralApi(page, PROMO_CODES);
 
     await page.goto(`/realunit/promo?session=${encodeURIComponent(jwt())}&lang=en`);
@@ -345,7 +364,10 @@ test.describe('RealUnit Referral admin', () => {
     await page.getByRole('checkbox', { name: /Show incomplete/ }).check();
     await expect(redemptions.getByRole('row')).toHaveCount(3);
 
-    const search = page.getByPlaceholder('Search name, guest account or remittance info');
+    // The list shows no remittance column: the payment reference is loaded only by the detail screen.
+    await expect(redemptions.getByRole('columnheader', { name: 'Remittance info' })).toHaveCount(0);
+
+    const search = page.getByPlaceholder('Search name or guest account');
     await search.fill('guest b');
     await expect(redemptions.getByRole('row')).toHaveCount(2);
     await expect(page.getByText('1 of 2 shown')).toBeVisible();
@@ -362,8 +384,9 @@ test.describe('RealUnit Referral admin', () => {
     await expect(redemptions.getByText('8305', { exact: true })).toBeVisible();
     await expect(redemptions.getByText('Test Guest B', { exact: true })).toHaveCount(0);
 
-    await search.fill('REALU-100002');
-    await expect(redemptions.getByText('Test Guest B', { exact: true })).toBeVisible();
+    // The list carries no payment reference, so searching for one finds nothing.
+    await search.fill(PROMO_REFERENCE);
+    await expect(page.getByText('0 of 2 shown')).toBeVisible();
 
     await search.fill('nobody');
     await expect(page.getByText('0 of 2 shown')).toBeVisible();
@@ -402,7 +425,7 @@ test.describe('RealUnit Referral admin', () => {
     });
 
     // The filter stacks with the search: the not-credited guest account no longer matches.
-    await page.getByPlaceholder('Search name, guest account or remittance info').fill('8305');
+    await page.getByPlaceholder('Search name or guest account').fill('8305');
     await expect(page.getByText('0 of 2 shown')).toBeVisible();
     await expect(page.getByText('No entries found')).toBeVisible();
 
@@ -447,6 +470,11 @@ test.describe('RealUnit Referral admin', () => {
 
   test('relation detail renders history and review actions', async ({ page }) => {
     await mockReferralApi(page);
+    const requested: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/v1/realunit/referral/admin/relations')) requested.push(path);
+    });
 
     await page.goto(`/realunit/referral/${RELATION_ID}?session=${encodeURIComponent(jwt())}&lang=en`);
     await page.waitForLoadState('networkidle');
@@ -457,11 +485,23 @@ test.describe('RealUnit Referral admin', () => {
     // Pending + not credited → approve/reject offered, manual prize not
     await expect(page.getByText('Approve', { exact: true })).toBeVisible();
     await expect(page.getByText('Reject', { exact: true })).toBeVisible();
+    // The screen reads its own relation and never the whole list (a reload of the same read is fine).
+    expect([...new Set(requested)]).toEqual([`/v1/realunit/referral/admin/relations/${RELATION_ID}`]);
     await page.waitForTimeout(500);
 
     await expect(page).toHaveScreenshot('realunit-referral-02-detail.png', {
       fullPage: true,
     });
+  });
+
+  test('relation detail of an unknown relation says it was not found', async ({ page }) => {
+    await mockReferralApi(page);
+
+    await page.goto(`/realunit/referral/8999?session=${encodeURIComponent(jwt())}&lang=en`);
+    await page.waitForLoadState('networkidle');
+
+    await expect(page.getByText('Relation not found')).toBeVisible();
+    await expect(page.getByText('AB12CD')).toHaveCount(0);
   });
 
   test('promo code list shows status, filters and sorting by valid until', async ({ page }) => {
@@ -497,6 +537,8 @@ test.describe('RealUnit Referral admin', () => {
     await expect(page.getByText('WOV2026')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Promo redemption' }).first()).toBeVisible();
     await expect(page.getByText('Referrer account')).toHaveCount(0);
+    // The payment reference comes from the single-relation read, not from the list.
+    await expect(page.getByText(PROMO_REFERENCE, { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Promo codes' })).toHaveAttribute('aria-current', 'page');
     await page.waitForTimeout(500);
 
