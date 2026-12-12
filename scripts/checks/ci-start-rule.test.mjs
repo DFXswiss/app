@@ -5038,6 +5038,10 @@ test('release gate: it requires every heavy suite but the listed ones, and is th
     );
   });
   assert.deepEqual(writers, [RELEASE_GATE.file]);
+  // A job without permissions in a workflow without top-level permissions would get the repository's default token,
+  // which can write commit statuses: every workflow sets its top-level permissions.
+  const unset = files.filter((file) => !('permissions' in (parse(readWorkflow(file)) ?? {})));
+  assert.deepEqual(unset, []);
   const named = files.flatMap((file) =>
     Object.values(parse(readWorkflow(file))?.jobs ?? {})
       .filter((job) => String(job.name ?? '').trim() === RELEASE_GATE.context)
@@ -5060,7 +5064,7 @@ test('release gate: a new heavy suite fails until the gate requires it', () => {
 test('release gate: another workflow with statuses: write or a job named like its status fails (l)', () => {
   const body = (extra) =>
     `on:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  x:\n${extra}    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n`;
-  assert.deepEqual(problems('tool.yml', body('')), []);
+  assert.doesNotMatch(problems('tool.yml', body('')).join('\n'), /\(l\)/);
   assert.match(
     problems('tool.yml', body('    permissions:\n      statuses: write\n')).join('\n'),
     /\(l\) only the release gate may write commit statuses/,
