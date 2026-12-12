@@ -204,6 +204,25 @@ describe('Passkey wallet history', () => {
     }
   });
 
+  it('names the final state of a row that ended without success in red, and not for a pending row', () => {
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            { ...items[0], statusLabel: 'Failed' },
+            { ...items[1], pending: true, pendingLabel: 'Processing', statusLabel: 'Returned' },
+          ],
+          hasMore: false,
+        }}
+      />,
+    );
+    expect(screen.getByText('Failed')).toHaveClass('text-dfxRedBlue-400');
+    expect(screen.getByText('Processing')).toHaveClass('text-dfxYellow-700');
+    expect(screen.queryByText('Returned')).not.toBeInTheDocument();
+    // A row that ended is not marked as pending: its amount keeps the colour of its direction.
+    expect(screen.getAllByText('1 BTC')[0]).toHaveClass('text-dfxGreen-300');
+  });
+
   it('opens an entry with a txid as a focusable button and keeps entries without one static', () => {
     const onOpen = jest.fn();
     render(
