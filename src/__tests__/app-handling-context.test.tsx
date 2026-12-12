@@ -861,6 +861,59 @@ describe('AppHandlingContextProvider', () => {
       expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
     });
 
+    describe('entry mode', () => {
+      it('names the mode of the address of this page load, also after the address bar is cleaned and after a logout', async () => {
+        mockSession = { ...mockSession, isLoggedIn: true };
+        window.history.pushState({}, '', '/?mode=onramper&blockchain=ethereum');
+
+        const result = await renderProvider({ pathname: '/' });
+
+        expect(window.location.search).toBe('');
+        expect(ctx.params.mode).toBe('onramper');
+        expect(ctx.entryMode).toBe('onramper');
+
+        await setLoggedIn(result, false, { pathname: '/' });
+
+        expect(ctx.params.mode).toBeUndefined();
+        expect(ctx.entryMode).toBe('onramper');
+      });
+
+      it('names none for a mode an earlier visit stored: a visit without parameters and a reload of the cleaned address', async () => {
+        window.history.pushState({}, '', '/?mode=onramper');
+        const first = await renderProvider({ pathname: '/' });
+        expect(ctx.entryMode).toBe('onramper');
+        expect(storedQueryParams()).toEqual({ mode: 'onramper' });
+        expect(window.location.search).toBe('');
+        first.unmount();
+
+        // the reload: the same page, whose address has no parameters any more
+        await renderProvider({ pathname: '/' });
+
+        expect(ctx.params.mode).toBe('onramper');
+        expect(ctx.entryMode).toBeUndefined();
+      });
+
+      it('names the mode of the address, not a stored one, when the address brings another', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ mode: 'onramper' }));
+        window.history.pushState({}, '', '/?mode=thorwallet');
+
+        await renderProvider({ pathname: '/' });
+
+        expect(ctx.params.mode).toBe('thorwallet');
+        expect(ctx.entryMode).toBe('thorwallet');
+      });
+
+      it('names none when the address brings other parameters and no mode', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ mode: 'onramper' }));
+        window.history.pushState({}, '', '/?blockchain=ethereum');
+
+        await renderProvider({ pathname: '/' });
+
+        expect(ctx.params.mode).toBeUndefined();
+        expect(ctx.entryMode).toBeUndefined();
+      });
+    });
+
     // SEC-074: a link opened as a page of its own must not hide the receiving address
     describe('hide-target-selection', () => {
       it('ignores it in a link opened as a page of its own, stores nothing of it and strips it', async () => {
@@ -942,6 +995,20 @@ describe('AppHandlingContextProvider', () => {
       expect(ctx.params.personalIban).toBeUndefined();
       expect(ctx.hasSession).toBe(false);
       expect(mockReadBalances).not.toHaveBeenCalled();
+    });
+
+    it('takes the entry mode from the widget attribute, never from the host URL or the host page storage', async () => {
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ mode: 'stored' }));
+      window.history.pushState({}, '', '/host?mode=host');
+
+      const withMode = await renderProvider({ isWidget: true, params: { mode: 'onramper' } });
+      expect(ctx.params.mode).toBe('onramper');
+      expect(ctx.entryMode).toBe('onramper');
+      withMode.unmount();
+
+      await renderProvider({ isWidget: true, params: { wallet: 'Partner' } });
+      expect(ctx.params.mode).toBeUndefined();
+      expect(ctx.entryMode).toBeUndefined();
     });
 
     it('takes session, redirect and type only from the widget attributes', async () => {

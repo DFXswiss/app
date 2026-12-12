@@ -138,7 +138,7 @@ function HomeScreenContent(): JSX.Element {
   const { isLoggedIn, isInitialized: isSessionInitialized } = useSessionContext();
   const { session } = useAuthContext();
   const { user, isUserLoading, hasAddress } = useUserContext();
-  const { hasSession, canClose, service, isEmbedded, redirectPath, closeServices } = useAppHandlingContext();
+  const { hasSession, canClose, service, isEmbedded, redirectPath, closeServices, entryMode } = useAppHandlingContext();
   const { isInitialized, activeWallet } = useWalletContext();
   const { navigate, goBack } = useNavigation();
   const { pathname } = useLocation();
@@ -167,6 +167,8 @@ function HomeScreenContent(): JSX.Element {
 
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
   const specialMode = getMode(pathname);
+  // A page that names its service (a partner page with wallet tiles of its own) continues there after a sign-in.
+  const pageTarget = currentPage?.service ? `/${currentPage.service}` : undefined;
   const framedWallet = specialMode === SpecialMode.WALLET && framed;
   // A wallet page of the standalone app: it shows only the passkey wallet, never a way into the main app.
   const walletOnly = specialMode === SpecialMode.WALLET && !framed;
@@ -239,6 +241,38 @@ function HomeScreenContent(): JSX.Element {
       start();
   }, [currentPage, session, appParams, specialMode]);
 
+  // A page that names its service does not show its wallet tiles to a customer who is signed in and came through
+  // its link: this page load brought the mode itself (a mode an earlier visit stored shows the page), and a
+  // requested blockchain has to be one of the session, without one the session needs an address. A link that names
+  // the asset to receive without its blockchain shows the tiles, because the wallet of the session may not hold
+  // that asset. A link that limits the assets or the blockchains (`assets`, `blockchains`) always shows the tiles:
+  // the buy screen may have nothing left to offer the wallet of the session, and no way to switch it. It replaces
+  // the page, so Back leaves the app instead of returning here, and it goes to the service itself, never to an
+  // older return path. A sign-in that is under way continues through start().
+  const sessionFitsLink =
+    pageTarget != null &&
+    entryMode != null &&
+    entryMode === appParams.mode &&
+    appParams.assets == null &&
+    appParams.blockchains == null &&
+    (appParams.blockchain
+      ? session?.blockchains.includes(appParams.blockchain as Blockchain)
+      : session?.address != null && appParams.assetOut == null);
+  const skipTarget =
+    !specialMode &&
+    isInitialized &&
+    isLoggedIn &&
+    connectTo == null &&
+    !loginSuccessful &&
+    service !== Service.CONNECT &&
+    sessionFitsLink
+      ? pageTarget
+      : undefined;
+
+  useEffect(() => {
+    if (skipTarget) navigate(skipTarget, { replace: true });
+  }, [skipTarget]);
+
   // tile handling
   function handleNext(tile: Tile) {
     if (isWallet(tile)) {
@@ -291,7 +325,15 @@ function HomeScreenContent(): JSX.Element {
         navigate('/');
 
       default:
-        const path = loginTarget(redirectPath, pathname) ?? (session?.address ? '/account' : undefined);
+        // A screen that asked to be returned to (for example the guard of /sell) wins over the page's service. The
+        // service replaces its page, so Back does not return to the wallet tiles of a customer who is signed in.
+        const target = loginTarget(redirectPath, pathname);
+        if (!target && pageTarget) {
+          navigate(pageTarget, { replace: true });
+          break;
+        }
+
+        const path = target ?? (session?.address ? '/account' : undefined);
         path && navigate(path);
         break;
     }
@@ -374,7 +416,7 @@ function HomeScreenContent(): JSX.Element {
 
   return (
     <>
-      {!isInitialized || (isUserLoading && !loginSuccessful) || !currentPage || waitingForSession ? (
+      {!isInitialized || (isUserLoading && !loginSuccessful) || !currentPage || waitingForSession || skipTarget ? (
         <div className="mt-4">
           <StyledLoadingSpinner size={SpinnerSize.LG} />
         </div>
