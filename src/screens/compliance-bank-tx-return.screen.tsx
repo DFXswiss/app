@@ -14,6 +14,7 @@ import { useLocation, useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { RefundCreditorFields } from 'src/components/refund/refund-creditor-fields';
 import { RefundDataTable } from 'src/components/refund/refund-data-table';
+import { SubmitReason } from 'src/components/submit-reason';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { ChargebackBlockReason } from 'src/dto/chargeback.dto';
@@ -73,6 +74,7 @@ export default function ComplianceBankTxReturnScreen(): JSX.Element {
     handleSubmit,
     formState: { isValid, errors },
     setValue,
+    trigger,
   } = useForm<FormData>({ mode: 'onTouched' });
 
   useEffect(() => {
@@ -260,15 +262,17 @@ export default function ComplianceBankTxReturnScreen(): JSX.Element {
             </div>
           )}
 
-          <StyledButton
-            className="dfx-wallet-danger"
-            type="submit"
-            label={translate('general/actions', 'Confirm refund')}
-            onClick={handleSubmit(onSubmit)}
-            width={StyledButtonWidth.FULL}
-            disabled={!isValid}
-            isLoading={isSubmitting}
-          />
+          <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
+            <StyledButton
+              className="dfx-wallet-danger"
+              type="submit"
+              label={translate('general/actions', 'Confirm refund')}
+              onClick={handleSubmit(onSubmit)}
+              width={StyledButtonWidth.FULL}
+              disabled={!isValid}
+              isLoading={isSubmitting}
+            />
+          </SubmitReason>
 
           <StyledButton
             label={translate('general/actions', 'Cancel')}

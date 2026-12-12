@@ -87,8 +87,10 @@ import { isWebComponent } from 'src/util/web-component-mode';
 import { ErrorHint } from '../components/error-hint';
 import { KycIdentNewTab } from '../components/kyc-ident-new-tab';
 import { KycStatusTable } from '../components/kyc-status';
+import { SubmitReason } from '../components/submit-reason';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
+import { useCountryField } from '../hooks/country-field.hook';
 import { useGeoLocation } from '../hooks/geo-location.hook';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
@@ -990,6 +992,8 @@ function ContactData({ code, mode, isLoading, step, onDone, onBack, showLinkHint
 
 function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: EditProps): JSX.Element {
   const { allowedCountries, allowedOrganizationCountries, translate, translateError } = useSettingsContext();
+  const addressCountryField = useCountryField(allowedCountries);
+  const organizationCountryField = useCountryField(allowedOrganizationCountries);
   const { setPersonalData } = useKyc();
   const { accountTypeToString } = useKycHelper();
   const prefill = useKycPrefill();
@@ -1006,6 +1010,7 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
     getValues,
     setValue,
     reset,
+    trigger,
     formState: { isValid, errors },
   } = useForm<KycPersonalData>({
     mode: 'onTouched',
@@ -1165,10 +1170,7 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
                 autocomplete="country"
                 label={translate('screens/kyc', 'Country')}
                 placeholder={translate('general/actions', 'Select') + '...'}
-                items={allowedCountries}
-                labelFunc={(item) => item.name}
-                filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-                matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+                {...addressCountryField}
                 smallLabel
               />
               <StyledInput
@@ -1237,10 +1239,7 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
                   autocomplete="country"
                   label={translate('screens/kyc', 'Country')}
                   placeholder={translate('general/actions', 'Select') + '...'}
-                  items={allowedOrganizationCountries}
-                  labelFunc={(item) => item.name}
-                  filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-                  matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+                  {...organizationCountryField}
                   smallLabel
                 />
               </StyledVerticalStack>
@@ -1252,14 +1251,16 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
               </div>
             )}
 
-            <StyledButton
-              type="submit"
-              label={translate('general/actions', 'Next')}
-              onClick={handleSubmit(onSubmit)}
-              width={StyledButtonWidth.FULL}
-              disabled={!isValid}
-              isLoading={isUpdating || isLoading}
-            />
+            <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
+              <StyledButton
+                type="submit"
+                label={translate('general/actions', 'Next')}
+                onClick={handleSubmit(onSubmit)}
+                width={StyledButtonWidth.FULL}
+                disabled={!isValid}
+                isLoading={isUpdating || isLoading}
+              />
+            </SubmitReason>
           </>
         )}
       </StyledVerticalStack>
@@ -1369,6 +1370,7 @@ function LegalEntityData({ rootRef, code, isLoading, step, onDone }: EditProps):
 
 function NationalityData({ rootRef, code, isLoading, step, onDone }: EditProps): JSX.Element {
   const { nationalityCountries, translate, translateError } = useSettingsContext();
+  const nationalityField = useCountryField(nationalityCountries);
   const { setNationalityData } = useKyc();
 
   const [isUpdating, setIsUpdating] = useState(false);
@@ -1377,6 +1379,7 @@ function NationalityData({ rootRef, code, isLoading, step, onDone }: EditProps):
   const {
     control,
     handleSubmit,
+    trigger,
     formState: { isValid, errors },
   } = useForm<KycNationalityData>({ mode: 'onTouched' });
 
@@ -1410,10 +1413,7 @@ function NationalityData({ rootRef, code, isLoading, step, onDone }: EditProps):
               autocomplete="nationality"
               label=""
               placeholder={translate('general/actions', 'Select') + '...'}
-              items={nationalityCountries ?? []}
-              labelFunc={(item) => item.name}
-              filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-              matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+              {...nationalityField}
             />
           }
         </StyledVerticalStack>
@@ -1424,14 +1424,16 @@ function NationalityData({ rootRef, code, isLoading, step, onDone }: EditProps):
           </div>
         )}
 
-        <StyledButton
-          type="submit"
-          label={translate('general/actions', 'Next')}
-          onClick={handleSubmit(onSubmit)}
-          width={StyledButtonWidth.FULL}
-          disabled={!isValid}
-          isLoading={isUpdating || isLoading}
-        />
+        <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
+          <StyledButton
+            type="submit"
+            label={translate('general/actions', 'Next')}
+            onClick={handleSubmit(onSubmit)}
+            width={StyledButtonWidth.FULL}
+            disabled={!isValid}
+            isLoading={isUpdating || isLoading}
+          />
+        </SubmitReason>
       </StyledVerticalStack>
     </Form>
   );
@@ -1757,6 +1759,7 @@ interface BeneficialOwnerFormData {
 
 function BeneficialOwner({ rootRef, code, isLoading, step, onDone }: EditProps): JSX.Element {
   const { translate, translateError, allowedCountries } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
   const { setBeneficialData } = useKyc();
 
   const [currentStep, setCurrentStep] = useState(BeneficialDataStep.OWNER_COUNT);
@@ -1771,6 +1774,7 @@ function BeneficialOwner({ rootRef, code, isLoading, step, onDone }: EditProps):
     handleSubmit,
     formState: { isValid, errors },
     setValue,
+    trigger,
   } = useForm<BeneficialOwnerFormData>({ mode: 'onTouched' });
 
   const maxOwnerCount = 4;
@@ -1992,10 +1996,7 @@ function BeneficialOwner({ rootRef, code, isLoading, step, onDone }: EditProps):
                 autocomplete="country"
                 label={translate('screens/kyc', 'Country')}
                 placeholder={translate('general/actions', 'Select') + '...'}
-                items={allowedCountries}
-                labelFunc={(item) => item.name}
-                filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-                matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+                {...countryField}
                 smallLabel
               />
             </StyledVerticalStack>
@@ -2008,14 +2009,16 @@ function BeneficialOwner({ rootRef, code, isLoading, step, onDone }: EditProps):
           )}
 
           <div className="w-full flex flex-col gap-2">
-            <StyledButton
-              type="submit"
-              label={translate('general/actions', 'Next')}
-              onClick={handleSubmit(onSubmit)}
-              width={StyledButtonWidth.FULL}
-              disabled={!isValid}
-              isLoading={isUpdating || isLoading}
-            />
+            <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
+              <StyledButton
+                type="submit"
+                label={translate('general/actions', 'Next')}
+                onClick={handleSubmit(onSubmit)}
+                width={StyledButtonWidth.FULL}
+                disabled={!isValid}
+                isLoading={isUpdating || isLoading}
+              />
+            </SubmitReason>
             {currentStep !== BeneficialDataStep.OWNER_COUNT && !(isUpdating || isLoading) && (
               <StyledButton
                 type="button"
@@ -2433,6 +2436,7 @@ export interface KycManualIdentFormData {
 
 function ManualIdent({ rootRef, code, step, onDone }: EditProps): JSX.Element {
   const { nationalityCountries, translate, translateError } = useSettingsContext();
+  const nationalityField = useCountryField(nationalityCountries);
   const { setManualIdentData } = useKyc();
   const { genderTypeToString, documentTypeToString } = useKycHelper();
   const { countryCode } = useGeoLocation();
@@ -2451,6 +2455,7 @@ function ManualIdent({ rootRef, code, step, onDone }: EditProps): JSX.Element {
     control,
     handleSubmit,
     setValue,
+    trigger,
     formState: { isValid, isDirty, errors },
   } = useForm<KycManualIdentFormData>({ mode: 'onTouched' });
 
@@ -2565,10 +2570,7 @@ function ManualIdent({ rootRef, code, step, onDone }: EditProps): JSX.Element {
               autocomplete="nationality"
               label={translate('screens/kyc', 'Nationality')}
               placeholder={translate('general/actions', 'Select') + '...'}
-              items={nationalityCountries}
-              labelFunc={(item) => item.name}
-              filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-              matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+              {...nationalityField}
               smallLabel
             />
           </StyledVerticalStack>
@@ -2611,14 +2613,16 @@ function ManualIdent({ rootRef, code, step, onDone }: EditProps): JSX.Element {
           </div>
         )}
 
-        <StyledButton
-          type="submit"
-          label={translate('general/actions', 'Next')}
-          onClick={handleSubmit(onSubmit)}
-          width={StyledButtonWidth.FULL}
-          disabled={!isValid}
-          isLoading={isUpdating}
-        />
+        <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
+          <StyledButton
+            type="submit"
+            label={translate('general/actions', 'Next')}
+            onClick={handleSubmit(onSubmit)}
+            width={StyledButtonWidth.FULL}
+            disabled={!isValid}
+            isLoading={isUpdating}
+          />
+        </SubmitReason>
       </StyledVerticalStack>
     </Form>
   );
@@ -2708,6 +2712,7 @@ interface AddressChangeFormData {
 
 function AddressChangeData({ rootRef, code, isLoading, step, onDone, onCancel, isCanceling }: EditProps): JSX.Element {
   const { allowedCountries, translate, translateError } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
   const { setAddressChangeData } = useKyc();
   const { countryCode } = useGeoLocation();
 
@@ -2719,6 +2724,7 @@ function AddressChangeData({ rootRef, code, isLoading, step, onDone, onCancel, i
   const {
     control,
     handleSubmit,
+    trigger,
     formState: { isValid, errors },
   } = useForm<AddressChangeFormData>({ mode: 'onTouched', defaultValues: { address: { country: ipCountry } } });
 
@@ -2804,10 +2810,7 @@ function AddressChangeData({ rootRef, code, isLoading, step, onDone, onCancel, i
             autocomplete="country"
             label={translate('screens/kyc', 'Country')}
             placeholder={translate('general/actions', 'Select') + '...'}
-            items={allowedCountries}
-            labelFunc={(item) => item.name}
-            filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-            matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+            {...countryField}
             smallLabel
           />
         </StyledVerticalStack>
@@ -2841,14 +2844,16 @@ function AddressChangeData({ rootRef, code, isLoading, step, onDone, onCancel, i
               isLoading={isCanceling}
             />
           )}
-          <StyledButton
-            type="submit"
-            label={translate('general/actions', 'Next')}
-            onClick={handleSubmit(onSubmit)}
-            width={StyledButtonWidth.FULL}
-            disabled={!isValid}
-            isLoading={isUpdating || isLoading}
-          />
+          <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
+            <StyledButton
+              type="submit"
+              label={translate('general/actions', 'Next')}
+              onClick={handleSubmit(onSubmit)}
+              width={StyledButtonWidth.FULL}
+              disabled={!isValid}
+              isLoading={isUpdating || isLoading}
+            />
+          </SubmitReason>
         </StyledHorizontalStack>
       </StyledVerticalStack>
     </Form>

@@ -56,6 +56,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWalletContext } from 'src/contexts/wallet.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useBlockchain } from 'src/hooks/blockchain.hook';
+import { useCountryField } from 'src/hooks/country-field.hook';
 import { useAddressGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
@@ -918,6 +919,7 @@ function PaymentLinkForm({
   const { rootRef } = useLayoutContext();
   const { paymentRoutes, paymentLinks } = usePaymentRoutesContext();
   const { allowedCountries, translate, translateError } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
   const { createPaymentLink, createPaymentLinkPayment, updatePaymentLink, userPaymentLinksConfig } =
     usePaymentRoutesContext();
 
@@ -1237,10 +1239,7 @@ function PaymentLinkForm({
                 autocomplete="country"
                 label={translate('screens/kyc', 'Country')}
                 placeholder={translate('general/actions', 'Select') + '...'}
-                items={allowedCountries ?? []}
-                labelFunc={(item) => item.name}
-                filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-                matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+                {...countryField}
                 smallLabel
               />
               <StyledInput

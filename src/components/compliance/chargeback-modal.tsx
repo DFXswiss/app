@@ -16,9 +16,11 @@ import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';
 import { RefundDataTable } from 'src/components/refund/refund-data-table';
+import { SubmitReason } from 'src/components/submit-reason';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { TransactionRefundData, useCompliance } from 'src/hooks/compliance.hook';
+import { useCountryField } from 'src/hooks/country-field.hook';
 import { mapRefundApiError } from 'src/util/refund-error';
 import { ZipValidation } from 'src/util/validation-rules';
 
@@ -59,6 +61,7 @@ export function ChargebackModal({
   onSuccess,
 }: ChargebackModalProps): JSX.Element {
   const { translate, translateError, allowedCountries } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
   const { getTransactionRefundData, chargebackTransaction } = useCompliance();
   const { rootRef } = useLayoutContext();
 
@@ -76,6 +79,7 @@ export function ChargebackModal({
     formState: { isValid, errors },
     setValue,
     reset,
+    trigger,
   } = useForm<ChargebackFormData>({ mode: 'onTouched' });
 
   useEffect(() => {
@@ -271,12 +275,7 @@ export function ChargebackModal({
                       name="creditorCountry"
                       label={translate('screens/kyc', 'Country')}
                       placeholder={translate('general/actions', 'Select') + '...'}
-                      items={allowedCountries ?? []}
-                      labelFunc={(item) => item.name}
-                      filterFunc={(i, s) =>
-                        !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))
-                      }
-                      matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+                      {...countryField}
                       full
                       smallLabel
                     />
@@ -340,19 +339,21 @@ export function ChargebackModal({
                     color={StyledButtonColor.STURDY_WHITE}
                     disabled={isSubmitting}
                   />
-                  <StyledButton
-                    className="dfx-wallet-danger"
-                    type="submit"
-                    label={translate('general/actions', 'Confirm refund')}
-                    onClick={handleSubmit(onSubmit)}
-                    width={StyledButtonWidth.FULL}
-                    disabled={
-                      !isValid ||
-                      (manualAmount !== '' &&
-                        (parseFloat(manualAmount) <= 0 || parseFloat(manualAmount) > refundData.inputAmount))
-                    }
-                    isLoading={isSubmitting}
-                  />
+                  <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
+                    <StyledButton
+                      className="dfx-wallet-danger"
+                      type="submit"
+                      label={translate('general/actions', 'Confirm refund')}
+                      onClick={handleSubmit(onSubmit)}
+                      width={StyledButtonWidth.FULL}
+                      disabled={
+                        !isValid ||
+                        (manualAmount !== '' &&
+                          (parseFloat(manualAmount) <= 0 || parseFloat(manualAmount) > refundData.inputAmount))
+                      }
+                      isLoading={isSubmitting}
+                    />
+                  </SubmitReason>
                 </div>
               </StyledVerticalStack>
             </Form>

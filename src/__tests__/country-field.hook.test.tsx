@@ -1,0 +1,73 @@
+import { Country } from '@dfx.swiss/react';
+import { renderHook } from '@testing-library/react';
+import { useCountryField } from 'src/hooks/country-field.hook';
+
+const mockSettings: { language?: { symbol?: string } } = {};
+
+jest.mock('src/contexts/settings.context', () => ({
+  useSettingsContext: () => mockSettings,
+}));
+
+const CH = { id: 1, symbol: 'CH', name: 'Switzerland', foreignName: 'Schweiz', symbol3: 'CHE' } as unknown as Country;
+const AT = { id: 2, symbol: 'AT', name: 'Austria', foreignName: 'Österreich', symbol3: 'AUT' } as unknown as Country;
+const DE = { id: 3, symbol: 'DE', name: 'Germany', foreignName: 'Deutschland', symbol3: 'DEU' } as unknown as Country;
+const COUNTRIES = [AT, DE, CH];
+
+describe('useCountryField', () => {
+  beforeEach(() => {
+    delete mockSettings.language;
+  });
+
+  it('keeps the English order and names without an app language', () => {
+    const { result } = renderHook(() => useCountryField(COUNTRIES));
+
+    expect(result.current.items).toEqual(COUNTRIES);
+    expect(result.current.labelFunc(CH)).toBe('Switzerland');
+  });
+
+  it('labels and sorts the countries in the app language', () => {
+    mockSettings.language = { symbol: 'DE' };
+    const { result } = renderHook(() => useCountryField(COUNTRIES));
+
+    expect(result.current.items.map((c) => c.symbol)).toEqual(['DE', 'AT', 'CH']);
+    expect(result.current.labelFunc(CH)).toBe('Schweiz');
+  });
+
+  it('treats a language without a symbol as English', () => {
+    mockSettings.language = {};
+    const { result } = renderHook(() => useCountryField(COUNTRIES));
+
+    expect(result.current.labelFunc(AT)).toBe('Austria');
+  });
+
+  it('matches and filters every name of a country', () => {
+    const { result } = renderHook(() => useCountryField(COUNTRIES));
+    const { matchFunc, filterFunc } = result.current;
+
+    expect(COUNTRIES.filter((c) => matchFunc(c, 'Schweiz'))).toEqual([CH]);
+    expect(COUNTRIES.filter((c) => matchFunc(c, 'Schwei'))).toEqual([]);
+    expect(COUNTRIES.filter((c) => filterFunc(c, 'schw'))).toEqual([CH]);
+    expect(COUNTRIES.filter((c) => filterFunc(c, undefined))).toEqual(COUNTRIES);
+  });
+
+  it('keeps the same props while the list and the language stay', () => {
+    const { result, rerender } = renderHook(({ list }) => useCountryField(list), {
+      initialProps: { list: COUNTRIES },
+    });
+    const first = result.current;
+
+    rerender({ list: COUNTRIES });
+    expect(result.current).toBe(first);
+
+    rerender({ list: [CH] });
+    expect(result.current).not.toBe(first);
+    expect(result.current.items).toEqual([CH]);
+  });
+
+  it('gives an empty list while the countries are not loaded', () => {
+    const { result } = renderHook(() => useCountryField(undefined));
+
+    expect(result.current.items).toEqual([]);
+    expect(result.current.matchFunc(CH, 'Schweiz')).toBe(false);
+  });
+});

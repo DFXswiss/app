@@ -15,7 +15,9 @@ import {
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
+import { SubmitReason } from 'src/components/submit-reason';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import { useCountryField } from 'src/hooks/country-field.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { buildCamt053Xml } from 'src/util/camt053-builder';
 import { todayAsString } from 'src/util/compliance-helpers';
@@ -51,6 +53,7 @@ const CURRENCIES = ['EUR', 'CHF', 'USD'];
 
 export default function SepaManualScreen(): JSX.Element {
   const { translate, translateError, allowedCountries } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
   const { call } = useGuardedApi();
   const { rootRef } = useLayoutContext();
 
@@ -64,6 +67,7 @@ export default function SepaManualScreen(): JSX.Element {
     control,
     handleSubmit,
     reset,
+    trigger,
     formState: { isValid, errors },
   } = useForm<ManualBankTxForm>({
     mode: 'onChange',
@@ -217,10 +221,7 @@ export default function SepaManualScreen(): JSX.Element {
             autocomplete="country"
             label={translate('screens/kyc', 'Country')}
             placeholder={translate('general/actions', 'Select') + '...'}
-            items={allowedCountries}
-            labelFunc={(item) => item.name}
-            filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-            matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+            {...countryField}
             full
             smallLabel
           />
@@ -247,13 +248,15 @@ export default function SepaManualScreen(): JSX.Element {
           </div>
         )}
 
-        <StyledButton
-          label={translate('general/actions', 'Upload')}
-          onClick={handleSubmit(onSubmit)}
-          width={StyledButtonWidth.FULL}
-          disabled={!isValid}
-          isLoading={isUploading}
-        />
+        <SubmitReason disabled={!isValid} onDisabledClick={() => trigger()}>
+          <StyledButton
+            label={translate('general/actions', 'Upload')}
+            onClick={handleSubmit(onSubmit)}
+            width={StyledButtonWidth.FULL}
+            disabled={!isValid}
+            isLoading={isUploading}
+          />
+        </SubmitReason>
       </StyledVerticalStack>
     </Form>
   );
