@@ -1205,6 +1205,23 @@ describe('PasskeyDesk', () => {
       expect(await reviewOfPayment()).toMatchObject({ amount: '100', fee: '141', fiat });
     });
 
+    it('on: a password wallet gets the display currency, the value route and the values of prepare as a PRF wallet', async () => {
+      FeatureFlags.walletFiatValues = true;
+      localStorage.setItem('dfx.wallet.currency', 'CHF');
+      open(ring(), {
+        token: 'password-token',
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+      await renderDesk({}, '/wallet/send');
+      expect(mockUseWalletApi).toHaveBeenCalledWith('password-token');
+      const props = mockSendPanel.mock.calls.at(-1)?.[0] as FiatPanelProps;
+      expect(props.fiat?.currency).toBe('CHF');
+      expect(props.fiat?.blockchain).toBe('BitcoinRegtest');
+      await expect(props.fiat?.load('150000', 'chf', 'BitcoinRegtest')).resolves.toEqual({ value: '12.34' });
+      expect(getBtcValue).toHaveBeenCalledWith('150000', 'chf', 'BitcoinRegtest');
+      expect(await reviewOfPayment()).toMatchObject({ amount: '100', fee: '141', fiat });
+    });
+
     it('off: no fiat for the send page, no request, and the review without the values of prepare', async () => {
       FeatureFlags.walletFiatValues = false;
       open();
