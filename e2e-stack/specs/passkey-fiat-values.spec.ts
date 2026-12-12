@@ -8,7 +8,7 @@
  * The case runs on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003 against wallet-api
  * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
  * `fiatValues` on; its loc environment, which the loc app of this stack uses, keeps it off and has no switch to turn it
- * on. The DEV build has walletBtcAmount on too, so the amount is typed in BTC; the value is the same in sats.
+ * on. The amount is typed in BTC, the unit of walletBtcAmount as dev.json sets it; the value is the same in sats.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -104,7 +104,7 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(accountId, 90_000, ENV);
 
-    // The DEV build has walletBtcAmount on: the amount step opens in BTC. It asks the value route for the whole sats
+    // walletBtcAmount as dev.json sets it: the amount step opens in BTC. It asks the value route for the whole sats
     // of the typed BTC and shows its answer with the test-value mark; in sats the value is the same.
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);

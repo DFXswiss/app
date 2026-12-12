@@ -1307,8 +1307,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e-stack/specs/passkey-fiat-values.spec.ts` (switch `walletFiatValues`) runs the same way on the DEV build, because
   wallet-api's `loc` environment keeps `fiatValues` off and has no switch to turn it on; it fails when the value route
   answers anything but 200 after the sync service's job `price-quotes` succeeded once. The price is the price mock's
-  quote (72 514.31 CHF/BTC), stored by that job; nothing is planted. The DEV build has `walletBtcAmount` on, so the
-  case types `0.00015` BTC. A green run proves the value route's CHF value of those 15000 regtest sats with
+  quote (72 514.31 CHF/BTC), stored by that job; nothing is planted. The case types `0.00015` BTC, the unit of
+  `walletBtcAmount` as `dev.json` sets it. A green run proves the value route's CHF value of those 15000 regtest sats with
   `testValue`, the amount step showing it, `fiat` of prepare for the amount and the fee on «Check the payment», the
   value on «Payment sent», and the payment of 15000 sats in the outbox and the mempool. It does not prove EUR or USD
   (the display currency stays CHF), a stale price (`stale`), the values on mainnet (no `testValue`) or with a real

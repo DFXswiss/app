@@ -174,7 +174,7 @@ and `walletReload` (it expects a reload to keep the wallet without its further w
 `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json` and depends on `walletBitcoinCancel` (and wallet-api's
 `bitcoinCancel`), `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
 (and wallet-api's `customFeeRate`), and `e2e-stack/specs/passkey-fiat-values.spec.ts` with `dev.json` and depends on
-`walletFiatValues` (and wallet-api's `fiatValues`).
+`walletFiatValues` and `walletBtcAmount` (and wallet-api's `fiatValues`).
 
 #### Switch pull requests
 

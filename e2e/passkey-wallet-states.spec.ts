@@ -507,7 +507,7 @@ test.describe('Passkey receive and send states', () => {
   test('shows the fiat values of the amount, the review and the sent payment', async ({ page }) => {
     await openLoadedWallet(page, { prepare: true, submit: 'ok', fiat: true });
     const amount = await openSendAmount(page);
-    // walletBtcAmount is on in loc.json: the amount is typed in BTC, and the value is asked for its whole sats.
+    // walletBtcAmount as loc.json sets it: the amount is typed in BTC, and the value is asked for its whole sats.
     await amount.getByLabel('Amount (BTC)').fill(SEND_AMOUNT_BTC);
     // A regtest wallet: wallet-api marks the values as test values, shown with the hint of the wallet card.
     const hint = 'Test value at the Bitcoin price';
