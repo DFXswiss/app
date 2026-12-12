@@ -1824,7 +1824,9 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   could post. Where that ruleset is not available, the gate does not hold against a forged status. One gap stays: on a
   pull request into `main` that is no release pull request the gate's jobs are skipped (the CI start rule allows no
   runner there before Review 1), and a required workflow whose jobs are all skipped counts as passed, so such a pull
-  request with a forged status is held only by the rule that only a person merges into `main`. Closing it needs the
+  request with a forged status is held only by the rule that only a person merges into `main`. `Release source branch`
+  does not close it either: its job runs only for the release pull requests and is skipped, so counts as passed, on
+  every other pull request into `main` (see [Branches and environments](#branches-and-environments)). Closing it needs the
   owner's narrow exception named under [Branches and environments](#branches-and-environments): a fail-closed run of
   seconds for every pull request into `main`.
 - **Admin settings of `main`** (an admin of the repository sets them; the A38 standard lists them per repository):
