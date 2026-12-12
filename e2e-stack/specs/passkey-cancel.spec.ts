@@ -11,6 +11,11 @@
  * (DFXswiss/wallet-api#134, on wallet-api's develop). The first case checks that `bitcoinCancel` is on before any
  * screen.
  *
+ * They run with opaque transaction links on: the app's switch `walletOpaqueTxIds` is on in dev.json and wallet-api in
+ * DEV has `opaqueHistoryIds` on (DFXswiss/wallet-api#146), so Cancel payment opens the transaction page as
+ * /wallet/tx/<historyId>, wallet-api's opaque id of the payment's history entry, and the txid is in no URL
+ * (e2e-stack/specs/passkey-tx-links.spec.ts covers the links themselves).
+ *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: a payment from the funding wallet of the regtest chain to the wallet's receive address, and the
@@ -51,7 +56,16 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 /** The wallet-api of the DEV build: the one environment of the harness with `bitcoinCancel` on. */
 const ENV = 'dev';
 
-type Outbox = { txid: string; status: string; replaces_txid: string | null; amount: string; fee: string };
+/** wallet-api's opaque id of a history entry: h- and 22 base64url characters. */
+const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;
+
+/** The last path segment of the page's URL, decoded. */
+function lastSegment(page: Page): string {
+  const path = new URL(page.url()).pathname.replace(/\/$/, '');
+  return decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
+}
+
+type Outbox ={ txid: string; status: string; replaces_txid: string | null; amount: string; fee: string };
 
 const outbox = (accountId: string) =>
   walletDb<Outbox>(
@@ -132,9 +146,11 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     const outgoing = page.getByTestId('passkey-outgoing');
     await reloadUntilShown(page, outgoing.getByRole('button', { name: 'Cancel payment' }));
     await outgoing.getByRole('button', { name: 'Cancel payment' }).click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}`));
     const review = page.getByTestId('passkey-cancel-payment');
     await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
+    // With opaque links the page opens under wallet-api's history id of the payment, never under its txid.
+    expect(lastSegment(page)).toMatch(HISTORY_ID);
+    expect(page.url()).not.toContain(txid);
     await review.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
       timeout: 60_000,
