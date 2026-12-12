@@ -97,11 +97,16 @@ jest.mock('../hooks/wallets/metamask.hook', () => ({
   useMetaMask: () => ({ getWalletType: () => mockGetWalletType() }),
 }));
 
+const mockInviteRedeemed = jest.fn();
+let mockInviteKey: string | undefined;
+
 jest.mock('../contexts/app-handling.context', () => ({
   useAppHandlingContext: () => ({
     isInitialized: mockParamsInitialized,
     params: mockAppParams,
     isWidget: mockIsWidget,
+    inviteKey: mockInviteKey,
+    inviteRedeemed: mockInviteRedeemed,
   }),
 }));
 
@@ -121,6 +126,7 @@ jest.mock('../components/url-login-gate', () => ({
 
 import { Blockchain } from '@dfx.swiss/react';
 import type { Router } from '@remix-run/router';
+import { FeatureFlags } from '../config/feature-flags';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
 import { prepareUrlLogin, takeReplacedSession } from '../util/url-login';
 
@@ -144,6 +150,11 @@ async function ready() {
   return rendered;
 }
 
+const invitationSwitches = {
+  walletInvitation: FeatureFlags.walletInvitation,
+  walletPendingInvite: FeatureFlags.walletPendingInvite,
+};
+
 function reset(): void {
   jest.clearAllMocks();
   mockSessionInitialized = true;
@@ -151,6 +162,10 @@ function reset(): void {
   mockParamsInitialized = true;
   mockAppParams = {};
   mockIsWidget = false;
+  mockInviteKey = undefined;
+  // the device keeps the invite itself unless a test switches walletPendingInvite on
+  FeatureFlags.walletInvitation = true;
+  FeatureFlags.walletPendingInvite = false;
   sessionStorage.clear();
   localStorage.removeItem('dfx.srv.deliveredInvite');
   mockStoredWalletGet.mockReturnValue(undefined);
@@ -163,6 +178,10 @@ function reset(): void {
 }
 
 beforeEach(reset);
+
+afterAll(() => {
+  Object.assign(FeatureFlags, invitationSwitches);
+});
 
 describe('supportsBlockchain', () => {
   it('accepts any blockchain for a wallet without a restriction', () => {
@@ -614,6 +633,102 @@ describe('WalletContextProvider public API', () => {
     expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
   });
 
+  describe('while the DFX API keeps the invite (walletPendingInvite)', () => {
+    const KEY = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
+
+    beforeEach(() => {
+      FeatureFlags.walletPendingInvite = true;
+      mockInviteKey = KEY;
+    });
+
+    it('sends the key with the passkey sign-in through the app call and deletes it afterwards', async () => {
+      mockAppParams = { invite: 'Partner' };
+      const { result } = await ready();
+
+      await act(async () => {
+        await result.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, jest.fn().mockResolvedValue('sig'));
+      });
+
+      expect(mockAuthenticate).not.toHaveBeenCalled();
+      expect(mockAuthenticateWithChallenge).toHaveBeenCalledWith(
+        'address',
+        'sig',
+        undefined,
+        undefined,
+        'Partner',
+        undefined,
+        undefined,
+        undefined,
+        'EN',
+        undefined,
+        KEY,
+      );
+      expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
+      expect(mockInviteRedeemed).toHaveBeenCalledWith(KEY);
+      // the delivery record is neither read nor written
+      expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
+    });
+
+    it('sends the key with a challenge sign-in of another wallet and deletes it afterwards', async () => {
+      mockGetSignInfo.mockResolvedValue({ message: 'sign this', challenge: CHALLENGE });
+      const { result } = await ready();
+
+      await act(async () => {
+        await result.current.login(
+          WalletType.LEDGER_BTC,
+          'address',
+          Blockchain.BITCOIN,
+          jest.fn().mockResolvedValue('sig'),
+        );
+      });
+
+      expect(mockAuthenticateWithChallenge.mock.calls[0][9]).toBe(CHALLENGE);
+      expect(mockAuthenticateWithChallenge.mock.calls[0][10]).toBe(KEY);
+      expect(mockInviteRedeemed).toHaveBeenCalledWith(KEY);
+    });
+
+    it('keeps the key when the sign-in fails', async () => {
+      mockAuthenticateWithChallenge.mockRejectedValueOnce(new Error('authentication failed'));
+      const { result } = await ready();
+
+      await act(async () => {
+        await expect(
+          result.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, jest.fn().mockResolvedValue('sig')),
+        ).rejects.toThrow('authentication failed');
+      });
+
+      expect(mockInviteRedeemed).not.toHaveBeenCalled();
+    });
+
+    it('signs in through the SDK as before without a key', async () => {
+      mockInviteKey = undefined;
+      mockAppParams = { invite: 'Partner' };
+      const { result } = await ready();
+
+      await act(async () => {
+        await result.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, jest.fn().mockResolvedValue('sig'));
+      });
+
+      expect(mockAuthenticate.mock.calls[0][4]).toBe('Partner');
+      expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+      expect(mockInviteRedeemed).not.toHaveBeenCalled();
+      expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
+    });
+
+    it('sends no key while walletInvitation is off', async () => {
+      FeatureFlags.walletInvitation = false;
+      const { result } = await ready();
+
+      await act(async () => {
+        await result.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, jest.fn().mockResolvedValue('sig'));
+      });
+
+      expect(mockAuthenticate).toHaveBeenCalled();
+      expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+      expect(mockInviteRedeemed).not.toHaveBeenCalled();
+    });
+  });
+
   it('logs in, sets the wallet and blockchain and reloads the user', async () => {
     mockLoggedIn = true;
     const { result } = await ready();
@@ -794,6 +909,8 @@ describe('WalletContextProvider public API', () => {
       'rec',
       'EN',
       CHALLENGE,
+      // no pending invite
+      undefined,
     );
     expect(mockAuthenticate).not.toHaveBeenCalled();
     expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');

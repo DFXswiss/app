@@ -7,11 +7,13 @@ const mockRouterNavigate = jest.fn();
 let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockchains?: string[] };
 let mockAuth: { isInitialized: boolean; session?: { account: number } };
 let mockIsUsedByIframe = false;
+const mockCall = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
   useSessionContext: () => mockSession,
   useAuthContext: () => mockAuth,
+  useApi: () => ({ call: mockCall }),
 }));
 
 jest.mock('../contexts/balance.context', () => ({
@@ -39,6 +41,11 @@ type Context = ReturnType<typeof useAppHandlingContext>;
 const QUERY_PARAMS_KEY = 'dfx.srv.queryParams';
 const REDIRECT_URI_KEY = 'dfx.srv.redirectUri';
 const LAUNCH_CREDENTIALS_KEY = 'dfx.srv.launchCredentials';
+const INVITE_KEY_KEY = 'dfx.srv.inviteKey';
+const DELIVERED_INVITE_KEY = 'dfx.srv.deliveredInvite';
+// keys of pending invites as the DFX API returns them: 43 characters of base64url
+const KEY = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
+const NEW_KEY = 'Z'.repeat(43);
 
 const sell = {
   routeId: 7,
@@ -365,11 +372,32 @@ describe('AppHandlingContextProvider', () => {
       expect(mockRouterNavigate).not.toHaveBeenCalled();
     });
 
+    // walletPendingInvite off: the device keeps the invite itself, as before the DFX API kept it
     describe('invitation link', () => {
       const switchedOn = FeatureFlags.walletInvitation;
+      const pendingInvite = FeatureFlags.walletPendingInvite;
+
+      beforeEach(() => {
+        FeatureFlags.walletPendingInvite = false;
+      });
 
       afterEach(() => {
         FeatureFlags.walletInvitation = switchedOn;
+        FeatureFlags.walletPendingInvite = pendingInvite;
+      });
+
+      it('sends nothing to the DFX API and keeps the delivery record', async () => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(DELIVERED_INVITE_KEY, '["Partner"]');
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
+        window.history.pushState({}, '', '/buy?invite=Partner');
+
+        await renderProvider();
+
+        expect(mockCall).not.toHaveBeenCalled();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(ctx.invitePending).toBe(false);
+        expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBe('["Partner"]');
       });
 
       it('reads invite from the URL, stores it and strips it from the address bar while switched on', async () => {
@@ -558,6 +586,283 @@ describe('AppHandlingContextProvider', () => {
 
         expect(ctx.params).toEqual({ wallet: 'Widget' });
         expect(storedQueryParams()).toBeUndefined();
+      });
+    });
+
+    // walletPendingInvite on (with walletInvitation): the DFX API keeps the invite, the device only its key
+    describe('pending invitation on the DFX API', () => {
+      const switchedOn = FeatureFlags.walletInvitation;
+      const pendingInvite = FeatureFlags.walletPendingInvite;
+
+      beforeEach(() => {
+        mockCall.mockReset();
+        FeatureFlags.walletInvitation = true;
+        FeatureFlags.walletPendingInvite = true;
+      });
+
+      afterEach(() => {
+        FeatureFlags.walletInvitation = switchedOn;
+        FeatureFlags.walletPendingInvite = pendingInvite;
+      });
+
+      async function settle() {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      }
+
+      function answer({ key = KEY, status = 'Pending' }: { key?: string; status?: string } = {}) {
+        mockCall.mockImplementation(({ method }: { method: string }) =>
+          Promise.resolve(method === 'POST' ? { key, expires: '2026-12-19T00:00:00.000Z' } : { status }),
+        );
+      }
+
+      it('sends the invite of the link to the DFX API and keeps only its key on the device', async () => {
+        answer();
+        window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
+
+        await renderProvider();
+        await settle();
+
+        expect(mockCall).toHaveBeenCalledTimes(1);
+        expect(mockCall).toHaveBeenCalledWith({
+          url: 'auth/invite',
+          method: 'POST',
+          data: { invite: 'Partner' },
+          token: false,
+        });
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+        expect(ctx.inviteKey).toBe(KEY);
+        expect(ctx.invitePending).toBe(true);
+        // the invite of this visit stays in memory only
+        expect(ctx.params.invite).toBe('Partner');
+        expect(storedQueryParams()).toEqual({ wallet: 'Link' });
+        expect(window.location.search).toBe('');
+      });
+
+      it('keeps the invite out of the store on a parameter update', async () => {
+        answer();
+        window.history.pushState({}, '', '/buy?invite=Partner');
+
+        await renderProvider();
+        await settle();
+        act(() => ctx.setParams({ assetIn: 'EUR' }));
+
+        expect(ctx.params).toMatchObject({ invite: 'Partner', assetIn: 'EUR' });
+        expect(storedQueryParams()).toEqual({ assetIn: 'EUR' });
+      });
+
+      it('restores the other stored parameters for a link that brings only an invite', async () => {
+        answer();
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Stored' }));
+        window.history.pushState({}, '', '/buy?invite=Partner');
+
+        await renderProvider();
+        await settle();
+
+        expect(ctx.params).toMatchObject({ invite: 'Partner', wallet: 'Stored' });
+        expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
+      });
+
+      it('removes the delivery record and a stored invite at the start and keeps the other parameters', async () => {
+        localStorage.setItem(DELIVERED_INVITE_KEY, '["Partner"]');
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
+
+        await renderProvider();
+
+        expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBeNull();
+        expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Stored');
+        expect(mockCall).not.toHaveBeenCalled();
+      });
+
+      it('removes stored parameters that held only an invite', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+
+        await renderProvider();
+
+        expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBeNull();
+        expect(ctx.params.invite).toBeUndefined();
+      });
+
+      it('keeps the key through a reload while the DFX API reports its invite as pending', async () => {
+        answer({ status: 'Pending' });
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
+
+        await renderProvider();
+        await settle();
+
+        expect(mockCall).toHaveBeenCalledWith({ url: `auth/invite?key=${KEY}`, method: 'GET', token: false });
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+        expect(ctx.inviteKey).toBe(KEY);
+        expect(ctx.invitePending).toBe(true);
+        expect(ctx.params.invite).toBeUndefined();
+      });
+
+      it.each(['Redeemed', 'Expired'])('deletes a key whose invite is %s', async (status) => {
+        answer({ status });
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
+
+        await renderProvider();
+        await settle();
+
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(ctx.invitePending).toBe(false);
+      });
+
+      it('deletes a key the DFX API does not know (404)', async () => {
+        mockCall.mockRejectedValue({ statusCode: 404 });
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
+
+        await renderProvider();
+        await settle();
+
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(ctx.invitePending).toBe(false);
+      });
+
+      it.each([{ statusCode: 500 }, undefined])('keeps the key when the status cannot be read (%p)', async (error) => {
+        mockCall.mockRejectedValue(error);
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
+
+        await renderProvider();
+        await settle();
+
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+        expect(ctx.inviteKey).toBe(KEY);
+        expect(ctx.invitePending).toBe(false);
+      });
+
+      it('removes a stored value that is no key without asking the DFX API', async () => {
+        localStorage.setItem(INVITE_KEY_KEY, 'Partner');
+
+        await renderProvider();
+
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(mockCall).not.toHaveBeenCalled();
+      });
+
+      it.each(['Pending', 'Expired'])(
+        'replaces the key of an earlier link with the one of a newer link (earlier invite %s)',
+        async (status) => {
+          answer({ key: NEW_KEY, status });
+          localStorage.setItem(INVITE_KEY_KEY, KEY);
+          window.history.pushState({}, '', '/buy?invite=New');
+
+          await renderProvider();
+          await settle();
+
+          expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(NEW_KEY);
+          expect(ctx.inviteKey).toBe(NEW_KEY);
+          expect(ctx.invitePending).toBe(true);
+        },
+      );
+
+      it('keeps nothing when the DFX API refuses the invite', async () => {
+        mockCall.mockRejectedValue({ statusCode: 400 });
+        window.history.pushState({}, '', '/buy?invite=Unknown');
+
+        await renderProvider();
+        await settle();
+
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(ctx.invitePending).toBe(false);
+        expect(storedQueryParams()).toBeUndefined();
+      });
+
+      it('keeps no answer that is no key', async () => {
+        answer({ key: 'not a key' });
+        window.history.pushState({}, '', '/buy?invite=Partner');
+
+        await renderProvider();
+        await settle();
+
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.inviteKey).toBeUndefined();
+      });
+
+      it('sends an empty invite nowhere', async () => {
+        window.history.pushState({}, '', '/buy?invite=%20&wallet=Link');
+
+        await renderProvider();
+        await settle();
+
+        expect(mockCall).not.toHaveBeenCalled();
+        expect(ctx.params.invite).toBeUndefined();
+      });
+
+      it('keeps the key through a logout and drops the invite of the visit', async () => {
+        answer();
+        mockSession = { ...mockSession, isLoggedIn: true };
+        window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
+        const result = await renderProvider();
+        await settle();
+
+        await setLoggedIn(result, false);
+
+        expect(ctx.params).toEqual({});
+        expect(storedQueryParams()).toBeUndefined();
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+        expect(ctx.inviteKey).toBe(KEY);
+      });
+
+      it('deletes the key once a sign-in carried it, and only that key', async () => {
+        answer();
+        window.history.pushState({}, '', '/buy?invite=Partner');
+        await renderProvider();
+        await settle();
+
+        act(() => ctx.inviteRedeemed(NEW_KEY));
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+        expect(ctx.inviteKey).toBe(KEY);
+
+        act(() => ctx.inviteRedeemed(KEY));
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(ctx.invitePending).toBe(false);
+      });
+
+      it('gives a widget the key of its own invite in memory only and reads none of the host page', async () => {
+        answer();
+        localStorage.setItem(INVITE_KEY_KEY, NEW_KEY);
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'HostPage' }));
+
+        await renderProvider({ isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } });
+        await settle();
+
+        expect(mockCall).toHaveBeenCalledTimes(1);
+        expect(mockCall).toHaveBeenCalledWith(expect.objectContaining({ method: 'POST', data: { invite: 'Partner' } }));
+        expect(ctx.inviteKey).toBe(KEY);
+        expect(ctx.invitePending).toBe(true);
+        expect(ctx.params).toEqual({ invite: 'Partner', wallet: 'Widget' });
+        // the host page's storage is left as it is
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(NEW_KEY);
+        expect(storedQueryParams()).toEqual({ invite: 'HostPage' });
+
+        act(() => ctx.inviteRedeemed(KEY));
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(NEW_KEY);
+      });
+
+      it('is effective only together with walletInvitation', async () => {
+        FeatureFlags.walletInvitation = false;
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
+        localStorage.setItem(DELIVERED_INVITE_KEY, '["Partner"]');
+        window.history.pushState({}, '', '/buy?invite=Partner');
+
+        await renderProvider();
+        await settle();
+
+        expect(mockCall).not.toHaveBeenCalled();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(ctx.invitePending).toBe(false);
+        expect(ctx.params.invite).toBeUndefined();
+        expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBe('["Partner"]');
       });
     });
 

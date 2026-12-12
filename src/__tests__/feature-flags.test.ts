@@ -121,6 +121,7 @@ describe('exactFeatureFlags', () => {
       walletReload: true,
       walletTradePages: false,
       walletBitcoinCancel: false,
+      walletPendingInvite: true,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -144,6 +145,7 @@ describe('checkedFeatureFlags', () => {
       walletReload: true,
       walletTradePages: true,
       walletBitcoinCancel: true,
+      walletPendingInvite: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -162,6 +164,7 @@ describe('checkedFeatureFlags', () => {
       walletReload: true,
       walletTradePages: true,
       walletBitcoinCancel: true,
+      walletPendingInvite: false,
     });
     expect(flags).not.toBe(config);
   });

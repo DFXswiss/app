@@ -27,6 +27,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
   'walletBitcoinCancel', // passkey wallet: Cancel payment of an unconfirmed outgoing payment (wallet-api bitcoinCancel); off means no entry and no request
+  'walletPendingInvite', // with walletInvitation: the DFX API keeps the invite until the first sign-in, the device only its key dfx.srv.inviteKey
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
