@@ -227,17 +227,18 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   loaded panel without an error hint. A green run does not prove that the export writes a formula-leading cell as
   text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
-- **The RealUnit quote actions and the RealUnit compliance screening have no full-stack case.** The e2e API runs
+- **The RealUnit payment confirmation and the RealUnit compliance screening have no full-stack case.** The e2e API runs
   `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switch `realUnitStaffDashboard` is on
   (as on dev, stg and prd), so DFXswiss/backend mounts its RealUnit staff controllers (`realunit.module.ts`) for DFX
-  internal staff only and only for reading: every staff change answers `403` `REALUNIT_STAFF_READ_ONLY`.
+  internal staff only.
   `e2e-stack/specs/realunit.spec.ts` proves that the staff reads the screens call answer Compliance with `200` and the
   RealUnit role and a plain User with `403`; for a quote seeded by SQL, Compliance sees `Deactivate Quote` and
-  `Confirm Payment Received`, Support only `Deactivate Quote`, and the deactivation answers `403`, the overlay shows
-  the API's sentence and the row stays `WaitingForPayment` with no `deactivatedAt`; `/realunit/compliance` loads the
+  `Confirm Payment Received`, Support only `Deactivate Quote`, and the deactivation of either answers `200`, returns to
+  the quotes list, stores `deactivatedAt` on the row and writes the `requested` and `accepted` support log rows with
+  the clerk's verified name, while the deactivation by the RealUnit role, Marketing and a plain User answers `403` and
+  leaves the row and the support log unchanged; `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
-  deactivating or confirming a quote works (the API refuses both here), and not that the compliance search, list or
-  screening works.
+  confirming a payment works, and not that the compliance search, list or screening works.
 - **The RealUnit holders list and holder count have no full-stack case with data.**
   `GET /v1/realunit/admin/holders` (RealUnitAdminController) and `GET /v1/realunit/admin/stats/holders`
   (RealUnitStatsController) are mounted but read the RealUnit graph, which the e2e API has no URL for, so they answer
