@@ -1,5 +1,6 @@
 const mockUseWalletApi = jest.fn();
 const mockSaveFile = jest.fn();
+const mockWalletSettings = jest.fn();
 let mockLanguage: { symbol: string } | undefined = { symbol: 'DE' };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -19,6 +20,10 @@ jest.mock('../components/home/wallet/passkey-business', () => ({
 // The history module beside the detail holds the link of the DFX account; the detail never signs in to DFX.
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   usePasskeyDfxAccount: () => ({ connect: jest.fn(), disconnect: jest.fn(), sessionHistoryGrant: jest.fn() }),
+}));
+// The display currency on wallet-api (switch walletDataCentral): GET /v1/wallet/settings of the wallet client.
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({ walletSettings: (...args: unknown[]) => mockWalletSettings(...args) }),
 }));
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -110,9 +115,17 @@ function fact(label: string): HTMLElement {
   return screen.getByText(label, { selector: 'dt' }).nextElementSibling as HTMLElement;
 }
 
+const dataCentralDefault = FeatureFlags.walletDataCentral;
+afterAll(() => {
+  FeatureFlags.walletDataCentral = dataCentralDefault;
+});
+
 describe('PasskeyBusinessDetail', () => {
   beforeEach(() => {
     FeatureFlags.walletBusinessHistory = true;
+    // The cases keep the display currency on the device; "the receipt currency on wallet-api" switches it on.
+    FeatureFlags.walletDataCentral = false;
+    mockWalletSettings.mockReset();
     mockLanguage = { symbol: 'DE' };
     setOpenPasskey({ token: 'wallet-token', bitcoinNetwork: 'mainnet' });
     onBack.mockReset();
@@ -512,6 +525,68 @@ describe('PasskeyBusinessDetail', () => {
     expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'eur', language: 'de' });
     expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-receipt-h1.pdf');
     expect(screen.getByRole('button', { name: 'Download receipt (PDF)' })).toBeEnabled();
+  });
+
+  describe('the receipt currency on wallet-api (switch walletDataCentral on)', () => {
+    beforeEach(() => {
+      FeatureFlags.walletDataCentral = true;
+    });
+
+    it('asks wallet-api for the display currency, not the device', async () => {
+      mockWalletSettings.mockResolvedValue({ currency: 'EUR' });
+      const file = { data: new Blob(['%PDF']), headers: {} };
+      const api = client({ getHistoryReceipt: jest.fn().mockResolvedValue(file) });
+      mockUseWalletApi.mockReturnValue(api);
+
+      await show();
+      expect(mockWalletSettings).not.toHaveBeenCalled();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Download receipt (PDF)' })));
+
+      expect(mockWalletSettings).toHaveBeenCalledWith(expect.objectContaining({ token: 'wallet-token' }));
+      expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'eur', language: 'de' });
+      expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-receipt-h1.pdf');
+      expect(localStorage.getItem(WALLET_CURRENCY_KEY)).toBeNull();
+    });
+
+    it('ignores a currency an earlier build kept on the device', async () => {
+      localStorage.setItem(WALLET_CURRENCY_KEY, 'USD');
+      mockWalletSettings.mockResolvedValue({ currency: 'EUR' });
+      const api = client({ getHistoryReceipt: jest.fn().mockResolvedValue({ data: new Blob(['%PDF']), headers: {} }) });
+      mockUseWalletApi.mockReturnValue(api);
+
+      await show();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Download receipt (PDF)' })));
+
+      expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'eur', language: 'de' });
+    });
+
+    it.each([
+      ['wallet-api has walletSettings off', () => mockWalletSettings.mockRejectedValue({ statusCode: 403 })],
+      ['the read fails', () => mockWalletSettings.mockRejectedValue(new Error('down'))],
+      ['the answer names an unknown currency', () => mockWalletSettings.mockResolvedValue({ currency: 'GBP' })],
+    ])('asks for CHF when %s', async (_case, arrange) => {
+      arrange();
+      const api = client({ getHistoryReceipt: jest.fn().mockResolvedValue({ data: new Blob(['%PDF']), headers: {} }) });
+      mockUseWalletApi.mockReturnValue(api);
+
+      await show();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Download receipt (PDF)' })));
+
+      expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'chf', language: 'de' });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('asks for CHF without an open session, and nothing of wallet-api', async () => {
+      const api = client({ getHistoryReceipt: jest.fn().mockResolvedValue({ data: new Blob(['%PDF']), headers: {} }) });
+      mockUseWalletApi.mockReturnValue(api);
+
+      await show();
+      await act(async () => setOpenPasskey(undefined));
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Download receipt (PDF)' })));
+
+      expect(mockWalletSettings).not.toHaveBeenCalled();
+      expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'chf', language: 'de' });
+    });
   });
 
   // CONTRIBUTING.md, "Password wallets are equal to PRF wallets": the entry and its receipt need no key and no login
