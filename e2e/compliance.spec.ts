@@ -1,4 +1,4 @@
-import { test, expect, APIRequestContext, Route } from '@playwright/test';
+import { test, expect, APIRequestContext, Page, Route } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createTestCredentials } from './test-wallet';
@@ -340,6 +340,167 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await notEnabled.evaluate((element) => element.scrollIntoView({ block: 'center' }));
 
       await expect(page).toHaveScreenshot('compliance-user-20-edit-personal-data-not-enabled.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    // The test customer is a personal account; these shots give it a linked organization in the answer.
+    const withOrganization = (page: Page) =>
+      page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        await route.fulfill({
+          response,
+          json: {
+            ...data,
+            userData: {
+              ...data.userData,
+              accountType: 'Organization',
+              organization: {
+                id: 1,
+                name: 'Muster Handels AG',
+                street: 'Bahnhofstrasse',
+                houseNumber: '1',
+                zip: '8001',
+                location: 'Zürich',
+                country: { name: 'Switzerland', symbol: 'CH' },
+                legalEntity: 'AG',
+                signatoryPower: 'Single',
+              },
+            },
+          },
+        });
+      });
+
+    test('shows the organization data with its edit entry point', async ({ page }) => {
+      await withOrganization(page);
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const editButton = page.getByRole('button', { name: 'Edit organization data', exact: true });
+      await expect(editButton).toBeVisible();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Organization Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-25-organization-data.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the organization data edit form', async ({ page }) => {
+      await withOrganization(page);
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await expect(page.locator('#organization-edit-name')).toBeVisible();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Organization Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-26-edit-organization-data.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows a validation error in the organization data edit form', async ({ page }) => {
+      await withOrganization(page);
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await page.locator('#organization-edit-name').fill('');
+      const nameError = page.getByText('name cannot be cleared', { exact: true });
+      await expect(nameError).toBeVisible();
+      await nameError.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-27-edit-organization-data-invalid.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows that saving organization data is not enabled', async ({ page }) => {
+      await withOrganization(page);
+      await page.route(`**/v1/userData/${TEST_USER_DATA_ID}/operatorMutation`, async (route) => {
+        if (route.request().method() === 'PUT') {
+          await route.fulfill({
+            status: 404,
+            contentType: 'application/json',
+            body: JSON.stringify({ statusCode: 404, message: 'Not Found' }),
+          });
+          return;
+        }
+        await route.fallback();
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await page.locator('#organization-edit-zip').fill('8002');
+      await page.locator('#organization-edit-reason').fill('Commercial register extract');
+      await page.getByTestId('organization-edit-form').getByRole('button', { name: 'Save', exact: true }).click();
+
+      const notEnabled = page.getByText('Editing organization data is not enabled on this environment yet.', {
+        exact: false,
+      });
+      await expect(notEnabled).toBeVisible();
+      await notEnabled.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-28-edit-organization-data-not-enabled.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the organization data edit form to Compliance with the name read only', async ({ page }) => {
+      // As for the personal data: the browser's role guard reads the role from an unsigned token, and every API
+      // request is forwarded with the real Admin token.
+      const adminPayload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as Record<
+        string,
+        unknown
+      >;
+      const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const complianceToken = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+        account: adminPayload.account,
+        user: adminPayload.user,
+        role: 'Compliance',
+        hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
+        exp: adminPayload.exp,
+      })}.unsigned`;
+
+      // The last route registered runs first: it swaps the token and falls back to the organization answer, whose
+      // fetch then carries the Admin token too.
+      await withOrganization(page);
+      const asAdmin = (route: Route) =>
+        route.fallback({ headers: { ...route.request().headers(), authorization: `Bearer ${token}` } });
+      await page.route('**/v1/**', asAdmin);
+      await page.route('**/v2/**', asAdmin);
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${complianceToken}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await expect(page.locator('#organization-edit-name')).toHaveAttribute('readonly', '');
+      await expect(page.locator('#organization-edit-street')).toBeEditable();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Organization Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-29-edit-organization-data-compliance.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
