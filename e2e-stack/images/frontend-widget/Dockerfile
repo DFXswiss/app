@@ -6,7 +6,10 @@ COPY . .
 RUN cp src/index-widget.tsx src/index.tsx
 
 ARG REACT_APP_API_URL=http://api:3000
-ARG REACT_APP_PUBLIC_URL=http://frontend-widget
+# The app's public URL, as in a deployed widget: the frontend's origin, which the API accepts as a login
+# redirect (SERVICES_URL in env/api.env; @IsUrl() rejects the TLD-less http://frontend-widget). The chunks
+# still load from this image: CUSTOM_CHUNK_PATH below is absolute.
+ARG REACT_APP_PUBLIC_URL=http://frontend.e2e.test
 ARG REACT_APP_BUILD_ID=e2e-stack-widget
 ENV REACT_APP_API_URL=${REACT_APP_API_URL}
 ENV REACT_APP_PUBLIC_URL=${REACT_APP_PUBLIC_URL}
@@ -15,7 +18,7 @@ ENV REACT_APP_BUILD_ID=${REACT_APP_BUILD_ID}
 ENV REACT_APP_FEATURE_ENV=loc
 ENV BUILD_PATH=./widget
 ENV GENERATE_SOURCEMAP=false
-ENV CUSTOM_CHUNK_PATH=/widget/
+ENV CUSTOM_CHUNK_PATH=http://frontend-widget/widget/
 ENV CI=false
 
 # Do not use scripts/build-widget.sh — it patches .env with public/production URLs.
