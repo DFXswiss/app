@@ -1,4 +1,7 @@
-# Hermetic full-stack E2E harness: Postgres + DFX API + frontend + debug proxy.
+# Hermetic full-stack E2E harness of the four services: the app (frontend and widget), the DFX API with its
+# Postgres, front-api as the public HTTP entry in front of both backends, and the passkey wallet's backend
+# wallet-api with its own Postgres, its sync service, a Bitcoin regtest chain (bitcoind + electrs) and a price
+# mock. The browser reaches the backends only through front-api, as in the deployed environments.
 # The sandbox network is internal (no internet). Only proxy joins the edge network
 # and publishes ports for manual debugging; tests talk to services by DNS name
 # inside sandbox.
@@ -42,6 +45,23 @@ services:
       # never committed. The API honours it only in its local environment (loc), which this stack runs; dev, stg and
       # prd ignore it. It lets hardware-key.spec.ts run a real self-registration with a stand-in YubiKey.
       LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      # The payment webhook signing key of this run (scripts/up.sh), generated per run and never committed.
+      PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
+      # The sandbox network has no route out, so every lookup of an external host name (an EVM RPC provider, for
+      # example, from POST /v1/blockchain/balances or a cron job) fails only after about 5 s (EAI_AGAIN) and holds one
+      # thread of Node's libuv pool that long. With the default of 4 threads such lookups also made the lookup of the
+      # database host wait when the pg pool reopened a connection, so GET /v1/fiat, /v2/user and /v1/bankAccount
+      # answered after 9-22 s late in a full run and the sell hand-off reload case timed out. A larger pool keeps them
+      # from blocking the rest; production resolves host names at once.
+      UV_THREADPOOL_SIZE: "64"
+      # Overrides DISABLED_PROCESSES of env/api.env as a whole (environment wins over env_file), so it carries the full
+      # list: Scorechain, UserDataRiskStatus, Buy, Sell, SupportDebug, which opens POST /v1/support/debug for the staff
+      # page /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess
+      # setting), and three for the payment links: PaymentLinkPayment is the request gate of the payment-link routes, Lightning the
+      # switch of the Lightning method every payment-link quote needs, and PaymentAddressPool the minute job that fills
+      # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy).
+      # env/api.env carries the same list; change both together.
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
     # unhandled rejection for the whole run, including ones introduced later, which is exactly the
@@ -64,8 +84,8 @@ services:
   frontend:
     # Mirrors the E2E_API_IMAGE pattern on the api service above. Unset, `compose build` tags
     # the local build with the default name below, so `compose up` runs exactly what was just
-    # built. Set (by CI that already pulled a prebuilt image, see
-    # .github/workflows/e2e-images.yml), scripts/up.sh skips the local build and compose runs
+    # built. Set (by CI, which builds the image once per run and hands it to every shard, see
+    # .github/workflows/full-stack-e2e.yml), scripts/up.sh skips the local build and compose runs
     # the prebuilt image instead. Either way the variable must resolve identically in every
     # compose invocation — a service whose resolved configuration differs from the running
     # container gets recreated mid-run — which is why up.sh records it in .env.generated.
@@ -108,7 +128,7 @@ services:
       - "127.0.0.1:${E2E_PORT_API:-3000}:3000"
       - "127.0.0.1:${E2E_PORT_FRONTEND:-3001}:3001"
     depends_on:
-      - api
+      - front-api
       - frontend
     healthcheck:
       # Checks the frontend-passthrough listener (port 3001, see images/proxy/nginx.conf):
@@ -123,5 +143,515 @@ services:
       retries: 10
       start_period: 5s
 
+  # front-api (DFXswiss/front-api), the public HTTP entry of the backends, as in the deployed environments: it
+  # answers its own listed routes (version, the public GET cache, country and language from the API's database),
+  # forwards /v1/wallet and below to wallet-api (through wallet-link) and every other request to the DFX API. The
+  # browser's localhost:3000 forwarder in the tests container and the proxy's port 3000 point here. Built from a
+  # checkout of front-api, or E2E_FRONT_API_IMAGE (scripts/up.sh).
+  front-api:
+    image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      PORT: "3000"
+      BIND: 0.0.0.0
+      BACKEND_URL: http://api:3000
+      WALLET_API_URL: http://wallet-link:3000
+      FEATURE_ENV: loc
+      SQL_HOST: sql-dfx-api-loc
+      SQL_PORT: "5432"
+      SQL_DB: dfx
+      SQL_USERNAME: sa
+      SQL_PASSWORD: LocalDev2026
+      # The deployed default is 10 seconds; the harness reports the API as up within a second of its restart.
+      UPSTREAM_CHECK_INTERVAL_MS: "1000"
+    depends_on:
+      api:
+        condition: service_healthy
+      wallet-link:
+        condition: service_healthy
+    healthcheck:
+      # Healthy once front-api serves its public cache: /v1/asset is answered from local state only after the
+      # first background refresh from the API succeeded (until then front-api answers 503 `not served`).
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/asset', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 5s
+    restart: "no"
+
+  # ---------------------------------------------------------------------------------------------------------
+  # The passkey wallet's backend. The app calls wallet-api below <api>/v1/wallet/ (wallet-client.ts); front-api
+  # forwards that path. wallet-api is built from a checkout of DFXswiss/wallet-api, or E2E_WALLET_API_IMAGE
+  # (scripts/up.sh).
+  # ---------------------------------------------------------------------------------------------------------
+
+  # Passes every request of front-api on to wallet-api; its control port switches that link off for the outage
+  # test (images/wallet-link).
+  wallet-link:
+    build:
+      context: ./images/wallet-link
+    networks:
+      - sandbox
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3999/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  # wallet-api's own database, with the two group roles and one login each (images/wallet-db).
+  wallet-db:
+    build:
+      context: ./images/wallet-db
+    networks:
+      - sandbox
+    environment:
+      POSTGRES_USER: wallet
+      POSTGRES_PASSWORD: wallet
+      POSTGRES_DB: wallet
+    volumes:
+      - e2e-wallet-db:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the image's init server on a fresh volume listens on the socket only, and wallet-api's
+      # migration run does not retry, so the probe must not pass before the real server is up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wallet -d wallet"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # wallet-api in its local environment (ENVIRONMENT=loc): Bitcoin on, Spark and EVM off, LNURL and ENS lookups
+  # off (403 LookupDisabled), BitcoinRegtest answered. The entrypoint runs the migrations as the schema owner,
+  # then serves as the wallet_api login. The relying party is `localhost` on http://localhost:3001, the page the
+  # passkey specs open (passkey-virtual-authenticator.ts); in loc its CORS allows that origin and
+  # http://localhost:3000.
+  wallet-api:
+    image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      ENVIRONMENT: loc
+      PORT: "3000"
+      DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db:5432/wallet
+      MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db:5432/wallet
+      # Throwaway secret of this harness (at least 32 characters), never used outside it.
+      WALLET_SESSION_SECRET: e2e-wallet-session-secret-not-for-production-use
+      PASSKEY_RP_ID: localhost
+      PASSKEY_ORIGIN: http://localhost:3001
+    depends_on:
+      wallet-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/wallet/config', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: "no"
+
+  # The sync service of wallet-api: the same image, start command `sync`, its own login. It is the only process
+  # that reaches outside wallet-api's database: electrs of the regtest chain and the price mock, both inside
+  # this network. Healthy once its /health says `ok` (no job overdue, the chain index within 2 blocks of the node).
+  wallet-sync:
+    image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
+    command: ["sync"]
+    networks:
+      - sandbox
+    environment:
+      ENVIRONMENT: loc
+      SYNC_DATABASE_URL: postgres://wallet_sync_e2e:wallet_sync_e2e@wallet-db:5432/wallet
+      SYNC_HEALTH_PORT: "3001"
+      SYNC_BITCOIN_BLOCKCHAINS: BitcoinRegtest
+      SYNC_BITCOINREGTEST_ELECTRUM_URL: tcp://electrs:60401
+      # Faster passes than the defaults, so a payment the test makes shows up within seconds.
+      SYNC_BITCOIN_TIP_INTERVAL_SECONDS: "2"
+      SYNC_BITCOIN_ADDRESS_INTERVAL_SECONDS: "2"
+      SYNC_BITCOIN_BROADCAST_INTERVAL_SECONDS: "2"
+      SYNC_BITCOIN_FEE_INTERVAL_SECONDS: "10"
+      # The price source: the price mock in the role of the price proxy (DFXswiss/pricing-proxy) on PRD.
+      WALLET_PRICE_PROXY_ORIGIN: http://price-mock:8080
+      WALLET_PRICE_URL: http://price-mock:8080/coingecko/api/v3/simple/price?ids=bitcoin&vs_currencies=chf,eur,usd&include_last_updated_at=true
+      WALLET_PRICE_HISTORY_URL: http://price-mock:8080/coingecko/api/v3/coins/bitcoin/market_chart?vs_currency={currency}&days={days}
+    depends_on:
+      wallet-api:
+        condition: service_healthy
+      electrs:
+        condition: service_started
+      price-mock:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3001/health', (r) => { let b = ''; r.on('data', (c) => (b += c)); r.on('end', () => { try { process.exit(JSON.parse(b).status === 'ok' ? 0 : 1); } catch { process.exit(1); } }); }).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+    restart: "no"
+
+  # Bitcoin Core on regtest, as in wallet-api's docker-compose.yml (same image and digest). Play money only.
+  # electrs reads the cookie from the shared data directory; the tests mine and pay over RPC with the fixed
+  # user `e2e` (rpcauth below, password `e2e-regtest`, see specs/fixtures/regtest.ts).
+  bitcoind:
+    image: bitcoin/bitcoin:31.3@sha256:bb5098778c3cb2fb27fc53669db68157877df5cbe9a04b210b0b702c5fc422fc
+    networks:
+      - sandbox
+    command:
+      - -regtest=1
+      - -server=1
+      - -rest=1
+      - -fallbackfee=0.0002
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=0.0.0.0/0
+      - -rpccookieperms=all
+      - -rpcauth=e2e:5f0e2e0b1d5a7c3e9f4a6b8c0d2e4f60$$2ec54463274dcbe968187c44d1f1924d8ebd638f28e949191d03a2723055a508
+      - -printtoconsole=1
+    volumes:
+      - e2e-bitcoind:/home/bitcoin/.bitcoin
+    healthcheck:
+      test: ["CMD", "bitcoin-cli", "-regtest", "-rpcuser=e2e", "-rpcpassword=e2e-regtest", "getblockchaininfo"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 5s
+
+  # romanz/electrs v0.12.1, built from wallet-api's docker/electrs/Dockerfile (the version on dfxnode). The only
+  # chain source of the sync service.
+  electrs:
+    image: ${E2E_ELECTRS_IMAGE:-dfx-wallet-api-electrs:e2e}
+    networks:
+      - sandbox
+    # Reads the cookie in bitcoind's data directory, which only its owner may enter.
+    user: "0:0"
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+    restart: on-failure
+    command:
+      - --network=regtest
+      - --daemon-rpc-addr=bitcoind:18443
+      - --daemon-dir=/bitcoind
+      - --cookie-file=/bitcoind/regtest/.cookie
+      - --electrum-rpc-addr=0.0.0.0:60401
+      - --db-dir=/data
+      - --skip-default-conf-files
+      - --wait-duration-secs=1
+    volumes:
+      - e2e-bitcoind:/bitcoind:ro
+      - e2e-electrs:/data
+
+  # The price source of the sync service: fixed BTC prices in CoinGecko's format (images/price-mock).
+  price-mock:
+    build:
+      context: ./images/price-mock
+    networks:
+      - sandbox
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:8081/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  # ---------------------------------------------------------------------------------------------------------
+  # The hosted relying parties: the passkey wallet as it runs on stg-app.dfx.swiss and dev-app.dfx.swiss, and a
+  # STG or DEV build on http://localhost against the hosted wallet-api (README, "Developing against STG";
+  # specs/passkey-wallet-hosted.spec.ts). Per environment: wallet-api in that environment with its own
+  # database, its own front-api, and the app built for that environment. tls-edge answers the
+  # hosted names over HTTPS with a certificate of a certificate authority made for this run; the tests trust
+  # that authority and map the four names onto tls-edge (images/playwright/entrypoint.sh). Nothing leaves the
+  # sandbox network: the names never reach a real DFX host.
+  # ---------------------------------------------------------------------------------------------------------
+
+  # wallet-api in STG (ENVIRONMENT=stg): the relying party stg-app.dfx.swiss on https://stg-app.dfx.swiss, and
+  # the second relying party `localhost` on http://localhost:3002 (PASSKEY_LOCAL_ORIGIN), the page of the STG
+  # build in the tests (specs/fixtures/hosted-wallet.ts). Same image as wallet-api, with its own database and
+  # sync service (wallet-sync-stg), as STG runs it.
+  wallet-api-stg:
+    image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      ENVIRONMENT: stg
+      PORT: "3000"
+      DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-stg:5432/wallet
+      MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-stg:5432/wallet
+      # Throwaway secret of this harness (at least 32 characters), never used outside it.
+      WALLET_SESSION_SECRET: e2e-wallet-stg-session-secret-not-for-production-use
+      PASSKEY_RP_ID: stg-app.dfx.swiss
+      PASSKEY_ORIGIN: https://stg-app.dfx.swiss
+      PASSKEY_LOCAL_ORIGIN: http://localhost:3002
+    depends_on:
+      wallet-db-stg:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/wallet/config', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: "no"
+
+  # The sync service of wallet-api-stg: same chain (electrs) and price mock as wallet-sync, its own database.
+  wallet-sync-stg:
+    image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
+    command: ["sync"]
+    networks:
+      - sandbox
+    environment:
+      ENVIRONMENT: stg
+      SYNC_DATABASE_URL: postgres://wallet_sync_e2e:wallet_sync_e2e@wallet-db-stg:5432/wallet
+      SYNC_HEALTH_PORT: "3001"
+      SYNC_BITCOIN_BLOCKCHAINS: BitcoinRegtest
+      SYNC_BITCOINREGTEST_ELECTRUM_URL: tcp://electrs:60401
+      SYNC_BITCOIN_TIP_INTERVAL_SECONDS: "2"
+      SYNC_BITCOIN_ADDRESS_INTERVAL_SECONDS: "2"
+      SYNC_BITCOIN_BROADCAST_INTERVAL_SECONDS: "2"
+      SYNC_BITCOIN_FEE_INTERVAL_SECONDS: "10"
+      WALLET_PRICE_PROXY_ORIGIN: http://price-mock:8080
+      WALLET_PRICE_URL: http://price-mock:8080/coingecko/api/v3/simple/price?ids=bitcoin&vs_currencies=chf,eur,usd&include_last_updated_at=true
+      WALLET_PRICE_HISTORY_URL: http://price-mock:8080/coingecko/api/v3/coins/bitcoin/market_chart?vs_currency={currency}&days={days}
+    depends_on:
+      wallet-api-stg:
+        condition: service_healthy
+      electrs:
+        condition: service_started
+      price-mock:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3001/health', (r) => { let b = ''; r.on('data', (c) => (b += c)); r.on('end', () => { try { process.exit(JSON.parse(b).status === 'ok' ? 0 : 1); } catch { process.exit(1); } }); }).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+    restart: "no"
+
+  wallet-db-stg:
+    build:
+      context: ./images/wallet-db
+    networks:
+      - sandbox
+    environment:
+      POSTGRES_USER: wallet
+      POSTGRES_PASSWORD: wallet
+      POSTGRES_DB: wallet
+    volumes:
+      - e2e-wallet-db-stg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wallet -d wallet"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # wallet-api in DEV (ENVIRONMENT=dev): the relying party dev-app.dfx.swiss on https://dev-app.dfx.swiss, and
+  # `localhost` on http://localhost:3003, the page of the DEV build in the tests; its own database and sync service.
+  wallet-api-dev:
+    image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      ENVIRONMENT: dev
+      PORT: "3000"
+      DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-dev:5432/wallet
+      MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
+      # Throwaway secret of this harness (at least 32 characters), never used outside it.
+      WALLET_SESSION_SECRET: e2e-wallet-dev-session-secret-not-for-production-use
+      PASSKEY_RP_ID: dev-app.dfx.swiss
+      PASSKEY_ORIGIN: https://dev-app.dfx.swiss
+      PASSKEY_LOCAL_ORIGIN: http://localhost:3003
+    depends_on:
+      wallet-db-dev:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/wallet/config', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: "no"
+
+  # The link between front-api-dev and wallet-api-dev, as wallet-link is for the loc pair: every request passes
+  # unchanged, and its control port switches the link off for the outage case of passkey-portfolio.spec.ts, which
+  # runs on the DEV build because only wallet-api in DEV has the portfolio switches on.
+  wallet-link-dev:
+    build:
+      context: ./images/wallet-link
+    networks:
+      - sandbox
+    environment:
+      WALLET_LINK_UPSTREAM: http://wallet-api-dev:3000
+    depends_on:
+      wallet-api-dev:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3999/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  # The sync service of wallet-api-dev: same chain (electrs) and price mock as wallet-sync, its own database.
+  wallet-sync-dev:
+    image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
+    command: ["sync"]
+    networks:
+      - sandbox
+    environment:
+      ENVIRONMENT: dev
+      SYNC_DATABASE_URL: postgres://wallet_sync_e2e:wallet_sync_e2e@wallet-db-dev:5432/wallet
+      SYNC_HEALTH_PORT: "3001"
+      SYNC_BITCOIN_BLOCKCHAINS: BitcoinRegtest
+      SYNC_BITCOINREGTEST_ELECTRUM_URL: tcp://electrs:60401
+      SYNC_BITCOIN_TIP_INTERVAL_SECONDS: "2"
+      SYNC_BITCOIN_ADDRESS_INTERVAL_SECONDS: "2"
+      SYNC_BITCOIN_BROADCAST_INTERVAL_SECONDS: "2"
+      SYNC_BITCOIN_FEE_INTERVAL_SECONDS: "10"
+      WALLET_PRICE_PROXY_ORIGIN: http://price-mock:8080
+      WALLET_PRICE_URL: http://price-mock:8080/coingecko/api/v3/simple/price?ids=bitcoin&vs_currencies=chf,eur,usd&include_last_updated_at=true
+      WALLET_PRICE_HISTORY_URL: http://price-mock:8080/coingecko/api/v3/coins/bitcoin/market_chart?vs_currency={currency}&days={days}
+    depends_on:
+      wallet-api-dev:
+        condition: service_healthy
+      electrs:
+        condition: service_started
+      price-mock:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3001/health', (r) => { let b = ''; r.on('data', (c) => (b += c)); r.on('end', () => { try { process.exit(JSON.parse(b).status === 'ok' ? 0 : 1); } catch { process.exit(1); } }); }).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+    restart: "no"
+
+  wallet-db-dev:
+    build:
+      context: ./images/wallet-db
+    networks:
+      - sandbox
+    environment:
+      POSTGRES_USER: wallet
+      POSTGRES_PASSWORD: wallet
+      POSTGRES_DB: wallet
+    volumes:
+      - e2e-wallet-db-dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wallet -d wallet"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # front-api for the hosted API names, the same image as front-api: stg.api.dfx.swiss and dev.api.dfx.swiss
+  # send /v1/wallet/* to their wallet-api and every other path to the harness's DFX API.
+  front-api-stg:
+    image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
+    networks:
+      - sandbox
+    environment: &front-api-hosted-env
+      PORT: "3000"
+      BIND: 0.0.0.0
+      BACKEND_URL: http://api:3000
+      WALLET_API_URL: http://wallet-api-stg:3000
+      FEATURE_ENV: loc
+      SQL_HOST: sql-dfx-api-loc
+      SQL_PORT: "5432"
+      SQL_DB: dfx
+      SQL_USERNAME: sa
+      SQL_PASSWORD: LocalDev2026
+      UPSTREAM_CHECK_INTERVAL_MS: "1000"
+    depends_on:
+      api:
+        condition: service_healthy
+      wallet-api-stg:
+        condition: service_healthy
+    healthcheck: &front-api-hosted-health
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/asset', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 5s
+    restart: "no"
+
+  front-api-dev:
+    image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      <<: *front-api-hosted-env
+      WALLET_API_URL: http://wallet-link-dev:3000
+    depends_on:
+      api:
+        condition: service_healthy
+      wallet-link-dev:
+        condition: service_healthy
+    healthcheck: *front-api-hosted-health
+    restart: "no"
+
+  # The app built as scripts/build.sh stg and dev build it: API https://stg.api.dfx.swiss or
+  # https://dev.api.dfx.swiss, the public URL of that host, and its feature switches. Served on the hosted name
+  # through tls-edge and on http://localhost:3002 or :3003 through a forwarder in the tests container.
+  frontend-stg:
+    build:
+      context: ..
+      dockerfile: e2e-stack/images/frontend/Dockerfile
+      args:
+        REACT_APP_API_URL: https://stg.api.dfx.swiss
+        REACT_APP_PUBLIC_URL: https://stg-app.dfx.swiss
+        REACT_APP_FEATURE_ENV: stg
+    networks:
+      - sandbox
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  frontend-dev:
+    build:
+      context: ..
+      dockerfile: e2e-stack/images/frontend/Dockerfile
+      args:
+        REACT_APP_API_URL: https://dev.api.dfx.swiss
+        REACT_APP_PUBLIC_URL: https://dev-app.dfx.swiss
+        REACT_APP_FEATURE_ENV: dev
+    networks:
+      - sandbox
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  # HTTPS for the four hosted names (images/tls-edge). At its first start it makes a certificate authority and
+  # one certificate for the four names, valid for this run only, in the volume e2e-tls; the tests container
+  # trusts that authority. `down -v` removes both.
+  tls-edge:
+    build:
+      context: ./images/tls-edge
+    networks:
+      - sandbox
+    volumes:
+      - e2e-tls:/tls
+    depends_on:
+      - front-api-stg
+      - front-api-dev
+      - frontend-stg
+      - frontend-dev
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
 volumes:
   e2e-db:
+  e2e-wallet-db:
+  e2e-wallet-db-stg:
+  e2e-wallet-db-dev:
+  e2e-bitcoind:
+  e2e-electrs:
+  e2e-tls:

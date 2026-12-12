@@ -1,0 +1,60 @@
+# Pull-request event signal for dfx pr guard. The pattern comes from the open draft
+# DFXswiss/agent#623 (head bbd6f3caf471220046a11dc9e4d449f1a2110729); neither the pinned guard
+# commit 3528240c nor agent develop documents it yet. The pinned guard 3528240c already resolves
+# a workflow_run event to its pull request by head branch and head commit.
+# The guard lists its name "a38 pr event" under workflow_run. It runs on pull_request with no
+# permissions, checks out nothing and runs no pull-request code; its completion starts the guard
+# on the default branch.
+#
+# CI start rule (CONTRIBUTING.md, "CI start rule"): only for the release pull requests. The trigger
+# is filtered to the bases staging and main, and the job runs only for the head develop into
+# staging or staging into main from this repository; any other pull request into staging or main
+# gets a skipped job (no runner), and a pull request into develop gets no run at all. A case variant
+# such as `Develop` into staging passes the job condition (expressions compare case-insensitively)
+# and fails the job's first step, which compares case-sensitively: seconds of a runner, and the
+# failed run starts no guard job. Ordinary pull
+# requests reach the guard through their A38 comments (issue_comment), the completed light runs
+# after Review 1 (workflow_run of PR CI) and the guard's sweep.
+
+name: a38 pr event
+
+on:
+  pull_request:
+    branches: [staging, main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions: {}
+
+# A control workflow of the CI start rule: one echo step, no build or test. A newer event of the same
+# pull request cancels the older signal.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  event:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      # GitHub's expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition.
+      # This step compares head, base and head repository case-sensitively and fails every other pull request, so its
+      # run ends failure and the guard (which follows only a successful run of a release pull request) does not start.
+      # It costs a runner for seconds, only for such a branch.
+      - name: Stop unless this is a release pull request
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); the A38 guard is not signalled."
+          exit 1
+      - name: Signal the pull request event to the A38 guard
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+        run: echo "pull request ${PR_NUMBER} ${ACTION}"

@@ -39,6 +39,7 @@ const mockParamsState = {
   wallets: undefined as string | undefined,
   blockchain: undefined as string | undefined,
   assetOut: undefined as string | undefined,
+  invite: undefined as string | undefined,
 };
 let mockSupports = true;
 let mockMissingPage = false;
@@ -196,6 +197,7 @@ function resetWorld(): void {
   mockWalletState.activeWallet = undefined;
   mockParamsState.mode = undefined;
   mockParamsState.wallets = undefined;
+  mockParamsState.invite = undefined;
   mockParamsState.blockchain = undefined;
   mockParamsState.assetOut = undefined;
   mockSupports = true;
@@ -292,22 +294,34 @@ describe('/wallet passkey entry', () => {
     expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
   });
 
-  it('reopens a closed wallet on the next navigation between wallet pages, as a remount did', () => {
+  // The wallet is a product of its own: Cancel starts it over, it never shows the main app's home grid.
+  it('restarts the wallet at its start on cancel, on every wallet page', () => {
     mockSessionState.isLoggedIn = true;
     setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' });
     renderWithLinks('/wallet/send', ['/wallet']);
+    const mount = screen.getByTestId('connect').getAttribute('data-mount');
     fireEvent.click(screen.getByText('cancel-connect'));
-    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(screen.getByTestId('connect').getAttribute('data-mount')).not.toBe(mount);
+    expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
 
     fireEvent.click(screen.getByText('go /wallet'));
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
     fireEvent.click(screen.getByText('cancel-connect'));
-    // The same route again is a new navigation too (for example the Wallet link in the menu).
-    fireEvent.click(screen.getByText('go /wallet'));
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
   });
 
-  it('closes the passkey screen when the session signs in', () => {
+  it('restarts the wallet on back, on a wallet page', () => {
+    renderAt('/wallet');
+    const mount = screen.getByTestId('connect').getAttribute('data-mount');
+    act(() => mockLayoutOptions?.onBack?.());
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(screen.getByTestId('connect').getAttribute('data-mount')).not.toBe(mount);
+    expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
+  });
+
+  it('keeps the passkey screen when the session signs in', () => {
     const view = renderAt('/wallet');
 
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
@@ -315,8 +329,8 @@ describe('/wallet passkey entry', () => {
     mockSessionState.isLoggedIn = true;
     view.rerender(<Harness path="/wallet" />);
 
-    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
-    expect(document.querySelector('img[src="/buy.jpg"]')).not.toBeNull();
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
   });
 
   it('keeps an open passkey visible with a DFX session', () => {
@@ -329,7 +343,7 @@ describe('/wallet passkey entry', () => {
     setOpenPasskey(undefined);
   });
 
-  it('reopens a closed wallet for a different passkey identity or a new session', () => {
+  it('keeps the wallet after cancel for every passkey identity and session', () => {
     mockSessionState.isLoggedIn = true;
     const session: OpenPasskey = { token: 'first-token', credentialId: 'first-credential', bitcoinNetwork: 'regtest' };
     const other: OpenPasskey = { token: 'second-token', credentialId: 'second-credential', bitcoinNetwork: 'regtest' };
@@ -338,15 +352,14 @@ describe('/wallet passkey entry', () => {
     fireEvent.click(screen.getByText('cancel-connect'));
     mockUserState.hasAddress = true;
     view.rerender(<Harness path="/wallet" />);
-    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
-    act(() => setOpenPasskey({ ...session, receiveIndex: 1 }));
-    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
-    act(() => setOpenPasskey(other));
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    act(() => setOpenPasskey({ ...session, receiveIndex: 1 }));
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    act(() => setOpenPasskey(other));
     fireEvent.click(screen.getByText('cancel-connect'));
     act(() => setOpenPasskey(undefined));
-    act(() => setOpenPasskey(session));
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
   });
 
   it('keeps the passkey form open when an already signed-in user chooses another passkey', () => {
@@ -365,6 +378,20 @@ describe('/wallet passkey entry', () => {
     expect(getMode('/wallet/tx/abc/more')).toBeUndefined();
     expect(getMode('/wallet/tx')).toBeUndefined();
     expect(getMode('/wallet')).toBe(SpecialMode.WALLET);
+  });
+
+  // The router matches /Wallet as /wallet; the wallet does too, so no letter case shows the main app's grid.
+  it('treats a wallet route in any letter case as the wallet entry, keeping the case of a txid', () => {
+    expect(getMode('/Wallet')).toBe(SpecialMode.WALLET);
+    expect(getMode('/WALLET/receive')).toBe(SpecialMode.WALLET);
+    expect(getMode('/Wallet/Tx/AbC')).toBe(SpecialMode.WALLET);
+    expect(getMode('/Wallet/xyz')).toBeUndefined();
+    for (const path of ['/Wallet', '/WALLET/receive']) {
+      const view = renderAt(path);
+      expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+      expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
+      view.unmount();
+    }
   });
 
   it('treats exactly the known wallet routes as the wallet entry', () => {
@@ -414,33 +441,28 @@ describe('/wallet passkey entry', () => {
     expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
   });
 
-  it('keeps the form after a sign-in of the passkey wallet here, closes it after another sign-in', () => {
-    mockWalletState.activeWallet = 'Passkey';
-    const passkey = renderAt('/wallet');
-    mockSessionState.isLoggedIn = true;
-    passkey.rerender(<Harness path="/wallet" />);
-    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
-    passkey.unmount();
-
-    mockSessionState.isLoggedIn = false;
-    mockWalletState.activeWallet = 'Mail';
-    const mail = renderAt('/wallet');
-    mockSessionState.isLoggedIn = true;
-    mail.rerender(<Harness path="/wallet" />);
-    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
-    // A later update of the same page keeps it closed.
-    mockUserState.hasAddress = true;
-    mail.rerender(<Harness path="/wallet" />);
-    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+  it('keeps the form after a sign-in of the passkey wallet or of another wallet here', () => {
+    for (const activeWallet of ['Passkey', 'Mail']) {
+      mockSessionState.isLoggedIn = false;
+      mockUserState.hasAddress = false;
+      mockWalletState.activeWallet = activeWallet;
+      const view = renderAt('/wallet');
+      mockSessionState.isLoggedIn = true;
+      view.rerender(<Harness path="/wallet" />);
+      expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+      // A later update of the same page keeps the wallet as well.
+      mockUserState.hasAddress = true;
+      view.rerender(<Harness path="/wallet" />);
+      expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+      expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
+      view.unmount();
+    }
   });
 
-  it('opens the form again on the next wallet page after a sign-in here', () => {
+  it('keeps the passkey wallet on the next wallet page after a sign-in here', () => {
     renderWithLinks('/wallet', ['/wallet/receive']);
     mockSessionState.isLoggedIn = true;
     mockWalletState.activeWallet = 'Mail';
-    // Any state change re-renders; the router link below moves to the next wallet page.
-    fireEvent.click(screen.getByText('switch-wallet'));
-    expect(screen.queryByText('Passkey')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('go /wallet/receive'));
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
   });
@@ -470,6 +492,17 @@ describe('/wallet passkey entry', () => {
         expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
         view.unmount();
       }
+    });
+
+    // the tab does not see the frame's storage: the link carries the invitation the frame came with
+    it('carries the invitation of a framed wallet page into the link to its own tab', () => {
+      mockParamsState.invite = 'Partner & Co';
+      renderAt('/wallet');
+
+      expect(screen.getByRole('link', { name: 'Open in its own tab' })).toHaveAttribute(
+        'href',
+        `${appOrigin()}/wallet?invite=Partner%20%26%20Co`,
+      );
     });
 
     it('opens no passkey form for an open passkey or the DFX session of the passkey wallet', () => {
@@ -533,26 +566,28 @@ describe('/wallet passkey entry', () => {
     expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
   });
 
-  it('keeps the form closed after cancel, and switches the wallet type from the form', () => {
-    renderAt('/wallet');
-
+  it('ignores a switch to another sign-in on a wallet page, and switches the wallet type elsewhere', () => {
+    const wallet = renderAt('/wallet');
     fireEvent.click(screen.getByText('switch-wallet'));
-    expect(screen.getByTestId('connect')).toHaveTextContent('Mail');
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(screen.queryByText('Mail')).not.toBeInTheDocument();
+    wallet.unmount();
 
-    fireEvent.click(screen.getByText('cancel-connect'));
-    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+    renderAt('/login/mail');
+    fireEvent.click(screen.getByText('switch-address'));
+    expect(screen.getByTestId('connect')).toHaveTextContent('Address');
   });
 
-  it('returns to the standalone home grid after cancelling the passkey connection', () => {
+  it('stays on the wallet in the standalone app after cancelling, never the home grid', () => {
     const { container } = renderStandaloneAt('/wallet');
     expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('cancel-connect'));
 
-    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Connect your wallet' })).not.toBeInTheDocument();
-    expect(screen.getByText('Home')).toBeInTheDocument();
-    expect(container.querySelector('img[src="/buy.jpg"]')).not.toBeNull();
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
+    expect(screen.queryByText('Home')).not.toBeInTheDocument();
+    expect(container.querySelector('img[src="/buy.jpg"]')).toBeNull();
   });
 
   it('shows an open passkey wallet without the sign-in surface on /wallet and its pages', () => {
@@ -631,7 +666,7 @@ describe('/wallet passkey entry', () => {
   });
 
   it('does nothing on back when an address form is open outside connect', () => {
-    renderAt('/wallet');
+    renderAt('/login/mail');
     fireEvent.click(screen.getByText('switch-address'));
 
     act(() => {
@@ -682,14 +717,14 @@ describe('/wallet passkey entry', () => {
     missing.unmount();
   });
 
-  it('renders the service title, the fallback header, and the bottom image', () => {
+  it('renders the DFX title, the fallback header, and the bottom image', () => {
     mockHomePage = {
       id: 'home',
       dfxStyle: true,
       tiles: [{ id: 'buy', img: '/buy.jpg' }],
     };
     const styled = renderAt('/');
-    expect(screen.getByText('DFX Services')).toBeInTheDocument();
+    expect(screen.getByText('DFX')).toBeInTheDocument();
     expect(document.querySelector('img[src="https://dfx.swiss/images/app/berge.jpg"]')).not.toBeNull();
     styled.unmount();
 
@@ -883,6 +918,8 @@ describe('/wallet passkey entry', () => {
       tiles: [
         { id: 'buy', img: '/buy.jpg', next: { page: 'buy' } },
         { id: 'wallet', img: '/images/wallet.jpg', title: 'Wallet', feature: 'passkey', link: '/wallet' },
+        // A tile that links to the open route would only reload it, so it is hidden there.
+        { id: 'self', img: '/images/self.jpg', title: 'Self', link: '/' },
       ],
     };
 
@@ -890,27 +927,29 @@ describe('/wallet passkey entry', () => {
     const tile = screen.getByAltText('Wallet');
     expect(tile).toHaveAttribute('src', '/images/wallet.jpg');
     expect(document.querySelector('img[src="/buy.jpg"]')).not.toHaveAttribute('alt');
+    expect(screen.queryByAltText('Self')).not.toBeInTheDocument();
     fireEvent.click(tile);
     expect(mockNavigate).toHaveBeenCalledWith('/wallet');
     expect(mockSetOptions).not.toHaveBeenCalled();
     expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
     home.unmount();
 
-    // Closing the unlock form on /wallet shows the home tiles without the Wallet tile of that route.
+    // Closing the unlock form on /wallet keeps the wallet: no home tiles of the main app.
     mockSessionState.isLoggedIn = true;
     renderAt('/wallet');
     fireEvent.click(screen.getByText('cancel-connect'));
-    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
-    expect(document.querySelector('img[src="/buy.jpg"]')).not.toBeNull();
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
     expect(screen.queryByAltText('Wallet')).not.toBeInTheDocument();
   });
 
   it('walks back from a form, from connect, and through a one-tile page', () => {
+    // Back on a wallet page starts the wallet over; it never leaves it.
     const wallet = renderAt('/wallet');
     act(() => {
       mockLayoutOptions?.onBack?.();
     });
-    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
     wallet.unmount();
 
     mockSessionState.isLoggedIn = true;

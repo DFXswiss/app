@@ -13,6 +13,7 @@ import {
   createPaymentLink,
   createUser,
   e2eMail,
+  openToAnonymousInvoices,
   TEST_COUNTERPARTY_IBAN,
   TEST_IBAN,
 } from './fixtures/factories';
@@ -464,6 +465,9 @@ test.describe('SEPA + misc e2e', () => {
     });
     const pl = await createPaymentLink(user.jwt, { tag: 'stickers-route', amount: 10 });
     expect(pl.routeId, 'createPaymentLink must return routeId').toBeTruthy();
+    // /stickers is anonymous: the API shows the route only while its owner is open to anonymous invoices
+    // (DFXswiss/backend#6213); see openToAnonymousInvoices.
+    await openToAnonymousInvoices(user.userDataId);
 
     await page.goto('/stickers');
     await page.waitForLoadState('networkidle');

@@ -4,7 +4,7 @@ Statische, deutschsprachige Übersichtsseite aller committeten Screenshot-Baseli
 Design-Tokens und Markdown-Dokumentation dieses Repos. Ausgeliefert von nginx in einem
 Docker-Image hinter Basic Auth unter [handbook-app.dfx.swiss](https://handbook-app.dfx.swiss).
 Der Host liegt bewusst nicht unter `app.dfx.swiss`: Code auf einer Subdomain der PRD-Passkey-RP-ID
-könnte den PRD-Passkey anfordern (siehe `CONTRIBUTING.md`, Abschnitt Branches and releases).
+könnte den PRD-Passkey anfordern (siehe `CONTRIBUTING.md`, Abschnitt Staging).
 
 ## Wie es funktioniert
 
@@ -117,7 +117,7 @@ Ohne `HANDBOOK_USER` / `HANDBOOK_PASSWORD` startet der Container **nicht** (fail
 ## Neue Baseline hinzufügen
 
 1. Baselines der Gate-Specs (`*-chromium-linux.png`) erzeugt der CI-Workflow
-   `visual-update.yml` (Label `visual:update`), nie der eigene Rechner; siehe
+   `visual-update.yml` (nur von Hand gestartet), nie der eigene Rechner; siehe
    „Visual regression tests (Playwright)“ in `CONTRIBUTING.md`. Manuelle Top-Level-Dateien
    unter `e2e/screenshots/` werden weiterhin von Hand committet.
 2. Nächster Handbook-Build (lokal oder CI nach Merge auf `develop`) nimmt die Datei
@@ -138,8 +138,8 @@ Basic-Auth-Zugangsdaten werden **ausschliesslich** in der Deployment-Umgebung al
 `HANDBOOK_USER` / `HANDBOOK_PASSWORD` gesetzt. Weder Klartext noch Hash gehören in
 dieses öffentliche Repository.
 
-Draft-Pull-Requests laufen durch `.github/workflows/handbook-check.yaml`,
-sofern sie einen Pfad aus dessen `paths`-Filter berühren — unterhalb von `src/` ist
-das nur `src/static/assets/**`. Ready startet die CI nicht. Der Check macht einen
-Image-Build ohne Push und einen Container-Smoke (`/healthz`, Auth-Wand, Stichprobe
-aus `manifest.json`).
+`.github/workflows/handbook-check.yaml` macht einen Image-Build ohne Push und einen
+Container-Smoke (`/healthz`, Auth-Wand, Stichprobe aus `manifest.json`). Als schwere
+Suite startet er nach der CI-Startregel (CONTRIBUTING.md, „CI start rule“) nur von
+Hand: `gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <Branch>`. Die
+Unit-Tests der Deep-Links laufen in den leichten Checks (`pr.yml`, Lint-Job).

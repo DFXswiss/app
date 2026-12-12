@@ -2,24 +2,53 @@
 # Does NOT check out the pull request. Does NOT execute scripts from the PR.
 # The composite action is pinned to a full commit SHA of DFXswiss/agent.
 # Merge this installation onto the default branch to activate it.
+# Pull request events reach the guard through the completion of a38-pr-event.yml
+# (workflow_run), never through pull_request_target, which GitHub restricts on
+# public repositories. The pinned guard resolves the pull request of a
+# workflow_run from the API by its head branch and head commit.
 
 name: dfx pr guard
 
+#
+# CI start rule (CONTRIBUTING.md, "CI start rule"): no run before Review 1. The
+# job below runs only for
+# - a comment on a pull request by a poster that is no bot with the association
+#   OWNER, MEMBER, COLLABORATOR or CONTRIBUTOR (a member with private membership
+#   appears as CONTRIBUTOR), or by the platform's GitHub App `dfx-agent[bot]`
+#   (user type Bot). A bot's association counts for nothing: it is NONE only
+#   until a commit of the bot is on the default branch, then CONTRIBUTOR, so no
+#   other bot counts. The comment carries
+#   a marker the guard reads: the review declaration `<!-- A38-REVIEW:v1 -->` or
+#   the local CI report `<!-- DFX-LOCAL-CI:v1 -->` (the pinned guard knows no
+#   comment commands); never for the guard's own `<!-- PR-GUARD:` comments.
+#   Every other comment gives a skipped job (no runner). A report of an author
+#   that does not count here (a person without that association, or a bot other
+#   than dfx-agent[bot], whatever its association) is picked up by the sweep;
+# - a successful "a38 pr event" or "PR CI" run of a release pull request (the
+#   head branch is compared case-insensitively here; a case variant such as
+#   `Develop` fails the case-sensitive first step of those runs, so its run
+#   ends failure and starts no guard job), and a
+#   completed "PR CI" run that was dispatched (by the gate after Review 1, or by
+#   a person) and not cancelled (a newer commit or a close cancels it, while the
+#   new head has no Review 1 yet); push runs and the skipped runs of other pull
+#   requests start no job;
+# - the sweep (schedule) and a manual run; neither is a pull-request event.
+
 on:
   workflow_run:
-    # The workflows whose completion can change readiness: exactly the
-    # lifecycle.required_workflows of .github/pr-guard.json, by workflow name.
-    # Never list this guard workflow, or its own completion starts it again.
+    # "a38 pr event" (a38-pr-event.yml) brings the events of the release pull
+    # requests; "PR CI" (pr.yml) the completed light checks. Never list this
+    # guard workflow, or its own completion starts it again.
     workflows:
+      - a38 pr event
       - PR CI
     types: [completed]
 
-  pull_request_target:
-    types: [opened, reopened, synchronize, edited, ready_for_review]
   issue_comment:
     types: [created, edited, deleted]
+  # The sweep of every open pull request, twice an hour (was every 5 minutes).
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
       pr_number:
@@ -35,15 +64,26 @@ permissions:
   actions: write
   checks: read
 
-concurrency:
-  group: a38-guard-${{ github.repository }}
-  cancel-in-progress: false
-
 jobs:
   guard:
     name: dfx pr guard
+    # See the CI start rule above. A skipped job never enters job-level concurrency.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'issue_comment' && github.event.issue.pull_request && (contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') || contains(github.event.comment.body, '<!-- DFX-LOCAL-CI:v1 -->')) && !contains(github.event.comment.body, '<!-- PR-GUARD:') && ((github.event.comment.user.type != 'Bot' && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR')) || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]'))) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.name == 'PR CI' && github.event.workflow_run.conclusion != 'cancelled') || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && ((github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.pull_requests[0].base.ref == 'staging') || (github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.pull_requests[0].base.ref == 'main')))))
+    # Two job-level groups as in the pinned guard standard, so pull-request events cannot starve
+    # the all-open sweep and the sweep cannot hold up a pull request:
+    # - sweep (schedule, or a manual run without pr_number): one repository-wide group;
+    # - event (everything else): one group per head commit (comment: per pull request).
+    # Each group runs one job and keeps at most one waiting.
+    concurrency:
+      group: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && format('a38-pr-guard-sweep-{0}', github.repository) || format('a38-pr-guard-event-{0}-{1}', github.repository, github.event.workflow_run.head_sha || github.event.issue.number || inputs.pr_number || github.run_id) }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Event runs are started by release pull requests (through a38 pr event, at most 1 minute),
+    # completed light runs and A38 comments: waiting plus running must stay under
+    # 10 minutes, so the limit is 4 (at most 4 waiting behind one run of the same head, plus 4
+    # running; a pass takes under 2 minutes). The sweep is neither a pull-request nor a push run
+    # and reconciles every open pull request, so it keeps the standard's 45 minutes.
+    timeout-minutes: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && 45 || 4 }}
     steps:
       # No actions/checkout of the PR. The composite action loads trusted code
       # from its own action_path (DFXswiss/agent) and reads the base manifest
@@ -53,5 +93,5 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          pr: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+          pr: ${{ github.event.issue.number || inputs.pr_number }}
           all_open: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '') }}

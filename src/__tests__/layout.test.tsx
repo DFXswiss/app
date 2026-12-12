@@ -55,6 +55,12 @@ jest.mock('src/components/service-notice-banner', () => ({
   ServiceNoticeBanner: () => <div data-testid="service-notice-banner" />,
 }));
 
+// renders only for a signed-in customer with a special code in the link; off unless a test switches it on
+let mockShowSpecialCode = false;
+jest.mock('src/components/special-code-confirmation', () => ({
+  SpecialCodeConfirmation: () => (mockShowSpecialCode ? <div data-testid="special-code-confirmation" /> : null),
+}));
+
 jest.mock('src/components/navigation', () => {
   const { forwardRef } = jest.requireActual('react') as typeof import('react');
 
@@ -237,6 +243,21 @@ describe('Layout', () => {
       ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     },
   );
+
+  // SEC-082: the special code of a link waits for the customer's confirmation on every screen
+  it('shows the special-code confirmation after the service notice, above the page content', () => {
+    mockShowSpecialCode = true;
+    try {
+      renderLayout({ path: '/account' });
+
+      const column = contentColumn();
+      expect(column.children[0]).toBe(screen.getByTestId('service-notice-banner'));
+      expect(column.children[1]).toBe(screen.getByTestId('special-code-confirmation'));
+      expect(column.children[2]).toBe(screen.getByTestId('page-content'));
+    } finally {
+      mockShowSpecialCode = false;
+    }
+  });
 
   it('does not show the banner on a KYC route', () => {
     renderLayout({ path: '/kyc?code=abc' });
@@ -495,10 +516,7 @@ describe('Layout', () => {
       externalTransactionId: undefined,
       personalIban: undefined,
     });
-    expect(mockNavigate).toHaveBeenCalledWith(
-      { pathname: '/buy' },
-      { clearParams: TRADE_RESET.urlParams },
-    );
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/buy' }, { clearParams: TRADE_RESET.urlParams });
     unmount();
 
     renderLayout({ path: '/buy/info', config: { title: 'Buy' } });
@@ -626,6 +644,26 @@ describe('Layout', () => {
     renderLayout({ path: '/account' });
     expect(contentColumn().className.split(/\s+/)).toContain('max-w-screen-md');
   });
+});
+
+// The wallet is a product of its own: no header, logo link to / or menu of the main app on its pages.
+it.each([
+  '/wallet',
+  '/wallet/',
+  '/wallet/receive',
+  '/wallet/send/address',
+  '/wallet/tx/abc',
+  '/wallet/unknown',
+  '/Wallet',
+])('shows no navigation of the main app on the wallet page %s', (path) => {
+  renderLayout({ path });
+  expect(screen.queryByTestId('navigation')).not.toBeInTheDocument();
+  expect(screen.getByTestId('page-content')).toBeInTheDocument();
+});
+
+it.each(['/', '/buy', '/login/wallet', '/walletconnect'])('keeps the navigation outside the wallet on %s', (path) => {
+  renderLayout({ path });
+  expect(screen.getByTestId('navigation')).toBeInTheDocument();
 });
 
 it('hides the navigation when noHeader is set', () => {

@@ -2,7 +2,7 @@ import { test, expect, Page, Route } from './visual/fixtures';
 
 /**
  * Visual regression for every RealUnit workspace function and scenario:
- * overview (populated, empty lists, overflow More), treasury (buy limit empty /
+ * overview (populated, empty lists, overflow More, public holder list and token info not available), treasury (buy limit empty /
  * set / invalid / load error, prize wallet, missing wallet, wallet error,
  * payouts, empty payouts, balance alerts, alert form), insights (charts, share
  * mode, 1M timeframe, each chart error), holders (list, empty, next page, load error),
@@ -165,6 +165,8 @@ type World = {
   holderCount: 'ok' | 'error';
   registration: 'ok' | 'error';
   account: 'ok' | 'missing';
+  // the public holder list and token info: 'off' answers 404, as the API does while its realUnit switch is off
+  publicReads: 'ok' | 'off';
 };
 
 const defaults: World = {
@@ -180,6 +182,7 @@ const defaults: World = {
   holderCount: 'ok',
   registration: 'ok',
   account: 'ok',
+  publicReads: 'ok',
 };
 
 const world: World = { ...defaults };
@@ -288,6 +291,7 @@ async function installDashboardRoutes(page: Page): Promise<void> {
       return json(route, transactionsBody());
     }
     if (path === '/v1/realunit/holders') {
+      if (world.publicReads === 'off') return fail(route, 'Cannot GET /v1/realunit/holders', 404);
       holderCalls += 1;
       const pageNo = world.holders === 'paged' && holderCalls > 1 ? 2 : 1;
       return json(route, holdersBody(pageNo));
@@ -299,7 +303,10 @@ async function installDashboardRoutes(page: Page): Promise<void> {
       const registration = new URL(url).searchParams.get('registration');
       return json(route, adminHoldersBody(pageNo, registration));
     }
-    if (path === '/v1/realunit/tokenInfo') return json(route, TOKEN);
+    if (path === '/v1/realunit/tokenInfo') {
+      if (world.publicReads === 'off') return fail(route, 'Cannot GET /v1/realunit/tokenInfo', 404);
+      return json(route, TOKEN);
+    }
     if (path === '/v1/realunit/price/history') {
       if (world.priceHistory === 'error') return fail(route, 'price history down');
       return json(route, PRICE);
@@ -465,6 +472,14 @@ test.describe('RealUnit workspace - Visual Regression Tests', () => {
     await open(page, '/realunit');
     await expect(page.getByRole('button', { name: 'More' })).toHaveCount(3);
     await shootPage(page, 'realunit-dashboard-11-overview-more.png');
+  });
+
+  test('overview with the public holder list and token info not available', async ({ page }) => {
+    world.publicReads = 'off';
+    await open(page, '/realunit');
+    await expect(page.getByRole('heading', { name: 'Received Transactions' })).toBeVisible();
+    await expect(page.getByText('Not available')).toHaveCount(4);
+    await shootPage(page, 'realunit-dashboard-42-overview-not-available.png');
   });
 
   test('treasury buy limit, wallet and payout scenarios', async ({ page }) => {

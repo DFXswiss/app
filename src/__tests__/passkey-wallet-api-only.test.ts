@@ -125,14 +125,73 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // The voluntary recovery-word self-check (gap analysis M-22): pure functions on the word list on the device, no
+    // network and no storage.
+    'checkRecoveryWord',
+    'pickRecoveryChallenge',
+    'RECOVERY_CHALLENGE_SIZE',
+    'recoveryWordOptions',
+    // Pure and offline: public watch-only data of the unlocked key ring (M-04, packages#296).
+    'bitcoinAccountDescriptor',
+    'bitcoinSegwitAccountKey',
+    // A pure check of a text on this device (is it a key or recovery words?): no data, no connection.
+    'looksLikePlaintextSecret',
+    // The password rule of a new wallet password (minimum length), checked on the device; no request.
+    'checkNewPassword',
+    'PASSWORD_MIN_LENGTH',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
+  // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.
+  'contexts/layout.context': new Set(['useLayoutContext']),
   'hooks/navigation.hook': new Set(['useNavigation']),
   'hooks/clipboard.hook': new Set(['useClipboard']),
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
+  // The build-time feature switches of src/config/features/; it reads no wallet data and calls no service.
+  'config/feature-flags': new Set(['FeatureFlags']),
+  // The device transport of the hardware wallets (src/hardware/, checked below by HARDWARE_PACKAGES): its signers open
+  // the browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data. Only these names, and only the
+  // device transport: wallet data still comes from wallet-api alone.
+  'hardware/device-transport': new Set([
+    'openDeviceTransport',
+    'closeDeviceTransport',
+    'deviceError',
+    'DeviceTransportError',
+    'DEVICE_ERROR_TEXT',
+  ]),
+  // The check that only a public account key with its origin goes to wallet-api.
+  'hardware/hardware-signer': new Set(['accountKey']),
+  'hardware/platform-support': new Set([
+    'readPlatform',
+    // Reads the page's own Permissions-Policy (whether Bluetooth may be used); no request.
+    'documentPolicy',
+    'deviceSupport',
+    'HARDWARE_DEVICES',
+    'DEVICE_NAMES',
+    'TRANSPORT_TEXT',
+    'UNSUPPORTED_TEXT',
+  ]),
 };
+
+/**
+ * The device transport module of the hardware wallets (`src/hardware/`). It is not wallet code: it may import exactly
+ * the hardware signers of @dfx.swiss/wallet (and its own files), which load their device SDK themselves and reach the
+ * device over WebHID, WebUSB or Web Bluetooth, and nothing else. No file of the module uses a network global.
+ */
+const HARDWARE_DIR = join(__dirname, '../hardware');
+const HARDWARE_PACKAGES = new Set([
+  // Errors and types only; it loads no device SDK.
+  '@dfx.swiss/wallet/hardware',
+  '@dfx.swiss/wallet/hardware/ledger',
+  '@dfx.swiss/wallet/hardware/ledger-ble',
+  // Named exception of the wallet client rule (CONTRIBUTING.md, "Wallet client rule"), for this module only: Trezor
+  // Connect, which this signer loads, runs in a popup of connect.trezor.io and makes its own backend calls for the device
+  // flow. The wallet files may not import it (ALLOWED_IMPORTS has no name of it), and wallet data still comes only from
+  // wallet-api.
+  '@dfx.swiss/wallet/hardware/trezor',
+  '@dfx.swiss/wallet/hardware/bitbox02',
+]);
 
 /**
  * `@dfx.swiss/core`, `@dfx.swiss/react` and `@dfx.swiss/wallet`, also through a subpath (`@dfx.swiss/react/dist/index`):
@@ -145,7 +204,10 @@ const GOVERNED_PACKAGE = /^(@dfx\.swiss\/(?:core|react|wallet))(\/|$)/;
  * not a known network module: the app depends on SDKs with their own connections (alchemy-sdk, @tatumio/tatum,
  * @solana/web3.js, tronweb, ...). A package added here needs the same review as a change of the rule.
  */
-const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '@dfx.swiss/react-components']);
+// `jsqr` (only in passkey-qr-decoder.ts, the QR reader of the wallet import and the send page, where the browser has no
+// BarcodeDetector that reads QR codes): a pure decoding function over the pixels of one camera frame, without
+// dependencies and without any connection.
+const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '@dfx.swiss/react-components', 'jsqr']);
 
 /**
  * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the
@@ -156,14 +218,28 @@ const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '
 const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'wallet-client.ts': {
     '@dfx.swiss/core': new Set(['DfxHttpClient', 'WalletApi']),
-    // The wallet's own objects on that WalletApi: sign-in, passkey ceremonies, their cache, Bitcoin sending.
+    // The wallet's own objects on that WalletApi: sign-in, passkey ceremonies, their cache and its RP ID, Bitcoin sending, and the
+    // password wallet of a passkey without PRF (its seed as a ciphertext on wallet-api), and the device store (IndexedDB,
+    // no request) where that wallet's non-extractable data key stays for at most seven days. KeyRing derives the keys of
+    // the words a reload kept (passkey-reload.ts), on the device and without a request, as the sign-in derives them.
     '@dfx.swiss/wallet': new Set([
       'BitcoinSend',
+      'createDefaultKeyValueStore',
       'CredentialCache',
+      'KeyRing',
       'PasskeyCeremonies',
+      'PasswordWallet',
       'WalletApiAuth',
+      'rpIdFor',
       'walletApiBitcoinNetwork',
+      // Further wallets of the account (switch walletManagement) on the same WalletApi.
+      'WalletManagement',
     ]),
+  },
+  // The guards of the open wallet (M-07): the idle timer and the one-tab claim. Both run only in this browser (a timer,
+  // activity and visibility events, and a Web Lock of this origin) and call no service.
+  'passkey-guard.ts': {
+    '@dfx.swiss/wallet': new Set(['IdleLock', 'TabLock']),
   },
   'passkey-dfx-account.ts': {
     '@dfx.swiss/react': new Set(['useAuthContext', 'useSessionContext']),
@@ -858,6 +934,86 @@ export function findViolations(file: string, text: string): string[] {
   return violations;
 }
 
+/** What a file of the device transport module loads that is neither a device SDK nor a file of the module. */
+export function hardwareModuleViolations(file: string, text: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const violations: string[] = [];
+  const check = (node: ts.Node, specifier: ts.Node | undefined) => {
+    const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+    if (!specifier || !ts.isStringLiteralLike(specifier)) {
+      violations.push(`${file}:${line + 1}: loads a computed module`);
+    } else if (!HARDWARE_PACKAGES.has(specifier.text) && !/^\.\/[a-z-]+$/.test(specifier.text)) {
+      violations.push(`${file}:${line + 1}: imports '${specifier.text}', which is not a device SDK`);
+    }
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier) check(node, node.moduleSpecifier);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      check(node, node.arguments[0]);
+    } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
+      check(node, node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  // The network globals and code from strings, as in the wallet files.
+  const globals = findViolations(file, text).filter((finding) =>
+    /uses the network global|runs code from a string|uses eval|uses Function/.test(finding),
+  );
+  return [...violations, ...globals];
+}
+
+describe('wallet client rule: the device transport module of the hardware wallets', () => {
+  const files = readdirSync(HARDWARE_DIR).filter((name) => SOURCE_FILE.test(name));
+
+  it('finds the module', () => {
+    expect(files).toEqual(expect.arrayContaining(['device-transport.ts', 'hardware-signer.ts', 'platform-support.ts']));
+  });
+
+  it('loads only the device SDKs and its own files, and uses no network global', () => {
+    const violations = files.flatMap((name) =>
+      hardwareModuleViolations(name, readFileSync(join(HARDWARE_DIR, name), 'utf8')),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it.each([
+    ['a.ts', "import axios from 'axios';", "a.ts:1: imports 'axios', which is not a device SDK"],
+    [
+      'a.ts',
+      "const m = await import('@dfx.swiss/react');",
+      "a.ts:1: imports '@dfx.swiss/react', which is not a device SDK",
+    ],
+    ['a.ts', 'const m = await import(name);', 'a.ts:1: loads a computed module'],
+    ['a.ts', "const m = require('../config/api');", "a.ts:1: imports '../config/api', which is not a device SDK"],
+    ['a.ts', "export * from '../hooks/api.hook';", "a.ts:1: imports '../hooks/api.hook', which is not a device SDK"],
+    ['a.ts', 'await fetch(url);', 'a.ts:1: uses the network global fetch'],
+    // The device SDKs load only through the signers; the module itself imports none of them.
+    [
+      'a.ts',
+      "import TrezorConnect from '@trezor/connect-web';",
+      "a.ts:1: imports '@trezor/connect-web', which is not a device SDK",
+    ],
+    [
+      'a.ts',
+      "import { EsploraClient } from '@dfx.swiss/wallet';",
+      "a.ts:1: imports '@dfx.swiss/wallet', which is not a device SDK",
+    ],
+  ])('reports %s: %s', (file, text, finding) => {
+    expect(hardwareModuleViolations(file, text)).toEqual([finding]);
+  });
+
+  it.each([
+    "const { TrezorSigner } = await import('@dfx.swiss/wallet/hardware/trezor');",
+    "const m = await import('@dfx.swiss/wallet/hardware/bitbox02');",
+    "import { deviceSupport } from './platform-support';",
+    "import type { HardwareBitcoinSigner } from '@dfx.swiss/wallet/hardware';",
+  ])('accepts %s', (text) => {
+    expect(hardwareModuleViolations('a.ts', text)).toEqual([]);
+  });
+});
+
 describe('wallet client rule: the passkey wallet of this app talks to wallet-api only', () => {
   it('finds the wallet files', () => {
     expect(walletFiles()).toEqual(expect.arrayContaining(['wallet-client.ts', 'passkey-desk.tsx']));
@@ -1378,6 +1534,17 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       'a.ts',
       "import { EsploraClient } from '@dfx.swiss/wallet/dist/providers/esplora';",
       "a.ts:1: uses EsploraClient of '@dfx.swiss/wallet/dist/providers/esplora', not wallet-api",
+    ],
+    // The Trezor Connect exception holds only in src/hardware/: a wallet file reaches no signer itself.
+    [
+      'passkey-hardware-page.tsx',
+      "import { TrezorSigner } from '@dfx.swiss/wallet/hardware/trezor';",
+      "passkey-hardware-page.tsx:1: uses TrezorSigner of '@dfx.swiss/wallet/hardware/trezor', not wallet-api",
+    ],
+    [
+      'passkey-hardware-page.tsx',
+      "const m = await import('@trezor/connect-web');",
+      "passkey-hardware-page.tsx:1: imports '@trezor/connect-web', which is not an allowed package for the wallet",
     ],
     [
       'passkey-desk.tsx',

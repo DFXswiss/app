@@ -14,8 +14,6 @@
     "workflows": [
       ".github/workflows/pr.yml",
       ".github/workflows/pr-review-bot.yml",
-      ".github/workflows/codeql.yml",
-      ".github/workflows/ci-on-ready.yaml",
       ".github/workflows/handbook-check.yaml",
       ".github/workflows/release-source-branch.yml"
     ]
@@ -23,15 +21,22 @@
   "lifecycle": {
     "enabled": true,
     "auto_ready": true,
-    "required_workflows": [".github/workflows/pr.yml", ".github/workflows/visual.yml"],
+    "required_workflows": [".github/workflows/pr.yml"],
     "ignored_workflows": [
       ".github/workflows/a38-guard.yml",
-      ".github/workflows/ci-on-ready.yaml",
+      ".github/workflows/a38-pr-event.yml",
+      ".github/workflows/ci-after-review-1.yml",
+      ".github/workflows/light-cancel-pr-ci.yml",
+      ".github/workflows/heavy-cancel-codeql.yml",
+      ".github/workflows/heavy-cancel-pr-review-bot.yml",
+      ".github/workflows/heavy-cancel-visual.yml",
+      ".github/workflows/heavy-cancel-visual-update.yml",
+      ".github/workflows/heavy-cancel-handbook-check.yml",
+      ".github/workflows/heavy-cancel-full-stack-e2e.yml",
       ".github/workflows/visual-update.yml"
     ],
     "required_checks": {
-      ".github/workflows/pr.yml": ["Lint and Markdown format", "Build and test", "Full-stack E2E"],
-      ".github/workflows/visual.yml": ["Visual regression"]
+      ".github/workflows/pr.yml": ["Lint and Markdown format", "Build and test"]
     }
   }
 }

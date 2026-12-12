@@ -20,11 +20,12 @@ describe('passkey wallet routes', () => {
       send: '/wallet/send',
       'send-address': '/wallet/send/address',
       sell: '/wallet/sell',
+      ultra: '/wallet/ultra',
     });
     expect(new Set(Object.values(WALLET_PATHS)).size).toBe(Object.keys(WALLET_PATHS).length);
   });
 
-  it('returns an address or old bank URL to its flow page and each flow page to /wallet', () => {
+  it('returns an address page, Buy and Sell to their flow page and each flow page to /wallet', () => {
     expect(WALLET_PARENT).toEqual({
       receive: 'home',
       'receive-address': 'receive',
@@ -32,7 +33,9 @@ describe('passkey wallet routes', () => {
       send: 'home',
       'send-address': 'send',
       sell: 'send',
+      ultra: 'home',
     });
+    expect(WALLET_TITLES.ultra).toBe('DFX Ultra');
     expect(
       new Set([
         WALLET_TITLES.receive,
@@ -41,8 +44,9 @@ describe('passkey wallet routes', () => {
         WALLET_TITLES['send-address'],
       ]).size,
     ).toBe(4);
-    expect(WALLET_TITLES.buy).toBe(WALLET_TITLES.receive);
-    expect(WALLET_TITLES.sell).toBe(WALLET_TITLES.send);
+    // Buy and Sell are pages of their own, with their own name.
+    expect(WALLET_TITLES.buy).toBe('Buy');
+    expect(WALLET_TITLES.sell).toBe('Sell');
   });
 
   it('reads the page from the path, with or without a trailing slash', () => {

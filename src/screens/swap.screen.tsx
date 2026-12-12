@@ -45,6 +45,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { getKycErrorFromMessage } from 'src/util/api-error';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-rate';
+import { ReceivingAddress } from '../components/order/receiving-address';
 import { AddressSwitch } from '../components/payment/address-switch';
 import { SwapCompletion } from '../components/payment/swap-completion';
 import { QuoteErrorHint } from '../components/quote-error-hint';
@@ -840,7 +841,7 @@ export default function SwapScreen(): JSX.Element {
                     </div>
                   </StyledHorizontalStack>
 
-                  {!hideTargetSelection && (
+                  {!hideTargetSelection ? (
                     <StyledDropdown<Address>
                       rootRef={rootRef}
                       name="address"
@@ -850,7 +851,9 @@ export default function SwapScreen(): JSX.Element {
                       full
                       forceEnable
                     />
-                  )}
+                  ) : selectedAddress?.chain ? (
+                    <ReceivingAddress address={selectedAddress.addressLabel} blockchain={selectedAddress.label} />
+                  ) : null}
                 </StyledVerticalStack>
 
                 {walletDesign &&

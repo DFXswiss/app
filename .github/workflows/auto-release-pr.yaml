@@ -1,15 +1,15 @@
-# Opens the release pull requests of the branch flow develop -> staging -> main:
-# a push to develop opens "Release: develop -> staging", a push to staging opens
-# "Release: staging -> main". An AI agent may merge "Release: develop -> staging"
-# once every condition of CONTRIBUTING.md (Branches and releases) holds on its
-# head; only a person merges "Release: staging -> main". Only this workflow
-# opens release pull requests; nobody opens one by hand.
-# A pull request opened with GITHUB_TOKEN starts no workflow, so its checks
-# (PR CI, Release source branch) only run after whoever merges it closes and
-# reopens this same pull request, or after a later push to its head branch.
-
 name: Auto Release PR
 
+# Keeps the two release pull requests of the branch flow open, as in DFXswiss/backend and DFXswiss/agent:
+#   develop -> staging
+#   staging -> main
+# Every push to develop or staging and every manual dispatch checks both pairs, so a waiting run that a newer one
+# replaced in the concurrency group loses nothing. Release pull requests come only from this workflow; nobody opens one
+# by hand. The check `Release source branch` (release-source-branch.yml) fails every other head.
+# Before it looks at a pair, the workflow runs the same ancestry check as `Release source branch`
+# (scripts/release-ancestry.sh): exactly one merge base, and into main no main commit outside staging other than the
+# release merges of staging. When it fails, the release pull request of that pair is neither opened nor left to wait
+# silently: the run fails with the offending commits and the repair, after the other pair was handled.
 on:
   push:
     branches: [develop, staging]
@@ -20,98 +20,83 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: auto-release-pr-${{ github.ref_name }}
+  group: auto-release-pr
   cancel-in-progress: false
 
 jobs:
   create-release-pr:
     name: Create Release PR
     runs-on: ubuntu-latest
+    # The concurrency group above keeps one run at a time so two pushes cannot open two release
+    # pull requests; a run may wait for the one in progress. Waiting plus running must stay under
+    # 10 minutes, so the limit is 4. The job takes under 30 seconds.
+    timeout-minutes: 4
+    env:
+      # head:base, in the order of the release path
+      PAIRS: 'develop:staging staging:main'
     steps:
-      - name: Choose the release target
-        id: target
-        env:
-          HEAD_BRANCH: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          case "$HEAD_BRANCH" in
-            develop) base=staging ;;
-            staging) base=main ;;
-            *)
-              echo "::error::Release pull requests start from develop or staging, not '${HEAD_BRANCH}'."
-              exit 1
-              ;;
-          esac
-          echo "head=$HEAD_BRANCH" >> "$GITHUB_OUTPUT"
-          echo "base=$base" >> "$GITHUB_OUTPUT"
-
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Fetch both branches
-        env:
-          HEAD_BRANCH: ${{ steps.target.outputs.head }}
-          BASE_BRANCH: ${{ steps.target.outputs.base }}
-        run: git fetch origin "$HEAD_BRANCH" "$BASE_BRANCH"
-
-      - name: Check for existing PR
-        id: check-pr
+      - name: Open the missing release pull requests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_BRANCH: ${{ steps.target.outputs.head }}
-          BASE_BRANCH: ${{ steps.target.outputs.base }}
         run: |
-          PR_COUNT=$(gh pr list --base "$BASE_BRANCH" --head "$HEAD_BRANCH" --state open --json number --jq 'length')
-          echo "pr_exists=$([[ $PR_COUNT -gt 0 ]] && echo 'true' || echo 'false')" >> $GITHUB_OUTPUT
-          echo "::notice::Open PRs from ${HEAD_BRANCH} to ${BASE_BRANCH}: $PR_COUNT"
-
-      - name: Check for differences
-        id: check-diff
-        if: steps.check-pr.outputs.pr_exists == 'false'
-        env:
-          HEAD_BRANCH: ${{ steps.target.outputs.head }}
-          BASE_BRANCH: ${{ steps.target.outputs.base }}
-        run: |
-          DIFF_COUNT=$(git rev-list --count "origin/${BASE_BRANCH}..origin/${HEAD_BRANCH}")
-          echo "has_changes=$([[ $DIFF_COUNT -gt 0 ]] && echo 'true' || echo 'false')" >> $GITHUB_OUTPUT
-          echo "commit_count=$DIFF_COUNT" >> $GITHUB_OUTPUT
-          echo "::notice::Commits ahead of ${BASE_BRANCH}: $DIFF_COUNT"
-
-      - name: Create Release PR
-        if: steps.check-pr.outputs.pr_exists == 'false' && steps.check-diff.outputs.has_changes == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          COMMIT_COUNT: ${{ steps.check-diff.outputs.commit_count }}
-          HEAD_BRANCH: ${{ steps.target.outputs.head }}
-          BASE_BRANCH: ${{ steps.target.outputs.base }}
-        run: |
-          if [ "$BASE_BRANCH" = main ]; then
-            goal='A person approves and merges when ready for production; an agent never merges into main'
-          else
-            goal='Merge when every condition of CONTRIBUTING.md (Branches and releases) holds on the head; an agent may merge'
+          set -euo pipefail
+          failed=""
+          for pair in $PAIRS; do
+            head="${pair%%:*}"
+            base="${pair##*:}"
+            # a branch that does not exist has no release pull request; the other pair goes on
+            if ! git rev-parse --verify --quiet "origin/$head" >/dev/null ||
+              ! git rev-parse --verify --quiet "origin/$base" >/dev/null; then
+              echo "::notice::$head -> $base: a branch of the pair is missing"
+              continue
+            fi
+            # also with a release pull request already open: a push to its head updates it
+            if ! bash scripts/release-ancestry.sh "$base" "origin/$base" "origin/$head"; then
+              echo "::error::$head -> $base: the ancestry check failed; the release pull request is not opened; an open one stays blocked (conflicting on GitHub, or failing Release source branch) until the history is repaired (see above)."
+              failed="$failed $head->$base"
+              continue
+            fi
+            # a pull request from a fork's branch of the same name is no release pull request
+            open=$(gh pr list --base "$base" --head "$head" --state open --json isCrossRepository \
+              --jq '[.[] | select(.isCrossRepository | not)] | length')
+            if [ "$open" -gt 0 ]; then
+              echo "::notice::$head -> $base: the release pull request is open"
+              continue
+            fi
+            ahead=$(git rev-list --count "origin/$base..origin/$head")
+            if [ "$ahead" -eq 0 ]; then
+              echo "::notice::$head -> $base: nothing to release"
+              continue
+            fi
+            environment="Staging (stg-app.dfx.swiss)"
+            if [ "$base" = main ]; then environment="Production (app.dfx.swiss)"; fi
+            printf '%s\n' \
+              "## Automatic Release PR" \
+              "" \
+              "The release automation opened this pull request after changes were pushed to $head." \
+              "It is the only path from $head onto $base for this repository." \
+              "Merging it deploys $environment." \
+              "" \
+              "**Commits:** ${ahead} new commit(s)" \
+              "" \
+              "### Checklist" \
+              "- [ ] Review all changes" \
+              "- [ ] Verify CI passes" \
+              "- [ ] The environment that follows $head runs these commits and is healthy" \
+              > /tmp/pr-body.md
+            gh pr create \
+              --base "$base" \
+              --head "$head" \
+              --title "Release: $head -> $base" \
+              --body-file /tmp/pr-body.md
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Ancestry check failed for:$failed"
+            exit 1
           fi
-
-          printf '%s\n' \
-            "## Automatic Release PR" \
-            "" \
-            "This PR was automatically created after changes were pushed to ${HEAD_BRANCH}." \
-            "" \
-            "**Commits:** ${COMMIT_COUNT} new commit(s)" \
-            "" \
-            "GitHub starts no workflow for a pull request opened with the workflow token." \
-            "Close and reopen this same pull request once to start its checks; do not open a new one." \
-            "" \
-            "### Checklist" \
-            "- [ ] Close and reopen this PR to start its checks" \
-            "- [ ] Review all changes" \
-            "- [ ] Verify CI passes" \
-            "- [ ] ${goal}" \
-            > /tmp/pr-body.md
-
-          gh pr create \
-            --base "$BASE_BRANCH" \
-            --head "$HEAD_BRANCH" \
-            --title "Release: ${HEAD_BRANCH} -> ${BASE_BRANCH}" \
-            --body-file /tmp/pr-body.md

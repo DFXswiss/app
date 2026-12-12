@@ -12,15 +12,16 @@
     "access": "public"
   },
   "dependencies": {
-    "@dfx.swiss/core": "0.10.0",
-    "@dfx.swiss/react": "1.11.0",
-    "@dfx.swiss/react-components": "^1.3.2",
-    "@dfx.swiss/wallet": "0.2.0-beta.1",
+    "@dfx.swiss/core": "1.0.0-beta.9",
+    "@dfx.swiss/react": "1.12.0-beta.10",
+    "@dfx.swiss/react-components": "1.3.4-beta.0",
+    "@dfx.swiss/wallet": "1.0.0-beta.11",
     "@fontsource-variable/inter": "^5.3.0",
     "@ledgerhq/hw-app-btc": "^6.24.1",
     "@ledgerhq/hw-app-eth": "^6.33.7",
+    "@ledgerhq/hw-transport-web-ble": "^6.29.4",
     "@ledgerhq/hw-transport-webhid": "^6.27.19",
-    "@r2wc/react-to-web-component": "^2.0.2",
+    "@r2wc/react-to-web-component": "^2.1.1",
     "@scure/bip32": "^2.0.1",
     "@scure/bip39": "^2.0.1",
     "@solana/spl-token": "^0.4.13",
@@ -38,7 +39,7 @@
     "alchemy-sdk": "^3.5.6",
     "apexcharts": "^4.7.0",
     "bech32": "^2.0.0",
-    "bitbox-api": "^0.2.1",
+    "bitbox-api": "^0.13.0",
     "bitcoinjs-lib": "^7.0.5",
     "bitcoinjs-message": "^2.2.0",
     "browser-lang": "^0.2.1",
@@ -50,14 +51,15 @@
     "i18next-browser-languagedetector": "^7.1.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
+    "jsqr": "1.4.0",
     "jwt-decode": "^4.0.0",
     "ledger-bitcoin": "^0.2.3",
     "libphonenumber-js": "^1.12.33",
     "maplibre-gl": "^6.13.0",
     "process": "^0.11.10",
-    "react": "18.2.0",
+    "react": "19.3.1",
     "react-apexcharts": "^1.7.0",
-    "react-dom": "18.2.0",
+    "react-dom": "19.3.1",
     "react-hook-form": "^7.40.0",
     "react-i18next": "^12.2.0",
     "react-icons": "^5.5.0",
@@ -125,7 +127,11 @@
     "proxy-addr": "~2.0.8",
     "shell-quote": "^1.11.0",
     "tar": "^7.5.21",
-    "websocket-driver": "^0.8.3"
+    "websocket-driver": "^0.8.3",
+    "@dfx.swiss/wallet": {
+      "bitbox-api": "$bitbox-api"
+    },
+    "use-sync-external-store": "^1.7.0"
   },
   "eslintConfig": {
     "extends": [
@@ -155,7 +161,20 @@
     "production": [
       ">0.2%",
       "not dead",
-      "not op_mini all"
+      "not op_mini all",
+      "not chrome < 111",
+      "not edge < 111",
+      "not firefox < 128",
+      "not and_ff < 128",
+      "not safari < 16.4",
+      "not ios_saf < 16.4",
+      "not samsung < 22",
+      "not opera < 97",
+      "not android < 111",
+      "not and_uc >= 0",
+      "not and_qq >= 0",
+      "not baidu >= 0",
+      "not kaios >= 0"
     ],
     "development": [
       "last 1 chrome version",
@@ -166,33 +185,39 @@
   "devDependencies": {
     "@playwright/test": "^1.57.0",
     "@synthetixio/synpress": "^4.1.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^5.16.5",
-    "@testing-library/react": "^13.4.0",
+    "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^13.5.0",
     "@types/browser-lang": "^0.1.1",
     "@types/debounce": "^1.2.1",
     "@types/jest": "^27.5.2",
     "@types/lodash": "^4.17.21",
     "@types/node": "^20",
-    "@types/react": "^18.0.25",
-    "@types/react-dom": "^18.0.9",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
     "@types/react-lazy-load-image-component": "^1.6.4",
-    "autoprefixer": "^10.4.13",
     "babel-plugin-named-exports-order": "^0.0.2",
+    "camelcase": "^6.3.0",
     "dotenv": "^17.2.3",
     "postcss": "^8.4.19",
     "prettier": "^3.9.6",
     "react-app-rewired": "^2.2.1",
     "serve": "^14.2.1",
     "source-map-explorer": "^2.5.3",
-    "tailwindcss": "^3.2.4",
+    "tailwindcss": "^4.3.5",
     "wasm-loader": "^1.3.0",
-    "webpack": "^5.75.0"
+    "webpack": "^5.75.0",
+    "yaml": "^2.8.2"
   },
   "jest": {
     "moduleNameMapper": {
       "^src/(.*)$": "<rootDir>/src/$1",
       "^maplibre-gl$": "<rootDir>/src/__mocks__/maplibre-gl.ts"
+    },
+    "transform": {
+      "^(?!.*\\.(js|jsx|mjs|cjs|ts|tsx|css|json)$)": "<rootDir>/scripts/jest/file-transform.js"
     },
     "collectCoverageFrom": [
       "src/**/*.{ts,tsx,js,jsx}",
