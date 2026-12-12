@@ -764,7 +764,124 @@ describe('PasskeyDesk', () => {
     expect(list).toHaveTextContent('Being sent');
     mockNavigate.mockClear();
     fireEvent.click(within(list).getByRole('button'));
-    expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/q1');
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/q1', { state: { payment: true } });
+  });
+
+  // Opaque links: the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds both on. A transaction opens with
+  // wallet-api's historyId; a row without one opens no page, so no URL of this browser holds a txid.
+  describe('with opaque transaction links', () => {
+    const ROW_ID = `h-${'R'.repeat(22)}`;
+    const SENDING_ID = `h-${'P'.repeat(22)}`;
+    const original = FeatureFlags.walletOpaqueTxIds;
+    const sending = (txid: string, historyId?: string) => ({
+      txid,
+      ...(historyId ? { historyId } : {}),
+      prepareId: `prep-${txid}`,
+      status: 'broadcast',
+      amount: 5000,
+      fee: 141,
+      destination: PAY,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: '2026-12-08T00:01:00.000Z',
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+    });
+
+    function withRows(history: unknown[], outgoing: unknown[]): void {
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+        ...(await account(2)(body)),
+        history,
+        outgoing,
+      }));
+    }
+
+    beforeEach(() => {
+      FeatureFlags.walletOpaqueTxIds = true;
+      mockGetConfig.mockResolvedValue({
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { opaqueHistoryIds: true },
+      });
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletOpaqueTxIds = original;
+    });
+
+    it("opens a history row and a payment being sent by wallet-api's historyId, never by the txid", async () => {
+      withRows(
+        [{ txid: 't1', historyId: ROW_ID, confirmed: true, time: 1764288000, netAmount: 15000, direction: 'incoming' }],
+        [sending('p1', SENDING_ID)],
+      );
+      open();
+      await renderDesk();
+      mockNavigate.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: /Received Bitcoin/ }));
+      expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${ROW_ID}`);
+      fireEvent.click(within(await screen.findByTestId('passkey-outgoing')).getByRole('button'));
+      // The payment hands over its Bitcoin page, so the merged history never shows its entry of the same opaque id.
+      expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { payment: true } });
+      expect(mockNavigate.mock.calls.map(([to]) => to).join(' ')).not.toMatch(/t1|p1/);
+    });
+
+    it('shows a row and a payment without a historyId without a page link', async () => {
+      withRows(
+        [{ txid: 't1', confirmed: true, time: 1764288000, netAmount: 15000, direction: 'incoming' }],
+        [sending('p1')],
+      );
+      open();
+      await renderDesk();
+      expect(screen.getByText('Received Bitcoin')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Received Bitcoin/ })).not.toBeInTheDocument();
+      const list = await screen.findByTestId('passkey-outgoing');
+      expect(list).toHaveTextContent('Sent, waiting for confirmation');
+      expect(within(list).queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('opens by txid as before while either switch is off', async () => {
+      withRows(
+        [{ txid: 't1', historyId: ROW_ID, confirmed: true, time: 1764288000, netAmount: 15000, direction: 'incoming' }],
+        [sending('p1', SENDING_ID)],
+      );
+      FeatureFlags.walletOpaqueTxIds = false;
+      open();
+      const first = await renderDesk();
+      mockNavigate.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: /Received Bitcoin/ }));
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/t1');
+      first.unmount();
+
+      FeatureFlags.walletOpaqueTxIds = true;
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+      await renderDesk();
+      mockNavigate.mockClear();
+      fireEvent.click(within(await screen.findByTestId('passkey-outgoing')).getByRole('button'));
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/p1', { state: { payment: true } });
+    });
+
+    it('opens Cancel payment by the historyId, and offers none for a payment without one', async () => {
+      const cancelDefault = FeatureFlags.walletBitcoinCancel;
+      (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
+      try {
+        withRows([], [{ ...sending('p1', SENDING_ID), cancellable: true }]);
+        open();
+        const first = await renderDesk();
+        mockNavigate.mockClear();
+        fireEvent.click(
+          within(await screen.findByTestId('passkey-outgoing')).getByRole('button', { name: 'Cancel payment' }),
+        );
+        expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { cancel: true } });
+        first.unmount();
+
+        withRows([], [{ ...sending('p1'), cancellable: true }]);
+        await renderDesk();
+        const list = await screen.findByTestId('passkey-outgoing');
+        expect(within(list).queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
+      } finally {
+        (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = cancelDefault;
+      }
+    });
   });
 
   it('opens Cancel payment of a payment wallet-api calls cancellable on its transaction page', async () => {

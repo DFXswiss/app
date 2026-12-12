@@ -48,9 +48,10 @@ const TONES: Record<NonNullable<Fact['tone']>, string> = {
 // One entry of the merged history (GET wallet/history/:id): amounts, times, status, fees, rates, the
 // payment method and the chain transactions, as wallet-api answers them, with its PDF receipt.
 // Without the merged history (switch off here or in wallet-api, or no client yet) it shows `fallback`, and so it does
-// for an id the history does not hold (HistoryEntryNotFound): the route also carries the Bitcoin txid of a payment the
-// home screen opens (Outgoing payments), which is never a history id (a chain transaction there is `c-<network>-<txid>`).
-// The Bitcoin page then finds the payment, or says that the wallet does not know the id. No id is parsed or stored.
+// for an id the history does not hold (HistoryEntryNotFound): an old link may carry a Bitcoin txid, which is never a
+// history id (a chain transaction there is `c-<network>-<txid>`). The Bitcoin page then finds the payment, or says that
+// the wallet does not know the id. A payment of Outgoing payments never reaches this page: its hand-off opens the
+// Bitcoin page directly (ConnectPasskey), also when the history resolves its opaque id. No id is parsed or stored.
 export default function PasskeyBusinessDetail({
   id,
   onBack,

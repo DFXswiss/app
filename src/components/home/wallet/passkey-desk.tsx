@@ -15,6 +15,8 @@ import {
   bitcoinLabel,
   formatBtc,
   historyItems,
+  opaqueTxLinks,
+  txPageId,
   walletTxPath,
   type PasskeyBitcoinBlockchain,
 } from './passkey-bitcoin';
@@ -369,6 +371,9 @@ export default function PasskeyDesk({
   // The public exit data, derived once when its sheet opens.
   const [exit, setExit] = useState<ExitDetails>();
   const [families, setFamilies] = useState<ReceiveFamily[]>();
+  // Whether transaction pages open with wallet-api's opaque history id (opaqueTxLinks), from the same config answer as
+  // the families; the account rows it applies to come only after it.
+  const [opaqueIds, setOpaqueIds] = useState(false);
   const [account, setAccount] = useState<BitcoinAccount>();
   const busyRef = useRef(false);
   const mounted = useRef(false);
@@ -545,6 +550,7 @@ export default function PasskeyDesk({
     if (!newest() || !isLive(session)) return;
     const enabled = enabledFamilies(config);
     setFamilies(enabled);
+    setOpaqueIds(opaqueTxLinks(config));
     if (!enabled.includes('bitcoin') || !canUseKeys(session)) return;
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
     const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
@@ -1374,14 +1380,22 @@ export default function PasskeyDesk({
         <PasskeyOutgoing
           unresolved={account.unresolvedPayment ?? undefined}
           outgoing={account.outgoing ?? []}
-          onOpen={(txid) => navigate(walletTxPath(txid))}
-          onCancel={(txid) => navigate(walletTxPath(txid), { state: { cancel: true } })}
+          pageId={(row) => txPageId(row, opaqueIds)}
+          // The payment's Bitcoin page (sending status, Cancel payment), never the merged history's entry of its id.
+          onOpen={(id) => navigate(walletTxPath(id), { state: { payment: true } })}
+          onCancel={(id) => navigate(walletTxPath(id), { state: { cancel: true } })}
         />
       ) : null}
       <PasskeyBusinessHistory
         onOpen={(id) => navigate(walletTxPath(id))}
         reload={historyReload}
-        fallback={<PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />}
+        fallback={
+          <PasskeyWalletHistory
+            history={shownHistory}
+            pageId={(tx) => txPageId(tx, opaqueIds)}
+            onOpen={(id) => navigate(walletTxPath(id))}
+          />
+        }
       />
       {toastView}
       {sheet === 'settings' && (

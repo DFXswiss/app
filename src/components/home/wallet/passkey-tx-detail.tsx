@@ -8,6 +8,8 @@ import {
   formatBtc,
   formatSignedBtc,
   HISTORY_TITLES,
+  isHistoryId,
+  opaqueTxLinks,
   type PasskeyBitcoinHistoryRow,
 } from './passkey-bitcoin';
 import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
@@ -67,18 +69,29 @@ export function outgoingRow(payment: WalletBitcoinOutgoing): PasskeyBitcoinHisto
     netAmount: -(payment.amount + payment.fee),
     fee: payment.fee,
     direction: 'outgoing',
+    historyId: (payment as { historyId?: string }).historyId,
   };
 }
 
+// The row the page id names. With opaque links (opaqueTxLinks) the id is wallet-api's historyId and a row is found only
+// by it; without them it is the txid, as before.
+function matches(candidate: { txid: string; historyId?: string }, id: string, opaque: boolean): boolean {
+  return opaque ? candidate.historyId === id : candidate.txid === id;
+}
+
 // One entry of the passkey Bitcoin history. Everything shown comes from the wallet-api account
-// answer (POST /v1/wallet/bitcoin/:blockchain/account); the page only picks the row by its txid.
+// answer (POST /v1/wallet/bitcoin/:blockchain/account); the page only picks the row by its page id (txPageId). With
+// opaque links an id that is no historyId (an old /wallet/tx/<txid> link) opens no page: onUnknown leaves it for the
+// wallet home, and the txid is never looked up.
 export default function PasskeyTxDetail({
-  txid,
+  id,
   onBack,
+  onUnknown,
   startCancel = false,
 }: {
-  txid: string;
+  id: string;
   onBack: () => void;
+  onUnknown: () => void;
   // Opened from Cancel payment of the home screen: the review starts once wallet-api says the payment can be cancelled.
   startCancel?: boolean;
 }): JSX.Element {
@@ -104,18 +117,29 @@ export default function PasskeyTxDetail({
 
   const token = open?.token;
   const keys = open?.keys;
+  const onUnknownRef = useRef(onUnknown);
+  onUnknownRef.current = onUnknown;
 
   useEffect(() => {
     const session = getOpenPasskey();
     if (!session) return;
-    // A new token, key ring or txid re-runs this effect, which cancels the answer of the old one.
+    // A new token, key ring or id re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
     // A reload of the shown transaction (after the review of Cancel payment closed) keeps the page until the answer.
-    setView((current) => (current.status === 'found' && current.row.txid === txid ? current : { status: 'loading' }));
+    setView((current) =>
+      current.status === 'found' && (current.row.txid === id || current.row.historyId === id)
+        ? current
+        : { status: 'loading' },
+    );
     (async () => {
       const api = walletApiRef.current;
       const config = await api.getConfig();
       if (cancelled) return;
+      const opaque = opaqueTxLinks(config);
+      if (opaque && !isHistoryId(id)) {
+        onUnknownRef.current();
+        return;
+      }
       if (config.families.bitcoin !== true || !session.keys) {
         setView({ status: 'missing' });
         return;
@@ -125,11 +149,12 @@ export default function PasskeyTxDetail({
       // The receive index stays the wallet screen's business; this page only reads the history and the payments
       // wallet-api still sends.
       const rows: PasskeyBitcoinHistoryRow[] = answer.history;
-      const row = rows.find((candidate) => candidate.txid === txid);
-      const payment = [
+      const row = rows.find((candidate) => matches(candidate, id, opaque));
+      const payments: (WalletBitcoinOutgoing & { historyId?: string })[] = [
         ...(answer.unresolvedPayment ? [answer.unresolvedPayment] : []),
         ...(answer.outgoing ?? []),
-      ].find((candidate) => candidate.txid === txid);
+      ];
+      const payment = payments.find((candidate) => matches(candidate, id, opaque));
       if (row) {
         setView({ status: 'found', row, payment });
         return;
@@ -138,7 +163,7 @@ export default function PasskeyTxDetail({
         setView({ status: 'found', row: outgoingRow(payment), sending: payment.status, payment });
         return;
       }
-      // A capped history cannot say a txid is not this wallet's, only that it is not among the loaded rows.
+      // A capped history cannot say an entry is not this wallet's, only that it is not among the loaded rows.
       setView({ status: 'missing', capped: answer.historyComplete === false });
     })()
       .catch(() => {
@@ -150,7 +175,7 @@ export default function PasskeyTxDetail({
     return () => {
       cancelled = true;
     };
-  }, [token, keys, txid, attempt]);
+  }, [token, keys, id, attempt]);
 
   // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
   useEffect(() => {
@@ -267,9 +292,10 @@ export default function PasskeyTxDetail({
           {t(CANCEL_PAYMENT)}
         </button>
       )}
-      {reviewing && cancelSend && (
+      {reviewing && cancelSend && payment && (
         <PasskeyCancelPayment
-          txid={txid}
+          // wallet-api names the payment to cancel by its txid (a request, not a URL of this browser).
+          txid={payment.txid}
           send={cancelSend}
           t={t}
           onClose={() => {

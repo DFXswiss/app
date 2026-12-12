@@ -70,6 +70,28 @@ describe('PasskeyOutgoing', () => {
     expect(onOpen).toHaveBeenCalledWith('b');
   });
 
+  it('opens a payment by the page id the caller names and shows one without a page id without a link', () => {
+    const onOpen = jest.fn();
+    const historyId = `h-${'B'.repeat(22)}`;
+    render(
+      <PasskeyOutgoing
+        unresolved={payment('q', 'queued')}
+        outgoing={[{ ...payment('b', 'broadcast'), historyId } as ReturnType<typeof payment>]}
+        pageId={(row) => (row as { historyId?: string }).historyId}
+        onOpen={onOpen}
+      />,
+    );
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    // The queued payment has no history id: its row is no button and opens nothing.
+    expect(rows[0]).toHaveTextContent('«Being sent»');
+    expect(rows[0].querySelector('button')).toBeNull();
+    expect(rows[0].firstElementChild?.tagName).toBe('DIV');
+    fireEvent.click(screen.getByRole('button'));
+    expect(onOpen).toHaveBeenCalledWith(historyId);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
   it('renders nothing while wallet-api sends nothing', () => {
     const { container } = render(<PasskeyOutgoing outgoing={[payment('c', 'confirmed')]} onOpen={jest.fn()} />);
     expect(container).toBeEmptyDOMElement();

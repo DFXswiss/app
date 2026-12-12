@@ -1344,6 +1344,26 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` and the visual state `passkey-home-fiat`
   of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
   real test.
+  `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) the same
+  way, on the DEV build against wallet-api in its `dev` environment, because wallet-api's `loc` environment keeps
+  `opaqueHistoryIds` off and has no switch to turn it on; its first case checks both environments. The cases read the
+  app's switches from the DEV build's file in `src/config/features/` (`e2e-stack/specs/fixtures/feature-switches.ts`)
+  and follow them, asserting no position: the link case runs while `walletOpaqueTxIds` is on and is skipped while it
+  is off. It opens a received payment from the history the build shows - while `walletBusinessHistory` is on the
+  merged history (row and page titled «Received», the txid under «Chain transactions»), while it is off the Bitcoin
+  history («Received Bitcoin») - under its opaque id, finds that id in `wallet_history_id`, and opens the old txid link
+  in the running app (a history entry, not a page load): the merged history does not hold it (`HistoryEntryNotFound`),
+  the Bitcoin page does not look it up, and the wallet home replaces it; the opaque link opens the entry again.
+  `e2e-stack/specs/passkey-cancel.spec.ts` follows the same switches: its pages open under the payment's opaque id
+  while opaque links are on, else under its txid; while `walletBusinessHistory` is on, a tap on an unconfirmed payment
+  of Outgoing payments opens the Bitcoin page («Sent Bitcoin»), and once that page is left the payment's merged history
+  row opens its merged entry («Sent»), under the same id with opaque links (the case is skipped while the switch is
+  off). A green run does not prove the history the build does not show under opaque links, a row without a
+  `historyId` under opaque links (the harness cannot produce one), nor a position of a switch other than the one the
+  build's file holds; the unit tests `passkey-desk`, `passkey-tx-detail`, `passkey-outgoing` and
+  `passkey-wallet-history` cover those from wallet-api's documented answers; they are limits of the harness.
+  While wallet-api's `opaqueHistoryIds` is off, as in its `loc` environment, the loc cases of `passkey-wallet.spec.ts`
+  open transactions under their txid, whatever the app's switch.
   The case of a failure without a sentence of its own (M-14) makes wallet-api's database refuse the write itself: it
   adds a `CHECK (false) NOT VALID` constraint on `passkey_diagnostic` by SQL and drops it afterwards, so wallet-api
   answers 500 `InternalServerError`. A green run proves how the app behaves when wallet-api's database refuses the
