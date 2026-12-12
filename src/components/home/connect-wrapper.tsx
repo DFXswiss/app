@@ -1,9 +1,12 @@
-import { lazy } from 'react';
+import { lazy, type JSX } from 'react';
 import { useAppHandlingContext } from '../../contexts/app-handling.context';
+import { useAppParams } from '../../hooks/app-params.hook';
 import { useLayoutContext } from '../../contexts/layout.context';
 import { WalletType } from '../../contexts/wallet.context';
+import { isInviteDelivered } from '../../util/invite-delivery';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
+import { WalletTrade, type WalletTradeKind } from './wallet-trade';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
@@ -23,9 +26,21 @@ const ConnectMail = lazy(() => import('./wallet/connect-mail'));
 const ConnectAddress = lazy(() => import('./wallet/connect-address'));
 const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
 
+// The DFX buy and sell forms of the passkey wallet's own pages, handed to the wallet from here, outside the wallet
+// folder: they run on the DFX API (the buy and sell exception of the wallet client rule).
+export function walletTrade(
+  kind: WalletTradeKind,
+  { blockchain, onDone, onBusy }: { blockchain: string; onDone: () => void; onBusy: (busy: boolean) => void },
+): JSX.Element {
+  return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} />;
+}
+
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
   const { isEmbedded } = useAppHandlingContext();
   const { scrollRef } = useLayoutContext();
+  // Read here, outside the wallet folder: the passkey wallet gets whether an invitation is still due, and the invitation
+  // itself only to put it in a link to another browser.
+  const { invite } = useAppParams();
 
   switch (props.wallet) {
     case WalletType.META_MASK:
@@ -87,7 +102,15 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
       return <ConnectAddress {...props} />;
 
     case WalletType.PASSKEY:
-      if (isEmbedded) return <PasskeyFrameNote />;
-      return <ConnectPasskey {...props} scrollRef={scrollRef} />;
+      if (isEmbedded) return <PasskeyFrameNote invite={invite} />;
+      return (
+        <ConnectPasskey
+          {...props}
+          scrollRef={scrollRef}
+          invitation={Boolean(invite && !isInviteDelivered(invite))}
+          invite={invite}
+          trade={walletTrade}
+        />
+      );
   }
 }

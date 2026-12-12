@@ -1,5 +1,6 @@
 // Unit tests for every exported guard in guard.hook.ts: allowed roles stay put, foreign roles
-// and logged-out sessions navigate to the redirect path. useDebugQueryGuard is pinned against the API's
+// and logged-out sessions navigate to the redirect path. usePartnerOnboardingFeeGuard follows the
+// API's canManagePartnerOnboardingFee capability instead of a role. useDebugQueryGuard is pinned against the API's
 // RoleGuard(UserRole.DEBUG) hierarchy (Debug, Support, Compliance, Admin, SuperAdmin). useSupportStaffGuard is pinned against
 // SUPPORT_DASHBOARD_ROLES by asserting MARKETING is rejected while ADMIN/COMPLIANCE/SUPPORT pass.
 
@@ -7,8 +8,13 @@ let mockIsLoggedIn = true;
 let mockIsInitialized = true;
 let mockIsUserLoading = false;
 let mockSession: { role?: string; address?: string } | undefined = { role: 'Admin', address: '0xabc' };
-let mockUser: { kyc: { level: number } } | undefined = { kyc: { level: 50 } };
+type MockUser = { kyc: { level: number }; capabilities?: object };
+let mockUser: MockUser | undefined = { kyc: { level: 50 } };
 const mockNavigate = jest.fn();
+// The SessionUserProvider's own loads of the user (SDK useUser().getUser), settled by the tests.
+// The implementation is set in resetDefaults: the Jest setup resets mock implementations before each test.
+const mockFetches: { resolve: (user: MockUser) => void }[] = [];
+const mockGetUser = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   UserRole: {
@@ -24,6 +30,7 @@ jest.mock('@dfx.swiss/react', () => ({
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn }),
   useAuthContext: () => ({ session: mockSession }),
   useUserContext: () => ({ user: mockUser, isUserLoading: mockIsUserLoading }),
+  useUser: () => ({ getUser: mockGetUser }),
 }));
 
 jest.mock('src/contexts/wallet.context', () => ({
@@ -34,8 +41,9 @@ jest.mock('src/hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { UserRole } from '@dfx.swiss/react';
+import { SessionUserProvider } from 'src/contexts/session-user.context';
 import {
   DEBUG_QUERY_ROLES,
   useAddressGuard,
@@ -43,7 +51,7 @@ import {
   useComplianceGuard,
   useDebugQueryGuard,
   useKycLevelGuard,
-  usePartnerGuard,
+  usePartnerOnboardingFeeGuard,
   useRealunitGuard,
   useRealunitQuotesGuard,
   useSupportDashboardGuard,
@@ -58,6 +66,13 @@ function resetDefaults(): void {
   mockSession = { role: UserRole.ADMIN, address: '0xabc' };
   mockUser = { kyc: { level: 50 } };
   mockNavigate.mockClear();
+  mockFetches.length = 0;
+  mockGetUser.mockReset().mockImplementation(
+    () =>
+      new Promise<MockUser>((resolve) => {
+        mockFetches.push({ resolve });
+      }),
+  );
 }
 
 describe('guard.hook', () => {
@@ -118,29 +133,36 @@ describe('guard.hook', () => {
     });
   });
 
+  // The RealUnit dashboard is for DFX internal staff only: RealUnit's own role is sent away like any foreign role.
   describe('useRealunitGuard', () => {
-    it('does not navigate for REALUNIT', () => {
-      mockSession = { role: UserRole.REALUNIT, address: '0x1' };
+    it.each([[UserRole.ADMIN], [UserRole.COMPLIANCE]])('does not navigate for %s', (role) => {
+      mockSession = { role, address: '0x1' };
       renderHook(() => useRealunitGuard());
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('navigates for a foreign role', () => {
-      mockSession = { role: UserRole.MARKETING, address: '0x1' };
-      renderHook(() => useRealunitGuard('/home'));
-      expect(mockNavigate).toHaveBeenCalledWith('/home', { setRedirect: true });
-    });
+    it.each([[UserRole.REALUNIT], [UserRole.SUPPORT], [UserRole.USER], [UserRole.MARKETING]])(
+      'navigates for %s',
+      (role) => {
+        mockSession = { role, address: '0x1' };
+        renderHook(() => useRealunitGuard('/home'));
+        expect(mockNavigate).toHaveBeenCalledWith('/home', { setRedirect: true });
+      },
+    );
   });
 
   describe('useRealunitQuotesGuard', () => {
-    it.each([[UserRole.ADMIN], [UserRole.REALUNIT], [UserRole.COMPLIANCE], [UserRole.SUPPORT]])(
-      'does not navigate for %s',
-      (role) => {
-        mockSession = { role, address: '0x1' };
-        renderHook(() => useRealunitQuotesGuard());
-        expect(mockNavigate).not.toHaveBeenCalled();
-      },
-    );
+    it.each([[UserRole.ADMIN], [UserRole.COMPLIANCE], [UserRole.SUPPORT]])('does not navigate for %s', (role) => {
+      mockSession = { role, address: '0x1' };
+      renderHook(() => useRealunitQuotesGuard());
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('navigates for REALUNIT', () => {
+      mockSession = { role: UserRole.REALUNIT, address: '0x1' };
+      renderHook(() => useRealunitQuotesGuard('/denied'));
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+    });
 
     it('navigates for MARKETING', () => {
       mockSession = { role: UserRole.MARKETING, address: '0x1' };
@@ -239,23 +261,109 @@ describe('guard.hook', () => {
     });
   });
 
-  describe('usePartnerGuard', () => {
-    it('does not navigate for PARTNER', () => {
-      mockSession = { role: UserRole.PARTNER, address: '0x1' };
-      renderHook(() => usePartnerGuard());
+  // The guard reads the API's capability of the current session's user; the role plays no part. It
+  // runs inside the real SessionUserProvider, as in the app.
+  describe('usePartnerOnboardingFeeGuard', () => {
+    function withCapability(available: boolean, attributesToCaller = true): MockUser {
+      return {
+        kyc: { level: 0 },
+        capabilities: {
+          canManagePartnerOnboardingFee: available,
+          partnerOnboardingFeeAttributesToCaller: attributesToCaller,
+        },
+      };
+    }
+
+    function renderPartnerGuard(redirectPath?: string, isActive?: boolean) {
+      return renderHook(() => usePartnerOnboardingFeeGuard(redirectPath, isActive), {
+        wrapper: SessionUserProvider,
+      });
+    }
+
+    // The provider's load of the user for the session with the given number (0 = the first one).
+    async function answer(index: number, user: MockUser): Promise<void> {
+      await act(async () => mockFetches[index].resolve(user));
+    }
+
+    it('redirects after a switch from a Partner to a User once the user of the new session is loaded', async () => {
+      mockSession = { role: UserRole.PARTNER, address: '0xa' };
+      const view = renderPartnerGuard('/denied');
+      await answer(0, withCapability(true));
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      // The Partner's user no longer counts; the User's load is still running: no decision.
+      mockSession = { role: UserRole.USER, address: '0xb' };
+      view.rerender();
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await answer(1, withCapability(false));
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+    });
+
+    it('does not redirect after a switch from a User to an Admin, also when the User answer comes late', async () => {
+      mockSession = { role: UserRole.USER, address: '0xb' };
+      const view = renderPartnerGuard();
+
+      // The User's load runs across the switch and answers first: it must not send the Admin away.
+      mockSession = { role: UserRole.ADMIN, address: '0xc' };
+      view.rerender();
+      await answer(0, withCapability(false));
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await answer(1, withCapability(true, false));
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('navigates for a foreign role', () => {
-      mockSession = { role: UserRole.ADMIN, address: '0x1' };
-      renderHook(() => usePartnerGuard('/denied'));
+    it.each([
+      ['a Partner-like caller (attributed)', true],
+      ['an Admin-like caller (not attributed)', false],
+    ])('does not navigate for %s the API grants the capability', async (_label, attributes) => {
+      mockSession = { role: UserRole.USER, address: '0x1' };
+      renderPartnerGuard();
+      await answer(0, withCapability(true, attributes));
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('navigates when the API reports the capability as not available', async () => {
+      mockSession = { role: UserRole.PARTNER, address: '0x1' };
+      renderPartnerGuard('/denied');
+      await answer(0, withCapability(false));
       expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+    });
+
+    it('navigates when the API answer carries no capability', async () => {
+      mockSession = { role: UserRole.PARTNER, address: '0x1' };
+      renderPartnerGuard();
+      await answer(0, { kyc: { level: 50 } });
+      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
     });
 
     it('navigates when not logged in', () => {
       mockIsLoggedIn = false;
-      renderHook(() => usePartnerGuard());
+      renderPartnerGuard();
       expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
+    });
+
+    it('does not navigate while the user of the session is loading', () => {
+      // The SDK's own user context holds a refusing user; the guard does not read it.
+      mockUser = withCapability(false);
+      renderPartnerGuard();
+      expect(mockGetUser).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('does not navigate while the wallet is not initialised yet', () => {
+      mockIsInitialized = false;
+      mockIsLoggedIn = false;
+      renderPartnerGuard();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('does not navigate while it is inactive', async () => {
+      renderPartnerGuard('/', false);
+      await answer(0, withCapability(false));
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
   });
 

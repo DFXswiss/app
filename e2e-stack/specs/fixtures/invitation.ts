@@ -1,0 +1,69 @@
+// Shared by the invitation-link cases of auth.spec.ts, widget.spec.ts, passkey-wallet.spec.ts and sell-swap.spec.ts: an invitation wallet
+// of a referrer, the invitation the app keeps in its stored parameters, and the wallet invitation the API records for
+// an account.
+import { expect, type Page } from '@playwright/test';
+import { queryOne, queryRows, waitForRow, withDb } from './db';
+import { createUser, trackRow } from './factories';
+import { required } from './index';
+
+// A referrer that may recommend (KYC 50, trading approved, with a trade) and an invitation wallet that names the referrer's ref code.
+// The wallet approves no trading by itself (autoTradeApproval false): an account's trade approval can only come from
+// the invitation the API confirms.
+export async function createInvitationWallet(
+  tag: string,
+): Promise<{ referrer: { userDataId: number }; walletName: string }> {
+  const referrer = await createUser({ tag, kycLevel: 50, completePersonalData: true, language: 'EN' });
+  const referrerUser = required(
+    await queryOne<{ ref: string | null }>(`SELECT ref FROM "user" WHERE id = $1`, [referrer.userId]),
+    'referrer user',
+  );
+  const ref = referrerUser.ref ?? `e2e-${referrer.userId}`;
+  await withDb(async (client) => {
+    await client.query(`UPDATE "user" SET ref = $1 WHERE id = $2`, [ref, referrer.userId]);
+    await client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW(), "buyVolume" = 1000 WHERE id = $1`, [referrer.userDataId]);
+  });
+  const walletName = `E2E-Invite-${referrer.userDataId}`;
+  const wallet = required(
+    await queryOne<{ id: number }>(
+      `INSERT INTO wallet (name, "usedRef", "autoTradeApproval") VALUES ($1, $2, false) RETURNING id`,
+      [walletName, ref],
+    ),
+    'invitation wallet',
+  );
+  trackRow('wallet', wallet.id);
+  return { referrer, walletName };
+}
+
+export async function storedInvite(page: Page): Promise<unknown> {
+  const stored = await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'));
+  return stored ? (JSON.parse(stored) as { invite?: unknown }).invite : undefined;
+}
+
+// The account is the referrer's confirmed wallet invitation, which approved its trading and gave every user of the
+// account the referrer's ref code. An account that only signed in by mail has no user yet (`hasUser` false).
+export async function expectWalletInvitation(accountId: number, referrerId: number, hasUser = true): Promise<void> {
+  const invitation = await waitForRow<{ recommenderId: number; isConfirmed: boolean; type: string; method: string }>(
+    `SELECT "recommenderId" AS "recommenderId", "isConfirmed" AS "isConfirmed", type, method
+     FROM recommendation WHERE "recommendedId" = $1`,
+    [accountId],
+    20000,
+  );
+  expect(invitation).toEqual({ recommenderId: referrerId, isConfirmed: true, type: 'Invitation', method: 'Wallet' });
+  const approval = await queryOne<{ tradeApprovalDate: Date | null }>(
+    `SELECT "tradeApprovalDate" AS "tradeApprovalDate" FROM user_data WHERE id = $1`,
+    [accountId],
+  );
+  expect(approval?.tradeApprovalDate).not.toBeNull();
+  const referrerRef = required(
+    await queryOne<{ ref: string }>(`SELECT ref FROM "user" WHERE "userDataId" = $1 AND ref IS NOT NULL LIMIT 1`, [
+      referrerId,
+    ]),
+    'referrer ref',
+  ).ref;
+  const usedRefs = await queryRows<{ usedRef: string }>(
+    `SELECT "usedRef" AS "usedRef" FROM "user" WHERE "userDataId" = $1`,
+    [accountId],
+  );
+  expect(usedRefs.length > 0).toBe(hasUser);
+  expect(usedRefs.map((row) => row.usedRef)).toEqual(usedRefs.map(() => referrerRef));
+}

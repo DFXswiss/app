@@ -1,27 +1,60 @@
 import { Client } from 'pg';
 
 /**
- * wallet-api in the harness (compose.yml): the service, its own database, its sync service, the gateway that
- * forwards `/v1/wallet/*` to it (front-api's role) and the price mock its sync service reads.
+ * wallet-api in the harness (compose.yml): the service, its own database, its sync service, front-api that
+ * forwards `/v1/wallet/*` to it (through wallet-link) and the price mock its sync service reads.
  *
  * Tests use these helpers to set up a starting state and to check where a function left its outcome: the rows
  * wallet-api wrote, the transaction its sync service sent. The function itself always runs through the screen.
  * Reading wallet-api directly here is not a wallet client (the wallet client rule of CONTRIBUTING.md binds the
  * app's wallet code, not this harness).
+ *
+ * The helpers that name a wallet-api take an optional environment: `loc` (the default) is the wallet-api of the loc
+ * app, `dev` the one in DEV (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev` and `wallet-link-dev` in
+ * compose.yml) behind front-api-dev, which the DEV build of the app calls. Both sync services read the same regtest
+ * chain and the same price mock.
  */
 
-const WALLET_API_URL = process.env.E2E_WALLET_API_URL ?? 'http://wallet-api:3000';
-const WALLET_SYNC_URL = process.env.E2E_WALLET_SYNC_URL ?? 'http://wallet-sync:3001';
-const GATEWAY_CONTROL_URL = process.env.E2E_GATEWAY_CONTROL_URL ?? 'http://gateway:3999';
 const PRICE_MOCK_CONTROL_URL = process.env.E2E_PRICE_MOCK_CONTROL_URL ?? 'http://price-mock:8081';
-const WALLET_PG_URL = process.env.E2E_WALLET_PG_URL ?? 'postgres://wallet:wallet@wallet-db:5432/wallet';
+
+/** The wallet-api of the loc app, or the one in DEV. */
+export type WalletApiEnv = 'loc' | 'dev';
+
+type WalletApiServices = {
+  /** wallet-api itself, past front-api. */
+  readonly api: string;
+  /** Its sync service's health port. */
+  readonly sync: string;
+  /** The control port of the link between front-api and wallet-api. */
+  readonly linkControl: string;
+  /** Its database, as the schema owner. */
+  readonly pg: string;
+};
+
+const SERVICES: Readonly<Record<WalletApiEnv, WalletApiServices>> = Object.freeze({
+  loc: {
+    api: process.env.E2E_WALLET_API_URL ?? 'http://wallet-api:3000',
+    sync: process.env.E2E_WALLET_SYNC_URL ?? 'http://wallet-sync:3001',
+    linkControl: process.env.E2E_WALLET_LINK_CONTROL_URL ?? 'http://wallet-link:3999',
+    pg: process.env.E2E_WALLET_PG_URL ?? 'postgres://wallet:wallet@wallet-db:5432/wallet',
+  },
+  dev: {
+    api: process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000',
+    sync: process.env.E2E_WALLET_SYNC_DEV_URL ?? 'http://wallet-sync-dev:3001',
+    linkControl: process.env.E2E_WALLET_LINK_DEV_CONTROL_URL ?? 'http://wallet-link-dev:3999',
+    pg: process.env.E2E_WALLET_PG_DEV_URL ?? 'postgres://wallet:wallet@wallet-db-dev:5432/wallet',
+  },
+});
 
 /** The blockchain id the app uses on the loc relying party (`@dfx.swiss/wallet` walletApiBitcoinNetwork). */
 export const REGTEST = 'BitcoinRegtest';
 
-/** A GET of wallet-api itself, past the gateway; `path` starts with `/v1/wallet/`. */
-export async function walletApiGet(path: string): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(`${WALLET_API_URL}${path}`);
+/** A GET of wallet-api itself, past front-api; `path` starts with `/v1/wallet/`. */
+export async function walletApiGet(
+  path: string,
+  env: WalletApiEnv = 'loc',
+): Promise<{ status: number; body: unknown }> {
+  const response = await fetch(`${SERVICES[env].api}${path}`);
   const text = await response.text();
   let body: unknown = text;
   try {
@@ -33,8 +66,12 @@ export async function walletApiGet(path: string): Promise<{ status: number; body
 }
 
 /** Runs one query against wallet-api's database as its schema owner. */
-export async function walletDb<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]> {
-  const client = new Client({ connectionString: WALLET_PG_URL, ssl: false });
+export async function walletDb<T = Record<string, unknown>>(
+  sql: string,
+  params?: unknown[],
+  env: WalletApiEnv = 'loc',
+): Promise<T[]> {
+  const client = new Client({ connectionString: SERVICES[env].pg, ssl: false });
   await client.connect();
   try {
     return (await client.query(sql, params)).rows as T[];
@@ -66,17 +103,22 @@ export type WalletSyncHealth = {
 };
 
 /** The sync service's own health answer (`ok`, `degraded` or `unhealthy`, with its jobs and checks). */
-export async function walletSyncHealth(): Promise<WalletSyncHealth> {
-  const response = await fetch(`${WALLET_SYNC_URL}/health`);
+export async function walletSyncHealth(env: WalletApiEnv = 'loc'): Promise<WalletSyncHealth> {
+  const response = await fetch(`${SERVICES[env].sync}/health`);
   return (await response.json()) as WalletSyncHealth;
 }
 
 /** Waits until the latest run of the sync job `job` succeeded (its `lastError` is cleared by a success). */
-export async function waitForSyncJobSuccess(job: string, timeoutMs = 200_000): Promise<void> {
+export async function waitForSyncJobSuccess(
+  job: string,
+  timeoutMs = 200_000,
+  env: WalletApiEnv = 'loc',
+): Promise<void> {
   await waitFor(
-    `the sync job ${job} to succeed`,
-    walletSyncHealth,
-    (health) => health.jobs.some((entry) => entry.job === job && entry.lastError === null && entry.lastSuccessAt !== null),
+    `the sync job ${job} of wallet-api ${env} to succeed`,
+    () => walletSyncHealth(env),
+    (health) =>
+      health.jobs.some((entry) => entry.job === job && entry.lastError === null && entry.lastSuccessAt !== null),
     timeoutMs,
   );
 }
@@ -86,22 +128,32 @@ export async function waitForSyncJobSuccess(job: string, timeoutMs = 200_000): P
  * than `previous`, and returns it. A failure stays in the job's state until the next success, so a test that
  * switches from one failure form to the next passes the error it saw last.
  */
-export async function waitForSyncJobError(job: string, previous: string | null = null, timeoutMs = 200_000): Promise<string> {
+export async function waitForSyncJobError(
+  job: string,
+  previous: string | null = null,
+  timeoutMs = 200_000,
+  env: WalletApiEnv = 'loc',
+): Promise<string> {
   const health = await waitFor(
-    `the sync job ${job} to fail with a new error`,
-    walletSyncHealth,
-    (current) => current.jobs.some((entry) => entry.job === job && entry.lastError !== null && entry.lastError !== previous),
+    `the sync job ${job} of wallet-api ${env} to fail with a new error`,
+    () => walletSyncHealth(env),
+    (current) =>
+      current.jobs.some((entry) => entry.job === job && entry.lastError !== null && entry.lastError !== previous),
     timeoutMs,
   );
   return health.jobs.find((entry) => entry.job === job)?.lastError ?? '';
 }
 
 /** Waits until wallet-api's chain index holds at least `height` (the sync service wrote that tip). */
-export async function waitForChainTip(height: number, timeoutMs = 60_000): Promise<void> {
+export async function waitForChainTip(height: number, timeoutMs = 60_000, env: WalletApiEnv = 'loc'): Promise<void> {
   await waitFor(
-    `wallet-api's chain tip to reach ${height}`,
+    `the chain tip of wallet-api ${env} to reach ${height}`,
     async () => {
-      const rows = await walletDb<{ height: number }>(`SELECT height FROM btc_chain_tip WHERE blockchain = $1`, [REGTEST]);
+      const rows = await walletDb<{ height: number }>(
+        `SELECT height FROM btc_chain_tip WHERE blockchain = $1`,
+        [REGTEST],
+        env,
+      );
       return rows[0]?.height ?? -1;
     },
     (tip) => tip >= height,
@@ -115,9 +167,13 @@ export async function waitForChainTip(height: number, timeoutMs = 60_000): Promi
  * then). A visitor who sends right after a new address appeared meets that refusal; a test that is not about
  * it waits here first.
  */
-export async function waitForAccountSynced(walletAccountId: string, timeoutMs = 60_000): Promise<void> {
+export async function waitForAccountSynced(
+  walletAccountId: string,
+  timeoutMs = 60_000,
+  env: WalletApiEnv = 'loc',
+): Promise<void> {
   await waitFor(
-    'the sync service to read every requested address of the account',
+    `the sync service of wallet-api ${env} to read every requested address of the account`,
     async () => {
       const rows = await walletDb<{ pending: number }>(
         `SELECT count(*)::int AS pending
@@ -126,6 +182,7 @@ export async function waitForAccountSynced(walletAccountId: string, timeoutMs = 
           WHERE r.wallet_account_id = $1 AND r.blockchain = $2
             AND (w.synced_at IS NULL OR w.synced_at < r.first_requested_at)`,
         [walletAccountId, REGTEST],
+        env,
       );
       return rows[0]?.pending ?? -1;
     },
@@ -144,21 +201,20 @@ async function control(url: string, body: unknown): Promise<void> {
 }
 
 /**
- * Switches the gateway's `/v1/wallet/*` route off (`false`) or on (`true`). Off, the gateway's connection to
- * wallet-api is refused and the browser gets the gateway's 502 for an unreachable upstream. The DFX API route
- * stays on.
+ * Switches the link between front-api and wallet-api off (`false`) or on (`true`). Off, front-api's connection to
+ * wallet-api fails and the browser gets front-api's 503 `wallet-api unavailable`. The DFX API route stays on.
  */
-export async function setWalletApiReachable(reachable: boolean): Promise<void> {
-  await control(`${GATEWAY_CONTROL_URL}/wallet-api`, { reachable });
+export async function setWalletApiReachable(reachable: boolean, env: WalletApiEnv = 'loc'): Promise<void> {
+  await control(`${SERVICES[env].linkControl}/wallet-api`, { reachable });
 }
 
-/** Runs `run` while wallet-api is unreachable through the gateway, and always switches it back on. */
-export async function whileWalletApiUnreachable<T>(run: () => Promise<T>): Promise<T> {
-  await setWalletApiReachable(false);
+/** Runs `run` while wallet-api is unreachable behind front-api, and always switches it back on. */
+export async function whileWalletApiUnreachable<T>(run: () => Promise<T>, env: WalletApiEnv = 'loc'): Promise<T> {
+  await setWalletApiReachable(false, env);
   try {
     return await run();
   } finally {
-    await setWalletApiReachable(true);
+    await setWalletApiReachable(true, env);
   }
 }
 
@@ -179,8 +235,33 @@ export async function whilePriceSource<T>(mode: Exclude<PriceMockMode, 'ok'>, ru
   }
 }
 
+/** Makes the price source answer every price series as it answers the current price. */
+export async function resetPriceSeries(): Promise<void> {
+  await control(`${PRICE_MOCK_CONTROL_URL}/history-modes`, {});
+}
+
+/**
+ * Runs `run` while the price source answers requests for the price series of the given lengths in days (as the sync
+ * service asks for them: 1, 7, 30, 365) with a failure each, and always restores valid answers. Current prices stay
+ * valid.
+ */
+export async function whilePriceSeries<T>(
+  modes: Record<string, Exclude<PriceMockMode, 'ok'>>,
+  run: () => Promise<T>,
+): Promise<T> {
+  await control(`${PRICE_MOCK_CONTROL_URL}/history-modes`, modes);
+  try {
+    return await run();
+  } finally {
+    await resetPriceSeries();
+  }
+}
+
 /** The account wallet-api keeps for a passkey credential (base64url credential id). */
-export async function walletAccountOfCredential(credentialId: string): Promise<
+export async function walletAccountOfCredential(
+  credentialId: string,
+  env: WalletApiEnv = 'loc',
+): Promise<
   | {
       wallet_account_id: string;
       revoked_at: Date | null;
@@ -197,15 +278,20 @@ export async function walletAccountOfCredential(credentialId: string): Promise<
   }>(
     `SELECT wallet_account_id, revoked_at, backup_eligible, transports FROM passkey_credential WHERE credential_id = $1`,
     [credentialId],
+    env,
   );
   return rows[0];
 }
 
 /** The addresses an account registered (`PUT /v1/wallet/addresses`), by chain. */
-export async function registeredAddresses(walletAccountId: string): Promise<Record<string, string>> {
+export async function registeredAddresses(
+  walletAccountId: string,
+  env: WalletApiEnv = 'loc',
+): Promise<Record<string, string>> {
   const rows = await walletDb<{ chain: string; address: string }>(
     `SELECT chain, address FROM passkey_address WHERE wallet_account_id = $1`,
     [walletAccountId],
+    env,
   );
   return Object.fromEntries(rows.map((row) => [row.chain, row.address]));
 }
@@ -220,10 +306,14 @@ export type OutgoingTransaction = {
 };
 
 /** The submitted transactions of an account in wallet-api's outbox, newest first. */
-export async function outgoingTransactions(walletAccountId: string): Promise<OutgoingTransaction[]> {
+export async function outgoingTransactions(
+  walletAccountId: string,
+  env: WalletApiEnv = 'loc',
+): Promise<OutgoingTransaction[]> {
   return walletDb<OutgoingTransaction>(
     `SELECT txid, status, amount::text, fee::text, destination, block_height
        FROM btc_outgoing_transaction WHERE wallet_account_id = $1 AND blockchain = $2 ORDER BY created_at DESC`,
     [walletAccountId, REGTEST],
+    env,
   );
 }

@@ -1,8 +1,18 @@
 name: Auto Release PR
 
+# Keeps the two release pull requests of the branch flow open, as in DFXswiss/backend and DFXswiss/agent:
+#   develop -> staging
+#   staging -> main
+# Every push to develop or staging and every manual dispatch checks both pairs, so a waiting run that a newer one
+# replaced in the concurrency group loses nothing. Release pull requests come only from this workflow; nobody opens one
+# by hand. The check `Release source branch` (release-source-branch.yml) fails every other head.
+# Before it looks at a pair, the workflow runs the same ancestry check as `Release source branch`
+# (scripts/release-ancestry.sh): exactly one merge base, and into main no main commit outside staging other than the
+# release merges of staging. When it fails, the release pull request of that pair is neither opened nor left to wait
+# silently: the run fails with the offending commits and the repair, after the other pair was handled.
 on:
   push:
-    branches: [develop]
+    branches: [develop, staging]
   workflow_dispatch:
 
 permissions:
@@ -21,54 +31,72 @@ jobs:
     # pull requests; a run may wait for the one in progress. Waiting plus running must stay under
     # 10 minutes, so the limit is 4. The job takes under 30 seconds.
     timeout-minutes: 4
+    env:
+      # head:base, in the order of the release path
+      PAIRS: 'develop:staging staging:main'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Fetch main branch
-        run: git fetch origin main
-
-      - name: Check for existing PR
-        id: check-pr
-        run: |
-          PR_COUNT=$(gh pr list --base main --head develop --state open --json number --jq 'length')
-          echo "pr_exists=$([[ $PR_COUNT -gt 0 ]] && echo 'true' || echo 'false')" >> $GITHUB_OUTPUT
-          echo "::notice::Open PRs from develop to main: $PR_COUNT"
+      - name: Open the missing release pull requests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Check for differences
-        id: check-diff
-        if: steps.check-pr.outputs.pr_exists == 'false'
         run: |
-          DIFF_COUNT=$(git rev-list --count origin/main..origin/develop)
-          echo "has_changes=$([[ $DIFF_COUNT -gt 0 ]] && echo 'true' || echo 'false')" >> $GITHUB_OUTPUT
-          echo "commit_count=$DIFF_COUNT" >> $GITHUB_OUTPUT
-          echo "::notice::Commits ahead of main: $DIFF_COUNT"
-
-      - name: Create Release PR
-        if: steps.check-pr.outputs.pr_exists == 'false' && steps.check-diff.outputs.has_changes == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          COMMIT_COUNT: ${{ steps.check-diff.outputs.commit_count }}
-        run: |
-          printf '%s\n' \
-            "## Automatic Release PR" \
-            "" \
-            "This PR was automatically created after changes were pushed to develop." \
-            "" \
-            "**Commits:** ${COMMIT_COUNT} new commit(s)" \
-            "" \
-            "### Checklist" \
-            "- [ ] Review all changes" \
-            "- [ ] Verify CI passes" \
-            "- [ ] Approve and merge when ready for production" \
-            > /tmp/pr-body.md
-
-          gh pr create \
-            --base main \
-            --head develop \
-            --title "Release: develop -> main" \
-            --body-file /tmp/pr-body.md
+          set -euo pipefail
+          failed=""
+          for pair in $PAIRS; do
+            head="${pair%%:*}"
+            base="${pair##*:}"
+            # a branch that does not exist has no release pull request; the other pair goes on
+            if ! git rev-parse --verify --quiet "origin/$head" >/dev/null ||
+              ! git rev-parse --verify --quiet "origin/$base" >/dev/null; then
+              echo "::notice::$head -> $base: a branch of the pair is missing"
+              continue
+            fi
+            # also with a release pull request already open: a push to its head updates it
+            if ! bash scripts/release-ancestry.sh "$base" "origin/$base" "origin/$head"; then
+              echo "::error::$head -> $base: the ancestry check failed; the release pull request is not opened; an open one stays blocked (conflicting on GitHub, or failing Release source branch) until the history is repaired (see above)."
+              failed="$failed $head->$base"
+              continue
+            fi
+            # a pull request from a fork's branch of the same name is no release pull request
+            open=$(gh pr list --base "$base" --head "$head" --state open --json isCrossRepository \
+              --jq '[.[] | select(.isCrossRepository | not)] | length')
+            if [ "$open" -gt 0 ]; then
+              echo "::notice::$head -> $base: the release pull request is open"
+              continue
+            fi
+            ahead=$(git rev-list --count "origin/$base..origin/$head")
+            if [ "$ahead" -eq 0 ]; then
+              echo "::notice::$head -> $base: nothing to release"
+              continue
+            fi
+            environment="Staging (stg-app.dfx.swiss)"
+            if [ "$base" = main ]; then environment="Production (app.dfx.swiss)"; fi
+            printf '%s\n' \
+              "## Automatic Release PR" \
+              "" \
+              "The release automation opened this pull request after changes were pushed to $head." \
+              "It is the only path from $head onto $base for this repository." \
+              "Merging it deploys $environment." \
+              "" \
+              "**Commits:** ${ahead} new commit(s)" \
+              "" \
+              "### Checklist" \
+              "- [ ] Review all changes" \
+              "- [ ] Verify CI passes" \
+              "- [ ] The environment that follows $head runs these commits and is healthy" \
+              > /tmp/pr-body.md
+            gh pr create \
+              --base "$base" \
+              --head "$head" \
+              --title "Release: $head -> $base" \
+              --body-file /tmp/pr-body.md
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Ancestry check failed for:$failed"
+            exit 1
+          fi

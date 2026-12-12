@@ -1,7 +1,7 @@
 import { DfxContextProvider, PaymentRoutesContextProvider, SupportChatContextProvider } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Router } from '@remix-run/router';
-import { ComponentType, Suspense, lazy, useRef } from 'react';
+import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
 import { Feature, FeatureFlags } from './config/feature-flags';
@@ -14,6 +14,7 @@ import { OrderUIContextProvider } from './contexts/order-ui.context';
 import PaymentLinkPosContext from './contexts/payment-link-pos.context';
 import { PaymentLinkProvider } from './contexts/payment-link.context';
 import { RealunitContextProvider } from './contexts/realunit.context';
+import { SessionUserProvider } from './contexts/session-user.context';
 import { SettingsContextProvider } from './contexts/settings.context';
 import { WalletContextProvider } from './contexts/wallet.context';
 import { WindowContextProvider } from './contexts/window.context';
@@ -142,6 +143,7 @@ const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
 const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
 const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
+const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
 
 setupLanguages();
 
@@ -217,9 +219,21 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // DFX Ultra. With the switch `ultra` off it answers like an unknown path.
+        path: 'wallet/ultra',
+        loader: () => featureRoute('ultra'),
+        element: <HomeScreen />,
+      },
+      {
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
         element: <HomeScreen />,
+      },
+      {
+        // Ledger, Trezor and BitBox02 accounts of the wallet (switch hardwareWallets).
+        path: 'wallet/hardware',
+        loader: () => featureRoute('hardwareWallets'),
+        element: withSuspense(<HardwareWalletScreen />),
       },
       {
         path: 'connect',
@@ -778,7 +792,7 @@ interface AppProps {
 }
 
 function App({ routerFactory, params }: AppProps) {
-  const routerRef = useRef<Router>();
+  const routerRef = useRef<Router | undefined>(undefined);
   if (!routerRef.current) {
     routerRef.current = routerFactory(Routes);
   }
@@ -794,6 +808,7 @@ function App({ routerFactory, params }: AppProps) {
   return (
     <WindowContextProvider>
       <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
+        <SessionUserProvider>
         <BalanceContextProvider>
           <OrderUIContextProvider>
             <AppHandlingContextProvider
@@ -813,6 +828,7 @@ function App({ routerFactory, params }: AppProps) {
             </AppHandlingContextProvider>
           </OrderUIContextProvider>
         </BalanceContextProvider>
+        </SessionUserProvider>
       </DfxContextProvider>
     </WindowContextProvider>
   );

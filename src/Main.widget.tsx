@@ -1,6 +1,7 @@
 import { createMemoryRouter } from 'react-router-dom';
 import App, { WidgetParams } from './App';
 import { BootErrorBoundary, StorageBlockedBanner } from './components/boot-error-boundary';
+import { useWidgetSessionReset } from './hooks/widget-session.hook';
 import { markEmbedded } from './util/client-error';
 import { installStorageFallback } from './util/safe-storage';
 import { markWebComponent } from './util/web-component-mode';
@@ -12,6 +13,9 @@ markWebComponent();
 installStorageFallback();
 
 function MainWidget(params: WidgetParams) {
+  // before App mounts the SDK's provider, which reads the stored token (SEC-076)
+  useWidgetSessionReset();
+
   return (
     <>
       <link type="text/css" rel="stylesheet" href="main-widget.css" />

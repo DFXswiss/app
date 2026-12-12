@@ -189,14 +189,18 @@ describe('missing asset function', () => {
 // and Pages gives a specific route precedence over the catch-all [[path]]. It is covered by
 // csp-report-function.test.ts and security-headers.test.ts.
 describe('public/_routes.json include list', () => {
-  it('content-checks exactly /static/*, /widget/*, /favicon.ico, /logo.png, /robots.txt, /manifest.json, /asset-manifest.json and /version.json, runs the CSP report Function on /csp-report, and excludes nothing', () => {
+  it('content-checks exactly /static/*, /widget/*, /favicon.ico, /logo.png, /icons/*, /robots.txt, /.well-known/security.txt, /manifest.json, /wallet-manifest.json, /service-worker.js, /asset-manifest.json and /version.json, runs the CSP report Function on /csp-report, and excludes nothing', () => {
     const expectedInclude = [
       '/static/*',
       '/widget/*',
       '/favicon.ico',
       '/logo.png',
+      '/icons/*',
       '/robots.txt',
+      '/.well-known/security.txt',
       '/manifest.json',
+      '/wallet-manifest.json',
+      '/service-worker.js',
       '/asset-manifest.json',
       '/version.json',
       '/csp-report',

@@ -102,11 +102,18 @@ jest.mock('jwt-decode', () => ({
   jwtDecode: () => ({}),
 }));
 
+// wallet.context renders the link-login gate, which loads the ESM-only component library (url-login-gate.test.tsx).
+jest.mock('../components/url-login-gate', () => ({
+  UrlLoginGate: ({ children }: { children?: unknown }) => children,
+}));
+
 let mockIsEmbedded = false;
 const mockScrollRef = { current: document.createElement('div') };
 jest.mock('../contexts/layout.context', () => ({
   useLayoutContext: () => ({ scrollRef: mockScrollRef }),
 }));
+let mockInvite: string | undefined;
+jest.mock('../hooks/app-params.hook', () => ({ useAppParams: () => ({ invite: mockInvite }) }));
 jest.mock('../contexts/app-handling.context', () => ({
   useAppHandlingContext: () => ({
     isInitialized: true,
@@ -168,7 +175,8 @@ jest.mock('../components/home/wallet/connect-passkey', () => ({
 
 import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ConnectWrapper } from '../components/home/connect-wrapper';
+import { ConnectWrapper, walletTrade } from '../components/home/connect-wrapper';
+import { WalletTrade } from '../components/home/wallet-trade';
 import { WalletType } from '../contexts/wallet.context';
 import { appOrigin } from '../util/app-origin';
 
@@ -230,6 +238,8 @@ function renderConnect(wallet: WalletType) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockIsEmbedded = false;
+  mockInvite = undefined;
+  localStorage.removeItem('dfx.srv.deliveredInvite');
 });
 
 describe('ConnectWrapper', () => {
@@ -291,7 +301,9 @@ require(path);`,
       expect(await screen.findByText(`${name}:${wallet}:Ethereum:true`)).toBeInTheDocument();
       expect(screen.getByTestId(`connect-${name}`)).toHaveTextContent(wallet);
       if (wallet === WalletType.PASSKEY) {
-        expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ scrollRef: mockScrollRef }));
+        expect(mockPasskeyProps).toHaveBeenLastCalledWith(
+          expect.objectContaining({ scrollRef: mockScrollRef, invitation: false }),
+        );
       }
     },
   );
@@ -307,6 +319,61 @@ require(path);`,
     expect(await screen.findByText(`${name}:${wallet}:Ethereum:true`)).toBeInTheDocument();
     expect(screen.getByTestId(`connect-${name}`)).toHaveTextContent(wallet);
     expect(screen.queryByRole('link', { name: 'Open in its own tab' })).not.toBeInTheDocument();
+  });
+
+  it('tells the passkey connector that an invitation link is pending', async () => {
+    mockInvite = 'Partner';
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: true }));
+  });
+
+  it('tells the passkey connector nothing is pending once a sign-in carried that invitation', async () => {
+    mockInvite = 'Partner';
+    localStorage.setItem('dfx.srv.deliveredInvite', '["Partner"]');
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: false }));
+  });
+
+  it('tells the passkey connector that a new invitation is pending after an earlier one was carried', async () => {
+    mockInvite = 'New';
+    localStorage.setItem('dfx.srv.deliveredInvite', '["Old"]');
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: true }));
+  });
+
+  it('hands the DFX buy and sell form to the passkey connector for the wallet pages /wallet/buy and /wallet/sell', async () => {
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ trade: walletTrade }));
+    const onDone = jest.fn();
+    const onBusy = jest.fn();
+    const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy });
+    expect(form.type).toBe(WalletTrade);
+    expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy });
+  });
+
+  it('hands the invite to the passkey connector for a link to another browser', async () => {
+    mockInvite = 'Partner';
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invite: 'Partner' }));
+  });
+
+  it('opens the wallet tab of an embedded app with the invitation the frame came with', async () => {
+    mockIsEmbedded = true;
+    mockInvite = 'Partner & Co';
+    renderConnect(WalletType.PASSKEY);
+
+    const link = await screen.findByRole('link', { name: 'Open in its own tab' });
+    expect(link).toHaveAttribute('href', `${appOrigin()}/wallet?invite=Partner%20%26%20Co`);
   });
 
   it('renders the frame note instead of the passkey connector when the app is embedded', async () => {

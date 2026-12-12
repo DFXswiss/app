@@ -57,21 +57,18 @@ interface StepContent {
 function useStepContent(gate: Gate): StepContent | undefined {
   const { translate } = useSettingsContext();
   const t = (key: string, params?: Record<string, string>) => translate(NS, key, params);
-  const fingerprint = gate.fingerprint && <Fingerprint label={t('Code of your YubiKey')} value={gate.fingerprint} />;
-  const registerAnother = { label: t('Register another YubiKey'), onClick: gate.register };
+  const allowApps = (
+    <p className="text-sm text-dfxGray-800">
+      {t('If your browser asks whether this page may access apps on this device, allow it.')}
+    </p>
+  );
+  // adding a further YubiKey is always free: in the WebAuthn fallback, a YubiKey that is not (or no longer) a key of the
+  // account, e.g. a new one after a lost one, is added with the touch instead of asking for the registered one again
+  const addKey = gate.mode === 'webauthn' ? { label: t('Add this YubiKey'), onClick: gate.register } : undefined;
 
   switch (gate.step as Exclude<HardwareKeyGateStep, 'open'>) {
     case 'checking':
       return undefined;
-
-    case 'confirm':
-      return {
-        title: t('Confirm with your YubiKey'),
-        text: gate.renewal
-          ? t('Your YubiKey confirmation runs out soon. Confirm again to keep working. Your page stays as it is.')
-          : t('For the staff area, your sign-in needs your YubiKey. Plug it in and confirm.'),
-        primary: { label: t('Confirm with YubiKey'), onClick: gate.confirm },
-      };
 
     case 'working':
       return {
@@ -81,99 +78,78 @@ function useStepContent(gate: Gate): StepContent | undefined {
         plugged: true,
       };
 
-    case 'helper-missing':
-      return {
-        title: t('The DFX YubiKey app is not running'),
-        text: t(
-          'Your computer needs the DFX YubiKey app to confirm your sign-in. Start it, or ask DFX IT to install it. This page checks again by itself.',
-        ),
-        details: (
-          <p className="text-sm text-dfxGray-800">
-            {t('If your browser asks whether this page may access apps on this device, allow it.')}
-          </p>
-        ),
-        primary: { label: t('Check again'), onClick: gate.retry },
-      };
-
     case 'key-missing':
       return {
         title: t('Plug in your YubiKey'),
         text: t('Plug your YubiKey into this computer. The sign-in continues by itself.'),
       };
 
-    case 'register':
+    case 'confirm':
       return {
-        title: t('Register this YubiKey'),
-        text: t(
-          'Your account has no YubiKey yet. Register the YubiKey that is plugged in. An administrator then confirms that it is yours.',
-        ),
-        plugged: true,
-        primary: { label: t('Register this YubiKey'), onClick: gate.register },
+        title: t('Confirm with your YubiKey'),
+        text: gate.renewal
+          ? t('Your YubiKey confirmation runs out soon. Confirm again to keep working. Your page stays as it is.')
+          : t('Plug in your YubiKey, press the button and touch the YubiKey when it blinks.'),
+        primary: { label: t('Confirm with YubiKey'), onClick: gate.confirm },
+        secondary: addKey,
       };
 
-    case 'registering':
+    case 'register':
+      // adding a YubiKey is always free: the first one of the account, or one for this browser when the account's
+      // keys are set up for the DFX YubiKey app only
       return {
-        title: t('Registering your YubiKey'),
-        text: t('This takes a few seconds. You do not need to do anything.'),
+        title: t('Add your YubiKey'),
+        text: gate.accountHasKey
+          ? t(
+              'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
+            )
+          : t(
+              'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
+            ),
+        plugged: true,
+        primary: { label: t('Add this YubiKey'), onClick: gate.register },
+      };
+
+    case 'touch':
+      return {
+        title: t('Touch your YubiKey'),
+        text: t('Touch the gold contact of your YubiKey now. Your browser may show its own window for this.'),
         busy: true,
         plugged: true,
       };
 
-    case 'pending': {
-      const otherKey =
-        gate.fingerprint != null && gate.helperFingerprint != null && gate.fingerprint !== gate.helperFingerprint;
+    case 'cancelled':
       return {
-        title: t('Waiting for approval'),
-        text: t(
-          'Your YubiKey is registered. An administrator now has to confirm that it belongs to you. Read them the code below. The sign-in continues by itself as soon as it is approved.',
-        ),
-        plugged: true,
-        details: (
-          <>
-            {fingerprint}
-            {otherKey && (
-              <p className="text-sm text-dfxGray-800">
-                {t('The YubiKey plugged in is not the one waiting for approval.')}
-              </p>
-            )}
-          </>
-        ),
-        secondary: otherKey
-          ? { label: t('Register the plugged-in YubiKey instead'), onClick: gate.register }
-          : undefined,
-      };
-    }
-
-    case 'rejected':
-      return {
-        title: t('Your YubiKey was not approved'),
-        text: t(
-          'An administrator did not approve this YubiKey. Please contact a DFX administrator. You can also register another YubiKey.',
-        ),
-        details: fingerprint,
-        primary: registerAnother,
-      };
-
-    case 'revoked':
-      return {
-        title: t('Your YubiKey was blocked'),
-        text: t(
-          'This YubiKey can no longer be used, for example because it was reported lost. Please contact a DFX administrator. You can also register another YubiKey.',
-        ),
-        details: fingerprint,
-        primary: registerAnother,
+        title: t('The confirmation was cancelled'),
+        text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
+        primary: { label: t('Try again'), onClick: gate.retryTouch },
+        secondary: addKey,
       };
 
     case 'wrong-key':
+      return gate.mode === 'webauthn'
+        ? {
+            title: t('This is not your registered YubiKey'),
+            text: t('The YubiKey you touched is not registered for your account. Use your registered YubiKey.'),
+            primary: { label: t('Try again'), onClick: gate.confirm },
+            secondary: addKey,
+          }
+        : {
+            title: t('This is not your registered YubiKey'),
+            text: t(
+              'The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.',
+            ),
+            primary: { label: t('Check again'), onClick: gate.retry },
+          };
+
+    case 'unsupported':
       return {
-        title: t('This is not your registered YubiKey'),
+        title: t('This browser cannot use your YubiKey'),
         text: t(
-          'The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.',
+          'Neither the DFX YubiKey app nor this browser can confirm your sign-in. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.',
         ),
-        details: gate.fingerprint && (
-          <Fingerprint label={t('Code of your registered YubiKey')} value={gate.fingerprint} />
-        ),
-        primary: { label: t('Check again'), onClick: gate.confirm },
+        details: allowApps,
+        primary: { label: t('Check again'), onClick: gate.retry },
       };
 
     case 'session-expired':
@@ -189,6 +165,14 @@ function useStepContent(gate: Gate): StepContent | undefined {
           return {
             title: t('The YubiKey could not be registered'),
             text: t('This YubiKey could not be registered. It may not be set up for DFX yet. Please contact DFX IT.'),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+        case 'not-yubikey':
+          return {
+            title: t('This is not a genuine YubiKey'),
+            text: t(
+              'Only a YubiKey can be used for the staff area. Other security keys and passkeys saved in a browser or on a phone are not accepted. Use your YubiKey.',
+            ),
             primary: { label: t('Try again'), onClick: gate.retry },
           };
         case 'already-registered':
@@ -282,14 +266,5 @@ function GateScreen({ gate }: { gate: Gate }): JSX.Element {
         />
       )}
     </section>
-  );
-}
-
-function Fingerprint({ label, value }: { label: string; value: string }): JSX.Element {
-  return (
-    <div className="w-full rounded bg-dfxGray-300 px-4 py-3 text-left">
-      <p className="text-xs text-dfxGray-800">{label}</p>
-      <code className="block break-all text-sm font-semibold text-dfxBlue-800 select-all">{value}</code>
-    </div>
   );
 }
