@@ -186,7 +186,6 @@ function detail(overrides: Partial<UserDataDetail> = {}): UserDataDetail {
     kycStatus: 'Completed',
     kycLevel: 50,
     depositLimit: 100000,
-    wallet: { name: 'DFX' },
     firstname: 'Ada',
     surname: 'Example',
     birthday: '1980-01-01',
@@ -237,7 +236,7 @@ describe('UserDataPanel', () => {
 
     expect(rowValue('UserData', 'created')).toBe('dt:2025-07-01T21:20:33.000Z');
     expect(rowValue('UserData', 'kycLevel')).toBe('50');
-    expect(rowValue('UserData', 'wallet')).toBe('DFX');
+    expect(within(screen.getByRole('region', { name: 'UserData' })).queryByText('wallet')).toBeNull();
     expect(rowValue('Personal Data', 'firstname / surname')).toBe('Ada Example');
     expect(rowValue('Personal Data', 'street / houseNumber')).toBe('-');
     expect(rowValue('Personal Data', 'birthday')).toBe('b:1980-01-01');
