@@ -20,8 +20,13 @@
 # branch (for example with a pull_request or push trigger) that posts the status `Release gate (main)` = success with
 # the token of GitHub Actions, so with the same source as this gate. The test above sees only the files of the branch it
 # runs on. Against that the admin settings of CONTRIBUTING.md ("Test and review protocol") require, besides the status
-# with source GitHub Actions, a ruleset "Require workflows to pass" pinned to this file on the default branch. Where that
-# ruleset is not available, the gate does not hold against a forged status.
+# with source GitHub Actions, a ruleset "Require workflows to pass" pinned to this file on the default branch: its run on
+# the release pull request's own pull_request event into main judges from the reviewed file and its job fails while
+# stage 3 does not hold, so that run, not the status, carries the verdict. Where that ruleset is not available, the gate
+# does not hold against a forged status. Gap: on a pull request into main that is no release pull request every job here
+# is skipped (no runner before Review 1), which a required workflow counts as passed; only the rule that a person merges
+# into main holds such a pull request with a forged status, until the owner allows a fail-closed run for every pull
+# request into main.
 #
 # What passes, for the head SHA of the release pull request (head branch staging of this repository, base main):
 # - every heavy suite of the A38 row of this repository has a successful run started by hand (workflow_dispatch) on

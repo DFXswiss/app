@@ -1818,8 +1818,15 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   Actions, so with the same source as the gate. `scripts/checks/ci-start-rule.test.mjs` fails every workflow but the
   gate that can write commit statuses, but it sees only the files of the branch it runs on. Against a forged status the
   admin settings below require, besides the status with the source GitHub Actions, a ruleset "Require workflows to pass"
-  pinned to `.github/workflows/release-gate-main.yml` on the default branch: that run judges from the reviewed file and
-  fails while the gate fails. Where that ruleset is not available, the gate does not hold against a forged status.
+  pinned to `.github/workflows/release-gate-main.yml` on the default branch: on every `pull_request` event of the release
+  pull request into `main` (release pull requests keep their checks without Review 1) that run judges from the reviewed
+  file, and its job fails while stage 3 does not hold, so the verdict is carried by that run, not by a status anyone
+  could post. Where that ruleset is not available, the gate does not hold against a forged status. One gap stays: on a
+  pull request into `main` that is no release pull request the gate's jobs are skipped (the CI start rule allows no
+  runner there before Review 1), and a required workflow whose jobs are all skipped counts as passed, so such a pull
+  request with a forged status is held only by the rule that only a person merges into `main`. Closing it needs the
+  owner's narrow exception named under [Branches and environments](#branches-and-environments): a fail-closed run of
+  seconds for every pull request into `main`.
 - **Admin settings of `main`** (an admin of the repository sets them; the A38 standard lists them per repository):
   the required checks `Release gate (main)` (source GitHub Actions), `Lint and Markdown format` and `Build and test`;
   a ruleset "Require workflows to pass" with `.github/workflows/release-gate-main.yml` of the default branch; a pull
