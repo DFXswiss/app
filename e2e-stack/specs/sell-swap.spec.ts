@@ -79,7 +79,12 @@ import {
   type QuoteForFeeDisclosure,
   type QuoteRequestExpectation,
 } from './fixtures/quote-fees';
-import { createInvitationWallet, expectInviteKey, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
+import {
+  createInvitationWallet,
+  expectInviteKey,
+  expectWalletInvitation,
+  storedInviteKey,
+} from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an

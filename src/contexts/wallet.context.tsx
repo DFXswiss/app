@@ -456,7 +456,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // Without the DFX API keeping it: the passkey wallet's own account has signed in with the invitation, and the API
     // has decided on it, so the open wallet no longer signs in for it alone. Any other sign-in is another account and
     // leaves the passkey wallet's due.
-    if (!isPendingInviteOn() && wallet === WalletType.PASSKEY && appParams.invite) markInviteDelivered(appParams.invite);
+    if (!isPendingInviteOn() && wallet === WalletType.PASSKEY && appParams.invite)
+      markInviteDelivered(appParams.invite);
     return session;
   }
 

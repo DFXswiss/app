@@ -5,8 +5,8 @@
 const mockReadBalances = jest.fn();
 let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockchains?: string[] };
 let mockAuth: { isInitialized: boolean; session?: { account: number } };
-// the pending-invite requests of walletPendingInvite stay unanswered here
-const mockCall = jest.fn(() => new Promise(() => undefined));
+// the pending-invite requests of walletPendingInvite stay unanswered here (set in beforeEach: Jest resets mocks)
+const mockCall = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
@@ -78,6 +78,7 @@ function storedQueryParams(): AppParams | undefined {
 describe('AppHandlingContextProvider account-changing link parameters', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCall.mockImplementation(() => new Promise(() => undefined));
     localStorage.clear();
     sessionStorage.clear();
     window.history.pushState({}, '', '/');

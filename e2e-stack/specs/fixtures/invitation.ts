@@ -47,9 +47,7 @@ export async function storedInviteKey(page: Page): Promise<string | null> {
 // Waits until the app has handed the invite of its link to the DFX API and kept the key, and checks that the device
 // keeps no invite; returns the key.
 export async function expectInviteKey(page: Page): Promise<string> {
-  await expect
-    .poll(async () => (await storedInviteKey(page)) ?? '', { timeout: 20000 })
-    .toMatch(/^[A-Za-z0-9_-]{43}$/);
+  await expect.poll(async () => (await storedInviteKey(page)) ?? '', { timeout: 20000 }).toMatch(/^[A-Za-z0-9_-]{43}$/);
   expect(await storedInvite(page)).toBeUndefined();
   expect(await page.evaluate(() => window.localStorage.getItem('dfx.srv.deliveredInvite'))).toBeNull();
   return (await storedInviteKey(page)) as string;

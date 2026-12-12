@@ -646,7 +646,12 @@ describe('WalletContextProvider public API', () => {
       const { result } = await ready();
 
       await act(async () => {
-        await result.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, jest.fn().mockResolvedValue('sig'));
+        await result.current.login(
+          WalletType.PASSKEY,
+          'address',
+          Blockchain.BITCOIN,
+          jest.fn().mockResolvedValue('sig'),
+        );
       });
 
       expect(mockAuthenticate).not.toHaveBeenCalled();
@@ -687,8 +692,9 @@ describe('WalletContextProvider public API', () => {
       expect(mockInviteRedeemed).toHaveBeenCalledWith(KEY);
     });
 
-    it('keeps the key when the sign-in fails', async () => {
+    it('keeps the key and the earlier session when the sign-in fails', async () => {
       mockAuthenticateWithChallenge.mockRejectedValueOnce(new Error('authentication failed'));
+      localStorage.setItem(SESSION_KEY, 'earlier-session');
       const { result } = await ready();
 
       await act(async () => {
@@ -698,6 +704,9 @@ describe('WalletContextProvider public API', () => {
       });
 
       expect(mockInviteRedeemed).not.toHaveBeenCalled();
+      // the passkey wallet keeps the DFX session that existed before the failed sign-in
+      expect(mockUpdateSession).toHaveBeenCalledWith('earlier-session');
+      localStorage.removeItem(SESSION_KEY);
     });
 
     it('signs in through the SDK as before without a key', async () => {
@@ -706,7 +715,12 @@ describe('WalletContextProvider public API', () => {
       const { result } = await ready();
 
       await act(async () => {
-        await result.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, jest.fn().mockResolvedValue('sig'));
+        await result.current.login(
+          WalletType.PASSKEY,
+          'address',
+          Blockchain.BITCOIN,
+          jest.fn().mockResolvedValue('sig'),
+        );
       });
 
       expect(mockAuthenticate.mock.calls[0][4]).toBe('Partner');
@@ -720,7 +734,12 @@ describe('WalletContextProvider public API', () => {
       const { result } = await ready();
 
       await act(async () => {
-        await result.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, jest.fn().mockResolvedValue('sig'));
+        await result.current.login(
+          WalletType.PASSKEY,
+          'address',
+          Blockchain.BITCOIN,
+          jest.fn().mockResolvedValue('sig'),
+        );
       });
 
       expect(mockAuthenticate).toHaveBeenCalled();

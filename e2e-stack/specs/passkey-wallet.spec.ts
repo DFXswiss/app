@@ -1404,9 +1404,9 @@ test.describe('Passkey wallet through an invitation link', () => {
       await expect(inAppPage.getByText('Open this page in your browser')).toBeVisible({ timeout: 30_000 });
       // the address bar no longer shows the invitation: the DFX API keeps it, the in-app browser only its key
       expect(new URL(inAppPage.url()).searchParams.get('invite')).toBeNull();
-      await expect.poll(async () => (await storedInviteKey(inAppPage)) ?? '', { timeout: 20_000 }).toMatch(
-        INVITE_KEY_FORMAT,
-      );
+      await expect
+        .poll(async () => (await storedInviteKey(inAppPage)) ?? '', { timeout: 20_000 })
+        .toMatch(INVITE_KEY_FORMAT);
       await inAppPage.getByRole('button', { name: 'Copy link' }).click();
       await expect(inAppPage.getByRole('button', { name: 'Copied' })).toBeVisible();
       const copied = await inAppPage.evaluate(() => (window as unknown as { __copiedLink?: string }).__copiedLink);

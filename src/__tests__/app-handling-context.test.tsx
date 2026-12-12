@@ -849,6 +849,27 @@ describe('AppHandlingContextProvider', () => {
         expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(NEW_KEY);
       });
 
+      it('sends the invite of a widget only once when its parameters are read again', async () => {
+        answer();
+        const options = { isWidget: true, params: { invite: 'Partner' } };
+        const result = await renderProvider(options);
+        await settle();
+
+        // the session starts again, so the parameters are read again
+        mockSession = { ...mockSession, isInitialized: false };
+        await act(async () => {
+          result.rerender(provider(options));
+        });
+        mockSession = { ...mockSession, isInitialized: true };
+        await act(async () => {
+          result.rerender(provider(options));
+        });
+        await settle();
+
+        expect(ctx.params.invite).toBe('Partner');
+        expect(mockCall).toHaveBeenCalledTimes(1);
+      });
+
       it('is effective only together with walletInvitation', async () => {
         FeatureFlags.walletInvitation = false;
         localStorage.setItem(INVITE_KEY_KEY, KEY);
