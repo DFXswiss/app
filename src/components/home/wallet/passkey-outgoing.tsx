@@ -1,8 +1,10 @@
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
 
 export const OUTGOING_HEADING = 'Outgoing payments';
+export const CANCEL_PAYMENT = 'Cancel payment';
 // wallet-api's status of a payment it received, in the words of the wallet. The app keeps no payment state of its own:
 // what it shows here is the account answer (`outgoing`, `unresolvedPayment`).
 export const OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], string> = {
@@ -11,16 +13,34 @@ export const OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], string> = 
   confirmed: 'Confirmed',
   rejected: 'Refused by the Bitcoin network',
   failed: 'Could not be sent',
+  replaced: 'Cancelled',
 };
+export const CANCELLING_TITLE = 'Cancelling…';
+
+// The title of a payment: wallet-api's status, or the state of its cancellation while one is pending or done
+// (`cancellation` of the account answer, feature walletBitcoinCancel).
+export function outgoingTitle(row: WalletBitcoinOutgoing): string {
+  if (row.cancellation?.state === 'cancelled') return OUTGOING_TITLES.replaced;
+  if (row.cancellation?.state === 'pending') return CANCELLING_TITLE;
+  return OUTGOING_TITLES[row.status];
+}
+
+// Whether the app offers Cancel payment for a row: wallet-api decides (`cancellable`), the switch decides whether the
+// entry exists at all.
+export function offersCancel(row: WalletBitcoinOutgoing): boolean {
+  return FeatureFlags.walletBitcoinCancel && row.cancellable === true;
+}
 
 // The payments wallet-api still sends, or that ended without reaching the chain in the last days. A confirmed payment
-// is in the history already and is left out here.
+// is in the history already and is left out here, and so is a cancelling replacement: its payment shows its state.
 export function shownOutgoing(
   unresolved: WalletBitcoinOutgoing | undefined,
   outgoing: WalletBitcoinOutgoing[],
 ): WalletBitcoinOutgoing[] {
-  const rows = outgoing.filter((row) => row.status !== 'confirmed');
-  if (unresolved && !rows.some((row) => row.txid === unresolved.txid)) rows.unshift(unresolved);
+  const rows = outgoing.filter((row) => row.status !== 'confirmed' && !row.replacesTxid);
+  if (unresolved && !unresolved.replacesTxid && !rows.some((row) => row.txid === unresolved.txid)) {
+    rows.unshift(unresolved);
+  }
   return rows;
 }
 
@@ -28,10 +48,12 @@ export default function PasskeyOutgoing({
   unresolved,
   outgoing,
   onOpen,
+  onCancel,
 }: {
   unresolved?: WalletBitcoinOutgoing;
   outgoing: WalletBitcoinOutgoing[];
   onOpen: (txid: string) => void;
+  onCancel?: (txid: string) => void;
 }): JSX.Element | null {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
@@ -49,13 +71,24 @@ export default function PasskeyOutgoing({
               onClick={() => onOpen(row.txid)}
             >
               <span className="min-w-0">
-                <b className="block font-semibold">{t(OUTGOING_TITLES[row.status])}</b>
+                <b className="block font-semibold">{t(outgoingTitle(row))}</b>
                 <span className="block truncate font-mono text-sm leading-[1.43] text-dfxBlue-400">
                   {shortMiddle(row.destination)}
                 </span>
               </span>
               <span className="shrink-0 text-right">-{formatBtc(row.amount)}</span>
             </button>
+            {onCancel && offersCancel(row) && (
+              <div className="px-4 pb-3">
+                <button
+                  type="button"
+                  className="min-h-[44px] rounded-lg border border-dfxGray-500 px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                  onClick={() => onCancel(row.txid)}
+                >
+                  {t(CANCEL_PAYMENT)}
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
