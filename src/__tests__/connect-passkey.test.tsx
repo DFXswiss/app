@@ -20,22 +20,37 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate:
 let mockParams: { txid?: string } = {};
 // The page the form shows on: /login by default; the wallet-page cases set a /wallet path.
 let mockPathname = '/login';
+// The history state of the page: Cancel payment of the home screen hands `{ cancel: true }` to the transaction page.
+let mockState: unknown = null;
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: () => mockParams,
-  useLocation: () => ({ pathname: mockPathname }),
+  useLocation: () => ({ pathname: mockPathname, search: '', state: mockState }),
 }));
 
 jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
   __esModule: true,
-  default: ({ txid, onBack }: { txid: string; onBack: () => void }) => (
-    <div data-testid="tx-detail">
-      {txid}
-      <button type="button" onClick={onBack}>
-        tx-back
-      </button>
-    </div>
-  ),
+  // Like the real page, it reads startCancel once, when it mounts.
+  default: function MockTxDetail({
+    txid,
+    onBack,
+    startCancel,
+  }: {
+    txid: string;
+    onBack: () => void;
+    startCancel?: boolean;
+  }) {
+    const started = jest.requireActual('react').useRef(startCancel);
+    return (
+      <div data-testid="tx-detail">
+        {txid}
+        {started.current ? ' start-cancel' : ''}
+        <button type="button" onClick={onBack}>
+          tx-back
+        </button>
+      </div>
+    );
+  },
 }));
 
 jest.mock('@dfx.swiss/wallet', () => ({
@@ -283,10 +298,57 @@ describe('ConnectPasskey', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockParams = {};
+    mockState = null;
     setOpenPasskey(undefined);
     setWalletLockReason(undefined);
     mockClaim.mockResolvedValue('acquired');
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
+  });
+
+  describe('the hand-off of Cancel payment from the home screen', () => {
+    beforeEach(() => {
+      mockParams = { txid: 'abc' };
+      mockPathname = '/wallet/tx/abc';
+      mockState = { cancel: true };
+      // As the router does: a replace with `state: null` takes the state out of the history entry.
+      mockNavigate.mockImplementation((_to: unknown, options?: { replace?: boolean; state?: unknown }) => {
+        if (options?.replace) mockState = options.state ?? null;
+      });
+    });
+
+    afterEach(() => {
+      mockPathname = '/login';
+      mockNavigate.mockReset();
+    });
+
+    it('opens the review on the transaction page of an open wallet once and takes it out of the history', async () => {
+      setOpenPasskey(session());
+      renderPasskey();
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc start-cancel');
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
+      expect(mockState).toBeNull();
+    });
+
+    it('shows another transaction as a new page, without the review of the one before', async () => {
+      setOpenPasskey(session());
+      renderPasskey();
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc start-cancel');
+      // A history jump to another transaction page: same route, another txid.
+      mockParams = { txid: 'def' };
+      mockPathname = '/wallet/tx/def';
+      act(() => setOpenPasskey(session()));
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('def');
+      expect(screen.getByTestId('tx-detail')).not.toHaveTextContent('start-cancel');
+    });
+
+    it('opens no review after a login: the history entry lost it before the page was shown', async () => {
+      mockLogin.mockResolvedValue(session());
+      await renderReady();
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
+      await click('Log in');
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(screen.getByTestId('tx-detail')).not.toHaveTextContent('start-cancel');
+    });
   });
 
   describe('lock, sign-out and one tab (M-07)', () => {
