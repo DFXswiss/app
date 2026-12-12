@@ -185,6 +185,53 @@ Wenn weitere Einträge gerade geladen werden, siehst du Platzhalter. Falls das L
 
 ![Hinweis beim fehlgeschlagenen Laden weiterer Transaktionen und Schaltfläche Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-error-chromium-darwin.png)
 
+### Zusammengeführter Verlauf mit Belegen
+
+Mit dem Schalter `walletBusinessHistory` (heute nur in Develop und lokal an) zeigt **History** den Verlauf, den
+wallet-api zusammenführt: Käufe, Verkäufe, Tausche, Bankeinzahlungen, Auszahlungen aus dem Guthaben in EUR und CHF
+(**Bank payout**) und die Blockchain-Transaktionen der Wallet. Ein Tausch steht als ein Eintrag mit beiden Beträgen da;
+eine Bankeinzahlung, die DFX noch keinem Auftrag zuordnen konnte, heisst **Unassigned bank deposit**. Ist das DFX-Konto
+nicht mit der Wallet verknüpft, enthält der Verlauf nur die Transaktionen der Wallet selbst, und ein Hinweis über der
+Liste sagt das.
+
+Die Verknüpfung entsteht einmal, bei der DFX-Anmeldung, die es ohnehin gibt: Meldest du dich mit dieser Wallet für einen
+Kauf oder Verkauf bei DFX an, lässt die App DFX mit derselben Anmeldung einen Lesezugriff auf den Transaktionsverlauf
+deines DFX-Kontos ausstellen und gibt nur diesen Zugriff an wallet-api weiter. Es gibt keine zweite Anmeldung und keine
+eigene Zustimmungsseite; unter dem Hinweis einer nie verknüpften Wallet steht, wann und was verknüpft wird. Der Zugriff
+kann kein Geld bewegen und dein Konto nicht ändern. Nimmt wallet-api den Zugriff nicht an, widerruft die App ihn sofort
+wieder bei DFX. Wird die Verknüpfung gerade entfernt, ist sie entfernt oder hat DFX sie abgelehnt, sagt der Hinweis das,
+und eine spätere Anmeldung stellt sie nicht von selbst wieder her. Wiederherstellungswörter, Schlüssel und Passwort
+bleiben auf dem Gerät. Danach steht über der Liste, dass das DFX-Konto verknüpft ist.
+
+Ausstehende, laufende und nicht zugeordnete Einträge sind gelb mit ihrem Zustand markiert; fehlgeschlagene und
+zurückerstattete Einträge nennen ihren Zustand rot. Ein Kauf, Verkauf, Tausch oder eine Auszahlung, die fehlschlug oder
+zurückkam, zeigt den Betrag, der bezahlt wurde; was zurückkam, steht auf ihrer Seite unter **Returned to you**. Eine
+zurückerstattete Bankeinzahlung zeigt beide Beträge, die Einzahlung und die Rückzahlung an den Absender.
+
+Unter der Liste lädt **Export for CoinTracking (CSV)** alle abgeschlossenen Einträge als CSV-Datei für CoinTracking.
+**Export without the DFX account (CSV)** lässt die Käufe, Verkäufe, Tausche und Empfehlungsprämien weg, die der
+CoinTracking-Export des DFX-Kontos schon enthält, damit nichts doppelt gezählt wird.
+
+![Zusammengeführter Verlauf mit einem Tausch, einem ausstehenden Kauf, einer nicht zugeordneten Einzahlung und den CoinTracking-Exporten](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-history-chromium-linux.png)
+
+Ein Eintrag öffnet seine eigene Seite mit Status, Zeiten, Beträgen, Gebühren, Kursen, Zahlungsart, DFX-Referenz und
+den Blockchain-Transaktionen; bei einem Geschäft von DFX auch mit dem DFX-Status und seinem Grund, zum Beispiel
+**KYC required**. **Download receipt (PDF)** lädt den Beleg in der Währung der Wallet und der Sprache der
+Seite. Kann wallet-api keinen Beleg erstellen, nennt die Seite den Grund, zum Beispiel einen fehlenden Kurs.
+
+![Seite eines Tauschs mit Gebühren, Kurs, Zeiten und beiden Blockchain-Transaktionen](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-detail-swap-chromium-linux.png)
+
+Ein Eintrag des Guthabens in EUR und CHF nennt als DFX-Referenz die Auftragsnummer bei DFX und zeigt unter **Balance
+movements** die Bewegungen des Guthabens, die zu ihm gehören, mit Art, Betrag und Buchungszeit; bei einer
+zurückgekommenen Auszahlung zum Beispiel die Reservierung, die gesendete und die zurückgekommene Auszahlung.
+
+![Seite einer zurückgekommenen Auszahlung mit dem Betrag, der zurückkam, der Auftragsnummer und den Bewegungen des Guthabens](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-detail-payout-returned-chromium-linux.png)
+
+Die Seite einer zurückerstatteten Bankeinzahlung zeigt beide Beträge so, wie wallet-api sie nennt: die Einzahlung und
+den Betrag, der an den Absender zurückging, mit dem DFX-Status und seinem Grund.
+
+![Seite einer zurückerstatteten Bankeinzahlung mit der Einzahlung, der Rückzahlung an den Absender und dem DFX-Status](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-detail-deposit-returned-chromium-linux.png)
+
 ## Bitcoin empfangen oder per Banküberweisung kaufen
 
 Wähle in der Wallet **Receive**, um deine Bitcoin-Adresse mit QR-Code zu öffnen. Mit **Copy** kopierst du die
