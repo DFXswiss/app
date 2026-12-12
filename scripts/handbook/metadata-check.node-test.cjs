@@ -114,7 +114,7 @@ test('the default known orphans are these four, and nothing else', () => {
   assert.deepEqual(checkMetadata({ metadata, groups: new Set(), specs: new Set(KNOWN_ORPHANS) }), []);
 });
 
-test('screenshotSpecs finds the specs under e2e/ and e2e/synpress/ that take screenshots', () => {
+test('screenshotSpecs finds the specs directly under e2e/ that take screenshots', () => {
   withRepo(
     {
       metadata: {},
@@ -124,12 +124,21 @@ test('screenshotSpecs finds the specs under e2e/ and e2e/synpress/ that take scr
         'e2e/plain.spec.ts': "await page.goto('/');",
         'e2e/helper.ts': "await expect(page).toHaveScreenshot('x.png');",
         'e2e/nested.spec.ts/keep.txt': '',
-        'e2e/synpress/wallet.spec.ts': "await expect(page).toHaveScreenshot('w.png');",
+        'e2e/nested/wallet.spec.ts': "await expect(page).toHaveScreenshot('w.png');",
       },
     },
-    (root) => assert.deepEqual([...screenshotSpecs(root)].sort(), ['buy', 'sell', 'wallet']),
+    (root) => assert.deepEqual([...screenshotSpecs(root)].sort(), ['buy', 'sell']),
   );
   withRepo({ metadata: {} }, (root) => assert.deepEqual([...screenshotSpecs(root)], []));
+});
+
+test('screenshotSpecs finds nothing in a repository without e2e/', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'handbook-metadata-'));
+  try {
+    assert.deepEqual([...screenshotSpecs(root)], []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('main fails with one line per problem and passes a complete registration', () => {

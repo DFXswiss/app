@@ -51,19 +51,12 @@ next-env.d.ts
 # local agent instructions (never committed)
 CLAUDE.md
 
-# Synpress cache and test results
-.cache-synpress/
-e2e/synpress-results/
-synpress-report/
-
 # Debug screenshots (visual regression baselines in e2e/screenshots/ are kept)
 e2e/screenshots/debug/
 
 # Process ID files
 *.pid
 
-# Chrome for testing (installed via @puppeteer/browsers)
-/chrome/
 playwright-report-local/
 
 # Handbook build scratch (isolated marked install + generated site)

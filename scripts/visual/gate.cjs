@@ -5,7 +5,7 @@
 // The CI gate (Playwright project `chromium`) is every spec directly under e2e/ whose own source takes a
 // screenshot, except the specs in e2e/visual/live-backend-specs.json: those need a running DFX API and
 // are listed there one by one with the reason. Everything else is project `local`, which runs only by
-// hand. e2e/synpress/ has its own config. A gate spec takes `test` from e2e/visual/fixtures.ts, which
+// hand. A gate spec takes `test` from e2e/visual/fixtures.ts, which
 // answers pictures of other hosts; gateSpecs() refuses one that takes it from '@playwright/test'.
 
 const fs = require('fs');
