@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 
 /**
  * Test-only BIP39 mnemonic for signature-login wallets (testWallet / loginAs).
@@ -122,6 +122,16 @@ export const TEST_COUNTERPARTY_IBAN = requireValidTestIban('TEST_COUNTERPARTY_IB
 
 if (TEST_COUNTERPARTY_IBAN === TEST_IBAN) {
   throw new Error('TEST_COUNTERPARTY_IBAN must differ from TEST_IBAN');
+}
+
+/**
+ * A fresh synthetic Swiss IBAN with the non-bank clearing number 00000, for a case that approves its bank data:
+ * an approved IBAN belongs to one account only, so such a case never uses the shared TEST_IBAN.
+ */
+export function syntheticSwissIban(): string {
+  const bban = `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`;
+  const checkDigits = (98n - (BigInt(`${bban}121700`) % 97n)).toString().padStart(2, '0');
+  return `CH${checkDigits}${bban}`;
 }
 
 /**

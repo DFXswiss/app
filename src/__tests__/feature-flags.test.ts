@@ -125,6 +125,7 @@ describe('exactFeatureFlags', () => {
       languageFromAccount: false,
       walletBitcoinCancel: false,
       staffHardwareKey: false,
+      complianceCustomerBankData: true,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -152,6 +153,7 @@ describe('checkedFeatureFlags', () => {
       languageFromAccount: true,
       walletBitcoinCancel: true,
       staffHardwareKey: true,
+      complianceCustomerBankData: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -174,6 +176,7 @@ describe('checkedFeatureFlags', () => {
       languageFromAccount: true,
       walletBitcoinCancel: true,
       staffHardwareKey: true,
+      complianceCustomerBankData: false,
     });
     expect(flags).not.toBe(config);
   });
@@ -299,6 +302,13 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletReload to true or false',
     ],
     [
+      'a configuration without the compliance customer bank data switch',
+      Object.fromEntries(
+        FEATURE_FLAG_NAMES.filter((name) => name !== 'complianceCustomerBankData').map((name) => [name, true]),
+      ),
+      'Feature configuration of test does not set complianceCustomerBankData to true or false',
+    ],
+    [
       'a switch that is not true or false',
       {
         serviceNotice: 'true',
@@ -388,6 +398,7 @@ describe('checkedFeatureFlags', () => {
         walletTradePages: true,
         walletCustomFee: true,
         languageFromAccount: true,
+        complianceCustomerBankData: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',

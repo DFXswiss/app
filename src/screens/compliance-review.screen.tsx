@@ -72,11 +72,15 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // Only the clerk's latest file request (view or download) may apply its answer. An account change
   // invalidates every request still in flight.
   const fileRequestRef = useRef(0);
+  // Raised on every account switch. A bank data decision whose answer arrives after a switch (also A → B → A) must
+  // not show its error on the account now open.
+  const accountSwitchRef = useRef(0);
   if (userDataId !== shownId) {
     setShownId(userDataId);
     setData(undefined);
     setError(undefined);
     setIsLoading(true);
+    accountSwitchRef.current += 1;
     // A customer's file must never stay open next to another customer's account
     setPreview(undefined);
     fileRequestRef.current += 1;
@@ -261,58 +265,34 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
   }
 
-  async function handleBankDataApprove(bankDataId: number, clerk: string): Promise<void> {
+  // One audited operation: PUT bankData/:id writes the decision and its KYC log entry, with the clerk of the session,
+  // in one database transaction, so the screen sends no log of its own.
+  async function decideBankData(
+    bankDataId: number,
+    decision: { manualApproved: boolean; approved: boolean; status: string },
+    fallbackError: string,
+  ): Promise<void> {
+    const attempt = accountSwitchRef.current;
+    const startedOn = routeIdRef.current;
     setIsSaving(true);
     setError(undefined);
     try {
-      await updateBankData(bankDataId, { manualApproved: true, approved: true, status: 'Completed' });
-      if (userDataId) {
-        await createKycLog(
-          +userDataId,
-          buildKycLogMessage({
-            description: 'BankData',
-            clerk,
-            results: [
-              { table: 'bankData', column: 'approved', value: 'true' },
-              { table: 'bankData', column: 'manualApproved', value: 'true' },
-              { table: 'bankData', column: 'status', value: 'Completed' },
-            ],
-          }),
-        );
-      }
-      await loadData();
+      await updateBankData(bankDataId, decision);
+      // reload only the account the decision was made on, also when the clerk came back to it (A → B → A)
+      if (routeIdRef.current === startedOn) await loadData();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error approving');
+      if (accountSwitchRef.current === attempt) setError(e instanceof Error ? e.message : fallbackError);
     } finally {
       setIsSaving(false);
     }
   }
 
-  async function handleBankDataReject(bankDataId: number, clerk: string): Promise<void> {
-    setIsSaving(true);
-    setError(undefined);
-    try {
-      await updateBankData(bankDataId, { manualApproved: false, approved: false, status: 'Failed' });
-      if (userDataId) {
-        await createKycLog(
-          +userDataId,
-          buildKycLogMessage({
-            description: 'BankData',
-            clerk,
-            results: [
-              { table: 'bankData', column: 'approved', value: 'false' },
-              { table: 'bankData', column: 'manualApproved', value: 'false' },
-              { table: 'bankData', column: 'status', value: 'Failed' },
-            ],
-          }),
-        );
-      }
-      await loadData();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error rejecting');
-    } finally {
-      setIsSaving(false);
-    }
+  async function handleBankDataApprove(bankDataId: number): Promise<void> {
+    await decideBankData(bankDataId, { manualApproved: true, approved: true, status: 'Completed' }, 'Error approving');
+  }
+
+  async function handleBankDataReject(bankDataId: number): Promise<void> {
+    await decideBankData(bankDataId, { manualApproved: false, approved: false, status: 'Failed' }, 'Error rejecting');
   }
 
   async function handleSetKycStatusCheck(): Promise<void> {
