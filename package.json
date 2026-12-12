@@ -70,7 +70,7 @@
     "react-icons": "^5.5.0",
     "react-lazy-load-image-component": "^1.6.3",
     "react-qr-code": "^2.0.11",
-    "react-router-dom": "^6.10.0",
+    "react-router-dom": "^7.18.7",
     "react-scripts": "5.0.1",
     "reactflow": "^11.11.4",
     "stream-browserify": "^3.0.0",
@@ -223,7 +223,8 @@
   "jest": {
     "moduleNameMapper": {
       "^src/(.*)$": "<rootDir>/src/$1",
-      "^maplibre-gl$": "<rootDir>/src/__mocks__/maplibre-gl.ts"
+      "^maplibre-gl$": "<rootDir>/src/__mocks__/maplibre-gl.ts",
+      "^react-router/dom$": "<rootDir>/node_modules/react-router/dist/development/dom-export.js"
     },
     "transform": {
       "^(?!.*\\.(js|jsx|mjs|cjs|ts|tsx|css|json)$)": "<rootDir>/scripts/jest/file-transform.js"

@@ -23,7 +23,7 @@ import SitemapScreen from '../screens/sitemap.screen';
 describe('Sitemap personal-iban navigation', () => {
   it('lists the partner onboarding-fee screen', () => {
     render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <SitemapScreen />
       </MemoryRouter>,
     );
@@ -43,7 +43,7 @@ describe('Sitemap personal-iban navigation', () => {
 
     function renderSitemap(): void {
       render(
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <SitemapScreen />
         </MemoryRouter>,
       );
@@ -76,7 +76,7 @@ describe('Sitemap personal-iban navigation', () => {
 
     function renderSitemap(): void {
       render(
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <SitemapScreen />
         </MemoryRouter>,
       );
@@ -107,10 +107,7 @@ describe('Sitemap personal-iban navigation', () => {
 
   it('carries only personal-iban into the Buy link', () => {
     render(
-      <MemoryRouter
-        initialEntries={['/sitemap?personal-iban=frick&mail=customer@example.com']}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-      >
+      <MemoryRouter initialEntries={['/sitemap?personal-iban=frick&mail=customer@example.com']}>
         <SitemapScreen />
       </MemoryRouter>,
     );

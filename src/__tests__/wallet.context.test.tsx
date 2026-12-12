@@ -153,7 +153,7 @@ jest.mock('../components/url-login-gate', () => ({
 
 import { Blockchain } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import {
   supportsBlockchain,
@@ -215,6 +215,8 @@ describe('useWalletContext', () => {
 describe('WalletContextProvider', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // router.navigate() returns a promise in React Router 7.
+    mockNavigate.mockResolvedValue(undefined);
     mockSession.isInitialized = false;
     mockSession.isLoggedIn = false;
     mockParams.isInitialized = false;

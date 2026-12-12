@@ -564,6 +564,58 @@ test.describe('Cross-cutting', () => {
       await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible({ timeout: 15000 });
     });
 
+    // An absolute http(s) or protocol-relative redirect of another origin opens only its path in the app
+    // (redirectTarget in wallet.context.tsx); the customer never leaves the app's origin.
+    for (const { name, redirect } of [
+      { name: 'an absolute URL of another origin', redirect: 'https://other.example/settings' },
+      { name: 'a protocol-relative URL of another origin', redirect: '//other.example/settings' },
+      { name: 'an absolute URL with surrounding spaces', redirect: '  https://other.example/settings  ' },
+    ]) {
+      test(`redirect param with ${name} opens its path in the app and is stripped`, async ({ page, baseURL }) => {
+        const user = await createUser({ tag: 'cc-redir-abs', language: 'EN' });
+        const appOrigin = new URL(baseURL ?? '').origin;
+
+        await page.goto(`/?session=${encodeURIComponent(user.jwt)}&redirect=${encodeURIComponent(redirect)}`);
+        await page.waitForLoadState('domcontentloaded');
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `redirect=${JSON.stringify(redirect)} with valid session should land on /settings`,
+            timeout: 20000,
+          })
+          .toBe('/settings');
+        expect(new URL(page.url()).origin, 'the redirect must not leave the app origin').toBe(appOrigin);
+        expect(await authToken(page), 'the session must be set').toBe(user.jwt);
+        await expectParamStripped(page, 'session');
+        await expectParamStripped(page, 'redirect');
+        await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+      });
+    }
+
+    // The router refuses a redirect with another scheme; wallet.context.tsx catches the rejection, so the
+    // customer stays on the landing page, logged in, without an unhandled rejection and without running the script.
+    test('redirect param with a javascript: URL stays on the landing page without a page error', async ({ page }) => {
+      const user = await createUser({ tag: 'cc-redir-js', language: 'EN' });
+      const { pageErrors } = attachPageErrorCollectors(page);
+      const dialogs: string[] = [];
+      page.on('dialog', async (dialog) => {
+        dialogs.push(dialog.message());
+        await dialog.dismiss();
+      });
+
+      await gotoWithSession(page, '/?redirect=' + encodeURIComponent('javascript:alert(1)'), user.jwt);
+      await expectParamStripped(page, 'session');
+      await expectParamStripped(page, 'redirect');
+      // Give the post-login redirect step time to run (and to reject) before the assertions.
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(1500);
+
+      expect(normPath(new URL(page.url()).pathname), 'a javascript: redirect must keep the landing page').toBe('/');
+      expect(await authToken(page), 'the session must stay set').toBe(user.jwt);
+      expect(dialogs, 'the javascript: redirect must not run').toEqual([]);
+      expect(pageErrors, 'the refused redirect must not raise a page error').toEqual([]);
+      await expect(page.locator('img[alt="DFX"]')).toBeVisible({ timeout: 15000 });
+    });
+
     // A redirect target stored by an earlier visit must not be inherited by a separate session launch;
     // a launch that carries its own redirect-uri must still be able to close back to it.
     test('session launch does not inherit a redirect-uri stored by an earlier visit', async ({ page }) => {

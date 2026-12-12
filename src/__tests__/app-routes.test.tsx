@@ -116,7 +116,7 @@ function collectPaths(routes: RouteObject[]): string[] {
 
 async function load(path: string, url: string): Promise<Response> {
   const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => Promise<Response>;
-  return loader({ request: new Request(url), params: {} });
+  return loader({ request: new Request(url), url: new URL(url), params: {}, pattern: path, context: undefined });
 }
 
 describe('App routes', () => {
@@ -244,7 +244,14 @@ describe('App routes', () => {
 
     function loadUltraRoute(): unknown {
       const loader = findRoute(Routes as RouteObject[], 'wallet/ultra').loader as (args: LoaderFunctionArgs) => unknown;
-      return loader({ request: new Request('https://app.example/wallet/ultra'), params: {} });
+      const url = 'https://app.example/wallet/ultra';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/ultra',
+        context: undefined,
+      });
     }
 
     it('opens /wallet/ultra while the switch is on', () => {
@@ -391,7 +398,14 @@ describe('App routes', () => {
       const loader = findRoute(Routes as RouteObject[], 'support/debug').loader as (
         args: LoaderFunctionArgs,
       ) => unknown;
-      return loader({ request: new Request('https://app.example/support/debug'), params: {} });
+      const url = 'https://app.example/support/debug';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'support/debug',
+        context: undefined,
+      });
     }
 
     it('opens /support/debug while the switch is on', () => {

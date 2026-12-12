@@ -22,7 +22,7 @@ jest.mock('../contexts/balance.context', () => ({
 }));
 
 import { act, render } from '@testing-library/react';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { AppHandlingContextProvider } from '../contexts/app-handling.context';
 
 function fakeRouter(pathname: string): Router {
