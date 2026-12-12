@@ -33,8 +33,8 @@ import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 
-// The DFX order pages of the EUR and CHF balances (/fiat-balance?action=…&currency=…). The passkey wallet shows the
-// balances from wallet-api and opens this page after the DFX login. Each action is one order on the DFX API; the API
+// The DFX order pages of the EUR and CHF balances (/wallet/fiat-balance?action=…&currency=…). The passkey wallet shows
+// the balances from wallet-api and opens this page after the DFX login. Each action is one order on the DFX API; the API
 // decides whether it is allowed (KYC, limits, the available balance, the verified own bank account) and answers with a
 // code, which this page only shows.
 
