@@ -952,7 +952,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `HomeScreen` through a memory router. The app-handling fake stores redirect changes in memory and records
   setter calls. The test checks with jsdom sessionStorage that KYC entries remain after a return. A green run
   proves, against that harness, the login targets and that the fake redirect slot is left unchanged; for the
-  Onramper and Thorwallet pages it takes the page from the real feature tree. It does not prove
+  Onramper and Thorwallet pages it takes the page from the real feature tree, and the fake states whether the
+  page load brought the mode itself (`src/__tests__/app-handling-context.test.tsx` checks against the real context
+  that this comes from the address or the widget attribute and not from the stored parameters). It does not prove
   a real login, a real SDK session or user change, the real app-handling context, or the real interplay with the
   app router and navigation.
 - **The deleted-address unit test replaces the SDK user and session hooks and the app contexts.**

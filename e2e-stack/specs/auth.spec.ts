@@ -547,11 +547,10 @@ test.describe('Auth area e2e', () => {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
     await expectBuyFormOfLink(page, '250');
 
-    // /buy replaced the partner page: Back leaves the app instead of bouncing between `/` and /buy.
+    // /buy replaced the partner page: Back leaves the app instead of bouncing between `/` and /buy. The link was
+    // the first navigation of this page, so the entry before it is the blank start page.
     await page.goBack();
-    await page.waitForTimeout(2000);
-    expect(page.url()).not.toContain('/buy');
-    expect(page.url()).not.toContain('mode=onramper');
+    await expect.poll(() => page.url(), { timeout: 10000 }).toBe('about:blank');
   });
 
   test('/?mode=onramper sends a customer who is signed in with an address straight to /buy', async ({ page }) => {
@@ -564,6 +563,7 @@ test.describe('Auth area e2e', () => {
       completePersonalData: true,
     });
     await openScreen(page, '/buy', user.jwt);
+    const entriesBeforeLink = await page.evaluate(() => window.history.length);
 
     // The requested blockchain is one of the session: no wallet page.
     await page.goto('/?mode=onramper&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=250&lang=en');
@@ -571,10 +571,24 @@ test.describe('Auth area e2e', () => {
     await expectBuyFormOfLink(page, '250');
     await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toHaveCount(0);
 
+    // The skip replaced the entry of the link: the link added one history entry, not two, and Back returns to the
+    // /buy the customer came from instead of to a page that sends them forward again.
+    expect(await page.evaluate(() => window.history.length)).toBe(entriesBeforeLink + 1);
+    await page.goBack();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await expect(buySpendAmount(page)).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toHaveCount(0);
+
     // Without a blockchain in the link the session's address is enough.
     await page.goto('/?mode=onramper&asset-in=CHF&amount-in=120&lang=en');
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
     await expect(buySpendAmount(page)).toHaveValue('120', { timeout: 20000 });
+
+    // A later visit without parameters restores the stored mode: it shows the partner page and skips nothing.
+    await page.goto('/');
+    await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+    expect(normPath(new URL(page.url()).pathname)).toBe('/');
   });
 
   test('/?mode=onramper keeps the wallet page for a session that does not have the requested blockchain', async ({

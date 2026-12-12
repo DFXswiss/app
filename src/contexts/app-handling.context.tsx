@@ -207,6 +207,11 @@ interface AppHandlingContextInterface {
    */
   isHandingOff: boolean;
   service?: Service;
+  /**
+   * The `mode` this page load brought itself: in its address, or as an attribute of the widget. A `mode` an earlier
+   * visit stored is in `params.mode`, but not here. Kept in memory only, so a reload without the parameter has none.
+   */
+  entryMode?: string;
 }
 
 interface AppHandlingContextProps extends PropsWithChildren {
@@ -299,6 +304,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       removeBankAccount(removeNonStorageParams(withoutSwitchedOffParams(extractUrlParams(props.params)))),
     ),
   );
+
+  // read before init removes the parameters from the address bar
+  const [entryMode] = useState(() => extractUrlParams(props.params).mode);
 
   useChange((newVal, oldVal) => {
     if (!newVal && oldVal) {
@@ -697,6 +705,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       canClose: redirectUri != null,
       isHandingOff,
       service: props.service,
+      entryMode,
     }),
     [
       props.isWidget,
