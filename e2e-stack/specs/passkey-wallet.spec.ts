@@ -12,10 +12,8 @@
  * source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
  * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
- * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed), a
- * custom fee rate on the DEV build against wallet-api in DEV (switch walletCustomFee and wallet-api's feature
- * customFeeRate, on in its dev environment: its bounds, a rate above them refused in wallet-api's words, and a rate
- * inside them prepared, sent and paid on the chain), more
+ * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed; a
+ * custom fee rate, which needs the DEV build, is passkey-custom-fee.spec.ts), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
  * with Try again, Receive without an address while wallet-api names no receive index, the passkey status and a
  * diagnostic from Settings, the recovery phrase checked against the shown address, the self-custody text of the
@@ -114,7 +112,6 @@ import {
   waitForSyncJobSuccess,
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation } from './fixtures/invitation';
-import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 test.describe('Passkey wallet with wallet-api', () => {
@@ -464,137 +461,6 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
     await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/^Confirmed/).first()).toBeVisible();
-  });
-
-  // Switch walletCustomFee (on in dev.json and loc.json) needs wallet-api's feature customFeeRate
-  // (DFXswiss/wallet-api#136), which only wallet-api's dev environment switches on; its loc environment, which the loc
-  // app of this stack uses, keeps it off. So this case runs on the DEV build (http://localhost:3003) against wallet-api
-  // in DEV, as passkey-portfolio.spec.ts does (compose.yml, "The hosted relying parties").
-  test.describe('custom fee rate, on the DEV build against wallet-api in DEV', () => {
-    // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
-    test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
-    const ENV = 'dev';
-
-    test.beforeEach(async () => {
-      await setWalletApiReachable(true, ENV);
-    });
-
-    test("a custom rate is refused above wallet-api's bounds, and inside them prepared, sent and paid at that rate", async ({
-      page,
-    }) => {
-      test.setTimeout(480_000);
-      await allowHostedNames(page);
-      const device = await installPrfAuthenticator(page);
-      await openWalletAt(page, await ensureLocalBuildPage(ENV));
-      await registerWallet(page, 'E2E custom fee wallet');
-      const credentialId = await device.onlyCredentialId();
-      const account = await waitFor(
-        'wallet-api in DEV to store the passkey',
-        () => walletAccountOfCredential(credentialId, ENV),
-        (row) => row !== undefined,
-      );
-      const accountId = account!.wallet_account_id;
-      const address = await openReceiveAddress(page);
-      await backToDesk(page, 'Receive');
-      await payTo(address, 200_000);
-      await mineBlocks(1);
-      await waitForChainTip(await blockCount(), 60_000, ENV);
-      // 200 000 sats at 72 514.31 CHF/BTC.
-      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }), 180_000);
-      // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
-      await waitForAccountSynced(accountId, 60_000, ENV);
-
-      const destination = await receiverAddress();
-      const amount = await openSendAmount(page, destination);
-      // The DEV build has walletBtcAmount on: the amount step opens in BTC, and the review shows the BTC typed.
-      await amount.getByLabel('Amount (BTC)').fill('0.00015');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
-      const review = page.getByTestId('passkey-send-review');
-      await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
-      await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
-      const options = review.getByRole('group', { name: 'Network fee' }).getByRole('button');
-      // Fast, Normal and Slow with wallet-api's rates, then Custom.
-      const rates = (await options.allTextContents())
-        .slice(0, 3)
-        .map((text) => Number(/(\d+) sat\/vB/.exec(text)?.[1]));
-      expect(
-        rates.every((rate) => Number.isInteger(rate) && rate > 0),
-        `rates ${rates.join(', ')}`,
-      ).toBe(true);
-
-      await review.getByRole('button', { name: 'Custom', exact: true }).click();
-      const field = review.getByLabel('Fee rate (sat/vB)');
-      await expect(field).toBeVisible();
-      // The payment on the review is still the one at Normal: no confirm before Apply.
-      const confirm = review.getByRole('button', { name: 'Confirm and send' });
-      await expect(confirm).toBeDisabled();
-      await expect(confirm).toHaveAccessibleDescription('Apply the fee rate to update the payment.');
-
-      // wallet-api names the bounds of a custom rate (`custom` of GET fees) only with its feature customFeeRate, which
-      // its dev environment has on: a missing line is a failure, not a reason to skip.
-      const bounds = review.getByText(/^\d+ to \d+ sat\/vB$/);
-      await expect(
-        bounds,
-        'wallet-api in DEV names the bounds of a custom fee rate (its feature customFeeRate is on there)',
-      ).toBeVisible({ timeout: 10_000 });
-      const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+/g)!.map(Number);
-      // wallet-api's rule: the relay minimum, and five times the fast rate, at least 10 and at most 1000 sat/vB.
-      expect(min).toBe(1);
-      expect(max).toBe(Math.min(1000, Math.max(10, 5 * rates[0])));
-
-      // Above the bounds: wallet-api refuses the rate (422 FeeRateOutOfRange), in its words, and the fee choice stays.
-      await field.fill(String(max + 1));
-      await review.getByRole('button', { name: 'Apply' }).click();
-      const notice = review.getByTestId('passkey-send-review-error');
-      await expect(notice).toContainText('The payment could not be prepared', { timeout: 30_000 });
-      await expect(notice).toContainText(
-        'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
-      );
-      await expect(notice).not.toContainText('FeeRateOutOfRange');
-      await expect(review.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
-      await expect(field).toHaveValue(String(max + 1));
-
-      // Inside the bounds, a rate none of the three choices has: Apply prepares the payment at that rate.
-      const rate = Array.from({ length: max - min + 1 }, (_, index) => min + index).find(
-        (candidate) => candidate > 1 && !rates.includes(candidate),
-      )!;
-      expect(rate, `a rate from ${min} to ${max} other than ${rates.join(', ')}`).toBeDefined();
-      await field.fill(String(rate));
-      await review.getByRole('button', { name: 'Apply' }).click();
-      await expect(review.getByRole('button', { name: /Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
-      await expect(notice).toHaveCount(0);
-      await expect(confirm).toBeEnabled();
-      // The network fee wallet-api prepared for that rate.
-      const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-      const shownFee = Number(/^(\d+) sats$/.exec(((await feeRow.locator('dd').textContent()) ?? '').trim())?.[1]);
-      expect(Number.isInteger(shownFee) && shownFee > 0, `network fee ${shownFee}`).toBe(true);
-      await confirm.click();
-
-      const done = page.getByTestId('passkey-send-done');
-      await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
-
-      // wallet-api's outbox holds the payment with the prepared fee, the sync service broadcast it, and the node's
-      // mempool has it paying that fee, which is the custom rate on its virtual size.
-      const [sent] = await waitFor(
-        'the payment to be broadcast',
-        () => outgoingTransactions(accountId, ENV),
-        (rows) => rows[0]?.status === 'broadcast',
-      );
-      expect(sent).toMatchObject({ amount: '15000', destination, fee: String(shownFee) });
-      expect(await mempoolTxids()).toContain(sent.txid);
-      const entry = await bitcoinRpc<{ vsize: number; fees: { base: number } }>('getmempoolentry', [sent.txid]);
-      expect(Math.round(entry.fees.base * 100_000_000)).toBe(shownFee);
-      expect(shownFee / entry.vsize).toBeGreaterThanOrEqual(rate);
-      expect(shownFee / entry.vsize).toBeLessThan(rate + 1);
-
-      await mineBlocks(1);
-      await waitFor(
-        'the payment to be confirmed',
-        () => outgoingTransactions(accountId, ENV),
-        (rows) => rows[0]?.status === 'confirmed',
-      );
-      expect(await receivedSats(destination, 1)).toBe(15_000);
-    });
   });
 
   test('wallet-api decides which amount can be paid: more than the balance and 0 are refused in its words', async ({

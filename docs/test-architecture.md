@@ -1268,8 +1268,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   runs with Chromium's fake camera, which plays a video of the QR code of a key made in the test
   (`e2e-stack/specs/fixtures/qr-camera.ts`), so a green run does not prove how a real camera or lens reads a code. It
   does not prove spending from a private-key wallet either, which the app does not offer yet.
-  The case "custom fee rate, on the DEV build against wallet-api in DEV" of `e2e-stack/specs/passkey-wallet.spec.ts`
-  (switch `walletCustomFee`) runs the same way on the DEV build, because wallet-api's `loc` environment keeps
+  `e2e-stack/specs/passkey-custom-fee.spec.ts` (switch `walletCustomFee`) runs the same way on the DEV build, because wallet-api's `loc` environment keeps
   `customFeeRate` off and has no switch to turn it on; it fails when wallet-api in DEV names no bounds. Regtest has no
   fee estimates, so wallet-api's rates and with them its bounds are its fallback rates, and the case picks a rate
   inside the bounds that no preset has. A green run proves the bounds, the 422 `FeeRateOutOfRange` refusal above
@@ -2287,8 +2286,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
   (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
   (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, `passkey-portfolio.spec.ts`,
-  `passkey-reload.spec.ts`, `passkey-wallets.spec.ts` and the custom fee rate case of `passkey-wallet.spec.ts`, none
-  of which checks anything about the worker. A green run
+  `passkey-reload.spec.ts`, `passkey-wallets.spec.ts` and `passkey-custom-fee.spec.ts`, none of
+  which checks anything about the worker. A green run
   does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
   the unit tests of `src/pwa/` cover those paths without a browser.
 
