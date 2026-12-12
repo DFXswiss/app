@@ -29,6 +29,7 @@ interface TestPage {
   header?: string;
   description?: string;
   bottomImage?: string;
+  service?: string;
   tiles: TestTile[];
 }
 
@@ -1193,5 +1194,110 @@ describe('HomeScreen', () => {
     clickImage(view.container, 'plain.jpg');
     expect(readLayout().backButton).toBe(true);
     expect(screen.getByText('Plain page')).toBeInTheDocument();
+  });
+});
+
+// The partner pages whose wallet tiles sit on the page itself, taken from the real feature tree.
+describe('HomeScreen page service', () => {
+  const ONRAMPER_TEXT = 'Buy and sell crypto directly into your wallet!';
+  const THORWALLET_TEXT = 'Buy and sell Crypto directly on your Thorwallet Account!';
+
+  function realPage(id: string): TestPage {
+    const found = FeatureTree.find((candidate) => candidate.id === id);
+    if (found == null) throw new Error(`real page ${id} missing`);
+    return found as unknown as TestPage;
+  }
+
+  function signedIn(blockchains: string[], address: string | undefined = '0x0000000000000000000000000000000000000001') {
+    mockState.isLoggedIn = true;
+    mockState.user = { id: 1 };
+    mockState.session = { address, blockchains };
+  }
+
+  beforeEach(() => {
+    reset();
+    mockState.pages.onramper = realPage('onramper');
+    mockState.pages.thorwallet = realPage('thorwallet');
+  });
+
+  it('rejects a page the real feature tree does not have', () => {
+    expect(() => realPage('no-such-page')).toThrow('real page no-such-page missing');
+  });
+
+  it('continues a wallet sign-in on the Onramper page to /buy', () => {
+    signedIn(['Bitcoin']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum', assetOut: 'ETH' };
+    const { container } = setup('/');
+
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(navigatedTo()).toEqual([]);
+
+    signIn(container, 'metamaskrabby');
+
+    expect(navigatedTo()).toEqual(['/buy']);
+    expect(mockSetOptions).not.toHaveBeenCalled();
+    expect(mockSetRedirectPath).not.toHaveBeenCalled();
+  });
+
+  it('returns to the screen that asked for the sign-in before the service of the page', () => {
+    signedIn(['Bitcoin']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+    mockState.redirectPath = '/sell';
+    const { container } = setup('/');
+
+    signIn(container, 'metamaskrabby');
+
+    expect(navigatedTo()).toEqual(['/sell']);
+  });
+
+  it('keeps the generic login page on /login with mode=onramper and returns to the guarded path', () => {
+    for (const guarded of ['/buy', '/sell']) {
+      signedIn(['Ethereum']);
+      mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+      mockState.redirectPath = guarded;
+      mockNavigate.mockReset();
+      const view = setup('/login');
+
+      expect(screen.getByText('Login desc')).toBeInTheDocument();
+      expect(screen.queryByText(ONRAMPER_TEXT)).not.toBeInTheDocument();
+      expect(navigatedTo()).toEqual([]);
+
+      signIn(view.container, 'lw.jpg');
+
+      expect(navigatedTo()).toEqual(['/', guarded]);
+      view.unmount();
+    }
+  });
+
+  it('keeps the wallet selection on /login/wallet and /connect with mode=onramper', () => {
+    mockState.appParams = { mode: 'onramper' };
+
+    const wallet = setup('/login/wallet');
+    expect(screen.queryByText(ONRAMPER_TEXT)).not.toBeInTheDocument();
+    expect(image(wallet.container, 'mm.jpg')).not.toBeNull();
+    wallet.unmount();
+
+    const connect = setup('/connect');
+    expect(screen.queryByText(ONRAMPER_TEXT)).not.toBeInTheDocument();
+    expect(image(connect.container, 'mm.jpg')).not.toBeNull();
+  });
+
+  it('leaves a partner page without a service as it was: no automatic start and /account after the sign-in', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'thorwallet', blockchain: 'Ethereum' };
+    const withChain = setup('/');
+
+    expect(screen.getByText(THORWALLET_TEXT)).toBeInTheDocument();
+    expect(navigatedTo()).toEqual([]);
+
+    signIn(withChain.container, 'metamaskrabby');
+    expect(navigatedTo()).toEqual(['/account']);
+    withChain.unmount();
+
+    mockNavigate.mockReset();
+    mockState.appParams = { mode: 'thorwallet' };
+    setup('/');
+    expect(screen.getByText(THORWALLET_TEXT)).toBeInTheDocument();
+    expect(navigatedTo()).toEqual([]);
   });
 });

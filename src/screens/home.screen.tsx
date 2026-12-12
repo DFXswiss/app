@@ -167,6 +167,8 @@ function HomeScreenContent(): JSX.Element {
 
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
   const specialMode = getMode(pathname);
+  // A page that names its service (a partner page with wallet tiles of its own) continues there after a sign-in.
+  const pageTarget = currentPage?.service ? `/${currentPage.service}` : undefined;
   const framedWallet = specialMode === SpecialMode.WALLET && framed;
   // A wallet page of the standalone app: it shows only the passkey wallet, never a way into the main app.
   const walletOnly = specialMode === SpecialMode.WALLET && !framed;
@@ -291,7 +293,9 @@ function HomeScreenContent(): JSX.Element {
         navigate('/');
 
       default:
-        const path = loginTarget(redirectPath, pathname) ?? (session?.address ? '/account' : undefined);
+        // A screen that asked to be returned to (for example the guard of /sell) wins over the page's service.
+        const path =
+          loginTarget(redirectPath ?? pageTarget, pathname) ?? (session?.address ? '/account' : undefined);
         path && navigate(path);
         break;
     }
