@@ -34,9 +34,8 @@ Mocking happens on two levels at once:
 
 A test therefore cannot structurally reach any real payment provider or other external service, even if application code tried to.
 Scorechain is mocked this way: see `SCORECHAIN_LOC_MOCK` in `env/api.env`.
-Payment links run only with a backend that turns the API's `paymentLinks` and `lightning` switches on in `loc`, as
-DFXswiss/backend#6735 does; backend develop keeps them off (see the entry "Eight payment-link cases do not run until
-the e2e API switches payment links on" under "Reality declaration — entries" in `docs/test-architecture.md`). Alchemy, which
+Payment links run because the API's `loc` configuration turns its `paymentLinks` and `lightning` switches on
+(DFXswiss/backend#6735, on backend develop). Alchemy, which
 watches the per-quote EVM payment addresses, is a stand-in of the API's `loc` mode that counts every
 address as watched, and the EVM chain nodes answer from the API's in-process JSON-RPC stand-in, so an
 EVM quote gets its own address and its minimum fee here. A pay-in to that address is not simulated: the
@@ -188,6 +187,7 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 | `wallet-sync-stg`, `wallet-sync-dev` | their sync services, on the same regtest chain and price mock as `wallet-sync`                                                                          |
 | `wallet-db-stg`, `wallet-db-dev`     | their databases (`images/wallet-db`)                                                                                                                    |
 | `front-api-stg`, `front-api-dev`     | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                     |
+| `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)  |
 | `frontend-stg`, `frontend-dev`       | the app built as `scripts/build.sh stg` / `dev` builds it: hosted API URL, public URL and feature switches                                              |
 | `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
 
@@ -232,9 +232,11 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. The one exception is the case with a failing price
-source, which deletes points of the EUR price series so that the sync service asks for the series again,
-and then puts them back.
+starting state; it does not write wallet-api's tables. Two exceptions: the case with a failing price source deletes
+points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
+case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
+for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
+the harness" in `docs/test-architecture.md`).
 
 ## Frontend widget service
 
@@ -286,6 +288,19 @@ payment information (it also serves the sell case that pauses sell at runtime). 
 payment-info case asserts the answer it got and ends there; its other assertions run only once the API
 serves swaps. The swap cases that only render the swap form or its asset lists do not depend on it.
 
+### Payment links on
+
+The API's `loc` configuration switches `paymentLinks` and `lightning` on, as production does (DFXswiss/backend#6735;
+Lightning stays off in its `sellBlockchains`, so `GET /v1/route` lists a payment link's Lightning route only under
+its payment links, not as a sell route), and `compose.yml` opens the payment-link payment gate (`!PaymentLinkPayment` in the
+`DISABLED_PROCESSES` of the api service), so a payment-link case fails on HTTP 404 (routes unmounted) or 503 `TRANSACTIONS_PAUSED`
+instead of passing on it. The `Lightning` process is on as well, so a quote has the Lightning method every quote
+needs and `/pl` shows the pending payment with its quote; `PaymentAddressPool` fills the pool of per-quote EVM
+payment addresses. No payment is settled: the jobs that confirm and forward payments stay off. The public
+screens `/invoice` and `/stickers` find a route, and `/pl` with invoice parameters gets its payment
+(`GET /v1/paymentLink/payment`), only while its owner is open to anonymous invoices (`openToAnonymousInvoices` in
+`specs/fixtures/factories.ts`, a staff setting no customer endpoint writes).
+
 ### Switches
 
 - The API reads its feature flags and service switches from its own `loc` environment configuration,
@@ -298,10 +313,9 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
   `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links (the comment there names each with its reason; the platform that
-  opens agent pull requests cannot commit `env/api.env`, which holds a throwaway test key). When you change it,
-  update in the same pull request every
-  place that names the enabled processes: its comment there, this README,
+  `PaymentAddressPool` for the payment links (the comment there names each with its reason). When you change it,
+  update in the same pull request every place that names the enabled processes: its comment there, the same list in
+  `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
   `DISABLED_PROCESSES` and the process names). A stale list there claims a coverage the run does
   not have (#1684).

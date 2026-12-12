@@ -413,6 +413,32 @@ test.describe('Auth area e2e', () => {
     await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toBeVisible();
   });
 
+  test('Back on /login leaves for /, never Buy, Sell and Swap inside the login card', async ({ page }) => {
+    await page.goto('/login?lang=en');
+    await page.waitForLoadState('networkidle');
+
+    const card = page.getByRole('region', { name: 'Log in to DFX' });
+    await expect(card).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Choose how to continue', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+
+    // The grid of /: hero copy and image tiles. No sign-in heading or wallet prompt above the actions.
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/');
+    await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
+    await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Choose a wallet to continue', { exact: true })).toHaveCount(0);
+    await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+
+    // A tile tapped from there follows the rules of /: Buy opens its asset grid, not a sign-in card.
+    await page.locator('[data-dfx-tile="buy"]').click();
+    await expect(page.locator('[data-dfx-tile="bitcoin"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
+  });
+
   test('command-line wallet login on /login signs the text the API issues and continues to /buy', async ({ page }) => {
     test.setTimeout(90000);
 
@@ -1166,6 +1192,25 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
+  // /wallet/hardware (switch hardwareWallets, on in the harness's loc.json). Before a passkey wallet is open the page
+  // names the devices and sends the visitor to open the wallet first. Connecting a device needs wallet-api in this
+  // harness and the released hardware signers; docs/hardware-wallets.md names what this case does not prove yet.
+  test('/wallet/hardware sends a visitor without an open wallet to open it first', async ({ page }) => {
+    await ensurePasskeyPage();
+    await installVirtualPasskey(page);
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/hardware?lang=en`);
+
+    await expect(page.getByRole('heading', { name: 'Hardware wallets' })).toBeVisible({ timeout: 20000 });
+    for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
+      await expect(page.getByRole('heading', { name: device })).toBeVisible();
+    }
+    await expect(page.getByText('Open your wallet first to add a hardware wallet.')).toBeVisible();
+    await page.getByRole('button', { name: 'Open wallet' }).click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+  });
+
   test('Add to Home Screen on a wallet page installs an app that launches at /wallet', async () => {
     test.setTimeout(120000);
     await ensurePasskeyPage();
@@ -1177,7 +1222,7 @@ test.describe('Auth area e2e', () => {
   });
 
   test('/wallet/tx/:txid opened directly asks for the passkey and stays on the transaction URL', async ({ page }) => {
-    // A reload drops the in-tab key ring, so a direct visit runs the unlock flow on this same URL.
+    // A fresh browser keeps no wallet session, so a direct visit runs the unlock flow on this same URL.
     const txid = 'a'.repeat(64);
     await ensurePasskeyPage();
     await installVirtualPasskey(page);

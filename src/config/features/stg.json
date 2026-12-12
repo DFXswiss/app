@@ -1,8 +1,15 @@
 {
   "serviceNotice": true,
   "passwordWallet": false,
+  "walletManagement": false,
   "debugQuery": false,
   "walletInvitation": false,
   "pwaAppShell": false,
-  "ultra": false
+  "ultra": false,
+  "walletPortfolio": false,
+  "walletExit": false,
+  "hardwareWallets": false,
+  "walletCreateOnError": false,
+  "walletReload": false,
+  "walletTradePages": false
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyDfxLogo from './passkey-dfx-logo';
 import { currencySymbol, formatWalletAmount, type WalletCurrency } from './passkey-price';
+import { WALLET_ROOT } from './passkey-wallet-routes';
 
 // The card background shared by the wallet card and the welcome step before a new wallet.
 export const PASSKEY_CARD_BACKGROUND = {
@@ -20,6 +21,10 @@ interface PasskeyWalletCardProps {
   testValue?: boolean;
   // Balance chart. The collapsed card leaves it out; Show wallet mounts it under the total.
   chart?: ReactNode;
+  // The portfolio chart shows at once, also on the collapsed card.
+  chartAlways?: boolean;
+  // wallet-api names no total while a wallet syncs: the card says so instead of "Not available yet".
+  syncing?: boolean;
   expanded: boolean;
   busy?: boolean;
   onExpandedChange: (expanded: boolean) => void;
@@ -37,6 +42,8 @@ export default function PasskeyWalletCard({
   currency,
   testValue,
   chart,
+  chartAlways,
+  syncing,
   expanded,
   busy,
   onExpandedChange,
@@ -63,8 +70,8 @@ export default function PasskeyWalletCard({
       <div className="flex items-center gap-3">
         <h1 className="flex min-w-0 items-center gap-3 text-lg font-semibold">
           <a
-            href="/"
-            aria-label={t('DFX home')}
+            href={WALLET_ROOT}
+            aria-label={t('Wallet home')}
             onClick={(event) => {
               if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
                 event.preventDefault();
@@ -107,7 +114,9 @@ export default function PasskeyWalletCard({
       >
         <span className="sr-only">{t('Total balance')} </span>
         {formatted === undefined ? (
-          <span className="mt-1 block text-lg font-semibold text-white/80">{t('Not available yet')}</span>
+          <span className="mt-1 block text-lg font-semibold text-white/80">
+            {t(syncing ? 'Syncing…' : 'Not available yet')}
+          </span>
         ) : (
           <span className="flex items-baseline gap-1 whitespace-nowrap">
             <span className="text-4xl font-bold leading-[1.1] sm:text-5xl">{formatted.slice(0, lastSeparator)}</span>
@@ -122,7 +131,7 @@ export default function PasskeyWalletCard({
           </span>
         )}
       </button>
-      {expanded && chart ? <div className="mt-[20px]">{chart}</div> : null}
+      {(expanded || chartAlways) && chart ? <div className="mt-[20px]">{chart}</div> : null}
       <button
         aria-expanded={expanded}
         aria-controls="passkey-wallet-details"
