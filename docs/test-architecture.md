@@ -1086,11 +1086,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   block "Passkey wallet: own buy and sell pages" in `e2e-stack/specs/passkey-wallet.spec.ts` lets the wallet's real
   sign-in open its DFX account, then sets KYC level 50, a deposit limit and complete personal data on it by SQL (no
   public endpoint sets them), adds the IBANs through `POST /v1/bankAccount` before a reload, and inserts one unused
-  `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only.
-  `e2e-stack/scripts/up.sh` marks `BitcoinRegtest/BTC` sellable and seeds its BTC-in minimum before the API's second
-  boot: the API's seed has it buyable but not sellable, as DEV has (`GET /v1/asset` on dev.api.dfx.swiss), so without
-  that the sell page would have no asset to quote. A green run therefore does not prove that a hosted environment sells
-  its regtest BTC. Two
+  `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only. Two
   failures are planted in the browser: the DFX sign-in gets a 503 for its message to sign (`page.route`), first
   at the To bank tile and then on the sell page opened directly by a link inside the app, and the first submission of the signed sell payment switches wallet-api off for front-api
   (`setWalletApiReachable(false)`) the moment the request leaves the page, so front-api answers 503. A

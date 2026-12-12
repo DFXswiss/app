@@ -277,25 +277,8 @@ fi
 # for buy, ETH in for sell): TransactionHelper fills its cache in onModuleInit and refreshes it only
 # every five minutes, so a row written afterwards stays invisible for the length of a whole test run.
 # The ETH minimum is small because the sell and swap tests quote 0.1 ETH and must stay above it.
-# The passkey wallet sells BTC of its regtest chain (specs/passkey-wallet.spec.ts, "own buy and sell pages"): the
-# API's seed has BitcoinRegtest/BTC buyable but not sellable (as on DEV), so the stack marks it sellable and gives it
-# a BTC-in minimum below the wallet sell page's 0.001 BTC default. The asset list is read here before the restart too.
 log_info "Seeding boot-cached master data and restarting the API so it reads it..."
 compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
--- A renamed or missing asset fails the seed loudly instead of leaving the wallet's sell cases without an asset.
-DO $$
-BEGIN
-  UPDATE asset SET sellable = true WHERE "uniqueName" = 'BitcoinRegtest/BTC';
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'asset BitcoinRegtest/BTC is missing from the API seed';
-  END IF;
-END
-$$;
-INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
-SELECT 'BitcoinRegtest', 'BTC', 'In', 0.0001, 0
-WHERE NOT EXISTS (
-  SELECT 1 FROM transaction_specification WHERE system = 'BitcoinRegtest' AND asset = 'BTC' AND direction = 'In'
-);
 INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
 SELECT 'Fiat', 'CHF', 'In', 1, 0
 WHERE NOT EXISTS (
