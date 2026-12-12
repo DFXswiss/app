@@ -416,6 +416,17 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   balances. The clock is pinned, so a green run does not prove that the year list rolls over. The
   bookings capture expands the page with injected CSS and stitches viewport slices, so a green run
   does not prove native scrolling or an unmodified screenshot.
+- **The optional e-mails visual spec answers the mail preference itself.**
+  `e2e/settings-optional-mails.spec.ts` uses a synthetic unsigned User JWT, fulfils the settings bootstrap
+  GETs and `/v2/user` with synthetic fixtures, answers `GET /v1/mailPreference` with a fixed value or a `500` that carries a message or an empty one,
+  and answers `PUT /v1/mailPreference` by echoing its body (once also held back until the busy state is
+  captured) or with a `500` that carries a message or an empty one; other `/v1/**` and `/v2/**` calls get
+  `501`. The spec only brings the screen into each photographed state and asserts nothing about what a save did.
+  A green run proves the switch renders on and off, the busy state while saving, and the read error and the save
+  error, each with the API's message and with the section's own text when the API sends none. It does not prove
+  production auth, that a click sends the PUT, or that the API stores the preference;
+  `e2e-stack/specs/account.spec.ts` checks that against the real API. The Danger Zone and Verification Call
+  visual specs answer `GET /v1/mailPreference` with `{ optionalMails: true }` for the same reason.
 - **The standalone trade visual spec supplies its own user, session and quote API.**
   `e2e/standalone-trade-design.spec.ts` uses a fictional authenticated user and session and fulfils
   the language, fiat, asset, bank-account, Buy personal-IBAN, country, info-banner, wallet-config,
@@ -729,22 +740,24 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e/settings-verification-call.spec.ts` fulfils `/v2/user` with three synthetic kyc payloads
   (`phoneCallAccepted` unset / true / false) and fulfils the Settings bootstrap GETs
   (`/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,
-  `/v1/setting/infoBanner`) plus user PUT/PATCH. Unmatched `/v1/**` and `/v2/**` calls
+  `/v1/setting/infoBanner`, `/v1/mailPreference` with `{ optionalMails: true }`) plus
+  user PUT/PATCH. Unmatched `/v1/**` and `/v2/**` calls
   get `501`. The session is a synthetic unsigned JWT, so a green run does not prove
   login or token verification. A green run proves those three consent states render.
   It does not prove that a live account has those kyc fields, that those bootstrap
-  endpoints return real data, that `updateCallSettings` persists, or that
-  Completed/Failed hide the section.
+  endpoints return real data, that `updateCallSettings` persists, that the account
+  receives optional e-mails, or that Completed/Failed hide the section.
 - **The settings Danger Zone visual spec answers GET /v2/user itself.**
   `e2e/settings-danger-zone.spec.ts` fulfils `/v2/user` with a synthetic kyc payload
   (`phoneCallStatus: 'Completed'`) and fulfils the Settings bootstrap GETs
   (`/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,
-  `/v1/setting/infoBanner`) plus user PUT/PATCH. Unmatched `/v1/**` and `/v2/**` calls
+  `/v1/setting/infoBanner`, `/v1/mailPreference` with `{ optionalMails: true }`) plus
+  user PUT/PATCH. Unmatched `/v1/**` and `/v2/**` calls
   get `501`. The session is a synthetic unsigned JWT, so a green run does not prove
   login or token verification. A green run proves the collapsed, expanded and overlay
   fixtures render. It does not prove that those bootstrap endpoints return real data,
-  that a live account has that kyc status, or that `deleteAccount` persists against
-  the API.
+  that a live account has that kyc status or receives optional e-mails, or that
+  `deleteAccount` persists against the API.
 - **The info-banner layout visual spec answers GET /v1/setting/infoBanner itself.**
   `e2e/info-banner-layout.spec.ts` fulfils `/v1/setting/infoBanner` with synthetic
   multilingual copy, fulfils `GET /v1/support/issue` with one fixture ticket, and
@@ -1077,10 +1090,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts`, `e2e/passkey-wallet.spec.ts`, `e2e/passkey-wallet-states.spec.ts` and `e2e/wallet-entry.spec.ts`: portfolio fixtures (`e2e/helpers/passkey-portfolio.ts`).**
   `GET wallet/portfolio`, `GET wallet/portfolio/history` and `GET wallet/assets` are answered by `portfolioRoute` in the shape of DFXswiss/wallet-api#87 and #89. The registry has three entries (BTC on Bitcoin Regtest and Bitcoin Testnet4, ETH on Ethereum) in a fixed display order. The fixtures are `synced` (the account's 150 000 sats worth CHF 120, EUR 105 or USD 135, marked as a test value), `syncing` (every value `null`), `stale` (`pricesStale` true), `empty` (0), `none` (an account without a wallet: total 0, no assets and no history points; `e2e/wallet-entry.spec.ts` answers this one), `assets` (three registry assets and a custom token the registry does not list), `fail` (503 `PricesNotSynced`), `gaps` (the third and fifth history point without a value, so the fourth is a lone value), `registryOff` (`/assets` answers 403 `WalletFeatureDisabled`), `fiat` (the BTC holding and the EUR and CHF balances of a linked DFX account, source `fiat`, `fiat:EUR` and `fiat:CHF` in cents) and, in the states spec, `hold` (never answered). The history has six points of a fixed shape whose last point equals the total, and `syncedAt` is a fixed time. All values are placeholder values that look real. A green run does not prove a real wallet-api portfolio, a real sync of the `portfolio` job, real prices, that a real wallet-api history has gaps in this shape, the real answer of wallet-api with its switch `assetList` off, or the timing of a real `syncing` or `stale` answer.
 - **`e2e/passkey-wallet-states.spec.ts`: invitation sign-in answer.**
-  The invitation shots store `{ "invite": "Partner" }` in the stored parameters before the page loads, hold
+  The invitation shots store the key of a pending invite in `dfx.srv.inviteKey` before the page loads (switch
+  `walletPendingInvite`, on in `loc.json`); `installLoginRoutes` answers `GET /v1/auth/invite` with `Pending`. They hold
   `GET /v1/auth/signMessage` for the busy home and then answer it with 503. They switch the portfolio off with
   `__dfxHandbookPortfolioOff`, so the home shows the balance chart, not the portfolio. A green run does not prove a real DFX
-  sign-in, a real API error or that the API knows the invitation wallet.
+  sign-in, a real API error, a real pending invite or that the API knows the invitation wallet.
 - **Visual gate: closed API port and no other host.**
   The gate's dev server talks to `http://127.0.0.1:9`, a closed port, and `playwright.config.ts` sends every request to another host through a proxy that refuses it; the specs answer what they need with `page.route`. Every gate spec takes its `test` from `e2e/visual/fixtures.ts`, which answers pictures of other hosts (the DFX logo, the wallet card background, tiles, partner logos) from copies taken once into `e2e/fixtures/external/<host>/<path>`; a picture without a copy fails the test with its address. `e2e/visual/screenshot.css` hides the moving arc of the loading spinner (spinners-react `SpinnerCircular`) in every gate screenshot. A green run does not prove what those hosts serve today, any answer of a deployed environment, or how that spinner arc looks.
 - **`e2e/test-simulation.spec.ts`: simulation fixtures.**

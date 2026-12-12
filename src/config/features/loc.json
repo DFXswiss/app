@@ -17,6 +17,8 @@
   "walletBtcAmount": true,
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
+  "walletPendingInvite": true,
   "staffHardwareKey": true,
+  "optionalMails": true,
   "fiatBalances": true
 }
