@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { ErrorHint } from 'src/components/error-hint';
 import { CustomerExportPanel } from 'src/components/realunit/customer-export-panel';
@@ -38,10 +38,10 @@ export default function RealunitComplianceScreen(): JSX.Element {
   const [batch, setBatch] = useState<RealUnitNameCheckBatchDto>();
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>();
   const [isConfirming, setIsConfirming] = useState(false);
-  const lastSearchKeyRef = useRef<string | undefined>();
+  const lastSearchKeyRef = useRef<string | undefined>(undefined);
   const listRequestedRef = useRef(false);
   const listLoadGenerationRef = useRef(0);
-  const pollRef = useRef<ReturnType<typeof setInterval>>();
+  const pollRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const pollInFlightRef = useRef(false);
   const pollGenerationRef = useRef(0);
 
@@ -201,12 +201,18 @@ export default function RealunitComplianceScreen(): JSX.Element {
     }
   }
 
-  const displayedResults = useMemo(
-    () => results && (isSearchActive ? results : filterCustomers(results, balanceFilter, insiderFilter)),
+  // the loaded customers and the ones the filters show, together, so the summary never sees one without the other
+  const view = useMemo(
+    () =>
+      results && {
+        all: results,
+        shown: isSearchActive ? results : filterCustomers(results, balanceFilter, insiderFilter),
+      },
     [results, isSearchActive, balanceFilter, insiderFilter],
   );
+  const displayedResults = view?.shown;
 
-  const hiddenCount = results && displayedResults ? results.length - displayedResults.length : 0;
+  const hiddenCount = view ? view.all.length - view.shown.length : 0;
   const isBatchRunning = batch?.status === 'Running';
   const screeningLocked = batch == null || isBatchRunning || isConfirming;
 
@@ -263,11 +269,11 @@ export default function RealunitComplianceScreen(): JSX.Element {
         </p>
       )}
 
-      {results && !isLoading && (
+      {view && !isLoading && (
         <div className="bg-white rounded-lg shadow-sm p-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-dfxBlue-800">
           <span className="font-semibold">
-            {translate('screens/compliance', 'Customers')}: {displayedResults?.length ?? 0}
-            {hiddenCount > 0 ? ` / ${results.length}` : ''}
+            {translate('screens/compliance', 'Customers')}: {view.shown.length}
+            {hiddenCount > 0 ? ` / ${view.all.length}` : ''}
           </span>
           {!isSearchActive && (
             <>

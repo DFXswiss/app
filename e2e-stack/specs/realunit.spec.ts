@@ -869,6 +869,26 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
+  // The refusal of the real API: a period that ends before it starts answers 400, and the panel shows its sentence.
+  test('/realunit/compliance shows the refusal of the customer export', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/realunit/compliance', jwt);
+    await page.getByLabel('From').fill('2000-01-31');
+    await page.getByLabel('Until').fill('2000-01-01');
+
+    const answered = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/v1/realunit/compliance/customers/export'),
+    );
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+
+    expect((await answered).status(), 'GET compliance/customers/export answered 400').toBe(400);
+    await expect(page.getByText('from must not be after to')).toBeVisible();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
   test('/realunit/compliance/user/:id with implausible id shows clean ErrorHint', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
