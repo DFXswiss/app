@@ -895,10 +895,12 @@ never a storage location.** This is binding, decided by the owner on 2026-12-12:
    of them only ciphertexts made on the device, without the key to them (see
    [Where the logic lives](#where-the-logic-lives)).
 4. Whether the device may keep anything beyond the frontend and the keys is open for the owner's decision, and nobody
-   else decides it: the wallet-api session token of a reload, the DFX session of the wallet, key material encrypted on
-   the device (the words of a reload, the data key of "Keep the wallet unlocked"), the list of the passkeys of this
-   browser, and the app-shell cache of [Installable app](#installable-app). Pull request #1920 lists every such place.
-   Until the owner decides, they stay as they are, and no pull request adds another one.
+   else decides it. Among these places: the wallet-api session token of a reload and the end time of its entry, the DFX
+   session of the wallet, key material encrypted on the device (the words of a reload, the data key of "Keep the wallet
+   unlocked"), the list of the passkeys of this browser and the archived copies of the earlier app's passkey entries,
+   the stored invitation and the record of delivered invitations, the language of the app, and the app-shell cache of
+   [Installable app](#installable-app). Pull request #1920 lists every such place. Until the owner decides, they stay
+   as they are, and no pull request adds another one.
 5. The wallet data the device stores today are known violations: the names of watch-only wallets
    (`passkey-wallet-labels.ts`, `localStorage` key `dfx.wallet.labels.v1`) and the display currency of the wallet
    (`passkey-price.ts`, `localStorage` key `dfx.wallet.currency`). They may stay until wallet-api stores them; a pull

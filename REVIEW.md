@@ -76,6 +76,15 @@ names the required API work in its body instead of building it here. Such logic 
 stay until the API provides it; a pull request that changes it, other than removing it, declares that as a deviation
 and names the API work that replaces it.
 
+## The device never stores wallet data
+
+Every wallet datum lives in the database of wallet-api, as defined under
+[The device never stores wallet data](CONTRIBUTING.md#the-device-never-stores-wallet-data) (owner decision of
+2026-12-12). Reject a pull request that stores a new wallet datum on the device (`localStorage`, `sessionStorage`,
+IndexedDB, a cookie, Cache Storage, a service worker or any other store that outlives the page), or adds another of the
+places that section leaves open for the owner's decision. The seed and the private keys stay on the device; that is
+no defect.
+
 Wallet logic belongs in DFXswiss/wallet-api. Reject a pull request that prepares Bitcoin or EVM
 balances, prices, fees, input selection, destination checks, history, or an unsigned payment in this repository, or
 that submits that payment from here. Reject a pull request that moves the seed or the private key off the device.
