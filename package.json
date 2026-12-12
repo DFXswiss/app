@@ -136,7 +136,14 @@
     "@dfx.swiss/wallet": {
       "bitbox-api": "$bitbox-api"
     },
-    "use-sync-external-store": "^1.7.0"
+    "use-sync-external-store": "^1.7.0",
+    "@synthetixio/synpress": {
+      "esbuild": "^0.28.2",
+      "glob": "^14.0.9",
+      "tsup": "^8.5.1",
+      "unzipper": "^0.12.5",
+      "viem": "$viem"
+    }
   },
   "eslintConfig": {
     "extends": [
