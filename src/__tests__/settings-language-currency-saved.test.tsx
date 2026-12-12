@@ -20,6 +20,7 @@ const mockFrench = { id: 3, name: 'French', foreignName: 'Français', symbol: 'F
 const mockEur = { id: 1, name: 'EUR' };
 const mockChf = { id: 2, name: 'CHF' };
 let mockLanguage: any = mockGerman;
+let mockLanguages: any[] = [];
 let mockCurrency: any = mockEur;
 let mockAvailableLanguages: any[] = [mockGerman, mockEnglish, mockFrench];
 let mockCurrencies: any[] | undefined = [mockEur, mockChf];
@@ -89,7 +90,7 @@ jest.mock('@dfx.swiss/react-components', () => {
         name={name}
         control={control}
         render={({ field }: any) => (
-          <div data-testid={`dropdown-${name}`}>
+          <div data-testid={`dropdown-${name}`} data-value={field.value ? labelFunc(field.value) : ''}>
             {(items ?? []).map((item: any, index: number) => (
               <button
                 key={`${labelFunc(item)}-${index}`}
@@ -220,7 +221,8 @@ jest.mock('src/contexts/layout.context', () => ({
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({
     translate: mockTranslate,
-    language: mockLanguage,
+    // the languages of later renders, one per render; the last one stays (see "the account's language")
+    language: mockLanguages.length > 1 ? mockLanguages.shift() : (mockLanguages[0] ?? mockLanguage),
     currency: mockCurrency,
     availableLanguages: mockAvailableLanguages,
     changeLanguage: mockChangeLanguage,
@@ -260,6 +262,7 @@ describe('SettingsScreen language and currency saved flash', () => {
     mockAvailableLanguages = [mockGerman, mockEnglish, mockFrench];
     mockCurrencies = [mockEur, mockChf];
     mockLanguage = mockGerman;
+    mockLanguages = [];
     mockCurrency = mockEur;
     mockIsUserLoading = true;
     mockUser = undefined;
@@ -343,6 +346,51 @@ describe('SettingsScreen language and currency saved flash', () => {
     expect(screen.getByTestId('settings-saved-language')).not.toHaveClass('opacity-100');
   });
 
+  describe("the account's language arrives after the first render (languageFromAccount)", () => {
+    it('shows the language that arrives later and sends nothing to the account', () => {
+      mockLanguage = mockEnglish;
+      const view = render(<SettingsScreen />);
+      expect(screen.getByTestId('dropdown-language')).toHaveAttribute('data-value', 'English');
+
+      mockLanguage = mockFrench;
+      view.rerender(<SettingsScreen />);
+
+      expect(screen.getByTestId('dropdown-language')).toHaveAttribute('data-value', 'French');
+      expect(mockChangeLanguage).not.toHaveBeenCalled();
+      expect(screen.getByTestId('settings-saved-language')).toHaveClass('opacity-0');
+    });
+
+    it('does not send the browser language when the account language arrives with the first field value', () => {
+      // first render: the browser's English; every later render: the account's French, so the render that shows
+      // the field's first value already has the account's language
+      mockLanguages = [mockEnglish, mockFrench];
+
+      render(<SettingsScreen />);
+
+      expect(screen.getByTestId('dropdown-language')).toHaveAttribute('data-value', 'French');
+      expect(mockChangeLanguage).not.toHaveBeenCalled();
+      expect(screen.getByTestId('settings-saved-language')).toHaveClass('opacity-0');
+    });
+
+    it('sends a later choice of the language shown first, once the context changed', () => {
+      const view = render(<SettingsScreen />);
+
+      act(() => {
+        fireEvent.click(screen.getByTestId('select-language-English'));
+      });
+      expect(mockChangeLanguage).toHaveBeenLastCalledWith(mockEnglish);
+
+      mockLanguage = mockEnglish;
+      view.rerender(<SettingsScreen />);
+      act(() => {
+        fireEvent.click(screen.getByTestId('select-language-German'));
+      });
+
+      expect(mockChangeLanguage).toHaveBeenCalledTimes(2);
+      expect(mockChangeLanguage).toHaveBeenLastCalledWith(mockGerman);
+    });
+  });
+
   it('does not throw when unmounted while the language overlay timer is pending', () => {
     const { unmount } = render(<SettingsScreen />);
 
@@ -368,6 +416,7 @@ describe('Settings screen remaining coverage', () => {
     mockAvailableLanguages = [mockGerman, mockEnglish, mockFrench];
     mockCurrencies = [mockEur, mockChf];
     mockLanguage = mockGerman;
+    mockLanguages = [];
     mockCurrency = mockEur;
     mockIsUserLoading = true;
     mockUser = undefined;

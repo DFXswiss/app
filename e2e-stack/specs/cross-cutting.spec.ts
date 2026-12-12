@@ -309,6 +309,13 @@ test.describe('Cross-cutting', () => {
         await expect(page.getByText('Paramètres', { exact: true }).first()).toBeVisible({ timeout: 20000 });
         await expect(page.getByText('Langue', { exact: true }).first()).toBeVisible({ timeout: 15000 });
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
+        // Opening the settings shows the account's language and does not send the browser's to the account.
+        await page.waitForLoadState('networkidle');
+        const accountLanguage = await queryOne<{ symbol: string }>(
+          `SELECT l.symbol FROM user_data ud JOIN language l ON l.id = ud."languageId" WHERE ud.id = $1`,
+          [user.userDataId],
+        );
+        expect(accountLanguage?.symbol, 'the settings screen keeps the account language').toBe('FR');
 
         await openNavMenu(page);
         await page.getByRole('button', { name: 'Logout' }).click();
