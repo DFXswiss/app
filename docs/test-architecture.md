@@ -249,8 +249,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `Failed to load holder count.`. A green run proves only those states, not that the holders list or the holder count
   loads data. The quotes list proves the `200` of `GET /v1/realunit/admin/quotes` and a loaded list (empty or with a
   seeded quote). The Promo codes part of that case proves the `200` of `GET /v1/realunit/referral/promo` and
-  `GET /v1/realunit/referral/admin/relations` and the redemption table's empty hint for a search without a match, but
-  no promo code or relation row, because the e2e database holds none. The other RealUnit staff screens of that spec
+  `GET /v1/realunit/referral/admin/relations` and the redemption table's empty hint for a search without a match.
+  `Compliance opens a credited promo redemption from the list and sees its payment reference only on the detail`
+  seeds by SQL a RealUnit customer (the `serviceProviders` marker), a promo code, a credited binding and a completed
+  REALU buy with an Aktionariat payment reference, and proves against the real API that
+  `GET /v1/realunit/referral/admin/relations/:id` answers Compliance with that reference and the RealUnit role and a
+  plain User with `403`, that the list answers the row without it, that the redemption table shows no remittance
+  column and does not find the reference, that opening the row reads only that one relation and shows the reference,
+  and that an id that names no relation shows `Relation not found`. A green run does not prove that a settlement run
+  credits a relation or that Aktionariat answers with such a reference. The other RealUnit staff screens of that spec
   (transactions, support, referrals, and the quote detail and compliance dossier with an implausible id) accept an
   empty state or an error hint and prove no more than that the screen does not crash.
 - **The custody dashboard `/safe` has no full-stack case with data.** The e2e API runs `ENVIRONMENT=loc`, where the
@@ -345,13 +352,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   does not prove production auth, that the API returns those issues, that sending a message
   reaches the server, or the waiting times at the real time.
 - **The RealUnit referral visual spec answers the relation list and promo list itself.**
-  `e2e/realunit-referral.spec.ts` fulfils `GET /v1/realunit/referral/admin/relations` and
+  `e2e/realunit-referral.spec.ts` fulfils `GET /v1/realunit/referral/admin/relations` (the list,
+  without a payment reference), `GET /v1/realunit/referral/admin/relations/:id` (one relation of
+  that list with its payment reference, 404 for any other id) and
   `GET /v1/realunit/referral/promo` with synthetic fixtures: no promo codes for the referral
   list screenshots (that page does not show them) and for the empty promo list, one shareable
   campaign code on the landing-link, QR-dialog and inline-edit variants, plus one deactivated
   code on the activate and no-match variants, five codes covering every derived status on the overview, expired-hidden and
   deactivated-this-visit variants, two promo redemptions of one code (one credited with a
-  guest name and a remittance reference, one not credited without a guest name) for the
+  guest name, whose remittance reference only the single-relation read answers, one not credited without a guest name) for the
   redemption search, the credited filter and the incomplete rows hidden by default, and one
   invite with a guest name per review status (Open, Approved, Rejected) on the referral list. It also answers the deactivate call
   (`PUT /v1/realunit/referral/promo/:id/deactivate`) with an empty success, plus a synthetic
@@ -365,11 +374,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   every code, the promo code list with status, both filters and both sort orders, a filled promo row with `realunit.app/promo/{code}` and QR overlay, an
   inline edit (Save/Cancel), a deactivated row with Activate after turning off the filter, a
   row deactivated in the visit that stays visible, the redeemed promo codes with the search
-  over guest name, guest account and remittance info, the credited filter, the redemptions
+  over guest name and guest account (a remittance reference does not match, the list has none),
+  the credited filter, the redemptions
   without a guest name hidden until "Show incomplete" is ticked, and the
   "x of y shown" counter, the invite-only
   referral table with and without the review filter, and the referral and promo redemption
-  detail fixtures render, in English and with the German labels. It does not prove that the
+  detail fixtures render from the single-relation read with the remittance reference, in English
+  and with the German labels, and that an unknown relation shows "Relation not found". It does
+  not prove that the
   live promo or relations API returns those payloads, that login or token verification works,
   that create/deactivate succeed against the server, or how the status reads at another time of
   day than the fixed clock.
