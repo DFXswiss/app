@@ -547,7 +547,11 @@ export default function AccountScreen(): JSX.Element {
       </div>
 
       {/* PDF Download Modal */}
-      <Modal isOpen={showPdfModal} onClose={closePdfModal}>
+      <Modal
+        isOpen={showPdfModal}
+        onClose={closePdfModal}
+        label={translate('screens/home', 'PDF Download Address Report')}
+      >
         <StyledVerticalStack gap={6} full>
           <Form control={pdfControl} errors={pdfErrors} onSubmit={handlePdfSubmit(downloadBalancePdf)}>
             <StyledVerticalStack gap={4} full>

@@ -73,14 +73,23 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 const mockDfxAccountInvitation = jest.fn();
+// The open DFX session is the wallet's own: a successful sign-in of the mock makes it so for the next render.
+let mockOwnSession = false;
+const mockIsOwnSession = jest.fn();
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   usePasskeyDfxAccount: (invitation?: boolean) => {
     mockDfxAccountInvitation(invitation);
-    return { connect: mockConnect, disconnect: mockDisconnect, invitationPending: mockInvitationPending };
+    return {
+      connect: mockConnect,
+      disconnect: mockDisconnect,
+      isOwnSession: (keys: unknown) => mockIsOwnSession(keys),
+      invitationPending: mockInvitationPending,
+    };
   },
 }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
   PASSKEY_LOCKED: 'Open your passkey wallet first.',
+  PASSKEY_PAYMENT_IN_FLIGHT: 'Another payment from this wallet is still being sent.',
   passkeySend: (...args: unknown[]) => mockPasskeySend(...args),
   passkeyResubmit: (...args: unknown[]) => mockPasskeyResubmit(...args),
 }));
@@ -165,6 +174,7 @@ import PasskeyDesk, {
   enabledFamilies,
   followPortfolio,
 } from '../components/home/wallet/passkey-desk';
+import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -177,6 +187,7 @@ import {
 } from '../components/home/wallet/passkey-session';
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
+import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
@@ -341,11 +352,38 @@ function totalButton(): HTMLElement {
   return screen.getByRole('button', { name: /^Total balance/ });
 }
 
+// The DFX buy or sell form the wallet frames on /wallet/buy and /wallet/sell (connect-wrapper.tsx in the app).
+const mockTradeCalls = jest.fn();
+function mockTrade(
+  kind: 'buy' | 'sell',
+  actions: { blockchain: string; onDone: () => void; onBusy: (busy: boolean) => void },
+): JSX.Element {
+  mockTradeCalls(kind, actions);
+  return (
+    <div data-testid={`trade-${kind}`}>
+      <button type="button" onClick={actions.onDone}>
+        Close order
+      </button>
+      <button type="button" onClick={() => actions.onBusy(true)}>
+        Start payment
+      </button>
+      <button type="button" onClick={() => actions.onBusy(false)}>
+        End payment
+      </button>
+    </div>
+  );
+}
+
+// The navigation of a bank tile: the wallet's own trade page, opened from the QR or camera page.
+function tradeOpened(target: '/wallet/buy' | '/wallet/sell', parent: string): [string, NavigateOptions] {
+  return [target, { state: { walletParent: parent } }];
+}
+
 async function renderDesk(props: Partial<Parameters<typeof PasskeyDesk>[0]> = {}, path = '/wallet') {
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <RouterProbe />
-      <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} {...props} />
+      <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} {...props} />
     </MemoryRouter>,
   );
   await act(async () => undefined);
@@ -377,10 +415,11 @@ async function confirmWarningsAndReveal(): Promise<void> {
 
 describe('PasskeyDesk', () => {
   beforeEach(() => {
-    // These cases cover the balance chart of a build with the switch walletPortfolio off (Staging, Production);
+    // These cases cover the balance chart of a build with the switch walletPortfolio off;
     // the portfolio cases below switch it on.
     FeatureFlags.walletPortfolio = false;
     jest.useRealTimers();
+    resetUnshownErrorCode();
     setOpenPasskey(undefined);
     const pendingSend = getDeskSend();
     if (pendingSend?.operation) {
@@ -414,7 +453,11 @@ describe('PasskeyDesk', () => {
     mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
     mockClient.forgetOnDevice.mockReset();
     mockClient.forgetOnDevice.mockResolvedValue(undefined);
-    mockConnect.mockResolvedValue(undefined);
+    mockOwnSession = false;
+    mockIsOwnSession.mockImplementation(() => mockOwnSession);
+    mockConnect.mockImplementation(async () => {
+      mockOwnSession = true;
+    });
     mockDisconnect.mockResolvedValue(undefined);
     mockInvitationPending = false;
     mockNavigate.mockImplementation((to: string | number, options?: NavigateOptions) => {
@@ -524,6 +567,42 @@ describe('PasskeyDesk', () => {
     mockNavigate.mockClear();
     fireEvent.click(within(list).getByRole('button'));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/q1');
+  });
+
+  it('opens Cancel payment of a payment wallet-api calls cancellable on its transaction page', async () => {
+    const original = FeatureFlags.walletBitcoinCancel;
+    (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
+    try {
+      const sent = {
+        txid: 'c1',
+        prepareId: 'prep-c1',
+        status: 'broadcast',
+        amount: 5000,
+        fee: 141,
+        destination: PAY,
+        createdAt: '2026-12-08T00:00:00.000Z',
+        broadcastAt: '2026-12-08T00:00:01.000Z',
+        confirmedAt: null,
+        blockHeight: null,
+        attempts: 1,
+        reason: null,
+        replacesTxid: null,
+        cancellable: true,
+        cancellation: null,
+      };
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+        ...(await account(2)(body)),
+        outgoing: [sent],
+      }));
+      open();
+      await renderDesk();
+      const list = await screen.findByTestId('passkey-outgoing');
+      mockNavigate.mockClear();
+      fireEvent.click(within(list).getByRole('button', { name: 'Cancel payment' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { cancel: true } });
+    } finally {
+      (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
+    }
   });
 
   it('asks wallet-api again while it is still syncing, a bounded number of times, and stops on unmount', async () => {
@@ -702,7 +781,7 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTitle('0x00000000000000000000000000000000000000e0')).toBeInTheDocument();
     expect(screen.getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
     expect(screen.getByText('Lightning (Spark)').parentElement).toHaveTextContent(
-      'Something went wrong. Please try again.',
+      'Something went wrong. Your bitcoin is safe. Please try again.',
     );
   });
 
@@ -733,11 +812,12 @@ describe('PasskeyDesk', () => {
   });
 
   it('reports load and address registration failures as a toast', async () => {
-    mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
-    mockClient.syncAddresses.mockRejectedValueOnce(new Error('sync offline'));
+    mockGetConfig.mockRejectedValueOnce({ statusCode: 0, message: 'Network error: config offline' });
+    mockClient.syncAddresses.mockRejectedValueOnce({ statusCode: 0, message: 'Network error: sync offline' });
     open();
     await renderDesk();
-    expect(screen.getByRole('status')).toHaveTextContent(/offline/);
+    expect(screen.getByRole('status')).toHaveTextContent('The wallet service cannot be reached right now.');
+    expect(screen.queryByText(/offline/)).not.toBeInTheDocument();
     expect(totalButton()).toHaveTextContent('Not available yet');
     expect(mockGetBalanceHistory).not.toHaveBeenCalled();
     // Without a wallet there is no balance history: Show wallet says so instead of loading forever.
@@ -871,6 +951,63 @@ describe('PasskeyDesk', () => {
     expect(page('Send')).toBeInTheDocument();
     expect(pathname()).toBe('/wallet/send');
     expect(mockConnect).not.toHaveBeenCalled();
+  });
+
+  describe('switch walletTradePages off (Staging, Production)', () => {
+    const original = FeatureFlags.walletTradePages;
+
+    beforeEach(() => {
+      FeatureFlags.walletTradePages = false;
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletTradePages = original;
+    });
+
+    it('hands the tiles off to the app pages /buy and /sell after the sign-in', async () => {
+      const session = open();
+      await renderDesk();
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+      expect(mockConnect).toHaveBeenCalledWith(session.keys);
+      expect(mockNavigate).toHaveBeenLastCalledWith('/buy');
+      expect(pathname()).toBe('/buy');
+      expect(mockTradeCalls).not.toHaveBeenCalled();
+      await browse(-1);
+      expect(pathname()).toBe('/wallet/receive');
+
+      await browse('/wallet');
+      await click('Send');
+      await click('Bank account', page('Send'));
+      expect(mockNavigate).toHaveBeenLastCalledWith('/sell');
+      expect(pathname()).toBe('/sell');
+      expect(mockTradeCalls).not.toHaveBeenCalled();
+    });
+
+    it('replaces /wallet/buy and /wallet/sell with the app pages, also over the wallet own session', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({}, '/wallet/buy');
+      expect(mockNavigate).toHaveBeenLastCalledWith('/buy', { replace: true });
+      expect(pathname()).toBe('/buy');
+      expect(mockTradeCalls).not.toHaveBeenCalled();
+
+      await browse('/wallet/sell');
+      expect(mockNavigate).toHaveBeenLastCalledWith('/sell', { replace: true });
+      expect(pathname()).toBe('/sell');
+      expect(mockTradeCalls).not.toHaveBeenCalled();
+    });
+
+    it('shows no form on a wallet page whose sign-in failed, only the retry', async () => {
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      open();
+      await renderDesk({}, '/wallet/sell');
+      expect(within(page('Sell')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      expect(mockTradeCalls).not.toHaveBeenCalled();
+      await click('Try again', page('Sell'));
+      expect(mockNavigate).toHaveBeenLastCalledWith('/sell', { replace: true });
+      expect(pathname()).toBe('/sell');
+    });
   });
 
   describe('DFX Ultra', () => {
@@ -1379,45 +1516,157 @@ describe('PasskeyDesk', () => {
     expect(mockGetBalanceHistory).not.toHaveBeenCalled();
   });
 
-  it('opens buy from Receive and sell from Send on the DFX page and retries a rejected sign-in', async () => {
+  it('opens the wallet pages Buy from Receive and Sell from Send and retries a rejected sign-in', async () => {
     const session = open();
     await renderDesk();
     await click('Receive');
     await click('Bank purchase', page('Receive'));
     expect(mockConnect).toHaveBeenCalledWith(session.keys);
-    // Pushed from the QR page, so Back on /buy returns there and /wallet/buy was never opened.
-    expect(mockNavigate).toHaveBeenLastCalledWith('/buy');
-    expect(mockNavigate).not.toHaveBeenCalledWith('/wallet/buy', expect.anything());
-    expect(pathname()).toBe('/buy');
-    await browse(-1);
+    // Pushed from the QR page as the wallet's own page, so its Back returns there; the app's /buy never opens.
+    expect(mockNavigate).toHaveBeenLastCalledWith(...tradeOpened('/wallet/buy', '/wallet/receive'));
+    expect(mockNavigate).not.toHaveBeenCalledWith('/buy');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/buy', expect.anything());
+    expect(pathname()).toBe('/wallet/buy');
+    const buy = page('Buy');
+    expect(screen.getByRole('heading', { level: 1, name: 'Buy' })).toBeInTheDocument();
+    expect(within(buy).getByTestId('trade-buy')).toBeInTheDocument();
+    // The form is asked for with the wallet's own DFX session only, never with an address.
+    expect(mockIsOwnSession).toHaveBeenLastCalledWith(session.keys);
+    // The form gets the DFX chain of the wallet's network (regtest here), never mainnet Bitcoin by default.
+    expect(mockTradeCalls).toHaveBeenLastCalledWith('buy', {
+      blockchain: 'BitcoinRegtest',
+      onDone: expect.any(Function),
+      onBusy: expect.any(Function),
+    });
+    expect(screen.queryByTestId('receive-panel')).not.toBeInTheDocument();
+    // Opened from Receive: Back walks history back to the QR page.
+    await click('Back', buy);
+    expect(mockNavigate).toHaveBeenLastCalledWith(-1);
     expect(pathname()).toBe('/wallet/receive');
 
     await browse('/wallet');
     await click('Send');
     await click('Bank account', page('Send'));
-    expect(mockNavigate).toHaveBeenLastCalledWith('/sell');
-    expect(mockNavigate).not.toHaveBeenCalledWith('/wallet/sell', expect.anything());
-    expect(pathname()).toBe('/sell');
+    expect(mockNavigate).toHaveBeenLastCalledWith(...tradeOpened('/wallet/sell', '/wallet/send'));
+    expect(mockNavigate).not.toHaveBeenCalledWith('/sell');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/sell', expect.anything());
+    expect(pathname()).toBe('/wallet/sell');
+    expect(within(page('Sell')).getByTestId('trade-sell')).toBeInTheDocument();
     expect(mockConnect).toHaveBeenCalledTimes(2);
-    await browse(-1);
-    expect(pathname()).toBe('/wallet/send');
+    // The completion of the order returns to the wallet home.
+    await click('Close order', page('Sell'));
+    expect(mockNavigate).toHaveBeenLastCalledWith('/wallet');
+    expect(pathname()).toBe('/wallet');
 
-    await browse('/wallet');
+    mockOwnSession = false;
     mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
     await click('Receive');
     await click('Bank purchase', page('Receive'));
     const receive = page('Receive');
     expect(pathname()).toBe('/wallet/receive');
     expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
-    expect(within(receive).queryByText('Transfer francs or euros and receive Bitcoin.')).not.toBeInTheDocument();
     expect(within(receive).getByRole('alert')).toHaveTextContent('DFX could not be reached');
     expect(within(receive).getByRole('button', { name: 'Bank purchase' })).toBeEnabled();
     // A failure is not retried on its own. The same tile signs in again.
     expect(mockConnect).toHaveBeenCalledTimes(3);
     await click('Bank purchase', page('Receive'));
     expect(mockConnect).toHaveBeenCalledTimes(4);
-    expect(mockNavigate).toHaveBeenLastCalledWith('/buy');
-    expect(pathname()).toBe('/buy');
+    expect(mockNavigate).toHaveBeenLastCalledWith(...tradeOpened('/wallet/buy', '/wallet/receive'));
+    expect(pathname()).toBe('/wallet/buy');
+    expect(screen.getByTestId('trade-buy')).toBeInTheDocument();
+  });
+
+  it('shows no form and no address on a trade page until the DFX session is the wallet own', async () => {
+    let finish: () => void = () => undefined;
+    mockConnect.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = () => {
+            mockOwnSession = true;
+            resolve();
+          };
+        }),
+    );
+    open();
+    await renderDesk({}, '/wallet/sell');
+    const sell = page('Sell');
+    // Signing in: a status, Back held, no form and nothing of the receive or send flow.
+    expect(within(sell).getByRole('status')).toHaveTextContent('Connecting to your DFX account…');
+    expect(within(sell).getByRole('button', { name: 'Back' })).toBeDisabled();
+    expect(screen.queryByTestId('trade-sell')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('send-panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('receive-panel')).not.toBeInTheDocument();
+    expect(sell).not.toHaveTextContent(/bcrt1|bc1|0x0/);
+    expect(mockTradeCalls).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(within(page('Sell')).getByTestId('trade-sell')).toBeInTheDocument();
+    expect(page('Sell')).not.toHaveTextContent(/bcrt1|bc1|0x0/);
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+
+    // Another account's DFX session (a mail login in another tab) hides the form at once.
+    mockOwnSession = false;
+    mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+    await browse('/wallet');
+    await browse('/wallet/sell');
+    expect(screen.queryByTestId('trade-sell')).not.toBeInTheDocument();
+    expect(mockConnect).toHaveBeenCalledTimes(2);
+    expect(within(page('Sell')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+    // The page's own Try again signs in once more and then shows the form.
+    await click('Try again', page('Sell'));
+    expect(mockConnect).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('trade-sell')).toBeInTheDocument();
+  });
+
+  it('signs in again on the same page when the DFX session stops being the wallet own', async () => {
+    open();
+    const view = await renderDesk({}, '/wallet/sell');
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('trade-sell')).toBeInTheDocument();
+    // An expired session or another account's sign-in, while the page stays open.
+    mockOwnSession = false;
+    mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+    view.rerender(
+      <MemoryRouter initialEntries={['/wallet/sell']}>
+        <RouterProbe />
+        <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} />
+      </MemoryRouter>,
+    );
+    await act(async () => undefined);
+    expect(mockConnect).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('trade-sell')).not.toBeInTheDocument();
+    expect(within(page('Sell')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+    await click('Try again', page('Sell'));
+    expect(mockConnect).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('trade-sell')).toBeInTheDocument();
+  });
+
+  it('holds Back while the form runs a payment from the click on', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk({}, '/wallet/sell');
+    const back = within(page('Sell')).getByRole('button', { name: 'Back' });
+    expect(back).toBeEnabled();
+    await click('Start payment', page('Sell'));
+    expect(within(page('Sell')).getByRole('button', { name: 'Back' })).toBeDisabled();
+    await click('End payment', page('Sell'));
+    expect(within(page('Sell')).getByRole('button', { name: 'Back' })).toBeEnabled();
+  });
+
+  it('hands a mainnet wallet the Bitcoin chain', async () => {
+    mockOwnSession = true;
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk({}, '/wallet/sell');
+    expect(mockTradeCalls).toHaveBeenLastCalledWith('sell', expect.objectContaining({ blockchain: 'Bitcoin' }));
+  });
+
+  it('frames nothing on a trade page that got no form', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk({ trade: undefined }, '/wallet/buy');
+    expect(page('Buy')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('trade-buy')).not.toBeInTheDocument();
+    expect(mockConnect).not.toHaveBeenCalled();
   });
 
   it('omits the send balance until the Bitcoin account has loaded', async () => {
@@ -1487,7 +1736,7 @@ describe('PasskeyDesk', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith('/sell', expect.anything());
   });
 
-  it('opens the QR or camera page for an old bank URL and replaces that URL after sign-in', async () => {
+  it('signs a trade page reached directly in on unlock and keeps it in place', async () => {
     await renderDesk({}, '/wallet/buy');
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
     expect(mockConnect).not.toHaveBeenCalled();
@@ -1498,49 +1747,38 @@ describe('PasskeyDesk', () => {
     });
     await act(async () => undefined);
     expect(mockConnect).toHaveBeenCalledWith(unlocked.session?.keys);
-    expect(mockNavigate).toHaveBeenLastCalledWith('/buy', { replace: true });
-    expect(pathname()).toBe('/buy');
+    // A reload or deep link stays on the wallet's own page; nothing replaces it with the app's /buy.
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(pathname()).toBe('/wallet/buy');
+    expect(within(page('Buy')).getByTestId('trade-buy')).toBeInTheDocument();
 
-    let finish: () => void = () => undefined;
-    mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    // A page that is the wallet's own already signs in no second time.
     await browse('/wallet');
     await browse('/wallet/sell');
-    expect(pathname()).toBe('/wallet/sell');
-    const sell = page('Send');
-    expect(sell).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Send' })).toBeInTheDocument();
-    expect(screen.queryByTestId('dfx-spinner')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('passkey-handoff-spinner')).not.toBeInTheDocument();
-    expect(screen.queryByText('Connecting to your DFX account…')).not.toBeInTheDocument();
-    expect(screen.getByTestId('send-panel')).toBeInTheDocument();
-    expect(within(sell).queryByText('Get the amount paid out to your bank account.')).not.toBeInTheDocument();
-    expect(within(sell).getByRole('button', { name: 'Bank account' })).toBeDisabled();
-    await act(async () => finish());
-    expect(mockNavigate).toHaveBeenLastCalledWith('/sell', { replace: true });
-    expect(pathname()).toBe('/sell');
-    await browse(-1);
-    expect(pathname()).toBe('/wallet');
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(within(page('Sell')).getByTestId('trade-sell')).toBeInTheDocument();
 
+    mockOwnSession = false;
     mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+    await browse('/wallet');
     await browse('/wallet/buy');
-    const buy = page('Receive');
+    const buy = page('Buy');
     expect(pathname()).toBe('/wallet/buy');
-    expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
+    expect(mockConnect).toHaveBeenCalledTimes(2);
     expect(within(buy).getByRole('alert')).toHaveTextContent('DFX could not be reached');
-    expect(within(buy).getByRole('button', { name: 'Bank purchase' })).toBeEnabled();
-    await click('Bank purchase', buy);
-    expect(mockNavigate).toHaveBeenLastCalledWith('/buy', { replace: true });
-    expect(pathname()).toBe('/buy');
-
+    expect(within(buy).getByRole('alert')).toHaveTextContent('Your wallet is fine. Try again in a moment.');
+    expect(screen.queryByTestId('trade-buy')).not.toBeInTheDocument();
+    // A failure is not retried on its own, only by the page's Try again.
+    await act(async () => undefined);
+    expect(mockConnect).toHaveBeenCalledTimes(2);
     mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
-    await browse('/wallet/sell');
-    const again = page('Send');
-    expect(pathname()).toBe('/wallet/sell');
-    expect(within(again).getByRole('alert')).toHaveTextContent('DFX could not be reached');
-    await click('Back', again);
-    // The old URL was not opened from its parent, so Back replaces it with that parent.
-    expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/send', { replace: true });
-    expect(pathname()).toBe('/wallet/send');
+    await click('Try again', buy);
+    expect(mockConnect).toHaveBeenCalledTimes(3);
+    expect(within(page('Buy')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+    await click('Back', page('Buy'));
+    // The page was not opened from its parent, so Back replaces it with that parent.
+    expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/receive', { replace: true });
+    expect(pathname()).toBe('/wallet/receive');
   });
 
   it('does not open buy or sell for a locked ring or a passkey replaced during the click', async () => {
@@ -1565,8 +1803,11 @@ describe('PasskeyDesk', () => {
     await browse('/wallet/buy');
     expect(mockConnect).not.toHaveBeenCalled();
     expect(pathname()).toBe('/wallet/buy');
-    expect(page('Receive')).toBeInTheDocument();
+    // A ring without keys has nothing to sign in with: no form, no status to wait for, but a note what is missing.
+    expect(within(page('Buy')).getByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
     expect(screen.queryByTestId('dfx-spinner')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('trade-buy')).not.toBeInTheDocument();
+    expect(mockIsOwnSession).not.toHaveBeenCalledWith(undefined);
 
     await browse('/wallet');
     await act(async () => {
@@ -1591,8 +1832,9 @@ describe('PasskeyDesk', () => {
     await click('Bank account', page('Send'));
     expect(mockConnect).toHaveBeenCalledTimes(2);
     expect(mockConnect).toHaveBeenLastCalledWith(replacement);
-    expect(mockNavigate).toHaveBeenLastCalledWith('/sell');
-    expect(pathname()).toBe('/sell');
+    expect(mockNavigate).toHaveBeenLastCalledWith(...tradeOpened('/wallet/sell', '/wallet/send'));
+    expect(pathname()).toBe('/wallet/sell');
+    expect(mockIsOwnSession).toHaveBeenLastCalledWith(replacement);
   });
 
   it('closes an open settings sheet when browser navigation leaves /wallet', async () => {
@@ -1629,15 +1871,17 @@ describe('PasskeyDesk', () => {
     expect(dialog).not.toHaveTextContent('AccountRateLimited');
     mockGetAccount.mockRejectedValueOnce(refusal('BadRequest'));
     await click('Reload data');
-    await waitFor(() => expect(dialog).toHaveTextContent('Something went wrong. Please try again.'));
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.'),
+    );
     expect(dialog).not.toHaveTextContent('BadRequest');
   });
 
   it('shows a load failure as a toast on a subpage too', async () => {
-    mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
+    mockGetConfig.mockRejectedValueOnce({ statusCode: 502, message: 'config offline' });
     open();
     await renderDesk({}, '/wallet/receive');
-    expect(screen.getByRole('status')).toHaveTextContent('config offline');
+    expect(screen.getByRole('status')).toHaveTextContent('The wallet service cannot be reached right now.');
   });
 
   it('wires the send panel to wallet-api fees and the SDK send, then reloads the account', async () => {
@@ -1755,8 +1999,9 @@ describe('PasskeyDesk', () => {
     expect(within(page('Send')).getByRole('button', { name: 'Back' })).toBeDisabled();
     await browse('/wallet/sell');
     expect(pathname()).toBe('/wallet/sell');
-    expect(within(page('Send')).getByRole('button', { name: 'Back' })).toBeDisabled();
-    expect(within(page('Send')).getByRole('button', { name: 'Bank account' })).toBeDisabled();
+    // The confirmed send holds the passkey: the sell page keeps its Back held and does not sign in yet.
+    expect(within(page('Sell')).getByRole('button', { name: 'Back' })).toBeDisabled();
+    expect(screen.queryByTestId('trade-sell')).not.toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalledWith('/sell');
     expect(mockNavigate).not.toHaveBeenCalledWith('/sell', expect.anything());
     expect(mockConnect).not.toHaveBeenCalled();
@@ -1788,16 +2033,17 @@ describe('PasskeyDesk', () => {
     expect(restored.progress?.result).toEqual({ txid: 'kept-tx' });
 
     await browse('/wallet/sell');
-    expect(mockNavigate).toHaveBeenLastCalledWith('/sell', { replace: true });
-    expect(pathname()).toBe('/sell');
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(pathname()).toBe('/wallet/sell');
+    expect(within(page('Sell')).getByTestId('trade-sell')).toBeInTheDocument();
   });
 
   it.each([
-    ['sell', '/wallet/sell', '/sell', 'Bank account', 'send-panel', 'Send'],
-    ['buy', '/wallet/buy', '/buy', 'Bank purchase', 'receive-panel', 'Receive'],
+    ['sell', '/wallet/sell', 'Sell'],
+    ['buy', '/wallet/buy', 'Buy'],
   ] as const)(
-    'holds connect, confirms a wallet send on the same desk, and retries %s after the payment settles',
-    async (_label, alias, target, bank, panel, region) => {
+    'holds connect, confirms a wallet send on the same desk, and signs %s in once the payment settles',
+    async (kind, path, region) => {
       const { confirmations, finish } = installPendingSend();
       let finishConnect: () => void = () => undefined;
       mockConnect.mockImplementationOnce(
@@ -1819,34 +2065,33 @@ describe('PasskeyDesk', () => {
       await waitFor(() => expect(confirmations).toHaveLength(1));
       expect(within(page('Send')).getByRole('button', { name: 'Bank account' })).toBeEnabled();
 
-      await browse(alias);
+      await browse(path);
       expect(mockConnect).toHaveBeenCalledTimes(1);
-      expect(pathname()).toBe(alias);
-      expect(screen.getByTestId(panel)).toBeInTheDocument();
-      expect(within(page(region)).getByRole('button', { name: bank })).toBeDisabled();
+      expect(pathname()).toBe(path);
+      expect(within(page(region)).getByRole('status')).toHaveTextContent('Connecting to your DFX account…');
+      expect(screen.queryByTestId(`trade-${kind}`)).not.toBeInTheDocument();
 
       await act(async () => {
         confirmations[0](true);
         await Promise.resolve();
       });
       await act(async () => finishConnect());
-      expect(pathname()).toBe(alias);
-      expect(screen.getByTestId(panel)).toBeInTheDocument();
-      expect(within(page(region)).getByRole('button', { name: bank })).toBeDisabled();
-      expect(mockNavigate).not.toHaveBeenCalledWith(target);
-      expect(mockNavigate).not.toHaveBeenCalledWith(target, expect.anything());
+      // The sign-in ended while the confirmed payment holds the passkey: no form, Back held, no second sign-in.
+      expect(pathname()).toBe(path);
+      expect(screen.queryByTestId(`trade-${kind}`)).not.toBeInTheDocument();
+      expect(within(page(region)).getByRole('button', { name: 'Back' })).toBeDisabled();
       expect(mockConnect).toHaveBeenCalledTimes(1);
 
       await act(async () => {
         finish({ txid: 'settled-tx' });
         await payment;
       });
-      // Settling does not itself retry the alias. Leaving and opening it again does.
-      await browse('/wallet');
-      await browse(alias);
-      expect(mockConnect).toHaveBeenCalledTimes(2);
-      expect(mockNavigate).toHaveBeenLastCalledWith(target, { replace: true });
-      expect(pathname()).toBe(target);
+      // Settling lets the page sign in again on its own, in place.
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(2));
+      expect(pathname()).toBe(path);
+      expect(within(page(region)).getByTestId(`trade-${kind}`)).toBeInTheDocument();
+      expect(within(page(region)).getByRole('button', { name: 'Back' })).toBeEnabled();
+      expect(mockNavigate).not.toHaveBeenCalled();
     },
   );
 
@@ -1904,8 +2149,8 @@ describe('PasskeyDesk', () => {
     expect(within(page('Send')).getByRole('button', { name: 'Bank account' })).toBeEnabled();
     await click('Bank account', page('Send'));
     expect(mockConnect).toHaveBeenCalledTimes(2);
-    expect(mockNavigate).toHaveBeenLastCalledWith('/sell');
-    expect(pathname()).toBe('/sell');
+    expect(mockNavigate).toHaveBeenLastCalledWith(...tradeOpened('/wallet/sell', '/wallet/send'));
+    expect(pathname()).toBe('/wallet/sell');
   });
 
   it('holds connect from the bank tile, queues a wallet send, and opens buy only after it settles', async () => {
@@ -1956,8 +2201,8 @@ describe('PasskeyDesk', () => {
     expect(within(page('Receive')).getByRole('button', { name: 'Bank purchase' })).toBeEnabled();
     await click('Bank purchase', page('Receive'));
     expect(mockConnect).toHaveBeenCalledTimes(2);
-    expect(mockNavigate).toHaveBeenLastCalledWith('/buy');
-    expect(pathname()).toBe('/buy');
+    expect(mockNavigate).toHaveBeenLastCalledWith(...tradeOpened('/wallet/buy', '/wallet/receive'));
+    expect(pathname()).toBe('/wallet/buy');
   });
 
   it('prepares again after a declined review and confirms the new fee choice', async () => {
@@ -2034,17 +2279,19 @@ describe('PasskeyDesk', () => {
       await Promise.resolve();
     });
     await browse('/wallet');
-    const rejection = expect(payment).rejects.toThrow('Broadcast failed');
-    await act(async () => fail(new Error('Broadcast failed')));
+    const rejection = expect(payment).rejects.toThrow('BroadcastFailed');
+    await act(async () =>
+      fail(Object.assign(new Error('BroadcastFailed'), { statusCode: 502, code: 'BroadcastFailed' })),
+    );
     await rejection;
-    expect(screen.getByRole('status')).toHaveTextContent('Broadcast failed');
+    expect(screen.getByRole('status')).toHaveTextContent('The payment was not sent. Please start it again.');
 
     await browse('/wallet/send/address');
     const restored = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
     expect(restored.progress).toMatchObject({
       status: 'failed',
       input: { destination: PAY, amount: '1', feeRate: 'normal' },
-      error: 'Broadcast failed',
+      error: 'The payment was not sent. Please start it again.',
     });
   });
 
@@ -2082,7 +2329,9 @@ describe('PasskeyDesk', () => {
 
     // While the resubmit holds the slot, another resubmit is refused and submits nothing.
     await act(async () => {
-      await expect(props.resubmit(failure, input, review)).rejects.toThrow('Sending…');
+      await expect(props.resubmit(failure, input, review)).rejects.toThrow(
+        'Another payment from this wallet is still being sent.',
+      );
     });
     expect(mockPasskeyResubmit).toHaveBeenCalledTimes(1);
 
@@ -2220,17 +2469,18 @@ describe('PasskeyDesk', () => {
     await click('Send');
     expect(pathname()).toBe('/wallet');
 
+    // Both trade pages wait out the confirmed send: no sign-in, no form, Back held.
     await browse('/wallet/buy');
-    expect(within(page('Receive')).getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
-    await click('Bank purchase', page('Receive'));
+    expect(within(page('Buy')).getByRole('button', { name: 'Back' })).toBeDisabled();
+    expect(screen.queryByTestId('trade-buy')).not.toBeInTheDocument();
     expect(mockConnect).not.toHaveBeenCalled();
     expect(pathname()).toBe('/wallet/buy');
     expect(mockNavigate).not.toHaveBeenCalledWith('/buy');
     expect(mockNavigate).not.toHaveBeenCalledWith('/buy', expect.anything());
 
     await browse('/wallet/sell');
-    expect(within(page('Send')).getByRole('button', { name: 'Bank account' })).toBeDisabled();
-    await click('Bank account', page('Send'));
+    expect(within(page('Sell')).getByRole('button', { name: 'Back' })).toBeDisabled();
+    expect(screen.queryByTestId('trade-sell')).not.toBeInTheDocument();
     expect(mockConnect).not.toHaveBeenCalled();
     expect(pathname()).toBe('/wallet/sell');
     expect(mockNavigate).not.toHaveBeenCalledWith('/sell');
@@ -2258,13 +2508,13 @@ describe('PasskeyDesk', () => {
     await browse('/wallet');
     await click('Receive');
     await click('Bank purchase', page('Receive'));
-    expect(mockNavigate).toHaveBeenLastCalledWith('/buy');
-    expect(pathname()).toBe('/buy');
+    expect(mockNavigate).toHaveBeenLastCalledWith(...tradeOpened('/wallet/buy', '/wallet/receive'));
+    expect(pathname()).toBe('/wallet/buy');
     await browse('/wallet');
     await click('Send');
     await click('Bank account', page('Send'));
-    expect(mockNavigate).toHaveBeenLastCalledWith('/sell');
-    expect(pathname()).toBe('/sell');
+    expect(mockNavigate).toHaveBeenLastCalledWith(...tradeOpened('/wallet/sell', '/wallet/send'));
+    expect(pathname()).toBe('/wallet/sell');
 
     view.unmount();
     open(ring(), { token: 'other-wallet' });
@@ -2292,22 +2542,28 @@ describe('PasskeyDesk', () => {
     });
     view.unmount();
     expect(getOpenPasskey()?.token).toBe('wallet-token');
-    const rejection = expect(payment).rejects.toThrow('Broadcast failed');
-    await act(async () => fail(new Error('Broadcast failed')));
+    const rejection = expect(payment).rejects.toThrow('BroadcastFailed');
+    await act(async () =>
+      fail(Object.assign(new Error('BroadcastFailed'), { statusCode: 502, code: 'BroadcastFailed' })),
+    );
     await rejection;
 
     view = await renderDesk({}, '/wallet');
-    expect(screen.getByRole('status')).toHaveTextContent('Broadcast failed');
+    expect(screen.getByRole('status')).toHaveTextContent('The payment was not sent. Please start it again.');
     expect(actionButton('Receive')).toBeEnabled();
     expect(actionButton('Send')).toBeEnabled();
     view.unmount();
     view = await renderDesk({}, '/wallet');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(screen.queryByText('Broadcast failed')).not.toBeInTheDocument();
+    expect(screen.queryByText('The payment was not sent. Please start it again.')).not.toBeInTheDocument();
 
     await browse('/wallet/send/address');
     const restored = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    expect(restored.progress).toMatchObject({ status: 'failed', input, error: 'Broadcast failed' });
+    expect(restored.progress).toMatchObject({
+      status: 'failed',
+      input,
+      error: 'The payment was not sent. Please start it again.',
+    });
     await browse('/wallet');
     await click('Send');
     expect(pathname()).toBe('/wallet/send');
@@ -2315,7 +2571,7 @@ describe('PasskeyDesk', () => {
     await browse('/wallet');
     await click('Receive');
     await click('Bank purchase', page('Receive'));
-    expect(pathname()).toBe('/buy');
+    expect(pathname()).toBe('/wallet/buy');
 
     view.unmount();
     open(ring(), { token: 'other-wallet' });
@@ -2390,7 +2646,7 @@ describe('PasskeyDesk', () => {
     await browse('/wallet');
     await click('Receive');
     await click('Bank purchase', page('Receive'));
-    expect(pathname()).toBe('/buy');
+    expect(pathname()).toBe('/wallet/buy');
   });
 
   it('drops a finished payment when the passkey changed and does not show it on the new session', async () => {
@@ -2471,14 +2727,14 @@ describe('PasskeyDesk', () => {
     await act(async () => setOpenPasskey(undefined));
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
     await expect(send({ destination: 'other', amount: '2', feeRate: 'fast' }, async () => true)).rejects.toThrow(
-      'Sending…',
+      'Another payment from this wallet is still being sent.',
     );
     await act(async () => {
       open(ring(), { token: 'other' });
     });
     expect((mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps).progress).toBeUndefined();
     await expect(send({ destination: 'third', amount: '3', feeRate: 'slow' }, async () => true)).rejects.toThrow(
-      'Sending…',
+      'Another payment from this wallet is still being sent.',
     );
     expect(mockPasskeySend).toHaveBeenCalledTimes(1);
     expect(getDeskSend()?.session.token).toBe('wallet-token');
@@ -2656,7 +2912,10 @@ describe('PasskeyDesk', () => {
     expect(within(dialog).getByRole('alert')).toHaveTextContent('This password is not correct.');
 
     await reveal();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
+    expect(within(dialog).queryByText('offline')).not.toBeInTheDocument();
 
     await reveal();
     expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
@@ -2719,14 +2978,16 @@ describe('PasskeyDesk', () => {
   });
 
   it('keeps the warnings with the error when the export fails and lets the customer retry', async () => {
-    mockClient.exportMnemonic.mockRejectedValueOnce(new Error('PasskeyInvalid')).mockResolvedValueOnce(['alpha']);
+    mockClient.exportMnemonic
+      .mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'))
+      .mockResolvedValueOnce(['alpha']);
     open();
     await renderDesk();
     await click('Settings');
     await click(/Export recovery phrase/);
     await confirmWarningsAndReveal();
     const dialog = wordsDialog();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('PasskeyInvalid');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The passkey was not confirmed. Please try again.');
     expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
     within(dialog)
       .getAllByRole('checkbox')
@@ -2793,11 +3054,69 @@ describe('PasskeyDesk', () => {
 
   it('shows a settings failure inside the open dialog', async () => {
     open();
-    mockClient.credentials.mockRejectedValue(new Error('SessionRequired'));
+    mockClient.credentials.mockRejectedValue({ statusCode: 401, code: 'SessionRequired', message: 'SessionRequired' });
     await renderDesk();
     await click('Settings');
     await click('Check passkey status');
-    expect(screen.getByRole('alert')).toHaveTextContent('SessionRequired');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your wallet session has ended. Please log in again.');
+    expect(screen.queryByText('SessionRequired')).not.toBeInTheDocument();
+  });
+
+  it('records the code of the last failure that showed the general sentence, never on the screen', async () => {
+    open();
+    mockClient.credentials.mockRejectedValueOnce({ statusCode: 409, code: 'SomethingNew', message: 'SomethingNew' });
+    mockClient.diagnostics.mockResolvedValue(undefined);
+    mockCheckPasskeyPlatform.mockResolvedValue({ available: true, prf: 'unknown' });
+    await renderDesk();
+    await click('Settings');
+    await click('Check passkey status');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
+    expect(screen.queryByText('SomethingNew')).not.toBeInTheDocument();
+    await click('Record a diagnostic');
+    expect(mockClient.diagnostics.mock.calls.map((call) => call[1])).toEqual([
+      { stage: 'Capability', outcome: 'completed', recorded: true },
+      { stage: 'Error', outcome: 'failed', errorName: 'SomethingNew', recorded: true },
+    ]);
+    expect(screen.getByRole('button', { name: 'Record a diagnostic' })).toHaveTextContent('Diagnostic recorded.');
+    // The code goes into one diagnostic only.
+    await click('Record a diagnostic');
+    expect(mockClient.diagnostics).toHaveBeenCalledTimes(3);
+    expect(mockClient.diagnostics.mock.calls[2][1]).toEqual({
+      stage: 'Capability',
+      outcome: 'completed',
+      recorded: true,
+    });
+  });
+
+  it('forgets an unshown code when the wallet closes for another passkey', async () => {
+    open();
+    mockClient.credentials.mockRejectedValueOnce({ statusCode: 409, code: 'SomethingNew', message: 'SomethingNew' });
+    await renderDesk();
+    await click('Settings');
+    await click('Check passkey status');
+    expect(lastUnshownErrorCode()).toBe('SomethingNew');
+    await click('Use another passkey');
+    expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+
+  it('says the address was not copied when the browser refuses the clipboard', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = jest.fn().mockRejectedValue(new DOMException('Write permission denied.', 'NotAllowedError'));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      open();
+      await renderDesk();
+      await click('Show wallet');
+      await click('Copy address Bitcoin Regtest');
+      expect(writeText).toHaveBeenCalledWith('bcrt1qreceiveaddress2');
+      expect(screen.getByRole('status')).toHaveTextContent('Clipboard is not available.');
+      expect(screen.queryByText('The passkey was not confirmed. Please try again.')).not.toBeInTheDocument();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
   });
 
   it('ends the wallet and the passkey DFX session for another passkey', async () => {
@@ -2809,6 +3128,24 @@ describe('PasskeyDesk', () => {
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
+  });
+
+  // The end of the wallet-api session follows the closed session (passkey-guard.test.ts).
+  it('signs out: locks the wallet with the sign-out sentence and ends the passkey DFX session', async () => {
+    const keys = ring();
+    open(keys);
+    mockDisconnect.mockRejectedValueOnce(new Error('offline'));
+    await renderDesk();
+    await click('Settings');
+    expect(screen.getByRole('button', { name: 'Sign out' })).toHaveTextContent(
+      'Locks the wallet. Your passkey opens it again.',
+    );
+    await click('Sign out');
+    expect(keys.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(getWalletLockReason()).toBe('signed-out');
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+    setWalletLockReason(undefined);
   });
 
   it('revokes with the wallet token, closes the wallet and reports it', async () => {
@@ -2885,13 +3222,13 @@ describe('PasskeyDesk', () => {
 
   it('keeps the revoke dialog with the error and does not end a replaced session', async () => {
     open();
-    mockClient.revoke.mockRejectedValueOnce(new Error('PasskeyInvalid'));
+    mockClient.revoke.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
     await renderDesk();
     await click('Settings');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
-    expect(screen.getByRole('alert')).toHaveTextContent('PasskeyInvalid');
+    expect(screen.getByRole('alert')).toHaveTextContent('The passkey was not confirmed. Please try again.');
 
     mockClient.revoke.mockImplementationOnce(async () => {
       open(ring(), { token: 'replaced' });
@@ -2953,7 +3290,11 @@ describe('PasskeyDesk', () => {
     await click('Settings');
     await click(/Open your wallet outside DFX/);
     const settings = screen.getByRole('dialog', { name: 'Settings' });
-    expect(within(settings).getByRole('alert')).toHaveTextContent('The key ring has been wiped');
+    // An error of this device shows the general sentence (M-14), never its raw message.
+    expect(within(settings).getByRole('alert')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
+    expect(within(settings).getByRole('alert')).not.toHaveTextContent('The key ring has been wiped');
     expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
   });
 
@@ -3318,7 +3659,7 @@ describe('PasskeyDesk', () => {
     expect(within(page('Send Bitcoin to an address')).getByRole('button', { name: 'Bank account' })).toBeDisabled();
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
     await expect(send({ destination: 'd', amount: '1', feeRate: 'fast' }, async () => true)).rejects.toThrow(
-      'Sending…',
+      'Another payment from this wallet is still being sent.',
     );
     expect(mockPasskeySend).not.toHaveBeenCalled();
     expect(getDeskSend()?.operation).toBe(sellOperation);
@@ -3400,14 +3741,20 @@ describe('PasskeyDesk', () => {
       mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
       const session = open();
       await renderDesk();
-      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Signature rejected'));
+      // M-14: an error without a code of its own shows the general sentence, never its raw message.
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'Something went wrong. Your bitcoin is safe. Please try again.',
+        ),
+      );
+      expect(screen.queryByText(/Signature rejected/)).not.toBeInTheDocument();
       expect(mockConnect).toHaveBeenCalledTimes(1);
 
       await click('Receive');
       await click('Bank purchase', page('Receive'));
       expect(mockConnect).toHaveBeenCalledTimes(2);
       expect(mockConnect).toHaveBeenLastCalledWith(session.keys);
-      expect(pathname()).toBe('/buy');
+      expect(pathname()).toBe('/wallet/buy');
     });
 
     it('hands the invitation link it was given to the DFX account', async () => {
@@ -3495,7 +3842,7 @@ describe('PasskeyDesk', () => {
       expect(mockConnect).not.toHaveBeenCalled();
     });
 
-    it('counts the sign-in of an old bank address as the invitation sign-in', async () => {
+    it('counts the sign-in of a trade page as the invitation sign-in', async () => {
       mockInvitationPending = true;
       let finish: () => void = () => undefined;
       mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
@@ -3508,15 +3855,13 @@ describe('PasskeyDesk', () => {
       expect(mockConnect).toHaveBeenCalledTimes(1);
     });
 
-    it('signs in only once and keeps the error note when the sign-in of an old bank address fails', async () => {
+    it('signs in only once and keeps the error note when the sign-in of a trade page fails', async () => {
       mockInvitationPending = true;
       mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
       open();
       await renderDesk({}, '/wallet/buy');
 
-      await waitFor(() =>
-        expect(within(page('Receive')).getByRole('alert')).toHaveTextContent('DFX could not be reached'),
-      );
+      await waitFor(() => expect(within(page('Buy')).getByRole('alert')).toHaveTextContent('DFX could not be reached'));
       expect(mockConnect).toHaveBeenCalledTimes(1);
     });
 
@@ -3534,7 +3879,7 @@ describe('PasskeyDesk', () => {
   });
 });
 
-// The switch walletPortfolio on (Develop, local runs): total, chart and asset list come from the pre-computed
+// The switch walletPortfolio on (all environments): total, chart and asset list come from the pre-computed
 // portfolio of wallet-api, read as soon as the session is open.
 describe('PasskeyDesk with the portfolio', () => {
   const mockGetPortfolio = jest.fn();

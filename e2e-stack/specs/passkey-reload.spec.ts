@@ -1,9 +1,10 @@
 /**
  * A page reload of the passkey wallet against the real wallet-api (switch `walletReload`, on in dev.json and loc.json;
- * CONTRIBUTING.md, "Reload of the passkey wallet"): a reload and a new tab keep the open wallet without a passkey
- * sign-in while its session is valid, the words of a wallet whose seed comes from the passkey are kept only under the
- * session's reload secret and a non-extractable key of the browser, and signing out or a session wallet-api ended
- * opens nothing. The device is a Chromium virtual authenticator with the PRF extension.
+ * CONTRIBUTING.md, "Reload of the passkey wallet"): a reload keeps the open wallet without a passkey sign-in while its
+ * session is valid, a new tab while the first holds the wallet reopens nothing (one tab, M-07), the words of a wallet
+ * whose seed comes from the passkey are kept only under the session's reload secret and a non-extractable key of the
+ * browser, and signing out or a session wallet-api ended opens nothing. The device is a Chromium virtual authenticator
+ * with the PRF extension.
  *
  * The cases run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003, whose relying
  * party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
@@ -136,7 +137,7 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     expect((config.body as { features?: Record<string, boolean> }).features?.sessionReloadSecret).toBe(true);
   });
 
-  test('a reload and a new tab keep the open wallet without a passkey sign-in; signing out ends that', async ({
+  test('a reload keeps the open wallet without a passkey sign-in, a new tab while it is open shows the other-tab view; signing out ends that', async ({
     page,
   }) => {
     test.setTimeout(240_000);
@@ -157,13 +158,16 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     await backToDesk(page, 'Receive');
     expect(signIns()).toBe(0);
 
-    // A new tab of the same browser opens it as well.
+    // One open wallet per browser (M-07): while this tab holds the wallet, a new tab of the same browser reopens
+    // nothing of the kept session; it offers Use here, which would sign in with the passkey.
     const tab = await page.context().newPage();
     await allowHostedNames(tab);
     const tabSignIns = countPasskeySignIns(tab);
     await tab.goto(`${origin}/wallet?lang=en`);
-    await expectDesk(tab);
-    expect(await openReceiveAddress(tab)).toBe(address);
+    await expect(tab.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(tab.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(tabSignIns()).toBe(0);
     await tab.close();
 
