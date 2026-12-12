@@ -66,8 +66,7 @@ interface GateState {
   // the account has an active key (on another path): the WebAuthn registration adds one for this browser
   accountHasKey?: boolean;
   errorKind?: HardwareKeyGateErrorKind;
-  // 'cancelled': the cancelled touch was a registration. "Try again" touches for the registration again; for an account
-  // with a WebAuthn credential it reads the status instead, so the touch screen returns
+  // 'cancelled': the cancelled touch was a registration. "Try again" touches for the registration again
   cancelledRegistration?: boolean;
 }
 
@@ -236,9 +235,6 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // the API (HardwareKeyWebAuthnUnavailable) or the browser (NotSupportedError) refused WebAuthn: until the helper
   // answers or the session changes, the gate stays on the unsupported screen instead of offering the touch again
   const webAuthnUnavailable = useRef(false);
-  // the account has a WebAuthn credential (status of the last run): a registration started from its touch screen
-  // returns to that screen on "Try again" instead of offering the registration only
-  const accountHasWebAuthn = useRef(false);
 
   // a patch that changes nothing keeps the state object, so it causes no render
   const update = useCallback(
@@ -254,10 +250,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const fail = useCallback(
     (error: unknown, action: RetryAction) => {
       if (error === STALE) return;
-      // a registration of an account with a WebAuthn credential: whatever refused it, "Try again" reads the status
-      // again, so the touch screen with the button for the registered YubiKey returns (no one-way street). Every
-      // branch below either keeps this action or sets 'run' itself.
-      retryAction.current = action === 'register' && accountHasWebAuthn.current ? 'run' : action;
+      // a WebAuthn registration starts only from the register screen of an account without a WebAuthn credential (a
+      // further YubiKey is added on /hardware-key/add): "Try again" offers that registration again
+      retryAction.current = action;
       const afterTouch = action === 'confirm' || action === 'register';
 
       if (error instanceof HardwareKeyWebAuthnError) {
@@ -485,7 +480,6 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       try {
         const [helper, status] = await guard(Promise.all([probeHelper(), api.getStatus()]));
         const { paths, nextStep } = status;
-        accountHasWebAuthn.current = paths.includes(HardwareKeyPath.WEBAUTHN);
         update({ fingerprint: status.fingerprint });
         // a retry starts over from here, whatever an attempt before left behind: a refused helper registration must not
         // open the WebAuthn registration later, and a WebAuthn attempt must not keep a helper retry from the helper path
@@ -658,18 +652,12 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const retryRef = useRef(retry);
   retryRef.current = retry;
 
-  // the click on "Try again" after a cancelled prompt is itself the gesture the browser needs for the touch; after a
-  // cancelled registration of an account with a WebAuthn credential it reads the status, so the touch screen returns
-  const retryTouch = useCallback(() => {
-    switch (retryAction.current) {
-      case 'register':
-        return register();
-      case 'confirm':
-        return confirm();
-      default:
-        return run(false);
-    }
-  }, [confirm, register, run]);
+  // the click on "Try again" after a cancelled prompt is itself the gesture the browser needs for the touch: only a
+  // registration or a confirmation is cancelled, and the same one starts again
+  const retryTouch = useCallback(
+    () => (retryAction.current === 'register' ? register() : confirm()),
+    [confirm, register],
+  );
 
   const signInAgain = useCallback(async () => {
     attempt.current++;

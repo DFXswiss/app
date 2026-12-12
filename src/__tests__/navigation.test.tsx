@@ -557,6 +557,55 @@ describe('Navigation', () => {
       });
     });
 
+    // the page for a further YubiKey (owner decision 2026-12-12): for every staff session, also a pending one whose
+    // person lost the YubiKey, never for a customer
+    describe('link to a further YubiKey', () => {
+      const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
+      const LABEL = 'Add a further YubiKey';
+
+      afterEach(() => {
+        mockToken = undefined;
+      });
+
+      it.each([
+        ['a pending staff session', { role: 'Account' }, { role: 'Account', hardwareKeyUser: 4 }],
+        ['a proven staff session', { role: 'Compliance' }, { role: 'Compliance', hardwareKey: 2 }],
+        ['a staff role token without a proof', { role: 'Support' }, { role: 'Support' }],
+      ])('leads %s to /hardware-key/add', (_, session, claims) => {
+        mockSession = session;
+        mockToken = jwt(claims);
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === LABEL);
+        expect(link).toHaveAttribute('data-url', '/hardware-key/add');
+        fireEvent.click(link as HTMLElement);
+        expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      });
+
+      it.each([
+        ['a customer', { role: 'User' }, { role: 'User' }],
+        ['an account token without a staff user', { role: 'Account' }, { role: 'Account' }],
+      ])('is not shown to %s', (_, session, claims) => {
+        mockSession = session;
+        mockToken = jwt(claims);
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain(LABEL);
+      });
+
+      it('is not shown without a session', () => {
+        mockSession = undefined;
+        mockToken = jwt({ role: 'Compliance', hardwareKey: 2 });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain(LABEL);
+      });
+    });
+
     // Switch staffHardwareKey: without it there are neither routes nor entries for the hardware keys.
     describe('switch staffHardwareKey', () => {
       const original = FeatureFlags.staffHardwareKey;
@@ -605,6 +654,21 @@ describe('Navigation', () => {
         openMenu();
 
         expect(linkLabels()).not.toContain('Staff sign-in');
+      });
+
+      it.each([
+        [true, { role: 'Account', hardwareKeyUser: 4 }],
+        [true, { role: 'Admin', hardwareKey: 1 }],
+        [false, { role: 'Account', hardwareKeyUser: 4 }],
+        [false, { role: 'Admin', hardwareKey: 1 }],
+      ])('shows the page for a further YubiKey only while the switch is on (%s, %o)', (on, claims) => {
+        FeatureFlags.staffHardwareKey = on;
+        mockSession = { role: claims.role };
+        mockToken = jwt(claims);
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels().includes('Add a further YubiKey')).toBe(on);
       });
     });
 

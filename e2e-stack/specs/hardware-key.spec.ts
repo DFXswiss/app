@@ -1,6 +1,7 @@
 /**
- * Staff hardware-key login (YubiKey): the staff sign-in screen (/hardware-key), the gate in front of the staff areas and
- * the admin page of the staff keys (/admin/hardware-keys), against the real API and database.
+ * Staff hardware-key login (YubiKey): the staff sign-in screen (/hardware-key), the page for a further YubiKey
+ * (/hardware-key/add), the gate in front of the staff areas and the admin page of the staff keys (/admin/hardware-keys),
+ * against the real API and database.
  *
  * The local signing helper is an external program on the staff Mac; fixtures/hardware-key.ts stands in for it with a
  * real Ed25519 key whose SSHSIG signatures the API verifies. When the helper answers, the gate proves the session by
@@ -18,11 +19,12 @@
  * fixtures/hardware-key-webauthn.ts sends the page's API requests there and stands in for the YubiKey only: it answers
  * navigator.credentials with a packed attestation of that chain and with assertions of the credential's own key. Real
  * ceremonies run through the gate, the API and the database: adding the first key with a touch, signing in with a touch
- * (the stored counter grows), "Add this YubiKey" from the confirm screen and from the wrong-key screen, a credential
- * that is not the account's (wrong-key screen), a cancelled prompt and "Try again" for a sign-in and a registration,
- * a cancelled "Add this YubiKey" from the confirm screen and from the wrong-key screen (back to the touch screen),
- * "Add this YubiKey" with the registered YubiKey (already registered), a stored registration whose answer the page
- * never receives (connection problem, then "Try again" and the touch), and the renewal by touch. One case keeps the api
+ * (the stored counter grows) on a confirm screen without an add button, a further YubiKey on /hardware-key/add for a
+ * proven session (menu) and for a pending one (the link of the wrong-key screen), a credential that is not the
+ * account's (wrong-key screen), a cancelled prompt and "Try again" for a sign-in, a first registration and
+ * /hardware-key/add, /hardware-key/add with the registered YubiKey (already registered), a stored registration whose
+ * answer the page never receives (connection problem, then "Try again" and the touch), and the renewal by touch. The
+ * helper path of /hardware-key/add adds a new YubiKey for a pending session and signs in with it. One case keeps the api
  * service behind the page: its WebAuthn routes answer HardwareKeyWebAuthnUnavailable (503), and the gate stays on its
  * explanation until the helper answers. A helper registration that the API refuses (HardwareKeyMismatch) inside the
  * sign-in ends on its own screen, and "Try again" runs the helper path again. On the helper path, a revoked YubiKey
@@ -78,6 +80,8 @@ import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authen
 
 // the WebAuthn cases need a secure context: the staff sign-in through the loopback forwarder (see the header)
 const SECURE_SIGN_IN = `${PASSKEY_PAGE_ORIGIN}/hardware-key?lang=en`;
+// the page for a further YubiKey, likewise in a secure context
+const SECURE_ADD = `${PASSKEY_PAGE_ORIGIN}/hardware-key/add?lang=en`;
 
 // the screen of the gate (one per state); the staff screen behind it is hardware-key-gate-content
 const GATE_SCREEN = 'section[data-testid^="hardware-key-gate-"]';
@@ -631,33 +635,52 @@ test.describe('Staff hardware-key login', () => {
       expect(Number((await webAuthnKeyOf(staff.account, yubiKey))?.signCount)).toBe(1);
     });
 
-    // adding a further YubiKey is always free: the confirm screen of an account with a WebAuthn credential offers it
-    test('without the helper, an account with a WebAuthn key adds another YubiKey from the confirm screen', async ({
-      page,
-    }) => {
+    // owner decision 2026-12-12: the sign-in of an account with a registered key offers only the confirmation; a
+    // further YubiKey is added on /hardware-key/add, which the menu names, also for a proven session
+    test('without the helper, a proven session adds another YubiKey on the page the menu names', async ({ page }) => {
       const registered = new FakeYubiKey();
       const plugged = new FakeYubiKey();
-      const staff = await staffWithWebAuthn(page, 90, plugged);
+      const staff = await staffWithWebAuthn(page, 90, registered);
       const registeredId = await plantWebAuthnKey(staff.account, registered);
 
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
       await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
       await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+      await expectComplianceDashboard(page);
+      await expect.poll(() => loginCount(registeredId)).toBe(1);
+
+      // the new YubiKey is plugged in; the proven session opens the page from the menu
+      staff.webAuthn.key = plugged;
+      await openMenuEntry(page, 'Add a further YubiKey');
+      await waitForPath(page, '/hardware-key/add', 'the menu entry opens the page for a further YubiKey');
+      await expect(page.getByRole('heading', { name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
+      const registration = page.waitForResponse((r) =>
+        new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
+      );
       await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
-      await expectComplianceDashboard(page);
+      expect((await registration).ok()).toBe(true);
+      await expect(page.getByRole('heading', { name: 'Your YubiKey is added' })).toBeVisible();
       // the options excluded the credential of the account, which the plugged-in YubiKey does not hold
-      expect(staff.webAuthn.requests[0].credentialIds).toEqual([registered.id]);
+      expect(staff.webAuthn.requests[1].credentialIds).toEqual([registered.id]);
       expect(staff.webAuthn.created).toEqual([plugged.id]);
       const added = await webAuthnKeyOf(staff.account, plugged);
       if (!added) throw new Error('the registration stored no key');
       expect(added.status).toBe('Active');
       expect(added.method).toBe('WebAuthn');
+      // audited: the registration signed in with the new key
       await expect.poll(() => loginRecorded(added.id)).toBe(true);
+      expect(tokenClaims((await authToken(page)) as string)).toEqual(
+        expect.objectContaining({ role: 'Compliance', hardwareKey: added.id }),
+      );
       // the registered key stays as it was
       expect(await keyCount(staff.account)).toBe(2);
       expect(await keyStatus(registeredId)).toBe('Active');
-      expect(await loginRecorded(registeredId)).toBe(false);
+
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await expectComplianceDashboard(page);
     });
 
     test("without the helper, a YubiKey that is not the account's ends on the wrong-key screen", async ({ page }) => {
@@ -679,7 +702,9 @@ test.describe('Staff hardware-key login', () => {
       await expect(
         page.getByText('The YubiKey you touched is not registered for your account.', { exact: false }),
       ).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toBeVisible();
+      // no button adds the YubiKey here: the screen names the page for a further YubiKey
+      await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Add a further YubiKey' })).toBeVisible();
       expect(staff.webAuthn.asserted).toEqual([foreign.id]);
       expect(await webAuthnKeyOf(staff.account, foreign)).toBeUndefined();
       expect(await loginRecorded(registeredId)).toBe(false);
@@ -687,21 +712,25 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByTestId('hardware-key-gate-content')).toHaveCount(0);
     });
 
-    // adding a further YubiKey is always free: the wrong-key screen of the touch adds the touched YubiKey
-    test('without the helper, "Add this YubiKey" on the wrong-key screen adds the touched YubiKey', async ({
+    // a person who lost the YubiKey: the pending session of the first factor follows the link of the wrong-key screen
+    // and adds the touched YubiKey on /hardware-key/add, which signs in with it
+    test('without the helper, a pending session adds the touched YubiKey on the page the wrong-key screen names', async ({
       page,
     }) => {
       const registered = new FakeYubiKey();
       const foreign = new FakeYubiKey();
       const staff = await staffWithWebAuthn(page, 66, foreign);
       const registeredId = await plantWebAuthnKey(staff.account, registered);
+      expect(tokenClaims(staff.jwt).hardwareKeyUser).toEqual(expect.any(Number));
 
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
       await page.getByRole('button', { name: 'Confirm with YubiKey' }).click({ timeout: 15000 });
       await expect(page.getByRole('heading', { name: 'This is not your registered YubiKey' })).toBeVisible();
-      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+      await page.getByRole('link', { name: 'Add a further YubiKey' }).click();
 
-      await expectComplianceDashboard(page);
+      await waitForPath(page, '/hardware-key/add', 'the link opens the page for a further YubiKey');
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click({ timeout: 15000 });
+      await expect(page.getByRole('heading', { name: 'Your YubiKey is added' })).toBeVisible();
       expect(staff.webAuthn.created).toEqual([foreign.id]);
       const added = await webAuthnKeyOf(staff.account, foreign);
       if (!added) throw new Error('the registration stored no key');
@@ -711,6 +740,9 @@ test.describe('Staff hardware-key login', () => {
       expect(await keyCount(staff.account)).toBe(2);
       expect(await keyStatus(registeredId)).toBe('Active');
       expect(await loginRecorded(registeredId)).toBe(false);
+
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await expectComplianceDashboard(page);
     });
 
     test('without the helper, a cancelled touch is asked again with "Try again" and signs in', async ({ page }) => {
@@ -722,6 +754,9 @@ test.describe('Staff hardware-key login', () => {
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
       await page.getByRole('button', { name: 'Confirm with YubiKey' }).click({ timeout: 15000 });
       await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toBeVisible();
+      // "Try again" only: the screen names the page for a further YubiKey and adds none itself
+      await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Add a further YubiKey' })).toBeVisible();
       expect(staff.webAuthn.asserted).toEqual([]);
       expect(await loginRecorded(keyId)).toBe(false);
 
@@ -758,15 +793,15 @@ test.describe('Staff hardware-key login', () => {
       await expect.poll(() => loginRecorded(added.id)).toBe(true);
     });
 
-    // the YubiKey holds the excluded credential of the account: no new row, and "Try again" leads back to the touch
-    test('without the helper, "Add this YubiKey" with the registered YubiKey says it is registered already', async ({
+    // the YubiKey holds the excluded credential of the account: no new row, and the page leads to the sign-in
+    test('without the helper, /hardware-key/add with the registered YubiKey says it is registered already', async ({
       page,
     }) => {
       const yubiKey = new FakeYubiKey();
       const staff = await staffWithWebAuthn(page, 68, yubiKey);
       const keyId = await plantWebAuthnKey(staff.account, yubiKey);
 
-      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await gotoWithSession(page, SECURE_ADD, staff.jwt);
       await page.getByRole('button', { name: 'Add this YubiKey' }).click({ timeout: 15000 });
 
       await expect(page.getByRole('heading', { name: 'This YubiKey is already registered' })).toBeVisible();
@@ -774,8 +809,9 @@ test.describe('Staff hardware-key login', () => {
       expect(staff.webAuthn.created).toEqual([]);
       expect(await keyCount(staff.account)).toBe(1);
 
-      await page.getByRole('button', { name: 'Try again' }).click();
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+      await page.getByRole('button', { name: 'To the staff sign-in' }).click();
+      await waitForPath(page, '/hardware-key', 'the page leads to the staff sign-in');
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click({ timeout: 15000 });
 
       await expectComplianceDashboard(page);
       expect(await keyCount(staff.account)).toBe(1);
@@ -838,78 +874,72 @@ test.describe('Staff hardware-key login', () => {
       await expect.poll(() => loginCount(keyId)).toBe(2);
     });
 
-    // a cancelled "Add this YubiKey" of an account with a WebAuthn credential is no one-way street: "Try again" reads
-    // the status and returns to the confirm screen, whose touch signs in
-    test('without the helper, a cancelled "Add this YubiKey" returns to the confirm screen with "Try again"', async ({
-      page,
-    }) => {
-      const yubiKey = new FakeYubiKey();
-      const staff = await staffWithWebAuthn(page, 69, yubiKey);
-      const keyId = await plantWebAuthnKey(staff.account, yubiKey);
-      staff.webAuthn.mode = 'cancel';
-
-      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
-      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
-      await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toBeVisible();
-      expect(staff.webAuthn.created).toEqual([]);
-
-      staff.webAuthn.mode = 'touch';
-      await page.getByRole('button', { name: 'Try again' }).click();
-
-      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toBeVisible();
-      // "Try again" itself asked for no touch
-      expect(staff.webAuthn.created).toEqual([]);
-      expect(staff.webAuthn.asserted).toEqual([]);
-
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
-
-      await expectComplianceDashboard(page);
-      expect(staff.webAuthn.asserted).toEqual([yubiKey.id]);
-      expect(await keyCount(staff.account)).toBe(1);
-      await expect.poll(() => loginCount(keyId)).toBe(1);
-    });
-
-    // "Add this YubiKey" on the wrong-key screen, refused at the prompt: "Try again" leads back to the touch screen of
-    // the registered credential, not to the wrong-key screen or the registration
-    test('without the helper, a cancelled "Add this YubiKey" on the wrong-key screen returns to the touch', async ({
+    // a cancelled prompt on /hardware-key/add writes nothing; "Try again" is the touch again and adds the YubiKey
+    test('without the helper, a cancelled touch on /hardware-key/add adds the YubiKey with "Try again"', async ({
       page,
     }) => {
       const registered = new FakeYubiKey();
-      const foreign = new FakeYubiKey();
-      const staff = await staffWithWebAuthn(page, 76, foreign);
+      const plugged = new FakeYubiKey();
+      const staff = await staffWithWebAuthn(page, 69, plugged);
       const registeredId = await plantWebAuthnKey(staff.account, registered);
-
-      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click({ timeout: 15000 });
-      await expect(page.getByRole('heading', { name: 'This is not your registered YubiKey' })).toBeVisible();
-
       staff.webAuthn.mode = 'cancel';
-      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+      await gotoWithSession(page, SECURE_ADD, staff.jwt);
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click({ timeout: 15000 });
       await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toBeVisible();
       expect(staff.webAuthn.created).toEqual([]);
-      expect(await webAuthnKeyOf(staff.account, foreign)).toBeUndefined();
+      expect(await keyCount(staff.account)).toBe(1);
 
       staff.webAuthn.mode = 'touch';
       await page.getByRole('button', { name: 'Try again' }).click();
 
-      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'This is not your registered YubiKey' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Your YubiKey is added' })).toBeVisible();
+      expect(staff.webAuthn.created).toEqual([plugged.id]);
+      const added = await webAuthnKeyOf(staff.account, plugged);
+      if (!added) throw new Error('the registration stored no key');
+      expect(added.status).toBe('Active');
+      await expect.poll(() => loginRecorded(added.id)).toBe(true);
+      expect(await keyCount(staff.account)).toBe(2);
+      expect(await keyStatus(registeredId)).toBe('Active');
+    });
 
-      // the registered YubiKey plugged in: its touch signs in (an admin: the admin home opens)
-      staff.webAuthn.key = registered;
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+    // a person who lost the YubiKey, on a computer with the helper: the pending session opens /hardware-key/add by its
+    // address, the click adds the slot 9a key of the new YubiKey, and the staff sign-in proves with it by itself
+    test('/hardware-key/add adds a new YubiKey through the helper for a pending session and signs in with it', async ({
+      page,
+    }) => {
+      const { jwt, account } = await loginStaff(76);
+      expect(tokenClaims(jwt).hardwareKeyUser).toEqual(expect.any(Number));
+      const lost = createFakeHardwareKey();
+      const lostId = await plantHardwareKey(account, lost, 'Active');
+      const key = createFakeHardwareKey();
+      const helper: FakeHelperState = { key, mode: 'ok', attestation: testChainAttestation(key, 32000000 + account) };
+      const signed = await serveFakeHelper(page, helper);
 
+      await gotoWithSession(page, '/hardware-key/add', jwt);
+      await expect(page.getByRole('heading', { name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
+      // the click, not the page load, adds the key
+      expect(signed).toEqual([]);
+      const registration = nextRegistration(page);
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+      expect((await registration).ok()).toBe(true);
+      await expect(page.getByRole('heading', { name: 'Your YubiKey is added' })).toBeVisible();
+      expect(signed).toEqual(['enrollment@api.dfx.swiss']);
+      const [stored] = await rowsOfKey(key.fingerprint);
+      expect(stored).toEqual(expect.objectContaining({ userDataId: account, status: 'Active' }));
+      // audited: one Registered event of the new key; the lost key stays until an admin revokes it
+      expect(await registeredEvents(stored.id)).toEqual([expect.objectContaining({ nextStatus: 'Active' })]);
+      expect(await keyStatus(lostId)).toBe('Active');
+
+      await page.getByRole('button', { name: 'Continue' }).click();
+
+      // an admin: the staff sign-in proves with the new key by itself and opens the admin home
       await waitForPath(page, '/sitemap', 'the staff sign-in opens the admin home after the proof');
       await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
-      expect(staff.webAuthn.asserted).toEqual([foreign.id, registered.id]);
-      expect(staff.webAuthn.created).toEqual([]);
-      expect(await keyCount(staff.account)).toBe(1);
-      await expect.poll(() => loginCount(registeredId)).toBe(1);
+      expect(signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
+      await expect.poll(() => loginRecorded(stored.id)).toBe(true);
+      expect(await loginRecorded(lostId)).toBe(false);
     });
 
     test('without the helper, the proof is renewed with a touch over the open page, which stays', async ({ page }) => {

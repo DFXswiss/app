@@ -2107,6 +2107,26 @@
     "This browser cannot use your YubiKey": "Dieser Browser kann deinen YubiKey nicht verwenden",
     "Neither the DFX YubiKey app nor this browser can confirm your sign-in. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.": "Weder die DFX-YubiKey-App noch dieser Browser kann deine Anmeldung bestätigen. Starte die DFX-YubiKey-App oder verwende eine aktuelle Version von Chrome, Edge, Firefox oder Safari. Diese Seite prüft von selbst erneut.",
     "This is not a genuine YubiKey": "Das ist kein echter YubiKey",
-    "Only a YubiKey can be used for the staff area. Other security keys and passkeys saved in a browser or on a phone are not accepted. Use your YubiKey.": "Für den Mitarbeiterbereich kann nur ein YubiKey verwendet werden. Andere Sicherheitsschlüssel und Passkeys, die in einem Browser oder auf einem Telefon gespeichert sind, werden nicht akzeptiert. Verwende deinen YubiKey."
+    "Only a YubiKey can be used for the staff area. Other security keys and passkeys saved in a browser or on a phone are not accepted. Use your YubiKey.": "Für den Mitarbeiterbereich kann nur ein YubiKey verwendet werden. Andere Sicherheitsschlüssel und Passkeys, die in einem Browser oder auf einem Telefon gespeichert sind, werden nicht akzeptiert. Verwende deinen YubiKey.",
+    "Add a further YubiKey": "Weiteren YubiKey hinzufügen",
+    "Is this YubiKey not registered for your account yet, for example a replacement for a lost one? Add it first on the page:": "Ist dieser YubiKey noch nicht für dein Konto registriert, zum Beispiel ein Ersatz für einen verlorenen? Füge ihn zuerst auf dieser Seite hinzu:",
+    "To the staff sign-in": "Zur Mitarbeiter-Anmeldung",
+    "Add another YubiKey to your account, for example a replacement for a lost one. Plug in the new YubiKey and press the button. The DFX YubiKey app adds it, without a touch.": "Füge deinem Konto einen weiteren YubiKey hinzu, zum Beispiel einen Ersatz für einen verlorenen. Stecke den neuen YubiKey ein und drücke die Schaltfläche. Die DFX-YubiKey-App fügt ihn hinzu, ohne Berührung.",
+    "Add another YubiKey to your account, for example a replacement for a lost one. Plug in the new YubiKey, press the button and touch the YubiKey when it blinks.": "Füge deinem Konto einen weiteren YubiKey hinzu, zum Beispiel einen Ersatz für einen verlorenen. Stecke den neuen YubiKey ein, drücke die Schaltfläche und berühre den YubiKey, wenn er blinkt.",
+    "Plug in the new YubiKey": "Stecke den neuen YubiKey ein",
+    "Plug the YubiKey you want to add into this computer. This page continues by itself.": "Stecke den YubiKey, den du hinzufügen willst, in diesen Computer. Diese Seite geht von selbst weiter.",
+    "Adding your YubiKey": "Dein YubiKey wird hinzugefügt",
+    "Your YubiKey is added": "Dein YubiKey ist hinzugefügt",
+    "The new YubiKey is a key of your account now and counts at once. You are signed in with it.": "Der neue YubiKey ist jetzt ein Schlüssel deines Kontos und gilt sofort. Du bist damit angemeldet.",
+    "The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.": "Der neue YubiKey ist jetzt ein Schlüssel deines Kontos und gilt sofort. Melde dich damit in der Mitarbeiter-Anmeldung an.",
+    "If you lost your old YubiKey, ask a DFX administrator to revoke it. Adding a new one does not revoke the old one.": "Wenn du deinen alten YubiKey verloren hast, bitte einen DFX-Administrator, ihn zu sperren. Das Hinzufügen eines neuen sperrt den alten nicht.",
+    "Continue": "Weiter",
+    "Neither the DFX YubiKey app nor this browser can add your YubiKey. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.": "Weder die DFX-YubiKey-App noch dieser Browser kann deinen YubiKey hinzufügen. Starte die DFX-YubiKey-App oder verwende eine aktuelle Version von Chrome, Edge, Firefox oder Safari. Diese Seite prüft von selbst erneut.",
+    "This YubiKey is already a key of your account or of another account, or a DFX administrator revoked or rejected it. If it is your registered YubiKey, sign in with it on the staff sign-in. Otherwise plug in another YubiKey.": "Dieser YubiKey ist bereits ein Schlüssel deines Kontos oder eines anderen Kontos, oder ein DFX-Administrator hat ihn gesperrt oder abgelehnt. Wenn es dein registrierter YubiKey ist, melde dich damit in der Mitarbeiter-Anmeldung an. Sonst stecke einen anderen YubiKey ein.",
+    "This page is for staff accounts": "Diese Seite ist für Mitarbeiterkonten",
+    "Only a staff account adds a YubiKey. Your account holds no staff role.": "Nur ein Mitarbeiterkonto fügt einen YubiKey hinzu. Dein Konto hat keine Mitarbeiterrolle.",
+    "The YubiKey could not be added": "Der YubiKey konnte nicht hinzugefügt werden",
+    "DFX did not add this YubiKey. Try again. If it happens again, please contact DFX IT.": "DFX hat diesen YubiKey nicht hinzugefügt. Versuche es erneut. Wenn es wieder passiert, wende dich bitte an die DFX-IT.",
+    "The answer of DFX did not arrive. Please check your internet connection and try again.": "Die Antwort von DFX ist nicht angekommen. Bitte prüfe deine Internetverbindung und versuche es erneut."
   }
 }

@@ -162,6 +162,7 @@ const sections: PageSection[] = [
       { path: '/sitemap', label: 'Sitemap' },
       { path: '/admin/hardware-keys', label: 'Hardware keys', feature: 'staffHardwareKey' },
       { path: '/hardware-key', label: 'Staff sign-in', feature: 'staffHardwareKey' },
+      { path: '/hardware-key/add', label: 'Add a further YubiKey', feature: 'staffHardwareKey' },
     ],
   },
 ];
