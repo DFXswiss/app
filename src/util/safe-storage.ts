@@ -169,12 +169,17 @@ export function isStorageHardBlocked(): boolean {
   return storageHardBlocked;
 }
 
-/** Remove login keys; never throw. While `walletInvitation` is on, an invitation (`invite`) outlives a launch, like a logout. */
+/**
+ * Remove login keys; never throw. While `walletInvitation` is on, an invitation (`invite`) outlives a launch, like a
+ * logout. With `walletPendingInvite` on as well, the DFX API keeps the invitation and the device only its key
+ * (`dfx.srv.inviteKey`, which a launch leaves alone), so no `invite` is kept here.
+ */
 export function clearLoginSessionStorage(): void {
-  // read only while the switch is on: while it is off, a launch does not parse the stored parameters
-  const invite = FeatureFlags.walletInvitation
-    ? storageGetJson<{ invite?: unknown }>('localStorage', 'dfx.srv.queryParams')?.invite
-    : undefined;
+  // read only while the device keeps the invite: otherwise a launch does not parse the stored parameters
+  const invite =
+    FeatureFlags.walletInvitation && !FeatureFlags.walletPendingInvite
+      ? storageGetJson<{ invite?: unknown }>('localStorage', 'dfx.srv.queryParams')?.invite
+      : undefined;
   storageRemove('localStorage', 'dfx.authenticationToken');
   storageRemove('localStorage', 'dfx.srv.activeWallet');
   storageRemove('localStorage', 'dfx.srv.queryParams');
