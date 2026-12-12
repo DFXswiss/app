@@ -200,7 +200,7 @@ const onRevoked = jest.fn();
 
 // The wallet-outside-DFX cases run with the switch walletExit on, independent of loc.json; one case turns it off.
 const walletExitDefault = FeatureFlags.walletExit;
-// The cases keep the display currency on the device (switch walletDataCentral off, Staging and Production); the block
+// The cases keep the display currency on the device (they set the switch walletDataCentral off themselves); the block
 // "PasskeyDesk with the display currency on wallet-api" switches it on.
 const walletDataCentralDefault = FeatureFlags.walletDataCentral;
 beforeEach(() => {

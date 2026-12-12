@@ -218,8 +218,8 @@ describe('walletMessage and addressLines', () => {
   });
 });
 
-// The cases of this block keep the names of watch-only wallets on the device: the switch walletDataCentral off
-// (Staging, Production). Its own cases follow in the next block.
+// The cases of this block keep the names of watch-only wallets on the device: they set the switch walletDataCentral
+// off themselves. Its own cases follow in the next block.
 describe('PasskeyWalletsSheet', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -928,7 +928,8 @@ describe('PasskeyWalletsSheet', () => {
   });
 });
 
-// Switch walletDataCentral on (Develop, local runs): wallet-api stores the names of watch-only wallets, the device none.
+// While the switch walletDataCentral is on (set by this block): wallet-api stores the names of watch-only wallets,
+// the device none.
 describe('PasskeyWalletsSheet with the names on wallet-api', () => {
   const DEVICE_NAMES = JSON.stringify({ 'xpub-1': 'Device name', 'addr-1': 'Device till' });
   // The name as wallet-api lists it (`name` of the entry); the pinned package hands it on in the entry only.

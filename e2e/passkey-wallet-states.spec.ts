@@ -1788,7 +1788,7 @@ test.describe('Passkey wallet list', () => {
     await shot(page, 'passkey-wallets-remove-refused.png');
   });
 
-  // Switch walletDataCentral (on in loc.json): the name of a watch-only wallet lives on wallet-api. The list names the
+  // While the switch walletDataCentral is on, the name of a watch-only wallet lives on wallet-api. The list names the
   // account key "Cold storage"; the sheet renames it with POST wallet/wallets/:id/name.
   const NAMED_WALLETS = {
     items: WALLETS.items.map((item) =>

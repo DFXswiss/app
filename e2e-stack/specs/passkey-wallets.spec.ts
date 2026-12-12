@@ -23,10 +23,10 @@
  * camera that shows the QR code of an account key made here, and the page reads it from the real MediaStream. Paste
  * reads the real clipboard of the browser.
  *
- * Wallet data on wallet-api (switch walletDataCentral, on in dev.json; wallet-api's walletNames and walletSettings, on
- * in its `dev`, DFXswiss/wallet-api#145): the name of a watch-only wallet is stored in `account_wallet.name` (set right
- * after the create, renamed and cleared in the sheet) and the display currency in `wallet_account_setting`; neither is
- * kept on the device (`dfx.wallet.labels.v1` and `dfx.wallet.currency` stay empty), and the currency comes back from
+ * Wallet data on wallet-api (while the switch walletDataCentral is on, its value in src/config/features/; wallet-api's
+ * walletNames and walletSettings, on in its `dev`, DFXswiss/wallet-api#145): the name of a watch-only wallet is
+ * stored in `account_wallet.name` (set right after the create, renamed and cleared in the sheet) and the display
+ * currency in `wallet_account_setting`; neither is kept on the device (`dfx.wallet.labels.v1` and `dfx.wallet.currency` stay empty), and the currency comes back from
  * `GET /v1/wallet/settings` after the wallet was closed and opened again with the passkey.
  *
  * Not covered here (see docs/test-architecture.md, reality declaration "wallet-api in the harness"):
