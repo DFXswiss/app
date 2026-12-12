@@ -93,10 +93,14 @@ function canResubmit(failure: BitcoinSubmitFailure): boolean {
 }
 
 // The imported wallets only the passkey of this session can open: revoking that passkey makes them unreadable.
-// Undefined when they could not be checked, so the revoke sheet warns in general terms instead of saying nothing.
+// Undefined when they could not be checked, so the revoke sheet warns in general terms instead of saying nothing: a PRF
+// session a reload restored holds no imports to check. A password session never has a slot of this passkey (its imports
+// open with the password), and a passkey without a second PRF output has none either.
 export async function importsOnlyThisPasskeyOpens(session: OpenPasskey | undefined): Promise<string[] | undefined> {
-  const imports = session?.imports;
-  if (!imports?.available || !session?.slotCredentialId) return [];
+  if (!session || session.password) return [];
+  const imports = session.imports;
+  if (!imports) return undefined;
+  if (!imports.available || !session.slotCredentialId) return [];
   try {
     const only = new Set(await imports.onlySlotOf(session.slotCredentialId));
     return (await imports.list())
@@ -108,7 +112,9 @@ export async function importsOnlyThisPasskeyOpens(session: OpenPasskey | undefin
 }
 
 // Puts imported seeds opened with a renewed password key into the open session, so the lock and the sign-out wipe them
-// with it; the ones they replace are wiped. An answer for a session that is no longer open is wiped instead.
+// with it. An answer for a session that is no longer open is wiped instead. The payments of the imports they replace
+// move with them, so a payment being sent or kept still blocks a second one; the replaced ones are wiped once no payment
+// of theirs is being sent any more (its signing ring belongs to them).
 export function attachImports(session: OpenPasskey, next: ImportedWallets | undefined): void {
   if (!next) return;
   const current = getOpenPasskey();
@@ -118,7 +124,15 @@ export function attachImports(session: OpenPasskey, next: ImportedWallets | unde
   }
   const previous = current.imports;
   updateOpenPasskey(session, { imports: next });
-  if (previous && previous !== next) previous.wipe();
+  if (!previous || previous === next) return;
+  const payments = storedPayments.get(previous);
+  if (!payments) {
+    previous.wipe();
+    return;
+  }
+  storedPayments.set(next, payments);
+  const inFlight = [...payments.values()].flatMap((payment) => (payment.kind === 'sending' ? [payment.settled] : []));
+  void Promise.all(inFlight).then(() => previous.wipe());
 }
 
 // The texts that name the factor of the account: a password account never reads that its passkey cannot do something
@@ -643,7 +657,7 @@ type StoredPayment =
 // kept. They end with the session (its ImportedWallets object), on success, or when a refused one is dropped.
 const storedPayments = new WeakMap<object, Map<string, StoredPayment>>();
 
-function paymentsOf(imports: object): Map<string, StoredPayment> {
+export function paymentsOf(imports: object): Map<string, StoredPayment> {
   let payments = storedPayments.get(imports);
   if (!payments) {
     payments = new Map();

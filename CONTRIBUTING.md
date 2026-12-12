@@ -935,7 +935,8 @@ that moves the seed or the private key off the device is incomplete; the one exc
 Imported seeds are the one exception, approved by the owner on 2026-12-07 for measure M-03 part B (encrypted seed
 import; the product owner decided on 2026-12-04 that existing seeds can be added). An imported seed leaves the device
 only as ciphertext made on the device by `@dfx.swiss/wallet`: the words, the BIP39 passphrase, the data key and the
-key that wraps it (derived from the passkey's PRF output) never leave the device. wallet-api stores the ciphertext and
+key that wraps it (derived from the passkey's PRF output, or for a password account from its password,
+`PasswordWallet.slotKey()`) never leave the device. wallet-api stores the ciphertext and
 cannot decrypt it; it holds no key and no code for that. The encryption and the keyring of imported seeds live in
 `@dfx.swiss/wallet`, not in this app. Words, passphrase, keys and the decrypted wallet name stay in the memory of the
 tab: never in `localStorage`, `sessionStorage`, IndexedDB, a cookie, a URL, a log, an error report or analytics. A

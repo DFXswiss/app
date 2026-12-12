@@ -23,8 +23,10 @@ export interface OpenPasskey {
   receiveIndex?: number;
   // wallet-api says every receive address it may scan is used, so the shown receive address is a reused one.
   receiveAddressReused?: boolean;
-  // Imported seeds of this account (M-03 part B). Holds the passkey's slot key and opened key rings in memory only;
-  // a lock or sign-out wipes it. Without the second PRF output of the passkey it is there but not `available`.
+  // Imported seeds of this account (M-03 part B). Holds the slot key (the passkey's second PRF output, or the password
+  // key of a password account) and opened key rings in memory only; a lock or sign-out wipes it. Without the second PRF
+  // output of the passkey it is there but not `available`; a restored session, and a password session opened from the
+  // device, have none until the factor is given again.
   imports?: ImportedWallets;
   // Base64url id of the passkey whose slot key `imports` holds; the revoke warning names the imports only it opens.
   slotCredentialId?: string;

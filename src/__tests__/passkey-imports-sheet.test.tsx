@@ -56,6 +56,7 @@ import PasskeyImportsSheet, {
   attachImports,
   btcToSats,
   importsOnlyThisPasskeyOpens,
+  paymentsOf,
 } from '../components/home/wallet/passkey-imports-sheet';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
@@ -1095,5 +1096,41 @@ describe('helpers', () => {
         session(fakeImports({ onlySlotOf: jest.fn(async () => Promise.reject(new Error('x'))) })),
       ),
     ).toBeUndefined();
+    // A PRF session a reload restored holds no imports to check: the revoke sheet warns in general terms.
+    expect(await importsOnlyThisPasskeyOpens({ token: 't', bitcoinNetwork: 'mainnet' })).toBeUndefined();
+    // A password session's imports open with the password, never with a slot of this passkey.
+    const onlySlotOf = jest.fn();
+    expect(
+      await importsOnlyThisPasskeyOpens({
+        ...session(fakeImports({ onlySlotOf })),
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      }),
+    ).toEqual([]);
+    expect(onlySlotOf).not.toHaveBeenCalled();
+  });
+
+  it('moves the payments of replaced imports to the new ones and wipes the old ones once no payment is sent', async () => {
+    // A payment of the old imports is being sent and another one is kept, as the screen records them.
+    const previous = fakeImports();
+    const open = { ...session(previous), password: { lock: jest.fn() } as never };
+    setOpenPasskey(open);
+    const payments = paymentsOf(previous as never);
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => (settle = resolve));
+    payments.set('one', { kind: 'sending', review: {} as never, settled });
+    payments.set('two', { kind: 'kept', payment: {} as never });
+    const previousWipe = jest.fn();
+    (previous as unknown as { wipe: () => void }).wipe = previousWipe;
+
+    const next = { wipe: jest.fn() };
+    attachImports(open, next as never);
+    expect(paymentsOf(next as never)).toBe(payments);
+    // The sending payment still signs with the old ring: the old imports go only after it settled.
+    await act(async () => undefined);
+    expect(previousWipe).not.toHaveBeenCalled();
+    await act(async () => settle());
+    expect(previousWipe).toHaveBeenCalledTimes(1);
+    expect(next.wipe).not.toHaveBeenCalled();
+    setOpenPasskey(undefined);
   });
 });
