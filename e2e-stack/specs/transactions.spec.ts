@@ -1,5 +1,5 @@
 import { createHash, randomInt } from 'node:crypto';
-import { expect, openScreen, queryOne, queryRows, required, test } from './fixtures';
+import { autofill, expect, openScreen, queryOne, queryRows, required, test } from './fixtures';
 import {
   createUser,
   createBankAccount,
@@ -847,7 +847,114 @@ test('pending buy refund form submits and writes chargeback columns', async ({ p
     .toEqual({ amountPositive: true, hasIban: true, hasAllowedDate: true });
 });
 
-test('refund form with invalid ZIP keeps submit disabled and leaves buy_crypto unchanged', async ({ page }) => {
+// A browser fills the country in the language of its user (here German), without focusing the field: the form must
+// take it as Switzerland, and the API must store CH in the creditor data of the refund.
+test('refund form takes a country autofilled in German and stores CH', async ({ page }) => {
+  const user = await createUser({
+    tag: 'tx-refund-autofill',
+    kycLevel: 30,
+    completePersonalData: true,
+  });
+  const tx = await createTransaction({
+    state: 'pending_buy',
+    tag: 'tx-refund-autofill',
+    userId: user.userId,
+    userDataId: user.userDataId,
+    jwt: user.jwt,
+    amount: 187,
+    inputAsset: 'CHF',
+  });
+  await seedActionSecret(tx.uid);
+
+  await page.context().clearCookies();
+  await page.goto(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await page.waitForLoadState('networkidle');
+
+  await expect(page.getByText('Transaction refund', { exact: true })).toBeVisible();
+
+  await autofill(page.locator('input[name="street"]'), 'Bahnhofstrasse');
+  await autofill(page.locator('input[name="house-number"]'), '1');
+  await autofill(page.locator('input[name="zip"]'), '8001');
+  await autofill(page.locator('input[name="city"]'), 'Zurich');
+  await autofill(page.locator('input[name="country"]'), 'Schweiz');
+
+  const nameInput = page.locator('input[placeholder="John Doe"]');
+  if ((await nameInput.count()) === 1) {
+    await autofill(nameInput, 'Test User');
+  }
+
+  const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
+  await expect(submit).toBeEnabled();
+  await submit.click();
+
+  await expect(page).toHaveURL(new RegExp(`/tx/${tx.uid}$`));
+  await expect
+    .poll(async () => {
+      const row = await queryOne<{ chargebackCreditorData: string | null }>(
+        `SELECT "chargebackCreditorData" FROM buy_crypto WHERE id = $1`,
+        [tx.buyCryptoId],
+      );
+      return row?.chargebackCreditorData
+        ? (JSON.parse(row.chargebackCreditorData) as { country?: string }).country
+        : null;
+    })
+    .toBe('CH');
+});
+
+test('refund form with an unknown country names the reason on submit and leaves buy_crypto unchanged', async ({
+  page,
+}) => {
+  const user = await createUser({
+    tag: 'tx-refund-unknown-country',
+    kycLevel: 30,
+    completePersonalData: true,
+  });
+  const tx = await createTransaction({
+    state: 'pending_buy',
+    tag: 'tx-refund-unknown-country',
+    userId: user.userId,
+    userDataId: user.userDataId,
+    jwt: user.jwt,
+    amount: 186,
+    inputAsset: 'CHF',
+  });
+  await seedActionSecret(tx.uid);
+
+  await page.context().clearCookies();
+  await page.goto(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await page.waitForLoadState('networkidle');
+
+  await expect(page.getByText('Transaction refund', { exact: true })).toBeVisible();
+
+  await page.locator('input[name="street"]').fill('Bahnhofstrasse');
+  await page.locator('input[name="house-number"]').fill('1');
+  await page.locator('input[name="zip"]').fill('8001');
+  await page.locator('input[name="city"]').fill('Zurich');
+  await autofill(page.locator('input[name="country"]'), 'Schwei');
+
+  const nameInput = page.locator('input[placeholder="John Doe"]');
+  if ((await nameInput.count()) === 1) {
+    await nameInput.fill('Test User');
+  }
+
+  // the button stays enabled and reachable by keyboard; Enter on it validates instead of sending
+  const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
+  await expect(submit).toBeEnabled();
+  await submit.focus();
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/tx/${tx.uid}/${ACTION_SECRET}/refund$`));
+
+  const row = await queryOne<{
+    chargebackCreditorData: string | null;
+    chargebackAllowedDateUser: string | Date | null;
+  }>(`SELECT "chargebackCreditorData", "chargebackAllowedDateUser" FROM buy_crypto WHERE id = $1`, [tx.buyCryptoId]);
+  expect(row?.chargebackCreditorData).toBeNull();
+  expect(row?.chargebackAllowedDateUser).toBeNull();
+});
+
+test('refund form with invalid ZIP names the reason on submit and leaves buy_crypto unchanged', async ({ page }) => {
   const user = await createUser({
     tag: 'tx-refund-zip',
     kycLevel: 30,
@@ -881,8 +988,12 @@ test('refund form with invalid ZIP keeps submit disabled and leaves buy_crypto u
     await nameInput.fill('Test User');
   }
 
+  // the button stays enabled; a click validates and names the reason instead of sending
   const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
-  await expect(submit).toBeDisabled();
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/tx/${tx.uid}/${ACTION_SECRET}/refund$`));
 
   const row = await queryOne<{
     chargebackAmount: string | number | null;

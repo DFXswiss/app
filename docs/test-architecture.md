@@ -570,6 +570,13 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
+- **The country autofill cases simulate the browser's autofill.** `e2e-stack/specs/fixtures/autofill.ts`, used by
+  `e2e-stack/specs/transactions.spec.ts` (`refund form takes a country autofilled in German and stores CH`, `refund
+form with an unknown country …`) and `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data takes a country
+autofilled in German …`, `/kyc personal data with an unknown country …`), sets a field's value without focusing
+  it and dispatches the `input` and `change` events, because Playwright cannot drive a browser's own autofill. A
+  green run does **not** prove that a particular browser's autofill fills these fields or fires exactly these
+  events; it proves that the form, the API and the database take a country filled that way.
 - **Full-stack assign specs SQL-write `bank_data.approved`.** Since DFXswiss/backend#6293 a sender IBAN proves
   ownership of an unassigned bank credit only through approved bank data. `e2e-stack/specs/transactions.spec.ts`
   (`assign route opens list with unassigned row and assigns to single buy target` and

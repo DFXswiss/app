@@ -8,6 +8,7 @@
 
 import type { Page } from '@playwright/test';
 import {
+  autofill,
   cleanupCreatedData,
   createKycStep,
   createUser,
@@ -592,6 +593,73 @@ test.describe('KYC area e2e', () => {
 
     await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
     await expect(page.getByText(STEP_PROMPT)).toHaveCount(0);
+  });
+
+  // A browser fills the address in the language of its user (here German), without focusing the fields: the form must
+  // take the country as Switzerland, and the API must store CH as the customer's country.
+  test('/kyc personal data takes a country autofilled in German and stores CH', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-country-autofill', kycLevel: 0, language: 'EN' });
+    const hash = await kycHashOf(user.userDataId);
+
+    await page.goto(`/kyc?code=${hash}&step=PersonalData`);
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await page.getByText('Select...').first().click();
+    await page.getByText('Personal', { exact: true }).click();
+
+    const countryField = page.locator('input[name="country"]');
+    await expect(countryField).toBeVisible();
+    await expect(countryField).toHaveValue('');
+
+    await autofill(page.locator('input[name="firstname"]'), 'E2EAutofill');
+    await autofill(page.locator('input[name="lastname"]'), 'E2ECountry');
+    await autofill(page.locator('input[name="street"]'), 'Bahnhofstrasse');
+    await autofill(page.locator('input[name="house-number"]'), '1');
+    await autofill(page.locator('input[name="zip"]'), '8001');
+    await autofill(page.locator('input[name="city"]'), 'Zurich');
+    await autofill(countryField, 'Schweiz');
+    await autofill(page.locator('input[name="phone"]'), '+41791234567');
+
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    const row = await waitForRow<{ id: number; symbol: string }>(
+      `SELECT ud.id, c.symbol FROM user_data ud JOIN country c ON c.id = ud."countryId"
+       WHERE ud.id = $1 AND ud.firstname = $2 AND ud.surname = $3`,
+      [user.userDataId, 'E2EAutofill', 'E2ECountry'],
+      20000,
+    );
+    expect(row.symbol).toBe('CH');
+  });
+
+  test('/kyc personal data with an unknown country names the reason on Next and stores nothing', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-country-unknown', kycLevel: 0, language: 'EN' });
+    const hash = await kycHashOf(user.userDataId);
+
+    await page.goto(`/kyc?code=${hash}&step=PersonalData`);
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await page.getByText('Select...').first().click();
+    await page.getByText('Personal', { exact: true }).click();
+
+    await page.locator('input[name="firstname"]').fill('E2EUnknown');
+    await page.locator('input[name="lastname"]').fill('E2ECountry');
+    await page.locator('input[name="street"]').fill('Bahnhofstrasse');
+    await page.locator('input[name="house-number"]').fill('1');
+    await page.locator('input[name="zip"]').fill('8001');
+    await page.locator('input[name="city"]').fill('Zurich');
+    await autofill(page.locator('input[name="country"]'), 'Schwei');
+    await page.locator('input[name="phone"]').fill('+41791234567');
+
+    // keyboard: the button is focusable, Enter validates instead of sending
+    const next = page.getByRole('button', { name: 'Next' });
+    await expect(next).toBeEnabled();
+    await next.focus();
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    const row = await queryOne<{ id: number }>(`SELECT id FROM user_data WHERE id = $1 AND firstname = $2`, [
+      user.userDataId,
+      'E2EUnknown',
+    ]);
+    expect(row).toBeUndefined();
   });
 
   test('/account phone change starts its KYC step without the step confirmation', async ({ page }) => {
