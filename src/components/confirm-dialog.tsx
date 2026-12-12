@@ -28,13 +28,15 @@ export function ConfirmDialog({
   const { translate } = useSettingsContext();
 
   return (
-    <Modal isOpen={isOpen} onClose={isLoading ? undefined : onCancel} variant="dialog">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="bg-white rounded-lg shadow-xl p-6 max-w-md mx-auto w-full"
-      >
+    <Modal
+      isOpen={isOpen}
+      onClose={onCancel}
+      closable={!isLoading}
+      variant="dialog"
+      maxWidthClass="max-w-md"
+      label={title ?? message}
+    >
+      <div className="px-6 pb-6">
         {title && <h2 className="text-lg font-semibold text-dfxBlue-800 mb-3 text-left">{title}</h2>}
         {/* long unbroken values (key fingerprints, addresses) wrap instead of running out of the dialog */}
         <p className="text-sm text-dfxBlue-800 mb-6 text-left [overflow-wrap:anywhere]">{message}</p>

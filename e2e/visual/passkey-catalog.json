@@ -1115,7 +1115,7 @@
       "id": "desk-send-amount",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount",
-      "description": "Amount with the available sats (desktop)"
+      "description": "Amount in BTC with the available BTC, walletBtcAmount on (desktop)"
     },
     {
       "id": "desk-send-amount-21",
@@ -1128,6 +1128,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-empty",
       "description": "Amount without a value (desktop)"
+    },
+    {
+      "id": "desk-send-amount-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-sats",
+      "description": "Amount in sats after the unit button, walletBtcAmount on (desktop)"
     },
     {
       "id": "desk-send-bank-error",
@@ -1158,6 +1164,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-done",
       "description": "Payment sent (desktop)"
+    },
+    {
+      "id": "desk-send-done-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-done-sats",
+      "description": "Payment sent with the amount in sats, walletBtcAmount on (desktop)"
     },
     {
       "id": "desk-send-error",
@@ -1196,6 +1208,24 @@
       "description": "Check the payment (desktop)"
     },
     {
+      "id": "desk-send-review-custom",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-custom",
+      "description": "Review with the Custom fee and its field (switch walletCustomFee) (desktop)"
+    },
+    {
+      "id": "desk-send-review-custom-applied",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-custom-applied",
+      "description": "Review with an applied custom fee rate (switch walletCustomFee) (desktop)"
+    },
+    {
+      "id": "desk-send-review-custom-refused",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-custom-refused",
+      "description": "Review: wallet-api refuses the custom fee rate (switch walletCustomFee) (desktop)"
+    },
+    {
       "id": "desk-send-review-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-error",
@@ -1206,6 +1236,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-fast",
       "description": "Review with the Fast fee (desktop)"
+    },
+    {
+      "id": "desk-send-review-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-sats",
+      "description": "Check the payment with the amount in sats, walletBtcAmount on (desktop)"
     },
     {
       "id": "desk-send-review-sending",
@@ -1301,7 +1337,7 @@
       "id": "phone-send-amount",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount",
-      "description": "Amount with the available sats (phone)"
+      "description": "Amount in BTC with the available BTC, walletBtcAmount on (phone)"
     },
     {
       "id": "phone-send-amount-21",
@@ -1314,6 +1350,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-empty",
       "description": "Amount without a value (phone)"
+    },
+    {
+      "id": "phone-send-amount-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-sats",
+      "description": "Amount in sats after the unit button, walletBtcAmount on (phone)"
     },
     {
       "id": "phone-send-amount-h560",
@@ -1376,6 +1418,12 @@
       "description": "Payment sent (phone)"
     },
     {
+      "id": "phone-send-done-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done-sats",
+      "description": "Payment sent with the amount in sats, walletBtcAmount on (phone)"
+    },
+    {
       "id": "phone-send-done-h560",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done-h560",
@@ -1418,6 +1466,24 @@
       "description": "Check the payment (phone)"
     },
     {
+      "id": "phone-send-review-custom",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-custom",
+      "description": "Review with the Custom fee and its field (switch walletCustomFee) (phone)"
+    },
+    {
+      "id": "phone-send-review-custom-applied",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-custom-applied",
+      "description": "Review with an applied custom fee rate (switch walletCustomFee) (phone)"
+    },
+    {
+      "id": "phone-send-review-custom-refused",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-custom-refused",
+      "description": "Review: wallet-api refuses the custom fee rate (switch walletCustomFee) (phone)"
+    },
+    {
       "id": "phone-send-review-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-error",
@@ -1440,6 +1506,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-h667",
       "description": "Review, 667 px high (phone)"
+    },
+    {
+      "id": "phone-send-review-sats",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-sats",
+      "description": "Check the payment with the amount in sats, walletBtcAmount on (phone)"
     },
     {
       "id": "phone-send-review-sending",
