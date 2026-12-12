@@ -11,8 +11,9 @@
  */
 
 import type { Page } from '@playwright/test';
+import { randomInt } from 'node:crypto';
 import { apiGet, expect, gotoWithSession, normPath, queryRows, test } from './fixtures';
-import { cleanupCreatedData, createBankAccount, createUser, TEST_IBAN } from './fixtures/factories';
+import { cleanupCreatedData, createBankAccount, createUser } from './fixtures/factories';
 
 interface Deposit {
   iban: string;
@@ -44,6 +45,14 @@ function idempotencyKeys(page: Page, path: string): (string | undefined)[] {
     }
   });
   return keys;
+}
+
+// A valid Swiss IBAN of this case alone: an approved IBAN is unique in bank_data, so the shared TEST_IBAN of other
+// suites cannot be approved here.
+function syntheticSwissIban(): string {
+  const bban = `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`;
+  const checkDigits = (98n - (BigInt(`${bban}121700`) % 97n)).toString().padStart(2, '0');
+  return `CH${checkDigits}${bban}`;
 }
 
 async function verifiedUser(tag: string) {
@@ -104,9 +113,11 @@ test.describe('Fiat balance orders', () => {
 
   test('refuses a payout from an empty balance to the own bank account', async ({ page }) => {
     const user = await verifiedUser('fiat-payout-empty');
-    const { bankAccountId } = await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Fiat payout' });
-    // A verified own bank account is the visitor's starting state: the API pays out only to an approved account and
-    // checks it before the balance, so without this row the refusal would be BANK_ACCOUNT_NOT_VERIFIED.
+    const { bankAccountId } = await createBankAccount(user.jwt, { iban: syntheticSwissIban(), label: 'Fiat payout' });
+    // A verified customer with an approved own bank account is the visitor's starting state: the API pays out only to
+    // a verified name and an approved account and checks both before the balance, so without these rows the refusal
+    // would be KYC_REQUIRED or BANK_ACCOUNT_NOT_VERIFIED instead of the empty balance.
+    await queryRows(`UPDATE user_data SET "verifiedName" = $1 WHERE id = $2`, ['E2E Tester', user.userDataId]);
     await queryRows(`UPDATE bank_data SET approved = true, status = 'Completed' WHERE id = $1`, [bankAccountId]);
     await gotoWithSession(page, '/wallet/fiat-balance?action=payout&currency=CHF', user.jwt);
 
