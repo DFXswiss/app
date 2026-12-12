@@ -18,6 +18,7 @@
  * no RealUnit graph URL; Aktionariat price is mocked.
  */
 
+import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import {
   apiGet,
@@ -829,10 +830,40 @@ test.describe('RealUnit area', () => {
     await expect(page.getByRole('button', { name: 'Search' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Load all customers' })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Screen all' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Download CSV' })).toBeDisabled();
     await expect(page.getByText('No customers loaded. Search for a name or load all customers.')).toBeVisible();
     await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
     expect(nameCheck200, 'GET compliance/name-check answered 200').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The customer export against the real API: Compliance downloads the CSV of a period in which no customer of the seed
+  // made a first REALU purchase, so the file holds only the fixed column names. It proves the route, the role, the
+  // staff audit with the clerk's verified name and the download; which customers a file holds is shown in the API's
+  // own specs (realunit-customer-export.projection.spec.ts).
+  test('/realunit/compliance downloads the customer export of a period', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/realunit/compliance', jwt);
+    await page.getByLabel('From').fill('2000-01-01');
+    await page.getByLabel('Until').fill('2000-01-31');
+
+    const answered = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/v1/realunit/compliance/customers/export'),
+    );
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+
+    expect((await answered).status(), 'GET compliance/customers/export answered 200').toBe(200);
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('RealUnit_customers_2000-01-01_2000-01-31.csv');
+    const content = await readFile(required(await file.path(), 'download path'), 'utf8');
+    expect(content).toBe(
+      'E-Mail-Adresse,Vorname,Nachname,Telefon,Strasse und Hausnummer,PLZ,Ort,Wohnsitzland,Datum Erstkauf,' +
+        'Promo-Code,Lifecycle-Phase,Zielgruppe,Beteiligungs-Typ,Import Quelle\r\n',
+    );
+    await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
 
     assertNoErrors(pageErrors, consoleErrors);
   });
