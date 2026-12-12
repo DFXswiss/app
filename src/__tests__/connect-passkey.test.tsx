@@ -28,11 +28,14 @@ jest.mock('react-router-dom', () => ({
 
 jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
   __esModule: true,
-  default: ({ txid, onBack }: { txid: string; onBack: () => void }) => (
+  default: ({ id, onBack, onUnknown }: { id: string; onBack: () => void; onUnknown: () => void }) => (
     <div data-testid="tx-detail">
-      {txid}
+      {id}
       <button type="button" onClick={onBack}>
         tx-back
+      </button>
+      <button type="button" onClick={onUnknown}>
+        tx-unknown
       </button>
     </div>
   ),
@@ -378,6 +381,11 @@ describe('ConnectPasskey', () => {
     expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'tx-back' }));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+    // A link the page does not open (an old txid link under opaque links) is replaced by the wallet home, so it
+    // leaves no transaction page in the browser history.
+    mockNavigate.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'tx-unknown' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true });
   });
 
   it('shows preparing with Close while the platform check is open', async () => {

@@ -39,9 +39,11 @@ import PasskeyTxDetail, {
   TX_NOT_LOADED_BODY,
   txStatus,
 } from '../components/home/wallet/passkey-tx-detail';
+import { FeatureFlags } from '../config/feature-flags';
 
 const TIME = 1764288000;
 const onBack = jest.fn();
+const onUnknown = jest.fn();
 
 function ring() {
   return {
@@ -136,8 +138,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-async function renderDetail(txid: string) {
-  const view = render(<PasskeyTxDetail txid={txid} onBack={onBack} />);
+async function renderDetail(id: string) {
+  const view = render(<PasskeyTxDetail id={id} onBack={onBack} onUnknown={onUnknown} />);
   await act(async () => undefined);
   return view;
 }
@@ -151,6 +153,7 @@ describe('PasskeyTxDetail', () => {
   beforeEach(() => {
     setOpenPasskey(undefined);
     onBack.mockReset();
+    onUnknown.mockReset();
     mockGetConfig.mockReset();
     mockGetAccount.mockReset();
     mockUseWalletApi.mockImplementation(() => ({
@@ -325,21 +328,21 @@ describe('PasskeyTxDetail', () => {
     const config = deferred<unknown>();
     mockGetConfig.mockReturnValueOnce(config.promise);
     open();
-    const first = render(<PasskeyTxDetail txid="in1" onBack={onBack} />);
+    const first = render(<PasskeyTxDetail id="in1" onBack={onBack} onUnknown={onUnknown} />);
     first.unmount();
     await act(async () => config.resolve({ families: { bitcoin: true } }));
     expect(mockGetAccount).not.toHaveBeenCalled();
 
     const account = deferred<unknown>();
     mockGetAccount.mockReturnValueOnce(account.promise);
-    const second = render(<PasskeyTxDetail txid="in1" onBack={onBack} />);
+    const second = render(<PasskeyTxDetail id="in1" onBack={onBack} onUnknown={onUnknown} />);
     await act(async () => undefined);
     second.unmount();
     await act(async () => account.resolve({ addresses: [], history: [incoming] }));
 
     const failed = deferred<unknown>();
     mockGetConfig.mockReturnValueOnce(failed.promise);
-    const third = render(<PasskeyTxDetail txid="in1" onBack={onBack} />);
+    const third = render(<PasskeyTxDetail id="in1" onBack={onBack} onUnknown={onUnknown} />);
     third.unmount();
     await act(async () => failed.reject(new Error('late')));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -432,5 +435,101 @@ describe('PasskeyTxDetail', () => {
     mockGetAccount.mockImplementation(answer([]));
     await renderDetail('r1');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TX_NOT_FOUND);
+  });
+
+  // Opaque links: the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds both on. The page id is wallet-api's
+  // historyId; the txid is still shown and used for the explorer link.
+  describe('with opaque transaction links', () => {
+    const IN_ID = `h-${'I'.repeat(22)}`;
+    const OUT_ID = `h-${'O'.repeat(22)}`;
+    const QUEUED_ID = `h-${'Q'.repeat(21)}_`;
+    const SENT_ID = `h-${'S'.repeat(21)}-`;
+    const original = FeatureFlags.walletOpaqueTxIds;
+
+    beforeEach(() => {
+      FeatureFlags.walletOpaqueTxIds = true;
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { opaqueHistoryIds: true } });
+      mockGetAccount.mockImplementation(
+        answer(
+          [
+            { ...incoming, historyId: IN_ID },
+            { ...outgoing, historyId: OUT_ID },
+          ],
+          { historyComplete: true },
+          {
+            unresolvedPayment: { ...payment('q1', 'queued'), historyId: QUEUED_ID },
+            outgoing: [{ ...payment('b1', 'broadcast'), historyId: SENT_ID }],
+          },
+        ),
+      );
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletOpaqueTxIds = original;
+    });
+
+    it('finds a history row by its historyId and still shows its txid and explorer link', async () => {
+      open();
+      await renderDetail(IN_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+      expect(fact('Transaction ID')).toHaveTextContent('in1');
+      expect(screen.getByRole('link', { name: 'View in block explorer' })).toHaveAttribute(
+        'href',
+        'https://mempool.space/tx/in1',
+      );
+      expect(onUnknown).not.toHaveBeenCalled();
+    });
+
+    it('finds the unresolved and an outgoing payment by their historyId', async () => {
+      open();
+      const first = await renderDetail(QUEUED_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Being sent');
+      expect(fact('Transaction ID')).toHaveTextContent('q1');
+      first.unmount();
+
+      await renderDetail(SENT_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent, waiting for confirmation');
+      expect(fact('Transaction ID')).toHaveTextContent('b1');
+    });
+
+    it('opens no page for an old txid link: it leaves for the wallet home and never looks the txid up', async () => {
+      open();
+      await renderDetail('in1');
+      expect(onUnknown).toHaveBeenCalledTimes(1);
+      expect(mockGetAccount).not.toHaveBeenCalled();
+      expect(screen.queryByText('in1')).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
+    });
+
+    it('does not match a row by its txid, and says not found for a historyId the wallet does not have', async () => {
+      mockGetAccount.mockImplementation(answer([incoming]));
+      open();
+      const first = await renderDetail(IN_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TX_NOT_FOUND);
+      first.unmount();
+
+      mockGetAccount.mockImplementation(answer([{ ...incoming, historyId: IN_ID }], { historyComplete: false }));
+      await renderDetail(OUT_ID);
+      expect(screen.getByText(TX_NOT_LOADED_BODY)).toBeInTheDocument();
+      expect(onUnknown).not.toHaveBeenCalled();
+    });
+
+    it('keeps the txid page while either switch is off', async () => {
+      open();
+      FeatureFlags.walletOpaqueTxIds = false;
+      const first = await renderDetail('in1');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+      // Off, a historyId names no page.
+      first.unmount();
+      const second = await renderDetail(IN_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TX_NOT_FOUND);
+      second.unmount();
+
+      FeatureFlags.walletOpaqueTxIds = true;
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { opaqueHistoryIds: false } });
+      await renderDetail('out1');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
+      expect(onUnknown).not.toHaveBeenCalled();
+    });
   });
 });

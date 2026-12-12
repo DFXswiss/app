@@ -232,6 +232,28 @@ describe('Passkey wallet history', () => {
     expect(screen.getByText('Without id').parentElement?.parentElement?.tagName).toBe('DIV');
   });
 
+  it('opens an entry by the page id the caller names and keeps an entry without one static', () => {
+    const onOpen = jest.fn();
+    const historyId = `h-${'H'.repeat(22)}`;
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            { ...items[0], txid: 'abc', historyId },
+            { ...items[1], txid: 'def', title: 'Without history id' },
+          ],
+          hasMore: false,
+        }}
+        pageId={(tx) => tx.historyId}
+        onOpen={onOpen}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Transaction 0/ }));
+    expect(onOpen).toHaveBeenCalledWith(historyId);
+    expect(screen.queryByRole('button', { name: /Without history id/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Without history id').parentElement?.parentElement?.tagName).toBe('DIV');
+  });
+
   it('keeps an entry with a txid static when nobody opens it', () => {
     render(<PasskeyWalletHistory history={{ items: [{ ...items[0], txid: 'abc' }], hasMore: false }} />);
     expect(screen.queryByRole('button', { name: /Transaction 0/ })).not.toBeInTheDocument();

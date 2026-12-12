@@ -1263,6 +1263,16 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` and the visual state `passkey-home-fiat`
   of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
   real test.
+  `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) the same
+  way, on the DEV build against wallet-api in its `dev` environment, because wallet-api's `loc` environment keeps
+  `opaqueHistoryIds` off and has no switch to turn it on; its first case checks both environments. It opens a received
+  payment from the history under its opaque id, finds that id in `wallet_history_id`, and opens the old txid link in the
+  running app (a history entry, not a page load), which leads to the wallet home. A green run does not prove a row
+  without a `historyId` under opaque links (the harness cannot produce one), a payment of the outgoing list under
+  opaque links, nor the app's switch off against a wallet-api with the feature on; the unit tests `passkey-desk`,
+  `passkey-tx-detail`, `passkey-outgoing` and `passkey-wallet-history` cover those from wallet-api's documented answers.
+  With the app's switch on and wallet-api's off, the loc cases of `passkey-wallet.spec.ts` open transactions under
+  their txid as before.
   The case of a failure without a sentence of its own (M-14) makes wallet-api's database refuse the write itself: it
   adds a `CHECK (false) NOT VALID` constraint on `passkey_diagnostic` by SQL and drops it afterwards, so wallet-api
   answers 500 `InternalServerError`. A green run proves how the app behaves when wallet-api's database refuses the
