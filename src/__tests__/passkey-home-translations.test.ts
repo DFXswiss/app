@@ -176,7 +176,6 @@ const addedHomeKeys = [
   'Sent, waiting for confirmation',
   'Refused by the Bitcoin network',
   'Could not be sent',
-  'Cancelled',
   'The receive address is not known yet. Please try again in a few seconds.',
   'This wallet could not be loaded. Please try again.',
   'Sent',

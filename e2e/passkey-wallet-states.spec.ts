@@ -74,11 +74,11 @@ async function openSendAmount(page: Page): Promise<Locator> {
   return amount;
 }
 
-// The amount of the fixture payment in sats (the unit button of walletBtcAmount, on in loc.json, switches from the
-// default BTC), then Continue: the app asks wallet-api to prepare it.
 // SEND_AMOUNT in BTC, as the fiat case types it.
 const SEND_AMOUNT_BTC = '0.0005';
 
+// The amount of the fixture payment in sats (the unit button of walletBtcAmount, on in loc.json, switches from the
+// default BTC), then Continue: the app asks wallet-api to prepare it.
 async function preparePayment(page: Page): Promise<void> {
   const amount = await openSendAmount(page);
   await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();

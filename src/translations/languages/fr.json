@@ -1068,7 +1068,6 @@
     "Sent, waiting for confirmation": "Envoyé, en attente de confirmation",
     "Refused by the Bitcoin network": "Refusé par le réseau Bitcoin",
     "Could not be sent": "N’a pas pu être envoyé",
-    "Cancelled": "Annulé",
     "The receive address is not known yet. Please try again in a few seconds.": "L’adresse de réception n’est pas encore connue. Veuillez réessayer dans quelques secondes.",
     "This wallet could not be loaded. Please try again.": "Ce wallet n’a pas pu être chargé. Veuillez réessayer.",
     "This is not a valid Bitcoin address.": "Ceci n’est pas une adresse Bitcoin valide.",
