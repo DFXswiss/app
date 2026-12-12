@@ -16,12 +16,18 @@ export function CustomerExportPanel(): JSX.Element {
   // the API decides on the period; the button waits only for both dates
   const isComplete = !!from && !!to;
 
+  // a refusal names the period it refused, so a new date removes it
+  function changePeriod(set: (value: string) => void, value: string): void {
+    set(value);
+    setError(undefined);
+  }
+
   function handleExport(): void {
     setIsLoading(true);
     setError(undefined);
     exportCustomers(from, to)
       // an empty message (a proxy's error page over HTTP/2 has no status text) still shows the hint
-      .catch((e: Error) => setError(e.message || 'Unknown error'))
+      .catch((e: Error) => setError(e.message || translate('screens/compliance', 'Unknown error')))
       .finally(() => setIsLoading(false));
   }
 
@@ -35,7 +41,7 @@ export function CustomerExportPanel(): JSX.Element {
             type="date"
             className="px-2 py-1 border border-dfxGray-400 rounded bg-white"
             value={from}
-            onChange={(e) => setFrom(e.target.value)}
+            onChange={(e) => changePeriod(setFrom, e.target.value)}
           />
         </label>
         <label className="flex items-center gap-1.5">
@@ -44,7 +50,7 @@ export function CustomerExportPanel(): JSX.Element {
             type="date"
             className="px-2 py-1 border border-dfxGray-400 rounded bg-white"
             value={to}
-            onChange={(e) => setTo(e.target.value)}
+            onChange={(e) => changePeriod(setTo, e.target.value)}
           />
         </label>
         <button
