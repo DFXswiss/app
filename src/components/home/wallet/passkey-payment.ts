@@ -43,6 +43,27 @@ export async function passkeyResubmit(failure: unknown): Promise<{ txid: string;
   }
 }
 
+// Try again after a sell payment failed with its signed transaction kept (a BitcoinSubmitError): the same signed
+// transaction goes to wallet-api again (passkeyResubmit), never a new payment, while this resubmission holds the
+// payment slot like sendPasskeyPayment, so no desk send or second payment runs beside it.
+export async function resubmitSellPayment(failure: unknown): Promise<string> {
+  const session = getOpenPasskey();
+  if (!session?.keys) throw new Error(PASSKEY_LOCKED);
+  let held = false;
+  // The work starts only after the reservation below decided; without the slot nothing is submitted.
+  const operation = Promise.resolve().then(() => {
+    if (!held) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
+    return passkeyResubmit(failure);
+  });
+  held = reserveSellPayment(session, operation);
+  try {
+    const result = await operation;
+    return result.txid;
+  } finally {
+    if (held) settleSellPayment(session, operation);
+  }
+}
+
 export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<SendFees>;
 
 // A sell sends the quoted amount to the DFX deposit address from the passkey wallet.

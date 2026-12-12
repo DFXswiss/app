@@ -398,10 +398,20 @@ export interface DeskRouteOptions {
   // The passkey answers its second PRF output and the session names its account, so the device holds the slot key
   // that encrypts private keys of the wallet list (see openDesk).
   slotKey?: boolean;
+  // The answer of GET /v1/wallet/fiat: balances, a failure, or no answer at all. Without it wallet-api answers that
+  // the fiat balances are switched off, and the desk shows no balance section.
+  fiat?: Record<string, unknown> | 'fail' | 'hold';
 }
 
 // The wallet account of a session with a slot key (DeskRouteOptions.slotKey).
 export const DESK_ACCOUNT_ID = '0b5c6f3e-2b1d-4c58-9d4c-0f4f8f5f7a11';
+
+// wallet-api's answer while its fiatBalances switch is off.
+export const FIAT_BALANCES_OFF = {
+  statusCode: 403,
+  code: 'WalletFeatureDisabled',
+  message: 'WalletFeatureDisabled',
+};
 
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
@@ -519,6 +529,13 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         txid: preparedTxid,
         ...(options.submit === 'already' ? { alreadySubmitted: true } : {}),
       });
+    }
+    if (method === 'GET' && path.endsWith('/wallet/fiat')) {
+      if (options.fiat === 'hold') return;
+      if (options.fiat === 'fail') {
+        return fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Internal error' }, 500);
+      }
+      return options.fiat ? fulfillJson(route, options.fiat) : fulfillJson(route, FIAT_BALANCES_OFF, 403);
     }
     if (method === 'GET' && /price/i.test(path)) return fulfillJson(route, deskPriceHistory());
     // The merged history of wallet-api#96 is off here, as in wallet-api's loc environment: the desk keeps its Bitcoin

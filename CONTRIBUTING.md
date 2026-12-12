@@ -292,6 +292,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   switch has no route, menu entry or backend request of its own; `src/__tests__/passkey-send-amount-unit.test.tsx`
   tests both positions, and `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`
   run with it off.
+- `fiatBalances`: when it is off, the passkey wallet shows no EUR and CHF balance section and asks wallet-api for none,
+  and the route `/wallet/fiat-balance` sends every visit to the wallet; `src/__tests__/passkey-desk.test.tsx` and
+  `src/__tests__/app-routes.test.tsx` test both positions. Switching it on in Staging or Production needs the
+  regulatory and contractual check of the fiat balance function first.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
   on, the language is the `lang` link parameter of the current visit when the app offers it, else the language of the
   signed-in DFX account, else the browser's. A choice while signed in updates the account (`PUT /v2/user`) and applies;
@@ -952,8 +956,9 @@ Spark address and return destination checks and prices from its database. LNURL 
 through wallet-api, which answers from its database; only its sync service contacts the LNURL servers. A pull request
 that moves the seed or the private key off the device is incomplete.
 
-The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login and the
-existing buy and sell flows may use the DFX API (the exception below); swap, KYC, and banking are not part of it.
+The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login, the
+existing buy and sell flows and the orders of the EUR and CHF balances may use the DFX API (the exception below); swap,
+KYC, and other banking are not part of it.
 
 ### The device never stores wallet data
 
@@ -1102,8 +1107,13 @@ the user opens (for example a transaction on a block explorer) are not calls.
 
 There is one exception, decided by the owner on 2026-12-01 and drawn narrowly: the DFX API is DFX's own core service,
 not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.ts`) and the app's existing buy and
-sell flows run against it. Nothing else: not swap, not KYC, not banking, and wallet data (balances, history, prices,
-fees, the blocklist) never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask
+sell flows run against it. The owner's order for the EUR and CHF balances (section 8 of the wallet requirements)
+extends it to their orders
+(deposit, buy from the balance, sell into the balance, payout; `/wallet/fiat-balance`, `src/screens/fiat-balance.screen.tsx`):
+the wallet signs in the same way and opens that page outside the wallet files, which places the order on the DFX API.
+The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). Nothing else: not swap, not KYC, no other
+banking, and wallet data (balances, history, prices, fees, the blocklist) never comes through the DFX API, only from
+wallet-api. With the same DFX login the wallet may ask
 the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
 that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
 `docs/architecture-rule.md`); a grant wallet-api did not store is revoked at once (`DELETE /v1/historyGrant/:id`).

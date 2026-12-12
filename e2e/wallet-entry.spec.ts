@@ -42,6 +42,14 @@ async function installRoutes(page: Page, holdUser?: Promise<void>): Promise<void
     if (request.method() === 'GET' && path === '/v1/wallet/config') {
       return fulfillJson(route, { families: { bitcoin: true, evm: false, spark: false } });
     }
+    // wallet-api with its fiatBalances switch off: the desk shows no balance section in these baselines.
+    if (request.method() === 'GET' && path === '/v1/wallet/fiat') {
+      return route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' }),
+      });
+    }
     // The pre-computed portfolio of the desk (switch walletPortfolio): a wallet-api account without a wallet.
     const portfolio = portfolioRoute(new URL(request.url()), request.method(), 'none');
     if (portfolio) {
