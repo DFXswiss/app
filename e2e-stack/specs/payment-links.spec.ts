@@ -1650,6 +1650,14 @@ test.describe('Payment links / routes / invoice', () => {
     // caller only while its owner is open to anonymous invoices, a setting DFX staff store in the account's
     // paymentLinksConfig (no customer endpoint writes it). Without it the API answers 404 for every route.
     await openToAnonymousInvoices(user.userDataId);
+    // A second owner's Lightning route that is not open to anonymous invoices, for step (c).
+    const hiddenUser = await createUser({
+      tag: 'pl-invoice-hidden',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    const hidden = await createPaymentLink(hiddenUser.jwt, { tag: 'pl-invoice-hidden' });
 
     await page.goto('/invoice');
     await waitForPublicPath(page, '/invoice');
@@ -1682,6 +1690,16 @@ test.describe('Payment links / routes / invoice', () => {
     });
     await expect(page.getByText('not-a-real-recipient-e2e-xyz', { exact: false })).toBeVisible();
     // Fields re-disabled after failed validation.
+    await expect(page.getByPlaceholder('Invoice ID')).toBeDisabled({ timeout: 10000 });
+
+    // (c) a real Lightning route without the opt-in is not recognized either, so the lookup does not
+    // reveal which route ids belong to Lightning merchants.
+    await recipient.fill(String(hidden.routeId));
+    await recipient.blur();
+    await expect(page.locator('strong', { hasText: new RegExp(`^${hidden.routeId}$`) })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible();
     await expect(page.getByPlaceholder('Invoice ID')).toBeDisabled({ timeout: 10000 });
   });
 
