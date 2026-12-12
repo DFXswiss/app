@@ -1470,10 +1470,10 @@ const HARDWARE_WALLETS = {
 };
 
 // /wallet/hardware (switch hardwareWallets, on in loc.json). The pinned @dfx.swiss/react has the wallet management
-// calls, so an open wallet offers the devices this Chromium reaches and lists the device accounts of wallet-api. The page
-// starts with the device selection in the design of the login screen's wallet selection; a chosen device opens its
-// guide with the steps and the connect button. The states of a connected device (connecting, pairing, a connect error,
-// the connected guide, the address check) need a device, which the visual run has none of;
+// calls, so an open wallet offers the devices this Chromium reaches and lists the device accounts of wallet-api.
+// The page starts with the device selection in the design of the login screen's wallet selection; a chosen device
+// opens its guide with the steps and the connect button. The states of a connected device (connecting, pairing, a
+// connect error, the connected guide, the address check) need a device, which the visual run has none of;
 // e2e/visual/passkey-catalog.json lists them as unreachable.
 const DESKTOP = { width: 1280, height: 720 };
 
