@@ -124,6 +124,7 @@ describe('exactFeatureFlags', () => {
       walletBtcAmount: true,
       languageFromAccount: false,
       walletBitcoinCancel: false,
+      staffHardwareKey: false,
       fiatBalances: false,
     };
 
@@ -151,6 +152,7 @@ describe('checkedFeatureFlags', () => {
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      staffHardwareKey: true,
       fiatBalances: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -173,6 +175,7 @@ describe('checkedFeatureFlags', () => {
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      staffHardwareKey: true,
       fiatBalances: false,
     });
     expect(flags).not.toBe(config);
@@ -277,6 +280,11 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletBtcAmount to true or false',
     ],
     [
+      'a configuration without the staff hardware key switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'staffHardwareKey').map((name) => [name, true])),
+      'Feature configuration of test does not set staffHardwareKey to true or false',
+    ],
+    [
       'a configuration without the walletReload switch',
       {
         serviceNotice: true,
@@ -313,6 +321,7 @@ describe('checkedFeatureFlags', () => {
         walletBtcAmount: true,
         languageFromAccount: true,
         walletBitcoinCancel: true,
+        staffHardwareKey: true,
       },
       'Feature configuration of test does not set fiatBalances to true or false',
     ],
@@ -336,6 +345,7 @@ describe('checkedFeatureFlags', () => {
         walletBtcAmount: true,
         languageFromAccount: true,
         walletBitcoinCancel: true,
+        staffHardwareKey: true,
         fiatBalances: false,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -360,6 +370,7 @@ describe('checkedFeatureFlags', () => {
         walletBtcAmount: true,
         languageFromAccount: true,
         walletBitcoinCancel: true,
+        staffHardwareKey: true,
         fiatBalances: false,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
@@ -384,6 +395,7 @@ describe('checkedFeatureFlags', () => {
         walletBtcAmount: true,
         languageFromAccount: true,
         walletBitcoinCancel: true,
+        staffHardwareKey: true,
         fiatBalances: false,
       },
       'Feature configuration of test does not set hardwareWallets to true or false',
@@ -408,6 +420,7 @@ describe('checkedFeatureFlags', () => {
         walletBtcAmount: true,
         languageFromAccount: true,
         walletBitcoinCancel: true,
+        staffHardwareKey: true,
         fiatBalances: null,
       },
       'Feature configuration of test does not set fiatBalances to true or false',
@@ -432,6 +445,7 @@ describe('checkedFeatureFlags', () => {
         walletBtcAmount: true,
         languageFromAccount: true,
         walletBitcoinCancel: true,
+        staffHardwareKey: true,
         fiatBalances: false,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -456,6 +470,7 @@ describe('checkedFeatureFlags', () => {
         walletBtcAmount: true,
         languageFromAccount: true,
         walletBitcoinCancel: true,
+        staffHardwareKey: true,
         fiatBalances: false,
         passkey: true,
       },
