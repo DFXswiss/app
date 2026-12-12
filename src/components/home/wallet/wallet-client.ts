@@ -87,13 +87,13 @@ export interface BitcoinSubmitFailure {
 
 // wallet-api sits behind front-api at <api>/v1/wallet/*. The client carries no DFX customer token:
 // WalletApi keeps the wallet session token itself and sends nothing on the public routes.
-export function createWalletApi(): WalletApi {
-  return new WalletApi(walletHttp());
-}
-
 // The one DfxHttpClient of the wallet, on the versioned DFX API URL (wallet-api sits below <api>/v1/wallet/).
 function walletHttp() {
   return new DfxHttpClient({ apiUrl: `${Api.url.replace(/\/$/, '')}/${Api.version}` });
+}
+
+export function createWalletApi(): WalletApi {
+  return new WalletApi(walletHttp());
 }
 
 // The display currency of the account (wallet-api feature walletSettings): CHF, EUR or USD, CHF until it is changed.
