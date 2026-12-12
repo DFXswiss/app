@@ -9,7 +9,7 @@ import { test, expect, Page, Route } from './visual/fixtures';
  *
  * The API sends a sell or swap route without `deposit` while its chain is switched off at runtime; the cards of such
  * routes leave out deposit address and deposit blockchains. A refused save of the default configuration keeps the
- * form open and shows the API's message under the Save button. This spec is only the handbook baseline of these
+ * form open and shows the API's message above the Cancel and Save buttons. This spec is only the handbook baseline of these
  * variants, not the real test of the screen (e2e-stack/specs/payment-links.spec.ts).
  *
  * Auth is a synthetic unsigned JWT (`alg: none`, role User). Every API call is mocked via page.route(...), so the
@@ -101,7 +101,7 @@ async function installRoutes(page: Page, { paymentLinks = false }: { paymentLink
       if (path === '/v1/paymentLink/config') {
         return json(route, {
           standards: ['OpenCryptoPay'],
-          minCompletionStatus: 'Mempool',
+          minCompletionStatus: 'TxMempool',
           displayQr: false,
           paymentTimeout: 60,
           cancellable: true,
