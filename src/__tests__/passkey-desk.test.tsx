@@ -3226,6 +3226,54 @@ describe('PasskeyDesk', () => {
       expect(onRevoked).toHaveBeenCalledTimes(1);
     });
 
+    // A password wallet (CONTRIBUTING.md, password wallets are equal to PRF wallets) gets the same sheet; its words
+    // dialog asks for the password instead of the passkey.
+    function openPasswordAccount() {
+      return open(ring(), {
+        accountId: 'account-1',
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+    }
+
+    it('gives a password account the same warning and its words behind the password', async () => {
+      const opened = openPasswordAccount();
+      mockClient.credentials.mockResolvedValue([{ id: 'cred', revokedAt: null, lastActive: true }]);
+      mockClient.passwordWords.mockResolvedValueOnce(['alpha', 'beta']);
+      const dialog = await openBlockSheet();
+      expect(within(dialog).getByTestId('passkey-revoke-last')).toHaveTextContent(ONLY_ONE);
+
+      await click('Show recovery words now', dialog);
+      const words = wordsDialog();
+      within(words)
+        .getAllByRole('checkbox')
+        .forEach((box) => fireEvent.click(box));
+      fireEvent.change(within(words).getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      await click('Show recovery phrase', words);
+      expect(mockClient.passwordWords).toHaveBeenCalledWith(
+        expect.objectContaining({ token: opened.token, password: opened.password }),
+        'correct horse battery',
+      );
+      expect(mockClient.exportMnemonic).not.toHaveBeenCalled();
+    });
+
+    it('blocks the last passkey of a password account with the confirmation and asks again on LastCredential', async () => {
+      const session = { ...openPasswordAccount(), receiveIndex: 2 };
+      mockClient.credentials.mockResolvedValue([{ id: 'cred', revokedAt: null, lastActive: true }]);
+      mockClient.revoke.mockRejectedValueOnce(Object.assign(new Error('last'), { code: 'last-credential' }));
+      const sheet = await openBlockSheet();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block', sheet);
+      expect(mockClient.revoke).toHaveBeenLastCalledWith(session, { confirmLast: true });
+      expect(within(sheet).getByRole('alert')).toHaveTextContent(
+        'This is now your only passkey. Read the warning and confirm again.',
+      );
+      mockClient.revoke.mockResolvedValueOnce(undefined);
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block', sheet);
+      expect(mockClient.revoke).toHaveBeenLastCalledWith(session, { confirmLast: true });
+      expect(onRevoked).toHaveBeenCalledTimes(1);
+    });
+
     it('drops the warning when another passkey stays active and blocks without the confirmation', async () => {
       // The desk works on the live session, which carries the discovered receive index after loading.
       const session = { ...open(), receiveIndex: 2 };
