@@ -2258,7 +2258,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   proves that the balances are read dEURO first, wherever the pay request lists dEURO, and which asset is chosen. It
   does not prove what a wallet reports or that a payment is sent.
 - **The staff hardware-key handbook spec answers the API and the local signing helper itself.**
-  `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap` and `/admin/hardware-keys` with synthetic
+  `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap`, `/hardware-key/add` and `/admin/hardware-keys` with synthetic
   unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`, `hardwareKey`,
   `/v2/user` and the boot lists with fixtures, and answers `http://127.0.0.1:48217` (status, sign, attestation) or
   refuses the connection. A green run proves that each state of the gate and the admin lists and dialogs render
@@ -2269,11 +2269,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
   renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
   renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
+  `src/__tests__/hardware-key-add-screen.test.tsx` runs the real page for a further YubiKey and its hook the same way.
   The app's feature switch `staffHardwareKey` (on in `loc.json` and `dev.json`, off in `stg.json` and `prd.json`) is
   tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
-  without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key` and
-  `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys" and no "Staff sign-in") and
-  `sitemap-personal-iban.test.tsx` (off: neither page listed). The handbook spec and the full-stack cases build with
+  without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key`,
+  `/hardware-key/add` and `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys", no "Staff
+  sign-in" and no "Add a further YubiKey") and `sitemap-personal-iban.test.tsx` (off: none of the pages listed). The handbook spec and the full-stack cases build with
   `loc.json`, where the switch is on, so a green run of them proves nothing about the position Staging and Production
   ship.
 - **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
@@ -2340,12 +2341,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     the key Active without an approval, and the gate signs in with it at once (enrollment, then login signature).
   - A revoked key: the person adds a new YubiKey through the helper as the first key again; the revoked row stays.
   - The revoked YubiKey stays plugged in (with a genuine test-chain attestation): its registration answers
-    `HardwareKeyAlreadyRegistered` (409), "This is not your registered YubiKey", no new `hardware_key` row, no login
-    row. The stand-in then answers with a genuine new YubiKey, and the re-check of that screen signs in by itself:
+    `HardwareKeyAlreadyRegistered` (409), "This is not your registered YubiKey" without the link to `/hardware-key/add`
+    (that page would refuse it as well), no new `hardware_key` row, no login row. The stand-in then answers with a genuine new YubiKey, and the re-check of that screen signs in by itself:
     a new `Active` row with its login row, the revoked row unchanged.
   - A YubiKey planted `Active` on another staff account, plugged in for an account with its own active key: the login
-    answers `HardwareKeyNotRegistered`, the registration `HardwareKeyAlreadyRegistered`; the same wrong-key screen,
-    and nothing is written (no row for the account, no second row of that YubiKey, no login row on either account).
+    answers `HardwareKeyNotRegistered` and the sign-in registers nothing (owner decision 2026-12-12: no further key on
+    the sign-in); the wrong-key screen with the link to `/hardware-key/add`, and nothing is written (no row for the
+    account, no second row of that YubiKey, no login row on either account).
   - A blocked staff user (its `user` row set `Blocked` after the first factor, restored at the end of the case): the
     login challenge answers `HardwareKeyUserInactive` (403), "The staff area is not available for your account", no
     signature and no login row.
@@ -2358,16 +2360,27 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     key (the login answers `HardwareKeyPending`): the gate registers it through the helper and signs in. The same row
     is `Active`, its `Registered` event goes from `Pending` to `Active`, and a `hardware_key_login` row exists; no
     second row.
-  - Another YubiKey than the registered one: with placeholder certificates the API refuses it as not genuine; the
-    registered one then signs in with "Try again".
+  - Another genuine YubiKey than the registered one, for an account with an active helper key: the login answers
+    `HardwareKeyNotRegistered`, the wrong-key screen with "Try again" and the link to `/hardware-key/add`, no add
+    button, no enrollment request, no row and no login row; the registered one then signs in with "Try again".
   - A registration the API refuses with `HardwareKeyAttestationInvalid` (placeholder certificates), which writes no
     key.
-  - A registration the API refuses inside the helper sign-in: an active helper key, another YubiKey plugged in whose
-    attestation names a third key. The login answers `HardwareKeyNotRegistered`, the registration
-    `HardwareKeyMismatch` (400): "The YubiKey could not be registered", no new `hardware_key` row, no login row. "Try
-    again" runs the helper path again and, with the registered YubiKey plugged in, signs in.
+  - A registration the API refuses inside the helper sign-in (the only one left there: the account's own Pending key,
+    next to an active key): its attestation names a third key. The login answers `HardwareKeyPending`, the
+    registration `HardwareKeyMismatch` (400): "The YubiKey could not be registered", the Pending row stays, no login
+    row. "Try again" runs the helper path again and, with the registered YubiKey plugged in, signs in.
   - A missing YubiKey, and a helper whose status route fails: both ask to plug in the YubiKey and continue by
     themselves.
+  - A person who lost the YubiKey, on a computer with the helper: the pending session (an active key of the account
+    planted, not in the helper) opens `/hardware-key/add` by its address; the page load signs nothing, the click
+    registers the helper's new YubiKey (test-chain attestation): an `Active` row with one `Registered` event, the old
+    key unchanged. "Continue" opens the staff sign-in, which proves with the new key by itself (login row of the new
+    key, none of the old one).
+  - An account whose keys are WebAuthn credentials only (one planted), on a computer with the helper: the sign-in
+    signs and registers nothing ("This is not your registered YubiKey", "Try again", no add button, no enrollment
+    request, no row, no login row; owner decision 2026-12-12); its link opens `/hardware-key/add`, whose click
+    registers the helper's YubiKey (one `Registered` event), and "Continue" proves through the helper with it; the
+    WebAuthn credential stays `Active`.
   - A helper that refuses the signature with an error status: its own screen, asked again only with "Try again".
   - The end of the sign-in token with "Sign in again", and the renewal shortly before the proof runs out. These two
     move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not prove
@@ -2380,28 +2393,28 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
       and fingerprint, a `hardware_key_login` row, the compliance dashboard opens, no second touch;
     - a sign-in with the touch of a registered credential: a `hardware_key_login` row, and the stored `signCount`
       grows from 0 to the stand-in's counter;
-    - "Add this YubiKey" on the confirm screen of an account with a WebAuthn credential: the options exclude that
-      credential, a second `WebAuthn`/`Active` row with its login row, the first credential unchanged;
+    - the confirm screen of an account with a WebAuthn credential offers no "Add this YubiKey" (owner decision
+      2026-12-12); after its touch the proven session opens the menu entry "Add a further YubiKey"
+      (`/hardware-key/add`) and adds another YubiKey: the options exclude the registered credential, a second
+      `WebAuthn`/`Active` row with its login row, the page keeps the token minted with the new key, the first
+      credential unchanged;
     - the answer of a credential that is not the account's: `HardwareKeyNotRegistered` (403), the wrong-key screen
-      with "Add this YubiKey", no login row and no counter change;
-    - "Add this YubiKey" on that wrong-key screen: a second `WebAuthn`/`Active` row for the touched YubiKey with its
-      login row, the registered credential unchanged;
-    - a cancelled prompt (the stand-in answers `NotAllowedError`), then "Try again": for a sign-in a
-      `hardware_key_login` row of the registered credential, for a first registration the new `WebAuthn`/`Active` row
-      with its login row;
-    - "Add this YubiKey" with the registered YubiKey plugged in: the stand-in answers `InvalidStateError` for the
-      excluded credential, the already-registered screen, no new row; "Try again" returns to the confirm screen and
-      the touch signs in;
+      without an add button and with the link "Add a further YubiKey", no login row and no counter change;
+    - that link, followed by the pending session (a person who lost the YubiKey): `/hardware-key/add` adds the
+      touched YubiKey, a second `WebAuthn`/`Active` row with its login row, the registered credential unchanged;
+    - a cancelled prompt (the stand-in answers `NotAllowedError`), then "Try again": for a sign-in (its screen names
+      the page for a further YubiKey and has no add button) a `hardware_key_login` row of the registered credential,
+      for a first registration the new `WebAuthn`/`Active` row with its login row;
+    - `/hardware-key/add` with the registered YubiKey plugged in: the stand-in answers `InvalidStateError` for the
+      excluded credential, the already-registered screen, no new row; "To the staff sign-in" leads to the confirm
+      screen and the touch signs in;
     - a first registration whose answer is lost: `POST /v1/auth/hardwareKey/webAuthn/registration` reaches
       `api-webauthn` (`route.fetch()`), the answer to the page is aborted. "Connection problem", exactly one
       `WebAuthn`/`Active` row with the login row of the registration; "Try again" reads the status (no touch by
       itself) and leads to "Confirm with your YubiKey", whose touch writes a second `hardware_key_login` row. The
       browser's clock is held (`page.clock`), so the gate does not retry by itself first;
-    - "Add this YubiKey" on the confirm screen of an account with a WebAuthn credential, cancelled at the prompt, then
-      "Try again": no touch by itself, the confirm screen with both buttons, and its touch writes a login row of the
-      registered credential, no new row;
-    - "Add this YubiKey" on the wrong-key screen, cancelled at the prompt, then "Try again": the confirm screen with
-      both buttons, no wrong-key screen and no new row; the touch of the registered YubiKey signs in;
+    - `/hardware-key/add`, cancelled at the prompt: no new row; "Try again" is the touch again and adds the YubiKey
+      (`WebAuthn`/`Active` with its login row), the registered credential unchanged;
     - the renewal by touch: with the helper down, the browser's clock (`page.clock`) moves to shortly before the
       proof runs out, the confirm screen opens over the page, and its touch writes a second `hardware_key_login` row
       while the page stays loaded.
@@ -2410,7 +2423,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     answer `HardwareKeyWebAuthnUnavailable` (503), the explanation stays past the re-check of that screen without
     offering the touch again, and the gate signs in by itself once the helper answers.
 
-  The menu entries "Staff sign-in" (pending session) and "Hardware keys" (proven admin) are clicked, not opened by URL.
+  The menu entries "Staff sign-in" (pending session), "Hardware keys" (proven admin) and "Add a further YubiKey"
+  (proven session) are clicked, not opened by URL.
   The admin page approves and rejects a Pending key and revokes an active key (switch on). The admin role check for a
   non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
   The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of

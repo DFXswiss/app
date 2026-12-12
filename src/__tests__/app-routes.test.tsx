@@ -329,6 +329,10 @@ describe('App routes', () => {
       expect(gated).not.toContain('hardware-key');
     });
 
+    it('serves the page for a further YubiKey without the gate: the pending session adds a key there', () => {
+      expect(gated).not.toContain('hardware-key/add');
+    });
+
     it('asks only Admin for the proof on the admin page, the one role its guard admits', () => {
       const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
       const gate = element.props.children as JSX.Element;
@@ -358,7 +362,16 @@ describe('App routes', () => {
       return loader({ request: new Request(`https://app.example/${path}`), params: {} });
     }
 
-    const paths = ['hardware-key', 'admin/hardware-keys'];
+    const paths = ['hardware-key', 'hardware-key/add', 'admin/hardware-keys'];
+
+    // the page for a further YubiKey works with the pending session, so no gate may ask it for a proof first
+    it('serves /hardware-key/add without the gate, as a screen of its own', () => {
+      const screenOf = (path: string) =>
+        ((findRoute(Routes as RouteObject[], path).element as JSX.Element).props.children as JSX.Element).type;
+
+      expect(screenOf('hardware-key/add')).not.toBe(screenOf('hardware-key'));
+      expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/hardware-key-add.screen');
+    });
 
     it.each(paths)('opens /%s while the switch is on', (path) => {
       FeatureFlags.staffHardwareKey = true;

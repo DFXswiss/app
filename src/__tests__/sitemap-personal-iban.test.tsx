@@ -93,6 +93,10 @@ describe('Sitemap personal-iban navigation', () => {
         'href',
         '/hardware-key',
       );
+      expect(screen.getByRole('link', { name: 'Add a further YubiKey (/hardware-key/add)' })).toHaveAttribute(
+        'href',
+        '/hardware-key/add',
+      );
     });
 
     it('leaves the hardware-key pages out while the switch is off', () => {
@@ -101,6 +105,7 @@ describe('Sitemap personal-iban navigation', () => {
 
       expect(screen.queryByRole('link', { name: 'Hardware keys (/admin/hardware-keys)' })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Staff sign-in (/hardware-key)' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Add a further YubiKey (/hardware-key/add)' })).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Sitemap (/sitemap)' })).toBeInTheDocument();
     });
   });
