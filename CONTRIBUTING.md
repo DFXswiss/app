@@ -98,11 +98,11 @@ binds in this repository; a change of the rule comes into this section through a
 - Switching an existing feature on or off is a pull request of its own that changes exactly the line of that switch in
   the file of each environment it switches, and nothing else: no code, no fix, no refactoring, no test, no document and
   no other configuration change, except what the transition in [Switch pull requests](#switch-pull-requests) allows
-  until the cleanup pull request is merged. An agent prepares and opens it
-  only after an explicit order of a person; it never decides on its own to switch a feature on or off. An activation
-  changes the line of the switch in `stg.json` and in `prd.json` together; it is then merged into `develop`, reaches `staging`
-  through the release pull request, is tested on Staging, and a person merges the release pull request into `main`;
-  the feature is on in Production once that commit is rolled out there after the two device approvals.
+  until the cleanup pull request is merged. An agent prepares and opens it only after an explicit order of a person;
+  it never decides on its own to switch a feature on or off. An activation changes the line of the switch in
+  `stg.json` and in `prd.json` together; it is then merged into `develop`, reaches `staging` through the release pull
+  request, is tested on Staging, and a person merges the release pull request into `main`; the feature is on in
+  Production once that commit is rolled out there after the two device approvals.
 - Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
   operational kill switch that can only switch off, and later back to the value of its file. Whoever does so opens
   the config pull request that follows it up. Switching a feature **on** beyond its file is never possible without a
@@ -198,7 +198,8 @@ value per environment.
   cleanup pull request is merged, a switch pull request never needs to change one of them (until then see the
   transition).
 - Documents, READMEs, comments and `.env` examples do not state the position of a switch per environment; they name
-  the switch and refer to the files in `src/config/features/`. Describing what the switch does, and what each of its
+  the switch and refer to the file that holds its value (for the feature switches, the files in
+  `src/config/features/`). Describing what the switch does, and what each of its
   positions does, is fine. No rule of this repository requires a statement of a position to be kept up to date.
 - Transition: the value pins and position statements that exist today are removed by a separate cleanup pull request.
   Until it is merged, a switch pull request whose light checks or heavy suites (visual, full-stack) would fail on such a
