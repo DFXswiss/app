@@ -362,7 +362,7 @@ export const normalize = (expression) =>
 // pr.yml keeps its structural checks instead.
 export const PINNED_WORKFLOW_SHA256 = {
   'a38-guard.yml': '0ad87badb592c10b56e35e95fa6277e303681c724154600ca9021f505c13301f',
-  'a38-pr-event.yml': 'c7e8b584b11a8143df160e5829a5daa36ec75a05a08a5f2b94bccbcd11fda2e9',
+  'a38-pr-event.yml': '2442646ed30f14317f0cf1cc742e1023dedd558f9d33a9b8792596607b8f2fac',
   'ci-after-review-1.yml': '3bb4969f94dae15c0e96f7db11bbe737651266f56af8d1ad4a462bf961b99938',
   'heavy-cancel-codeql.yml': '872a24d07fcc413610a59ee5f5fae50297b3695baf02334e94c709c7b4da35f4',
   'heavy-cancel-full-stack-e2e.yml': '749960da54597c60909fd86c56ca31b84c95b85326718b75445288dd0c367d4f',
