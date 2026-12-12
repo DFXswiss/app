@@ -188,7 +188,7 @@ const HARDWARE_PACKAGES = new Set([
   '@dfx.swiss/wallet/hardware/ledger',
   '@dfx.swiss/wallet/hardware/ledger-ble',
   // Named exception of the wallet client rule (CONTRIBUTING.md, "Wallet client rule"), for this module only: Trezor
-  // Connect, which this signer loads, runs in a popup of connect.trezor.io and makes its own backend calls for the device
+  // Connect, which this signer loads, runs every call in Trezor Suite and makes its own backend calls for the device
   // flow. The wallet files may not import it (ALLOWED_IMPORTS has no name of it), and wallet data still comes only from
   // wallet-api.
   '@dfx.swiss/wallet/hardware/trezor',

@@ -1,4 +1,3 @@
-import { DEFAULT_DOMAIN } from '@trezor/connect/lib/data/version';
 import fs from 'fs';
 import path from 'path';
 import { onRequest } from '../../functions/csp-report.js';
@@ -125,7 +124,13 @@ const SECURITY_HEADERS = [
 ];
 
 const SUMSUB = 'https://api.sumsub.com';
-const TREZOR_CONNECT = 'https://connect.trezor.io';
+const TREZOR_SUITE_WEB_POPUP = 'https://suite.trezor.io/web/connect-popup';
+const TREZOR_SUITE_DESKTOP = 'ws://127.0.0.1:21335';
+
+// A file of the installed Trezor Connect 10 (ESM, so it is read as text instead of imported).
+function trezorConnectFile(file: string): string {
+  return fs.readFileSync(path.join(ROOT, 'node_modules/@trezor/connect-web/lib', file), 'utf8');
+}
 
 describe('public/_headers security headers', () => {
   const csp = header('/*', 'content-security-policy') ?? '';
@@ -166,7 +171,7 @@ describe('public/_headers security headers', () => {
         'https://logowik.com',
       ],
       'font-src': ["'self'"],
-      'connect-src': ["'self'", 'https:', 'wss:'],
+      'connect-src': ["'self'", 'https:', 'wss:', TREZOR_SUITE_DESKTOP],
       'frame-src': ["'self'", 'https:'],
       'worker-src': ["'self'", 'blob:'],
       'manifest-src': ["'self'"],
@@ -218,12 +223,31 @@ describe('public/_headers security headers', () => {
     for (const feature of requested) expect(policy[feature]).toBeUndefined();
   });
 
-  it('leaves WebUSB at the browser default for the Trezor Connect frame, which reaches the device through it', () => {
-    const iframe = fs.readFileSync(require.resolve('@trezor/connect-web/lib/iframe/index.js'), 'utf8');
+  it('lets Trezor Connect reach Trezor Suite desktop on the local WebSocket and Suite Web in a frame and a popup', () => {
+    // Trezor Connect 10 calls Suite desktop first and falls back to the Suite Web popup with its hidden bootstrap frame.
+    expect(trezorConnectFile('impl/core-in-suite-desktop.js')).toContain(`'${TREZOR_SUITE_DESKTOP}/connect-ws'`);
+    expect(trezorConnectFile('impl/getSuiteWebUrl.js')).toContain(`return '${TREZOR_SUITE_WEB_POPUP}';`);
+    expect(trezorConnectFile('popup/web.js')).toContain("window.open('about:blank', '_blank')");
+    expect(trezorConnectFile('popup/iframe.js')).toContain("document.createElement('iframe')");
 
-    expect(new URL(DEFAULT_DOMAIN).origin).toBe(TREZOR_CONNECT);
-    expect(iframe).toContain("setAttribute('allow', 'usb')");
-    expect(permissions(permissionsPolicy).usb).toBeUndefined();
+    // The enforced policy restricts no connection and no frame, and the report-only one names the local WebSocket and
+    // allows the Suite Web origin.
+    expect(cspDirectives(csp)).not.toHaveProperty('connect-src');
+    expect(cspDirectives(csp)).not.toHaveProperty('frame-src');
+    const reportOnly = cspDirectives(reportOnlyCsp);
+    expect(reportOnly['connect-src']).toContain(TREZOR_SUITE_DESKTOP);
+    expect(new URL(TREZOR_SUITE_WEB_POPUP).protocol).toBe('https:');
+    expect(reportOnly['frame-src']).toContain('https:');
+
+    // Local network access (Chrome names it local-network-access, later local-network and loopback-network) stays at
+    // the browser default, or Suite desktop cannot be reached.
+    const policy = permissions(permissionsPolicy);
+    for (const feature of ['local-network-access', 'local-network', 'loopback-network', 'usb']) {
+      expect(policy[feature]).toBeUndefined();
+    }
+
+    // No rule isolates the window: Connect opens the popup with window.open and then navigates it to Suite Web.
+    expect(RULES.flatMap((rule) => rule.headers.map(([name]) => name))).not.toContain('cross-origin-opener-policy');
   });
 
   it('sets nosniff and the referrer policy', () => {

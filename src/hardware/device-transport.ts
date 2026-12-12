@@ -3,15 +3,15 @@ import type { DeviceSigner } from './hardware-signer';
 import type { DeviceTransport, HardwareDevice } from './platform-support';
 
 // The device connection of the hardware wallets, and nothing else: it picks the signer of @dfx.swiss/wallet/hardware
-// for a device and its transport (Ledger over WebHID or Web Bluetooth, Trezor through Trezor Connect over WebUSB,
+// for a device and its transport (Ledger over WebHID or Web Bluetooth, Trezor through Trezor Connect and Trezor Suite,
 // BitBox02 over WebHID with pairing), lets it open the device and closes it again. The signers load their device SDK
 // themselves when a customer connects a device, and each signer module loads only when its device is chosen, so a
 // switched-off feature loads none of them. This module reads no wallet data and calls no service; wallet data comes
 // only from wallet-api.
 //
 // Trezor Connect is the one named exception of the wallet client rule (CONTRIBUTING.md, "Wallet client rule"), and only
-// here: Trezor Connect runs its code in a popup of connect.trezor.io, which talks to the device, and makes its own
-// backend calls for the device flow. Wallet data still comes only from wallet-api, and the signer hands Connect every
+// here: Trezor Connect 10 runs every call in Trezor Suite (the desktop app, or Suite Web in a popup), which talks to
+// the device, and makes its own backend calls for the device flow. Wallet data still comes only from wallet-api, and the signer hands Connect every
 // previous transaction of a payment (`refTxs`), so Connect needs no blockchain backend to sign.
 
 export type DeviceErrorCode = 'cancelled' | 'busy' | 'pairing-rejected' | 'unavailable' | 'mismatch' | 'failed';
@@ -45,12 +45,21 @@ export const DEVICE_ERROR_TEXT: Record<DeviceErrorCode, string> = {
   failed: 'The device did not answer. Unlock it, open the Bitcoin app and try again.',
 };
 
-/** The settings of Trezor Connect: its popup, WebUSB, and the manifest Connect requires. */
+/** The manifest Trezor Connect requires. */
 export function trezorManifest(origin: string): { appName: string; appUrl: string; email: string } {
   return { appName: 'DFX Wallet', email: 'support@dfx.swiss', appUrl: origin };
 }
 
-const TREZOR_SETTINGS = { popup: true, debug: false, lazyLoad: false, transports: ['WebUsbTransport'] };
+// The settings of Trezor Connect 10, as for the Trezor login (src/hooks/wallets/trezor.hook.ts): `auto` uses Suite
+// desktop when it runs and falls back to Suite Web by itself. It rejects only when the browser refuses the local
+// network access to Suite desktop; then the signer starts again with Suite Web.
+const TREZOR_SETTINGS = { debug: false, coreMode: 'auto' };
+const TREZOR_SUITE_WEB = { debug: false, coreMode: 'suite-web' };
+
+function localNetworkRefused(error: unknown): boolean {
+  const cause = (error as { cause?: unknown } | null | undefined)?.cause;
+  return (cause as { code?: unknown } | null | undefined)?.code === 'Browser_LocalNetworkPermissionMissing';
+}
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return `${error.name} ${error.message}`;
@@ -88,6 +97,7 @@ async function createSigner(
   device: HardwareDevice,
   transport: DeviceTransport,
   options: OpenDeviceOptions,
+  trezorSettings: Record<string, unknown>,
 ): Promise<DeviceSigner | undefined> {
   const base: HardwareSignerOptions = {
     bitcoinNetwork: options.bitcoinNetwork,
@@ -103,7 +113,7 @@ async function createSigner(
     return new (await import('@dfx.swiss/wallet/hardware/trezor')).TrezorSigner({
       ...base,
       manifest: trezorManifest(window.location.origin),
-      settings: TREZOR_SETTINGS,
+      settings: trezorSettings,
     });
   }
   if (device === 'bitbox02' && transport === 'webhid') {
@@ -121,13 +131,31 @@ export async function openDeviceTransport(
   transport: DeviceTransport,
   options: OpenDeviceOptions,
 ): Promise<DeviceSigner> {
+  try {
+    return await openSigner(device, transport, options, TREZOR_SETTINGS);
+  } catch (error) {
+    if (device !== 'trezor' || !localNetworkRefused(error)) throw deviceError(error);
+  }
+  try {
+    return await openSigner(device, transport, options, TREZOR_SUITE_WEB);
+  } catch (error) {
+    throw deviceError(error);
+  }
+}
+
+async function openSigner(
+  device: HardwareDevice,
+  transport: DeviceTransport,
+  options: OpenDeviceOptions,
+  trezorSettings: Record<string, unknown>,
+): Promise<DeviceSigner> {
   let signer: DeviceSigner | undefined;
   try {
-    signer = await createSigner(device, transport, options);
+    signer = await createSigner(device, transport, options, trezorSettings);
     if (signer) await signer.connect();
   } catch (error) {
     if (signer) await closeDeviceTransport(signer);
-    throw deviceError(error);
+    throw error;
   }
   if (!signer) throw new DeviceTransportError('unavailable', `${device} does not connect over ${transport}`);
   return signer;

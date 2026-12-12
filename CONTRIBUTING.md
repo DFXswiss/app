@@ -1170,8 +1170,8 @@ The wallet never reads the DFX history itself; wallet-api's sync service does.
 
 There is a second named exception, for the hardware wallets and drawn as narrowly: Trezor Connect. It is allowed only
 inside the separate device transport module `src/hardware/`, where the Trezor signer of `@dfx.swiss/wallet/hardware`
-loads it. Trezor Connect runs in a popup of `connect.trezor.io`, which talks to the device, and makes its own backend
-calls for the device flow. Nothing else: the wallet files may not load it, and wallet data (accounts, addresses,
+loads it. Trezor Connect runs every call in Trezor Suite (the desktop app, or Suite Web in a popup), which talks to the
+device, and makes its own backend calls for the device flow. Nothing else: the wallet files may not load it, and wallet data (accounts, addresses,
 balances, history, prepared payments) still comes only from wallet-api. The signer hands Trezor Connect every previous
 transaction of a payment (`refTxs`), so it fetches no wallet data to sign.
 

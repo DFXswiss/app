@@ -62,15 +62,51 @@ describe('hardware device transport', () => {
     expect(mockLedger).toHaveBeenCalledWith({ bitcoinNetwork: 'regtest', gate: { env: 'loc' } });
   });
 
-  it('starts Trezor Connect over WebUSB in its popup with the app manifest', async () => {
+  it('starts Trezor Connect 10 in Trezor Suite (auto) with the app manifest', async () => {
     await expect(openDeviceTransport('trezor', 'webusb', MAINNET)).resolves.toBe(mockSigner);
+    expect(mockTrezor).toHaveBeenCalledTimes(1);
     expect(mockTrezor).toHaveBeenCalledWith({
       bitcoinNetwork: 'mainnet',
       gate: undefined,
       manifest: { appName: 'DFX Wallet', email: 'support@dfx.swiss', appUrl: window.location.origin },
-      settings: { popup: true, debug: false, lazyLoad: false, transports: ['WebUsbTransport'] },
+      settings: { debug: false, coreMode: 'auto' },
     });
     expect(trezorManifest('https://app.example')).toEqual(expect.objectContaining({ appUrl: 'https://app.example' }));
+  });
+
+  // Connect 10 rejects `auto` only when the browser refuses the local network access to Suite desktop.
+  const localNetworkRefused = () =>
+    walletError('hardware-device-error', { code: 'Browser_LocalNetworkPermissionMissing', message: 'refused' });
+
+  it('starts Trezor again with Suite Web when the browser refuses the local network access', async () => {
+    mockSigner.connect.mockRejectedValueOnce(localNetworkRefused());
+    await expect(openDeviceTransport('trezor', 'webusb', MAINNET)).resolves.toBe(mockSigner);
+    expect(mockTrezor).toHaveBeenCalledTimes(2);
+    expect(mockTrezor.mock.calls.map(([options]) => options.settings)).toEqual([
+      { debug: false, coreMode: 'auto' },
+      { debug: false, coreMode: 'suite-web' },
+    ]);
+    expect(mockSigner.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a failed Suite Web start after the refused local network access', async () => {
+    mockSigner.connect
+      .mockRejectedValueOnce(localNetworkRefused())
+      .mockRejectedValueOnce(walletError('hardware-cancelled'));
+    const error = await failure(openDeviceTransport('trezor', 'webusb', MAINNET));
+    expect(error.code).toBe('cancelled');
+    expect(mockTrezor).toHaveBeenCalledTimes(2);
+    expect(mockSigner.disconnect).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts no Suite Web for another Trezor failure or another device', async () => {
+    mockSigner.connect.mockRejectedValueOnce(walletError('hardware-device-error', new Error('Timeout')));
+    expect((await failure(openDeviceTransport('trezor', 'webusb', MAINNET))).code).toBe('failed');
+    expect(mockTrezor).toHaveBeenCalledTimes(1);
+
+    mockSigner.connect.mockRejectedValueOnce(localNetworkRefused());
+    expect((await failure(openDeviceTransport('ledger', 'webhid', MAINNET))).code).toBe('failed');
+    expect(mockLedger).toHaveBeenCalledTimes(1);
   });
 
   it('pairs a BitBox02 and hands its pairing code to the screen', async () => {
