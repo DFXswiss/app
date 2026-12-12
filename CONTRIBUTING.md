@@ -1549,10 +1549,15 @@ has. Protection rules and bounds are in the pinned guard documentation.
 This is a **public** repository. GitHub-hosted runners execute PR CI (Jest,
 `build:dev`, `widget:dev`) and, on demand only, the heavy suites (handbook
 smoke, full-stack E2E, visual regression and CodeQL).
-A38 does not replace those GitHub checks. The author report only covers the
-light local jobs in `.github/a38.json` (`npm run lint` and
-`npm run format:md:check`). Do not run Jest, production builds, widget
-builds, handbook Docker, or full-stack E2E locally for A38.
+A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
+sets `"public_ci_on_github": true`, so a pull request needs no author local-CI
+report: the guard records the reason `public repository`, and the required
+GitHub checks of `lifecycle.required_checks` are the Ready gate. The reviews,
+the required checks and a pull request without conflict stay required. An
+author report that is posted anyway only covers the light local jobs in
+`.github/a38.json` (`npm run lint` and `npm run format:md:check`). Do not run
+Jest, production builds, widget builds, handbook Docker, or full-stack E2E
+locally for A38.
 
 A pull request runs PR CI only after the Review 1 comment for its current head
 (see [CI start rule](#ci-start-rule)); a draft also needs the label `ci` when
@@ -1575,7 +1580,7 @@ pull request to draft when its `blocks_merge` is true and it counts at least
 one defect; a newer well-formed second review with `blocks_merge` false clears
 that. The merger
 does not click Approve and run workflows. Do not ask a maintainer to approve
-workflow runs. Post the light A38 report on the current head.
+workflow runs.
 
 ### Test architecture
 
