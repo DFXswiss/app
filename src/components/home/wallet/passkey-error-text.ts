@@ -215,8 +215,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // wallet-api develop d50bf67: a prepare request that mixes the addresses of several wallets; only an app error can
   // send it, so the general sentence shows and the code goes to the diagnostic.
   AddressesOfSeveralWallets: null,
-  // Imported seeds, key slots and the last passkey (M-03, M-05): the app does not offer these yet; their own texts
-  // come with those changes. Until then the general sentence shows and the code goes to the diagnostic.
+  // Imported seeds and key slots (M-03): the app does not offer these yet; their own texts come with those changes.
+  // Until then the general sentence shows and the code goes to the diagnostic. The last passkey (M-05): the block
+  // sheet of passkey-desk.tsx catches LastCredential itself and asks again, so this text is not reached there.
   CredentialNotOwned: null,
   DescriptorRegisteredInAccount: null,
   DescriptorTypeRegistered: null,
@@ -370,8 +371,8 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'unsupported-sighash': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'user-activation-missing': PASSKEY_ERROR_NOT_CONFIRMED,
   'wrong-origin': PASSKEY_ERROR_WRONG_HOST,
-  // Added in @dfx.swiss/wallet 1.0. Imported seeds, encrypted secrets and the last passkey (M-03, M-05) are not
-  // offered by the app yet; their own texts come with those changes.
+  // Added in @dfx.swiss/wallet 1.0. Imported seeds and encrypted secrets (M-03) are not offered by the app yet; their
+  // own texts come with those changes. The block sheet catches `last-credential` (M-05) itself and asks again.
   'encrypted-secret-unreadable': null,
   'import-duplicate': null,
   'import-limit-reached': null,

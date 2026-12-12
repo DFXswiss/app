@@ -114,6 +114,14 @@ export function passkeyPrfUnsupported(error: unknown): boolean {
   return passkeyErrorCode(error) === 'prf-unavailable';
 }
 
+// wallet-api refused to revoke the last active passkey without the confirmation (409 LastCredential); the SDK
+// throws it as a WalletError with code `last-credential`.
+export const PASSKEY_NOW_ONLY_ONE = 'This is now your only passkey. Read the warning and confirm again.';
+
+export function passkeyLastCredential(error: unknown): boolean {
+  return passkeyErrorCode(error) === 'last-credential';
+}
+
 export function passkeyShowIosHint(userAgent: string): boolean {
   return /iPhone|iPad|iPod/i.test(userAgent);
 }

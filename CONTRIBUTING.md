@@ -359,6 +359,13 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/translations-setup.test.ts` and `src/__tests__/app-handling-context.test.tsx` test both positions,
   `src/__tests__/boot-standalone.test.ts` and `src/__tests__/app-widget-rerender.test.tsx` the standalone and the widget
   start, and `e2e-stack/specs/cross-cutting.spec.ts` (Language switching) tests it on.
+- `lastPasskeyWarning` (measure M-05): when it is off, the block-passkey sheet opens as the one without M-05: no
+  warning for the last passkey, no button to the recovery words, no `GET /v1/wallet/credentials` when the sheet opens,
+  and the block sends no `confirmLast`. It is switched on in `stg.json` and `prd.json` no later than wallet-api's
+  switch `lastPasskeyConfirmation`: with that one on and this one off, a block of the last passkey is refused with 409
+  `LastCredential`, and the sheet then shows the warning with the button to the recovery words, asks again, and the
+  confirmed block sends `confirmLast`. `src/__tests__/passkey-desk.test.tsx` tests both positions, the refusal while
+  the switch is off included.
 - `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
   `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
 
