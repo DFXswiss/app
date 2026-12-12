@@ -16,7 +16,8 @@ export function CustomerExportPanel(): JSX.Element {
   // the API decides on the period; the button waits only for both dates
   const isComplete = !!from && !!to;
 
-  // a refusal names the period it refused, so a new date removes it
+  // a refusal names the period it refused, so a new date removes it; the dates are fixed while a download runs, so its
+  // answer always belongs to the period shown
   function changePeriod(set: (value: string) => void, value: string): void {
     set(value);
     setError(undefined);
@@ -41,6 +42,7 @@ export function CustomerExportPanel(): JSX.Element {
             type="date"
             className="px-2 py-1 border border-dfxGray-400 rounded bg-white"
             value={from}
+            disabled={isLoading}
             onChange={(e) => changePeriod(setFrom, e.target.value)}
           />
         </label>
@@ -50,6 +52,7 @@ export function CustomerExportPanel(): JSX.Element {
             type="date"
             className="px-2 py-1 border border-dfxGray-400 rounded bg-white"
             value={to}
+            disabled={isLoading}
             onChange={(e) => changePeriod(setTo, e.target.value)}
           />
         </label>

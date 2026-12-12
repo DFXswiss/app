@@ -252,7 +252,9 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/app-shell-worker.test.ts` test both positions.
 - `realunitCustomerExport`: when it is off, `/realunit/compliance` shows no customer export panel and sends no
   request to `GET /v1/realunit/compliance/customers/export`; `src/__tests__/realunit-compliance-screen.test.tsx`
-  renders the screen in both positions.
+  renders the screen in both positions. The API has its own switch, the process `RealUnitCustomerExport`, off in its
+  `stg` and `prd` environments: with the app switch on and that process off, the panel shows and every download is
+  refused with HTTP 503 `TRANSACTIONS_PAUSED`.
 - `walletTradePages`: when it is off, the passkey wallet's Bank purchase and To bank tiles keep the earlier hand-off:
   after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
   themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has

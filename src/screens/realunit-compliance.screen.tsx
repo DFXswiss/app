@@ -74,7 +74,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
       })
       .catch((e: Error) => {
         if (generation !== listLoadGenerationRef.current) return;
-        setError(e.message ?? 'Unknown error');
+        setError(e.message ?? translate('screens/compliance', 'Unknown error'));
       })
       .finally(() => {
         if (generation !== listLoadGenerationRef.current) return;
@@ -97,7 +97,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
         })
         .catch((e: Error) => {
           if (generation !== pollGenerationRef.current) return;
-          setError(e.message ?? 'Unknown error');
+          setError(e.message ?? translate('screens/compliance', 'Unknown error'));
         })
         .finally(() => {
           pollInFlightRef.current = false;
@@ -108,7 +108,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
   function settleBatch(status: RealUnitNameCheckBatchDto, reload: boolean): void {
     setBatch(status);
     if (status.status === 'Failed') {
-      setError(status.error ?? 'Unknown error');
+      setError(status.error ?? translate('screens/compliance', 'Unknown error'));
       return;
     }
     if (reload && status.status !== 'Running' && listRequestedRef.current) loadCustomers(lastSearchKeyRef.current);
@@ -125,7 +125,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
       })
       .catch((e: Error) => {
         if (generation !== pollGenerationRef.current) return;
-        setError(e.message ?? 'Unknown error');
+        setError(e.message ?? translate('screens/compliance', 'Unknown error'));
       });
     return () => {
       listLoadGenerationRef.current++;
@@ -161,7 +161,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
         })
         .catch((e: Error) => {
           if (listGeneration !== listLoadGenerationRef.current) return;
-          setError(e.message ?? 'Unknown error');
+          setError(e.message ?? translate('screens/compliance', 'Unknown error'));
         })
         .finally(() => {
           done();
@@ -178,7 +178,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
       })
       .catch((e: Error) => {
         if (generation !== pollGenerationRef.current) return;
-        setError(e.message ?? 'Unknown error');
+        setError(e.message ?? translate('screens/compliance', 'Unknown error'));
       })
       .finally(() => {
         if (generation !== pollGenerationRef.current) return;
@@ -366,7 +366,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
                       {u.balance != null ? u.balance.toLocaleString('de-CH') : '-'}
                     </td>
                     <td className="px-3 py-2 text-dfxBlue-800 group-hover:text-white">
-                      {u.realUnitInsider ? 'Yes' : 'No'}
+                      {translate('general/actions', u.realUnitInsider ? 'Yes' : 'No')}
                     </td>
                     <td className="px-3 py-2 text-dfxBlue-800 group-hover:text-white">
                       {u.lastNameCheckDate ? formatDate(u.lastNameCheckDate) : '-'}

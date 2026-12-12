@@ -47,8 +47,13 @@ describe('CustomerExportPanel', () => {
 
     expect(mockExport).toHaveBeenCalledWith('2026-12-01', '2026-12-31');
     expect(button()).toBeDisabled();
+    // the period cannot change under a running download
+    expect(screen.getByLabelText('From')).toBeDisabled();
+    expect(screen.getByLabelText('Until')).toBeDisabled();
     finish();
     await waitFor(() => expect(button()).toBeEnabled());
+    expect(screen.getByLabelText('From')).toBeEnabled();
+    expect(screen.getByLabelText('Until')).toBeEnabled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
