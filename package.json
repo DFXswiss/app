@@ -180,7 +180,14 @@
     "rollup@^2": "^2.80.0",
     "rollup@^4": "^4.70.2",
     "tiny-secp256k1@^1": "^1.1.7",
-    "toml": "^5.0.1"
+    "toml": "^5.0.1",
+    "@synthetixio/synpress": {
+      "esbuild": "^0.28.2",
+      "glob": "^14.0.9",
+      "tsup": "^8.5.1",
+      "unzipper": "^0.12.5",
+      "viem": "$viem"
+    }
   },
   "eslintConfig": {
     "extends": [
