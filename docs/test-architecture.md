@@ -2230,57 +2230,156 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
   renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
   renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
-- **The full-stack hardware-key cases replace the local signing helper and plant the keys.**
+  The app's feature switch `staffHardwareKey` (on in `loc.json` and `dev.json`, off in `stg.json` and `prd.json`) is
+  tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
+  without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key` and
+  `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys" and no "Staff sign-in") and
+  `sitemap-personal-iban.test.tsx` (off: neither page listed). The handbook spec and the full-stack cases build with
+  `loc.json`, where the switch is on, so a green run of them proves nothing about the position Staging and Production
+  ship.
+- **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
-  Ed25519 key and real SSHSIG signatures, and plants keys in `hardware_key` as the starting state, one wallet per case
-  (`plantHardwareKey`, `specs/fixtures/hardware-key-proof.ts`). It plants two kinds of row:
-  - a helper key (method `PivSshSignature`, Pending, Active or Revoked, firmware `5.7.4`, a fixed serial, placeholder
-    attestation and intermediate);
-  - a WebAuthn credential (`{ credentialId }`): method `WebAuthn`, a random base64url `credentialId`, `signCount` 0,
-    `aaguid`, `firmware` and `serial` NULL, as migration `AddHardwareKeyWebAuthn1797060000000` stores one. Its public
-    key is the stand-in's Ed25519 SSH key, not a COSE key of an authenticator, and its attestation and intermediate are
-    placeholders. Nothing checks them, because no case completes a WebAuthn ceremony with that row.
+  Ed25519 key and real SSHSIG signatures. `e2e-stack/specs/fixtures/hardware-key-webauthn.ts` stands in for the
+  YubiKey of the WebAuthn fallback: the page's `navigator.credentials.create/get` hand the options to Node
+  (`page.exposeFunction`), which answers as a YubiKey does (packed attestation signed with the attestation key of this
+  run's FIDO test chain, x5c holding that certificate alone; authenticator data with the SHA-256 of the RP ID, flag UP
+  without UV, the counter and the COSE key; assertions signed by the credential's own P-256 key with a growing
+  counter). Unlike a browser, it also answers `get()` with a credential that `allowCredentials` does not name, which
+  the wrong-key case uses. A case can switch it to answer `NotAllowedError`, as a browser does for a cancelled or
+  timed-out prompt. Keys are planted in `hardware_key` as the starting state, one wallet per case:
+  - a helper key (`plantHardwareKey`, `specs/fixtures/hardware-key-proof.ts`: method `PivSshSignature`, Pending,
+    Active or Revoked, firmware `5.7.4`, a fixed serial, placeholder attestation and intermediate);
+  - a WebAuthn credential of a stand-in YubiKey (`plantWebAuthnKey`: method `WebAuthn`, its credential id, its real
+    P-256 public key and fingerprint, `signCount` 0, the YubiKey 5 AAGUID, placeholder attestation). The API verifies
+    every assertion against that key.
 
-  The staff sign-in and the admin page of `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every
-  position of the API's `hardwareKeyLogin` switch. Stage 1 has no approval for a self-registered key, and the spec has
-  no approval-wait case. Covered on the staff sign-in:
+  **The WebAuthn ceremonies run against a second API process.** The API takes its WebAuthn origin from the first entry
+  of `SERVICES_URL`, which also builds every link the API writes (mail login, KYC, transaction status). The `api`
+  service keeps `http://frontend.e2e.test` there, so it has no WebAuthn origin. `api-webauthn` (`e2e-stack/compose.yml`)
+  is the same image on the same database with `SERVICES_URL=http://localhost:3001;http://frontend.e2e.test`, so its
+  origin is the page the WebAuthn cases open and its RP ID `localhost`, with `CRON_ROLE=api` and
+  `SQL_SYNCHRONIZE=false`. It trusts the root of a FIDO attestation test chain that every `scripts/up.sh` generates in
+  memory (`scripts/fido-test-chain.mjs`, never committed) as `LOC_TEST_WEBAUTHN_ROOT_PEM`, which the API honours in loc
+  only. `useWebAuthnApi` sends the page's API requests (`http://localhost:3000`, except `/v1/wallet`) there instead of
+  front-api. A green run therefore does not prove the WebAuthn routes behind front-api, nor a WebAuthn origin taken
+  from the `api` service's own configuration.
+
+  **Which position of the API's `hardwareKeyLogin` switch runs where.** The `api` service runs the backend's `loc`
+  file, where the switch is on; its staff login gives a pending account token. Every case of
+  `e2e-stack/specs/hardware-key.spec.ts` outside its describe "API switch hardwareKeyLogin off" runs in that position.
+  That describe runs against `api-switch-off` (`e2e-stack/compose.yml`), a third process of the same image on the same
+  database with `LOC_HARDWARE_KEY_LOGIN=off`, which the API honours in `loc` only and which turns the switch off for that
+  process: the position DEV, STG and PRD run. Its staff login gives the role token itself, and `useSwitchOffApi`
+  (`specs/fixtures/hardware-key-switch-off.ts`) sends the page's API requests there (`http://localhost:3000`, except
+  `/v1/wallet`). Covered there, each case first checking that the API answers `required: false` for its role token:
+  - the pass-through: a Support role token opens `/support/dashboard` without a screen of the gate, no challenge
+    request and no `hardware_key_login` row;
+  - the staff sign-in (`proofFor`): a Compliance account without a key registers its first YubiKey through the helper
+    (test-chain attestation, `Active`, `PivSshSignature`) and proves the role token; the page keeps the minted token,
+    which carries `hardwareKey` with that key's id, and the compliance dashboard opens;
+  - the admin page (`proofFor: ['Admin']`): an Admin with an active helper key is proven by the gate by itself, one
+    `hardware_key_login` row, and the key administration lists the key;
+  - a client-side navigation from the open sitemap (gate without `proofFor`, unproven Admin role token) by its link
+    "Hardware keys": the gate of `/admin/hardware-keys` proves through the helper before the key list shows. The
+    verification is the first answer, every key-list request after it answers 200 with the proven token, the list
+    shows the key and no "The hardware keys could not be loaded.", one `hardware_key_login` row;
+  - the same by the sitemap's link "Staff sign-in": the gate of `/hardware-key` proves through the helper, and only
+    then the staff home redirect sends the Admin back to `/sitemap` with the minted token (`hardwareKey` with the key's
+    id), one `hardware_key_login` row.
+
+  The admin route depends on its `key` in `App.tsx` (its gate has the type of the sitemap's gate); the element of
+  `/hardware-key` is `HardwareKeyScreen`, so React mounts a new gate there anyway. The gate's check also starts again
+  when `proofFor` changes; `hardware-key-gate.test.tsx` re-renders one gate with another `proofFor` and
+  `app-routes.test.tsx` checks the admin route's key.
+
+  No case of the spec skips. No registration waits for an approval, and the spec has no approval-wait case. Covered
+  on the staff sign-in with the switch on:
   - Self-registration through the helper for real. Every `scripts/up.sh` generates a fresh PIV attestation test chain
     in memory (`scripts/piv-test-chain.mjs`, never committed). It passes the root certificate to the API, whose local
     environment alone trusts it, and the f9 certificate and key to the tests. The stand-in's `/attestation` answers a
     slot certificate signed with that f9 key (`specs/fixtures/hardware-key-attestation.ts`). The API checks it, stores
     the key Active without an approval, and the gate signs in with it at once (enrollment, then login signature).
   - A revoked key: the person adds a new YubiKey through the helper as the first key again; the revoked row stays.
-  - A key registered Pending before stage 1: the plugged-in YubiKey replaces it. The API revokes the Pending row and
-    stores the new key Active, again without an approval.
+  - The revoked YubiKey stays plugged in (with a genuine test-chain attestation): its registration answers
+    `HardwareKeyAlreadyRegistered` (409), "This is not your registered YubiKey", no new `hardware_key` row, no login
+    row. The stand-in then answers with a genuine new YubiKey, and the re-check of that screen signs in by itself:
+    a new `Active` row with its login row, the revoked row unchanged.
+  - A YubiKey planted `Active` on another staff account, plugged in for an account with its own active key: the login
+    answers `HardwareKeyNotRegistered`, the registration `HardwareKeyAlreadyRegistered`; the same wrong-key screen,
+    and nothing is written (no row for the account, no second row of that YubiKey, no login row on either account).
+  - A blocked staff user (its `user` row set `Blocked` after the first factor, restored at the end of the case): the
+    login challenge answers `HardwareKeyUserInactive` (403), "The staff area is not available for your account", no
+    signature and no login row.
+  - A signature the API refuses: the stand-in signs another text than the challenge with the registered key, the
+    verification answers `HardwareKeySignatureInvalid` (401), "The sign-in with your YubiKey did not go through", no
+    login row and no retry by itself; "Try again" with a correct signature signs in.
+  - A Pending key of the account and another plugged-in YubiKey: the API stores the new key Active, again without an
+    approval, and leaves the Pending row `Pending`.
+  - The account's own Pending YubiKey plugged in, once as the only key of the account and once next to another active
+    key (the login answers `HardwareKeyPending`): the gate registers it through the helper and signs in. The same row
+    is `Active`, its `Registered` event goes from `Pending` to `Active`, and a `hardware_key_login` row exists; no
+    second row.
   - Another YubiKey than the registered one: with placeholder certificates the API refuses it as not genuine; the
     registered one then signs in with "Try again".
   - A registration the API refuses with `HardwareKeyAttestationInvalid` (placeholder certificates), which writes no
     key.
+  - A registration the API refuses inside the helper sign-in: an active helper key, another YubiKey plugged in whose
+    attestation names a third key. The login answers `HardwareKeyNotRegistered`, the registration
+    `HardwareKeyMismatch` (400): "The YubiKey could not be registered", no new `hardware_key` row, no login row. "Try
+    again" runs the helper path again and, with the registered YubiKey plugged in, signs in.
   - A missing YubiKey, and a helper whose status route fails: both ask to plug in the YubiKey and continue by
     themselves.
   - A helper that refuses the signature with an error status: its own screen, asked again only with "Try again".
   - The end of the sign-in token with "Sign in again", and the renewal shortly before the proof runs out. These two
     move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not prove
     that the API refuses a token that ran out.
-  - The WebAuthn fallback (helper not running): a helper key with no WebAuthn credential, an account without a key,
-    and an account with the planted WebAuthn credential that adds another YubiKey from the confirm screen ("Add this
-    YubiKey"). The browser offers WebAuthn only in a secure context, and the stack's app host
-    (`http://frontend.e2e.test`) is none. So these cases, and the end of the sign-in token, open the staff sign-in
-    through the loopback forwarder (`ensurePasskeyPage()`, `PASSKEY_PAGE_ORIGIN` = `http://localhost:3001`). The API
-    takes its WebAuthn origin from `SERVICES_URL` (`http://frontend.e2e.test`), so it has none and answers the
-    registration options with `HardwareKeyWebAuthnUnavailable` (503). The cases check that the gate then ends on an
-    explanation and writes no key.
+  - The WebAuthn fallback (helper not running). The browser offers WebAuthn only in a secure context, and the stack's
+    app host (`http://frontend.e2e.test`) is none. So these cases, and the end of the sign-in token, open the staff
+    sign-in through the loopback forwarder (`ensurePasskeyPage()`, `PASSKEY_PAGE_ORIGIN` = `http://localhost:3001`).
+    Real ceremonies against `api-webauthn`:
+    - the first YubiKey of an account added with one touch: row `WebAuthn`/`Active` with the stand-in's credential id
+      and fingerprint, a `hardware_key_login` row, the compliance dashboard opens, no second touch;
+    - a sign-in with the touch of a registered credential: a `hardware_key_login` row, and the stored `signCount`
+      grows from 0 to the stand-in's counter;
+    - "Add this YubiKey" on the confirm screen of an account with a WebAuthn credential: the options exclude that
+      credential, a second `WebAuthn`/`Active` row with its login row, the first credential unchanged;
+    - the answer of a credential that is not the account's: `HardwareKeyNotRegistered` (403), the wrong-key screen
+      with "Add this YubiKey", no login row and no counter change;
+    - "Add this YubiKey" on that wrong-key screen: a second `WebAuthn`/`Active` row for the touched YubiKey with its
+      login row, the registered credential unchanged;
+    - a cancelled prompt (the stand-in answers `NotAllowedError`), then "Try again": for a sign-in a
+      `hardware_key_login` row of the registered credential, for a first registration the new `WebAuthn`/`Active` row
+      with its login row;
+    - "Add this YubiKey" with the registered YubiKey plugged in: the stand-in answers `InvalidStateError` for the
+      excluded credential, the already-registered screen, no new row; "Try again" returns to the confirm screen and
+      the touch signs in;
+    - a first registration whose answer is lost: `POST /v1/auth/hardwareKey/webAuthn/registration` reaches
+      `api-webauthn` (`route.fetch()`), the answer to the page is aborted. "Connection problem", exactly one
+      `WebAuthn`/`Active` row with the login row of the registration; "Try again" reads the status (no touch by
+      itself) and leads to "Confirm with your YubiKey", whose touch writes a second `hardware_key_login` row. The
+      browser's clock is held (`page.clock`), so the gate does not retry by itself first;
+    - "Add this YubiKey" on the confirm screen of an account with a WebAuthn credential, cancelled at the prompt, then
+      "Try again": no touch by itself, the confirm screen with both buttons, and its touch writes a login row of the
+      registered credential, no new row;
+    - "Add this YubiKey" on the wrong-key screen, cancelled at the prompt, then "Try again": the confirm screen with
+      both buttons, no wrong-key screen and no new row; the touch of the registered YubiKey signs in;
+    - the renewal by touch: with the helper down, the browser's clock (`page.clock`) moves to shortly before the
+      proof runs out, the confirm screen opens over the page, and its touch writes a second `hardware_key_login` row
+      while the page stays loaded.
+
+    One case keeps the `api` service behind the page (a helper key, no WebAuthn credential): its registration options
+    answer `HardwareKeyWebAuthnUnavailable` (503), the explanation stays past the re-check of that screen without
+    offering the touch again, and the gate signs in by itself once the helper answers.
 
   The menu entries "Staff sign-in" (pending session) and "Hardware keys" (proven admin) are clicked, not opened by URL.
-  The admin page approves and rejects a key registered Pending before stage 1 and revokes an active key. The admin
-  role check runs in every position: while the API requires the proof it runs the guided proof first, otherwise the
-  page's role check refuses at once. The gate of another staff area is covered only while the switch is on, the
-  pass-through of a staff area only while it is off. The full stack runs the backend's local environment with the
-  switch on, so a green full-stack run does not prove the pass-through. All of them need an API that serves the
-  hardware-key routes. A green run does not prove:
-  - a WebAuthn ceremony: the stack's API has no WebAuthn origin, so no case registers or verifies a WebAuthn
-    credential, and the planted credential is never checked (the API's flow spec with a virtual authenticator and the
-    app's unit tests cover the ceremony);
+  The admin page approves and rejects a Pending key and revokes an active key (switch on). The admin role check for a
+  non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
+  The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of
+  them need an API that serves the hardware-key routes. A green run does not prove:
+  - the switch-off position as the DEV, STG and PRD environment files configure it: `api-switch-off` runs the `loc`
+    file with only this switch turned off, so every other setting of those files is not exercised;
+  - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
+    of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
   - that a real YubiKey's attestation chains to a Yubico root, or a FIDO attestation of a real YubiKey;
   - the helper program, Chrome's access to the loopback port, or a YubiKey itself.
 
@@ -2294,9 +2393,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   that open a staff screen (`compliance-account-merge`, `compliance-bank-tx-unassigned`, `compliance-call-queue-list`,
   `compliance-call-queue-outcome`, `compliance-review-kyc-status`, `compliance-tag-list`, `compliance`,
   `dashboard-financial-kundengelder`, `dashboard-financial-log-validity`, `realunit-compliance`, `realunit-dashboard`,
-  `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap` and `support-message-origin`) name a hardware
-  key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
-  gate.
+  `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap`, `support-debug` and `support-message-origin`)
+  name a hardware key, so the gate lets them through without asking the API. A green run of them does not prove
+  anything about the gate.
 - **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
   `context.setOffline(true)`, which the harness applies to the worker too
   (`PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS` in `e2e-stack/compose.tests.yml`), instead of losing a real
