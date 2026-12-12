@@ -249,8 +249,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `Failed to load holder count.`. A green run proves only those states, not that the holders list or the holder count
   loads data. The quotes list proves the `200` of `GET /v1/realunit/admin/quotes` and a loaded list (empty or with a
   seeded quote). The Promo codes part of that case proves the `200` of `GET /v1/realunit/referral/promo` and
-  `GET /v1/realunit/referral/admin/relations` and the redemption table's empty hint for a search without a match, but
-  no promo code or relation row, because the e2e database holds none. The other RealUnit staff screens of that spec
+  `GET /v1/realunit/referral/admin/relations` and the redemption table's empty hint for a search without a match.
+  `Compliance opens a credited promo redemption from the list and sees its payment reference only on the detail`
+  seeds by SQL a RealUnit customer (the `serviceProviders` marker), a promo code, a credited binding and a completed
+  REALU buy with an Aktionariat payment reference, and proves against the real API that
+  `GET /v1/realunit/referral/admin/relations/:id` answers Compliance with that reference and the RealUnit role and a
+  plain User with `403`, that the list answers the row without it, that the redemption table shows no remittance
+  column and does not find the reference, that opening the row reads only that one relation and shows the reference,
+  and that an id that names no relation shows `Relation not found`. A green run does not prove that a settlement run
+  credits a relation or that Aktionariat answers with such a reference. The other RealUnit staff screens of that spec
   (transactions, support, referrals, and the quote detail and compliance dossier with an implausible id) accept an
   empty state or an error hint and prove no more than that the screen does not crash.
 - **The custody dashboard `/safe` has no full-stack case with data.** The e2e API runs `ENVIRONMENT=loc`, where the
@@ -345,13 +352,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   does not prove production auth, that the API returns those issues, that sending a message
   reaches the server, or the waiting times at the real time.
 - **The RealUnit referral visual spec answers the relation list and promo list itself.**
-  `e2e/realunit-referral.spec.ts` fulfils `GET /v1/realunit/referral/admin/relations` and
+  `e2e/realunit-referral.spec.ts` fulfils `GET /v1/realunit/referral/admin/relations` (the list,
+  without a payment reference), `GET /v1/realunit/referral/admin/relations/:id` (one relation of
+  that list with its payment reference, 404 for any other id) and
   `GET /v1/realunit/referral/promo` with synthetic fixtures: no promo codes for the referral
   list screenshots (that page does not show them) and for the empty promo list, one shareable
   campaign code on the landing-link, QR-dialog and inline-edit variants, plus one deactivated
   code on the activate and no-match variants, five codes covering every derived status on the overview, expired-hidden and
   deactivated-this-visit variants, two promo redemptions of one code (one credited with a
-  guest name and a remittance reference, one not credited without a guest name) for the
+  guest name, whose remittance reference only the single-relation read answers, one not credited without a guest name) for the
   redemption search, the credited filter and the incomplete rows hidden by default, and one
   invite with a guest name per review status (Open, Approved, Rejected) on the referral list. It also answers the deactivate call
   (`PUT /v1/realunit/referral/promo/:id/deactivate`) with an empty success, plus a synthetic
@@ -365,11 +374,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   every code, the promo code list with status, both filters and both sort orders, a filled promo row with `realunit.app/promo/{code}` and QR overlay, an
   inline edit (Save/Cancel), a deactivated row with Activate after turning off the filter, a
   row deactivated in the visit that stays visible, the redeemed promo codes with the search
-  over guest name, guest account and remittance info, the credited filter, the redemptions
+  over guest name and guest account (a remittance reference does not match, the list has none),
+  the credited filter, the redemptions
   without a guest name hidden until "Show incomplete" is ticked, and the
   "x of y shown" counter, the invite-only
   referral table with and without the review filter, and the referral and promo redemption
-  detail fixtures render, in English and with the German labels. It does not prove that the
+  detail fixtures render from the single-relation read with the remittance reference, in English
+  and with the German labels, and that an unknown relation shows "Relation not found". It does
+  not prove that the
   live promo or relations API returns those payloads, that login or token verification works,
   that create/deactivate succeed against the server, or how the status reads at another time of
   day than the fixed clock.
@@ -1056,15 +1068,20 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The send-flow shots answer `prepare` with a PSBT the spec builds with `bitcoinjs-lib`: one input of 150 000 sats at the first offered address, spending output 0 of a made-up previous transaction that pays those 150 000 sats to that address and travels in the PSBT as `nonWitnessUtxo` (the SDK signs an input only when that transaction hashes to the input's txid and proves its amount), 50 000 sats to a fixed regtest address and the rest less a fee of 282 sats (2 sat/vB × 141 vB) to the requested change address. The SDK verifies and signs it on the page. `submit` answers with the txid of that PSBT or the same marked `alreadySubmitted`. A green run proves that the review, sent and already-submitted screens render for a payment the SDK accepts; it does not prove a real wallet-api prepare, coin selection, fee, broadcast or the network seeing the transaction. The other send screens come from `e2e/passkey-wallet.spec.ts`, which replaces the payment with test props.
 - **`e2e/passkey-wallet-states.spec.ts`: held and failed answers.**
   The loading, busy and error shots hold or fail single routes (the Bitcoin account, `credentials`, `revoke/finish`, `prepare`), and `window.__deskGetMode` makes the fixed authenticator keep its next prompt open or dismiss it. The seed-mismatch shot answers `addresses` with a regtest address of another seed. The other-host shot opens the app on `127.0.0.1`, the frame shot frames `/wallet` in a test page, and the transaction shots open `/wallet/tx/<txid>` through a history push inside the app. A green run does not prove real wallet-api errors or timing, a real passkey prompt, a real framing site or a real deep link after a reload.
+- **`e2e/passkey-wallet-states.spec.ts`: merged business history through `page.route`.**
+  The business history shots switch the portfolio off with the handbook flag `__dfxHandbookPortfolioOff`, so the desk above the history is the balance-chart desk of Staging and Production. The business history shots go through `useWalletApi` of `@dfx.swiss/react` 1.12.0-beta.7, and the spec answers wallet-api's routes with `page.route('**/v1/wallet/**')` (registered after the desk's wallet-api routes, so it answers first): `GET wallet/dfx-link`, `GET wallet/history`, `GET wallet/history/:id`, `GET wallet/history/:id/receipt` and `GET wallet/history/export/cointracking`. The fixtures are a swap, a pending buy (its entry with the DFX state `KycRequired` and the reason `KycDataNeeded`), a failed sell (only the BTC paid, as wallet-api answers a failed sell: a leg of what came back only once it is returned), a returned bank payout of the fiat balance (`f-…`, its entry with the DFX order id, payment method bank, its completion time and three balance movements), an unassigned deposit, a returned bank deposit (`d-…`, the deposit `in` and the amount sent back to the sender `out`, its entry with the DFX status `Returned` and a reason) and a received payment of the wallet. `business.history` picks the answer: `linked` (the default, link `active`, every entry), `chain-only`, `revoking`, `revoked` and `refused` (that link state, only the received payment) or `empty` (no entry). `business.mode` per call holds the request (`hold`), answers 502 (`fail`) or refuses it with a wallet-api code (`TransactionDropped`, `PricesNotSynced`, `ReceiptRateLimited`); an unknown entry answers `HistoryEntryNotFound`; the receipt is a fixed `%PDF-1.7` body and the export a fixed `csv` body. A green run does not prove the real wallet-api routes, their answers, errors or timing, a real PDF or CSV, the history grant at the DFX login (no DFX login runs in these shots), or that a released wallet-api sends these shapes.
+- **`e2e-stack/specs/passkey-business-history.spec.ts`: switched off with `test.fixme`.**
+  The four real cases of the merged history each wait with `test.fixme` and the reason it names: (1) a regtest payment shown in the history without a linked DFX account, with its entry page, waits for the harness's wallet-api (its branch head, or the `wallet_api` override of `full-stack-e2e.yml`) with the merged history (wallet-api#96) and its switch `dfxHistory` on in loc; (2) the DFX login of a buy links the DFX account once and the history says so, which also waits for the DFX API's history grant routes (`POST /v1/historyGrant`, `GET /v1/historyGrant/transactions`, `DELETE /v1/historyGrant/:id`) in the harness's API image and the credential key pair `WALLET_DFX_CREDENTIAL_PUBLIC_KEY` / `SYNC_DFX_CREDENTIAL_KEY` in `e2e-stack/compose.yml`; (3) the PDF receipt and (4) both CoinTracking exports, checked in the downloaded files, which also wait for wallet-api's business receipts (wallet-api#97, switch `businessReceipts`). Until they run, a green full run proves none of the merged history, the history grant, the receipts or the exports. The entries of the fiat balance (wallet-api#120: a bank payout, ids `f-<hash>`, the balance movements of an entry and what came back of a failed or returned one) have no real case at all yet: one needs wallet-api's switch `fiatBalances` on in loc and a DFX account with fiat balance movements in the harness's API, which the harness cannot produce; only the unit tests `passkey-business.test.ts` and `passkey-business-detail.test.tsx` and the visual states of `e2e/passkey-wallet-states.spec.ts` (the payout row of `business-history`, `business-detail-payout-returned`, `business-detail-deposit-returned`) check them, against fixtures, and none of them is a real test.
 - **`e2e/passkey-wallet-states.spec.ts`: further wallets (switch `walletManagement`).**
   The wallets shots answer `GET /v1/wallet/wallets` with a fixed list (or a list with an unreadable key, recovery words, a failed sync and a refused balance, a held list, or 403 `WalletFeatureDisabled`) and the Bitcoin account of each listed wallet by its `importId` with a fixed balance, `complete: false` or 429 `AccountRateLimited`. The adding and removing shots leave every change under `/v1/wallet/wallets` unanswered, and the refused removal answers `wallets/*/delete` with 409 `WalletPaymentPending`. The camera shots replace `navigator.mediaDevices.getUserMedia` with a stream-like object, a start that never ends, `NotAllowedError` or `NotFoundError`, and the scan shot installs a `BarcodeDetector` that returns no detections. These shots switch the portfolio off with the handbook flag `__dfxHandbookPortfolioOff`, so the desk behind the sheet is the balance-chart desk of a build with the switch `walletPortfolio` off. These shots only bring the sheet into the state they photograph; that no secret leaves the device is checked against the real wallet-api in `e2e-stack/specs/passkey-wallets.spec.ts`. A green run does not prove the real wallet-api list, balances, errors or timing of further wallets, or a real camera.
 - **`e2e/passkey-login.spec.ts`, `e2e/passkey-wallet.spec.ts`, `e2e/passkey-wallet-states.spec.ts` and `e2e/wallet-entry.spec.ts`: portfolio fixtures (`e2e/helpers/passkey-portfolio.ts`).**
   `GET wallet/portfolio`, `GET wallet/portfolio/history` and `GET wallet/assets` are answered by `portfolioRoute` in the shape of DFXswiss/wallet-api#87 and #89. The registry has three entries (BTC on Bitcoin Regtest and Bitcoin Testnet4, ETH on Ethereum) in a fixed display order. The fixtures are `synced` (the account's 150 000 sats worth CHF 120, EUR 105 or USD 135, marked as a test value), `syncing` (every value `null`), `stale` (`pricesStale` true), `empty` (0), `none` (an account without a wallet: total 0, no assets and no history points; `e2e/wallet-entry.spec.ts` answers this one), `assets` (three registry assets and a custom token the registry does not list), `fail` (503 `PricesNotSynced`), `gaps` (the third and fifth history point without a value, so the fourth is a lone value), `registryOff` (`/assets` answers 403 `WalletFeatureDisabled`), `fiat` (the BTC holding and the EUR and CHF balances of a linked DFX account, source `fiat`, `fiat:EUR` and `fiat:CHF` in cents) and, in the states spec, `hold` (never answered). The history has six points of a fixed shape whose last point equals the total, and `syncedAt` is a fixed time. All values are placeholder values that look real. A green run does not prove a real wallet-api portfolio, a real sync of the `portfolio` job, real prices, that a real wallet-api history has gaps in this shape, the real answer of wallet-api with its switch `assetList` off, or the timing of a real `syncing` or `stale` answer.
 - **`e2e/passkey-wallet-states.spec.ts`: invitation sign-in answer.**
-  The invitation shots store `{ "invite": "Partner" }` in the stored parameters before the page loads, hold
+  The invitation shots store the key of a pending invite in `dfx.srv.inviteKey` before the page loads (switch
+  `walletPendingInvite`, on in `loc.json`); `installLoginRoutes` answers `GET /v1/auth/invite` with `Pending`. They hold
   `GET /v1/auth/signMessage` for the busy home and then answer it with 503. They switch the portfolio off with
   `__dfxHandbookPortfolioOff`, so the home shows the balance chart, not the portfolio. A green run does not prove a real DFX
-  sign-in, a real API error or that the API knows the invitation wallet.
+  sign-in, a real API error, a real pending invite or that the API knows the invitation wallet.
 - **Visual gate: closed API port and no other host.**
   The gate's dev server talks to `http://127.0.0.1:9`, a closed port, and `playwright.config.ts` sends every request to another host through a proxy that refuses it; the specs answer what they need with `page.route`. Every gate spec takes its `test` from `e2e/visual/fixtures.ts`, which answers pictures of other hosts (the DFX logo, the wallet card background, tiles, partner logos) from copies taken once into `e2e/fixtures/external/<host>/<path>`; a picture without a copy fails the test with its address. `e2e/visual/screenshot.css` hides the moving arc of the loading spinner (spinners-react `SpinnerCircular`) in every gate screenshot. A green run does not prove what those hosts serve today, any answer of a deployed environment, or how that spinner arc looks.
 - **`e2e/test-simulation.spec.ts`: simulation fixtures.**
@@ -2218,57 +2235,156 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
   renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
   renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
-- **The full-stack hardware-key cases replace the local signing helper and plant the keys.**
+  The app's feature switch `staffHardwareKey` (on in `loc.json` and `dev.json`, off in `stg.json` and `prd.json`) is
+  tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
+  without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key` and
+  `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys" and no "Staff sign-in") and
+  `sitemap-personal-iban.test.tsx` (off: neither page listed). The handbook spec and the full-stack cases build with
+  `loc.json`, where the switch is on, so a green run of them proves nothing about the position Staging and Production
+  ship.
+- **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
-  Ed25519 key and real SSHSIG signatures, and plants keys in `hardware_key` as the starting state, one wallet per case
-  (`plantHardwareKey`, `specs/fixtures/hardware-key-proof.ts`). It plants two kinds of row:
-  - a helper key (method `PivSshSignature`, Pending, Active or Revoked, firmware `5.7.4`, a fixed serial, placeholder
-    attestation and intermediate);
-  - a WebAuthn credential (`{ credentialId }`): method `WebAuthn`, a random base64url `credentialId`, `signCount` 0,
-    `aaguid`, `firmware` and `serial` NULL, as migration `AddHardwareKeyWebAuthn1797060000000` stores one. Its public
-    key is the stand-in's Ed25519 SSH key, not a COSE key of an authenticator, and its attestation and intermediate are
-    placeholders. Nothing checks them, because no case completes a WebAuthn ceremony with that row.
+  Ed25519 key and real SSHSIG signatures. `e2e-stack/specs/fixtures/hardware-key-webauthn.ts` stands in for the
+  YubiKey of the WebAuthn fallback: the page's `navigator.credentials.create/get` hand the options to Node
+  (`page.exposeFunction`), which answers as a YubiKey does (packed attestation signed with the attestation key of this
+  run's FIDO test chain, x5c holding that certificate alone; authenticator data with the SHA-256 of the RP ID, flag UP
+  without UV, the counter and the COSE key; assertions signed by the credential's own P-256 key with a growing
+  counter). Unlike a browser, it also answers `get()` with a credential that `allowCredentials` does not name, which
+  the wrong-key case uses. A case can switch it to answer `NotAllowedError`, as a browser does for a cancelled or
+  timed-out prompt. Keys are planted in `hardware_key` as the starting state, one wallet per case:
+  - a helper key (`plantHardwareKey`, `specs/fixtures/hardware-key-proof.ts`: method `PivSshSignature`, Pending,
+    Active or Revoked, firmware `5.7.4`, a fixed serial, placeholder attestation and intermediate);
+  - a WebAuthn credential of a stand-in YubiKey (`plantWebAuthnKey`: method `WebAuthn`, its credential id, its real
+    P-256 public key and fingerprint, `signCount` 0, the YubiKey 5 AAGUID, placeholder attestation). The API verifies
+    every assertion against that key.
 
-  The staff sign-in and the admin page of `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every
-  position of the API's `hardwareKeyLogin` switch. Stage 1 has no approval for a self-registered key, and the spec has
-  no approval-wait case. Covered on the staff sign-in:
+  **The WebAuthn ceremonies run against a second API process.** The API takes its WebAuthn origin from the first entry
+  of `SERVICES_URL`, which also builds every link the API writes (mail login, KYC, transaction status). The `api`
+  service keeps `http://frontend.e2e.test` there, so it has no WebAuthn origin. `api-webauthn` (`e2e-stack/compose.yml`)
+  is the same image on the same database with `SERVICES_URL=http://localhost:3001;http://frontend.e2e.test`, so its
+  origin is the page the WebAuthn cases open and its RP ID `localhost`, with `CRON_ROLE=api` and
+  `SQL_SYNCHRONIZE=false`. It trusts the root of a FIDO attestation test chain that every `scripts/up.sh` generates in
+  memory (`scripts/fido-test-chain.mjs`, never committed) as `LOC_TEST_WEBAUTHN_ROOT_PEM`, which the API honours in loc
+  only. `useWebAuthnApi` sends the page's API requests (`http://localhost:3000`, except `/v1/wallet`) there instead of
+  front-api. A green run therefore does not prove the WebAuthn routes behind front-api, nor a WebAuthn origin taken
+  from the `api` service's own configuration.
+
+  **Which position of the API's `hardwareKeyLogin` switch runs where.** The `api` service runs the backend's `loc`
+  file, where the switch is on; its staff login gives a pending account token. Every case of
+  `e2e-stack/specs/hardware-key.spec.ts` outside its describe "API switch hardwareKeyLogin off" runs in that position.
+  That describe runs against `api-switch-off` (`e2e-stack/compose.yml`), a third process of the same image on the same
+  database with `LOC_HARDWARE_KEY_LOGIN=off`, which the API honours in `loc` only and which turns the switch off for that
+  process: the position DEV, STG and PRD run. Its staff login gives the role token itself, and `useSwitchOffApi`
+  (`specs/fixtures/hardware-key-switch-off.ts`) sends the page's API requests there (`http://localhost:3000`, except
+  `/v1/wallet`). Covered there, each case first checking that the API answers `required: false` for its role token:
+  - the pass-through: a Support role token opens `/support/dashboard` without a screen of the gate, no challenge
+    request and no `hardware_key_login` row;
+  - the staff sign-in (`proofFor`): a Compliance account without a key registers its first YubiKey through the helper
+    (test-chain attestation, `Active`, `PivSshSignature`) and proves the role token; the page keeps the minted token,
+    which carries `hardwareKey` with that key's id, and the compliance dashboard opens;
+  - the admin page (`proofFor: ['Admin']`): an Admin with an active helper key is proven by the gate by itself, one
+    `hardware_key_login` row, and the key administration lists the key;
+  - a client-side navigation from the open sitemap (gate without `proofFor`, unproven Admin role token) by its link
+    "Hardware keys": the gate of `/admin/hardware-keys` proves through the helper before the key list shows. The
+    verification is the first answer, every key-list request after it answers 200 with the proven token, the list
+    shows the key and no "The hardware keys could not be loaded.", one `hardware_key_login` row;
+  - the same by the sitemap's link "Staff sign-in": the gate of `/hardware-key` proves through the helper, and only
+    then the staff home redirect sends the Admin back to `/sitemap` with the minted token (`hardwareKey` with the key's
+    id), one `hardware_key_login` row.
+
+  The admin route depends on its `key` in `App.tsx` (its gate has the type of the sitemap's gate); the element of
+  `/hardware-key` is `HardwareKeyScreen`, so React mounts a new gate there anyway. The gate's check also starts again
+  when `proofFor` changes; `hardware-key-gate.test.tsx` re-renders one gate with another `proofFor` and
+  `app-routes.test.tsx` checks the admin route's key.
+
+  No case of the spec skips. No registration waits for an approval, and the spec has no approval-wait case. Covered
+  on the staff sign-in with the switch on:
   - Self-registration through the helper for real. Every `scripts/up.sh` generates a fresh PIV attestation test chain
     in memory (`scripts/piv-test-chain.mjs`, never committed). It passes the root certificate to the API, whose local
     environment alone trusts it, and the f9 certificate and key to the tests. The stand-in's `/attestation` answers a
     slot certificate signed with that f9 key (`specs/fixtures/hardware-key-attestation.ts`). The API checks it, stores
     the key Active without an approval, and the gate signs in with it at once (enrollment, then login signature).
   - A revoked key: the person adds a new YubiKey through the helper as the first key again; the revoked row stays.
-  - A key registered Pending before stage 1: the plugged-in YubiKey replaces it. The API revokes the Pending row and
-    stores the new key Active, again without an approval.
+  - The revoked YubiKey stays plugged in (with a genuine test-chain attestation): its registration answers
+    `HardwareKeyAlreadyRegistered` (409), "This is not your registered YubiKey", no new `hardware_key` row, no login
+    row. The stand-in then answers with a genuine new YubiKey, and the re-check of that screen signs in by itself:
+    a new `Active` row with its login row, the revoked row unchanged.
+  - A YubiKey planted `Active` on another staff account, plugged in for an account with its own active key: the login
+    answers `HardwareKeyNotRegistered`, the registration `HardwareKeyAlreadyRegistered`; the same wrong-key screen,
+    and nothing is written (no row for the account, no second row of that YubiKey, no login row on either account).
+  - A blocked staff user (its `user` row set `Blocked` after the first factor, restored at the end of the case): the
+    login challenge answers `HardwareKeyUserInactive` (403), "The staff area is not available for your account", no
+    signature and no login row.
+  - A signature the API refuses: the stand-in signs another text than the challenge with the registered key, the
+    verification answers `HardwareKeySignatureInvalid` (401), "The sign-in with your YubiKey did not go through", no
+    login row and no retry by itself; "Try again" with a correct signature signs in.
+  - A Pending key of the account and another plugged-in YubiKey: the API stores the new key Active, again without an
+    approval, and leaves the Pending row `Pending`.
+  - The account's own Pending YubiKey plugged in, once as the only key of the account and once next to another active
+    key (the login answers `HardwareKeyPending`): the gate registers it through the helper and signs in. The same row
+    is `Active`, its `Registered` event goes from `Pending` to `Active`, and a `hardware_key_login` row exists; no
+    second row.
   - Another YubiKey than the registered one: with placeholder certificates the API refuses it as not genuine; the
     registered one then signs in with "Try again".
   - A registration the API refuses with `HardwareKeyAttestationInvalid` (placeholder certificates), which writes no
     key.
+  - A registration the API refuses inside the helper sign-in: an active helper key, another YubiKey plugged in whose
+    attestation names a third key. The login answers `HardwareKeyNotRegistered`, the registration
+    `HardwareKeyMismatch` (400): "The YubiKey could not be registered", no new `hardware_key` row, no login row. "Try
+    again" runs the helper path again and, with the registered YubiKey plugged in, signs in.
   - A missing YubiKey, and a helper whose status route fails: both ask to plug in the YubiKey and continue by
     themselves.
   - A helper that refuses the signature with an error status: its own screen, asked again only with "Try again".
   - The end of the sign-in token with "Sign in again", and the renewal shortly before the proof runs out. These two
     move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not prove
     that the API refuses a token that ran out.
-  - The WebAuthn fallback (helper not running): a helper key with no WebAuthn credential, an account without a key,
-    and an account with the planted WebAuthn credential that adds another YubiKey from the confirm screen ("Add this
-    YubiKey"). The browser offers WebAuthn only in a secure context, and the stack's app host
-    (`http://frontend.e2e.test`) is none. So these cases, and the end of the sign-in token, open the staff sign-in
-    through the loopback forwarder (`ensurePasskeyPage()`, `PASSKEY_PAGE_ORIGIN` = `http://localhost:3001`). The API
-    takes its WebAuthn origin from `SERVICES_URL` (`http://frontend.e2e.test`), so it has none and answers the
-    registration options with `HardwareKeyWebAuthnUnavailable` (503). The cases check that the gate then ends on an
-    explanation and writes no key.
+  - The WebAuthn fallback (helper not running). The browser offers WebAuthn only in a secure context, and the stack's
+    app host (`http://frontend.e2e.test`) is none. So these cases, and the end of the sign-in token, open the staff
+    sign-in through the loopback forwarder (`ensurePasskeyPage()`, `PASSKEY_PAGE_ORIGIN` = `http://localhost:3001`).
+    Real ceremonies against `api-webauthn`:
+    - the first YubiKey of an account added with one touch: row `WebAuthn`/`Active` with the stand-in's credential id
+      and fingerprint, a `hardware_key_login` row, the compliance dashboard opens, no second touch;
+    - a sign-in with the touch of a registered credential: a `hardware_key_login` row, and the stored `signCount`
+      grows from 0 to the stand-in's counter;
+    - "Add this YubiKey" on the confirm screen of an account with a WebAuthn credential: the options exclude that
+      credential, a second `WebAuthn`/`Active` row with its login row, the first credential unchanged;
+    - the answer of a credential that is not the account's: `HardwareKeyNotRegistered` (403), the wrong-key screen
+      with "Add this YubiKey", no login row and no counter change;
+    - "Add this YubiKey" on that wrong-key screen: a second `WebAuthn`/`Active` row for the touched YubiKey with its
+      login row, the registered credential unchanged;
+    - a cancelled prompt (the stand-in answers `NotAllowedError`), then "Try again": for a sign-in a
+      `hardware_key_login` row of the registered credential, for a first registration the new `WebAuthn`/`Active` row
+      with its login row;
+    - "Add this YubiKey" with the registered YubiKey plugged in: the stand-in answers `InvalidStateError` for the
+      excluded credential, the already-registered screen, no new row; "Try again" returns to the confirm screen and
+      the touch signs in;
+    - a first registration whose answer is lost: `POST /v1/auth/hardwareKey/webAuthn/registration` reaches
+      `api-webauthn` (`route.fetch()`), the answer to the page is aborted. "Connection problem", exactly one
+      `WebAuthn`/`Active` row with the login row of the registration; "Try again" reads the status (no touch by
+      itself) and leads to "Confirm with your YubiKey", whose touch writes a second `hardware_key_login` row. The
+      browser's clock is held (`page.clock`), so the gate does not retry by itself first;
+    - "Add this YubiKey" on the confirm screen of an account with a WebAuthn credential, cancelled at the prompt, then
+      "Try again": no touch by itself, the confirm screen with both buttons, and its touch writes a login row of the
+      registered credential, no new row;
+    - "Add this YubiKey" on the wrong-key screen, cancelled at the prompt, then "Try again": the confirm screen with
+      both buttons, no wrong-key screen and no new row; the touch of the registered YubiKey signs in;
+    - the renewal by touch: with the helper down, the browser's clock (`page.clock`) moves to shortly before the
+      proof runs out, the confirm screen opens over the page, and its touch writes a second `hardware_key_login` row
+      while the page stays loaded.
+
+    One case keeps the `api` service behind the page (a helper key, no WebAuthn credential): its registration options
+    answer `HardwareKeyWebAuthnUnavailable` (503), the explanation stays past the re-check of that screen without
+    offering the touch again, and the gate signs in by itself once the helper answers.
 
   The menu entries "Staff sign-in" (pending session) and "Hardware keys" (proven admin) are clicked, not opened by URL.
-  The admin page approves and rejects a key registered Pending before stage 1 and revokes an active key. The admin
-  role check runs in every position: while the API requires the proof it runs the guided proof first, otherwise the
-  page's role check refuses at once. The gate of another staff area is covered only while the switch is on, the
-  pass-through of a staff area only while it is off. The full stack runs the backend's local environment with the
-  switch on, so a green full-stack run does not prove the pass-through. All of them need an API that serves the
-  hardware-key routes. A green run does not prove:
-  - a WebAuthn ceremony: the stack's API has no WebAuthn origin, so no case registers or verifies a WebAuthn
-    credential, and the planted credential is never checked (the API's flow spec with a virtual authenticator and the
-    app's unit tests cover the ceremony);
+  The admin page approves and rejects a Pending key and revokes an active key (switch on). The admin role check for a
+  non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
+  The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of
+  them need an API that serves the hardware-key routes. A green run does not prove:
+  - the switch-off position as the DEV, STG and PRD environment files configure it: `api-switch-off` runs the `loc`
+    file with only this switch turned off, so every other setting of those files is not exercised;
+  - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
+    of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
   - that a real YubiKey's attestation chains to a Yubico root, or a FIDO attestation of a real YubiKey;
   - the helper program, Chrome's access to the loopback port, or a YubiKey itself.
 
@@ -2282,9 +2398,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   that open a staff screen (`compliance-account-merge`, `compliance-bank-tx-unassigned`, `compliance-call-queue-list`,
   `compliance-call-queue-outcome`, `compliance-review-kyc-status`, `compliance-tag-list`, `compliance`,
   `dashboard-financial-kundengelder`, `dashboard-financial-log-validity`, `realunit-compliance`, `realunit-dashboard`,
-  `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap` and `support-message-origin`) name a hardware
-  key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
-  gate.
+  `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap`, `support-debug` and `support-message-origin`)
+  name a hardware key, so the gate lets them through without asking the API. A green run of them does not prove
+  anything about the gate.
 - **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
   `context.setOffline(true)`, which the harness applies to the worker too
   (`PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS` in `e2e-stack/compose.tests.yml`), instead of losing a real
