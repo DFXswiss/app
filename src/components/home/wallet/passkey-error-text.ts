@@ -68,6 +68,13 @@ export const PASSKEY_ERROR_DESCRIPTOR_CHECKSUM =
   'The checksum of this descriptor is wrong. Check that it was copied completely.';
 export const PASSKEY_ERROR_DESCRIPTOR_KIND =
   'This kind of descriptor cannot be added. Multisig wallets are not supported yet.';
+// Recovery words brought to Add wallet (WalletManagement.addSeed, normalizeImportMnemonic of DFXswiss/packages#325):
+// a word that is no BIP-39 word or a wrong checksum, a count the package does not take, Electrum's own words, none.
+export const PASSKEY_ERROR_SEED_INVALID = 'These recovery words are not valid. Check every word and its order.';
+export const PASSKEY_ERROR_SEED_WORD_COUNT = 'Enter 12, 15, 18, 21 or 24 recovery words.';
+export const PASSKEY_ERROR_SEED_ELECTRUM =
+  'These are Electrum recovery words. Only recovery words of a BIP-39 wallet can be added.';
+export const PASSKEY_ERROR_SEED_EMPTY = 'Enter the recovery words.';
 // Cancel payment (feature walletBitcoinCancel): wallet-api's refusals of the cancellation and the device's own check.
 export const PASSKEY_ERROR_CANCEL_NOT_POSSIBLE = 'This payment can no longer be cancelled.';
 export const PASSKEY_ERROR_CANCEL_CONFIRMED = 'This payment is already confirmed and can no longer be cancelled.';
@@ -421,12 +428,12 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'wallet-seed-exists': null,
   'wallet-seed-missing': null,
   'weak-password': null,
-  // ImportMnemonicError of the seed import (M-03, imported-seed/bip39), which the app does not offer yet.
-  'mnemonic-checksum': null,
-  'mnemonic-electrum': null,
-  'mnemonic-empty': null,
-  'mnemonic-unknown-word': null,
-  'mnemonic-word-count': null,
+  // ImportMnemonicError of the recovery words Add wallet adds (WalletManagement.addSeed, imported-seed/bip39).
+  'mnemonic-checksum': PASSKEY_ERROR_SEED_INVALID,
+  'mnemonic-electrum': PASSKEY_ERROR_SEED_ELECTRUM,
+  'mnemonic-empty': PASSKEY_ERROR_SEED_EMPTY,
+  'mnemonic-unknown-word': PASSKEY_ERROR_SEED_INVALID,
+  'mnemonic-word-count': PASSKEY_ERROR_SEED_WORD_COUNT,
   // Added in @dfx.swiss/wallet 1.0.0-beta.10. Hardware wallets, watch-only accounts and external signers are not
   // offered by the passkey wallet; the options codes are mistakes of the caller.
   'async-signer': null,

@@ -164,17 +164,25 @@ function deferred<T>() {
 
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
-async function renderSheet(wallets: ReturnType<typeof management>, open: OpenPasskey = session) {
+async function renderSheet(
+  wallets: ReturnType<typeof management>,
+  open: OpenPasskey = session,
+  onClose: () => void = jest.fn(),
+) {
   const view = render(
-    <PasskeyWalletsSheet session={open} wallets={wallets as unknown as WalletManagement} onClose={jest.fn()} />,
+    <PasskeyWalletsSheet session={open} wallets={wallets as unknown as WalletManagement} onClose={onClose} />,
   );
   await screen.findByRole('list', { name: 'Wallets' });
   return view;
 }
 
 // The Add wallet screen: the recipient field of Send.
-async function openAdd(wallets: ReturnType<typeof management>, open: OpenPasskey = session) {
-  const view = await renderSheet(wallets, open);
+async function openAdd(
+  wallets: ReturnType<typeof management>,
+  open: OpenPasskey = session,
+  onClose: () => void = jest.fn(),
+) {
+  const view = await renderSheet(wallets, open, onClose);
   click('Add wallet');
   return view;
 }
@@ -467,15 +475,66 @@ describe('Add wallet with content recognition', () => {
 
   describe('a password session without its password key', () => {
     // A recognised key whose add the package refuses with `wallet-locked`: the session holds no password key.
-    async function lockedAdd(wallets: ReturnType<typeof management>, name = 'Paper key') {
+    async function lockedAdd(
+      wallets: ReturnType<typeof management>,
+      name = 'Paper key',
+      onClose: () => void = jest.fn(),
+    ) {
       wallets.addPrivateKey.mockRejectedValue({ code: 'wallet-locked' });
-      await openAdd(wallets, passwordSession);
+      const view = await openAdd(wallets, passwordSession, onClose);
       mockRecognize.mockReturnValueOnce({ kind: 'private-key', wif: WIF });
       mockPreview.mockReturnValueOnce({ kind: 'private-key', watchOnly: false, canSend: true });
       await handOn(WIF);
       fireEvent.change(screen.getByLabelText('Name'), { target: { value: name } });
       await act(async () => click('Add wallet'));
+      return view;
     }
+
+    // Review 2: only `busy` blocked the close, so the sheet could be closed while the password was checked, and the
+    // add that waited for it then ran after the sheet was gone.
+    it('cannot be closed while the password is checked: not by Escape, the backdrop or the header', async () => {
+      const onClose = jest.fn();
+      const wallets = management();
+      await lockedAdd(wallets, 'Paper key', onClose);
+      const derived = deferred<unknown>();
+      const next = management();
+      next.addPrivateKey.mockResolvedValue({ id: 'key-2' });
+      mockPasswordWallets.mockReturnValueOnce(derived.promise);
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      click('Unlock');
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      const dialog = screen.getByRole('dialog');
+      fireEvent.mouseDown(dialog.parentElement as HTMLElement);
+      const header = within(dialog).getByRole('button', { name: 'Close' });
+      expect(header).toBeDisabled();
+      fireEvent.click(header);
+      expect(onClose).not.toHaveBeenCalled();
+
+      await act(async () => derived.resolve(next));
+      expect(next.addPrivateKey).toHaveBeenCalledWith({ wif: WIF, name: 'Paper key' });
+      expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+      // Once the check and the add are done, Escape closes the sheet again.
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops the add that waited for the password when the sheet is gone before the check ends', async () => {
+      const wallets = management();
+      const view = await lockedAdd(wallets);
+      const derived = deferred<unknown>();
+      const next = management();
+      mockPasswordWallets.mockReturnValueOnce(derived.promise);
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      click('Unlock');
+      view.unmount();
+      await act(async () => derived.resolve(next));
+      // The session holds the wallets with the password key, as after any check; nothing is added and nothing loaded.
+      expect(mockUpdateOpenPasskey).toHaveBeenCalledWith(passwordSession, { wallets: next, walletsWithoutKey: false });
+      expect(next.addPrivateKey).not.toHaveBeenCalled();
+      expect(next.list).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
+    });
 
     beforeEach(() => {
       mockPasswordWallets.mockReset();
@@ -1317,5 +1376,26 @@ describe('Add wallet: choose the type by hand', () => {
     await act(async () => click('Add wallet'));
     expect(wallets.addSeed).toHaveBeenCalledWith({ mnemonic: MNEMONIC, name: 'Old wallet' });
     expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+  });
+
+  // The codes WalletManagement.addSeed throws for words it refuses on this device (normalizeImportMnemonic of
+  // DFXswiss/packages#325): each shows what the person can do, and the words stay in the field to correct them.
+  it.each([
+    ['mnemonic-unknown-word', 'These recovery words are not valid. Check every word and its order.'],
+    ['mnemonic-checksum', 'These recovery words are not valid. Check every word and its order.'],
+    ['mnemonic-word-count', 'Enter 12, 15, 18, 21 or 24 recovery words.'],
+    ['mnemonic-electrum', 'These are Electrum recovery words. Only recovery words of a BIP-39 wallet can be added.'],
+    ['mnemonic-empty', 'Enter the recovery words.'],
+  ])('shows the text of %s for recovery words typed under Choose type', async (code, text) => {
+    const wallets = management();
+    wallets.addSeed.mockRejectedValueOnce({ code });
+    await openKinds(wallets);
+    click(/12, 15, 18, 21 or 24 recovery words/);
+    fireEvent.change(screen.getByLabelText('Recovery words'), { target: { value: 'abandon abandon' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Old wallet' } });
+    await act(async () => click('Add wallet'));
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+    expect(walletMessage({ code })).toBe(text);
+    expect(screen.getByLabelText('Recovery words')).toHaveValue('abandon abandon');
   });
 });

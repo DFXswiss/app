@@ -1,6 +1,7 @@
 /**
  * Further wallets of the passkey wallet against the real wallet-api (switch walletManagement, on in dev.json): the
- * wallet list, adding addresses, an extended public key and a private key, and removing a wallet, end to end: the real
+ * wallet list, adding addresses, an extended public key, a descriptor, a private key and recovery words, and removing a
+ * wallet, end to end: the real
  * frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain. The device is the
  * Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
  *
@@ -31,7 +32,14 @@
 import type { Page } from '@playwright/test';
 import { ethers } from 'ethers';
 import { expect, test } from './fixtures';
-import { randomRegtestWif, regtestAccountVprv, regtestAccountVpub, regtestReceiveAddress } from './fixtures/bip84';
+import {
+  randomRegtestWif,
+  regtestAccountTpub,
+  regtestAccountVprv,
+  regtestAccountVpub,
+  regtestReceiveAddress,
+  withDescriptorChecksum,
+} from './fixtures/bip84';
 import {
   accountWallets,
   FURTHER_WALLETS_BROWSER_ARGS,
@@ -205,6 +213,73 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
     await reopenUntilRowShows(page, 'Cold storage', '0.0004 BTC');
+  });
+
+  test('Choose type › Descriptor: added watch-only without a name, its addresses derived by wallet-api', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId } = await newWallet(page, 'E2E wallets descriptor');
+    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    const descriptor = withDescriptorChecksum(`wpkh([00000000/84'/1'/0']${regtestAccountTpub(mnemonic)}/0/*)`);
+    await openWallets(page);
+
+    await page.getByRole('button', { name: 'Add wallet' }).click();
+    await page.getByRole('button', { name: 'Choose type' }).click();
+    await page.getByRole('button', { name: /output descriptor/ }).click();
+    const sheet = page.getByRole('dialog', { name: 'Add wallet' });
+    // No name: the device stores no new wallet datum (CONTRIBUTING.md, the device never stores wallet data).
+    await expect(sheet.getByLabel('Name')).toHaveCount(0);
+    await sheet.getByLabel('Descriptor').fill(descriptor);
+    await submitAdd(page);
+    await expect(page.getByRole('list', { name: 'Wallets' })).toContainText('Watch-only');
+
+    const [stored] = await waitFor(
+      'the descriptor wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
+    expect(stored.descriptor).toMatch(/^wpkh\(/);
+    expect(await walletAddresses(stored.id)).toContain(regtestReceiveAddress(mnemonic, 0));
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
+  });
+
+  test('Choose type › Recovery words: a wrong word count is refused on the device; the words are added, never sent', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId, sent } = await newWallet(page, 'E2E wallets words');
+    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    await openWallets(page);
+
+    await page.getByRole('button', { name: 'Add wallet' }).click();
+    await page.getByRole('button', { name: 'Choose type' }).click();
+    await page.getByRole('button', { name: /12, 15, 18, 21 or 24 recovery words/ }).click();
+    const sheet = page.getByRole('dialog', { name: 'Add wallet' });
+    await sheet.getByLabel('Name').fill('Paper wallet');
+
+    // Eleven words: the package refuses them on this device (mnemonic-word-count), nothing goes to wallet-api.
+    const eleven = mnemonic.split(' ').slice(0, 11).join(' ');
+    await sheet.getByLabel('Recovery words').fill(eleven);
+    await sheet.getByRole('button', { name: 'Add wallet' }).click();
+    await expect(sheet.getByRole('alert')).toHaveText('Enter 12, 15, 18, 21 or 24 recovery words.');
+    expect(await accountWallets(walletAccountId)).toEqual([]);
+
+    await sheet.getByLabel('Recovery words').fill(mnemonic);
+    await submitAdd(page);
+    await expect(walletRow(page, 'Paper wallet')).toBeVisible();
+
+    const [stored] = await waitFor(
+      'the recovery-words wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
+    expect(stored.kind).toBe('seed');
+    expect(await walletAddresses(stored.id)).toContain(regtestReceiveAddress(mnemonic, 0));
+    expect(sent.filter((request) => request.includes(mnemonic))).toEqual([]);
+    expect(sent.filter((request) => request.includes(eleven))).toEqual([]);
+    // The name of recovery words is encrypted with them on wallet-api, never kept on this device.
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
   });
 
   test('a secret typed into a watch-only field or as its name is refused on the device and never sent', async ({

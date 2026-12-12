@@ -424,6 +424,18 @@ describe('texts', () => {
     expect([...PASSKEY_APP_ERROR_TEXTS].sort()).toEqual(thrown.sort());
   });
 
+  // Add wallet offers recovery words (WalletManagement.addSeed): each refusal of normalizeImportMnemonic has a text.
+  it.each([
+    ['mnemonic-unknown-word', 'These recovery words are not valid. Check every word and its order.'],
+    ['mnemonic-checksum', 'These recovery words are not valid. Check every word and its order.'],
+    ['mnemonic-word-count', 'Enter 12, 15, 18, 21 or 24 recovery words.'],
+    ['mnemonic-electrum', 'These are Electrum recovery words. Only recovery words of a BIP-39 wallet can be added.'],
+    ['mnemonic-empty', 'Enter the recovery words.'],
+  ])('has a text for the recovery words code %s', (code, text) => {
+    expect(WALLET_PACKAGE_ERROR_TEXTS[code]).toBe(text);
+    expect(passkeyErrorText({ code })).toBe(text);
+  });
+
   it('translates every text in German, French and Italian', () => {
     const texts = new Set<string>([
       PASSKEY_ERROR_FALLBACK,

@@ -311,7 +311,6 @@ const addedHomeKeys = [
   'Keys and recovery words never leave this device unencrypted.',
   'The key is encrypted on this device with your passkey. DFX never sees it.',
   'Name',
-  'Scan QR code',
   'Adding…',
   'Add wallet',
   'Remove {{name}} from this account?',
@@ -323,10 +322,6 @@ const addedHomeKeys = [
   'Watch-only',
   'This wallet only shows its coins. Nothing can be sent from it.',
   'Some coins of this wallet are shown but cannot be sent from here yet.',
-  'Starting the camera…',
-  'Hold the QR code in front of the camera.',
-  'The camera is not allowed. Allow it in the browser settings, or paste the text instead.',
-  'This browser cannot use the camera here. Paste the text instead.',
   // Add wallet with content recognition: the shared recipient field, the kinds by hand, the candidates of an extended
   // key, the confirmation and the package's reasons and codes.
   'Watch a wallet by its output descriptor. Watch-only: nothing can be sent.',
@@ -349,6 +344,9 @@ const addedHomeKeys = [
   'The checksum of this descriptor is wrong. Check that it was copied completely.',
   'This kind of descriptor cannot be added. Multisig wallets are not supported yet.',
   'These recovery words are not valid. Check every word and its order.',
+  'Enter 12, 15, 18, 21 or 24 recovery words.',
+  'These are Electrum recovery words. Only recovery words of a BIP-39 wallet can be added.',
+  'Enter the recovery words.',
   'This belongs to another network.',
   'This descriptor holds a private key. It was not sent. Enter the descriptor with public keys only.',
   'This is not an address, key, descriptor or recovery words that can be added. Choose the type instead.',

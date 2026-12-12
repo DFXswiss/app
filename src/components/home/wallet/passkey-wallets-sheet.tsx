@@ -2,7 +2,14 @@ import { importPreview, looksLikePlaintextSecret, recognizeWalletImport } from '
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
-import { PASSKEY_ERROR_DESCRIPTOR_CHECKSUM, PASSKEY_ERROR_DESCRIPTOR_KIND } from './passkey-error-text';
+import {
+  PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
+  PASSKEY_ERROR_DESCRIPTOR_KIND,
+  PASSKEY_ERROR_SEED_ELECTRUM,
+  PASSKEY_ERROR_SEED_EMPTY,
+  PASSKEY_ERROR_SEED_INVALID,
+  PASSKEY_ERROR_SEED_WORD_COUNT,
+} from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import { PasskeyPasswordForm, passkeyPasswordError } from './passkey-password';
 import { updateOpenPasskey, type OpenPasskey } from './passkey-session';
@@ -160,7 +167,7 @@ export const ADD_WALLET_TEXTS: RecipientCaptureTexts = {
 const RATE_LIMITED = 'Too many attempts. Please wait a moment and try again.';
 const DESCRIPTOR_CHECKSUM = PASSKEY_ERROR_DESCRIPTOR_CHECKSUM;
 const DESCRIPTOR_KIND = PASSKEY_ERROR_DESCRIPTOR_KIND;
-const SEED_INVALID = 'These recovery words are not valid. Check every word and its order.';
+const SEED_INVALID = PASSKEY_ERROR_SEED_INVALID;
 
 // Why the package did not recognise a text as something that can be added (recognizeWalletImport), each with what the
 // user can do. Nothing of such a text was sent.
@@ -229,6 +236,12 @@ const MESSAGES: Record<string, string> = {
   'import-limit-reached': 'This account already has the most wallets of this kind.',
   'import-unavailable-no-prf': 'This passkey cannot hold a wallet on this device.',
   'invalid-mnemonic': SEED_INVALID,
+  // Recovery words typed under Choose type: addSeed checks them on this device (normalizeImportMnemonic).
+  'mnemonic-checksum': SEED_INVALID,
+  'mnemonic-unknown-word': SEED_INVALID,
+  'mnemonic-word-count': PASSKEY_ERROR_SEED_WORD_COUNT,
+  'mnemonic-electrum': PASSKEY_ERROR_SEED_ELECTRUM,
+  'mnemonic-empty': PASSKEY_ERROR_SEED_EMPTY,
   // The balance of one wallet (`POST account` with `importId`).
   AccountRateLimited: RATE_LIMITED,
   DescriptorNotRegistered: 'This wallet no longer exists.',
@@ -696,10 +709,13 @@ export default function PasskeyWalletsSheet({
       return;
     }
     current.current = next;
+    // The sheet cannot be closed while the password is checked; should it be gone all the same (the wallet locked and
+    // its page closed), the waiting add is dropped: nothing is added that the person no longer sees.
+    if (!mounted.current) return;
     setWithoutKey(false);
     if (!pending.run) {
       show({ name: 'list' });
-      if (mounted.current) void load();
+      void load();
       return;
     }
     setBusy(true);
@@ -1168,14 +1184,16 @@ export default function PasskeyWalletsSheet({
     candidates: 'Add wallet',
     confirm: 'Add wallet',
   };
-  // Escape and the backdrop do not close the sheet while an add or a removal runs: its result stays visible.
+  // Escape, the backdrop and the header's Close do not close the sheet while an add, a removal or the check of a
+  // password runs: its result stays visible, and an add that waits for the password does not run after the sheet is gone.
+  const closing = busy || passwordBusy;
   return (
     <PasskeySheet
       title={t(titles[view.name])}
-      busy={busy}
+      busy={closing}
       returnFocus={returnFocus}
       onClose={() => {
-        if (!busy) onClose();
+        if (!closing) onClose();
       }}
     >
       <div ref={content}>{body()}</div>
