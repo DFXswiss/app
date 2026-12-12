@@ -126,7 +126,8 @@ jest.mock('../components/url-login-gate', () => ({
 }));
 
 import { Blockchain } from '@dfx.swiss/react';
-import type { Router } from '@remix-run/router';
+import { createMemoryRouter } from 'react-router-dom';
+import type { DataRouter as Router } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
 import { prepareUrlLogin, takeReplacedSession } from '../util/url-login';
@@ -158,6 +159,8 @@ const invitationSwitches = {
 
 function reset(): void {
   jest.clearAllMocks();
+  // router.navigate() returns a promise in React Router 7.
+  mockNavigate.mockResolvedValue(undefined);
   mockSessionInitialized = true;
   mockLoggedIn = false;
   mockParamsInitialized = true;
@@ -595,6 +598,101 @@ describe('WalletContextProvider param sessions', () => {
 
     expect(mockLogout).toHaveBeenCalled();
     expect(mockUpdateSession).not.toHaveBeenCalled();
+  });
+});
+
+// The redirect parameter against the real router: an absolute http(s) URL opens its in-app path as with React
+// Router 6 on the web, a relative value resolves against the current page; React Router 7 refuses any other
+// external target with a rejected promise, which must not end as
+// an unhandled rejection, and the customer stays where they are.
+describe('WalletContextProvider redirect parameter with the real router', () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+
+  beforeEach(() => {
+    unhandled.length = 0;
+    process.on('unhandledRejection', onUnhandled);
+  });
+
+  afterEach(() => {
+    process.off('unhandledRejection', onUnhandled);
+  });
+
+  // A param session starts on the page of the link, with the session in its query.
+  async function startWithRedirect(redirect: string): Promise<Router> {
+    const realRouter = createMemoryRouter(
+      [
+        { path: '/', element: null },
+        { path: '/account', element: null },
+        { path: '/buy', element: null },
+        { path: '/buy/sell', element: null },
+        { path: '/sell', element: null },
+      ],
+      { initialEntries: ['/buy?session=x'] },
+    ) as unknown as Router;
+    mockAppParams = { session: 'jwt.token', type: 'MetaMask', redirect };
+    renderHook(() => useWalletContext(), {
+      wrapper: ({ children }: PropsWithChildren) => (
+        <WalletContextProvider router={realRouter}>{children}</WalletContextProvider>
+      ),
+    });
+    // Let the session promise, the navigation and a possible rejection event run.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return realRouter;
+  }
+
+  // As React Router 6 did on the web for well-formed values: the path, query and fragment of an absolute http(s)
+  // URL of any origin open in the app; a relative value resolves against the current page.
+  it.each([
+    ['https://attacker.example/buy?x=1#h', '/buy', '?x=1', '#h'],
+    ['//attacker.example/sell', '/sell', '', ''],
+    [`${window.location.origin}/account?tab=1`, '/account', '?tab=1', ''],
+    ['/sell', '/sell', '', ''],
+    ['?tab=1', '/buy', '?tab=1', ''],
+    ['#h', '/buy', '', '#h'],
+    ['sell', '/buy/sell', '', ''],
+  ])('opens the in-app target of the redirect %s', async (redirect, pathname, search, hash) => {
+    const realRouter = await startWithRedirect(redirect);
+
+    expect(mockUpdateSession).toHaveBeenCalledWith('jwt.token');
+    expect(realRouter.state.location.pathname).toBe(pathname);
+    expect(realRouter.state.location.search).toBe(search);
+    expect(realRouter.state.location.hash).toBe(hash);
+    expect(unhandled).toEqual([]);
+  });
+
+  // Unlike React Router 6, which showed the not-found screen for it, surrounding whitespace is trimmed and the
+  // scheme is matched in any case.
+  it('trims an absolute http(s) URL and matches its scheme in any case', async () => {
+    const realRouter = await startWithRedirect('  HTTPS://attacker.example/account ');
+
+    expect(realRouter.state.location.pathname).toBe('/account');
+    expect(realRouter.state.location.search).toBe('');
+    expect(unhandled).toEqual([]);
+  });
+
+  // Another scheme is refused by the router: the customer stays where they are.
+  it.each(['javascript:alert(1)', 'mailto:a@b.c'])(
+    'stays on the current page for the redirect %s without an unhandled rejection',
+    async (redirect) => {
+      const realRouter = await startWithRedirect(redirect);
+
+      expect(mockUpdateSession).toHaveBeenCalledWith('jwt.token');
+      expect(realRouter.state.location.pathname).toBe('/buy');
+      expect(realRouter.state.location.search).toBe('?session=x');
+      expect(unhandled).toEqual([]);
+    },
+  );
+
+  // An http value that is no valid URL goes to the router unchanged, which resolves it as a relative path.
+  it('hands an invalid http URL to the router as it is', async () => {
+    const realRouter = await startWithRedirect('http://[');
+
+    expect(realRouter.state.location.pathname).toBe('/buy/http:/[');
+    expect(unhandled).toEqual([]);
   });
 });
 

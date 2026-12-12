@@ -24,9 +24,9 @@ jest.mock('../hooks/iframe.hook', () => ({
   useIframe: () => ({ isUsedByIframe: mockIsUsedByIframe, sendMessage: mockSendMessage }),
 }));
 
-import type { JSX } from 'react';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { act, render } from '@testing-library/react';
+import type { JSX } from 'react';
 import {
   AppHandlingContextProvider,
   AppParams,

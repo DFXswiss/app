@@ -114,6 +114,19 @@ export function regtestAccountVprv(mnemonic: string): string {
   return withVersion(account.extendedKey, VPRV);
 }
 
+// BIP-32 version bytes of a test-network public extended key (`tpub`), the form a Trezor answers for the coin `regtest`.
+const TPUB = [0x04, 0x35, 0x87, 0xcf];
+
+/** A mainnet `xpub` (as ethers writes it) under the test-network version bytes, as a `tpub`. */
+export function testnetPublicKey(xpub: string): string {
+  return withVersion(xpub, TPUB);
+}
+
+/** The account key m/84'/1'/0' of `mnemonic` as a test-network `tpub`. */
+export function regtestAccountTpub(mnemonic: string): string {
+  return testnetPublicKey(ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'`).neuter().extendedKey);
+}
+
 // BIP-32 version bytes of a test-network private extended key (`tprv`), the only form Bitcoin Core's descriptors read.
 const TPRV = [0x04, 0x35, 0x83, 0x94];
 
