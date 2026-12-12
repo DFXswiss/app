@@ -1898,6 +1898,24 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `KycRequired`, and `POST /v1/log/clientError`. Unmatched `/v1/**` and `/v2/**` calls get `501`. A green run proves
   how `/sell/info` renders those two answers. It does not prove production auth, that the API returns them for a
   given amount or account, or that the client-error endpoint stores the report.
+- **The wallet sell bank-account dialog visual answers the DFX API itself.**
+  `e2e/wallet-sell-bank-account-dialog.spec.ts` opens the fixture passkey wallet of `e2e/helpers/passkey-wallet.ts`
+  (its wallet-api answers and in-page authenticator) and answers the wallet's DFX sign-in itself:
+  `GET /v1/auth/signMessage` with the local API's login text for the address asked (`[loc]_` prefix), which the
+  wallet's SDK signs, and `POST /v1/auth` with a synthetic unsigned JWT (`alg: none`, role User) for the address that
+  signed. It fulfils `GET /v2/user` with a synthetic customer at KYC level 30, `GET /v1/asset` (one BitcoinRegtest
+  BTC), `GET /v1/fiat`, `GET /v1/bankAccount` with an empty list, `GET /v1/sell/address-check`, the sell quote
+  (`PUT /v1/sell/paymentInfos` or `/v1/sell/quote`) from `quoteFixture` and `POST /v1/log/clientError`; any other
+  `/v2/**` call gets `404` and fails the test. A green run proves how the add-bank-account dialog of `/wallet/sell`
+  renders over the sell form and that its close control, Escape and its backdrop return to the form with the amount
+  kept. It does not prove a DFX sign-in or its signature check, a quote, that a bank account is stored, or any sell.
+  The same spec opens the app's own `/sell` with a synthetic unsigned session JWT (`alg: none`, role User, Ethereum
+  address) and fulfils `GET /v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount` (one synthetic account),
+  `/v1/country`, `/v1/setting/infoBanner`, `/v1/sell/address-check`, `/v2/user`, `PUT /v1/sell/paymentInfos` from
+  `quoteFixture` and `POST /v1/log/clientError`; any other `/v1/**` or `/v2/**` call gets `501` and fails the test. A
+  green run proves how the full-screen bank-account list renders below the app header and that its close control and
+  Escape return to the form; it does not prove the session, the account list of a real customer or a quote. The real
+  test of the wallet dialog's ways back is the `/wallet/sell` case of `e2e-stack/specs/passkey-wallet.spec.ts`.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,
