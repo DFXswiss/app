@@ -1,5 +1,5 @@
 import { ApiError, Blockchain, Buy, Sell, Swap, useAuthContext, useSessionContext } from '@dfx.swiss/react';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useChange } from 'src/hooks/change.hook';
 import { Service } from '../App';
@@ -310,10 +310,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const { isInitialized: isSessionInitialized, isLoggedIn, availableBlockchains } = useSessionContext();
   const { isInitialized: isAuthInitialized, session } = useAuthContext();
   const { createPendingInvite, getPendingInviteStatus } = usePendingInviteApi();
-  const sessionAccount = useRef<{ account?: number }>();
-  const restoredParams = useRef<AppParams>();
+  const sessionAccount = useRef<{ account?: number } | undefined>(undefined);
+  const restoredParams = useRef<AppParams | undefined>(undefined);
   // the invite of this visit's link that went to the DFX API, so a second start of init does not send it again
-  const registeredInvite = useRef<string>();
+  const registeredInvite = useRef<string | undefined>(undefined);
   // The key of the pending invite: a standalone page reads it from the device, a widget keeps the one of its own
   // mount in memory only (it never touches the host page's storage, SEC-076).
   const [pendingInvite, setPendingInvite] = useState<{ key?: string; pending: boolean }>(() => ({
@@ -322,7 +322,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }));
   // the current key at once, for a sign-in that runs before the next render, and the running registration of the invite
   const inviteKeyRef = useRef(pendingInvite.key);
-  const registration = useRef<Promise<void>>();
+  const registration = useRef<Promise<void> | undefined>(undefined);
 
   const [isInitialized, setIsInitialized] = useState(false);
   const [hasSession, setHasSession] = useState(false);
