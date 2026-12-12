@@ -22,9 +22,11 @@ interface BuyCompletionProps {
   user?: User;
   paymentInfo?: Buy;
   navigateOnClose: boolean;
+  // Close on the passkey wallet's own buy page: back into the wallet, never to the app's account screen.
+  onClose?: () => void;
 }
 
-export function BuyCompletion({ user, paymentInfo, navigateOnClose }: BuyCompletionProps): JSX.Element {
+export function BuyCompletion({ user, paymentInfo, navigateOnClose, onClose }: BuyCompletionProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { closeServices } = useAppHandlingContext();
   const { navigate } = useNavigation();
@@ -44,6 +46,7 @@ export function BuyCompletion({ user, paymentInfo, navigateOnClose }: BuyComplet
   }
 
   function close() {
+    if (onClose) return onClose();
     const closed = closeServices({ type: CloseType.BUY, isComplete: true, buy: paymentInfo }, navigateOnClose);
 
     // Blanking the screen would strand the user — the completion suppresses the back button — so fall

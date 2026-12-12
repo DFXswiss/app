@@ -1,6 +1,9 @@
 import {
   clearDeskSendProgress,
+  dropKeptSellPayment,
   getDeskSend,
+  keepSellPayment,
+  keptSellPayment,
   getOpenPasskey,
   installHandbookSessionHook,
   reserveDeskSend,
@@ -38,6 +41,25 @@ it('compares sessions without a credential id by wallet token alone', () => {
   expect(sameSession({ ...withoutId }, withoutId)).toBe(true);
   expect(sameSession({ ...withoutId, token: 'other' }, withoutId)).toBe(false);
   expect(sameSession(session, withoutId)).toBe(false);
+});
+
+it('keeps a failed sell payment for its own session only, until it is dropped', () => {
+  const own: OpenPasskey = { token: 'kept-a', bitcoinNetwork: 'regtest' };
+  const other: OpenPasskey = { token: 'kept-b', bitcoinNetwork: 'regtest' };
+  const kept = { failure: { code: 'submit-unknown' } };
+  expect(keptSellPayment(undefined)).toBeUndefined();
+  keepSellPayment(own, kept);
+  expect(keptSellPayment({ ...own })).toBe(kept);
+  expect(keptSellPayment(other)).toBeUndefined();
+  expect(keptSellPayment(undefined)).toBeUndefined();
+  // Another session or none drops nothing.
+  dropKeptSellPayment(other);
+  dropKeptSellPayment(undefined);
+  expect(keptSellPayment(own)).toBe(kept);
+  dropKeptSellPayment(own);
+  expect(keptSellPayment(own)).toBeUndefined();
+  dropKeptSellPayment(own);
+  expect(keptSellPayment(own)).toBeUndefined();
 });
 
 describe('installHandbookSessionHook', () => {

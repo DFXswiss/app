@@ -2,8 +2,9 @@ import type { KeyRing, KeyValueStore } from '@dfx.swiss/wallet';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 
-// A page reload, or a new tab of the same browser, keeps the open wallet as long as its wallet-api session is valid
-// (owner directive of 2026-12-10): no passkey prompt just for reloading. Switch `walletReload`: while it is off nothing
+// A page reload, or a new tab of the same browser while no other tab holds the wallet (one open wallet per browser,
+// M-07: the restore claims the tab first, connect-passkey.tsx), keeps the open wallet as long as its wallet-api session
+// is valid (owner directive of 2026-12-10): no passkey prompt just for reloading. Switch `walletReload`: while it is off nothing
 // is kept, no restore runs, and an entry an earlier build kept is removed at the start of the app.
 //
 // What this browser keeps, in the wallet's IndexedDB store (the store of wallet-client.ts), one entry per browser:
