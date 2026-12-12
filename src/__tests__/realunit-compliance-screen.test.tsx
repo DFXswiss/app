@@ -40,8 +40,15 @@ jest.mock('src/components/confirm-dialog', () => ({
 jest.mock('src/hooks/guard.hook', () => ({
   useRealunitGuard: () => undefined,
 }));
+// the fallback error and the insider answer are translated: the mock answers them in German under their namespace,
+// every other key as itself
+const mockGerman: Record<string, string> = {
+  'screens/compliance:Unknown error': 'Unbekannter Fehler',
+  'general/actions:Yes': 'Ja',
+  'general/actions:No': 'Nein',
+};
 jest.mock('src/contexts/settings.context', () => ({
-  useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
+  useSettingsContext: () => ({ translate: (ns: string, key: string) => mockGerman[`${ns}:${key}`] ?? key }),
 }));
 jest.mock('src/hooks/layout-config.hook', () => ({
   useLayoutOptions: () => undefined,
@@ -179,11 +186,11 @@ describe('RealunitComplianceScreen on-demand load and filters', () => {
     expect(mockSearchCustomers).toHaveBeenCalledWith(undefined);
     expect(screen.getByText('Alice Muster')).toBeInTheDocument();
     expect(
-      within(screen.getByRole('row', { name: /Alice Muster/ })).getByRole('cell', { name: 'No', exact: true }),
+      within(screen.getByRole('row', { name: /Alice Muster/ })).getByRole('cell', { name: 'Nein', exact: true }),
     ).toBeInTheDocument();
     const emptyRow = screen.getByRole('cell', { name: '2' }).closest('tr');
     if (emptyRow == null) throw new Error('expected empty-account row');
-    expect(within(emptyRow).getByRole('cell', { name: 'Yes', exact: true })).toBeInTheDocument();
+    expect(within(emptyRow).getByRole('cell', { name: 'Ja', exact: true })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '2' })).toBeInTheDocument();
   });
 
@@ -707,13 +714,16 @@ describe('RealunitComplianceScreen name-check', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it('shows Unknown error when a list load fails without a message', async () => {
-    mockSearchCustomers.mockRejectedValue({ message: undefined });
+  it.each([
+    ['without a message', undefined],
+    ['with an empty message', ''],
+  ])('shows Unknown error when a list load fails %s', async (_case, message) => {
+    mockSearchCustomers.mockRejectedValue({ message });
     render(<RealunitComplianceScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'Load all customers' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
   });
 
@@ -920,7 +930,7 @@ describe('RealunitComplianceScreen name-check', () => {
     });
     jest.advanceTimersByTime(2000);
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
     jest.useRealTimers();
   });
@@ -930,7 +940,7 @@ describe('RealunitComplianceScreen name-check', () => {
     mockGetNameCheckBatch.mockRejectedValue({});
     render(<RealunitComplianceScreen />);
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
   });
 
@@ -942,7 +952,7 @@ describe('RealunitComplianceScreen name-check', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Screen$/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
   });
 
@@ -954,7 +964,7 @@ describe('RealunitComplianceScreen name-check', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Screen all' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
   });
 
@@ -1140,7 +1150,7 @@ describe('RealunitComplianceScreen name-check', () => {
     });
     jest.advanceTimersByTime(2000);
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
     jest.useRealTimers();
   });
