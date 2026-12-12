@@ -117,6 +117,67 @@ Verlauf, nicht in dieser Liste. Ein Eintrag öffnet seine Transaktionsseite mit 
 
 ![Transaktionsseite einer Zahlung, die wallet-api noch sendet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-sending-chromium-linux.png)
 
+### Zahlung stornieren
+
+Diese Funktion steht hinter dem Schalter `walletBitcoinCancel` (an in Develop und lokal, aus in Staging und
+Production) und braucht den Schalter `bitcoinCancel` von wallet-api. Eine eigene ausgehende Zahlung, die noch in keinem
+Block ist, kannst du stornieren, wie in der DFX Bitcoin Wallet (BTC Taro): Die Wallet sendet eine neue Transaktion mit
+höherer Netzwerkgebühr, die dieselben Coins ausgibt und den Betrag an deine eigene Wallet zurückzahlt (Replace-by-Fee).
+Sobald sie bestätigt ist, kann die ursprüngliche Zahlung nicht mehr ankommen.
+
+Ob eine Zahlung storniert werden kann, entscheidet wallet-api: nur dann steht unter **Outgoing payments** auf der
+Startseite und auf der Transaktionsseite **Cancel payment**. wallet-api baut die Ersatz-Transaktion und berechnet ihre
+Gebühr; das Gerät prüft nur, dass sie ausschliesslich an diese Wallet zurückzahlt, und signiert sie.
+**Cancel this payment?** zeigt zuerst **Preparing the cancellation…**, dann **Refund to your wallet** (was
+zurückkommt), **New network fee** und **Network fee paid so far**. **Cancel payment** signiert und sendet (**Sending the
+cancellation…**), **Keep payment** schliesst die Prüfung sofort und gibt die vorbereitete Stornierung frei; ebenso,
+wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The cancellation may have been sent.** mit
+**Try again**, das dieselbe signierte Stornierung noch einmal einreicht, nie eine neue. Lehnt wallet-api das Einreichen
+ab, sprechen die Texte von der Stornierung, nie von der Zahlung, die ja gesendet ist: **The cancellation was not
+sent. The payment is still waiting for confirmation.**, bei einer abgelaufenen Stornierung **This cancellation has
+expired. Nothing was sent. Cancel payment prepares a new one.**
+
+![Stornierung wird vorbereitet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-preparing-chromium-linux.png)
+
+![Stornierung wird gesendet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-sending-chromium-linux.png)
+
+![Von wallet-api abgelehntes Einreichen der Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-submit-refused-chromium-linux.png)
+
+![Einreichen der Stornierung ohne klare Antwort, mit Try again](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-may-be-sent-chromium-linux.png)
+
+![Vorläufig abgelehntes Einreichen der Stornierung, mit Try again](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-submit-retryable-chromium-linux.png)
+
+![Abgelaufene Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-expired-chromium-linux.png)
+
+Auf der Startseite steht eine Zahlung, deren Stornierung läuft, als **Cancelling…**, eine stornierte als
+**Cancelled**; die Ersatz-Transaktion selbst steht nicht in der Liste.
+
+![Startseite mit einer Zahlung, die storniert wird, und einer stornierten Zahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling-chromium-linux.png)
+
+![Startseite mit Cancel payment unter einer unbestätigten Zahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel-chromium-linux.png)
+
+![Prüfung der Stornierung mit Rückzahlung und neuer Netzwerkgebühr](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-review-chromium-linux.png)
+
+![Transaktionsseite nach dem Senden der Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-sent-chromium-linux.png)
+
+Lehnt wallet-api ab, steht ihr Satz in der Prüfung, zum Beispiel **This payment is already confirmed and can no longer
+be cancelled.**
+
+![Abgelehnte Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-error-chromium-linux.png)
+
+Danach zeigt die Transaktionsseite den Stand, den wallet-api meldet: die Stornierung wird gesendet oder wartet auf
+Bestätigung (**Cancelling…**), die Zahlung ist storniert und der Betrag zurück (**Cancelled**), die Zahlung wurde zuerst
+bestätigt und ist deshalb nicht storniert, oder das Netzwerk hat die Stornierung abgelehnt; dann bietet die Seite
+**Cancel payment** erneut an.
+
+![Stornierung wartet auf Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-pending-chromium-linux.png)
+
+![Stornierte Zahlung mit Rückzahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancelled-chromium-linux.png)
+
+![Zahlung wurde vor der Stornierung bestätigt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-confirmed-first-chromium-linux.png)
+
+![Vom Netzwerk abgelehnte Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-failed-chromium-linux.png)
+
 Ohne bisherige Transaktionen zeigt der Verlauf **No transactions yet.**
 
 ![Leerer Transaktionsverlauf](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-empty-chromium-darwin.png)
@@ -262,15 +323,37 @@ gibt es nicht.
 ### Betrag
 
 **Back** in der Kopfzeile führt zur Kamera zurück, nicht zur Startseite. Die Zeile **To** zeigt die kurze
-Adresse und **Change**. Der Betrag steht in Sats. Darunter steht keine Fiat-Zeile, ausser mit dem Schalter
-`walletFiatValues` (unten). Die App rechnet nichts um.
-Ist das Bitcoin-Guthaben von wallet-api bekannt, steht **Available … sats**, derselbe Wert wie auf der
-Startseite. Die Zahl im Feld beginnt bei 48 px und wird in Zweierschritten verkleinert, bis die Ziffern in das
-Feld passen, mindestens auf 16 px. Die Einheit **sats** liegt rechts im Feld.
+Adresse und **Change**. Ohne den Schalter `walletBtcAmount` (aus in Staging und Production) steht der Betrag in
+Sats. Darunter steht keine Fiat-Zeile, ausser mit dem Schalter `walletFiatValues` (unten). Ist das Bitcoin-Guthaben von wallet-api bekannt, steht **Available … sats**,
+derselbe Wert wie auf der Startseite. Die Zahl im Feld beginnt bei 48 px und wird in Zweierschritten verkleinert,
+bis die Ziffern in das Feld passen, mindestens auf 16 px. Die Einheit **sats** liegt rechts im Feld.
+
+Mit dem Schalter `walletBtcAmount` (an in Develop und lokal, also auf den Bildern) gibst du den Betrag in BTC oder
+in Sats ein. Rechts im Feld steht eine Schaltfläche mit der aktiven Einheit, **BTC** oder **sats**; für Screenreader
+heisst sie **BTC, switch to sats** bzw. **sats, switch to BTC**. Zu Beginn gilt BTC, die Tastatur des Telefons zeigt
+dann Ziffern mit Dezimaltrennzeichen, bei Sats nur Ziffern. Das Feld heisst **Amount (BTC)** bzw. **Amount
+(sats)**. In BTC gelten Ziffern mit höchstens einem Dezimaltrennzeichen und höchstens 8 Nachkommastellen, auch
+`.5`. Der Punkt gilt immer, das Komma nur als Dezimaltrennzeichen und nur, wenn die Sprache der App oder eine der
+Sprachen des Browsers (`navigator.languages`) es so schreibt (etwa Deutsch, Französisch, Italienisch): die Tastatur
+eines Telefons zeigt das Trennzeichen der Region des Geräts, nicht das der App, so dass eine App auf Englisch auf
+einem deutsch eingestellten iPhone nur `,` anbietet. Die App selbst schreibt umgerechnete und angezeigte Beträge mit
+dem Trennzeichen ihrer Sprache. Tausendertrennzeichen, Vorzeichen, Exponenten und Buchstaben sind kein Betrag; dann bleibt
+**Continue** deaktiviert. Die App rundet und kürzt nichts: `0.123456789` bleibt im Feld und bleibt ungültig. Die
+Umrechnung in Sats rechnet nur mit den Ziffern, nie mit Gleitkommazahlen (`0.0015` BTC sind `150000` Sats,
+`0.00000001` ist `1`). Ein Wechsel der Einheit rechnet den Text genau um (Sats in BTC ohne Nullen am Ende, BTC in
+ganze Sats); ein leeres Feld bleibt leer, ein Text, der in der alten Einheit kein Betrag ist, wird geleert, weil er in
+der neuen Einheit einen anderen Betrag meinen würde. **Available …** steht in der aktiven Einheit, in BTC genau, etwa
+**Available 0.0015 BTC**, mit dem Dezimaltrennzeichen der Sprache. Die Zahl im Feld lässt links und rechts den Platz
+der Schaltfläche frei und wird wie oben verkleinert, bevor sie die Schaltfläche erreicht. Passt sie auch mit 16 px
+nicht (etwa 21 Ziffern auf einem Telefon), gibt das Feld den Platz links auf: die Ziffern reichen dann vom linken
+Rand (12 px wie ohne Schaltfläche) bis vor die Schaltfläche und laufen nie unter sie. Bei **Send everything** steht
+statt des Felds der Satz unten, ohne Schaltfläche; die Einheit bleibt für **Available …**, die Prüfung und den
+Abschluss. wallet-api bekommt in beiden Einheiten nur die ganzen Sats (oder `max`), nie die Einheit; die App sammelt
+damit nur deine Eingabe, und ob der Betrag bezahlt werden kann, entscheidet weiter wallet-api.
 
 **Send everything** ist eine einfache Schaltfläche. Sie setzt den Modus und zeigt **The network fee is taken
 from the amount.** statt einer Zahl, in einem Kasten von der Grösse des Betragsfelds und auf höchstens zwei
-Zeilen. **Continue** bleibt deaktiviert, bis der Betrag eine ganze Zahl ist
+Zeilen. **Continue** bleibt deaktiviert, bis der Betrag eine ganze Zahl ist (in BTC: ein Betrag wie oben)
 oder alles gesendet wird. Ob ein Betrag bezahlt werden kann (0, Staub, mehr als das Guthaben), entscheidet
 wallet-api: die App prüft das nicht selbst und zeigt die Antwort von wallet-api.
 
@@ -278,17 +361,17 @@ wallet-api: die App prüft das nicht selbst und zeigt die Antwort von wallet-api
 
 ![Leere Betragsseite auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-empty-chromium-darwin.png)
 
-![Betragsseite am Desktop mit 15000 sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-chromium-darwin.png)
+![Betragsseite am Desktop mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-chromium-darwin.png)
 
-![Betragsseite auf dem Telefon mit 15000 sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-chromium-darwin.png)
+![Betragsseite auf dem Telefon mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-chromium-darwin.png)
 
-![Betragsseite bei 390×667 mit 15000 sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h667-chromium-darwin.png)
+![Betragsseite bei 390×667 mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h667-chromium-darwin.png)
 
-![Betragsseite bei 390×560 mit 15000 sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h560-chromium-darwin.png)
+![Betragsseite bei 390×560 mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h560-chromium-darwin.png)
 
-![Betragsfeld am Desktop mit 21 Ziffern](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-21-chromium-darwin.png)
+![Betragsfeld am Desktop mit 21 Ziffern in Sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-21-chromium-darwin.png)
 
-![Betragsfeld auf dem Telefon mit 21 Ziffern](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-21-chromium-darwin.png)
+![Betragsfeld auf dem Telefon mit 21 Ziffern in Sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-21-chromium-darwin.png)
 
 ![Betragsseite am Desktop mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-all-chromium-darwin.png)
 
@@ -298,7 +381,8 @@ Mit dem Schalter `walletFiatValues` (an in Develop und lokal, aus in Staging und
 der Wert des Betrags in der Anzeigewährung (Settings → Display: CHF, EUR oder USD), etwa **≈ CHF 108.77**, im
 selben Format wie die übrigen Geldbeträge der Wallet. Den Wert berechnet wallet-api aus den Sats und ihrem
 gespeicherten Kurs (`GET /v1/wallet/prices/btc/value`, ihre Funktion `fiatValues`); die App rechnet nichts um.
-Sie fragt erst 300 ms nach der letzten Eingabe und nur für eine ganze Zahl von Sats; welche Beträge wallet-api
+Sie fragt erst 300 ms nach der letzten Eingabe und nur für einen gültigen Betrag, immer mit seinen ganzen Sats (ein
+Betrag in BTC genau umgerechnet, wie oben); welche Beträge wallet-api
 bewertet (etwa höchstens 21 Millionen BTC), entscheidet wallet-api. Eine Antwort zu einem älteren Betrag zeigt sie
 nicht. Die Zeile steht zentriert unter dem Feld, der Testwert-Hinweis darunter. Bei leerem oder ungültigem Betrag,
 mit **Send everything** und wenn wallet-api keinen Wert liefert (Funktion aus, kein Kurs, Ablehnung, Fehler), steht
@@ -319,7 +403,8 @@ payment** den Hinweis **The payment could not be prepared** mit dem Satz von wal
 **Your balance is not enough for this amount and the network fee.** Einen Code zeigt die App nie; eine Antwort ohne Satz zeigt den allgemeinen Text. Nennt
 wallet-api die Ablehnung endgültig (`retryable: false`, wie bei `InsufficientFunds` und `AmountInvalid`), stehen dort
 weder **Nothing was sent. Try again.** noch **Try again**, nur **Back**: dieselbe Anfrage kann nicht gelingen, der Satz
-von wallet-api sagt, was zu tun ist. **Back** führt zum Betrag zurück, der eingegebene Betrag bleibt im Feld. Eine
+von wallet-api sagt, was zu tun ist. **Back** führt zum Betrag zurück, der eingegebene Betrag bleibt im Feld, in
+der Einheit, in der du ihn eingegeben hast. Eine
 Prüfung gegen das Guthaben im Client und eine Höchstzahl gibt es nicht.
 
 ![Desktop: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-darwin.png)
@@ -328,8 +413,11 @@ Prüfung gegen das Guthaben im Client und eine Höchstzahl gibt es nicht.
 
 ### Zahlung prüfen
 
-**Check the payment**. **Back** in der Kopfzeile und die Schaltfläche **Back** führen zum Betrag zurück. Der
-Betrag in Sats ist die grosse Zahl, ohne Fiat (mit dem Schalter `walletFiatValues` siehe unten). **Network fee** ist die Wahl **Fast**, **Normal** und **Slow**
+**Check the payment**. **Back** in der Kopfzeile und die Schaltfläche **Back** führen zum Betrag zurück, mit
+deinem Text und deiner Einheit. Der Betrag ist die grosse Zahl, ohne Fiat (mit dem Schalter `walletFiatValues` siehe
+unten): in Sats, mit dem Schalter
+`walletBtcAmount` in der Einheit, die du beim Betrag gewählt hast (in BTC genau aus den Sats von wallet-api, etwa
+**0.00015 BTC**; nennt wallet-api keine ganze Zahl von Sats, steht ihr Wert in Sats). **Network fee** ist die Wahl **Fast**, **Normal** und **Slow**
 mit dem sat/vB von wallet-api. Darunter stehen **To** (die gruppierte volle Adresse; bei einer
 Viewport-Höhe von 700 px oder weniger ersetzt die Kurzform sie; der zugängliche Name bleibt die volle
 Adresse) und **Network fee** in Sats, so wie wallet-api sie zurückgibt; eine Summe rechnet die App nicht selbst aus.
@@ -340,11 +428,12 @@ Netzwerkgebühr in Sats deren Wert, etwa **≈ CHF 108.77** und **≈ CHF 0.32**
 Antwort von wallet-api auf die Vorbereitung; die App fragt dafür nichts nach. Fehlt `fiat` oder darin die
 Anzeigewährung, steht die Prüfung ohne Werte da, wie ohne den Schalter. Die Werte sind nur Anzeige: geprüft und
 signiert werden die Sats der PSBT. Meldet wallet-api `testValue`, steht unter dem Wert des Betrags **Test value at the
-Bitcoin price** (siehe «Betrag»).
+Bitcoin price** (siehe «Betrag»). Das gilt für jede Wahl der Netzwerkgebühr, auch für **Custom**: nach **Apply**
+stammen beide Werte aus der neuen Vorbereitung mit diesem Satz.
 
 ![Zahlungsprüfung mit den Werten von Betrag und Netzwerkgebühr in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-review-fiat-chromium-linux.png)
 
-![Zahlungsprüfung am Desktop mit Normal, 15000 sats und 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-chromium-darwin.png)
+![Zahlungsprüfung am Desktop mit Normal, 0.00015 BTC und 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-chromium-darwin.png)
 
 ![Zahlungsprüfung auf dem Telefon mit Normal](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-chromium-darwin.png)
 
@@ -359,6 +448,35 @@ Bitcoin price** (siehe «Betrag»).
 ![Zahlungsprüfung am Desktop mit Slow und 71 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-slow-chromium-darwin.png)
 
 ![Zahlungsprüfung auf dem Telefon mit Slow](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-slow-chromium-darwin.png)
+
+Mit dem Schalter `walletCustomFee` (an in Develop und lokal, aus in Staging und Production) hat **Network fee** eine
+vierte Wahl, **Custom**. Sie öffnet das Feld **Fee rate (sat/vB)** für eine ganze Zahl (nur Ziffern; die App prüft
+keine Grenze) mit **Apply**; der Bereich von wallet-api steht rechtsbündig in der Zeile der Beschriftung über dem
+Feld, zum Beispiel **1 to 15 sat/vB** (die Grenzen aus `custom` von `GET fees`, nur wenn wallet-api sie nennt).
+**Apply** bereitet die Zahlung mit dieser Rate neu vor,
+wie ein Wechsel der Gebühr; danach steht die Rate unter **Custom** und **Network fee** in Sats, so wie wallet-api und
+das SDK sie zurückgeben. Solange **Custom** offen ist und die Zahlung die Zahl im Feld noch nicht hat (noch kein
+**Apply**, oder eine andere Zahl als die übernommene), zeigt die Prüfung noch die Zahlung der vorigen Rate: dann ist
+**Confirm and send** deaktiviert, und unter dem Feld steht **Apply the fee rate to update the payment.** (die
+Beschreibung der Schaltfläche). **Back** zum Betrag und wieder weiter behält die eigene Rate. Ohne den Schalter bleibt die
+Wahl Fast, Normal und Slow wie bisher.
+
+![Zahlungsprüfung am Desktop mit Custom und dem Feld für die Gebührenrate](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-chromium-darwin.png)
+
+![Zahlungsprüfung auf dem Telefon mit Custom](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-chromium-darwin.png)
+
+![Zahlungsprüfung am Desktop mit 12 sat/vB und 1692 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-applied-chromium-darwin.png)
+
+![Zahlungsprüfung auf dem Telefon mit 12 sat/vB](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-applied-chromium-darwin.png)
+
+Lehnt wallet-api die Rate ab (ausserhalb der Grenzen, `FeeRateOutOfRange`), steht **The payment could not be
+prepared** mit dem Satz von wallet-api, ohne **Try again**, weil wallet-api die Ablehnung endgültig nennt. Die Wahl
+der Gebühr bleibt mit dem Feld und der abgelehnten Zahl stehen, damit eine andere Rate oder Fast, Normal oder Slow
+gleich gewählt werden kann.
+
+![Desktop: wallet-api lehnt die eigene Gebührenrate ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-refused-chromium-darwin.png)
+
+![Telefon: wallet-api lehnt die eigene Gebührenrate ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-refused-chromium-darwin.png)
 
 Während die bestätigte Zahlung gesendet wird, ist die Schaltfläche **Sending…** und deaktiviert.
 
@@ -415,7 +533,8 @@ payments**. Nach einer fehlgeschlagenen Zahlung lädt die Startseite die Kontoan
 
 ### Zahlungsbestätigung
 
-**Payment sent**, der Betrag in Sats, **To** mit der kurzen Adresse, **Status** **Waiting for confirmation**,
+**Payment sent**, der Betrag in Sats (mit dem Schalter `walletBtcAmount` in der Einheit, die du beim Betrag gewählt
+hast, wie auf der Prüfung), **To** mit der kurzen Adresse, **Status** **Waiting for confirmation**,
 **Transaction** mit der kurzen Kennung und dem Kopier-Symbol, in derselben grauen Gruppe wie die Fakten der
 Zahlungsprüfung. Das Symbol heisst für Screenreader **Copy transaction ID**, nach dem Kopieren **Copied**. **Done** führt zur
 Wallet-Startseite zurück. Die Kopfzeile mit **Back** ist auf diesem Schritt nicht da. War die Zahlung schon
@@ -478,7 +597,9 @@ moment.** und **Try again**. Solange eine bestätigte Zahlung der Wallet läuft,
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.
-Der rechte Innenabstand von 52 px (`padding: 0 52px 0 12px`) ist der Platz für die Einheit **sats**. Auf einem
+Der rechte Innenabstand von 52 px (`padding: 0 52px 0 12px`) ist der Platz für die Einheit **sats**; mit dem
+Schalter `walletBtcAmount` lässt das Feld auf beiden Seiten 76 px für die Schaltfläche der Einheit frei, links nur
+12 px, wenn die Zahl sonst auch mit 16 px nicht passt. Auf einem
 Telefon (Viewport höchstens 639 px breit), auf einem Host unter 720 px Höhe und auf dem Abschluss wird ein
 Sende-Schritt, der höher ist als der freie Platz, abgeschnitten statt in der Fläche gescrollt. Auf einem
 Desktop mit einer Scrollfläche von mindestens 720 px Höhe werden Betrag und Prüfung nicht abgeschnitten,

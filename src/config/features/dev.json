@@ -12,5 +12,9 @@
   "walletCreateOnError": true,
   "walletReload": true,
   "walletTradePages": true,
-  "walletFiatValues": true
+  "walletFiatValues": true,
+  "walletCustomFee": true,
+  "walletBtcAmount": true,
+  "languageFromAccount": true,
+  "walletBitcoinCancel": true
 }

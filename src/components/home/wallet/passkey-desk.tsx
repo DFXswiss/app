@@ -1362,6 +1362,7 @@ export default function PasskeyDesk({
           unresolved={account.unresolvedPayment ?? undefined}
           outgoing={account.outgoing ?? []}
           onOpen={(txid) => navigate(walletTxPath(txid))}
+          onCancel={(txid) => navigate(walletTxPath(txid), { state: { cancel: true } })}
         />
       ) : null}
       <PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />

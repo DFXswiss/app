@@ -9,11 +9,12 @@
  * that each of them opens the unlock form. This file covers what happens after the unlock.
  *
  * Covered: registration and login with the passkey, no way into the main app before and after the unlock, Receive (unconfirmed and confirmed, valued at the price
- * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
- * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed), the
- * CHF values of the send flow on the DEV build against wallet-api in DEV (switch walletFiatValues and wallet-api's
- * feature fiatValues, on in its dev environment: the amount step from the value route, the amount and the fee on
- * «Check the payment» from `fiat` of prepare, and Payment sent), more
+ * source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
+ * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
+ * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
+ * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed; a
+ * custom fee rate and the values in CHF, which need the DEV build, are passkey-custom-fee.spec.ts and
+ * passkey-fiat-values.spec.ts), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
  * with Try again, Receive without an address while wallet-api names no receive index, the passkey status and a
  * diagnostic from Settings, the recovery phrase checked against the shown address, the self-custody text of the
@@ -112,7 +113,6 @@ import {
   waitForSyncJobSuccess,
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation } from './fixtures/invitation';
-import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 test.describe('Passkey wallet with wallet-api', () => {
@@ -384,19 +384,30 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(account!.wallet_account_id);
 
+    // The visitor types the amount in BTC, the default unit of walletBtcAmount (on in loc.json): the app sends
+    // wallet-api the exact whole sats, and the review and the result show the BTC the visitor typed.
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
-    await amount.getByLabel('Amount (sats)').fill('15000');
+    await expect(amount.getByText('Available 0.002 BTC', { exact: true })).toBeVisible();
+    await amount.getByLabel('Amount (BTC)').fill('0.00015');
+    // The unit button converts the typed text exactly, to sats and back.
+    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
+    await expect(amount.getByText('Available 200000 sats', { exact: true })).toBeVisible();
+    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
-    await expect(review.getByText('15000 sats', { exact: true })).toBeVisible();
+    await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
     await review.getByRole('button', { name: 'Confirm and send' }).click();
 
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
+    await expect(done.getByText('0.00015 BTC', { exact: true })).toBeVisible();
 
-    // wallet-api's outbox holds the transaction, the sync service broadcast it, and the node has it.
+    // wallet-api's outbox holds the transaction with exactly the sats of the typed BTC, the sync service broadcast it,
+    // and the node has it, paying exactly those sats to the destination.
     const [sent] = await waitFor(
       'the payment to be broadcast',
       () => outgoingTransactions(account!.wallet_account_id),
@@ -404,6 +415,12 @@ test.describe('Passkey wallet with wallet-api', () => {
     );
     expect(sent).toMatchObject({ amount: '15000', destination });
     expect(await mempoolTxids()).toContain(sent.txid);
+    const mempoolTx = await bitcoinRpc<{ vout: { value: number; scriptPubKey: { address?: string } }[] }>(
+      'getrawtransaction',
+      [sent.txid, true],
+    );
+    const paid = mempoolTx.vout.filter((output) => output.scriptPubKey.address === destination);
+    expect(paid.map((output) => Math.round(output.value * 100_000_000))).toEqual([15_000]);
 
     // The desk lists the payment with wallet-api's status of it, and its page shows it unconfirmed.
     await done.getByRole('button', { name: 'Done' }).click();
@@ -447,107 +464,6 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText(/^Confirmed/).first()).toBeVisible();
   });
 
-  // Switch walletFiatValues (on in dev.json and loc.json) needs wallet-api's feature fiatValues
-  // (DFXswiss/wallet-api#139), which only wallet-api's dev environment switches on; its loc environment, which the loc
-  // app of this stack uses, keeps it off. So this case runs on the DEV build (http://localhost:3003) against wallet-api
-  // in DEV, as passkey-portfolio.spec.ts does (compose.yml, "The hosted relying parties"). The price comes from the
-  // sync service's job price-quotes, which stores the price mock's quotes (72 514.31 CHF/BTC); nothing is planted.
-  test.describe('fiat values, on the DEV build against wallet-api in DEV', () => {
-    // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
-    test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
-    const ENV = 'dev';
-    /** The CHF price of the price mock in hundredths (images/price-mock/server.mjs). */
-    const CHF_CENTS_PER_BTC = 7_251_431n;
-
-    /** The value of `sats` in CHF as wallet-api writes it: 2 decimals, rounded half-up. */
-    function chfOf(sats: number): string {
-      const cents = (BigInt(sats) * CHF_CENTS_PER_BTC + 50_000_000n) / 100_000_000n;
-      return `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`;
-    }
-
-    /** wallet-api's public value route in DEV for regtest coins. */
-    function valueRoute(sats: number) {
-      return walletApiGet(`/v1/wallet/prices/btc/value?sats=${sats}&currency=chf&blockchain=BitcoinRegtest`, ENV);
-    }
-
-    test.beforeEach(async () => {
-      await setWalletApiReachable(true, ENV);
-    });
-
-    test('the amount, the network fee and the sent payment show their CHF value from wallet-api', async ({ page }) => {
-      test.setTimeout(480_000);
-      // The value route is public and checks its feature first: 403 WalletFeatureDisabled without fiatValues, which
-      // wallet-api's dev environment has on, so a 403 fails the case. A fresh stack answers 503 PricesNotSynced until
-      // the sync service's job price-quotes stored a price, so the case waits for that job once.
-      let probe = await valueRoute(15_000);
-      if (probe.status === 503) {
-        await waitForSyncJobSuccess('price-quotes', 120_000, ENV);
-        probe = await valueRoute(15_000);
-      }
-      expect(probe.status, `GET /v1/wallet/prices/btc/value of wallet-api in DEV: ${JSON.stringify(probe.body)}`).toBe(
-        200,
-      );
-      // 15 000 sats at 72 514.31 CHF/BTC, and a regtest coin is a test value.
-      expect(probe.body).toMatchObject({ sats: '15000', currency: 'chf', value: chfOf(15_000), testValue: true });
-
-      await allowHostedNames(page);
-      const device = await installPrfAuthenticator(page);
-      await openWalletAt(page, await ensureLocalBuildPage(ENV));
-      await registerWallet(page, 'E2E fiat value wallet');
-      const credentialId = await device.onlyCredentialId();
-      const account = await waitFor(
-        'wallet-api in DEV to store the passkey',
-        () => walletAccountOfCredential(credentialId, ENV),
-        (row) => row !== undefined,
-      );
-      const accountId = account!.wallet_account_id;
-      const address = await openReceiveAddress(page);
-      await backToDesk(page, 'Receive');
-      await payTo(address, 200_000);
-      await mineBlocks(1);
-      await waitForChainTip(await blockCount(), 60_000, ENV);
-      // 200 000 sats at 72 514.31 CHF/BTC.
-      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }), 180_000);
-      // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
-      await waitForAccountSynced(accountId, 60_000, ENV);
-
-      // The amount step asks the value route for the typed sats and shows its answer with the test-value mark.
-      const destination = await receiverAddress();
-      const amount = await openSendAmount(page, destination);
-      await amount.getByLabel('Amount (sats)').fill('15000');
-      const amountFiat = amount.getByTestId('passkey-amount-fiat');
-      await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
-      await expect(amountFiat).toContainText('≈');
-      await expect(amountFiat).toContainText('Test value at the Bitcoin price');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
-
-      // Check the payment: `fiat` of wallet-api's prepare answer for the amount and the fee it prepared.
-      const review = page.getByTestId('passkey-send-review');
-      await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
-      await expect(review.getByText('15000 sats', { exact: true })).toBeVisible();
-      await expect(review.getByTestId('passkey-review-fiat')).toContainText(`CHF ${chfOf(15_000)}`);
-      await expect(review.getByTestId('passkey-review-fiat')).toContainText('Test value at the Bitcoin price');
-      const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-      const feeSats = Number(/(\d+) sats/.exec((await feeRow.locator('dd').textContent()) ?? '')?.[1]);
-      expect(Number.isInteger(feeSats) && feeSats > 0, `network fee ${feeSats}`).toBe(true);
-      await expect(review.getByTestId('passkey-review-fee-fiat')).toContainText(`CHF ${chfOf(feeSats)}`);
-      await review.getByRole('button', { name: 'Confirm and send' }).click();
-
-      // Payment sent shows the value of the sent amount, and the payment is the one in sats.
-      const done = page.getByTestId('passkey-send-done');
-      await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
-      await expect(done.getByText('15000 sats', { exact: true })).toBeVisible();
-      await expect(done.getByTestId('passkey-send-done-fiat')).toContainText(`CHF ${chfOf(15_000)}`);
-      const [sent] = await waitFor(
-        'the payment to be broadcast',
-        () => outgoingTransactions(accountId, ENV),
-        (rows) => rows[0]?.status === 'broadcast',
-      );
-      expect(sent).toMatchObject({ amount: '15000', destination, fee: String(feeSats) });
-      expect(await mempoolTxids()).toContain(sent.txid);
-    });
-  });
-
   test('wallet-api decides which amount can be paid: more than the balance and 0 are refused in its words', async ({
     page,
   }) => {
@@ -566,8 +482,11 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // The app does not compare the amount with the balance: wallet-api refuses the payment (InsufficientFunds), and
     // «Check the payment» shows its sentence for the visitor; the code never shows and nothing can be confirmed.
+    // In sats, after the unit button of walletBtcAmount; the BTC text the button converts is exact.
     const amount = await openSendAmount(page, await receiverAddress());
-    await amount.getByLabel('Amount (sats)').fill('900000');
+    await amount.getByLabel('Amount (BTC)').fill('0.009');
+    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('900000');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const refused = page.getByTestId('passkey-send-review-error');
     await expect(refused).toContainText('The payment could not be prepared', { timeout: 30_000 });
@@ -611,7 +530,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
-    await amount.getByLabel('Amount (sats)').fill('15000');
+    await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -659,7 +578,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await waitForAccountSynced(account!.wallet_account_id);
 
     const amount = await openSendAmount(page, await receiverAddress());
-    await amount.getByLabel('Amount (sats)').fill('15000');
+    await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -799,7 +718,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // A mainnet address (BIP-173 test vector) on the regtest wallet.
     const amount = await openSendAmount(page, 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
-    await amount.getByLabel('Amount (sats)').fill('10000');
+    await amount.getByLabel('Amount (BTC)').fill('0.0001');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page.getByText('This address belongs to another Bitcoin network.', { exact: true })).toBeVisible({
       timeout: 30_000,

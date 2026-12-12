@@ -86,7 +86,11 @@ export function useFiatValue(fiat: SendFiat | undefined, sats: string | undefine
 
   useEffect(() => {
     if (key === undefined) return undefined;
-    const [amount, currency, blockchain] = JSON.parse(key) as [string, WalletFiatCurrency, WalletBitcoinBlockchain | null];
+    const [amount, currency, blockchain] = JSON.parse(key) as [
+      string,
+      WalletFiatCurrency,
+      WalletBitcoinBlockchain | null,
+    ];
     let current = true;
     const timer = setTimeout(() => {
       (loadRef.current as LoadFiatValue)(amount, currency, blockchain ?? undefined).then(

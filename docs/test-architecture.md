@@ -1035,7 +1035,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts` and `e2e/passkey-wallet.spec.ts`: fixed authenticator and wallet routes.**
   The desk and ceremony shots use a fixed in-page authenticator and one wallet fixture; recovery words and receive addresses derive from the fixed PRF bytes in `e2e/passkey-desk-authenticator.ts`. That authenticator's `credentials.get` ignores `allowCredentials`. A green run does not prove a real WebAuthn signature, authenticator PRF output or wallet address, and it does not prove that the browser offers only the stored credential when locking. `src/__tests__/wallet-client.test.ts` proves only that the wallet client passes the stored credential id to the ceremony; no test proves that the real ceremony sets `allowCredentials` or what a real browser offers.
 - **`e2e/passkey-login.spec.ts` and `e2e/passkey-wallet.spec.ts`: wallet-api fixtures.**
-  Every `/v1/wallet/**` call is fulfilled by the spec, matched by path suffix: `config` enables Bitcoin only (except the MetaMask shot of the wallet-outside-DFX sheet in `e2e/passkey-wallet.spec.ts`, where it enables Bitcoin and EVM), register and authenticate finish return a fixed wallet session token, `bitcoin/BitcoinRegtest/account` echoes the posted addresses with the first one used and 150 000 sats in one confirmed incoming transaction, `fees` returns the regtest fallback rates 3/2/1 sat/vB, a POST ending in `bitcoin/BitcoinRegtest/balance-history` returns two points (`[{ time, btc: '0', fiat: 0 }, { time, btc: '150000', fiat }]`) with `complete: true`, `testValue: true` and the `currency` and `period` of the posted body, where `fiat` is a fixed value per currency (CHF 120, EUR 105, USD 135), `credentials` returns one row, and `addresses` and `diagnostics` answer empty. The fiat values are placeholder values that look real. With the switch `walletPortfolio` on in `loc.json`, the desk takes its total from the portfolio routes, which `e2e/helpers/passkey-spec.ts` answers with the portfolio fixtures declared below (the same placeholder value per currency), and marks it as a test value; the EUR test asserts 105 and the visible test-value note. The desk asks for the balance history only where a spec switches the portfolio off with `__dfxHandbookPortfolioOff`, and then shows the last point's `fiat` as the total. Because the fixture wallet holds sats, the desk never asks for the BTC price history, and the spec does not answer that route. The spec answers the request shape of `@dfx.swiss/core` 1.0.0-beta.5 (a POST with `{ addresses, currency, period }`). A green run does not prove the real wallet-api routes (including balance and price history), their paths under `/v1/wallet`, their verbs or response shapes, a real Esplora balance or history, the price-history fallback of an empty wallet in a browser, how the chart looks, or that the SDK release sends exactly these requests.
+  Every `/v1/wallet/**` call is fulfilled by the spec, matched by path suffix: `config` enables Bitcoin only (except the MetaMask shot of the wallet-outside-DFX sheet in `e2e/passkey-wallet.spec.ts`, where it enables Bitcoin and EVM), register and authenticate finish return a fixed wallet session token, `bitcoin/BitcoinRegtest/account` echoes the posted addresses with the first one used and 150 000 sats in one confirmed incoming transaction, `fees` returns the regtest fallback rates 3/2/1 sat/vB and `custom: { min: 1, max: 15 }`, the bounds of a custom rate that wallet-api answers only while its feature `customFeeRate` is on (`DESK_FEES` in `e2e/helpers/passkey-spec.ts`; a green run does not prove that wallet-api names these bounds, or any), a POST ending in `bitcoin/BitcoinRegtest/balance-history` returns two points (`[{ time, btc: '0', fiat: 0 }, { time, btc: '150000', fiat }]`) with `complete: true`, `testValue: true` and the `currency` and `period` of the posted body, where `fiat` is a fixed value per currency (CHF 120, EUR 105, USD 135), `credentials` returns one row, and `addresses` and `diagnostics` answer empty. The fiat values are placeholder values that look real. With the switch `walletPortfolio` on in `loc.json`, the desk takes its total from the portfolio routes, which `e2e/helpers/passkey-spec.ts` answers with the portfolio fixtures declared below (the same placeholder value per currency), and marks it as a test value; the EUR test asserts 105 and the visible test-value note. The desk asks for the balance history only where a spec switches the portfolio off with `__dfxHandbookPortfolioOff`, and then shows the last point's `fiat` as the total. Because the fixture wallet holds sats, the desk never asks for the BTC price history, and the spec does not answer that route. The spec answers the request shape of `@dfx.swiss/core` 1.0.0-beta.5 (a POST with `{ addresses, currency, period }`). A green run does not prove the real wallet-api routes (including balance and price history), their paths under `/v1/wallet`, their verbs or response shapes, a real Esplora balance or history, the price-history fallback of an empty wallet in a browser, how the chart looks, or that the SDK release sends exactly these requests.
 - **`e2e/passkey-login.spec.ts` and `e2e/passkey-wallet.spec.ts`: revocation fixtures.**
   The successful-revocation scenes answer `revoke/finish` with `{}`; the revocation-error shot answers it with 400 `PasskeyInvalid`. A green run does not prove what the real wallet-api returns for either case.
 - **`e2e/passkey-login.spec.ts`: idle lock, sign-out and second tab (M-07).**
@@ -1136,6 +1136,16 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `fiat` to the prepare answer, both with `testValue` as wallet-api answers it for the regtest wallet; without it the
   value route answers 403 `WalletFeatureDisabled`. A green run does not prove a value wallet-api computes, a stored
   price, or wallet-api's decision which blockchain is a test network.
+- **`src/__tests__/passkey-send-amount-unit.test.tsx`: settings and send callback substitutes.**
+  The settings context is a stub whose `locale` the test sets (`en-US`, `de-DE`, `fr-FR`, `it-IT`) and whose
+  `translate` returns the English text; `navigator.languages` is a getter the test sets (the browser's languages); the send and resubmit callbacks are test functions that call `confirm` with a
+  fixed summary, and the switch `walletBtcAmount` is set by the test. A green run proves that the panel turns the
+  user's BTC or sats text into the whole sats it hands the send callback, which unit it shows on the amount step,
+  the review and the result, and how it converts the text on a unit change; it does not prove the language the real
+  settings context chooses, the languages a real browser names or the separator a real device keypad offers, that wallet-api receives those sats (the full-stack case
+  `e2e-stack/specs/passkey-wallet.spec.ts`, «a payment is prepared by wallet-api…», does on the loc build: it types
+  `0.00015` BTC, switches to sats and back with the unit button, and finds exactly 15000 sats in wallet-api's outbox
+  and in the mempool output to the destination), or the switch's value in any environment.
 - **`src/__tests__/passkey-transfer.test.tsx`: clipboard-hook substitute.**
   `useClipboard` is a stub whose `copy` is a `jest.fn` and whose `isCopying` is a test-controlled flag; one case sets it to `true` to show the «Copied» label. A green run does not prove that the real hook writes the address to a clipboard, nor when it sets or clears `isCopying` (that hook is tested in `src/__tests__/clipboard.hook.test.ts`).
 - **`src/__tests__/passkey-payment.test.ts` and `src/__tests__/tx-helper-passkey.test.ts`: BitcoinSend substitute.**
@@ -1168,7 +1178,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   or confirms a hand-built fee table and then returns a fixed txid, throws (for the failed-submit
   shots an error with the code `submit-unknown` or `submit-refused` and a fixed refusal text, but
   no kept payment), or never settles, and never signs. The failed-submit shots do not press Try
-  again. Amount shots do not install it. A green run does not prove a real clipboard read,
+  again. Amount shots do not install it. The three custom fee shots (`send-review-custom`, `-applied` and
+  `-refused`, switch `walletCustomFee`) use the same callback: for `{ custom: n }` it confirms a fee of 141 sats × n
+  at n sat/vB, i.e. a fixed size of 141 vB, about twice the size the preset fees imply (about 71 vB), and above
+  15 sat/vB, the `max` of the `fees` answer, it throws
+  wallet-api's refusal 422 `FeeRateOutOfRange` in the shape `@dfx.swiss/core` hands over (`userMessage`,
+  `retryable: false`, `min`, `max`). A green run of them does not prove wallet-api's bounds, the size of a real
+  payment, the fee wallet-api prepares for a custom rate or its refusal. A green run does not prove a real clipboard read,
   a real camera permission, a real camera, a real QR image, a wallet-api prepare, a signature or
   a broadcast. It does not prove a prepared, verified, signed or submitted payment, and it does
   not prove a PSBT the SDK accepts for the fixed ring.
@@ -1231,7 +1247,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   from the passkey wallet is not exercised at all (see above): the stack's API offers no Bitcoin sale on regtest, so
   neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,
   `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
-  documented answers. A reload that keeps the wallet (switch `walletReload`) runs in
+  documented answers. Cancel payment (switch `walletBitcoinCancel`) runs in `e2e-stack/specs/passkey-cancel.spec.ts` on
+  the DEV build against wallet-api in DEV, the one wallet-api of the harness with `bitcoinCancel` on: the replacement
+  replaces the payment in the mempool and in a block, Keep payment releases the prepared cancellation, a cancellation
+  whose submit got no answer (wallet-api cut off behind front-api) is submitted again with Try again and queued once,
+  and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
+  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
+  `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
   harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the
   passkey and nothing of the words is kept. The DEV case of a session wallet-api ended sets `expires_at` of that
@@ -1257,15 +1279,24 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   runs with Chromium's fake camera, which plays a video of the QR code of a key made in the test
   (`e2e-stack/specs/fixtures/qr-camera.ts`), so a green run does not prove how a real camera or lens reads a code. It
   does not prove spending from a private-key wallet either, which the app does not offer yet.
-  The case "fiat values, on the DEV build against wallet-api in DEV" of `e2e-stack/specs/passkey-wallet.spec.ts`
-  (switch `walletFiatValues`) runs the same way on the DEV build, because wallet-api's `loc` environment keeps
-  `fiatValues` off and has no switch to turn it on; it fails when the value route answers anything but 200 after the
-  sync service's job `price-quotes` succeeded once. The price is the price mock's quote (72 514.31 CHF/BTC), stored by
-  that job; nothing is planted. A green run proves the value route's CHF value of 15000 regtest sats with
+  `e2e-stack/specs/passkey-custom-fee.spec.ts` (switch `walletCustomFee`) runs the same way on the DEV build, because wallet-api's `loc` environment keeps
+  `customFeeRate` off and has no switch to turn it on; it fails when wallet-api in DEV names no bounds. Regtest has no
+  fee estimates, so wallet-api's rates and with them its bounds are its fallback rates, and the case picks a rate
+  inside the bounds that no preset has. A green run proves the bounds, the 422 `FeeRateOutOfRange` refusal above
+  them, and a payment prepared, sent and confirmed at the custom rate (the outbox fee equals the prepared fee and
+  the mempool entry pays that rate on its virtual size). It does not prove the bounds from real fee estimates of
+  mainnet or testnet4, the refusal of a rate below wallet-api's minimum of 1 sat/vB, or the loc app, and it proves
+  wallet-api with the switches of its `dev` environment.
+  `e2e-stack/specs/passkey-fiat-values.spec.ts` (switch `walletFiatValues`) runs the same way on the DEV build, because
+  wallet-api's `loc` environment keeps `fiatValues` off and has no switch to turn it on; it fails when the value route
+  answers anything but 200 after the sync service's job `price-quotes` succeeded once. The price is the price mock's
+  quote (72 514.31 CHF/BTC), stored by that job; nothing is planted. The DEV build has `walletBtcAmount` on, so the
+  case types `0.00015` BTC. A green run proves the value route's CHF value of those 15000 regtest sats with
   `testValue`, the amount step showing it, `fiat` of prepare for the amount and the fee on «Check the payment», the
-  value on «Payment sent», and the payment in sats in the outbox and the mempool. It does not prove EUR or USD (the
-  display currency stays CHF), a stale price (`stale`), the values on mainnet (no `testValue`) or with a real price
-  source, or the loc app, and it proves wallet-api with the switches of its `dev` environment.
+  value on «Payment sent», and the payment of 15000 sats in the outbox and the mempool. It does not prove EUR or USD
+  (the display currency stays CHF), a stale price (`stale`), the values on mainnet (no `testValue`) or with a real
+  price source, the values with a custom fee rate, or the loc app, and it proves wallet-api with the switches of its
+  `dev` environment.
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
   (`scripts/build.sh dev`, `dev.json`) on `http://localhost:3003` against wallet-api in its `dev` environment
   (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because
@@ -2276,7 +2307,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
   (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
   (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, `passkey-portfolio.spec.ts`,
-  `passkey-reload.spec.ts`, `passkey-wallets.spec.ts` and the fiat values case of `passkey-wallet.spec.ts`, none of
+  `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-custom-fee.spec.ts` and `passkey-fiat-values.spec.ts`,
+  none of
   which checks anything about the worker. A green run
   does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
   the unit tests of `src/pwa/` cover those paths without a browser.
