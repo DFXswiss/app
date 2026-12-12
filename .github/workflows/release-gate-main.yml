@@ -50,15 +50,18 @@
 #   or a comma-separated list; only admins set it) with write, maintain or admin permission on this repository. An unset,
 #   empty or malformed variable lets no record count. Any comment of a listed recorder on the release pull request that
 #   was edited or posted through an App, whatever it says now (the API shows no earlier body, so an edit may have
-#   removed or broken a fail record), blocks both kinds ("edited record - post a new record comment"); only records
-#   newer than the newest such comment count then, and a newer record of the kind clears the block for that kind. The
+#   removed or broken a fail record), blocks the passes of both kinds ("edited record - post a new record comment"): a
+#   pass counts then only when it is newer than the newest such comment, so a newer pass clears the block. The
 #   same comment of anyone else counts for nothing, so no stranger can block a release. A comment of a listed recorder
 #   that names the marker where a record does not parse blocks the same way ("malformed record - post a new record
 #   comment"); a well-formed record of another head is ignored. Residuals: a fail record that an account with issues
 #   write deletes leaves no trace in the API, and an edit within the same second as the comment's creation is invisible
-#   (updated_at has a resolution of one second). A `fail` record of
-#   a listed recorder for that SHA and kind fails it, whatever passes beside it. A record for another SHA counts for
-#   nothing: a new head needs new records and new heavy runs.
+#   (updated_at has a resolution of one second). Per kind only each recorder's newest clean record for that SHA
+#   counts, so a recorder corrects their own record with a newer one. The kind fails when any recorder's newest record
+#   is `fail`, whatever its age (the block gates passes only), and another recorder's pass never overrides it; it
+#   passes only when no recorder's newest record is `fail` and at least one recorder's newest record is `pass` and newer
+#   than the newest blocking comment. A record for another SHA counts for nothing: a new head needs new records and new
+#   heavy runs.
 #
 # When it judges (the job resolve finds the release pull request; the job evaluate judges each one, one run at a time
 # per pull request number, in a job-level group without cancel-in-progress: a waiting run replaced by a newer one loses
@@ -284,9 +287,8 @@ jobs:
             taint="$edited"
             reason='edited record - post a new record comment'
           fi
-          # An edited or App-posted record of a recorder is never newer than the newest blocking comment, so the
-          # comparison with taint below leaves it out.
-          records="$(jq -c --arg head "$head" '[.[] | {id: .id, login: ((.user.login // "") | ascii_downcase), type: (.user.type // ""), body: (.body // "")} | . as $c
+          # Only clean records count: never edited and not posted through an App.
+          records="$(jq -c --arg head "$head" '[.[] | select(.updated_at == .created_at and .performed_via_github_app == null) | {id: .id, login: ((.user.login // "") | ascii_downcase), type: (.user.type // ""), body: (.body // "")} | . as $c
             | ($c.body | [scan("<!-- A38-RELEASE-RECORD:v1 (\\{[^{}]*\\}) -->")[0]])[]
             | (try fromjson catch null) as $r
             | select(($r | type) == "object" and $r.head == $head)
@@ -316,9 +318,12 @@ jobs:
             esac
           done < <(jq -r 'unique_by([.login, .type]) | .[] | [.login, .type] | @tsv' <<< "$records")
           for kind in $kinds; do
-            # Only records of trusted recorders count, and after a blocking comment only the newer ones.
-            counts="$(jq -r --arg kind "$kind" --argjson trusted "$trusted" --argjson taint "$taint" '[.[] | select(.kind == $kind and (.login as $l | $trusted | any(.[]; . == $l)) and .id > $taint)] as $t
-              | "\([$t[] | select(.result == "pass")] | length) \([$t[] | select(.result == "fail")] | length)"' <<< "$records")"
+            # Per trusted recorder only the newest clean record of the kind counts (a recorder corrects their own
+            # record by a newer one). The kind fails when any recorder's newest is fail, whatever its age: the taint
+            # gates passes only, and another recorder's pass never overrides a fail. It passes only with a recorder's
+            # newest pass that is newer than the newest blocking comment.
+            counts="$(jq -r --arg kind "$kind" --argjson trusted "$trusted" --argjson taint "$taint" '[.[] | select(.kind == $kind and (.login as $l | $trusted | any(.[]; . == $l)))] | group_by(.login) | map(max_by(.id)) as $n
+              | "\([$n[] | select(.result == "pass" and .id > $taint)] | length) \([$n[] | select(.result == "fail")] | length)"' <<< "$records")"
             read -r passes fails <<< "$counts"
             if [ "$fails" != 0 ]; then
               echo "::warning::${kind}: recorded as failed for ${head}."

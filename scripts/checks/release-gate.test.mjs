@@ -589,6 +589,64 @@ export const CASES = [
     final: 'failure',
     missing: `release-review: ${EDITED_TEXT}`,
   },
+  // Review 1 of 36b32eef: per recorder the newest clean record counts; a fail is never dropped by a block, and another
+  // recorder's pass never overrides it.
+  {
+    name: 'an older clean fail stays after an unrelated edited comment and a newer pass of another recorder',
+    world: withComments(
+      comment('alice', record('release-review', 'fail')),
+      comment('erin', 'unrelated', edited),
+      comment('bob', record('release-review')),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'failure',
+    missing: 'release-review failed',
+  },
+  {
+    name: 'a recorder corrects their own fail with a newer pass',
+    world: withComments(
+      comment('alice', record('release-review', 'fail')),
+      comment('alice', record('release-review')),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'success',
+  },
+  {
+    name: "another recorder's pass does not override a fail",
+    world: withComments(
+      comment('alice', record('release-review', 'fail')),
+      comment('bob', record('release-review')),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'failure',
+    missing: 'release-review failed',
+  },
+  {
+    name: "a recorder's newer fail replaces their own pass",
+    world: withComments(...passRecords, comment('alice', record('release-review', 'fail'))),
+    final: 'failure',
+    missing: 'release-review failed',
+  },
+  {
+    name: 'an edited pass does not correct an older clean fail',
+    world: withComments(
+      comment('alice', record('release-review', 'fail')),
+      comment('alice', record('release-review'), edited),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'failure',
+    missing: 'release-review failed',
+  },
+  {
+    name: 'an App-posted pass does not correct an older clean fail',
+    world: withComments(
+      comment('alice', record('release-review', 'fail')),
+      comment('alice', record('release-review'), viaApp),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'failure',
+    missing: 'release-review failed',
+  },
   {
     name: 'an older fail record still fails its kind after newer passes',
     world: withComments(comment('erin', record('release-review', 'fail')), ...passRecords),
@@ -972,7 +1030,28 @@ export const MUTATIONS = [
   ],
   ['the exact HTTP 404', `grep -qF '(HTTP 404)' "$error"`, `grep -q '404' "$error"`],
   ['a recorder unknown to GitHub', `elif grep -qF '(HTTP 404)' "$error"; then`, 'elif false; then'],
-  ['only newer records after a block', ' and .id > $taint)] as $t', ')] as $t'],
+  ['the pass newer than the block', 'select(.result == "pass" and .id > $taint)', 'select(.result == "pass")'],
+  [
+    'drop fails before the block',
+    'select(.result == "fail")] | length)',
+    'select(.result == "fail" and .id > $taint)] | length)',
+  ],
+  [
+    "another recorder's pass overrides a fail",
+    'group_by(.login) | map(max_by(.id))',
+    '(if length == 0 then [] else [max_by(.id)] end)',
+  ],
+  ["only each recorder's newest record", 'map(max_by(.id)) as $n', 'map(.[]) as $n'],
+  [
+    'the edit time of a counted record',
+    'select(.updated_at == .created_at and .performed_via_github_app == null) | {id',
+    'select(.performed_via_github_app == null) | {id',
+  ],
+  [
+    'the App of a counted record',
+    'select(.updated_at == .created_at and .performed_via_github_app == null) | {id',
+    'select(.updated_at == .created_at) | {id',
+  ],
   ['the fail records', 'if [ "$fails" != 0 ]; then', 'if false; then'],
   ['the head of a record', ' and $r.head == $head)', ')'],
   ['the write permission', 'write | maintain | admin)', 'write | maintain | admin | read | none)'],
@@ -980,8 +1059,8 @@ export const MUTATIONS = [
   ['the recorder list', ` || ! jq -e --arg login "$login" 'any(.[]; . == $login)' <<< "$recorders" > /dev/null`, ''],
   [
     'the trust of a record',
-    'select(.kind == $kind and (.login as $l | $trusted | any(.[]; . == $l)) and',
-    'select(.kind == $kind and',
+    'select(.kind == $kind and (.login as $l | $trusted | any(.[]; . == $l)))]',
+    'select(.kind == $kind)]',
   ],
   ['the logins of a JSON recorder list', 'all(.[]; type == "string" and test($re))', 'all(.[]; type == "string")'],
   ['the logins of a comma-separated recorder list', 'if all(.[]; test($re)) then', 'if true then'],

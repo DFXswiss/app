@@ -1790,14 +1790,17 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   only an admin sets it, and no file of this repository lists recorders); and that account has write, maintain or admin
   permission on this repository. An unset, empty or malformed variable (one entry that is no login spoils it) lets no
   record count. Any comment of a listed recorder on the release pull request that was edited or posted through an App,
-  whatever it says now, blocks both kinds ("edited record - post a new record comment"): the API shows no earlier body,
-  so an edit may have removed or broken a `fail` record. Then only records newer than the newest such comment count,
-  and a newer record of a kind by a listed recorder clears the block for that kind: post a new comment instead of
-  editing one. The same comment of anyone else counts for nothing, so no stranger can block a release on this public
+  whatever it says now, blocks the passes of both kinds ("edited record - post a new record comment"): the API shows no
+  earlier body, so an edit may have removed or broken a `fail` record. Then a pass counts only when it is newer than the
+  newest such comment, so a newer pass of a kind by a listed recorder clears the block for that kind: post a new
+  comment instead of editing one. The same comment of anyone else counts for nothing, so no stranger can block a release on this public
   repository. A comment of a listed recorder that names the marker where a record does not parse (no JSON object, an
   unknown kind, a result other than `pass` or `fail`, or a head that is no 40-character SHA) blocks the same way
-  ("malformed record - post a new record comment"); a well-formed record of another head is ignored. A `fail` record of
-  a listed recorder blocks the head, whatever passes beside it. Heavy runs count only when started by hand
+  ("malformed record - post a new record comment"); a well-formed record of another head is ignored. Per kind only
+  each recorder's newest clean record for the head counts, so a recorder corrects their own record with a newer one.
+  The kind fails when any recorder's newest record is `fail`, whatever its age (a block gates passes only, never a
+  `fail`), and another recorder's `pass` never overrides it; it passes only when no recorder's newest record is `fail`
+  and at least one recorder's newest record is `pass` and newer than the newest blocking comment. Heavy runs count only when started by hand
   (`workflow_dispatch`) in this repository: a `pull_request` run at the same commit runs its base's workflow file and
   never counts. Residuals: a `fail` record that an account with issues write deletes leaves no trace in the API, and an
   edit within the same second as the comment's creation is invisible (`updated_at` has a resolution of one second); the
