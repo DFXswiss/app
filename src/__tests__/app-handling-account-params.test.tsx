@@ -23,8 +23,9 @@ jest.mock('../hooks/iframe.hook', () => ({
   useIframe: () => ({ isUsedByIframe: false, sendMessage: jest.fn() }),
 }));
 
-import { Router } from '@remix-run/router';
 import { act, render } from '@testing-library/react';
+import type { JSX } from 'react';
+import type { DataRouter as Router } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { AppHandlingContextProvider, AppParams, useAppHandlingContext } from '../contexts/app-handling.context';
 
@@ -252,6 +253,17 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
       await setAuth(result, { isInitialized: true, session: undefined });
 
       expect(storedQueryParams()).toBeUndefined();
+    });
+
+    it('stores nothing when the account changes and no parameters are stored', async () => {
+      localStorage.removeItem(QUERY_PARAMS_KEY);
+      mockAuth = { isInitialized: true, session: { account: 1 } };
+      const result = await renderProvider();
+
+      await setAuth(result, { isInitialized: true, session: { account: 2 } });
+
+      expect(storedQueryParams()).toBeUndefined();
+      expect(ctx.params.invite).toBeUndefined();
     });
 
     it('keeps them while the same account stays signed in', async () => {

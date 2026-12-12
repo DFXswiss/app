@@ -30,7 +30,7 @@
     "@solana/web3.js": "^1.98.2",
     "@sumsub/websdk-react": "^2.3.16",
     "@tatumio/tatum": "^4.2.51",
-    "@trezor/connect-web": "^9.6.4",
+    "@trezor/connect-web": "^10.0.1",
     "@tronweb3/tronwallet-abstract-adapter": "^1.1.9",
     "@tronweb3/tronwallet-adapter-tronlink": "^1.1.12",
     "@tronweb3/tronwallet-adapter-trust": "^1.0.1",
@@ -70,7 +70,7 @@
     "react-icons": "^5.5.0",
     "react-lazy-load-image-component": "^1.6.3",
     "react-qr-code": "^2.0.11",
-    "react-router-dom": "^6.10.0",
+    "react-router-dom": "^7.18.7",
     "react-scripts": "5.0.1",
     "reactflow": "^11.11.4",
     "stream-browserify": "^3.0.0",
@@ -196,7 +196,6 @@
     "@testing-library/jest-dom": "^5.16.5",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^13.5.0",
-    "@trezor/connect": "9.6.4",
     "@types/browser-lang": "^0.1.1",
     "@types/debounce": "^1.2.1",
     "@types/jest": "^27.5.2",
@@ -222,7 +221,8 @@
   "jest": {
     "moduleNameMapper": {
       "^src/(.*)$": "<rootDir>/src/$1",
-      "^maplibre-gl$": "<rootDir>/src/__mocks__/maplibre-gl.ts"
+      "^maplibre-gl$": "<rootDir>/src/__mocks__/maplibre-gl.ts",
+      "^react-router/dom$": "<rootDir>/node_modules/react-router/dist/development/dom-export.js"
     },
     "transform": {
       "^(?!.*\\.(js|jsx|mjs|cjs|ts|tsx|css|json)$)": "<rootDir>/scripts/jest/file-transform.js"
@@ -232,7 +232,7 @@
       "!src/**/*.d.ts"
     ],
     "transformIgnorePatterns": [
-      "node_modules/(?!(@dfx.swiss|@scure|@noble|@solana|bitcoinjs-lib|bitcoinjs-message|tronweb|tweetnacl)/)"
+      "node_modules/(?!(@dfx.swiss|@scure|@noble|@solana|@trezor|bitcoinjs-lib|bitcoinjs-message|tronweb|tweetnacl)/)"
     ],
     "testPathIgnorePatterns": [
       "/node_modules/"
