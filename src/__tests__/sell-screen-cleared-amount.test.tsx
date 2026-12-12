@@ -44,6 +44,7 @@ const usdtPrivate = {
 const bankAccount = { id: 1, iban: 'CH9300762011623852957', preferredCurrency: { name: 'CHF', sellable: true } };
 const bankAccountAlt = { id: 2, iban: 'DE89370400440532013000', preferredCurrency: { name: 'CHF', sellable: true } };
 let mockAssets = [eth];
+let mockAssetsLoading = false;
 let mockSession: { address: string; account?: number } | undefined;
 let mockActiveWallet: string | undefined;
 let mockFlags: string | undefined;
@@ -120,6 +121,7 @@ jest.mock('@dfx.swiss/react', () => ({
       ['Ethereum', mockAssets.filter((a) => a.blockchain === 'Ethereum')],
       ['Bitcoin', mockAssets.filter((a) => a.blockchain === 'Bitcoin')],
     ]),
+    assetsLoading: mockAssetsLoading,
     getAssets: mockGetAssets,
   }),
   useAuthContext: () => ({ session: mockSession, isLoggedIn: mockIsLoggedIn }),
@@ -278,11 +280,11 @@ jest.mock('@dfx.swiss/react-components', () => {
         rules={rules}
         render={({ field }: any) => (
           <div data-testid={`dropdown-${name}`}>
-            {filterFunc?.(items?.[0], undefined)}
-            {filterFunc?.(items?.[0], 'eth')}
-            {balanceFunc?.(items?.[0])}
-            {descriptionFunc?.(items?.[0])}
-            {assetIconFunc?.(items?.[0])}
+            {items?.[0] && filterFunc?.(items[0], undefined)}
+            {items?.[0] && filterFunc?.(items[0], 'eth')}
+            {items?.[0] && balanceFunc?.(items[0])}
+            {items?.[0] && descriptionFunc?.(items[0])}
+            {items?.[0] && assetIconFunc?.(items[0])}
             {(items ?? []).map((item: any) => (
               <button
                 key={labelFunc(item)}
@@ -440,7 +442,7 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
-import SellScreen, { WALLET_SELL_FAILED } from 'src/screens/sell.screen';
+import SellScreen, { WALLET_SELL_FAILED, WALLET_SELL_UNAVAILABLE } from 'src/screens/sell.screen';
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
@@ -495,6 +497,7 @@ describe('SellScreen', () => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     mockAssets = [eth];
+    mockAssetsLoading = false;
     mockSession = undefined;
     mockActiveWallet = undefined;
     mockFlags = undefined;
@@ -2014,6 +2017,28 @@ describe('SellScreen', () => {
       // No address field is set either, so no address choice reaches the app state.
       expect(mockSetParams).not.toHaveBeenCalled();
       expect(mockSwitchBlockchain).not.toHaveBeenCalled();
+    });
+
+    it('says selling is not available when the wallet chain has no sellable asset, once the asset list has loaded', async () => {
+      // BitcoinRegtest/BTC on DEV: buyable, not sellable. No empty form with a disabled asset field.
+      mockAssets = [];
+      mockAssetsLoading = true;
+      const view = renderWallet();
+      await flushQuote();
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+      mockAssetsLoading = false;
+      view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      await flushQuote();
+      expect(screen.getByTestId('wallet-trade-unavailable')).toHaveTextContent(WALLET_SELL_UNAVAILABLE);
+      expect(screen.queryByTestId('input-amount')).not.toBeInTheDocument();
+      expect(mockReceiveFor).not.toHaveBeenCalled();
+    });
+
+    it('keeps the app sell form for an empty asset list outside the wallet page', async () => {
+      mockAssets = [];
+      render(<SellScreen />);
+      await flushQuote();
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
     });
 
     it('leaves layout and session guard to the wallet and opens the bank list as a dialog', async () => {
