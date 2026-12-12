@@ -120,6 +120,7 @@ describe('exactFeatureFlags', () => {
       walletCreateOnError: true,
       walletReload: true,
       walletTradePages: false,
+      languageFromAccount: false,
       walletBitcoinCancel: false,
       lastPasskeyWarning: false,
     };
@@ -144,6 +145,7 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      languageFromAccount: true,
       walletBitcoinCancel: true,
       lastPasskeyWarning: true,
     };
@@ -163,6 +165,7 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      languageFromAccount: true,
       walletBitcoinCancel: true,
       lastPasskeyWarning: true,
     });
@@ -369,6 +372,7 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        languageFromAccount: true,
         lastPasskeyWarning: true,
         passkey: true,
       },
