@@ -1353,8 +1353,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   it does not show the MetaMask row (EVM stays off in the harness), and it does not open the guide on docs.dfx.swiss.
 - **`e2e-stack/specs/passkey-wallet-block.spec.ts`: blocking the last passkey (M-05) with a planted second passkey
   and a rewritten request.**
-  The spec runs in the same stack as `passkey-wallet.spec.ts`; wallet-api runs with `ENVIRONMENT=loc`, where its
-  feature `lastPasskeyConfirmation` is on, so the 409 `LastCredential` refusal, the `lastActive` mark of the
+  The spec runs in the same stack as `passkey-wallet.spec.ts`; wallet-api runs with `ENVIRONMENT=loc` and needs its
+  feature `lastPasskeyConfirmation` on (its value is in wallet-api's configuration of loc), so the 409 `LastCredential` refusal, the `lastActive` mark of the
   credential list and the sheet asking again run against the real wallet-api. Two things are not real. The second
   active passkey of the two-passkey cases is a row the test writes into wallet-api's `passkey_credential` (a copy of
   the first passkey's key under another credential id), because there is no route to add a second passkey (E-27); it
