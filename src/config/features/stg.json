@@ -9,7 +9,7 @@
   "walletPortfolio": false,
   "walletExit": false,
   "hardwareWallets": false,
-  "walletCreateOnError": false,
+  "walletCreateOnError": true,
   "walletReload": false,
   "walletTradePages": false,
   "walletCustomFee": false,
