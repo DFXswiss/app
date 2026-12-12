@@ -137,9 +137,7 @@ async function settle(): Promise<void> {
 }
 
 async function renderPage(startCancel = false) {
-  const view = render(
-    <PasskeyTxDetail id={TXID} onBack={jest.fn()} onUnknown={jest.fn()} startCancel={startCancel} />,
-  );
+  const view = render(<PasskeyTxDetail id={TXID} onBack={jest.fn()} onUnknown={jest.fn()} startCancel={startCancel} />);
   await settle();
   return view;
 }

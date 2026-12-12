@@ -492,6 +492,37 @@ describe('PasskeyTxDetail', () => {
       expect(fact('Transaction ID')).toHaveTextContent('b1');
     });
 
+    it('keeps a page found by its historyId while wallet-api is asked again, and drops it for another id', async () => {
+      open();
+      const view = await renderDetail(IN_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+
+      // A new session token asks wallet-api again; the shown entry stays until the answer is in.
+      const again = deferred<unknown>();
+      mockGetAccount.mockReturnValueOnce(again.promise);
+      await act(async () => {
+        open({ token: 'wallet-token-2' });
+      });
+      expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+      await act(async () =>
+        again.resolve({ addresses: [], history: [{ ...incoming, historyId: IN_ID }], historyComplete: true }),
+      );
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+
+      // Another page id is another entry: the page loads it instead of keeping the one before.
+      const other = deferred<unknown>();
+      mockGetAccount.mockReturnValueOnce(other.promise);
+      await act(async () => {
+        view.rerender(<PasskeyTxDetail id={OUT_ID} onBack={onBack} onUnknown={onUnknown} />);
+      });
+      expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
+      await act(async () =>
+        other.resolve({ addresses: [], history: [{ ...outgoing, historyId: OUT_ID }], historyComplete: true }),
+      );
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
+    });
+
     it('opens no page for an old txid link: it leaves for the wallet home and never looks the txid up', async () => {
       open();
       await renderDetail('in1');
