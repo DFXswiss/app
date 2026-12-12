@@ -31,8 +31,8 @@ export const RELOAD_ENTRY = 'current';
 // wallet-api's session lifetime (WALLET_SESSION_TTL_SECONDS of wallet-api, 12 hours): no entry outlives it, also when
 // the token carries no expiry of its own.
 export const RELOAD_MAX_MS = 12 * 60 * 60 * 1000;
-// When the kept entry ends, in localStorage: no secret, only a time. It lets the app's start and a DFX logout know
-// without loading the wallet package whether this browser keeps an entry at all.
+// When the kept entry ends, in localStorage: no secret, only a time. It lets a DFX logout know without loading the
+// wallet package whether this browser keeps an entry at all (the app's start loads it for sweepDisplay).
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
 // How long a restore waits for each answer of wallet-api. The screen shows only a spinner meanwhile, and the HTTP client
 // has no timeout of its own: a wallet-api that hangs would otherwise hide the login. Past this time the restore counts
@@ -44,14 +44,10 @@ export const RELOAD_VERSION = 2;
 // The display copy of the offline view (passkey-offline.ts, switch `walletOfflineView`): one entry beside the reload
 // entry, only while that entry exists, for its account only. Written after every successful sync of the session this
 // page kept or restored, never merged; removed with the reload entry (every lock, the end of the entry, a refused or
-// unreadable entry), by a newer session, and at the start of the app while the switch is off.
+// unreadable entry), by a newer session, and at every start of the app unless a valid reload entry of the same account
+// exists and both switches are on (no mark of its own: the start removes the key also when nothing is there).
 export const DISPLAY_NAMESPACE = 'wallet-display-cache';
 export const DISPLAY_ENTRY = 'current';
-// That a display copy may exist on the device, in localStorage: no wallet datum, only the mark "1". It is set before
-// the copy is written and cleared once it is removed, so the start of the app knows, without loading the wallet
-// package, that a copy is left without a valid reload entry (a page that ended right after a sign-out, before the
-// queued removal ran; a build with `walletReload` or `walletOfflineView` off) and removes it.
-export const DISPLAY_MARKER = 'dfx.wallet.display.v1';
 
 // The words under the session's reload secret (`innerIv`), and that ciphertext under the browser's key (`key`, `iv`).
 interface SealedWords {
@@ -133,28 +129,9 @@ function writeMarker(expiresAt: number | undefined): void {
   }
 }
 
-function displayMarked(): boolean {
-  try {
-    return window.localStorage.getItem(DISPLAY_MARKER) !== null;
-  } catch {
-    // Unreadable: a copy may exist.
-    return true;
-  }
-}
-
-function markDisplay(kept: boolean): void {
-  try {
-    if (kept) window.localStorage.setItem(DISPLAY_MARKER, '1');
-    else window.localStorage.removeItem(DISPLAY_MARKER);
-  } catch {
-    void 0;
-  }
-}
-
-// Removes the display copy and its mark.
+// Removes the display copy; a missing one is no error.
 async function deleteDisplay(store: KeyValueStore): Promise<void> {
   await store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
-  markDisplay(false);
 }
 
 const RELOAD_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -342,8 +319,9 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
   }
   clearTimeout(endTimer);
   if (own) dropWalletDisplay();
-  // Without a marker of either kind this browser keeps neither an entry nor a display copy.
-  if (marker === undefined && token === undefined && ownToken === undefined && !displayMarked()) return queue;
+  // Without a marker this browser keeps no entry; a display copy left without one goes at the next start of the app
+  // (sweepDisplay).
+  if (marker === undefined && token === undefined && ownToken === undefined) return queue;
   return enqueue(async () => {
     const device = await loadDevice();
     const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined)) as
@@ -400,8 +378,6 @@ export function keepWalletDisplay(session: OpenPasskey, display: WalletDisplay):
   return enqueue(async () => {
     if (keptToken !== session.token || readMarker() === undefined) return;
     const { store } = await loadDevice();
-    // Marked before it is written: a page that ends during the write leaves a mark, and the next start removes the copy.
-    markDisplay(true);
     await store.set(DISPLAY_NAMESPACE, DISPLAY_ENTRY, display);
     if (keptToken !== session.token) await deleteDisplay(store);
   });
@@ -531,11 +507,34 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
 // off it keeps nothing, and an entry an earlier build kept is removed and its session ended at the start.
 let unsubscribe: (() => void) | undefined;
 
+// At every start of the app the display copy goes unless a valid reload entry of its account exists and both switches
+// are on: a copy left without its entry (a page that ended right after a sign-out, before the queued removal ran; a
+// build with a switch off) is not kept. The copy has no mark of its own, so this reads the store every time; removing
+// a key that is not there is harmless.
+export function sweepDisplay(): Promise<void> {
+  return enqueue(async () => {
+    const { store } = await loadDevice();
+    const end = readMarker();
+    const entry = await store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined);
+    const keptAccount =
+      FeatureFlags.walletReload &&
+      FeatureFlags.walletOfflineView &&
+      end !== undefined &&
+      end > Date.now() &&
+      isRecord(entry) &&
+      entry.expiresAt > Date.now()
+        ? entry.accountId
+        : undefined;
+    await dropDisplayUnlessOf(store, keptAccount);
+  });
+}
+
 export function installReloadPersistence(): () => void {
   if (unsubscribe) return unsubscribe;
   if (!FeatureFlags.walletReload) {
-    // An entry or a display copy an earlier build kept goes, and that session ends.
-    if (readMarker() !== undefined || displayMarked()) void forgetOpenPasskey();
+    // An entry an earlier build kept goes, and that session ends; so does any display copy.
+    if (readMarker() !== undefined) void forgetOpenPasskey();
+    void sweepDisplay();
     unsubscribe = () => {
       unsubscribe = undefined;
     };
@@ -551,16 +550,11 @@ export function installReloadPersistence(): () => void {
     void keepOpenPasskey(open);
   });
   const end = readMarker();
-  if (end !== undefined && !(end > Date.now())) {
-    void dropEntry();
-  } else if (end !== undefined) {
-    removeAt(end);
-    // Switch walletOfflineView off: a display copy an earlier build kept goes, the reload entry stays.
-    if (!FeatureFlags.walletOfflineView) void enqueue(async () => deleteDisplay((await loadDevice()).store));
-  } else if (displayMarked()) {
-    // A display copy without a reload entry (the page ended after a sign-out before the queued removal ran) goes.
-    void enqueue(async () => deleteDisplay((await loadDevice()).store));
+  if (end !== undefined) {
+    if (!(end > Date.now())) void dropEntry();
+    else removeAt(end);
   }
+  void sweepDisplay();
   unsubscribe = () => {
     stop();
     clearTimeout(endTimer);

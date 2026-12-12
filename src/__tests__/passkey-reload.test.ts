@@ -56,7 +56,6 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 import { FeatureFlags } from '../config/feature-flags';
 import {
   DISPLAY_ENTRY,
-  DISPLAY_MARKER,
   DISPLAY_NAMESPACE,
   RELOAD_ENTRY,
   RELOAD_MARKER,
@@ -72,6 +71,7 @@ import {
   restoreOpenPasskey,
   restoreWalletDisplay,
   restoreWasUnreachable,
+  sweepDisplay,
   tokenExpiry,
 } from '../components/home/wallet/passkey-reload';
 import {
@@ -985,17 +985,22 @@ describe('passkey-reload', () => {
       setOpenPasskey(prfSession());
       await settle();
       expect(mockStore.set).not.toHaveBeenCalled();
-      expect(mockDeviceLoads).toBe(0);
+      // The start only removes a display copy (sweepDisplay); it reads no reload entry for a restore.
+      expect(mockStore.delete).toHaveBeenCalledWith(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+      expect(mockStore.delete).not.toHaveBeenCalledWith(RELOAD_NAMESPACE, RELOAD_ENTRY);
       off();
       FeatureFlags.walletReload = true;
       installReloadPersistence();
     });
 
-    it('does nothing without a marker', async () => {
+    it('only removes a display copy without a marker', async () => {
       installReloadPersistence()();
       installReloadPersistence();
       await settle();
-      expect(mockDeviceLoads).toBe(0);
+      expect(mockStore.set).not.toHaveBeenCalled();
+      expect(mockStore.delete).toHaveBeenCalledWith(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+      expect(mockStore.delete).not.toHaveBeenCalledWith(RELOAD_NAMESPACE, RELOAD_ENTRY);
+      expect(mockLogout).not.toHaveBeenCalled();
     });
 
     it('works without localStorage', async () => {
@@ -1226,15 +1231,20 @@ describe('passkey-reload', () => {
       installReloadPersistence();
     });
 
-    it('marks that a copy exists while it is kept, and clears the mark when it goes', async () => {
+    it('keeps no mark of its own in localStorage', async () => {
       const session = await keptSession();
-      expect(window.localStorage.getItem(DISPLAY_MARKER)).toBeNull();
+      const before = JSON.stringify({ ...window.localStorage });
       await keepWalletDisplay(session, copy());
-      expect(window.localStorage.getItem(DISPLAY_MARKER)).toBe('1');
-      // The mark holds nothing of the wallet.
-      expect(JSON.stringify({ ...window.localStorage })).not.toContain('account-1');
-      await forgetOpenPasskey();
-      expect(window.localStorage.getItem(DISPLAY_MARKER)).toBeNull();
+      expect(JSON.stringify({ ...window.localStorage })).toBe(before);
+    });
+
+    it('keeps at the start the copy of a valid reload entry of its account', async () => {
+      installReloadPersistence()();
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      installReloadPersistence();
+      await sweepDisplay();
+      expect(storedDisplay()).toEqual(copy());
     });
 
     it('removes at the start a copy left without its reload entry (the page ended after a sign-out)', async () => {
@@ -1243,12 +1253,33 @@ describe('passkey-reload', () => {
       await keepWalletDisplay(session, copy());
       // The sign-out cleared the reload marker at once; the page ended before the queued removal ran.
       window.localStorage.removeItem(RELOAD_MARKER);
-      mockDeviceLoads = 0;
       installReloadPersistence();
-      await settle(() => storedDisplay() === undefined);
+      await sweepDisplay();
       expect(storedDisplay()).toBeUndefined();
-      expect(window.localStorage.getItem(DISPLAY_MARKER)).toBeNull();
-      expect(mockDeviceLoads).toBeGreaterThan(0);
+      // The reload entry without its marker is left to the next restore, which ends its session.
+      expect(stored()).toBeDefined();
+    });
+
+    it('removes at the start a copy whose reload entry is gone, ended, unreadable or of another account', async () => {
+      await keptSession();
+      const entry = stored() as Record<string, unknown>;
+      mockStoreData.set(DISPLAY, copy());
+      mockStoreData.delete(ENTRY);
+      await sweepDisplay();
+      expect(storedDisplay()).toBeUndefined();
+
+      for (const left of [{ ...entry, expiresAt: Date.now() - 1 }, { v: 0 }, { ...entry, accountId: 'account-2' }]) {
+        mockStoreData.set(ENTRY, left);
+        mockStoreData.set(DISPLAY, copy());
+        await sweepDisplay();
+        expect(storedDisplay()).toBeUndefined();
+      }
+
+      mockStoreData.set(ENTRY, entry);
+      mockStoreData.set(DISPLAY, copy());
+      window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1));
+      await sweepDisplay();
+      expect(storedDisplay()).toBeUndefined();
     });
 
     it('removes at the start a copy left without its reload entry while the switch walletReload is off', async () => {
@@ -1260,36 +1291,17 @@ describe('passkey-reload', () => {
       installReloadPersistence();
       await settle(() => storedDisplay() === undefined);
       expect(storedDisplay()).toBeUndefined();
-      expect(window.localStorage.getItem(DISPLAY_MARKER)).toBeNull();
       installReloadPersistence()();
       FeatureFlags.walletReload = true;
       installReloadPersistence();
     });
 
-    it('counts an unreadable mark as a copy that may exist, and a mark it cannot write as none', async () => {
-      const getItem = Storage.prototype.getItem;
-      const read = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key: string) {
-        if (key === DISPLAY_MARKER) throw new Error('denied');
-        return getItem.call(this, key);
-      });
+    it('removes at the start a copy whose reload entry cannot be read', async () => {
+      await keptSession();
       mockStoreData.set(DISPLAY, copy());
-      mockDeviceLoads = 0;
-      await forgetOpenPasskey();
-      expect(mockDeviceLoads).toBe(1);
+      mockStore.get.mockRejectedValueOnce(new Error('store'));
+      await sweepDisplay();
       expect(storedDisplay()).toBeUndefined();
-      read.mockRestore();
-
-      const setItem = Storage.prototype.setItem;
-      const write = jest
-        .spyOn(Storage.prototype, 'setItem')
-        .mockImplementation(function (this: Storage, key: string, value: string) {
-          if (key === DISPLAY_MARKER) throw new Error('denied');
-          setItem.call(this, key, value);
-        });
-      const session = await keptSession();
-      await keepWalletDisplay(session, copy());
-      expect(storedDisplay()).toEqual(copy());
-      write.mockRestore();
     });
 
     describe('restoreWalletDisplay', () => {
