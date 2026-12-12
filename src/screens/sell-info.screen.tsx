@@ -35,6 +35,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { useEffect, useState } from 'react';
+import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
 import { useWalletContext } from 'src/contexts/wallet.context';
 import { useCountdown } from 'src/hooks/countdown.hook';
@@ -52,7 +53,7 @@ export default function SellInfoScreen(): JSX.Element {
   useAddressGuard();
 
   const { allowedCountries, translate } = useSettingsContext();
-  const { bankAccounts, createAccount } = useBankAccountContext();
+  const { bankAccounts } = useBankAccountContext();
   const { getAccount } = useBankAccount();
   const {
     assetIn,
@@ -76,10 +77,10 @@ export default function SellInfoScreen(): JSX.Element {
   const [isLoading, setIsLoading] = useState(true);
   const [paymentInfo, setPaymentInfo] = useState<Sell>();
   const [showsCompletion, setShowsCompletion] = useState(false);
+  const [confirmedPaymentInfo, setConfirmedPaymentInfo] = useState<Sell>();
   const [asset, setAsset] = useState<Asset>();
   const [currency, setCurrency] = useState<Fiat>();
   const [bankAccount, setBankAccount] = useState<BankAccount>();
-  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
   const [customAmountError, setCustomAmountError] = useState<string>();
   const [errorMessage, setErrorMessage] = useState<string>();
   const [kycError, setKycError] = useState<TransactionError>();
@@ -98,26 +99,28 @@ export default function SellInfoScreen(): JSX.Element {
     if (!currency) setCurrency(getCurrency(currencies, assetOut));
   }, [assetOut, getCurrency, currencies]);
 
+  // The `bank-account` link parameter is unsigned: an IBAN that is not on the account is added only after the
+  // customer confirms it (BankAccountParamConfirmation below), never by the link alone (SEC-077).
   useEffect(() => {
     if (bankAccountParam && bankAccounts !== undefined) {
       const account = getAccount(bankAccounts, bankAccountParam);
       if (account) {
         setBankAccount(account);
-      } else if (!isCreatingAccount) {
+      } else {
         const ibanIsValid = Validations.Iban(allowedCountries).validate(bankAccountParam);
-        if (ibanIsValid !== true) {
-          setErrorMessage(`Invalid IBAN: ${ibanIsValid}`);
-          return;
-        }
-
-        setIsCreatingAccount(true);
-        createAccount({ iban: bankAccountParam })
-          .then(setBankAccount)
-          .catch((error) => setErrorMessage(`Failed to create bank account: ${error.message}`))
-          .finally(() => setIsCreatingAccount(false));
+        if (ibanIsValid !== true) setErrorMessage(`Invalid IBAN: ${ibanIsValid}`);
       }
     }
   }, [bankAccountParam, getAccount, bankAccounts, allowedCountries]);
+
+  const bankAccountParamToConfirm =
+    !bankAccount &&
+    bankAccountParam &&
+    bankAccounts !== undefined &&
+    !getAccount(bankAccounts, bankAccountParam) &&
+    Validations.Iban(allowedCountries).validate(bankAccountParam) === true
+      ? bankAccountParam
+      : undefined;
 
   useEffect(() => {
     if (!paymentInfo || isLoading) return;
@@ -129,6 +132,7 @@ export default function SellInfoScreen(): JSX.Element {
       getTransactionByRequestId(paymentInfo.id)
         .then((tx) => {
           setSellTxId(tx.inputTxId);
+          setConfirmedPaymentInfo(paymentInfo);
           setShowsCompletion(true);
           clearInterval(checkTransactionInterval);
         })
@@ -143,8 +147,8 @@ export default function SellInfoScreen(): JSX.Element {
   }, [paymentInfo, isLoading]);
 
   useEffect(() => {
-    if (remainingSeconds <= 1) fetchData();
-  }, [remainingSeconds]);
+    if (remainingSeconds <= 1 && !isProcessing && !showsCompletion) fetchData();
+  }, [remainingSeconds, isProcessing]);
 
   useEffect(() => fetchData(), [asset, currency, bankAccount, amountIn, amountOut]);
 
@@ -166,8 +170,8 @@ export default function SellInfoScreen(): JSX.Element {
     };
     if (amountIn) {
       request.amount = +amountIn;
-    } else if (amountOut) {
-      request.targetAmount = +amountOut;
+    } else {
+      request.targetAmount = Number(amountOut);
     }
 
     setIsLoading(true);
@@ -182,6 +186,9 @@ export default function SellInfoScreen(): JSX.Element {
   }
 
   function validateSell(sell: Sell): Sell | undefined {
+    setCustomAmountError(undefined);
+    setKycError(undefined);
+
     switch (sell.error) {
       case TransactionError.AMOUNT_TOO_LOW:
         setCustomAmountError(
@@ -218,22 +225,20 @@ export default function SellInfoScreen(): JSX.Element {
         return undefined;
     }
 
-    setCustomAmountError(undefined);
-    setKycError(undefined);
-
     return sell;
   }
 
   async function handleNext(paymentInfo: Sell): Promise<void> {
-    setIsProcessing(true);
-
     if (canSendTransaction() && !activeWallet) {
       closeServices({ type: CloseType.SELL, isComplete: false, sell: paymentInfo }, false);
       return;
     }
 
+    setIsProcessing(true);
+
     try {
       if (canSendTransaction()) await sendTransaction(paymentInfo).then(setSellTxId);
+      setConfirmedPaymentInfo(paymentInfo);
       setShowsCompletion(true);
     } finally {
       setIsProcessing(false);
@@ -252,8 +257,8 @@ export default function SellInfoScreen(): JSX.Element {
 
   return (
     <>
-      {showsCompletion && paymentInfo ? (
-        <SellCompletion paymentInfo={paymentInfo} navigateOnClose={false} txId={sellTxId} />
+      {showsCompletion && confirmedPaymentInfo ? (
+        <SellCompletion paymentInfo={confirmedPaymentInfo} navigateOnClose={false} txId={sellTxId} />
       ) : errorMessage ? (
         <StyledVerticalStack center className="text-center">
           <ErrorHint message={errorMessage} />
@@ -266,8 +271,6 @@ export default function SellInfoScreen(): JSX.Element {
             color={StyledButtonColor.STURDY_WHITE}
           />
         </StyledVerticalStack>
-      ) : !paymentInfo ? (
-        <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : customAmountError ? (
         <>
           <StyledInfoText invertedIcon>{customAmountError}</StyledInfoText>
@@ -279,6 +282,10 @@ export default function SellInfoScreen(): JSX.Element {
         </>
       ) : kycError ? (
         <QuoteErrorHint type={TransactionType.SELL} error={kycError} />
+      ) : bankAccountParamToConfirm ? (
+        <BankAccountParamConfirmation iban={bankAccountParamToConfirm} onConfirmed={setBankAccount} />
+      ) : !paymentInfo ? (
+        <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : (
         bankAccount &&
         paymentInfo && (

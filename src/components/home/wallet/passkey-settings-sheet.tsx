@@ -1,0 +1,303 @@
+import { useEffect, useRef, type JSX } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import { useNavigation } from '../../../hooks/navigation.hook';
+import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
+import PasskeySheet from './passkey-sheet';
+
+interface PasskeySettingsSheetProps {
+  busy: boolean;
+  currency: WalletCurrency;
+  onCurrencyChange: (currency: WalletCurrency) => void;
+  note?: string;
+  noteKind?: 'message' | 'refresh' | 'status' | 'diagnostics';
+  onWords: () => void;
+  // Only while the switch walletExit is on: opens "Open your wallet outside DFX" (M-04).
+  onExit?: () => void;
+  // Further wallets (switch walletManagement); without it the row is not shown.
+  onWallets?: () => void;
+  // Only for a password wallet (a passkey without PRF): opens the password change.
+  onPassword?: () => void;
+  onRefresh: () => void;
+  onStatus: () => void;
+  onDiagnostics: () => void;
+  onAnotherPasskey: () => void;
+  onSignOut: () => void;
+  // DFX Ultra; without it (switch `ultra` off) the entry is not shown.
+  onUltra?: () => void;
+  onRevoke: () => void;
+  onCancel: () => void;
+  onClose: () => void;
+}
+
+const icons = {
+  key: 'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8-8M16 7l2 2M14 9l2 2',
+  words: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
+  exit: 'M14 4h6v6M20 4l-9 9M10 5H5v14h14v-5',
+  wallets: 'M3 7h18v12H3zM3 7l3-3h12l3 3M16 13h2',
+  refresh: 'M20 12a8 8 0 11-2.3-5.6M20 4v4h-4',
+  status: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 8h.01M11 12h1v4h1',
+  diagnostic: 'M4 12h3l2-6 4 12 2-6h5',
+  another: 'M16 17l5-5-5-5M21 12H9M12 21H5a2 2 0 01-2-2V5a2 2 0 012-2h7',
+  signOut: 'M7 11V8a5 5 0 0110 0v3M5 11h14v10H5zM12 15v2',
+  revoke: 'M12 3a9 9 0 110 18 9 9 0 010-18zM5.6 5.6l12.8 12.8',
+  ultra: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
+  hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
+};
+
+function Icon({ path, danger = false }: { path: string; danger?: boolean }): JSX.Element {
+  return (
+    <span
+      className={`grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-white ${danger ? 'text-dfxRedBlue-400' : 'text-dfxBlue-800'}`}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        className="h-5 w-5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d={path} />
+      </svg>
+    </span>
+  );
+}
+
+function Chevron(): JSX.Element {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-[18px] w-[18px] shrink-0 text-dfxBlue-400"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): JSX.Element {
+  const { translate, availableLanguages, language, changeLanguage } = useSettingsContext();
+  const { navigate } = useNavigation();
+  const t = (key: string) => translate('screens/home', key);
+  const choices = 'flex flex-wrap px-4 pb-3';
+  const choice = (selected: boolean) =>
+    `min-h-11 flex-1 rounded-[12px] border-0 px-2 text-sm font-semibold leading-[1.43] focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 ${
+      selected ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'
+    }`;
+  const row =
+    'flex min-h-[60px] w-full items-center gap-3 border-0 border-dfxGray-400 px-4 py-3 text-left [&+button]:border-t focus-visible:outline focus-visible:outline-2';
+  const text = 'min-w-0 flex-1 text-base font-medium';
+  const sub = 'block text-sm font-normal leading-[1.43] text-dfxBlue-400';
+  const group = 'mb-2 mt-6 text-sm font-semibold leading-[1.43] text-dfxGray-800';
+  const card = 'overflow-hidden rounded-[16px] bg-dfxGray-300';
+  const button =
+    'min-h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+  const refreshResult = props.noteKind === 'refresh';
+  const diagnosticsResult = props.noteKind === 'diagnostics';
+  const statusResult = props.noteKind === 'status';
+  const alertText = props.note && !refreshResult && !diagnosticsResult && !statusResult ? props.note : undefined;
+  // The error of a failed action sits at the top of the sheet while its button may be far below (Reload data on a
+  // phone), so a new sentence is scrolled into view, as in the words sheet; scroll-mt keeps it clear of the sticky
+  // title (84px, see passkey-words-sheet.tsx).
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (alertText) alertRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [alertText]);
+  return (
+    <PasskeySheet title={t('Settings')} onClose={props.onClose} busy={props.busy}>
+      <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4">
+        <Icon path={icons.key} />
+        <div>
+          <b className="block text-base font-semibold">{t('Passkey on this device')}</b>
+          <span className="mt-1 inline-flex rounded-[6px] bg-dfxGreen-50 px-2 py-1 text-xs font-semibold leading-[1.33] text-dfxGreen-300">
+            {t('Unlocked')}
+          </span>
+        </div>
+      </div>
+      {alertText && (
+        <p ref={alertRef} role="alert" className="my-3 scroll-mt-[84px] break-words text-dfxRedBlue-400">
+          {t(alertText)}
+        </p>
+      )}
+      <h3 className={group}>{t('Display')}</h3>
+      <div className={card}>
+        <p id="passkey-settings-currency" className="px-4 pb-2 pt-3 text-base font-medium">
+          {t('Currency')}
+        </p>
+        <div role="group" aria-labelledby="passkey-settings-currency" className={choices}>
+          {WALLET_CURRENCIES.map((symbol) => (
+            <button
+              key={symbol}
+              aria-pressed={props.currency === symbol}
+              className={choice(props.currency === symbol)}
+              onClick={() => props.onCurrencyChange(symbol)}
+            >
+              {symbol}
+            </button>
+          ))}
+        </div>
+        <p id="passkey-settings-language" className="px-4 pb-2 pt-1 text-base font-medium">
+          {t('Language')}
+        </p>
+        <div role="group" aria-labelledby="passkey-settings-language" className={choices}>
+          {availableLanguages.map((item) => (
+            <button
+              key={item.id}
+              lang={item.symbol.toLowerCase()}
+              aria-pressed={language?.id === item.id}
+              className={choice(language?.id === item.id)}
+              onClick={() => changeLanguage(item)}
+            >
+              {item.foreignName || item.name}
+            </button>
+          ))}
+        </div>
+      </div>
+      {props.onWallets && (
+        <>
+          <h3 className={group}>{t('Wallets')}</h3>
+          <div className={card}>
+            <button className={row} disabled={props.busy} onClick={props.onWallets}>
+              <Icon path={icons.wallets} />
+              <span className={text}>
+                {t('Manage wallets')}
+                <small className={sub}>{t('Add addresses, extended public keys and private keys')}</small>
+              </span>
+              <Chevron />
+            </button>
+          </div>
+        </>
+      )}
+      <h3 className={group}>{t('Security')}</h3>
+      <div className={card}>
+        <button className={row} disabled={props.busy} onClick={props.onWords}>
+          <Icon path={icons.words} />
+          <span className={text}>{t('Export recovery phrase')}</span>
+          <Chevron />
+        </button>
+        {props.onExit && (
+          <button className={row} disabled={props.busy} onClick={props.onExit}>
+            <Icon path={icons.exit} />
+            <span className={text}>
+              {t('Open your wallet outside DFX')}
+              <small className={sub}>{t('Standard wallets and watch-only')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
+        {props.onPassword && (
+          <button className={row} disabled={props.busy} onClick={props.onPassword}>
+            <Icon path={icons.key} />
+            <span className={text}>{t('Change password')}</span>
+            <Chevron />
+          </button>
+        )}
+        {props.onUltra && (
+          <button className={row} aria-label={t('DFX Ultra')} disabled={props.busy} onClick={props.onUltra}>
+            <Icon path={icons.ultra} />
+            <span className={text}>
+              {t('DFX Ultra')}
+              <small className={sub}>{t('High-security wallet with 2 of 3 keys')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
+        {/* Switch hardwareWallets: without it there is no entry, as there is no route. */}
+        {FeatureFlags.hardwareWallets && (
+          <button className={row} disabled={props.busy} onClick={() => navigate('/wallet/hardware')}>
+            <Icon path={icons.hardware} />
+            <span className={text}>
+              {t('Hardware wallets')}
+              <small className={sub}>{t('Ledger, Trezor and BitBox02')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
+      </div>
+      <h3 className={group}>{t('Help')}</h3>
+      <div className={card}>
+        <button className={row} aria-label={t('Reload data')} disabled={props.busy} onClick={props.onRefresh}>
+          <Icon path={icons.refresh} />
+          <span className={text}>
+            {t('Reload data')}
+            {refreshResult && (
+              <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
+                {props.note}
+              </small>
+            )}
+          </span>
+          <Chevron />
+        </button>
+        <button className={row} aria-label={t('Check passkey status')} disabled={props.busy} onClick={props.onStatus}>
+          <Icon path={icons.status} />
+          <span className={text}>
+            {t('Check passkey status')}
+            {statusResult && (
+              <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
+                {props.note}
+              </small>
+            )}
+          </span>
+          <Chevron />
+        </button>
+        <button
+          className={row}
+          aria-label={t('Record a diagnostic')}
+          disabled={props.busy}
+          onClick={props.onDiagnostics}
+        >
+          <Icon path={icons.diagnostic} />
+          <span className={text}>
+            {t('Record a diagnostic')}
+            {diagnosticsResult && (
+              <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
+                {t('Diagnostic recorded.')}
+              </small>
+            )}
+          </span>
+          <Chevron />
+        </button>
+        <button
+          className={row}
+          aria-label={t('Use another passkey')}
+          disabled={props.busy}
+          onClick={props.onAnotherPasskey}
+        >
+          <Icon path={icons.another} />
+          <span className={text}>
+            {t('Use another passkey')}
+            <small className={sub}>{t('You will sign in again')}</small>
+          </span>
+          <Chevron />
+        </button>
+        <button className={row} aria-label={t('Sign out')} disabled={props.busy} onClick={props.onSignOut}>
+          <Icon path={icons.signOut} />
+          <span className={text}>
+            {t('Sign out')}
+            <small className={sub}>{t('Locks the wallet. Your passkey opens it again.')}</small>
+          </span>
+          <Chevron />
+        </button>
+      </div>
+      <h3 className={group}>{t('Danger zone')}</h3>
+      <div className={card}>
+        <button className={`${row} text-dfxRedBlue-400`} disabled={props.busy} onClick={props.onRevoke}>
+          <Icon path={icons.revoke} danger />
+          <span className={text}>{t('Block passkey')}</span>
+          <Chevron />
+        </button>
+      </div>
+      <button className={`${button} mt-5`} disabled={props.busy} onClick={props.onCancel}>
+        {t('Close')}
+      </button>
+    </PasskeySheet>
+  );
+}

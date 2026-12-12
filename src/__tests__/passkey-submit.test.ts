@@ -1,0 +1,119 @@
+// passkey-host names the relying parties of the package; the texts read here need nothing else of it.
+jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
+
+import {
+  PAYMENT_MAY_HAVE_BEEN_SENT,
+  PAYMENT_REFUSED,
+  paymentFailure,
+  paymentRefusal,
+  refusalDetail,
+  submitFailureCode,
+  walletAnswerText,
+} from '../components/home/wallet/passkey-submit';
+import { PASSKEY_ERROR_FALLBACK } from '../components/home/wallet/passkey-error-text';
+
+// A BitcoinSubmitError of the package: its code, and wallet-api's refusal when wallet-api sent one.
+function submitError(code: string, refusal?: unknown): Error {
+  return Object.assign(new Error('submit failed'), { code, ...(refusal === undefined ? {} : { refusal }) });
+}
+
+// The ApiException of a refused prepare or outcome request, with the fields wallet-api's catalog adds.
+function apiAnswer(fields: Record<string, unknown>): Error {
+  return Object.assign(new Error(String(fields.code ?? 'x')), { statusCode: 422, ...fields });
+}
+
+describe('passkey submit failure', () => {
+  it('reads the two documented submit codes and nothing else', () => {
+    expect(submitFailureCode(submitError('submit-unknown'))).toBe('submit-unknown');
+    expect(submitFailureCode(submitError('submit-refused'))).toBe('submit-refused');
+    expect(submitFailureCode(submitError('txid-mismatch'))).toBeUndefined();
+    expect(submitFailureCode(new Error('Broadcast failed'))).toBeUndefined();
+    expect(submitFailureCode({ code: 404 })).toBeUndefined();
+    expect(submitFailureCode(null)).toBeUndefined();
+    expect(submitFailureCode(undefined)).toBeUndefined();
+    expect(submitFailureCode('submit-unknown')).toBeUndefined();
+  });
+
+  it("names the reason of a refused submit by the text of wallet-api's code, never its raw message", () => {
+    const refused = (cause: unknown) => Object.assign(new Error('wallet-api refused the transaction'), { cause });
+    const coded = (code: string, statusCode: number) => Object.assign(new Error(code), { statusCode, code });
+    expect(refusalDetail(refused(coded('PrepareExpired', 410)))).toBe(
+      'This payment has expired. Nothing was sent. Please start it again.',
+    );
+    expect(refusalDetail(refused(coded('TransactionInvalid', 400)))).toBeUndefined();
+    expect(refusalDetail(refused(new Error('PrepareExpired')))).toBeUndefined();
+    expect(refusalDetail(refused(new Error('  ')))).toBeUndefined();
+    expect(refusalDetail(refused('PrepareExpired'))).toBeUndefined();
+    expect(refusalDetail(new Error('no cause'))).toBeUndefined();
+    expect(refusalDetail(null)).toBeUndefined();
+    expect(refusalDetail('refused')).toBeUndefined();
+  });
+
+  it("reads wallet-api's refusal from a submit error or from a refused request, only with both fields", () => {
+    const refusal = { statusCode: 409, code: 'PaymentUnresolved', userMessage: 'Wait.', retryable: true };
+    expect(paymentRefusal(submitError('submit-refused', refusal))).toEqual({ userMessage: 'Wait.', retryable: true });
+    expect(paymentRefusal(apiAnswer({ code: 'AmountInvalid', userMessage: 'Bad amount.', retryable: false }))).toEqual({
+      userMessage: 'Bad amount.',
+      retryable: false,
+    });
+    expect(paymentRefusal(apiAnswer({ code: 'SessionInvalid' }))).toBeUndefined();
+    expect(paymentRefusal(apiAnswer({ userMessage: 'x' }))).toBeUndefined();
+    expect(paymentRefusal(apiAnswer({ userMessage: '  ', retryable: true }))).toBeUndefined();
+    expect(paymentRefusal(submitError('submit-refused', 'refused'))).toBeUndefined();
+    expect(paymentRefusal(null)).toBeUndefined();
+    expect(paymentRefusal('refused')).toBeUndefined();
+  });
+
+  it('offers the kept signed payment again when the outcome is not known', () => {
+    expect(paymentFailure(submitError('submit-unknown'))).toEqual({ text: PAYMENT_MAY_HAVE_BEEN_SENT, retry: true });
+    // Also when it carries a refusal (a retryable one that outlasted the attempts): the outcome stays unknown, so the
+    // same payment is offered again, and the text is wallet-api's sentence, as the package asks.
+    expect(paymentFailure(submitError('submit-unknown', { userMessage: 'Busy.', retryable: true }))).toEqual({
+      text: 'Busy.',
+      retry: true,
+    });
+    // A final refusal on the last attempt does not end the offer: the outcome of the earlier attempt is still unknown.
+    expect(paymentFailure(submitError('submit-unknown', { userMessage: 'Wait.', retryable: false }))).toEqual({
+      text: 'Wait.',
+      retry: true,
+    });
+  });
+
+  it("shows wallet-api's sentence for a refused submit and retries only where wallet-api allows it", () => {
+    expect(paymentFailure(submitError('submit-refused', { userMessage: 'Wait.', retryable: true }))).toEqual({
+      text: 'Wait.',
+      retry: true,
+    });
+    expect(paymentFailure(submitError('submit-refused', { userMessage: 'Expired.', retryable: false }))).toEqual({
+      text: 'Expired.',
+      retry: false,
+    });
+    // A code outside wallet-api's catalog (for example 401 SessionInvalid): the refused title, no retry.
+    expect(paymentFailure(submitError('submit-refused'))).toEqual({ text: PAYMENT_REFUSED, retry: false });
+  });
+
+  it('never offers to submit again for a refused request that holds no signed payment', () => {
+    expect(paymentFailure(apiAnswer({ code: 'PaymentUnresolved', userMessage: 'Wait.', retryable: true }))).toEqual({
+      text: 'Wait.',
+      retry: false,
+    });
+  });
+
+  it('shows no code: an answer without a sentence gets the text of its code, an error of this device its own text', () => {
+    expect(paymentFailure(apiAnswer({ code: 'BadRequest' }))).toEqual({ text: PASSKEY_ERROR_FALLBACK, retry: false });
+    expect(paymentFailure(new Error('Open your passkey wallet first.'))).toEqual({
+      text: 'Open your passkey wallet first.',
+      retry: false,
+    });
+    expect(paymentFailure(null)).toEqual({ text: PASSKEY_ERROR_FALLBACK, retry: false });
+  });
+
+  it("reads the text of a refused request that is no payment from wallet-api's sentence, never its code", () => {
+    const sentence = 'Your wallet was refreshed too often. Please try again in a minute.';
+    expect(walletAnswerText(apiAnswer({ code: 'AccountRateLimited', userMessage: sentence, retryable: true }))).toBe(
+      sentence,
+    );
+    expect(walletAnswerText(apiAnswer({ code: 'BadRequest' }))).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(walletAnswerText(new Error('Open your passkey wallet first.'))).toBe('Open your passkey wallet first.');
+  });
+});

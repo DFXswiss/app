@@ -1,43 +1,80 @@
-import { PropsWithChildren, useEffect, useRef, useState } from 'react';
+import { MouseEvent, PropsWithChildren, ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { MdOutlineClose } from 'react-icons/md';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import { useSettingsContext } from 'src/contexts/settings.context';
 
-interface ModalProps extends PropsWithChildren {
+// The one overlay of this app (CONTRIBUTING.md, "Overlays"). Every overlay goes through it, and it owns what every
+// overlay needs, so a caller cannot forget it: an opaque surface (nothing of the page behind shows through), a
+// visible close control, Escape, and for a dialog a click on the backdrop. `onClose` is therefore required.
+// src/__tests__/overlay-contract.test.ts refuses a hand-made overlay elsewhere in src/.
+interface ModalBaseProps extends PropsWithChildren {
   isOpen: boolean;
-  onClose?: () => void;
-  variant?: 'fullscreen' | 'dialog';
+  // The way back. Called by the close button, Escape and (dialog) a click on the backdrop.
+  onClose: () => void;
+  // false while an action runs that must not be left: the close button is disabled, Escape and the backdrop do
+  // nothing. The control stays visible.
+  closable?: boolean;
   className?: string;
   maxWidthClass?: string;
+  // Shown in the header row, before the close control.
+  title?: ReactNode;
 }
+
+// A dialog is announced as one and needs its accessible name. A full-screen overlay lies below the app header, which
+// names the page; with a label it is announced as a dialog of that name, without one as part of the page.
+// The open Modals, in the order they opened.
+const openModals: object[] = [];
+
+type ModalProps = ModalBaseProps &
+  ({ variant: 'dialog'; label: string } | { variant?: 'fullscreen'; label?: string });
 
 export function Modal({
   isOpen,
   onClose,
+  closable = true,
   children,
   variant = 'fullscreen',
   className = '',
   maxWidthClass = 'max-w-screen-md',
+  label,
+  title,
 }: ModalProps): JSX.Element | null {
   const [mounted, setMounted] = useState(false);
   const [topOffset, setTopOffset] = useState(0);
   const { modalRootRef, rootRef } = useLayoutContext();
+  // The settings context is absent in some isolated renders; the close control keeps an English name there.
+  const settings = useSettingsContext() as ReturnType<typeof useSettingsContext> | undefined;
   const observerRef = useRef<ResizeObserver>();
+  const centringRef = useRef<HTMLDivElement>(null);
+  const pressBesideRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
     return () => setMounted(false);
   }, []);
 
+  const closeRef = useRef({ onClose, closable });
+  closeRef.current = { onClose, closable };
+
+  // Only the most recently opened Modal answers Escape: a dialog opened from another one closes alone, and the one
+  // below keeps its state.
   useEffect(() => {
     if (!isOpen) return;
+    const entry = {};
+    openModals.push(entry);
 
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && onClose) onClose();
+      if (event.key !== 'Escape' || openModals[openModals.length - 1] !== entry) return;
+      if (closeRef.current.closable) closeRef.current.onClose();
     };
 
     document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, onClose]);
+    return () => {
+      document.removeEventListener('keydown', handleEscape);
+      openModals.splice(openModals.indexOf(entry), 1);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || variant !== 'fullscreen' || !modalRootRef?.current) return;
@@ -62,14 +99,56 @@ export function Modal({
     return null;
   }
 
+  // The header row: an optional title, and the close control at its end, above the content so nothing covers it.
+  const closeControl = (
+    <div className="dfx-modal-header flex items-center gap-2">
+      <div className="min-w-0 flex-1 text-left">{title}</div>
+      <button
+        type="button"
+        data-testid="modal-close"
+        aria-label={settings?.translate('general/actions', 'Close') ?? 'Close'}
+        className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-dfxBlue-800 hover:bg-dfxGray-300 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+        disabled={!closable}
+        onClick={onClose}
+      >
+        <MdOutlineClose className="text-2xl" aria-hidden="true" />
+      </button>
+    </div>
+  );
+
   if (variant === 'dialog') {
+    // Beside the surface lies the backdrop or the centring layer that fills it. Only a click that also began there
+    // closes: a text selection that starts in a field and ends beside the card sends its click to the common ancestor,
+    // the centring layer, and must not discard the input.
+    const isBeside = (e: MouseEvent<HTMLDivElement>) =>
+      e.target === e.currentTarget || e.target === centringRef.current;
+    const notePress = (e: MouseEvent<HTMLDivElement>) => {
+      pressBesideRef.current = isBeside(e);
+    };
+    const closeOnBackdrop = (e: MouseEvent<HTMLDivElement>) => {
+      const pressBeside = pressBesideRef.current;
+      pressBesideRef.current = false;
+      if (closable && pressBeside && isBeside(e)) onClose();
+    };
+
     return createPortal(
       <div
-        className={`fixed inset-0 z-50 bg-black/40 overflow-y-auto ${className}`}
-        onClick={(e) => e.target === e.currentTarget && onClose?.()}
+        className={`dfx-wallet-modal-backdrop fixed inset-0 z-50 bg-black/40 overflow-y-auto ${className}`}
+        data-testid="modal-backdrop"
+        onMouseDown={notePress}
+        onClick={closeOnBackdrop}
       >
-        <div className="flex min-h-full items-center justify-center p-4">
-          <div className={`w-full ${maxWidthClass} flex flex-col`}>{children}</div>
+        <div ref={centringRef} className="flex min-h-full items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={label}
+            data-testid="modal-surface"
+            className={`dfx-wallet-modal-surface dfx-modal-dialog-surface relative w-full ${maxWidthClass} flex flex-col rounded-lg bg-white text-dfxBlue-800 shadow-xl`}
+          >
+            <div className="py-2 pl-4 pr-2">{closeControl}</div>
+            {children}
+          </div>
         </div>
       </div>,
       rootRef.current,
@@ -78,11 +157,21 @@ export function Modal({
 
   return createPortal(
     <div
-      className={`fixed left-0 right-0 bottom-0 z-50 bg-white overflow-y-auto ${className}`}
+      className={`dfx-wallet-modal-backdrop fixed left-0 right-0 bottom-0 z-50 bg-white overflow-y-auto ${className}`}
+      data-testid="modal-backdrop"
       style={{ top: topOffset }}
     >
       <div className="flex flex-grow justify-center h-full">
-        <div className={`w-full ${maxWidthClass} flex flex-grow flex-col p-4`}>{children}</div>
+        <div
+          role={label ? 'dialog' : undefined}
+          aria-modal={label ? 'true' : undefined}
+          aria-label={label}
+          data-testid="modal-surface"
+          className={`dfx-wallet-modal-surface w-full ${maxWidthClass} flex flex-grow flex-col p-4`}
+        >
+          {closeControl}
+          {children}
+        </div>
       </div>
     </div>,
     rootRef.current,

@@ -1,0 +1,223 @@
+import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixtures';
+
+// The wallet selection on /login/wallet (page id 'wallets'). Bootstrap calls are mocked so the signed-out
+// selection renders without a live API; branded wallet logos are the app's own files under public/images/wallets/.
+// DFX Bitcoin Wallet keeps develop's fallback wallet icon: its feature-tree tile is not a wallet tile (no `wallet` field), so the choice does not render the tile image.
+// The suite runs on localhost, a test network host, so the DFX Wallet tile shows without
+// ?feature=Passkey. A green run does not prove the PRD rule (tile only with ?feature=Passkey); the Jest
+// suite feature-tree.test.tsx covers that, and e2e-stack/specs/auth.spec.ts runs on a non-test host.
+
+const LANGUAGES = [
+  { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },
+  { id: 2, name: 'English', symbol: 'EN', enable: true },
+  { id: 3, name: 'Français', symbol: 'FR', enable: true },
+  { id: 4, name: 'Italiano', symbol: 'IT', enable: true },
+];
+
+async function fulfillJson(route: Route, body: unknown): Promise<void> {
+  await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+}
+
+async function installRoutes(page: Page): Promise<void> {
+  await page.route('https://geolocation-db.com/**', (route) => fulfillJson(route, { country_code: 'CH' }));
+
+  await page.route('**/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && path === '/v1/language') return fulfillJson(route, LANGUAGES);
+    if (request.method() === 'GET' && path === '/v1/fiat') {
+      return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
+    }
+    if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+    return fulfillJson(route, []);
+  });
+
+  await page.route('**/v2/**', async (route) => {
+    // All account requests receive 401 so the selection stays signed out.
+    await route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'Unauthorized' }),
+    });
+  });
+}
+
+async function stubPasskeyPlatform(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    class PublicKeyCredential {
+      static getClientCapabilities(): Promise<Record<string, boolean>> {
+        return Promise.resolve({ 'extension:prf': true });
+      }
+    }
+    Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: PublicKeyCredential });
+  });
+}
+
+async function expectLocalWalletLogos(page: Page, fileNames: string[]): Promise<void> {
+  const localWalletIcons = page.locator('.dfx-wallet-auth-choices img[src^="/images/wallets/"]');
+  await expect(localWalletIcons).toHaveCount(fileNames.length);
+  const icons = await localWalletIcons.evaluateAll(async (images) => {
+    await Promise.all(images.map((image) => (image as HTMLImageElement).decode()));
+    return images.map((image) => ({
+      src: image.getAttribute('src'),
+      width: (image as HTMLImageElement).naturalWidth,
+      height: (image as HTMLImageElement).naturalHeight,
+    }));
+  });
+  expect(icons.map(({ src }) => src)).toEqual(fileNames.map((fileName) => `/images/wallets/${fileName}`));
+  for (const icon of icons) {
+    expect(icon.width, `${icon.src} must decode with a non-zero width`).toBeGreaterThan(0);
+    expect(icon.height, `${icon.src} must decode with a non-zero height`).toBeGreaterThan(0);
+  }
+}
+
+async function expectChoices(page: Page, names: string[]): Promise<void> {
+  for (const name of names) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+}
+
+test.describe('Login wallet selection', () => {
+  test('starts with the DFX Wallet, followed by MetaMask and hardware wallets, without Alby', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1040 });
+    await installRoutes(page);
+    await page.goto('/login/wallet?lang=en');
+
+    const options = page.locator('.dfx-wallet-auth-choices').getByRole('button');
+    await expect(options.nth(0)).toHaveAccessibleName('DFX Bitcoin Wallet');
+    await expect(options.nth(1)).toHaveAccessibleName('MetaMask or Rabby');
+    await expect(options.nth(2)).toHaveAccessibleName('Hardware wallet');
+    await expect(options.filter({ hasText: 'Alby' })).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
+
+    await expectLocalWalletLogos(page, [
+      'metamask.svg',
+      'rabby.svg',
+      'phantom.svg',
+      'trust-wallet.svg',
+      'tronlink.png',
+      'walletconnect.svg',
+    ]);
+    await expect(options.nth(0).locator('img')).toHaveCount(0);
+    await expect(options.nth(0).locator('.dfx-wallet-auth-choice-fallback-icon svg')).toBeVisible();
+    const metamaskOrRabby = page.getByRole('button', { name: 'MetaMask or Rabby', exact: true }).locator('img');
+    await expect(metamaskOrRabby).toHaveCount(2);
+    await expect(metamaskOrRabby.nth(0)).toHaveAttribute('src', '/images/wallets/metamask.svg');
+    await expect(metamaskOrRabby.nth(1)).toHaveAttribute('src', '/images/wallets/rabby.svg');
+    await expect(page.locator('.dfx-wallet-auth-choices img[src*="dfx.swiss/images/app/"]')).toHaveCount(0);
+
+    await imagesLoaded(page);
+    await expect(page).toHaveScreenshot('login-wallets-dfx-wallet.png', { fullPage: true, animations: 'disabled' });
+  });
+
+  test('shows the wallet logos at phone width', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page);
+    await page.goto('/login/wallet?lang=en');
+
+    await expectLocalWalletLogos(page, [
+      'metamask.svg',
+      'rabby.svg',
+      'phantom.svg',
+      'trust-wallet.svg',
+      'tronlink.png',
+      'walletconnect.svg',
+    ]);
+
+    const combinedLogo = page
+      .getByRole('button', { name: 'MetaMask or Rabby', exact: true })
+      .locator('.dfx-wallet-auth-choice-combined-logo');
+    const combinedLogoBox = await combinedLogo.boundingBox();
+    if (!combinedLogoBox) throw new Error('MetaMask or Rabby combined logo is not rendered');
+    expect(Math.round(combinedLogoBox.width)).toBe(32);
+    expect(Math.round(combinedLogoBox.height)).toBe(32);
+
+    const combinedImages = combinedLogo.locator('img');
+    await expect(combinedImages).toHaveCount(2);
+    for (let index = 0; index < 2; index += 1) {
+      const imageBox = await combinedImages.nth(index).boundingBox();
+      if (!imageBox) throw new Error(`MetaMask or Rabby logo ${index + 1} is not rendered`);
+      expect(Math.round(imageBox.width)).toBe(20);
+      expect(Math.round(imageBox.height)).toBe(20);
+    }
+
+    await expect(page).toHaveScreenshot('login-wallets-phone.png', { fullPage: true, animations: 'disabled' });
+  });
+
+  test('shows the hardware wallet choices with their local logos', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1040 });
+    await installRoutes(page);
+    await page.goto('/login/wallet?lang=en');
+
+    await page.getByRole('button', { name: 'Hardware wallet', exact: true }).click();
+
+    await expectChoices(page, ['BitBox', 'Ledger', 'Trezor']);
+    await expectLocalWalletLogos(page, ['bitbox.svg', 'ledger.svg', 'trezor.svg']);
+    await expect(page).toHaveScreenshot('login-wallets-hardware.png', { fullPage: true, animations: 'disabled' });
+  });
+
+  test('shows the Monero wallet choices with their local logos', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1040 });
+    await installRoutes(page);
+    await page.goto('/?lang=en');
+
+    await page.locator('[data-dfx-tile="buy"]').click();
+    const monero = page.locator('[data-dfx-tile="monero"]');
+    await expect(monero).toBeVisible();
+    await monero.click();
+
+    await expect(page.locator('.dfx-wallet-auth-choices')).toBeVisible();
+    await expectChoices(page, ['Cake Wallet', 'Monero Wallet', 'Command line wallet']);
+    await expectLocalWalletLogos(page, ['cake.svg', 'monero.png']);
+    await expect(page).toHaveScreenshot('login-wallets-monero.png', { fullPage: true, animations: 'disabled' });
+  });
+
+  test('shows the TRON wallet choices with their local logos', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1040 });
+    await installRoutes(page);
+    await page.goto('/?lang=en');
+
+    await page.locator('[data-dfx-tile="buy"]').click();
+    const tron = page.locator('[data-dfx-tile="tron"]');
+    await expect(tron).toBeVisible();
+    await tron.click();
+    await expect(page.locator('[data-dfx-tile="usdt"]')).toBeVisible();
+    await tron.click();
+
+    await expect(page.locator('.dfx-wallet-auth-choices')).toBeVisible();
+    await expectChoices(page, ['Trust Wallet', 'TronLink', 'Command line wallet']);
+    await expectLocalWalletLogos(page, ['trust-wallet.svg', 'tronlink.png']);
+    await expect(page).toHaveScreenshot('login-wallets-tron.png', { fullPage: true, animations: 'disabled' });
+  });
+
+  test('leaves the login card for the home service grid on Back from /login', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1040 });
+    await installRoutes(page);
+    await page.goto('/login?lang=en');
+
+    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+
+    // Back leaves /login for /: hero copy and image tiles, no sign-in heading or wallet prompt above the actions.
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+    await expect(page.getByText(/Access\s*DFX/i)).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="sell"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="swap"]')).toBeVisible();
+    await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+    await expect(page.getByText('Choose a wallet to continue', { exact: true })).toHaveCount(0);
+    // No screenshot: the screen after Back is / itself, whose grid other handbook baselines show.
+  });
+
+  test('opens the passkey wallet on /wallet from the DFX Wallet tile and keeps the query', async ({ page }) => {
+    await stubPasskeyPlatform(page);
+    await installRoutes(page);
+    await page.goto('/login/wallet?feature=Passkey&lang=en');
+
+    await page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true }).click();
+
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
+    expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
+    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+  });
+});

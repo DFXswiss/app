@@ -8,8 +8,8 @@ import { TransactionConfig } from 'web3-core';
 import { Contract } from 'web3-eth-contract';
 import { AssetBalance } from '../../contexts/balance.context';
 import ERC20_ABI from '../../static/erc20.abi.json';
-import { AbortError } from '../../util/abort-error';
 import { TranslatedError } from '../../util/translated-error';
+import { USER_REJECTED_CODE, UserRejectedError } from '../../util/user-rejection';
 import { timeout } from '../../util/utils';
 import { useWeb3 } from '../web3.hook';
 
@@ -40,6 +40,15 @@ export interface SignedEip7702Authorization {
   yParity: number;
 }
 
+// a transaction built by the API, handed to the wallet unchanged (hex quantities); the wallet sets the fee
+export interface WalletTransaction {
+  chainId: string;
+  from: string;
+  to: string;
+  data: string;
+  value: string;
+}
+
 export interface MetaMaskInterface {
   isInstalled: () => boolean;
   getWalletType: () => WalletType | undefined;
@@ -47,9 +56,11 @@ export interface MetaMaskInterface {
     onAccountChanged: (account?: string) => void,
     onBlockchainChanged: (blockchain?: Blockchain) => void,
   ) => void;
+  onWalletChange: (listener: () => void) => () => void;
   getAccount: () => Promise<string | undefined>;
   requestAccount: () => Promise<string | undefined>;
   requestBlockchain: () => Promise<Blockchain | undefined>;
+  requestChainId: () => Promise<number>;
   requestChangeToBlockchain: (blockchain?: Blockchain) => Promise<void>;
   requestBalance: (account: string) => Promise<string | undefined>;
   sign: (address: string, message: string) => Promise<string>;
@@ -62,6 +73,7 @@ export interface MetaMaskInterface {
     to: string,
     config?: { isWeiAmount?: boolean; gasPrice?: number },
   ) => Promise<string>;
+  sendTransaction: (transaction: WalletTransaction) => Promise<string>;
   sendCallsWithPaymaster: (calls: Eip5792Call[], paymasterUrl: string, chainId: number) => Promise<string>;
   supportsEip5792Paymaster: (chainId: number) => Promise<boolean>;
   signEip7702Authorization: (authData: Eip7702AuthorizationData) => Promise<SignedEip7702Authorization>;
@@ -72,8 +84,31 @@ interface MetaMaskError {
   message: string;
 }
 
+// web3 rewrites a rejection that is not an Error but carries data into a new Error, with the data appended to the
+// message and without the code. Injected wallets reject that way, so a cancel would no longer be recognised as one.
+// web3 only uses request and on of an EIP-1193 provider, so it gets a plain object that passes both on.
+function keepUserRejection(provider: any): any {
+  if (typeof provider?.request !== 'function') return provider;
+
+  return {
+    request: (args: unknown) =>
+      provider.request(args).catch((e: MetaMaskError) => {
+        const isPlainRejection = !(e instanceof Error) && e?.code === USER_REJECTED_CODE;
+        throw isPlainRejection ? Object.assign(new Error(e.message), e) : e;
+      }),
+    on: (...args: unknown[]) => provider.on?.(...args),
+  };
+}
+
 export function useMetaMask(): MetaMaskInterface {
-  const web3 = useMemo(() => new Web3(Web3.givenProvider), []);
+  const web3 = useMemo(() => {
+    try {
+      return new Web3(keepUserRejection(Web3.givenProvider));
+    } catch {
+      // conflicting wallet extensions may inject a provider proxy that throws on access
+      return new Web3();
+    }
+  }, []);
   const { toBlockchain, toChainHex, toChainObject } = useWeb3();
 
   function ethereum() {
@@ -116,6 +151,18 @@ export function useMetaMask(): MetaMaskInterface {
     });
   }
 
+  // calls the listener whenever the wallet switches its account or its network; returns the unsubscribe
+  function onWalletChange(listener: () => void): () => void {
+    const eth = ethereum();
+    eth?.on('accountsChanged', listener);
+    eth?.on('chainChanged', listener);
+
+    return () => {
+      eth?.removeListener('accountsChanged', listener);
+      eth?.removeListener('chainChanged', listener);
+    };
+  }
+
   async function getAccount(): Promise<string | undefined> {
     return verifyAccount(await web3.eth.getAccounts());
   }
@@ -139,6 +186,10 @@ export function useMetaMask(): MetaMaskInterface {
     return toBlockchain(await web3.eth.getChainId());
   }
 
+  async function requestChainId(): Promise<number> {
+    return web3.eth.getChainId();
+  }
+
   async function requestChangeToBlockchain(blockchain?: Blockchain): Promise<void> {
     if (!blockchain) return;
 
@@ -160,10 +211,17 @@ export function useMetaMask(): MetaMaskInterface {
   async function requestAddChainId(blockchain: Blockchain): Promise<void> {
     const chain = toChainObject(blockchain);
 
-    return ethereum().request({
-      method: 'wallet_addEthereumChain',
-      params: [chain],
-    });
+    return ethereum()
+      .request({
+        method: 'wallet_addEthereumChain',
+        params: [chain],
+      })
+      .catch((e: MetaMaskError | undefined) => {
+        // a cancel ends without an error, a rejection without any value gets a generic one
+        if (!e || e.code === USER_REJECTED_CODE) handleError(e);
+
+        throw e;
+      });
   }
 
   async function requestBalance(account: string): Promise<string | undefined> {
@@ -266,6 +324,14 @@ export function useMetaMask(): MetaMaskInterface {
         .send({ from, maxPriorityFeePerGas: null, maxFeePerGas: null, gasPrice: config?.gasPrice })
         .then((value: any) => value.transactionHash);
     }
+  }
+
+  // hands the transaction to the wallet as it is and returns its hash as soon as the wallet answers, without waiting
+  // for it to be mined; the wallet refuses a transaction for another network than its current one
+  async function sendTransaction(transaction: WalletTransaction): Promise<string> {
+    return ethereum()
+      .request({ method: 'eth_sendTransaction', params: [transaction] })
+      .catch(handleError);
   }
 
   function createContract(chainId?: string): Contract {
@@ -396,16 +462,18 @@ export function useMetaMask(): MetaMaskInterface {
     }
   }
 
-  function handleError(e: MetaMaskError): never {
-    switch (e.code) {
-      case 4001:
-        throw new AbortError('User cancelled');
+  function handleError(e: MetaMaskError | undefined): never {
+    switch (e?.code) {
+      // carries the code, which the transaction screens check to keep the user on the form
+      case USER_REJECTED_CODE:
+        throw new UserRejectedError();
 
       case -32002:
         throw new TranslatedError('There is already a request pending. Please confirm it in your MetaMask and retry.');
     }
 
-    throw e;
+    // a wallet may reject without any value
+    throw e ?? new Error('An unexpected error occurred.');
   }
 
   return useMemo(
@@ -413,15 +481,18 @@ export function useMetaMask(): MetaMaskInterface {
       isInstalled,
       getWalletType,
       register,
+      onWalletChange,
       getAccount,
       requestAccount,
       requestBlockchain,
+      requestChainId,
       requestChangeToBlockchain,
       requestBalance,
       sign,
       addContract,
       readBalance,
       createTransaction,
+      sendTransaction,
       sendCallsWithPaymaster,
       supportsEip5792Paymaster,
       signEip7702Authorization,

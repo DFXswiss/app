@@ -1,6 +1,7 @@
 import { ethers } from 'ethers';
 import type { Page } from '@playwright/test';
 import { withDb } from './db';
+import { proveStaffSession } from './hardware-key-proof';
 import { ROLE_WALLET_INDEX, TEST_WALLET_MNEMONIC } from './test-data';
 
 export interface TestWallet {
@@ -13,7 +14,8 @@ export interface TestWallet {
  * Role values match the DB `role` column and JWT `role` claim 1:1.
  * Source: api/src/shared/auth/user-role.enum.ts lines 1–22
  *   User='User', Admin='Admin', Compliance='Compliance',
- *   Support='Support', Marketing='Marketing', RealUnit='RealUnit'.
+ *   Support='Support', Marketing='Marketing', RealUnit='RealUnit', Partner='Partner', Debug='Debug',
+ *   SuperAdmin='SuperAdmin'.
  * Keys of ROLE_WALLET_INDEX keep this union in lockstep with test-data.ts.
  */
 export type TestRole = keyof typeof ROLE_WALLET_INDEX;
@@ -33,9 +35,11 @@ export function testWallet(index = 0): TestWallet {
   };
 }
 
-/** Full signature login: GET /v1/auth/signMessage -> sign with ethers v5 -> POST /v1/auth. Returns the JWT. */
-export async function signatureLogin(wallet: TestWallet): Promise<string> {
-  const base = apiBase();
+/**
+ * GET /v1/auth/signMessage -> sign with ethers v5. The signature a partner passes as `signature` with `address`.
+ * `base`: another process of the API on the same database (hardware-key.spec.ts), else the api service.
+ */
+export async function loginSignature(wallet: TestWallet, base = apiBase()): Promise<string> {
   const signRes = await fetch(`${base}/v1/auth/signMessage?address=${encodeURIComponent(wallet.address)}`);
   if (!signRes.ok) {
     const body = await signRes.text();
@@ -43,8 +47,15 @@ export async function signatureLogin(wallet: TestWallet): Promise<string> {
   }
   const { message } = (await signRes.json()) as { message: string };
   // Always sign the server-returned message as-is (loc prefixes [loc]_ server-side).
-  const signer = new ethers.Wallet(wallet.privateKey);
-  const signature = await signer.signMessage(message);
+  return new ethers.Wallet(wallet.privateKey).signMessage(message);
+}
+
+/**
+ * Full signature login: GET /v1/auth/signMessage -> sign with ethers v5 -> POST /v1/auth. Returns the JWT. `base` as
+ * for loginSignature.
+ */
+export async function signatureLogin(wallet: TestWallet, base = apiBase()): Promise<string> {
+  const signature = await loginSignature(wallet, base);
 
   const authRes = await fetch(`${base}/v1/auth`, {
     method: 'POST',
@@ -62,9 +73,15 @@ export async function signatureLogin(wallet: TestWallet): Promise<string> {
   return accessToken;
 }
 
+export async function authToken(page: Page): Promise<string | null> {
+  return page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+}
+
 /**
  * Opens `path` with `?session=<jwt>`, waits for navigation, and asserts the frontend stored
  * the token in localStorage["dfx.authenticationToken"] (handleParamSession in wallet.context).
+ * When the page is signed in to another account, the app asks before the link switches
+ * (url-login-gate.tsx); this helper confirms the switch the way a visitor does.
  */
 export async function gotoWithSession(page: Page, path: string, jwt: string): Promise<void> {
   const separator = path.includes('?') ? '&' : '?';
@@ -72,15 +89,23 @@ export async function gotoWithSession(page: Page, path: string, jwt: string): Pr
   await page.goto(target);
   await page.waitForLoadState('domcontentloaded');
 
+  await page.waitForFunction(
+    (expected) =>
+      window.localStorage.getItem('dfx.authenticationToken') === expected ||
+      document.getElementById('url-login-title') != null,
+    jwt,
+    { timeout: 15000 },
+  );
+  const switchAccount = page.getByRole('button', { name: 'Switch account' });
+  if (await switchAccount.isVisible()) await switchAccount.click();
+
   try {
     // Compare against this call's token, not just "some token is set": a page that kept the
     // previous account's session would otherwise satisfy the wait, and the test would run as
     // whoever was logged in before — the kind of role mix-up these tests exist to catch.
-    await page.waitForFunction(
-      (expected) => window.localStorage.getItem('dfx.authenticationToken') === expected,
-      jwt,
-      { timeout: 15000 },
-    );
+    await page.waitForFunction((expected) => window.localStorage.getItem('dfx.authenticationToken') === expected, jwt, {
+      timeout: 15000,
+    });
   } catch {
     const actual = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
     throw new Error(
@@ -90,13 +115,13 @@ export async function gotoWithSession(page: Page, path: string, jwt: string): Pr
 }
 
 /** Decode the middle (payload) segment of a JWT without verifying the signature. */
-export function decodeJwtPayload(jwt: string): { role?: string; user?: number; address?: string } {
+export function decodeJwtPayload(jwt: string): { role?: string; user?: number; address?: string; account?: number } {
   const parts = jwt.split('.');
   if (parts.length !== 3) {
     throw new Error(`decodeJwtPayload: expected 3 JWT segments, got ${parts.length}`);
   }
   const json = Buffer.from(parts[1], 'base64url').toString('utf8');
-  return JSON.parse(json) as { role?: string; user?: number; address?: string };
+  return JSON.parse(json) as { role?: string; user?: number; address?: string; account?: number };
 }
 
 /**
@@ -128,8 +153,9 @@ export async function loginAs(
     );
   });
 
-  // (3) Fresh login so the JWT is minted with the updated role claim.
-  const jwt = await signatureLogin(wallet);
+  // (3) Fresh login so the JWT is minted with the updated role claim. While the API requires the hardware-key proof,
+  // a staff login gives a pending account token; it is proven here as the starting session (hardware-key-proof.ts).
+  const jwt = await proveStaffSession(await signatureLogin(wallet));
 
   // (4) Assert the role claim matches (silent role mismatch must not hide).
   const payload = decodeJwtPayload(jwt);

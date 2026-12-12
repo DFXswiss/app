@@ -6,9 +6,28 @@
  */
 
 import type { Locator, Page } from '@playwright/test';
-import { expect, gotoWithSession, loginAs, openScreen, queryOne, queryRows, test, waitForRow } from './fixtures';
-import { apiGet } from './fixtures/api-client';
-import { cleanupCreatedData, createBuy, createTransaction, createUser } from './fixtures/factories';
+import {
+  expect,
+  gotoWithSession,
+  loginAs,
+  openScreen,
+  queryOne,
+  queryRows,
+  required,
+  test,
+  waitForRow,
+  withDb,
+} from './fixtures';
+import { apiGet, apiPut } from './fixtures/api-client';
+import { startEmbedder } from './fixtures/embedder';
+import { cleanupCreatedData, createBuy, createTransaction, createUser, trackRow } from './fixtures/factories';
+import {
+  expectQuoteFeeDisclosure,
+  matchesQuoteRequest,
+  type QuoteForFeeDisclosure,
+  type QuoteRequestExpectation,
+} from './fixtures/quote-fees';
+import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // ---------------------------------------------------------------------------
 // Types & helpers
@@ -28,14 +47,26 @@ interface ApiFiat {
   sellable?: boolean;
 }
 
-interface PaymentInfoPayload {
+interface PaymentInfoPayload extends QuoteForFeeDisclosure {
   id?: number;
   amount?: number;
   iban?: string;
   remittanceInfo?: string;
-  currency?: { name?: string };
-  asset?: { name?: string };
+  isValid?: boolean;
+  provisionalApproval?: boolean;
+  error?: string;
 }
+
+const PROVISIONAL_ONBOARDING_ERRORS = [
+  'EmailRequired',
+  'RecommendationRequired',
+  'KycRequired',
+  'KycDataRequired',
+  'LimitExceeded',
+] as const;
+const PROVISIONAL_NOTICE =
+  'Your account is only provisionally approved. This allows you to make a deposit, ' +
+  'but your crypto assets will only be delivered once your onboarding is complete.';
 
 function normPath(p: string): string {
   return p !== '/' && p.endsWith('/') ? p.slice(0, -1) : p;
@@ -226,21 +257,39 @@ async function openQuoteCapableBuy(page: Page, tag: string) {
 
 
 
-/** Capture the latest successful PUT /v1/buy/paymentInfos JSON body. */
-function attachPaymentInfoCapture(page: Page): { get: () => PaymentInfoPayload | undefined } {
-  let last: PaymentInfoPayload | undefined;
+/** Capture the successful PUT /v1/buy/paymentInfos response for one exact request. */
+function attachPaymentInfoCapture(
+  page: Page,
+  expected: QuoteRequestExpectation,
+): { get: () => PaymentInfoPayload | undefined } {
+  let matching: PaymentInfoPayload | undefined;
+  let nextSequence = 0;
+  let capturedSequence = -1;
   page.on('response', async (res) => {
     try {
-      const url = res.url();
-      if (!url.includes('/buy/paymentInfos') || res.request().method() !== 'PUT') return;
-      if (url.includes('/confirm') || url.includes('/invoice')) return;
+      if (new URL(res.url()).pathname !== '/v1/buy/paymentInfos' || res.request().method() !== 'PUT') return;
       if (!res.ok()) return;
-      last = (await res.json()) as PaymentInfoPayload;
+      if (!matchesQuoteRequest(res.request().postDataJSON(), expected)) return;
+      const sequence = nextSequence++;
+      const quote = (await res.json()) as PaymentInfoPayload;
+      if (sequence > capturedSequence) {
+        capturedSequence = sequence;
+        matching = quote;
+      }
     } catch {
       /* ignore parse errors */
     }
   });
-  return { get: () => last };
+  return { get: () => matching };
+}
+
+function chfEthQuoteRequest(amount: number, exactPrice?: boolean): QuoteRequestExpectation {
+  return {
+    amount,
+    exactPrice,
+    currency: 'CHF',
+    asset: { name: 'ETH', blockchain: 'Ethereum' },
+  };
 }
 
 type QuoteUiState = 'payment' | 'min-error' | 'error' | 'missing' | 'kyc' | 'limit' | 'pending';
@@ -502,7 +551,7 @@ test.describe('Buy flow', () => {
     const user = await createUser({ tag: 'buy-full-ui', kycLevel: 50, completePersonalData: true });
     // See buy-min: null depositLimit at kycLevel 50 → availableTradingLimit 0 → LIMIT_EXCEEDED on any amount.
     await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
-    const capture = attachPaymentInfoCapture(page);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100, true));
 
     await openScreen(page, '/buy', user.jwt);
     await expect(page.getByRole('heading', { name: 'You spend' })).toBeVisible();
@@ -517,27 +566,28 @@ test.describe('Buy flow', () => {
 
     await expect(page.getByRole('heading', { name: 'Payment Information' })).toBeVisible();
 
-    const apiBuy = capture.get();
-    expect(apiBuy, 'PUT /buy/paymentInfos should have returned a body').toBeTruthy();
+    await expect.poll(() => capture.get(), { timeout: 15000 }).toBeDefined();
+    const apiBuy = required(capture.get(), 'PUT /buy/paymentInfos should have returned a successful body');
+    await expectQuoteFeeDisclosure(page, apiBuy, 'buy');
 
     // Displayed values must match the API response (not hardcoded seed IBANs).
     const ibanCell = dataTableValue(page, 'IBAN');
     await expect(ibanCell).toBeVisible();
     await expectAtMostOneIbanSwitch(page);
     const displayedIban = stripIban(await ibanCell.innerText());
-    if (apiBuy?.iban) {
+    if (apiBuy.iban) {
       expect(displayedIban).toContain(stripIban(apiBuy.iban).slice(0, 8));
     }
 
-    const amountLabel = apiBuy?.currency?.name ? new RegExp(`^Amount in ${apiBuy.currency.name}$`) : /^Amount in /;
+    const amountLabel = apiBuy.currency?.name ? new RegExp(`^Amount in ${apiBuy.currency.name}$`) : /^Amount in /;
     const amountCell = dataTableValue(page, amountLabel);
     await expect(amountCell).toBeVisible();
     const amountText = (await amountCell.innerText()).replace(/[^\d.,-]/g, '');
-    if (apiBuy?.amount != null) {
+    if (apiBuy.amount != null) {
       expect(Number(amountText.replace(',', ''))).toBeCloseTo(Number(apiBuy.amount), 2);
     }
 
-    if (apiBuy?.remittanceInfo) {
+    if (apiBuy.remittanceInfo) {
       const remCell = dataTableValue(page, 'Remittance info');
       await expect(remCell).toContainText(apiBuy.remittanceInfo);
     }
@@ -556,6 +606,325 @@ test.describe('Buy flow', () => {
     const confirmBtn = page.getByRole('button', { name: /Click here once you have issued the transfer/i });
     await expect(confirmBtn).toBeVisible();
     await confirmBtn.click();
+    await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15000 });
+    // The stack host is no test host of the app (util/test-network), so the completion offers no simulation.
+    await expect(page.getByTestId('test-simulation')).toHaveCount(0);
+  });
+
+  // The simulation buttons show only on a DEV/STG/local page host; the page opens through the localhost forwarder.
+  test('/buy on a test host: Simulate payment books the bank payment of the confirmed buy', async ({ page }) => {
+    test.setTimeout(120000);
+    const user = await createUser({ tag: 'buy-simulate', kycLevel: 50, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
+    await ensurePasskeyPage();
+
+    await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/buy?lang=en`, user.jwt);
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&lang=en`);
+    await page.waitForLoadState('networkidle');
+    const state = await waitForQuoteUi(page, 45000);
+    expect(state, 'the buy must reach Payment Information').toBe('payment');
+    const apiBuy = required(capture.get(), 'PUT /buy/paymentInfos body');
+
+    await page.getByRole('button', { name: /Click here once you have issued the transfer/i }).click();
+    await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15000 });
+    const simulation = page.getByTestId('test-simulation');
+    await expect(simulation.getByText('Test environment only')).toBeVisible();
+
+    const simulated = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && /\/buy\/\d+\/simulatePayment$/.test(new URL(response.url()).pathname),
+      { timeout: 30000 },
+    );
+    await simulation.getByRole('button', { name: 'Simulate payment' }).click();
+    expect((await simulated).ok()).toBe(true);
+    await expect(
+      simulation.getByText('Payment simulated. The purchase is now processed like a real bank transfer.'),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(simulation.getByRole('button', { name: 'Simulate payment' })).toHaveCount(0);
+
+    // The API booked the incoming transfer of this buy: one credit with its remittance, amount and currency.
+    const route = required(
+      await queryOne<{ id: number; bankUsage: string }>(
+        `SELECT id, "bankUsage" AS "bankUsage" FROM buy WHERE "userId" = $1 ORDER BY id DESC LIMIT 1`,
+        [user.userId],
+      ),
+      'buy route of the user',
+    );
+    const credits = await queryRows<{ id: number; amount: number; currency: string; creditDebitIndicator: string }>(
+      `SELECT id, amount, currency, "creditDebitIndicator" AS "creditDebitIndicator"
+       FROM bank_tx WHERE "remittanceInfo" = $1`,
+      [route.bankUsage],
+    );
+    for (const credit of credits) trackRow('bank_tx', credit.id);
+    expect(credits).toHaveLength(1);
+    expect(Number(credits[0].amount)).toBeCloseTo(Number(apiBuy.amount), 2);
+    expect(credits[0].currency).toBe('CHF');
+    expect(credits[0].creditDebitIndicator).toBe('CRDT');
+  });
+
+  test('/buy and /buy/info: provisional approval exposes bank details without transfer confirmation', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const user = await createUser({
+      tag: 'buy-provisional',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    // The factory may leave a trade approval behind; the provisional case needs a customer without one.
+    await withDb((client) =>
+      client.query('UPDATE user_data SET "tradeApprovalDate" = NULL WHERE id = $1', [user.userDataId]),
+    );
+    const eligibility = await queryOne<{ status: string; tradeApprovalDate: Date | null }>(
+      `SELECT status, "tradeApprovalDate" AS "tradeApprovalDate" FROM user_data WHERE id = $1`,
+      [user.userDataId],
+    );
+    expect(['Active', 'NA']).toContain(eligibility?.status);
+    expect(eligibility?.tradeApprovalDate).toBeNull();
+
+    await openScreen(page, '/buy', user.jwt);
+    const rejectedResponsePromise = page.waitForResponse(
+      (response) => {
+        if (response.request().method() !== 'PUT' || !response.url().includes('/buy/paymentInfos')) return false;
+        if (response.url().includes('/confirm') || response.url().includes('/invoice')) return false;
+        return Number(response.request().postDataJSON()?.amount) === 100;
+      },
+      { timeout: 45000 },
+    );
+    await page.goto('/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    const rejectedResponse = await rejectedResponsePromise;
+    expect(rejectedResponse.status()).toBe(400);
+    // Without the flag the API answers exactly as before: the trade-approval check (RecommendationRequired) or,
+    // for a wallet with automatic trade approval, the KYC-50 gate of the collection account (KycRequired).
+    const rejectedMessage = ((await rejectedResponse.json()) as { message?: string }).message;
+    const rejectionHints: Record<string, string> = {
+      RecommendationRequired: 'To trade, you need a recommendation from an existing DFX customer.',
+      KycRequired:
+        'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
+    };
+    expect(Object.keys(rejectionHints)).toContain(rejectedMessage);
+    await expect(page.getByText(rejectionHints[rejectedMessage!])).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
+
+    const { jwt: supportJwt } = await loginAs('Support');
+    const approval = await apiPut<{
+      id: number;
+      provisionalApprovalDate?: string;
+      vipUserIds: number[];
+    }>(`support/${user.userDataId}/provisionalApproval`, { enabled: true }, { jwt: supportJwt });
+    expect(approval.id).toBe(user.userDataId);
+    expect(approval.provisionalApprovalDate).toBeTruthy();
+
+    const buyCapture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
+    await page.reload();
+    expect(await waitForQuoteUi(page, 45000)).toBe('payment');
+    await expect
+      .poll(() => buyCapture.get()?.provisionalApproval, {
+        timeout: 10000,
+        message: 'PUT /buy/paymentInfos must mark the quote as provisionally approved',
+      })
+      .toBe(true);
+    const buyPaymentInfo = buyCapture.get();
+    expect(buyPaymentInfo?.isValid).toBe(false);
+    expect(PROVISIONAL_ONBOARDING_ERRORS).toContain(buyPaymentInfo?.error);
+    expect(buyPaymentInfo?.iban).toBeTruthy();
+    const buyIban = dataTableValue(page, 'IBAN');
+    await expect(buyIban).toBeVisible();
+    expect(stripIban(await buyIban.innerText())).toContain(stripIban(buyPaymentInfo!.iban!).slice(0, 8));
+    await expect(page.getByText(PROVISIONAL_NOTICE, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Click here once you have issued the transfer/i })).toHaveCount(0);
+
+    const infoCapture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
+    await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    expect(await waitForQuoteUi(page, 45000)).toBe('payment');
+    await expect
+      .poll(() => infoCapture.get()?.provisionalApproval, {
+        timeout: 10000,
+        message: 'PUT /buy/paymentInfos from /buy/info must mark the quote as provisionally approved',
+      })
+      .toBe(true);
+    const infoPaymentInfo = infoCapture.get();
+    expect(infoPaymentInfo?.isValid).toBe(false);
+    expect(PROVISIONAL_ONBOARDING_ERRORS).toContain(infoPaymentInfo?.error);
+    expect(infoPaymentInfo?.iban).toBeTruthy();
+    const infoIban = dataTableValue(page, 'IBAN');
+    await expect(infoIban).toBeVisible();
+    expect(stripIban(await infoIban.innerText())).toContain(stripIban(infoPaymentInfo!.iban!).slice(0, 8));
+    await expect(page.getByText(PROVISIONAL_NOTICE, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Click here once you have issued the transfer/i })).toHaveCount(0);
+  });
+
+  test('/buy: a KYC level 0 customer whose quote needs KYC follows "I am already verified with DFX" to /link and returns to /buy with the amount', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const user = await createUser({ tag: 'buy-link-kyc0', kycLevel: 0, language: 'EN' });
+    await withDb((client) =>
+      client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]),
+    );
+
+    const activeUserResponsePromise = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && /\/v[12]\/user$/.test(new URL(response.url()).pathname),
+      { timeout: 20000 },
+    );
+    const rejectedResponsePromise = page.waitForResponse(
+      (response) => {
+        if (response.request().method() !== 'PUT') return false;
+        if (new URL(response.url()).pathname !== '/v1/buy/paymentInfos') return false;
+        return Number(response.request().postDataJSON()?.amount) === 100;
+      },
+      { timeout: 45000 },
+    );
+
+    await gotoWithSession(
+      page,
+      '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
+      user.jwt,
+    );
+    const [activeUserResponse, rejectedResponse] = await Promise.all([
+      activeUserResponsePromise,
+      rejectedResponsePromise,
+    ]);
+    expect(activeUserResponse.ok(), `GET /v2/user returned ${activeUserResponse.status()}`).toBe(true);
+    const activeUser = (await activeUserResponse.json()) as { kyc?: { level?: number } };
+    expect(activeUser.kyc?.level).toBe(0);
+    expect(rejectedResponse.status()).toBe(400);
+
+    const rejectedMessage = ((await rejectedResponse.json()) as { message?: string }).message;
+    expect(['KycRequired', 'KycDataRequired']).toContain(rejectedMessage);
+    if (rejectedMessage === 'KycRequired') {
+      await expect(
+        page.getByText(
+          'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
+          { exact: true },
+        ),
+      ).toBeVisible();
+    } else {
+      await expect(page.getByRole('button', { name: 'Enter user data', exact: true })).toBeVisible();
+    }
+
+    const link = page.getByText('I am already verified with DFX', { exact: true });
+    await expect(link).toBeVisible({ timeout: 15000 });
+    await link.scrollIntoViewIfNeeded();
+    await expect(link).toBeInViewport();
+    await link.click();
+    await page.waitForURL((url) => normPath(url.pathname) === '/link', { timeout: 15000 });
+
+    // createUser always sets a mail, so ContactData is complete and /link reaches the no-match result.
+    await expect(page.getByText('No matching account was found.', { exact: true })).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ }).click();
+
+    await page.waitForURL((url) => normPath(url.pathname) === '/buy', { timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(spendAmountInput(page)).toHaveValue('100');
+  });
+
+  test('/buy: a KYC level 30 customer whose quote needs KYC sees no "I am already verified with DFX" link', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const user = await createUser({
+      tag: 'buy-link-kyc30',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    await withDb((client) =>
+      client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]),
+    );
+
+    const activeUserResponsePromise = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && /\/v[12]\/user$/.test(new URL(response.url()).pathname),
+      { timeout: 20000 },
+    );
+    const rejectedResponsePromise = page.waitForResponse(
+      (response) => {
+        if (response.request().method() !== 'PUT') return false;
+        if (new URL(response.url()).pathname !== '/v1/buy/paymentInfos') return false;
+        return Number(response.request().postDataJSON()?.amount) === 100;
+      },
+      { timeout: 45000 },
+    );
+
+    await gotoWithSession(
+      page,
+      '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
+      user.jwt,
+    );
+    const [activeUserResponse, rejectedResponse] = await Promise.all([
+      activeUserResponsePromise,
+      rejectedResponsePromise,
+    ]);
+    expect(activeUserResponse.ok(), `GET /v2/user returned ${activeUserResponse.status()}`).toBe(true);
+    const activeUser = (await activeUserResponse.json()) as { kyc?: { level?: number } };
+    expect(activeUser.kyc?.level).toBe(30);
+    expect(rejectedResponse.status()).toBe(400);
+
+    const rejectedMessage = ((await rejectedResponse.json()) as { message?: string }).message;
+    expect(rejectedMessage).toBe('KycRequired');
+    await expect(
+      page.getByText(
+        'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText('I am already verified with DFX', { exact: true })).toHaveCount(0);
+  });
+
+  test('/buy: confirm after already confirmed shows completion, not error', async ({ page }) => {
+    test.setTimeout(90000);
+    const user = await openQuoteCapableBuy(page, 'buy-409-replay');
+
+    // Identify the exact-price PUT /buy/paymentInfos response by its own request payload
+    // (exactPrice: true AND amount === 100) rather than by counting or ordering responses.
+    // Pinning the amount too also rules out a still-settling default quote cycle from
+    // openQuoteCapableBuy's bare /buy navigation (that cycle quotes the default amount 300,
+    // not this test's 100 — see the sibling '/buy: default spend amount stays 300 after quote
+    // settlement' test, which needs its own extra wait for exactly this reason).
+    const exactPriceResponsePromise = page.waitForResponse(
+      (r) => {
+        if (r.request().method() !== 'PUT') return false;
+        if (!r.url().includes('/buy/paymentInfos')) return false;
+        if (r.url().includes('/confirm') || r.url().includes('/invoice')) return false;
+        if (!r.ok()) return false;
+        const body = r.request().postDataJSON();
+        return body?.exactPrice === true && Number(body?.amount) === 100;
+      },
+      { timeout: 45000 },
+    );
+
+    await page.goto('/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    const state = await waitForQuoteUi(page, 45000);
+    expect(state, 'quote must reach Payment Information').toBe('payment');
+
+    const exactPriceResponse = await exactPriceResponsePromise;
+    const exactQuote = (await exactPriceResponse.json()) as PaymentInfoPayload;
+    expect(exactQuote?.id, 'exact-price PUT /buy/paymentInfos should have returned an id').toBeTruthy();
+
+    const confirmBtn = page.getByRole('button', { name: /Click here once you have issued the transfer/i });
+    await expect(confirmBtn).toBeEnabled();
+
+    // Confirm once directly against the API — moves the request server-side to WAITING_FOR_PAYMENT,
+    // simulating a client that already confirmed but is about to retry (e.g. it missed the first
+    // response).
+    await apiPut(`buy/paymentInfos/${exactQuote!.id}/confirm`, undefined, { jwt: user.jwt });
+
+    // The UI's own confirm click now hits the real, unmocked backend for the SAME id and must get a
+    // genuine 409 ("already confirmed") — assert the response itself, not just the rendered outcome,
+    // so this test cannot pass for a reason unrelated to the 409 branch under test.
+    const confirmResponsePromise = page.waitForResponse(
+      (r) => r.url().includes(`/buy/paymentInfos/${exactQuote!.id}/confirm`) && r.request().method() === 'PUT',
+      { timeout: 15000 },
+    );
+    await confirmBtn.click();
+    const confirmResponse = await confirmResponsePromise;
+    expect(confirmResponse.status(), 'the UI\'s own confirm call must receive the real 409').toBe(409);
+
     await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15000 });
   });
 
@@ -655,7 +1024,7 @@ test.describe('Buy flow', () => {
 
   test('/buy: retyping a custom spend amount quotes exactly that amount', async ({ page }) => {
     test.setTimeout(90000);
-    const capture = attachPaymentInfoCapture(page);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(150));
     await openChfEthAmountIn(page, 'buy-retype-150', '100');
     expect(await waitForQuoteUi(page, 45000)).toBe('payment');
 
@@ -717,6 +1086,69 @@ test.describe('Buy flow', () => {
     await expect(page.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
   });
 
+  // SEC-074: a link that carries a session and hide-target-selection opened as a page of its own must show the
+  // address that receives the asset; the flag is a setting of an embedding partner only and is never stored.
+  test('/buy: a link with hide-target-selection opened as a page of its own still shows the receiving address', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const author = await createUser({ tag: 'buy-hide-target-link', kycLevel: 50, completePersonalData: true });
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
+
+    await page.goto(
+      `/buy?session=${encodeURIComponent(author.jwt)}&hide-target-selection=true` +
+        '&asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&lang=en',
+    );
+    await page.waitForLoadState('networkidle');
+    expect(await waitForQuoteUi(page, 45000)).toBe('payment');
+    expect(capture.get()?.iban, 'PUT /buy/paymentInfos must have answered for the route of the link').toBeTruthy();
+
+    // The address selection stays, showing the address of the session the link brought.
+    const addressSelection = getSection(page).locator('button#dropDownButton');
+    await expect(addressSelection).toBeVisible();
+    await expect(addressSelection).toContainText(new RegExp(author.address.slice(0, 8), 'i'));
+    await expect(page.getByTestId('receiving-address')).toHaveCount(0);
+
+    // Nothing of the flag is kept for later visits, and the address bar no longer carries it.
+    const stored = await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'));
+    expect(stored ?? '').not.toContain('hideTargetSelection');
+    expect(new URL(page.url()).searchParams.has('hide-target-selection')).toBe(false);
+
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await expect(getSection(page).locator('button#dropDownButton')).toBeVisible({ timeout: 20000 });
+  });
+
+  test('/buy framed by a partner with hide-target-selection shows the receiving address read-only', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
+    const user = await createUser({ tag: 'buy-hide-target-frame', kycLevel: 50, completePersonalData: true });
+
+    // The embedding partner: a page on another origin that frames the app (fixtures/embedder.ts).
+    const embedder = await startEmbedder(page);
+    const app = await embedder.frame(
+      `${frontend}/buy?session=${encodeURIComponent(user.jwt)}&hide-target-selection=true` +
+        '&asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&lang=en',
+    );
+
+    await expect(app.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 45000 });
+
+    // The partner hid the selection; the customer still reads the whole receiving address.
+    const receivingAddress = app.getByTestId('receiving-address');
+    await expect(receivingAddress).toBeVisible();
+    await expect(receivingAddress).toContainText('Receiving address');
+    await expect(receivingAddress).toContainText(new RegExp(user.address, 'i'));
+    const appGetSection = app.locator('h2', { hasText: /You get/ }).locator('..');
+    await expect(appGetSection.locator('button#dropDownButton')).toHaveCount(0);
+
+    // The flag holds for this framed page only: it is not stored.
+    const appFrame = required(page.frame({ url: (url) => url.origin === new URL(frontend).origin }), 'app frame');
+    const stored = await appFrame.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'));
+    expect(stored ?? '').not.toContain('hideTargetSelection');
+  });
+
   // =========================================================================
   // /buy/info
   // =========================================================================
@@ -747,7 +1179,7 @@ test.describe('Buy flow', () => {
     const user = await createUser({ tag: 'buy-info-ok', kycLevel: 50, completePersonalData: true });
     // See buy-min: null depositLimit at kycLevel 50 → availableTradingLimit 0 → LIMIT_EXCEEDED on any amount.
     await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
-    const capture = attachPaymentInfoCapture(page);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
 
     await openScreen(page, '/buy', user.jwt);
     // Session already in localStorage; openScreen cannot carry query params.

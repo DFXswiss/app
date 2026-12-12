@@ -1,0 +1,25 @@
+# For vulnerability reports please contact the Compass Security Bug Bounty Team
+
+Contact: https://bugbounty.compass-security.com/service-details.html?id=14
+
+# In case of security incidents please contact the
+
+# DFX.swiss Support Team
+
+Contact: https://app.dfx.swiss/support
+
+# Scope, rewards and rules of the DFX.swiss bug bounty program
+
+Policy: https://github.com/DFXswiss/.github/blob/main/SECURITY.md
+
+Expires: 2027-11-30T00:00:00.000Z
+
+Preferred-Languages: en, de
+
+Canonical: https://dfx.swiss/.well-known/security.txt
+Canonical: https://api.dfx.swiss/.well-known/security.txt
+Canonical: https://app.dfx.swiss/.well-known/security.txt
+
+# Note
+
+# It was decided to allow integration of DFX.swiss into external pages to support decentralization and cross-domain embedding. While aware of potential security risks (e.g., clickjacking), this model was chosen deliberately. Users are responsible for verifying transaction data, especially with non-open-source integrations.

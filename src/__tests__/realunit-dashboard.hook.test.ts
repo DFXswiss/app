@@ -75,7 +75,16 @@ describe('useRealunitSupport', () => {
     });
 
     await result.current.getFile(42, 7);
-    expect(mockCall).toHaveBeenCalledWith({ url: 'realunit/support/42/message/7/file', method: 'GET' });
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'realunit/support/42/message/7/file?access=View',
+      method: 'GET',
+    });
+
+    await result.current.getFile(42, 7, 'Download');
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'realunit/support/42/message/7/file?access=Download',
+      method: 'GET',
+    });
   });
 
   it('reads the message thread from the scoped, membership-enforced endpoint by numeric issue id', async () => {
@@ -132,6 +141,19 @@ describe('useRealunitCompliance', () => {
     expect(mockCall).toHaveBeenCalledWith({ url: 'realunit/compliance/customers', method: 'GET' });
   });
 
+  it('sets insider on the customer dossier', async () => {
+    mockCall.mockResolvedValue({ id: 9, realUnitInsider: true });
+    const { result } = renderHook(() => useRealunitCompliance());
+
+    await result.current.setInsider(9, true);
+
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'realunit/compliance/customers/9/insider',
+      method: 'PUT',
+      data: { realUnitInsider: true },
+    });
+  });
+
   it('hits the reduced dossier and download endpoints', async () => {
     const { result } = renderHook(() => useRealunitCompliance());
 
@@ -153,5 +175,32 @@ describe('useRealunitCompliance', () => {
       method: 'GET',
       responseType: ResponseType.BLOB,
     });
+  });
+
+  it('posts a per-customer Dilisense name-check', async () => {
+    const { result } = renderHook(() => useRealunitCompliance());
+
+    await result.current.screenCustomer(9);
+
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'realunit/compliance/customers/9/name-check',
+      method: 'POST',
+    });
+  });
+
+  it('posts the name-check batch', async () => {
+    const { result } = renderHook(() => useRealunitCompliance());
+
+    await result.current.startNameCheckBatch();
+
+    expect(mockCall).toHaveBeenCalledWith({ url: 'realunit/compliance/name-check', method: 'POST' });
+  });
+
+  it('gets the name-check batch status', async () => {
+    const { result } = renderHook(() => useRealunitCompliance());
+
+    await result.current.getNameCheckBatch();
+
+    expect(mockCall).toHaveBeenCalledWith({ url: 'realunit/compliance/name-check', method: 'GET' });
   });
 });

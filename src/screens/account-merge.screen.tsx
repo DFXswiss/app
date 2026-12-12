@@ -1,139 +1,363 @@
-import { ApiError, useApi, useAuthContext } from '@dfx.swiss/react';
-import { SpinnerSize, StyledButton, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
+import {
+  AccountMergeConfirmation,
+  AccountMergePreview,
+  AccountMergeReason,
+  AccountMergeStatus,
+  ApiError,
+  useAuth,
+  useAuthContext,
+} from '@dfx.swiss/react';
+import {
+  SpinnerSize,
+  StyledButton,
+  StyledButtonColor,
+  StyledButtonWidth,
+  StyledLoadingSpinner,
+  StyledVerticalStack,
+} from '@dfx.swiss/react-components';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
-import { JobResponse, JobStatus, isJobResponse, isJobTerminal, pollJobUntilTerminal } from 'src/util/job';
+import { LOGIN_PARAMS } from 'src/util/login-params';
 
-interface MergeRedirect {
-  kycHash: string;
-  accessToken?: string;
+// The answers the API gives for a request that can no longer be confirmed or rejected.
+const EXPIRED_MESSAGE = 'Merge request is expired';
+const ACCOUNTS_CHANGED_MESSAGE = 'Accounts changed since the merge request, please request the merge again';
+
+// A state the page ends in: no buttons, nothing left to do on this link.
+type FinalState =
+  | AccountMergeStatus.COMPLETED
+  | AccountMergeStatus.REJECTED
+  | AccountMergeStatus.EXPIRED
+  | 'Unknown'
+  | 'Used'
+  | 'AccountsChanged'
+  | 'Unavailable';
+
+type View =
+  | { kind: 'Loading' }
+  | { kind: 'LoadFailed'; message: string }
+  | { kind: 'Open'; preview: AccountMergePreview }
+  | { kind: 'Merged'; result: AccountMergeConfirmation }
+  | { kind: 'RejectedNow' }
+  | { kind: 'Final'; state: FinalState };
+
+type Action = 'confirm' | 'reject';
+
+function sameOriginUrl(value: string | null): URL | undefined {
+  if (!value) return undefined;
+
+  const { origin } = (window as Window).location;
+  try {
+    const target = new URL(value, origin);
+    return target.origin === origin ? target : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
-// The merge ran as a job and did not end in a usable result. Carries an already user-facing message,
-// which is what tells it apart from an ApiError in the catch below.
-class MergeJobError extends Error {}
+function previewView(preview: AccountMergePreview): View {
+  switch (preview.status) {
+    case AccountMergeStatus.OPEN:
+      return { kind: 'Open', preview };
 
-export default function AccountMerge() {
+    case AccountMergeStatus.COMPLETED:
+    case AccountMergeStatus.REJECTED:
+    case AccountMergeStatus.EXPIRED:
+      return { kind: 'Final', state: preview.status };
+
+    // A status this page does not know says nothing about what happened, only that there is nothing to confirm.
+    default:
+      return { kind: 'Final', state: 'Unavailable' };
+  }
+}
+
+// Maps an answer that ends the request to its final state. Anything else (e.g. a merge that failed for
+// another reason) leaves the code usable, so the page stays on the preview and shows the message.
+function finalStateOf(error: ApiError): FinalState | undefined {
+  if (error.statusCode === 404) return 'Unknown';
+  if (error.statusCode === 409) return 'Used';
+  if (error.statusCode === 400 && error.message === EXPIRED_MESSAGE) return AccountMergeStatus.EXPIRED;
+  if (error.statusCode === 400 && error.message === ACCOUNTS_CHANGED_MESSAGE) return 'AccountsChanged';
+
+  return undefined;
+}
+
+export default function AccountMergeScreen(): JSX.Element {
   const { translate } = useSettingsContext();
   const { setAuthToken } = useAuthContext();
+  const { getMergePreview, confirmMerge, rejectMerge } = useAuth();
   const { navigate } = useNavigation();
-  const { call } = useApi();
 
-  const [urlParams, setUrlParams] = useSearchParams();
-  const [kycHash, setKycHash] = useState<string>();
+  const [urlParams] = useSearchParams();
+  const [view, setView] = useState<View>({ kind: 'Loading' });
+  const [running, setRunning] = useState<Action>();
+  const [actionError, setActionError] = useState<string>();
   const isCancelled = useRef(false);
+  const isRunning = useRef(false);
 
-  const otp = urlParams.get('otp');
+  const [otp] = useState(() => urlParams.get('otp'));
+  const [returnUrl] = useState(() => sameOriginUrl(urlParams.get('return-url')));
 
+  // Opening the link only reads the request: nothing is merged or rejected before a button is clicked.
   useEffect(() => {
-    // The cleanup below cancels the run; re-arm here so a second invocation on the same instance
-    // (StrictMode double-invokes effects) starts a live run instead of one that discards its result.
+    // `isCancelled` tells the button calls that the screen is gone. The cleanup sets it, so a second invocation on
+    // the same instance (StrictMode double-invokes effects) re-arms it. The preview answer is bound to its own
+    // invocation instead: an answer of an earlier invocation must not replace the state of a later one.
     isCancelled.current = false;
+    let isStale = false;
 
     if (!otp) {
       navigate('/kyc');
       return;
     }
 
-    urlParams.delete('otp');
-    setUrlParams(urlParams);
-
-    mergeAccounts(otp)
-      .then(({ kycHash, accessToken }: MergeRedirect) => {
-        if (isCancelled.current) return;
-
-        setAuthToken(accessToken);
-        setKycHash(kycHash);
+    getMergePreview(otp)
+      .then((preview) => {
+        if (!isStale) setView(previewView(preview));
       })
-      .catch((error: ApiError | MergeJobError) => {
-        if (isCancelled.current) return;
+      .catch((error: ApiError) => {
+        if (isStale) return;
 
-        const errorMessage =
-          error instanceof MergeJobError
-            ? error.message
-            : error.statusCode === 400
-            ? translate('screens/error', 'Invalid link')
-            : error.statusCode === 409
-            ? translate('screens/error', 'This address has already been added')
-            : error.message;
-
-        navigate({ pathname: '/error', search: `msg=${errorMessage}` });
+        setView(
+          error.statusCode === 404
+            ? { kind: 'Final', state: 'Unknown' }
+            : { kind: 'LoadFailed', message: error.message },
+        );
       });
 
     return () => {
+      isStale = true;
       isCancelled.current = true;
     };
   }, []);
 
-  function confirmMerge(otp: string): Promise<MergeRedirect | JobResponse> {
-    return call<MergeRedirect | JobResponse>({ url: `auth/mail/confirm?code=${otp}`, method: 'GET' });
+  async function run(action: Action, code: string): Promise<void> {
+    // one call per click: a second click while a call runs is ignored
+    if (isRunning.current) return;
+    isRunning.current = true;
+
+    setRunning(action);
+    setActionError(undefined);
+
+    try {
+      if (action === 'confirm') {
+        const result = await confirmMerge(code);
+        if (isCancelled.current) return;
+
+        setAuthToken(result.accessToken);
+        setView({ kind: 'Merged', result });
+      } else {
+        await rejectMerge(code);
+        if (isCancelled.current) return;
+
+        setView({ kind: 'RejectedNow' });
+      }
+    } catch (e) {
+      if (isCancelled.current) return;
+
+      const error = e as ApiError;
+      const state = finalStateOf(error);
+      if (state) setView({ kind: 'Final', state });
+      else setActionError(error.message);
+    } finally {
+      isRunning.current = false;
+      if (!isCancelled.current) setRunning(undefined);
+    }
   }
 
-  async function mergeAccounts(otp: string): Promise<MergeRedirect> {
-    const response = await confirmMerge(otp);
-    if (!isJobResponse(response)) return response;
+  // The return page is loaded anew, so its start reads the page parameters and the partner redirect URI from the
+  // URL; the session goes along as `session`, which that start applies and removes from the address bar.
+  // The return-url comes from whoever started the merge, so any login parameters in it are dropped first: the
+  // start would otherwise sign in with a foreign `address`+`signature` or apply a foreign `session`.
+  // Only a confirmation that issued an access token (the caller was signed in) continues to the return-url.
+  function continueToAccount({ kycHash, accessToken }: AccountMergeConfirmation): void {
+    if (!returnUrl || !accessToken) {
+      navigate(`/account?code=${kycHash}`);
+      return;
+    }
 
-    // 202: the merge outran the endpoint's wait window and continues as a job. A ticket that already
-    // carries a terminal status is returned unpolled, so this covers that case too.
-    //
-    // Polled with `token: false`, i.e. deliberately unauthenticated. The job belongs to the merge's
-    // master account, while whoever follows the confirmation link is still signed in as the slave —
-    // sending that session token makes the API's ownership check reject its own caller with a 404.
-    // The uid is the proof of ownership here, the same trust level as the link that created the job.
-    const job = await pollJobUntilTerminal(
-      response,
-      (uid) => call<JobResponse>({ url: `job/${uid}`, method: 'GET', token: false }),
-      { isCancelled: () => isCancelled.current },
-    );
-
-    if (job.status !== JobStatus.COMPLETE) throw mergeJobError(job);
-
-    // The access token is issued in the HTTP context and never stored in the job, so the result has to
-    // come from the merge endpoint itself. The same otp maps to the same job, so this returns the
-    // finished merge instead of starting a second one.
-    const result = await confirmMerge(otp);
-    if (isJobResponse(result)) throw mergeJobError(result);
-
-    return result;
+    const target = new URL(returnUrl.href);
+    LOGIN_PARAMS.forEach((name) => target.searchParams.delete(name));
+    target.searchParams.set('session', accessToken);
+    (window as Window).location.assign(target.href);
   }
 
-  function mergeJobError(job: JobResponse): MergeJobError {
-    // Still running: the job may yet succeed, so this is a "come back later", not a failure.
-    if (!isJobTerminal(job.status))
-      return new MergeJobError(
-        translate('screens/error', 'Adding the address is taking longer than expected. Please try again later.'),
-      );
+  function reasonText(reason?: AccountMergeReason): string | undefined {
+    switch (reason) {
+      case AccountMergeReason.MAIL:
+        return translate('screens/kyc', 'Both accounts use the same email address.');
+      case AccountMergeReason.IBAN:
+        return translate('screens/kyc', 'Both accounts use the same IBAN.');
+      case AccountMergeReason.IDENT_DOCUMENT:
+        return translate('screens/kyc', 'Both accounts were verified with the same identity document.');
+      default:
+        return undefined;
+    }
+  }
 
-    // Failed carries a generic support hint from the API, DeadLetter a domain reason — both are meant
-    // for the user, so they are shown as-is instead of being mapped to a status code.
-    return new MergeJobError(job.error ?? translate('screens/error', 'The address could not be added'));
+  function introText({ addresses, accountMail }: AccountMergePreview): string {
+    const count = addresses?.length ?? 0;
+    const mail = { mail: accountMail ?? '' };
+
+    if (count === 0)
+      return accountMail
+        ? translate('screens/kyc', 'Another account will be added to the account {{mail}}.', mail)
+        : translate('screens/kyc', 'Another account will be added to an existing account.');
+
+    if (count === 1)
+      return accountMail
+        ? translate('screens/kyc', 'This wallet address will be added to the account {{mail}}:', mail)
+        : translate('screens/kyc', 'This wallet address will be added to an existing account:');
+
+    return accountMail
+      ? translate('screens/kyc', 'These wallet addresses will be added to the account {{mail}}:', mail)
+      : translate('screens/kyc', 'These wallet addresses will be added to an existing account:');
+  }
+
+  function finalTexts(state: FinalState): [string, string] {
+    switch (state) {
+      case AccountMergeStatus.COMPLETED:
+        return [
+          translate('screens/kyc', 'Request already confirmed'),
+          translate('screens/error', 'This address has already been added'),
+        ];
+      case AccountMergeStatus.REJECTED:
+        return [translate('screens/kyc', 'Request rejected'), translate('screens/kyc', 'Nothing was merged.')];
+      case AccountMergeStatus.EXPIRED:
+        return [
+          translate('screens/kyc', 'Link expired'),
+          translate('screens/kyc', 'Nothing was merged. Please request the merge again.'),
+        ];
+      case 'Unknown':
+        return [
+          translate('screens/error', 'Invalid link'),
+          translate('screens/kyc', 'Please check the link in your email.'),
+        ];
+      case 'Used':
+        return [
+          translate('screens/kyc', 'Link already used'),
+          translate('screens/kyc', 'This request has already been confirmed or rejected.'),
+        ];
+      case 'AccountsChanged':
+        return [
+          translate('screens/kyc', 'Accounts changed'),
+          translate(
+            'screens/kyc',
+            'The accounts have changed since the request. Nothing was merged. Please request the merge again.',
+          ),
+        ];
+      case 'Unavailable':
+        return [
+          translate('screens/kyc', 'Link no longer available'),
+          translate('screens/kyc', 'This request can no longer be confirmed or rejected.'),
+        ];
+    }
   }
 
   useLayoutOptions({});
 
+  function message(title: string, text: string): JSX.Element {
+    return (
+      <div>
+        <h2 className="text-dfxBlue-800">{title}</h2>
+        <p className="text-dfxGray-700">{text}</p>
+      </div>
+    );
+  }
+
+  function content(): JSX.Element {
+    switch (view.kind) {
+      case 'Loading':
+        return <StyledLoadingSpinner size={SpinnerSize.LG} />;
+
+      case 'LoadFailed':
+        return <ErrorHint message={view.message} />;
+
+      case 'Open': {
+        const { preview } = view;
+        const reason = reasonText(preview.reason);
+        // Without a listed address the request adds another account, so the buttons name no address.
+        const hasAddresses = !!preview.addresses?.length;
+
+        return (
+          <>
+            <div className="flex flex-col gap-2 text-left w-full">
+              <h2 className="text-dfxBlue-800">{translate('screens/kyc', 'Add wallet address')}</h2>
+              <p className="text-dfxGray-700">{introText(preview)}</p>
+              {!!preview.addresses?.length && (
+                <ul className="text-dfxBlue-800 font-semibold break-all">
+                  {preview.addresses.map((address) => (
+                    <li key={address}>{address}</li>
+                  ))}
+                </ul>
+              )}
+              {reason && <p className="text-dfxGray-700">{reason}</p>}
+              <p className="text-dfxGray-700">
+                {translate('screens/kyc', 'Afterwards, everything belongs to one single account.')}
+              </p>
+              <p className="text-dfxGray-700">
+                {translate('screens/kyc', 'If you do not recognize this request, reject it.')}
+              </p>
+            </div>
+
+            {actionError && <ErrorHint message={actionError} />}
+
+            <StyledButton
+              label={
+                hasAddresses ? translate('screens/kyc', 'Add wallet address') : translate('general/actions', 'Confirm')
+              }
+              onClick={() => otp && run('confirm', otp)}
+              width={StyledButtonWidth.FULL}
+              isLoading={running === 'confirm'}
+              disabled={!!running}
+            />
+            <StyledButton
+              label={
+                hasAddresses
+                  ? translate('screens/kyc', 'Reject wallet address')
+                  : translate('general/actions', 'Reject')
+              }
+              onClick={() => otp && run('reject', otp)}
+              width={StyledButtonWidth.FULL}
+              color={StyledButtonColor.STURDY_WHITE}
+              isLoading={running === 'reject'}
+              disabled={!!running}
+            />
+          </>
+        );
+      }
+
+      case 'Merged': {
+        const { result } = view;
+        return (
+          <>
+            {message(
+              translate('screens/kyc', 'Wallet address added'),
+              translate('screens/kyc', 'You can now access your account.'),
+            )}
+            <StyledButton label={translate('screens/kyc', 'My account')} onClick={() => continueToAccount(result)} />
+          </>
+        );
+      }
+
+      case 'RejectedNow':
+        return message(
+          translate('screens/kyc', 'Wallet address rejected'),
+          translate('screens/kyc', 'Nothing was merged. The accounts stay separate.'),
+        );
+
+      case 'Final':
+        return message(...finalTexts(view.state));
+    }
+  }
+
   return (
     <StyledVerticalStack center gap={5} marginY={5}>
-      {kycHash ? (
-        <>
-          <div>
-            <h2 className="text-dfxBlue-800">{translate('screens/kyc', 'Wallet address added')}</h2>
-            <p className="text-dfxGray-700">{translate('screens/kyc', 'You can now access your account.')}</p>
-          </div>
-
-          <StyledButton
-            label={translate('screens/kyc', 'My account')}
-            onClick={() => navigate(`/account?code=${kycHash}`)}
-          />
-        </>
-      ) : (
-        <>
-          <StyledLoadingSpinner size={SpinnerSize.LG} />
-          <p className="text-dfxGray-700">{translate('screens/kyc', 'Adding the wallet address...')} </p>
-        </>
-      )}
+      {content()}
     </StyledVerticalStack>
   );
 }

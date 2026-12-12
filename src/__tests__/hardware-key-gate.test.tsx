@@ -1,0 +1,1716 @@
+// The hardware-key gate in front of the staff screens: one test per state of the guided flow, with a faked local
+// helper, a faked WebAuthn of the browser and a faked API. The auth context is a small real React state, so a new
+// token re-renders the gate as the SDK's context does. The helper comes first (no touch, no click); WebAuthn is the
+// fallback when the helper does not answer.
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createContext, PropsWithChildren, useState } from 'react';
+
+interface FakeAuth {
+  token?: string;
+  setToken: (token?: string) => void;
+  isLoggedIn: boolean;
+}
+
+const mockAuthContext = createContext<FakeAuth | undefined>(undefined);
+const mockLogout = jest.fn(() => Promise.resolve());
+const mockNavigate = jest.fn();
+const mockSetToken = jest.fn();
+let mockIsInitialized = true;
+
+jest.mock('@dfx.swiss/react', () => ({
+  useAuthContext: () => {
+    const auth = jest.requireActual('react').useContext(mockAuthContext) as FakeAuth;
+    return {
+      session: auth.token ? { role: 'Account' } : undefined,
+      getAuthToken: () => auth.token,
+      setAuthToken: (token?: string) => {
+        mockSetToken(token);
+        auth.setToken(token);
+      },
+    };
+  },
+  useSessionContext: () => ({
+    isLoggedIn: (jest.requireActual('react').useContext(mockAuthContext) as FakeAuth).isLoggedIn,
+    logout: mockLogout,
+  }),
+}));
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  SpinnerSize: { MD: 'md', LG: 'lg' },
+  StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
+  StyledButtonWidth: { FULL: 'full' },
+  StyledLoadingSpinner: () => <div data-testid="spinner" />,
+  StyledButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
+    <button type="button" onClick={onClick}>
+      {label}
+    </button>
+  ),
+}));
+
+jest.mock('src/contexts/wallet.context', () => ({ useWalletContext: () => ({ isInitialized: mockIsInitialized }) }));
+jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
+const mockLayoutOptions = jest.fn();
+jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: (o: unknown) => mockLayoutOptions(o) }));
+jest.mock('src/contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_ns: string, key: string, params?: Record<string, string>) =>
+      Object.entries(params ?? {}).reduce((text, [name, value]) => text.split(`{{${name}}}`).join(value), key),
+  }),
+}));
+
+const mockApi = {
+  getStatus: jest.fn(),
+  createLoginChallenge: jest.fn(),
+  verifyLogin: jest.fn(),
+  createEnrollmentChallenge: jest.fn(),
+  enroll: jest.fn(),
+  createWebAuthnRegistrationOptions: jest.fn(),
+  registerWebAuthn: jest.fn(),
+  createWebAuthnLoginOptions: jest.fn(),
+  verifyWebAuthnLogin: jest.fn(),
+};
+jest.mock('src/hooks/hardware-key.hook', () => ({
+  ...jest.requireActual('src/hooks/hardware-key.hook'),
+  useHardwareKeyAuth: () => mockApi,
+}));
+
+const mockHelper = { getHelperStatus: jest.fn(), signWithHelper: jest.fn(), getHelperAttestation: jest.fn() };
+jest.mock('src/util/hardware-key-helper', () => ({
+  ...jest.requireActual('src/util/hardware-key-helper'),
+  getHelperStatus: (timeout?: number) => mockHelper.getHelperStatus(timeout),
+  signWithHelper: (message: string, namespace: string) => mockHelper.signWithHelper(message, namespace),
+  getHelperAttestation: () => mockHelper.getHelperAttestation(),
+}));
+
+const mockWebAuthn = { supported: true, create: jest.fn(), get: jest.fn() };
+jest.mock('src/util/hardware-key-webauthn', () => ({
+  ...jest.requireActual('src/util/hardware-key-webauthn'),
+  isWebAuthnSupported: () => mockWebAuthn.supported,
+  createHardwareKeyCredential: (options: unknown) => mockWebAuthn.create(options),
+  getHardwareKeyAssertion: (options: unknown) => mockWebAuthn.get(options),
+}));
+
+import { HardwareKeyGate } from 'src/components/hardware-key/hardware-key-gate';
+import { FeatureFlags } from 'src/config/feature-flags';
+import { forgetHardwareKeyStatus, HARDWARE_KEY_POLL_MS } from 'src/hooks/hardware-key-gate.hook';
+import { HardwareKeyHelperError, HELPER_PROBE_TIMEOUT_MS } from 'src/util/hardware-key-helper';
+import { HardwareKeyWebAuthnError } from 'src/util/hardware-key-webauthn';
+
+function jwt(claims: Record<string, unknown>): string {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(claims)}.signature`;
+}
+
+const inSeconds = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
+const pendingToken = () => jwt({ role: 'Account', hardwareKeyUser: 7, exp: inSeconds(600) });
+const provenToken = (seconds = 12 * 3600) => jwt({ role: 'Compliance', hardwareKey: 1, exp: inSeconds(seconds) });
+
+const FINGERPRINT = 'SHA256:registered';
+const OTHER_FINGERPRINT = 'SHA256:other';
+
+const apiError = (statusCode: number, code?: string) => Object.assign(new Error('api'), { statusCode, code });
+const unreachable = () => new HardwareKeyHelperError('unreachable', 'down');
+
+const status = (fields: Record<string, unknown> = {}) => ({
+  required: true,
+  keyState: 'Active',
+  fingerprint: FINGERPRINT,
+  proven: false,
+  paths: ['Piv'],
+  nextStep: 'Login',
+  ...fields,
+});
+const noKey = status({ keyState: 'None', fingerprint: undefined, paths: [], nextStep: 'Register' });
+const webAuthnOnly = status({ paths: ['WebAuthn'] });
+const bothPaths = status({ paths: ['Piv', 'WebAuthn'] });
+
+function Harness({
+  initialToken,
+  isLoggedIn = true,
+  children,
+}: PropsWithChildren<{ initialToken?: string; isLoggedIn?: boolean }>) {
+  const [token, setToken] = useState(initialToken);
+  return (
+    <mockAuthContext.Provider value={{ token, setToken, isLoggedIn }}>
+      {children}
+      <button type="button" data-testid="other-tab-token" onClick={() => setToken(provenToken(11 * 60 + 30))} />
+      <button type="button" data-testid="other-tab-logout" onClick={() => setToken(undefined)} />
+    </mockAuthContext.Provider>
+  );
+}
+
+function Tool(): JSX.Element {
+  const [count, setCount] = useState(0);
+  return (
+    <button type="button" onClick={() => setCount(count + 1)}>
+      staff tool {count}
+    </button>
+  );
+}
+
+function renderGate(initialToken: string | undefined = pendingToken(), isLoggedIn = true, proofFor?: string[]) {
+  return render(
+    <Harness initialToken={initialToken} isLoggedIn={isLoggedIn}>
+      <HardwareKeyGate proofFor={proofFor}>
+        <Tool />
+      </HardwareKeyGate>
+    </Harness>,
+  );
+}
+
+const heading = (name: string) => screen.findByRole('heading', { name });
+const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+const tool = () => screen.findByText('staff tool 0');
+
+// the helper does not answer: the gate takes the WebAuthn fallback
+function withoutHelper(): void {
+  mockHelper.getHelperStatus.mockRejectedValue(unreachable());
+}
+
+beforeEach(() => {
+  jest.useRealTimers();
+  forgetHardwareKeyStatus();
+  jest.clearAllMocks();
+  mockIsInitialized = true;
+  mockWebAuthn.supported = true;
+  mockApi.getStatus.mockResolvedValue(status());
+  mockApi.createLoginChallenge.mockResolvedValue({
+    challenge: 'c1',
+    message: 'sign me',
+    namespace: 'login@api.dfx.swiss',
+    expiry: '2026-12-06T12:00:00.000Z',
+  });
+  mockApi.verifyLogin.mockImplementation(() => Promise.resolve({ accessToken: provenToken() }));
+  mockApi.createEnrollmentChallenge.mockResolvedValue({
+    challenge: 'e1',
+    message: 'enroll me',
+    namespace: 'enrollment@api.dfx.swiss',
+    expiry: '2026-12-06T12:00:00.000Z',
+  });
+  mockApi.enroll.mockResolvedValue({ id: 3, fingerprint: FINGERPRINT, status: 'Active', path: 'Piv' });
+  mockApi.createWebAuthnRegistrationOptions.mockResolvedValue({ challenge: 'wr1', rp: { id: 'app.dfx.swiss' } });
+  mockApi.registerWebAuthn.mockImplementation(() =>
+    Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' }, accessToken: provenToken() }),
+  );
+  mockApi.createWebAuthnLoginOptions.mockResolvedValue({ challenge: 'wl1', rpId: 'app.dfx.swiss' });
+  mockApi.verifyWebAuthnLogin.mockImplementation(() => Promise.resolve({ accessToken: provenToken() }));
+  mockHelper.getHelperStatus.mockResolvedValue({
+    version: '1.0.0',
+    keyPresent: true,
+    publicKey: 'ssh-ed25519 AAAA',
+    fingerprint: FINGERPRINT,
+  });
+  mockHelper.signWithHelper.mockResolvedValue('-----BEGIN SSH SIGNATURE-----');
+  mockHelper.getHelperAttestation.mockResolvedValue({
+    publicKey: 'ssh-ed25519 AAAA',
+    attestation: 'ATTESTATION PEM',
+    attestationIntermediate: 'F9 PEM',
+  });
+  mockWebAuthn.create.mockResolvedValue({ credentialId: 'cred', clientDataJSON: 'cd', attestationObject: 'ao' });
+  mockWebAuthn.get.mockResolvedValue({
+    credentialId: 'cred',
+    clientDataJSON: 'cd',
+    authenticatorData: 'ad',
+    signature: 'sig',
+  });
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+describe('HardwareKeyGate', () => {
+  describe('sessions without a proof requirement', () => {
+    it('shows the screen without a session', async () => {
+      renderGate(undefined, false);
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+    });
+
+    it('shows the screen for a customer token without asking the API', async () => {
+      renderGate(jwt({ role: 'User', exp: inSeconds(600) }));
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+    });
+
+    it('shows the screen for an unreadable token', async () => {
+      renderGate('not-a-jwt');
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('shows the screen for a proven staff token, in the first render', () => {
+      renderGate(provenToken());
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+    });
+
+    it('shows the screen when the API needs no proof, and does not ask again for the same token', async () => {
+      mockApi.getStatus.mockResolvedValue(status({ required: false }));
+      const token = jwt({ role: 'Admin', exp: inSeconds(3600) });
+      const { unmount } = renderGate(token);
+      expect(await tool()).toBeInTheDocument();
+      unmount();
+
+      renderGate(token);
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(1);
+      expect(mockHelper.getHelperStatus).not.toHaveBeenCalled();
+    });
+
+    it('shows the screen when the API has no hardware-key routes (404)', async () => {
+      mockApi.getStatus.mockRejectedValue(apiError(404));
+      renderGate(jwt({ role: 'Support' }));
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('shows the screen when the session context does not count the token as signed in', async () => {
+      renderGate(jwt({ role: 'Support', exp: inSeconds(600) }), false);
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('waits with a spinner while the wallet is not initialised', async () => {
+      mockIsInitialized = false;
+      renderGate();
+      expect(await screen.findByRole('status', { name: 'Loading' })).toBeInTheDocument();
+      expect(screen.queryByText('staff tool 0')).not.toBeInTheDocument();
+    });
+  });
+
+  // Switch staffHardwareKey off (Staging, Production until it is switched on): every staff screen opens as when the
+  // API does not require the proof, without a request to the hardware-key routes and without the local helper.
+  describe('switch staffHardwareKey', () => {
+    const original = FeatureFlags.staffHardwareKey;
+
+    afterEach(() => {
+      FeatureFlags.staffHardwareKey = original;
+    });
+
+    it('opens the screen of a staff session without its proof at once while the switch is off', () => {
+      FeatureFlags.staffHardwareKey = false;
+      renderGate();
+
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' });
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(mockLayoutOptions).not.toHaveBeenCalled();
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+      expect(mockHelper.getHelperStatus).not.toHaveBeenCalled();
+    });
+
+    it('opens a screen that asks a role for the proof before the API requires it while the switch is off', () => {
+      FeatureFlags.staffHardwareKey = false;
+      renderGate(jwt({ role: 'Admin', exp: inSeconds(3600) }), true, ['Admin']);
+
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+      expect(mockApi.verifyLogin).not.toHaveBeenCalled();
+    });
+
+    it('opens the screen at once while the wallet is not initialised and the switch is off', () => {
+      FeatureFlags.staffHardwareKey = false;
+      mockIsInitialized = false;
+      renderGate();
+
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Please sign in again' })).not.toBeInTheDocument();
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+    });
+
+    it('opens the screen of an expired staff token at once while the switch is off', () => {
+      FeatureFlags.staffHardwareKey = false;
+      renderGate(jwt({ role: 'Account', hardwareKeyUser: 7, exp: inSeconds(-5) }));
+
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Please sign in again' })).not.toBeInTheDocument();
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+    });
+
+    it('asks a staff session that still needs its proof for it while the switch is on', async () => {
+      FeatureFlags.staffHardwareKey = true;
+      renderGate();
+
+      expect(screen.queryByText('staff tool 0')).not.toBeInTheDocument();
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalled();
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('local helper (preferred): no touch, no prompt, no click', () => {
+    it('signs in by itself and never calls WebAuthn', async () => {
+      renderGate();
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledWith(HELPER_PROBE_TIMEOUT_MS);
+      expect(mockHelper.signWithHelper).toHaveBeenCalledWith('sign me', 'login@api.dfx.swiss');
+      expect(mockApi.verifyLogin).toHaveBeenCalledWith('c1', '-----BEGIN SSH SIGNATURE-----');
+      expect(mockSetToken).toHaveBeenCalledWith(expect.stringContaining('.'));
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
+      expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+      expect(mockLayoutOptions).toHaveBeenCalledWith({ title: 'Staff sign-in', backButton: false });
+    });
+
+    it('shows a busy screen while it works, with nothing to do', async () => {
+      let release: () => void = () => undefined;
+      mockHelper.getHelperStatus.mockReturnValue(
+        new Promise((resolve) => {
+          release = () => resolve({ version: '1', keyPresent: true, fingerprint: FINGERPRINT });
+        }),
+      );
+      renderGate();
+
+      const busy = await screen.findByTestId('hardware-key-gate-working');
+      expect(busy).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByText('This takes a few seconds. You do not need to do anything.')).toBeVisible();
+      expect(screen.queryByRole('button', { name: /./ })).not.toBeInTheDocument();
+
+      await act(async () => release());
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('adds the first YubiKey of the account by itself and signs in with it right after', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      renderGate();
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledWith({
+        challenge: 'e1',
+        signature: '-----BEGIN SSH SIGNATURE-----',
+        publicKey: 'ssh-ed25519 AAAA',
+        attestation: 'ATTESTATION PEM',
+        attestationIntermediate: 'F9 PEM',
+      });
+      expect(mockHelper.signWithHelper.mock.calls.map(([, namespace]) => namespace)).toEqual([
+        'enrollment@api.dfx.swiss',
+        'login@api.dfx.swiss',
+      ]);
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
+      expect(screen.queryByText('Waiting for approval')).not.toBeInTheDocument();
+    });
+
+    it('asks once more silently when the challenge ran out', async () => {
+      mockApi.verifyLogin
+        .mockRejectedValueOnce(apiError(401, 'HardwareKeyChallengeInvalid'))
+        .mockImplementation(() => Promise.resolve({ accessToken: provenToken() }));
+      renderGate();
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows the connection screen when the challenge runs out twice', async () => {
+      mockApi.verifyLogin.mockRejectedValue(apiError(401, 'HardwareKeyChallengeInvalid'));
+      renderGate();
+
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(2);
+    });
+
+    it('treats a helper that refuses its status as a missing YubiKey and continues once it is there', async () => {
+      jest.useFakeTimers();
+      mockHelper.getHelperStatus.mockRejectedValueOnce(new HardwareKeyHelperError('refused', 'no key'));
+      renderGate();
+
+      expect(await heading('Plug in your YubiKey')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /./ })).not.toBeInTheDocument();
+
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS['key-missing'] as number);
+      });
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('explains a helper that refuses to sign and does not ask it again by itself', async () => {
+      jest.useFakeTimers();
+      mockHelper.signWithHelper.mockRejectedValueOnce(new HardwareKeyHelperError('denied', 'origin'));
+      renderGate();
+
+      expect(await heading('The DFX YubiKey app refused the request')).toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS.error as number));
+      });
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('shows the connection screen for an unreadable helper answer', async () => {
+      mockHelper.getHelperStatus.mockRejectedValueOnce(new HardwareKeyHelperError('invalid', 'garbage'));
+      renderGate();
+      expect(await heading('Connection problem')).toBeInTheDocument();
+    });
+
+    it('treats an unreadable signature of the helper as a connection problem and signs again by itself', async () => {
+      jest.useFakeTimers();
+      mockHelper.signWithHelper.mockRejectedValueOnce(new HardwareKeyHelperError('invalid', 'no signature'));
+      renderGate();
+
+      // unlike a refusal ('denied'), the kind 'invalid' is a network error: the gate re-checks by itself
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: 'The DFX YubiKey app refused the request' }),
+      ).not.toBeInTheDocument();
+      expect(mockApi.verifyLogin).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS.error as number);
+      });
+      expect(await tool()).toBeInTheDocument();
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2);
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it('adds a YubiKey that is no key of the account yet and signs in with it, without a touch or a click', async () => {
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT });
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));
+      renderGate();
+
+      expect(await tool()).toBeInTheDocument();
+      // adding a key is free: the first-factor session registers it, no proof is asked
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      expect(mockHelper.signWithHelper).toHaveBeenCalledWith('enroll me', 'enrollment@api.dfx.swiss');
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(2);
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+    });
+
+    it('adds an unknown YubiKey once only: still unknown after that, it is named as another YubiKey', async () => {
+      mockApi.verifyLogin
+        .mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'))
+        .mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));
+      renderGate();
+
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      // the helper path offers no WebAuthn registration: the helper adds a key by itself
+      expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
+    });
+
+    it('names a YubiKey registered elsewhere and signs again only once the helper names another one', async () => {
+      jest.useFakeTimers();
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT });
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));
+      mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
+      renderGate();
+
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      // the login signature and the signature of the refused registration
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS['wrong-key'] as number));
+      });
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2);
+
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: FINGERPRINT });
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS['wrong-key'] as number);
+      });
+      expect(await tool()).toBeInTheDocument();
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(3);
+    });
+
+    it('passes on another refusal of the registration of an unknown YubiKey', async () => {
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));
+      mockApi.enroll.mockRejectedValueOnce(apiError(400, 'HardwareKeyAttestationInvalid'));
+      renderGate();
+
+      expect(await heading('This is not a genuine YubiKey')).toBeInTheDocument();
+    });
+
+    // a refused registration inside the sign-in has its own screen, like a refused registration of the status
+    it.each([
+      ['HardwareKeyMismatch', 400],
+      ['HardwareKeyPublicKeyInvalid', 400],
+      ['HardwareKeyStatusConflict', 409],
+    ])('explains %s of the registration of an unknown YubiKey, without a retry by itself', async (code, statusCode) => {
+      jest.useFakeTimers();
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));
+      mockApi.enroll.mockRejectedValueOnce(apiError(statusCode, code));
+      renderGate();
+
+      expect(await heading('The YubiKey could not be registered')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Connection problem' })).not.toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS.error as number));
+      });
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+
+      // "Try again" starts over on the helper path, never the WebAuthn registration
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(2);
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
+    });
+
+    it("registers the account's own Pending YubiKey once and signs in with it, without an admin decision", async () => {
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT });
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyPending'));
+      renderGate();
+
+      expect(await tool()).toBeInTheDocument();
+      // its own registration activates the Pending key
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      expect(mockHelper.signWithHelper).toHaveBeenCalledWith('enroll me', 'enrollment@api.dfx.swiss');
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('heading', { name: 'This is not your registered YubiKey' })).not.toBeInTheDocument();
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+    });
+
+    it('registers a Pending YubiKey once only: still Pending after that, the connection screen reads the status again', async () => {
+      mockApi.verifyLogin
+        .mockRejectedValueOnce(apiError(403, 'HardwareKeyPending'))
+        .mockRejectedValueOnce(apiError(403, 'HardwareKeyPending'));
+      renderGate();
+
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      await click('Try again');
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+    });
+
+    it('names the own Pending YubiKey as another one when its registration is refused as registered already', async () => {
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyPending'));
+      mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
+      renderGate();
+
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['HardwareKeyRejected', 'HardwareKeyRevoked'])(
+      '%s of the verification means another key of the account signed',
+      async (code) => {
+        mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, code));
+        renderGate();
+        expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      },
+    );
+
+    // WebAuthn only when the helper does not answer: an unusable helper YubiKey stays on the helper path, also when the
+    // account has a WebAuthn credential
+    it.each([
+      [
+        'registered elsewhere',
+        () => {
+          mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));
+          mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
+        },
+      ],
+      ['revoked', () => mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyRevoked'))],
+    ])('never switches to WebAuthn while the helper answers with a YubiKey %s', async (_case, refuse) => {
+      mockApi.getStatus.mockResolvedValue(bothPaths);
+      const helper = { version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT };
+      mockHelper.getHelperStatus.mockResolvedValue(helper);
+      refuse();
+      renderGate();
+
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Confirm with YubiKey' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
+      expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+      expect(mockApi.createWebAuthnRegistrationOptions).not.toHaveBeenCalled();
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
+    });
+
+    it('explains a registration the API refuses and runs it again on request', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.enroll.mockRejectedValueOnce(apiError(400, 'HardwareKeyAttestationInvalid'));
+      renderGate();
+
+      expect(await heading('This is not a genuine YubiKey')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(2);
+    });
+
+    // WebAuthn only when the helper does not answer: a refused helper registration leaves no retry behind that opens
+    // the WebAuthn registration once the helper answers again
+    it('asks the helper again after a refused registration, a stopped helper and a browser without WebAuthn', async () => {
+      mockWebAuthn.supported = false;
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.enroll.mockRejectedValueOnce(apiError(400, 'HardwareKeyAttestationInvalid'));
+      renderGate();
+
+      expect(await heading('This is not a genuine YubiKey')).toBeInTheDocument();
+
+      // the helper stops
+      withoutHelper();
+      await click('Try again');
+      expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
+
+      // the helper is started again
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: FINGERPRINT });
+      await click('Check again');
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Add your YubiKey' })).not.toBeInTheDocument();
+      expect(mockApi.createWebAuthnRegistrationOptions).not.toHaveBeenCalled();
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
+    });
+
+    // on the helper path a YubiKey registered already is never a key to sign in with, also for an account without any
+    // key: the wrong-key screen asks for another one and re-checks by itself, as for an account with keys
+    it('names a YubiKey registered already as another one for an account without a key and re-checks by itself', async () => {
+      jest.useFakeTimers();
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT });
+      mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
+      renderGate();
+
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'This YubiKey is already registered' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
+      expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+
+      // the same YubiKey stays plugged in: the re-checks do not register it again
+      await act(async () => {
+        jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS['wrong-key'] as number));
+      });
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+
+      // another YubiKey is plugged in: the re-check adds it and signs in with it, without a click
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: FINGERPRINT });
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS['wrong-key'] as number);
+      });
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(2);
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
+    });
+
+    it('keeps a refused registration on its screen instead of retrying by itself', async () => {
+      jest.useFakeTimers();
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.enroll.mockRejectedValueOnce(apiError(400, 'HardwareKeyMismatch'));
+      renderGate();
+      expect(await heading('The YubiKey could not be registered')).toBeInTheDocument();
+
+      await act(async () => {
+        jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS.error as number));
+      });
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+    });
+
+    // no answer, or a server error: the registration may have gone through, so the gate reads the status again by
+    // itself instead of naming a refusal
+    it.each([
+      ['an error without a code', () => new TypeError('Failed to fetch')],
+      ['a server error without a code', () => apiError(500)],
+      ['a server error with a code', () => apiError(503, 'ServiceUnavailable')],
+    ])('shows %s of the helper registration as a connection problem and reads the status again', async (_, error) => {
+      jest.useFakeTimers();
+      mockApi.getStatus.mockResolvedValueOnce(noKey).mockResolvedValueOnce(noKey).mockResolvedValue(status());
+      mockApi.enroll.mockRejectedValueOnce(error());
+      renderGate();
+
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'The YubiKey could not be registered' })).not.toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS.error as number);
+      });
+
+      // the API stored the key before its answer got lost: the status names it, the helper signs in without a second
+      // registration
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(3);
+    });
+
+    it('starts over when the account got a key in the meantime', async () => {
+      mockApi.getStatus.mockResolvedValueOnce(noKey).mockResolvedValueOnce(noKey).mockResolvedValue(status());
+      mockApi.enroll.mockRejectedValueOnce(apiError(403, 'HardwareKeyProofRequired'));
+      renderGate();
+
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await tool()).toBeInTheDocument();
+    });
+  });
+
+  describe('WebAuthn fallback: the helper does not answer', () => {
+    beforeEach(() => withoutHelper());
+
+    it('asks for the touch with one button and signs in; the helper never signs', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      renderGate();
+
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'Confirm with your YubiKey' })).toHaveFocus());
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+
+      await click('Confirm with YubiKey');
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockWebAuthn.get).toHaveBeenCalledWith({ challenge: 'wl1', rpId: 'app.dfx.swiss' });
+      expect(mockApi.verifyWebAuthnLogin).toHaveBeenCalledWith({
+        challenge: 'wl1',
+        credentialId: 'cred',
+        clientDataJSON: 'cd',
+        authenticatorData: 'ad',
+        signature: 'sig',
+      });
+      expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+      expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+    });
+
+    it('shows the touch prompt while the browser waits for the YubiKey', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockWebAuthn.get.mockReturnValue(new Promise(() => undefined));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('Touch your YubiKey')).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-key-gate-touch')).toHaveAttribute('aria-busy', 'true');
+    });
+
+    it('adds the first YubiKey with one button and one touch and signs in at once, without any approval', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      renderGate();
+
+      expect(await heading('Add your YubiKey')).toBeInTheDocument();
+      await click('Add this YubiKey');
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockWebAuthn.create).toHaveBeenCalledWith({ challenge: 'wr1', rp: { id: 'app.dfx.swiss' } });
+      expect(mockApi.registerWebAuthn).toHaveBeenCalledWith({
+        challenge: 'wr1',
+        credentialId: 'cred',
+        clientDataJSON: 'cd',
+        attestationObject: 'ao',
+      });
+      expect(mockApi.verifyWebAuthnLogin).not.toHaveBeenCalled();
+      expect(mockApi.enroll).not.toHaveBeenCalled();
+    });
+
+    it('explains a cancelled prompt and asks for the touch again on request', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockWebAuthn.get.mockRejectedValueOnce(new HardwareKeyWebAuthnError('cancelled', 'NotAllowedError'));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('The confirmation was cancelled')).toBeInTheDocument();
+
+      await click('Try again');
+      expect(await tool()).toBeInTheDocument();
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks for the registration touch again after a cancelled registration', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockWebAuthn.create.mockRejectedValueOnce(new HardwareKeyWebAuthnError('cancelled', 'NotAllowedError'));
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading('The confirmation was cancelled')).toBeInTheDocument();
+      // "Try again" adds the YubiKey already: no second button for the same registration
+      expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
+      await click('Try again');
+      expect(await tool()).toBeInTheDocument();
+      expect(mockWebAuthn.create).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses a security key that is no genuine YubiKey, and a synced passkey', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(400, 'HardwareKeyAttestationInvalid'));
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading('This is not a genuine YubiKey')).toBeInTheDocument();
+      await click('Try again');
+      expect(await heading('Add your YubiKey')).toBeInTheDocument();
+    });
+
+    it('names an unknown YubiKey at the touch', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockApi.verifyWebAuthnLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyRevoked'));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(
+        screen.getByText('The YubiKey you touched is not registered for your account. Use your registered YubiKey.'),
+      ).toBeVisible();
+      await click('Try again');
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('adds another YubiKey from the touch screens when the account has a credential already (e.g. after a lost one)', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      // the browser answers a YubiKey without a credential of the account like a cancelled prompt
+      mockWebAuthn.get.mockRejectedValueOnce(new HardwareKeyWebAuthnError('cancelled', 'NotAllowedError'));
+      renderGate();
+
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add this YubiKey' })).toBeVisible();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('The confirmation was cancelled')).toBeInTheDocument();
+      await click('Add this YubiKey');
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.createWebAuthnRegistrationOptions).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.create).toHaveBeenCalledWith({ challenge: 'wr1', rp: { id: 'app.dfx.swiss' } });
+      expect(mockApi.registerWebAuthn).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers to add the touched YubiKey on the wrong-key screen of the touch', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockApi.verifyWebAuthnLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyRevoked'));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      await click('Add this YubiKey');
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.registerWebAuthn).toHaveBeenCalledTimes(1);
+    });
+
+    it('names a YubiKey whose credential the account has already', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockWebAuthn.create.mockRejectedValueOnce(new HardwareKeyWebAuthnError('registered', 'InvalidStateError'));
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading('This YubiKey is already registered')).toBeInTheDocument();
+      // it can be the account's own YubiKey whose registration answer got lost: "Try again" signs in with it
+      expect(
+        screen.getByText(
+          'If this YubiKey is your registered one, press "Try again" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.',
+        ),
+      ).toBeVisible();
+    });
+
+    // the API stored the key, but its answer got lost: no dead end between the register and the already-registered
+    // screen, "Try again" reads the status and ends on the touch screen of the stored key
+    it('reaches the touch screen when the answer of a stored registration got lost', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.registerWebAuthn.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'The YubiKey could not be registered' })).not.toBeInTheDocument();
+
+      // the browser holds the credential now and refuses a second one for the same YubiKey
+      mockWebAuthn.create.mockRejectedValueOnce(new HardwareKeyWebAuthnError('registered', 'InvalidStateError'));
+      await click('Try again');
+      expect(await heading('Add your YubiKey')).toBeInTheDocument();
+      await click('Add this YubiKey');
+      expect(await heading('This YubiKey is already registered')).toBeInTheDocument();
+
+      // the status now names the stored credential
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      const statusReads = mockApi.getStatus.mock.calls.length;
+      await click('Try again');
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(mockApi.getStatus.mock.calls.length).toBe(statusReads + 1);
+
+      await click('Confirm with YubiKey');
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.registerWebAuthn).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.create).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads the status again after the API answers a registration with HardwareKeyAlreadyRegistered', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading('This YubiKey is already registered')).toBeInTheDocument();
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      await click('Try again');
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+    });
+
+    it('shows a network error during a registration as a connection problem and offers the registration again', async () => {
+      jest.useFakeTimers();
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(502));
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      const statusReads = mockApi.getStatus.mock.calls.length;
+
+      // the gate reads the status again by itself, never a touch by itself: the key was not stored
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS.error as number);
+      });
+      expect(await heading('Add your YubiKey')).toBeInTheDocument();
+      expect(mockApi.getStatus.mock.calls.length).toBe(statusReads + 1);
+      expect(mockWebAuthn.create).toHaveBeenCalledTimes(1);
+
+      await click('Add this YubiKey');
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.registerWebAuthn).toHaveBeenCalledTimes(2);
+    });
+
+    // a registration started from the touch screen of an account with a WebAuthn credential is no one-way street:
+    // "Try again" reads the status again and the button for the registered YubiKey returns
+    it.each([
+      [
+        'the browser (InvalidStateError)',
+        () =>
+          mockWebAuthn.create.mockRejectedValueOnce(new HardwareKeyWebAuthnError('registered', 'InvalidStateError')),
+      ],
+      [
+        'the API (HardwareKeyAlreadyRegistered)',
+        () => mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered')),
+      ],
+    ])('returns to the touch screen after adding a registered YubiKey, refused by %s', async (_, refuse) => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      refuse();
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading('This YubiKey is already registered')).toBeInTheDocument();
+      const statusReads = mockApi.getStatus.mock.calls.length;
+
+      await click('Try again');
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(mockApi.getStatus.mock.calls.length).toBe(statusReads + 1);
+      expect(mockWebAuthn.create).toHaveBeenCalledTimes(1);
+
+      await click('Confirm with YubiKey');
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.verifyWebAuthnLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns to the touch screen after a cancelled "Add this YubiKey" of an account with a WebAuthn credential', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockWebAuthn.create.mockRejectedValueOnce(new HardwareKeyWebAuthnError('cancelled', 'NotAllowedError'));
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading('The confirmation was cancelled')).toBeInTheDocument();
+
+      await click('Try again');
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(mockWebAuthn.create).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Add this YubiKey' })).toBeVisible();
+
+      await click('Confirm with YubiKey');
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    // every other refusal of "Add this YubiKey" of an account with a WebAuthn credential is no one-way street either
+    it.each([
+      [
+        'a browser failure',
+        'The YubiKey could not be registered',
+        () => mockWebAuthn.create.mockRejectedValueOnce(new HardwareKeyWebAuthnError('failed', 'UnknownError')),
+      ],
+      [
+        'HardwareKeyAttestationInvalid',
+        'This is not a genuine YubiKey',
+        () => mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(400, 'HardwareKeyAttestationInvalid')),
+      ],
+      [
+        'HardwareKeyClientDataInvalid',
+        'The sign-in with your YubiKey did not go through',
+        () => mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(400, 'HardwareKeyClientDataInvalid')),
+      ],
+      [
+        'HardwareKeySignatureInvalid',
+        'The sign-in with your YubiKey did not go through',
+        () => mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(400, 'HardwareKeySignatureInvalid')),
+      ],
+      [
+        'another API error',
+        'The YubiKey could not be registered',
+        () => mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(400, 'HardwareKeyMismatch')),
+      ],
+    ])('returns to the touch screen after "Add this YubiKey" is refused by %s', async (_, title, refuse) => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      refuse();
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading(title)).toBeInTheDocument();
+      const statusReads = mockApi.getStatus.mock.calls.length;
+      await click('Try again');
+
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Confirm with YubiKey' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Add this YubiKey' })).toBeVisible();
+      expect(screen.queryByRole('heading', { name: 'Add your YubiKey' })).not.toBeInTheDocument();
+      expect(mockApi.getStatus.mock.calls.length).toBe(statusReads + 1);
+      expect(mockWebAuthn.create).toHaveBeenCalledTimes(1);
+
+      await click('Confirm with YubiKey');
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('returns to the touch screen after "Add this YubiKey" is refused on the wrong-key screen of the touch', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockApi.verifyWebAuthnLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyRevoked'));
+      mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(400, 'HardwareKeyAttestationInvalid'));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      await click('Add this YubiKey');
+      expect(await heading('This is not a genuine YubiKey')).toBeInTheDocument();
+      await click('Try again');
+
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Confirm with YubiKey' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Add this YubiKey' })).toBeVisible();
+    });
+
+    // a refusal of the login options comes before any touch: the keys of the account changed since the status
+    it.each(['HardwareKeyRevoked', 'HardwareKeyNotRegistered', 'HardwareKeyPending', 'HardwareKeyRejected'])(
+      'reads the status again when the login options are refused with %s, without a wrong-key screen',
+      async (code) => {
+        mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+        mockApi.createWebAuthnLoginOptions.mockRejectedValueOnce(apiError(403, code));
+        renderGate();
+
+        expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+        const statusReads = mockApi.getStatus.mock.calls.length;
+        // the account's WebAuthn credential is gone: the status now leads to the registration
+        mockApi.getStatus.mockResolvedValue(status({ paths: ['Piv'] }));
+        await click('Confirm with YubiKey');
+
+        expect(await heading('Add your YubiKey')).toBeInTheDocument();
+        expect(mockApi.getStatus.mock.calls.length).toBe(statusReads + 1);
+        expect(screen.queryByRole('heading', { name: 'This is not your registered YubiKey' })).not.toBeInTheDocument();
+        expect(mockWebAuthn.get).not.toHaveBeenCalled();
+        expect(mockApi.verifyWebAuthnLogin).not.toHaveBeenCalled();
+      },
+    );
+
+    it('explains a touch the browser could not complete (kind failed) as a sign-in that did not go through', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockWebAuthn.get.mockRejectedValueOnce(new HardwareKeyWebAuthnError('failed', 'UnknownError'));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('The sign-in with your YubiKey did not go through')).toBeInTheDocument();
+      expect(mockApi.verifyWebAuthnLogin).not.toHaveBeenCalled();
+
+      await click('Try again');
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('explains a registration touch the browser could not complete (kind failed) as a refused registration', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockWebAuthn.create.mockRejectedValueOnce(new HardwareKeyWebAuthnError('failed', 'UnknownError'));
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading('The YubiKey could not be registered')).toBeInTheDocument();
+      expect(mockApi.registerWebAuthn).not.toHaveBeenCalled();
+
+      await click('Try again');
+      expect(await heading('Add your YubiKey')).toBeInTheDocument();
+      expect(mockWebAuthn.create).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['another origin or RP ID', 'HardwareKeyClientDataInvalid'],
+      ['a counter that did not grow', 'HardwareKeyCounterRegression'],
+      ['an invalid signature', 'HardwareKeySignatureInvalid'],
+    ])('explains a refused answer (%s) and never asks for a touch by itself', async (_, code) => {
+      jest.useFakeTimers();
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockApi.verifyWebAuthnLogin.mockRejectedValueOnce(apiError(401, code));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('The sign-in with your YubiKey did not go through')).toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS.error as number));
+      });
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes back to the button on "Try again" after a refused signature, without a touch by itself', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockApi.verifyWebAuthnLogin.mockRejectedValueOnce(apiError(401, 'HardwareKeySignatureInvalid'));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('The sign-in with your YubiKey did not go through')).toBeInTheDocument();
+
+      await click('Try again');
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+      expect(mockApi.verifyWebAuthnLogin).toHaveBeenCalledTimes(1);
+
+      // the touch itself starts again only with the click of the person
+      await click('Confirm with YubiKey');
+      expect(await tool()).toBeInTheDocument();
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(2);
+    });
+
+    it('goes back to the button after a connection problem, never to a touch by itself', async () => {
+      jest.useFakeTimers();
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockApi.verifyWebAuthnLogin.mockRejectedValueOnce(apiError(500));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS.error as number);
+      });
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('explains a browser without WebAuthn and continues by itself once the helper answers', async () => {
+      jest.useFakeTimers();
+      mockWebAuthn.supported = false;
+      renderGate();
+
+      expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: FINGERPRINT });
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS.unsupported as number);
+      });
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('explains an API without WebAuthn as an unsupported browser', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.createWebAuthnRegistrationOptions.mockRejectedValueOnce(apiError(503, 'HardwareKeyWebAuthnUnavailable'));
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
+    });
+
+    // after a refusal of WebAuthn the unsupported screen holds while the helper does not answer: neither the quiet
+    // re-check nor "Check again" offers the touch again, which would only fail the same way
+    it.each([
+      [
+        'the browser refuses WebAuthn at the touch',
+        () => mockWebAuthn.get.mockRejectedValueOnce(new HardwareKeyWebAuthnError('unsupported', 'NotSupportedError')),
+      ],
+      [
+        'the API has no WebAuthn',
+        () => mockApi.createWebAuthnLoginOptions.mockRejectedValueOnce(apiError(503, 'HardwareKeyWebAuthnUnavailable')),
+      ],
+    ])('keeps the unsupported screen while the helper does not answer when %s', async (_case, refuse) => {
+      jest.useFakeTimers();
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      refuse();
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
+      const probes = mockHelper.getHelperStatus.mock.calls.length;
+
+      for (let tick = 0; tick < 3; tick++) {
+        await act(async () => {
+          jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS.unsupported as number);
+        });
+      }
+      expect(mockHelper.getHelperStatus.mock.calls.length).toBeGreaterThan(probes);
+      expect(screen.getByRole('heading', { name: 'This browser cannot use your YubiKey' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Confirm with YubiKey' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
+
+      await click('Check again');
+      expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+      expect(mockApi.createWebAuthnRegistrationOptions).not.toHaveBeenCalled();
+
+      // a helper that starts answering still takes over
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: FINGERPRINT });
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS.unsupported as number);
+      });
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+    });
+
+    // "Check again" on the unsupported screen of a touch asks the helper first, never offers the touch by itself
+    it.each([
+      [
+        'the browser refuses WebAuthn at the touch',
+        () => mockWebAuthn.get.mockRejectedValueOnce(new HardwareKeyWebAuthnError('unsupported', 'NotSupportedError')),
+        1,
+      ],
+      [
+        'the API has no WebAuthn',
+        () => mockApi.createWebAuthnLoginOptions.mockRejectedValueOnce(apiError(503, 'HardwareKeyWebAuthnUnavailable')),
+        0,
+      ],
+    ])('asks the helper first on "Check again" when %s', async (_case, refuse, touches) => {
+      mockApi.getStatus.mockResolvedValue(bothPaths);
+      refuse();
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(1);
+
+      // the helper is started
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: FINGERPRINT });
+      await click('Check again');
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(2);
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('heading', { name: 'Confirm with your YubiKey' })).not.toBeInTheDocument();
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.get).toHaveBeenCalledTimes(touches);
+      expect(mockApi.verifyWebAuthnLogin).not.toHaveBeenCalled();
+    });
+
+    // WebAuthn only when the helper does not answer: a failed touch leaves no retry behind that starts WebAuthn once
+    // the helper answers
+    it('stays on the helper path after a failed touch once the helper answers with a revoked YubiKey', async () => {
+      jest.useFakeTimers();
+      mockApi.getStatus.mockResolvedValue(bothPaths);
+      mockApi.createWebAuthnLoginOptions.mockRejectedValueOnce(apiError(503, 'HardwareKeyWebAuthnUnavailable'));
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+
+      // the helper is started; its YubiKey is revoked
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true, fingerprint: OTHER_FINGERPRINT });
+      mockApi.verifyLogin.mockRejectedValue(apiError(403, 'HardwareKeyRevoked'));
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS.unsupported as number);
+      });
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+
+      await click('Check again');
+
+      // the click asks the helper again, it never returns to the touch
+      await waitFor(() => expect(mockApi.verifyLogin).toHaveBeenCalledTimes(2));
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Confirm with YubiKey' })).not.toBeInTheDocument();
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+      expect(mockApi.createWebAuthnRegistrationOptions).not.toHaveBeenCalled();
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
+    });
+
+    it('never shows a dead end for an account set up for the helper only: the touch adds this YubiKey', async () => {
+      // default status: an active key on the helper (PIV) path only
+      renderGate();
+
+      expect(await heading('Add your YubiKey')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole('heading', { name: 'Your YubiKey is set up for the DFX YubiKey app' })).toBeNull();
+
+      await click('Add this YubiKey');
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.registerWebAuthn).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+    });
+
+    it.each(['HardwareKeyNotRegistered', 'HardwareKeyPending', 'HardwareKeyRejected'])(
+      'names the touched YubiKey as another one when the API answers %s',
+      async (code) => {
+        mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+        mockApi.verifyWebAuthnLogin.mockRejectedValueOnce(apiError(403, code));
+        renderGate();
+
+        await click('Confirm with YubiKey');
+        expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+        expect(mockApi.verifyWebAuthnLogin).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('names the first YubiKey of an account without any key as such', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      renderGate();
+
+      expect(await heading('Add your YubiKey')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
+        ),
+      ).toBeVisible();
+    });
+  });
+
+  // Cross-path: the key is simply registered on the path that is available, from the first factor; no proof with the
+  // key of the other path is asked
+  describe('cross-path', () => {
+    it('adds the helper key of an account registered on the WebAuthn path and signs in with it, without a touch', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      renderGate();
+
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      expect(mockHelper.signWithHelper).toHaveBeenCalledWith('enroll me', 'enrollment@api.dfx.swiss');
+      expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
+    });
+
+    it('stays on the helper path when the helper YubiKey cannot be added (registered elsewhere)', async () => {
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
+      renderGate();
+
+      // the helper answers, so no touch is offered: another YubiKey has to be plugged in
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Confirm with YubiKey' })).not.toBeInTheDocument();
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(mockWebAuthn.create).not.toHaveBeenCalled();
+      expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('machine-readable refusals', () => {
+    it('explains an account that may not use the staff area', async () => {
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, 'HardwareKeyUserInactive'));
+      renderGate();
+
+      expect(await heading('The staff area is not available for your account')).toBeInTheDocument();
+      expect(screen.getByText(/Please contact a DFX administrator/)).toBeVisible();
+    });
+
+    it('opens the screen when the API says the session needs no proof', async () => {
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRequired'));
+      renderGate();
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('starts over when the account lost its key since the status', async () => {
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, 'HardwareKeyRevoked'));
+      renderGate();
+
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it.each(['HardwareKeyNotRegistered', 'HardwareKeyPending', 'HardwareKeyRejected'])(
+      'starts over with the status when the login challenge is refused with %s',
+      async (code) => {
+        mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, code));
+        renderGate();
+
+        // the keys of the account changed since the status: no wrong-key screen, the retry reads the status again
+        expect(await heading('Connection problem')).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'This is not your registered YubiKey' })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+        expect(await tool()).toBeInTheDocument();
+        expect(mockApi.getStatus).toHaveBeenCalledTimes(3);
+        expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(2);
+      },
+    );
+  });
+
+  describe('screens that need the proof before the API requires it', () => {
+    const adminToken = () => jwt({ role: 'Admin', exp: inSeconds(3600) });
+
+    beforeEach(() => mockApi.getStatus.mockResolvedValue(status({ required: false })));
+
+    it('proves a role of the list and opens the screen after it', async () => {
+      renderGate(adminToken(), true, ['Admin']);
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens the screen for a role outside the list', async () => {
+      renderGate(jwt({ role: 'Compliance', exp: inSeconds(3600) }), true, ['Admin']);
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.verifyLogin).not.toHaveBeenCalled();
+    });
+
+    it('opens the screen of a session that carries the proof already', async () => {
+      mockApi.getStatus.mockResolvedValue(status({ required: false, proven: true }));
+      renderGate(adminToken(), true, ['Admin']);
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.verifyLogin).not.toHaveBeenCalled();
+    });
+
+    // the route keys in App.tsx give /admin/hardware-keys its own gate; should a gate be reused with another proofFor
+    // all the same, its check starts again
+    it('checks again and asks for the proof when the same gate gets another proofFor', async () => {
+      const token = adminToken();
+      const gate = (proofFor?: string[]) => (
+        <Harness initialToken={token}>
+          <HardwareKeyGate proofFor={proofFor}>
+            <Tool />
+          </HardwareKeyGate>
+        </Harness>
+      );
+      const { rerender } = render(gate());
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(1);
+
+      // a new array of the same (no) roles is no other route: no new check
+      rerender(gate([]));
+      expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(1);
+
+      rerender(gate(['Admin']));
+      await waitFor(() => expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1));
+      expect(mockApi.getStatus.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(mockHelper.signWithHelper).toHaveBeenCalledWith('sign me', 'login@api.dfx.swiss');
+      expect(mockSetToken).toHaveBeenCalledTimes(1);
+      expect(await tool()).toBeInTheDocument();
+    });
+  });
+
+  describe('expired session', () => {
+    it('sends the person to the sign-in and back to this page', async () => {
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(401));
+      renderGate();
+
+      expect(await heading('Please sign in again')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
+
+      await waitFor(() => expect(mockLogout).toHaveBeenCalled());
+      expect(mockNavigate).toHaveBeenCalledWith('/login', { setRedirect: true });
+    });
+
+    it('asks for a new sign-in when the session was opened for another role', async () => {
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, 'HardwareKeySessionMismatch'));
+      renderGate();
+      expect(await heading('Please sign in again')).toBeInTheDocument();
+    });
+
+    it('shows the sign-in screen for a staff token that already ran out', async () => {
+      renderGate(jwt({ role: 'Account', hardwareKeyUser: 7, exp: inSeconds(-5) }));
+      expect(await heading('Please sign in again')).toBeInTheDocument();
+    });
+
+    it('shows the sign-in screen when the pending token runs out while waiting for the touch', async () => {
+      jest.useFakeTimers();
+      withoutHelper();
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      renderGate(jwt({ role: 'Account', hardwareKeyUser: 7, exp: inSeconds(30) }));
+      await heading('Confirm with your YubiKey');
+
+      await act(async () => {
+        jest.advanceTimersByTime(31_000);
+      });
+      expect(await heading('Please sign in again')).toBeInTheDocument();
+    });
+
+    it('lets the screen redirect itself when the status check finds the session expired', async () => {
+      mockApi.getStatus.mockRejectedValueOnce(apiError(401));
+      renderGate();
+      expect(await heading('Please sign in again')).toBeInTheDocument();
+    });
+  });
+
+  describe('network and API errors', () => {
+    it('shows the connection screen and tries the check again', async () => {
+      mockApi.getStatus.mockRejectedValueOnce(apiError(0));
+      renderGate();
+
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('tries again by itself', async () => {
+      jest.useFakeTimers();
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(500));
+      renderGate();
+
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS.error as number);
+      });
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('starts over when the helper stops answering in the middle', async () => {
+      mockHelper.signWithHelper.mockRejectedValueOnce(unreachable());
+      renderGate();
+
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await tool()).toBeInTheDocument();
+    });
+
+    it('shows the connection screen for an error without a status', async () => {
+      mockApi.createLoginChallenge.mockRejectedValueOnce(undefined);
+      renderGate();
+      expect(await heading('Connection problem')).toBeInTheDocument();
+    });
+  });
+
+  describe('renewal of the proof', () => {
+    it('renews through the helper by itself and keeps the screen as it was', async () => {
+      jest.useFakeTimers();
+      renderGate(provenToken(11 * 60));
+
+      fireEvent.click(await tool());
+      expect(screen.getByText('staff tool 1')).toBeInTheDocument();
+
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+
+      await waitFor(() => expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' }));
+      expect(screen.getByText('staff tool 1')).toBeVisible();
+      expect(mockSetToken).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns with the touch over the open screen in the WebAuthn fallback', async () => {
+      jest.useFakeTimers();
+      withoutHelper();
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      renderGate(provenToken(11 * 60));
+      fireEvent.click(await tool());
+
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Your YubiKey confirmation runs out soon. Confirm again to keep working. Your page stays as it is.',
+        ),
+      ).toBeVisible();
+      expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'none' });
+      mockLayoutOptions.mockClear();
+
+      await click('Confirm with YubiKey');
+
+      await waitFor(() => expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' }));
+      expect(screen.getByText('staff tool 1')).toBeVisible();
+      expect(mockLayoutOptions).not.toHaveBeenCalled();
+    });
+
+    // a user who lost the covered role: the renewal ends without a new token, and it is not started again for it
+    it('renews once only when the API says the session needs no proof any more', async () => {
+      jest.useFakeTimers();
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRequired'));
+      renderGate(provenToken(11 * 60));
+      fireEvent.click(await tool());
+
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      await waitFor(() => expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' }));
+
+      // until shortly before the token runs out: no further status, challenge or signature
+      for (let minute = 0; minute < 9; minute++) {
+        await act(async () => {
+          jest.advanceTimersByTime(60_000);
+        });
+      }
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(1);
+      expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(1);
+      expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+      expect(mockSetToken).not.toHaveBeenCalled();
+      expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' });
+      expect(screen.getByText('staff tool 1')).toBeVisible();
+    });
+
+    it('waits for a proof that runs out further away than one timer can wait', async () => {
+      jest.useFakeTimers();
+      const sixtyDays = 60 * 24 * 3600;
+      renderGate(provenToken(sixtyDays));
+      expect(await tool()).toBeInTheDocument();
+
+      // a plain setTimeout with this delay would fire at once
+      await act(async () => {
+        jest.advanceTimersByTime(2 ** 31);
+      });
+      expect(mockApi.getStatus).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(sixtyDays * 1000 - 2 ** 31 - 9 * 60 * 1000);
+      });
+      await waitFor(() => expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1));
+    });
+
+    it('opens the screen of the session that ended in another tab while the renewal is shown', async () => {
+      jest.useFakeTimers();
+      withoutHelper();
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      renderGate(provenToken(11 * 60));
+      await tool();
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('other-tab-logout'));
+
+      await waitFor(() => expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' }));
+    });
+
+    it('keeps the renewal screen when the token changes while it is shown', async () => {
+      jest.useFakeTimers();
+      withoutHelper();
+      mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+      renderGate(provenToken(11 * 60));
+      await tool();
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('other-tab-token'));
+
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'none' });
+    });
+  });
+
+  describe('answers of an attempt that ended', () => {
+    it('drops an answer that arrives after the gate went away', async () => {
+      let release: () => void = () => undefined;
+      mockHelper.getHelperStatus.mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = () => resolve({ version: '1', keyPresent: true, fingerprint: FINGERPRINT });
+        }),
+      );
+      const { unmount } = renderGate();
+      await screen.findByTestId('hardware-key-gate-working');
+
+      unmount();
+      await act(async () => release());
+
+      expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+    });
+
+    it('drops an error that arrives after the gate went away', async () => {
+      let fail: () => void = () => undefined;
+      mockHelper.getHelperStatus.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          fail = () => reject(new HardwareKeyHelperError('invalid', 'garbage'));
+        }),
+      );
+      const { unmount } = renderGate();
+      await screen.findByTestId('hardware-key-gate-working');
+
+      unmount();
+      await act(async () => fail());
+
+      expect(screen.queryByText('Connection problem')).not.toBeInTheDocument();
+    });
+  });
+});

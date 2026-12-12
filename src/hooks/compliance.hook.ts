@@ -24,9 +24,11 @@ import { useMemo } from 'react';
 import { CreateMrosDto, MrosListEntry, UpdateMrosDto } from 'src/dto/mros.dto';
 import { CustodyOrderListEntry } from 'src/dto/order.dto';
 import { PendingChargebackEntry } from 'src/dto/chargeback.dto';
+import { PendingMergeEntry } from 'src/dto/account-merge.dto';
 import { CreateRecallDto, RecallListEntry } from 'src/dto/recall.dto';
 import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
 import { downloadFile, downloadPdfFromString, filenameDateFormat } from 'src/util/utils';
+import { DecisionQueue, effectiveCallQueue } from 'src/util/call-queue.util';
 import { useGuardedApi } from './guarded-api.hook';
 
 export interface RefundFeeData {
@@ -83,6 +85,7 @@ export enum ComplianceSearchType {
   IP = 'IP',
   PHONE = 'Phone',
   NAME = 'Name',
+  TAG = 'Tag',
 }
 
 export interface ComplianceSearchResult {
@@ -94,6 +97,7 @@ export interface ComplianceSearchResult {
 export interface UserSearchResult {
   id: number;
   kycStatus: KycStatus;
+  kycLevel?: number;
   accountType?: AccountType;
   mail?: string;
   name?: string;
@@ -134,10 +138,11 @@ export type CallOutcomeContext =
       buyCryptoResetEligible?: undefined;
     };
 
+// Suspicious was dropped as an outcome (21.09.2026): a doubtful call is either failed in the reason
+// queue or repeated; the account status it wrote had no effect on any AML decision.
 export enum CallOutcome {
   COMPLETED = 'Completed',
   UNAVAILABLE = 'Unavailable',
-  SUSPICIOUS = 'Suspicious',
   FAILED = 'Failed',
   REPEAT = 'Repeat',
 }
@@ -362,6 +367,7 @@ export interface UserDataDetail {
   // Other
   isTrustedReferrer?: boolean;
   tradeApprovalDate?: string;
+  provisionalApprovalDate?: string;
   deactivationDate?: string;
   lastNameCheckDate?: string;
   letterSentDate?: string;
@@ -551,6 +557,7 @@ export interface TransactionInfo {
   buyCryptoHasChargeback?: boolean;
   buyCryptoReviewResetBlocked?: boolean;
   buyFiatId?: number;
+  buyFiatReviewResetBlocked?: boolean;
   bankDataId?: number;
   type?: string;
   sourceType: string;
@@ -745,20 +752,18 @@ function normalizeSearchKey(key: string): string {
 const callOutcomeToPhoneStatus: Record<CallOutcome, PhoneCallStatus | undefined> = {
   [CallOutcome.COMPLETED]: PhoneCallStatus.COMPLETED,
   [CallOutcome.UNAVAILABLE]: PhoneCallStatus.UNAVAILABLE,
-  [CallOutcome.SUSPICIOUS]: PhoneCallStatus.SUSPICIOUS,
   [CallOutcome.FAILED]: PhoneCallStatus.FAILED,
   [CallOutcome.REPEAT]: PhoneCallStatus.REPEAT,
 };
 
-const checkDateFieldByQueue: Record<CallQueue, string> = {
+const checkDateFieldByQueue: Record<DecisionQueue, string> = {
   [CallQueue.MANUAL_CHECK_PHONE]: 'phoneCallCheckDate',
   [CallQueue.MANUAL_CHECK_IP_PHONE]: 'phoneCallIpCheckDate',
   [CallQueue.MANUAL_CHECK_IP_COUNTRY_PHONE]: 'phoneCallIpCountryCheckDate',
   [CallQueue.MANUAL_CHECK_EXTERNAL_ACCOUNT_PHONE]: 'phoneCallExternalAccountCheckDate',
-  [CallQueue.UNAVAILABLE_SUSPICIOUS]: 'phoneCallCheckDate',
 };
 
-function checkDateFieldForQueue(queue: CallQueue): string {
+function checkDateFieldForQueue(queue: DecisionQueue): string {
   return checkDateFieldByQueue[queue];
 }
 
@@ -782,6 +787,13 @@ export function useCompliance() {
     const normalizedKey = normalizeSearchKey(key);
     return call<ComplianceSearchResult>({
       url: `support?key=${encodeURIComponent(normalizedKey)}`,
+      method: 'GET',
+    });
+  }
+
+  async function getTaggedUsers(tag: string): Promise<ComplianceSearchResult> {
+    return call<ComplianceSearchResult>({
+      url: `support/tag/${encodeURIComponent(tag)}`,
       method: 'GET',
     });
   }
@@ -1003,6 +1015,13 @@ export function useCompliance() {
     });
   }
 
+  async function getPendingMerges(): Promise<PendingMergeEntry[]> {
+    return call<PendingMergeEntry[]>({
+      url: 'support/pending-merges',
+      method: 'GET',
+    });
+  }
+
   async function createRecall(dto: CreateRecallDto): Promise<void> {
     return call<void>({
       url: 'recall',
@@ -1072,7 +1091,8 @@ export function useCompliance() {
         const udData: Record<string, unknown> = { phoneCallStatus: phoneStatus };
         results.push({ table: 'userData', column: 'phoneCallStatus', value: phoneStatus });
         if (outcome === CallOutcome.COMPLETED) {
-          const checkDateField = checkDateFieldForQueue(context.queue);
+          // A Callback item is decided as the reason queue it was parked from (see effectiveCallQueue).
+          const checkDateField = checkDateFieldForQueue(effectiveCallQueue(context.queue, context.amlReason));
           const checkDateValue = new Date().toISOString();
           udData[checkDateField] = checkDateValue;
           results.push({ table: 'userData', column: checkDateField, value: checkDateValue });
@@ -1574,9 +1594,21 @@ export function useCompliance() {
     });
   }
 
+  async function getKycFile(
+    uid: string,
+    access: 'View' | 'Download',
+  ): Promise<{ content: { type: string; data: number[] }; contentType: string }> {
+    return call<{ content: { type: string; data: number[] }; contentType: string }>({
+      url: `kyc/file/${encodeURIComponent(uid)}?access=${access}`,
+      method: 'GET',
+      version: 'v2',
+    });
+  }
+
   return useMemo(
     () => ({
       search,
+      getTaggedUsers,
       getUserData,
       setKycStatusCheck,
       getPendingTransactions,
@@ -1604,6 +1636,7 @@ export function useCompliance() {
       updateMros,
       getRecalls,
       getPendingChargebacks,
+      getPendingMerges,
       createRecall,
       updateKycStep,
       updateUserData,
@@ -1625,6 +1658,7 @@ export function useCompliance() {
       createSupportNote,
       updateSupportNote,
       deleteSupportNote,
+      getKycFile,
     }),
     [call],
   );

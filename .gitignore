@@ -11,9 +11,10 @@ dfx.swiss-*.tgz
 playwright-report/
 test-results/
 
-# environment files (contain secrets)
+# environment files (contain secrets); only the template is tracked
 .env
-.env.backup
+.env.*
+!.env.sample
 
 # next.js
 /.next/
@@ -30,6 +31,7 @@ test-results/
 
 # generated at build time
 public/version.json
+public/maplibre-gl-worker.mjs
 
 # debug
 npm-debug.log*

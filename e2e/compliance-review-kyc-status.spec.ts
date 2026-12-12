@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const USER_DATA_ID = 322190;
 
@@ -82,6 +82,7 @@ function jwt(): string {
     account: 1,
     user: 1,
     role: 'Admin',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
 }
@@ -90,9 +91,37 @@ async function fulfillJson(route: Route, body: unknown): Promise<void> {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
+interface KycStepFixture {
+  id: number;
+  name: string;
+  status: string;
+  sequenceNumber: number;
+  created: string;
+}
+
+// Fixtures may drop the account type, carry KYC steps or AML comments, which the base fixture does not
+type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' | 'transactions'> & {
+  userData: Omit<typeof complianceFixture.userData, 'accountType'> & { accountType?: string };
+  kycSteps: KycStepFixture[];
+  transactions: (Omit<
+    (typeof complianceFixture.transactions)[number],
+    | 'buyCryptoId'
+    | 'buyCryptoIsComplete'
+    | 'buyCryptoStatus'
+    | 'buyCryptoHasBatch'
+    | 'buyCryptoHasChargeback'
+    | 'buyCryptoReviewResetBlocked'
+  > &
+    Partial<(typeof complianceFixture.transactions)[number]> & {
+      comment?: string;
+      buyFiatId?: number;
+      buyFiatReviewResetBlocked?: boolean;
+    })[];
+};
+
 async function installSyntheticApi(
   page: Page,
-  fixtureSource: typeof complianceFixture = complianceFixture,
+  fixtureSource: ComplianceFixture = complianceFixture,
 ): Promise<{ unexpectedRequests: string[]; mutations: { method: string; path: string; body: unknown }[] }> {
   const unexpectedRequests: string[] = [];
   const mutations: { method: string; path: string; body: unknown }[] = [];
@@ -181,6 +210,40 @@ async function installSyntheticApi(
 }
 
 test.describe('Compliance review KYC and AML actions', () => {
+  test('shows the BuyFiat AML reset for a failed sell', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    const fixture: ComplianceFixture = structuredClone(complianceFixture);
+    fixture.transactions = [
+      {
+        id: 326400,
+        uid: 'transaction-326400',
+        buyFiatId: 90001,
+        type: 'Sell',
+        sourceType: 'CryptoInput',
+        inputAmount: 0.5,
+        inputAsset: 'ETH',
+        outputAsset: 'EUR',
+        amountInChf: 1500,
+        amlCheck: 'Fail',
+        amlReason: 'HighRiskKycNeeded',
+        isCompleted: false,
+        buyFiatReviewResetBlocked: false,
+        created: '2026-08-01T00:00:00.000Z',
+      },
+    ];
+    const { unexpectedRequests } = await installSyntheticApi(page, fixture);
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
+    await expect(page.getByRole('heading', { name: 'BuyFiat 90001' })).toBeVisible();
+    await expect(page.getByText('Transaction 326400 · AML Fail · HighRiskKycNeeded')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled();
+    await expect(page).toHaveScreenshot('compliance-review-aml-pending-buy-fiat-reset.png', {
+      fullPage: true,
+    });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
   test('shows the KYC Check transition and BuyCrypto AML reset', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1200 });
     const { unexpectedRequests, mutations } = await installSyntheticApi(page);
@@ -197,7 +260,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-kyc-status-and-aml-reset.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     page.once('dialog', async (dialog) => {
@@ -221,7 +283,7 @@ test.describe('Compliance review KYC and AML actions', () => {
   test('shows the pending ManualCheck Fail and Reset decision variants', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1200 });
 
-    const pendingFixture = structuredClone(complianceFixture);
+    const pendingFixture: ComplianceFixture = structuredClone(complianceFixture);
     pendingFixture.transactions = [
       {
         id: 326324,
@@ -242,6 +304,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         buyCryptoHasChargeback: false,
         buyCryptoReviewResetBlocked: false,
         created: '2026-07-31T08:30:00.000Z',
+        comment: 'InvalidKycStatusRefUser',
       },
     ];
 
@@ -250,6 +313,8 @@ test.describe('Compliance review KYC and AML actions', () => {
     await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
 
     await expect(page.getByText('AmlCheck', { exact: true })).toBeVisible();
+    await expect(page.getByText('Empfehler blockiert die Zahlung')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Empfehler-Check aufheben' })).toBeVisible();
 
     await page.locator('select').first().selectOption('Fail');
 
@@ -261,7 +326,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-fail.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     await page.locator('select').first().selectOption('Reset');
@@ -269,12 +333,268 @@ test.describe('Compliance review KYC and AML actions', () => {
     await expect(page.getByText(/Reset entfernt AmlCheck, AmlReason und priceDefinitionAllowedDate/)).toBeVisible();
     await expect(page.getByText('priceDefinitionAllowedDate setzen')).toHaveCount(0);
     await expect(page.getByText('AmlReason', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/Reset hilft hier nicht: Der Empfehler blockiert die Zahlung/)).toBeVisible();
 
     await page.getByText(/Reset entfernt AmlCheck, AmlReason und priceDefinitionAllowedDate/).scrollIntoViewIfNeeded();
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-reset-hint.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
+    });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('shows the Scorechain acknowledgement row and the Reset warning for a high-risk hold', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+
+    const pendingFixture: ComplianceFixture = structuredClone(complianceFixture);
+    pendingFixture.transactions = [
+      {
+        id: 336963,
+        uid: 'synthetic-buy-crypto-136855',
+        buyCryptoId: 136855,
+        type: 'Buy',
+        sourceType: 'BuyCrypto',
+        inputAmount: 11.2,
+        inputAsset: 'EUR',
+        outputAsset: 'WBTC',
+        amountInChf: 10.45,
+        amlCheck: 'Pending',
+        amlReason: 'ManualCheck',
+        isCompleted: false,
+        buyCryptoIsComplete: false,
+        buyCryptoStatus: 'Created',
+        buyCryptoHasBatch: false,
+        buyCryptoHasChargeback: false,
+        buyCryptoReviewResetBlocked: false,
+        created: '2026-09-28T07:32:35.000Z',
+        comment: 'ScorechainHighRisk',
+      },
+    ];
+
+    const { unexpectedRequests } = await installSyntheticApi(page, pendingFixture);
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
+
+    await expect(page.getByText('AmlCheck', { exact: true })).toBeVisible();
+    await expect(page.getByText('Scorechain-Warnung blockiert die Zahlung')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Scorechain quittieren' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Empfehler-Check aufheben' })).toHaveCount(0);
+
+    await page.getByText('Scorechain-Warnung blockiert die Zahlung').scrollIntoViewIfNeeded();
+
+    await expect(page).toHaveScreenshot('compliance-review-aml-pending-scorechain.png', {
+      fullPage: true,
+    });
+
+    await page.locator('select').first().selectOption('Reset');
+
+    await expect(
+      page.getByText(/Reset hilft hier nicht: Die Scorechain-Warnung kommt bei jeder Prüfung wieder/),
+    ).toBeVisible();
+
+    await page.getByText(/Reset hilft hier nicht/).scrollIntoViewIfNeeded();
+
+    await expect(page).toHaveScreenshot('compliance-review-aml-pending-scorechain-reset-hint.png', {
+      fullPage: true,
+    });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('shows the monthly-limit acknowledgement row and the Reset warning', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+
+    const pendingFixture: ComplianceFixture = structuredClone(complianceFixture);
+    pendingFixture.transactions = [
+      {
+        id: 336963,
+        uid: 'synthetic-buy-crypto-136855',
+        buyCryptoId: 136855,
+        type: 'Buy',
+        sourceType: 'BuyCrypto',
+        inputAmount: 11.2,
+        inputAsset: 'EUR',
+        outputAsset: 'WBTC',
+        amountInChf: 10.45,
+        amlCheck: 'Pending',
+        amlReason: 'ManualCheck',
+        isCompleted: false,
+        buyCryptoIsComplete: false,
+        buyCryptoStatus: 'Created',
+        buyCryptoHasBatch: false,
+        buyCryptoHasChargeback: false,
+        buyCryptoReviewResetBlocked: false,
+        created: '2026-09-28T07:32:35.000Z',
+        comment: 'MonthlyLimitReached',
+      },
+    ];
+
+    const { unexpectedRequests } = await installSyntheticApi(page, pendingFixture);
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
+
+    await expect(page.getByText('AmlCheck', { exact: true })).toBeVisible();
+    await expect(page.getByText('Monatslimit blockiert die Zahlung')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Monatslimit quittieren' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Scorechain quittieren' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Empfehler-Check aufheben' })).toHaveCount(0);
+
+    await page.getByText('Monatslimit blockiert die Zahlung').scrollIntoViewIfNeeded();
+
+    await expect(page).toHaveScreenshot('compliance-review-aml-pending-monthly-limit.png', {
+      fullPage: true,
+    });
+
+    await page.locator('select').first().selectOption('Reset');
+
+    await expect(
+      page.getByText(/Reset hilft hier nicht: Das Monatslimit kommt bei jeder Prüfung wieder/),
+    ).toBeVisible();
+
+    await page
+      .getByText(/Reset hilft hier nicht: Das Monatslimit kommt bei jeder Prüfung wieder/)
+      .scrollIntoViewIfNeeded();
+
+    await expect(page).toHaveScreenshot('compliance-review-aml-pending-monthly-limit-reset-hint.png', {
+      fullPage: true,
+    });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('shows the Scorechain acknowledgement row for an unavailable result', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+
+    const pendingFixture: ComplianceFixture = structuredClone(complianceFixture);
+    pendingFixture.transactions = [
+      {
+        id: 336963,
+        uid: 'synthetic-buy-crypto-136855',
+        buyCryptoId: 136855,
+        type: 'Buy',
+        sourceType: 'BuyCrypto',
+        inputAmount: 11.2,
+        inputAsset: 'EUR',
+        outputAsset: 'WBTC',
+        amountInChf: 10.45,
+        amlCheck: 'Pending',
+        amlReason: 'ManualCheck',
+        isCompleted: false,
+        buyCryptoIsComplete: false,
+        buyCryptoStatus: 'Created',
+        buyCryptoHasBatch: false,
+        buyCryptoHasChargeback: false,
+        buyCryptoReviewResetBlocked: false,
+        created: '2026-09-28T07:32:35.000Z',
+        comment: 'ScorechainUnavailable',
+      },
+    ];
+
+    const { unexpectedRequests } = await installSyntheticApi(page, pendingFixture);
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
+
+    await expect(page.getByText('AmlCheck', { exact: true })).toBeVisible();
+    await expect(page.getByText('Scorechain-Prüfung ohne Ergebnis')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Scorechain quittieren' })).toBeVisible();
+    await expect(
+      page.getByText(/Reset hilft hier nicht: Die Scorechain-Warnung kommt bei jeder Prüfung wieder/),
+    ).toHaveCount(0);
+
+    await page.getByText('Scorechain-Prüfung ohne Ergebnis').scrollIntoViewIfNeeded();
+
+    await expect(page).toHaveScreenshot('compliance-review-aml-pending-scorechain-unavailable.png', {
+      fullPage: true,
+    });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('shows the Reset hint for a name check that could not be completed', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+
+    const pendingFixture: ComplianceFixture = structuredClone(complianceFixture);
+    pendingFixture.transactions = [
+      {
+        id: 400001,
+        uid: 'synthetic-buy-crypto-150001',
+        buyCryptoId: 150001,
+        type: 'Buy',
+        sourceType: 'BuyCrypto',
+        inputAmount: 100,
+        inputAsset: 'EUR',
+        outputAsset: 'BTC',
+        amountInChf: 93.5,
+        amlCheck: 'Pending',
+        amlReason: 'ManualCheck',
+        isCompleted: false,
+        buyCryptoIsComplete: false,
+        buyCryptoStatus: 'Created',
+        buyCryptoHasBatch: false,
+        buyCryptoHasChargeback: false,
+        buyCryptoReviewResetBlocked: false,
+        created: '2026-10-01T09:00:00.000Z',
+        comment: 'NameCheckUnavailable',
+      },
+    ];
+
+    const { unexpectedRequests } = await installSyntheticApi(page, pendingFixture);
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
+
+    await expect(page.getByText('AmlCheck', { exact: true })).toBeVisible();
+    const hint = page.getByText(
+      'Der Namenscheck konnte nicht ausgeführt werden. Das ist kein Treffer. Reset wiederholt ihn.',
+    );
+    await expect(hint).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Scorechain quittieren' })).toHaveCount(0);
+
+    await hint.scrollIntoViewIfNeeded();
+
+    await expect(page).toHaveScreenshot('compliance-review-aml-pending-name-check-unavailable.png', {
+      fullPage: true,
+    });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('shows the Statutes decision for a step opened on an account without an account type', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+
+    // A level-0 account without an account type whose Statutes step waits in ManualReview.
+    const { accountType: _accountType, ...userDataWithoutAccountType } = complianceFixture.userData;
+    const statutesFixture: ComplianceFixture = {
+      ...structuredClone(complianceFixture),
+      userData: { ...userDataWithoutAccountType, kycLevel: 0, kycStatus: 'NA' },
+      transactions: [],
+      kycSteps: [
+        {
+          id: 861016,
+          name: 'Statutes',
+          status: 'ManualReview',
+          sequenceNumber: 0,
+          created: '2026-10-29T04:53:40.000Z',
+        },
+      ],
+    };
+
+    const { unexpectedRequests } = await installSyntheticApi(page, statutesFixture);
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=statutes`);
+
+    await expect(page.getByRole('button', { name: /^Statuten/ })).toBeVisible();
+    await expect(page.getByText('Die Statuten werden:')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Operational Activity/ })).toHaveCount(0);
+
+    await page
+      .locator('select')
+      .filter({ has: page.locator('option[value="Abgelehnt"]') })
+      .selectOption('Abgelehnt');
+    await expect(page.getByText('Kommentar:')).toBeVisible();
+
+    await expect(page).toHaveScreenshot('compliance-review-statutes-without-account-type.png', {
+      fullPage: true,
     });
 
     expect(unexpectedRequests).toEqual([]);

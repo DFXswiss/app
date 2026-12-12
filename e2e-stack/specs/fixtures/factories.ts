@@ -6,7 +6,7 @@
  * or staff-only fields such as arbitrary kycLevel / role).
  *
  * Wallet index range: factory wallets use indices starting at FACTORY_WALLET_INDEX_BASE (100)
- * plus an in-process counter. Sibling auth.ts reserves indices 0–6 for loginAs / default
+ * plus an in-process counter. Sibling auth.ts reserves indices 0–7 for loginAs / default
  * testWallet usage; starting at 100 avoids collisions under workers: 1.
  */
 
@@ -14,13 +14,15 @@ import { randomBytes } from 'node:crypto';
 import { apiPost, apiPut } from './api-client';
 import { queryOne, queryRows, withDb } from './db';
 import { signatureLogin, testWallet, type TestRole, type TestWallet } from './auth';
+import { proveStaffSession } from './hardware-key-proof';
+import { swapCall } from './paused';
 import { TEST_IBAN } from './test-data';
 
 // ---------------------------------------------------------------------------
 // Counters & cleanup registry
 // ---------------------------------------------------------------------------
 
-/** Sibling auth reserves 0–6 for staff/role wallets; factories start well above that. */
+/** Sibling auth reserves 0–7 for staff/role wallets; factories start well above that. */
 const FACTORY_WALLET_INDEX_BASE = 100;
 
 /**
@@ -185,10 +187,10 @@ async function ensureFactoryTagCounterSeeded(): Promise<void> {
 // uniqueTag()/e2eMail() remain synchronous public exports and cannot await themselves.
 void ensureFactoryTagCounterSeeded().catch(() => {});
 
-// TEST_IBAN lives in ./test-data — the single place for shared constants. Re-exported here so
-// callers can keep importing it alongside the factories, but not redeclared: two `export const`s
+// Test IBANs live in ./test-data — the single place for shared constants. Re-exported here so
+// callers can keep importing them alongside the factories, but not redeclared: two `export const`s
 // of the same name would make `export *` from the barrel drop the name as ambiguous.
-export { TEST_IBAN } from './test-data';
+export { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './test-data';
 
 interface CreatedRef {
   table: string;
@@ -307,6 +309,14 @@ export interface CreateBuyResult {
   buyId: number;
   routeId?: number;
   assetId?: number;
+  /** TransactionRequest id from PUT /buy/paymentInfos. Only set when withPaymentInfo is true. */
+  requestId?: number;
+  /**
+   * Payment reference from PUT /buy/paymentInfos. Set when withPaymentInfo is true and the quote
+   * returned one; absent otherwise. This harness does not persist bank selection on collection
+   * quotes, so no IBAN is returned.
+   */
+  remittanceInfo?: string;
 }
 
 export interface CreateSellOptions {
@@ -333,7 +343,8 @@ export interface CreateSwapResult {
   assetId: number;
 }
 
-export type TransactionState = 'completed_buy' | 'pending_buy' | 'completed_sell' | 'pending_sell' | 'bank_tx_only';
+export type TransactionState =
+  'completed_buy' | 'pending_buy' | 'waiting_for_payment_buy' | 'completed_sell' | 'pending_sell' | 'bank_tx_only';
 
 export interface CreateTransactionOptions {
   tag?: string;
@@ -352,7 +363,8 @@ export interface CreateTransactionOptions {
 }
 
 export interface CreateTransactionResult {
-  transactionId: number;
+  /** Absent for `waiting_for_payment_buy`: that state is a TransactionRequest, not a transaction row. */
+  transactionId?: number;
   uid: string;
   buyCryptoId?: number;
   buyFiatId?: number;
@@ -362,6 +374,12 @@ export interface CreateTransactionResult {
   sellId?: number;
   userId?: number;
   userDataId?: number;
+  /**
+   * Quote payment reference from PUT /buy/paymentInfos. Set for `waiting_for_payment_buy` when
+   * the quote returned one; absent on SQL-seeded states. This harness uses the collection
+   * account and does not persist bankId/virtualIbanId, so no IBAN is returned.
+   */
+  remittanceInfo?: string;
 }
 
 export interface CreateBankTxOptions {
@@ -388,6 +406,10 @@ export interface CreateSupportIssueOptions {
   reason?: string;
   name?: string;
   message?: string;
+  /** Base64 data URL (`data:<type>;base64,<data>`) attached to the customer message this call creates. */
+  file?: string;
+  /** The value is the suffix of the stored support file name; required when `file` is set. */
+  fileName?: string;
 }
 
 export interface CreateSupportIssueResult {
@@ -457,9 +479,13 @@ export interface CreateMrosCaseResult {
 }
 
 export interface CreateCallQueueEntryOptions {
-  /** Unavailable/Suspicious phone-call queue entry on user_data. */
-  phoneCallStatus?: 'Unavailable' | 'Suspicious' | 'ManualCheck' | 'Failed' | 'Completed' | 'Repeat' | 'UserRejected';
-  /** When set, also create a pending buy_crypto with this amlReason for the tx-based queues. */
+  /**
+   * Phone-call status on user_data. `Unavailable` (the default) seeds a Callback-queue case: the status,
+   * its mark date, and — unless `amlReason` is given — a pending buy_crypto with amlReason ManualCheckPhone
+   * created before the mark, which is what the API lists in the Callback queue.
+   */
+  phoneCallStatus?: 'Unavailable' | 'ManualCheck' | 'Failed' | 'Completed' | 'Repeat' | 'UserRejected';
+  /** When set, create a pending buy_crypto with this amlReason for the tx-based queues. */
   amlReason?: string;
   userDataId?: number;
   userId?: number;
@@ -509,6 +535,17 @@ function needsQuote(col: string): boolean {
 function tableSql(table: string): string {
   if (table === 'user') return '"user"';
   return table;
+}
+
+async function hasColumn(table: string, column: string): Promise<boolean> {
+  const row = await queryOne<{ exists: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2
+     ) AS "exists"`,
+    [table, column],
+  );
+  return row?.exists === true;
 }
 
 async function updateById(table: string, id: number, sets: Record<string, unknown>): Promise<void> {
@@ -764,8 +801,9 @@ export async function createUser(options: CreateUserOptions = {}): Promise<Creat
   if (options.role) {
     // Role elevation is admin/support only; SQL for e2e staff-like users without staff login.
     await updateById('user', userRow.id, { role: options.role });
-    // Re-login so the returned JWT carries the elevated role claim (tokens bake role at mint time).
-    jwt = await signatureLogin(wallet);
+    // Re-login so the returned JWT carries the elevated role claim (tokens bake role at mint time). While the API
+    // requires the hardware-key proof, a staff role gets a pending token first; it is proven as the starting session.
+    jwt = await proveStaffSession(await signatureLogin(wallet));
   }
 
   // Sell routes require isDataComplete; also fill when caller asks or KYC ≥ 30.
@@ -815,7 +853,7 @@ export async function createBuy(jwt: string, options: CreateBuyOptions = {}): Pr
     // Frontend path: PUT /buy/paymentInfos (createBuyWithPaymentInfo). Needs currency + amount
     // and a live price path; may fail when HttpService mocks break pricing.
     const currencyId = await resolveFiatId(options.currencyId ?? 'CHF');
-    const res = await apiPut<{ id: number; routeId: number }>(
+    const res = await apiPut<{ id: number; routeId: number; remittanceInfo?: string }>(
       'buy/paymentInfos',
       {
         currency: { id: currencyId },
@@ -828,8 +866,16 @@ export async function createBuy(jwt: string, options: CreateBuyOptions = {}): Pr
       { jwt },
     );
     const routeId = requireId(res.routeId, 'createBuy', 'routeId');
+    const requestId = requireId(res.id, 'createBuy', 'id');
     track('buy', routeId);
-    return { buyId: routeId, routeId, assetId: asset.id };
+    track('transaction_request', requestId);
+    return {
+      buyId: routeId,
+      routeId,
+      assetId: asset.id,
+      requestId,
+      remittanceInfo: res.remittanceInfo,
+    };
   }
 
   // Default: POST /buy with CreateBuyDto { asset } — creates the buy route without pricing.
@@ -890,13 +936,16 @@ export async function createSwap(jwt: string, options: CreateSwapOptions = {}): 
   await updateById('user_data', userRow.userDataId, { kycLevel: 30 });
 
   // POST /swap (CreateSwapDto) — route only; paymentInfos needs pricing.
-  const res = await apiPost<{ id: number }>(
-    'swap',
-    {
-      blockchain,
-      targetAsset: { id: asset.id },
-    },
-    { jwt },
+  // With the swap routes unmounted (404) or swap paused (503 TRANSACTIONS_PAUSED) this throws SwapUnavailableError.
+  const res = await swapCall(
+    apiPost<{ id: number }>(
+      'swap',
+      {
+        blockchain,
+        targetAsset: { id: asset.id },
+      },
+      { jwt },
+    ),
   );
   const swapId = requireId(res.id, 'createSwap', 'id');
   track('deposit_route', swapId);
@@ -933,7 +982,9 @@ async function userFromJwt(jwt: string): Promise<{ id: number; userDataId: numbe
 /**
  * Writes transaction (+ buy_crypto / buy_fiat / bank_tx / crypto_input) rows that the disabled
  * bank-tx / pay-in cron jobs would normally create. There is no public API to insert a completed
- * buy_crypto or buy_fiat under DISABLED_PROCESSES=*.
+ * buy_crypto or buy_fiat while those processes stay in DISABLED_PROCESSES. `waiting_for_payment_buy` is the exception:
+ * that state is a confirmed TransactionRequest and is created through PUT /buy/paymentInfos plus
+ * confirm, not SQL.
  */
 export async function createTransaction(options: CreateTransactionOptions = {}): Promise<CreateTransactionResult> {
   await ensureFactoryTagCounterSeeded();
@@ -948,14 +999,69 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
   let sellId = options.sellId;
 
   if (!userId || !userDataId) {
-    const user = await createUser({
-      tag: `tx-${tag}`,
-      kycLevel: 30,
-      completePersonalData: true,
+    // waiting_for_payment_buy creates its own KYC-50 user below. A caller-supplied user is not raised.
+    if (state !== 'waiting_for_payment_buy') {
+      const user = await createUser({
+        tag: `tx-${tag}`,
+        kycLevel: 30,
+        completePersonalData: true,
+      });
+      userId = user.userId;
+      userDataId = user.userDataId;
+      jwt = user.jwt;
+    }
+  }
+
+  if (state === 'waiting_for_payment_buy') {
+    // Unpaid bank buy (UI: "Waiting for payment"). Not `pending_buy` — that writes a buy_crypto
+    // row that shows as "DFX check pending". PUT /buy/paymentInfos creates a TransactionRequest
+    // (status Created); PUT /buy/paymentInfos/:id/confirm raises it to WaitingForPayment so
+    // GET /transaction/detail includes it (id null, uid set). SQL is not used: loc can price
+    // this quote after the price_rule backfill in global.setup.ts, and buy.spec.ts already
+    // confirms this confirm endpoint in the same environment.
+    //
+    // BANK CHF quotes need KYC 50. createUser applies DEFAULT_TEST_DEPOSIT_LIMIT at that level.
+    // A caller-supplied user is not raised — paymentInfos fails loud (HTTP 400 KycRequired /
+    // LIMIT_EXCEEDED) if those prerequisites are missing.
+    if (!userId || !userDataId) {
+      const user = await createUser({
+        tag: `tx-${tag}`,
+        kycLevel: 50,
+        completePersonalData: true,
+      });
+      userId = user.userId;
+      userDataId = user.userDataId;
+      jwt = user.jwt;
+    }
+    if (!jwt) {
+      throw new Error('createTransaction: jwt required to create a waiting-for-payment buy');
+    }
+    const buy = await createBuy(jwt, {
+      withPaymentInfo: true,
+      currencyId: await resolveFiatId(options.inputAsset ?? 'CHF'),
+      amount,
     });
-    userId = user.userId;
-    userDataId = user.userDataId;
-    jwt = user.jwt;
+    const requestId = requireId(buy.requestId, 'createTransaction', 'requestId');
+    await apiPut(`buy/paymentInfos/${requestId}/confirm`, undefined, { jwt });
+    const request = await queryOne<{ uid: string; status: string }>(
+      `SELECT uid, status FROM transaction_request WHERE id = $1`,
+      [requestId],
+    );
+    if (!request?.uid) {
+      throw new Error(`createTransaction: transaction_request ${requestId} has no uid after confirm`);
+    }
+    if (request.status !== 'WaitingForPayment') {
+      throw new Error(
+        `createTransaction: expected transaction_request ${requestId} status WaitingForPayment, got ${request.status}`,
+      );
+    }
+    return {
+      uid: request.uid,
+      buyId: buy.buyId,
+      userId,
+      userDataId,
+      remittanceInfo: buy.remittanceInfo,
+    };
   }
 
   if ((state === 'completed_buy' || state === 'pending_buy') && !buyId) {
@@ -1275,6 +1381,8 @@ export async function createSupportIssue(
       reason: options.reason ?? 'Other',
       name: options.name ?? `E2E issue ${uniqueTag(options.tag)}`,
       message: options.message ?? 'E2E support message',
+      file: options.file,
+      fileName: options.fileName,
     },
     { jwt },
   );
@@ -1372,9 +1480,18 @@ export async function createPaymentLink(
       ],
       ['Sell', true, 0, deposit.id, user.id, TEST_IBAN, fiatId, bankDataId, 0, 0],
     );
+    // A route the API creates has its label row (`route`); the pay request names it (`link.route.route.label` in
+    // PaymentLinkService.createPayRequest) and fails without one.
+    const labelId = await insertReturningId('route', ['label'], [`e2e-route-${tag}`]);
+    await queryRows(`UPDATE deposit_route SET "routeId" = $1 WHERE id = $2`, [labelId, routeId]);
   }
 
-  const uniqueId = `pl${tag}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 32);
+  // The API's format (Util.createUniqueId): prefix, underscore, lower-case characters. The lnurlp forwarder
+  // tells a payment link from a Lightning deposit by the `pl_` / `plp_` prefix.
+  const uniqueId = `pl_${tag}`
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 32);
   const paymentLinkId = await insertReturningId(
     'payment_link',
     ['routeId', 'uniqueId', 'status', 'mode', 'webhookFailCount', 'label', 'externalId'],
@@ -1384,7 +1501,10 @@ export async function createPaymentLink(
   let paymentId: number | undefined;
   const amount = options.amount ?? 25;
   const fiatId = await resolveFiatId(options.currency ?? 'CHF');
-  const paymentUid = `plp${tag}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 32);
+  const paymentUid = `plp_${tag}`
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 32);
   const expiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
   paymentId = await insertReturningId(
     'payment_link_payment',
@@ -1393,6 +1513,22 @@ export async function createPaymentLink(
   );
 
   return { paymentLinkId, uniqueId, paymentId, routeId };
+}
+
+/**
+ * Opens the account's Lightning payment routes to anonymous invoices, as DFX staff do for a merchant: the setting
+ * `allowAnonymousInvoices` lives in `user_data.paymentLinksConfig`, and no customer endpoint writes it. Since
+ * DFXswiss/backend#6213 the public screens /invoice and /stickers find a route only when its owner has it.
+ */
+export async function openToAnonymousInvoices(userDataId: number): Promise<void> {
+  const row = await queryOne<{ paymentLinksConfig: string | null }>(
+    `SELECT "paymentLinksConfig" FROM user_data WHERE id = $1`,
+    [userDataId],
+  );
+  const config = row?.paymentLinksConfig ? JSON.parse(row.paymentLinksConfig) : {};
+  await updateById('user_data', userDataId, {
+    paymentLinksConfig: JSON.stringify({ ...config, allowAnonymousInvoices: true }),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1574,8 +1710,10 @@ export async function createMrosCase(options: CreateMrosCaseOptions = {}): Promi
 
 /**
  * CallQueue is a derived in-memory view (support.service.ts getCallQueuesSummary / getCallQueueItems).
- * There is no call_queue table. We set user_data."phoneCallStatus" (Unavailable/Suspicious queue)
- * and optionally create a pending buy_crypto with a phone-related amlReason for tx queues.
+ * There is no call_queue table. Every queue lists transactions: the reason queues the pending
+ * buy_crypto rows of their amlReason, the Callback queue (key UnavailableSuspicious) the phone
+ * transactions that were open when the account was marked Unavailable (user_data."phoneCallStatus"
+ * + "phoneCallStatusDate", transaction created on or before the mark).
  */
 export async function createCallQueueEntry(
   options: CreateCallQueueEntryOptions = {},
@@ -1596,28 +1734,39 @@ export async function createCallQueueEntry(
   }
 
   const phoneCallStatus = options.phoneCallStatus ?? 'Unavailable';
-  await updateById('user_data', userDataId, {
-    phoneCallStatus,
-    phoneCallCheckDate: new Date(),
-    phone: '+41791112233',
-  });
+  const amlReason = options.amlReason ?? (phoneCallStatus === 'Unavailable' ? 'ManualCheckPhone' : undefined);
 
   let transactionId: number | undefined;
   let buyCryptoId: number | undefined;
 
-  if (options.amlReason) {
+  // The transaction first: the Callback queue only lists transactions created on or before the mark.
+  if (amlReason) {
     const tx = await createTransaction({
       state: 'pending_buy',
       userId,
       userDataId,
       jwt,
-      amlReason: options.amlReason,
+      amlReason,
       amlCheck: 'Pending',
       tag: options.tag ?? 'callq',
     });
     transactionId = tx.transactionId;
     buyCryptoId = tx.buyCryptoId;
   }
+
+  // The mark date column arrives with DFXswiss/backend#5614; against an API without it the seed falls
+  // back to the status alone, which is what that API's account-based queue listed. The mark is dated a
+  // minute ahead so the inserted transaction (created by the DB clock) is on or before it whatever the
+  // clock skew between harness and database.
+  const marked = (await hasColumn('user_data', 'phoneCallStatusDate'))
+    ? { phoneCallStatusDate: new Date(Date.now() + 60_000) }
+    : {};
+  await updateById('user_data', userDataId, {
+    phoneCallStatus,
+    ...marked,
+    phoneCallCheckDate: new Date(),
+    phone: '+41791112233',
+  });
 
   return { userDataId, phoneCallStatus, transactionId, buyCryptoId };
 }
@@ -1773,9 +1922,7 @@ async function hasSelfReferencedRows(
   candidateValue: number,
   selfFks: ForeignKeyRef[],
 ): Promise<boolean> {
-  const candidateColumnSql = needsQuote(candidateColumn)
-    ? `"${candidateColumn}"`
-    : candidateColumn;
+  const candidateColumnSql = needsQuote(candidateColumn) ? `"${candidateColumn}"` : candidateColumn;
 
   for (const selfFk of selfFks) {
     const selfColumnSql = needsQuote(selfFk.column) ? `"${selfFk.column}"` : selfFk.column;
@@ -1902,9 +2049,7 @@ async function deleteRowAndDescendants(
     const referencedByOthers = (childrenByReferencedTable.get(fk.table) ?? []).some(
       (child) => child.table !== fk.table,
     );
-    const selfFks = (childrenByReferencedTable.get(fk.table) ?? []).filter(
-      (child) => child.table === fk.table,
-    );
+    const selfFks = (childrenByReferencedTable.get(fk.table) ?? []).filter((child) => child.table === fk.table);
 
     if (!tableKeyInfo.idAddressable.has(fk.table) && (referencedByOthers || selfFks.length > 0)) {
       let hasRows: boolean;
@@ -1964,15 +2109,10 @@ async function deleteRowAndDescendants(
     if (!tableKeyInfo.idAddressable.has(fk.table) && !referencedByOthers) {
       try {
         await withDb(async (client) => {
-          await client.query(
-            `DELETE FROM ${tableSql(fk.table)} WHERE ${col} = $1`,
-            [id],
-          );
+          await client.query(`DELETE FROM ${tableSql(fk.table)} WHERE ${col} = $1`, [id]);
         });
       } catch (e) {
-        errors.push(
-          `${fk.table}.${fk.column}=${id}: ${e instanceof Error ? e.message : String(e)}`,
-        );
+        errors.push(`${fk.table}.${fk.column}=${id}: ${e instanceof Error ? e.message : String(e)}`);
         failed = true;
       }
       continue;
@@ -1980,14 +2120,9 @@ async function deleteRowAndDescendants(
 
     let childRows: { id: unknown }[];
     try {
-      childRows = await queryRows<{ id: unknown }>(
-        `SELECT id FROM ${tableSql(fk.table)} WHERE ${col} = $1`,
-        [id],
-      );
+      childRows = await queryRows<{ id: unknown }>(`SELECT id FROM ${tableSql(fk.table)} WHERE ${col} = $1`, [id]);
     } catch (e) {
-      errors.push(
-        `${fk.table}.${fk.column}=${id}: ${e instanceof Error ? e.message : String(e)}`,
-      );
+      errors.push(`${fk.table}.${fk.column}=${id}: ${e instanceof Error ? e.message : String(e)}`);
       failed = true;
       continue;
     }
@@ -1996,8 +2131,7 @@ async function deleteRowAndDescendants(
       const childId = Number(childRow.id);
       if (!Number.isFinite(childId) || childId <= 0) {
         errors.push(
-          `${fk.table}.${fk.column}=${id}: expected a finite positive id, got ` +
-            `${JSON.stringify(childRow.id)}`,
+          `${fk.table}.${fk.column}=${id}: expected a finite positive id, got ` + `${JSON.stringify(childRow.id)}`,
         );
         failed = true;
         continue;

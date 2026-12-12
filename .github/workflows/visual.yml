@@ -1,0 +1,112 @@
+# Visual regression, started on demand only (workflow_dispatch on a branch; CONTRIBUTING.md, "Tests on
+# demand"): it compares the screenshots of the Playwright gate (project `chromium` in
+# playwright.config.ts) with the committed `*-chromium-linux.png` baselines of that branch.
+# A difference or a missing baseline fails the run; the diff images are uploaded as an artifact.
+#
+# The baselines are made and compared in exactly one environment: the Playwright image pinned below
+# by digest (its version equals @playwright/test in package-lock.json; the lint job checks it) on a
+# GitHub-hosted `ubuntu-24.04-arm` runner. Nothing here reaches a deployed environment: the specs
+# answer the API themselves and playwright.config.ts refuses every other request.
+#
+# Every job has a limit below 9 minutes, and the jobs that run one after another add up to 8 minutes
+# of runtime (runner queue time comes on top): ten shards run side by side, each with
+# `timeout-minutes: 7`, and `Visual regression` after them has 1 minute. The summary job runs always,
+# also after a cancelled shard, and passes only when every shard ended with `success`. A cancelled shard (timeout
+# or cancelled run), and a shard that failed before it compared anything (checkout, install), are
+# reported as such, not as a visual difference, and still fail the check.
+#
+# Baselines are updated by .github/workflows/visual-update.yml (see CONTRIBUTING.md).
+
+name: Visual regression
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per branch: a newer run of the same branch cancels the older one, and heavy-cancel-visual.yml
+# cancels it without a runner on a push of that branch or when its pull request is closed
+# (CONTRIBUTING.md, "CI start rule").
+concurrency:
+  group: heavy:visual:${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Visual shard ${{ matrix.shard }}/10
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 7
+    container:
+      # Playwright 1.57.0 (Chromium 143, Ubuntu 24.04, Node 24) by digest. Change it only together with
+      # @playwright/test in package-lock.json, and regenerate every baseline in the same pull request.
+      image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Cache npm
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: visual-npm-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install packages
+        # No install scripts: the image has no compiler for the native modules that ship no arm64 build
+        # (bufferutil, utf-8-validate), and the dev server needs none (as in e2e-stack/images).
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Compare screenshots
+        id: compare
+        env:
+          CI: 'true'
+        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/10 --update-snapshots=none
+
+      # A failure before the comparison (checkout, install) is no visual difference: say so.
+      - name: Name a failure before the comparison
+        if: failure() && steps.compare.outcome != 'failure'
+        run: echo "::error::Shard ${{ matrix.shard }} failed before it compared anything (see the failed step above). This is no visual difference."
+
+      - name: Upload diff images
+        if: failure() && steps.compare.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diff-${{ matrix.shard }}
+          path: |
+            e2e/test-results/**/*-actual.png
+            e2e/test-results/**/*-expected.png
+            e2e/test-results/**/*-diff.png
+            e2e/test-results/**/trace.zip
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  result:
+    name: Visual regression
+    needs: compare
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.compare.result }}
+        run: |
+          if [ "$RESULT" = 'success' ]; then
+            echo 'Every shard matched its baselines.'
+            exit 0
+          fi
+          if [ "$RESULT" = 'cancelled' ]; then
+            # Not a test result: a shard ran out of time or the run was cancelled. It still never passes.
+            echo "::error::A shard was cancelled (timeout or cancelled run). This is no visual difference; run the check again."
+          else
+            echo "::error::A shard failed ($RESULT). A shard whose 'Compare screenshots' step failed found differences or missing baselines and uploaded visual-diff-<shard>; a shard that failed before the comparison says so in its own log and is no visual difference."
+          fi
+          exit 1

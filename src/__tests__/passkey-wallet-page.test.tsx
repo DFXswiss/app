@@ -1,0 +1,178 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { JSX } from 'react';
+import PasskeyWalletPage, { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
+import { LayoutContextProvider } from '../contexts/layout.context';
+
+function StepProbe({ onStepBack }: { onStepBack: () => void }): JSX.Element {
+  const step = useSendPageStep();
+  return (
+    <div>
+      <button type="button" onClick={() => step?.report('Send')}>
+        scan
+      </button>
+      <button type="button" onClick={() => step?.report('Send', { inset: false })}>
+        scan-flat
+      </button>
+      <button type="button" onClick={() => step?.report('Send', { inset: true })}>
+        amount
+      </button>
+      <button type="button" onClick={() => step?.report('Check the payment')}>
+        review
+      </button>
+      <button type="button" onClick={() => step?.report(null)}>
+        done
+      </button>
+      <button type="button" onClick={() => step?.report(undefined)}>
+        restore
+      </button>
+      <button type="button" onClick={() => step?.setBack(onStepBack)}>
+        override
+      </button>
+      <button type="button" onClick={() => step?.setBack(undefined)}>
+        clear-back
+      </button>
+    </div>
+  );
+}
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({ translate: (_namespace: string, text: string) => `t:${text}` }),
+}));
+
+describe('PasskeyWalletPage', () => {
+  beforeEach(() => {
+    document.title = 'DFX Services';
+  });
+
+  it('names the page in the heading and the document title, focuses the heading and goes back', () => {
+    const onBack = jest.fn();
+    const view = render(
+      <PasskeyWalletPage title="Send" onBack={onBack}>
+        <p>content</p>
+      </PasskeyWalletPage>,
+    );
+
+    const heading = screen.getByRole('heading', { level: 1, name: 'Send' });
+    expect(heading).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'Send' })).toContainElement(screen.getByText('content'));
+    expect(document.title).toBe('Send · DFX t:Wallet');
+
+    fireEvent.click(screen.getByRole('button', { name: 't:Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      <PasskeyWalletPage title="Buy" onBack={onBack}>
+        <p>content</p>
+      </PasskeyWalletPage>,
+    );
+    expect(document.title).toBe('Buy · DFX t:Wallet');
+
+    view.unmount();
+    expect(document.title).toBe('DFX Services');
+  });
+
+  it('disables Back while a run is busy', () => {
+    const onBack = jest.fn();
+    render(<PasskeyWalletPage title="Sell" busy onBack={onBack} />);
+    const back = screen.getByRole('button', { name: 't:Back' });
+    expect(back).toBeDisabled();
+    fireEvent.click(back);
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it('keeps a hand-off title out of the header and focuses the title in the centered content', () => {
+    render(
+      <PasskeyWalletPage title="Sell" titleInContent onBack={jest.fn()}>
+        <div className="fixed inset-0">
+          <h1 id="passkey-wallet-page-title" tabIndex={-1}>
+            Sell
+          </h1>
+        </div>
+      </PasskeyWalletPage>,
+    );
+
+    const heading = screen.getByRole('heading', { level: 1, name: 'Sell' });
+    expect(heading).toHaveFocus();
+    const header = screen.getByRole('button', { name: 't:Back' }).parentElement;
+    expect(header).not.toContainElement(heading);
+    expect(header).toHaveClass('relative', 'z-10');
+    expect(screen.getByRole('region', { name: 'Sell' })).not.toHaveClass('flex', 'flex-1', 'min-h-0');
+    expect(heading.parentElement?.parentElement).toHaveClass('pb-8');
+  });
+
+  it('shows the short Receive heading while the accessible page name stays the long title', () => {
+    render(
+      <PasskeyWalletPage title="Receive Bitcoin to my address" heading="Receive" fit onBack={jest.fn()}>
+        <p>address</p>
+      </PasskeyWalletPage>,
+    );
+
+    const heading = screen.getByRole('heading', { level: 1, name: 'Receive Bitcoin to my address' });
+    expect(heading).toHaveTextContent('Receive');
+    expect(heading).toHaveAttribute('aria-label', 'Receive Bitcoin to my address');
+    const region = screen.getByRole('region', { name: 'Receive Bitcoin to my address' });
+    expect(region).toContainElement(screen.getByText('address'));
+    expect(region).not.toHaveAttribute('aria-labelledby');
+    expect(region).toHaveClass('overflow-x-hidden');
+    expect(document.title).toBe('Receive Bitcoin to my address · DFX t:Wallet');
+  });
+
+  it('lets a send step replace the heading, the inset and Back', () => {
+    const onBack = jest.fn();
+    const onStepBack = jest.fn();
+    render(
+      <PasskeyWalletPage title="Send Bitcoin to an address" onBack={onBack}>
+        <StepProbe onStepBack={onStepBack} />
+      </PasskeyWalletPage>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'scan' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('t:Send');
+    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
+    expect(document.title).toBe('t:Send · DFX t:Wallet');
+
+    fireEvent.click(screen.getByRole('button', { name: 'scan-flat' }));
+    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
+
+    fireEvent.click(screen.getByRole('button', { name: 'amount' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('leading-[1.3]');
+    expect(screen.getByRole('region')).toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
+
+    fireEvent.click(screen.getByRole('button', { name: 'review' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('t:Check the payment');
+    expect(screen.getByRole('region')).toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
+
+    fireEvent.click(screen.getByRole('button', { name: 'override' }));
+    fireEvent.click(screen.getByRole('button', { name: 't:Back' }));
+    expect(onStepBack).toHaveBeenCalledTimes(1);
+    expect(onBack).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'clear-back' }));
+    fireEvent.click(screen.getByRole('button', { name: 't:Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'done' }));
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(screen.getByRole('region')).toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
+    expect(document.title).toBe('t:Payment sent · DFX t:Wallet');
+
+    fireEvent.click(screen.getByRole('button', { name: 'restore' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Send Bitcoin to an address');
+    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
+    expect(document.title).toBe('Send Bitcoin to an address · DFX t:Wallet');
+  });
+
+  it('opens at the top of the app scroll container, which a scrolled desk left lower', () => {
+    const scroller = document.createElement('div');
+    scroller.scrollTo = jest.fn();
+    const scrollRef = { current: scroller };
+    render(
+      <LayoutContextProvider scrollRef={scrollRef} modalRootRef={{ current: null }} rootRef={{ current: null }}>
+        <PasskeyWalletPage title="Receive" fit onBack={jest.fn()}>
+          <p>content</p>
+        </PasskeyWalletPage>
+      </LayoutContextProvider>,
+    );
+    expect(scroller.scrollTo).toHaveBeenCalledWith(0, 0);
+  });
+});

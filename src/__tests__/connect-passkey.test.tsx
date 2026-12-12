@@ -1,0 +1,3026 @@
+const mockNavigate = jest.fn();
+const mockOnLogin = jest.fn();
+const mockOnCancel = jest.fn();
+const mockOnSwitch = jest.fn();
+const mockLogin = jest.fn();
+const mockRegister = jest.fn();
+const mockCheckPasskeyPlatform = jest.fn();
+const mockOpenInSystemBrowser = jest.fn();
+const mockDeskProps = jest.fn();
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_namespace: string, text: string, values?: Record<string, string>) =>
+      text.replace(/{{(\w+)}}/g, (match, key: string) => values?.[key] ?? match),
+  }),
+}));
+
+jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
+
+let mockParams: { txid?: string } = {};
+// The page the form shows on: /login by default; the wallet-page cases set a /wallet path.
+let mockPathname = '/login';
+// The history state of the page: Cancel payment of the home screen hands `{ cancel: true }` to the transaction page.
+let mockState: unknown = null;
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useParams: () => mockParams,
+  useLocation: () => ({ pathname: mockPathname, search: '', state: mockState }),
+}));
+
+jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
+  __esModule: true,
+  // Like the real page, it reads startCancel once, when it mounts.
+  default: function MockTxDetail({
+    txid,
+    onBack,
+    startCancel,
+  }: {
+    txid: string;
+    onBack: () => void;
+    startCancel?: boolean;
+  }) {
+    const started = jest.requireActual('react').useRef(startCancel);
+    return (
+      <div data-testid="tx-detail">
+        {txid}
+        {started.current ? ' start-cancel' : ''}
+        <button type="button" onClick={onBack}>
+          tx-back
+        </button>
+      </div>
+    );
+  },
+}));
+
+// The merged-history page shows its fallback (the Bitcoin transaction page) until wallet-api answers it. The cases of
+// "the transaction page with the merged history served" use the real page with the history client of mockUseWalletApi.
+let mockRealBusinessDetail = false;
+const mockUseWalletApi = jest.fn();
+jest.mock('@dfx.swiss/react', () => ({
+  ...jest.requireActual('@dfx.swiss/react'),
+  useWalletApi: (token?: string) => mockUseWalletApi(token),
+}));
+jest.mock('../components/home/wallet/passkey-business-detail', () => ({
+  __esModule: true,
+  default: (props: { id: string; onBack: () => void; fallback: JSX.Element }) => {
+    if (mockRealBusinessDetail) {
+      const Real = jest.requireActual('../components/home/wallet/passkey-business-detail').default;
+      return <Real {...props} />;
+    }
+    return (
+      <div data-testid="business-detail" data-id={props.id}>
+        <button type="button" onClick={props.onBack}>
+          business-back
+        </button>
+        {props.fallback}
+      </div>
+    );
+  },
+}));
+
+jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
+  checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
+  openInSystemBrowser: (...args: unknown[]) => mockOpenInSystemBrowser(...args),
+  PASSWORD_MIN_LENGTH: 10,
+  checkNewPassword: (password: string) => {
+    if (password.length < 10) throw Object.assign(new Error('weak'), { code: 'weak-password' });
+  },
+}));
+
+const mockRegisterAllowsPassword = jest.fn();
+const mockSeedState = jest.fn();
+const mockCreatePasswordWallet = jest.fn();
+const mockUnlockWithPassword = jest.fn();
+const mockUnlockFromDevice = jest.fn();
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  PASSWORD_DEVICE_UNLOCK_DAYS: 7,
+  createWalletClient: () => ({
+    unlockFromDevice: (...args: unknown[]) => mockUnlockFromDevice(...args),
+    login: () => mockLogin(),
+    register: (name: string, allowPassword: boolean) => {
+      mockRegisterAllowsPassword(allowPassword);
+      return mockRegister(name);
+    },
+    seedState: (...args: unknown[]) => mockSeedState(...args),
+    createPasswordWallet: (...args: unknown[]) => mockCreatePasswordWallet(...args),
+    unlockWithPassword: (...args: unknown[]) => mockUnlockWithPassword(...args),
+  }),
+}));
+
+// The guards of the wallet (idle lock, session end, one tab): passkey-guard.test.ts covers them; here the screen
+// installs them once, claims the tab before a ceremony and shows what the claim answers. The install runs when
+// the screen's module loads, before this file's own variables exist, so it counts on the global object.
+type GuardInstalls = { __mockGuardInstalls?: number };
+const mockClaim = jest.fn();
+const mockRelease = jest.fn();
+const mockTakeOver = jest.fn();
+const mockHoldsTab = jest.fn();
+const mockEndSession = jest.fn();
+jest.mock('../components/home/wallet/passkey-guard', () => ({
+  WALLET_IDLE_MINUTES: 15,
+  installWalletGuards: () => {
+    const counter = globalThis as GuardInstalls;
+    counter.__mockGuardInstalls = (counter.__mockGuardInstalls ?? 0) + 1;
+  },
+  claimWalletTab: () => mockClaim(),
+  releaseWalletTab: () => mockRelease(),
+  takeOverWalletTab: () => mockTakeOver(),
+  // This tab keeps the claim unless a test says otherwise (CRA resets mock answers to undefined before each test).
+  holdsWalletTab: () => mockHoldsTab() !== false,
+  endWalletSession: (session: unknown) => mockEndSession(session),
+}));
+
+// The session a reload would open (passkey-reload.ts, tested on its own). Without an answer set, nothing is kept: the
+// app's Jest setup resets mock implementations before every test.
+const mockRestore = jest.fn();
+// The removals passkey-reload.ts counted; a plain counter, as the Jest setup resets mock implementations.
+let mockRemovals = 0;
+jest.mock('../components/home/wallet/passkey-reload', () => ({
+  RESTORE_CHECK_MS: 8000,
+  restoreOpenPasskey: () => mockRestore(),
+  reloadRemovals: () => mockRemovals,
+}));
+
+jest.mock('../components/home/wallet/passkey-desk', () => ({
+  __esModule: true,
+  default: (props: {
+    onHome: () => void;
+    onCancel: () => void;
+    onRevoked: () => void;
+    balance?: unknown;
+    history?: unknown;
+    assets?: unknown;
+    receiveError?: unknown;
+    send?: unknown;
+    scrollRef?: unknown;
+  }) => {
+    mockDeskProps(props);
+    return (
+      <div data-testid="desk">
+        <button type="button" onClick={props.onHome}>
+          desk-home
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            jest
+              .requireActual<typeof import('../components/home/wallet/passkey-session')>(
+                '../components/home/wallet/passkey-session',
+              )
+              .setOpenPasskey(undefined);
+            props.onRevoked();
+          }}
+        >
+          desk-revoked
+        </button>
+      </div>
+    );
+  },
+}));
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  StyledVerticalStack: ({ children }: { children?: unknown }) => <div>{children as never}</div>,
+  StyledButton: ({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) => (
+    <button type="button" onClick={onClick} disabled={disabled}>
+      {label}
+    </button>
+  ),
+  StyledButtonWidth: { FULL: 'FULL' },
+  StyledButtonColor: { GRAY: 'GRAY', RED: 'RED' },
+}));
+
+import { RP_IDS } from '@dfx.swiss/wallet';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef, StrictMode, useLayoutEffect, useState, type JSX } from 'react';
+import ConnectPasskey, { RESTORE_CLAIM_TRIES, RESTORE_CLAIM_WAIT_MS } from '../components/home/wallet/connect-passkey';
+import { FeatureFlags } from '../config/feature-flags';
+import {
+  passkeyDismissed,
+  passkeyMessage,
+  passkeyOsTooOld,
+  passkeyPlatformView,
+  passkeyPrfUnsupported,
+  passkeySeedMismatch,
+  passkeyShowIosHint,
+  passkeyUnknownCredential,
+  walletEnvForHost,
+} from '../components/home/wallet/passkey-host';
+import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
+import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+
+const READY = { available: true, prf: 'yes' };
+const GENERIC = 'Something went wrong. Your bitcoin is safe. Please try again.';
+const PRF = 'This passkey cannot hold a wallet on this device.';
+// The shape @dfx.swiss/wallet raises when wallet-api does not know the passkey (PasskeyRefusedError).
+const UNKNOWN_PASSKEY_REFUSAL = Object.assign(new Error('PasskeyCredentialNotFound'), {
+  code: 'passkey-refused',
+  refusal: { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' },
+});
+const SEED_MISMATCH = 'This passkey does not match the addresses of this wallet. The wallet was not opened.';
+const UNREACHABLE =
+  'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.';
+const RATE_LIMITED = 'Too many attempts in a short time. Please wait a few minutes and try again.';
+const FALLBACK = 'Something went wrong. Your bitcoin is safe. Please try again.';
+const DID_NOT_UNLOCK = 'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
+const NAME_REJECTED = 'This wallet name cannot be used. Please choose another name.';
+
+function keys() {
+  return { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };
+}
+
+function session(ring = keys()): OpenPasskey {
+  return { token: 'wallet-token', credentialId: 'cred', keys: ring, bitcoinNetwork: 'regtest' };
+}
+
+function namedError(name: string): Error {
+  const error = new Error(name);
+  error.name = name;
+  return error;
+}
+
+function renderPasskey(invitation?: boolean, invite?: string) {
+  const scrollRef = createRef<HTMLDivElement>();
+  return render(
+    <ConnectPasskey
+      rootRef={createRef<HTMLDivElement>()}
+      scrollRef={scrollRef}
+      invitation={invitation}
+      invite={invite}
+      wallet={'Passkey' as never}
+      isConnect={false}
+      onLogin={mockOnLogin}
+      onCancel={mockOnCancel}
+      onSwitch={mockOnSwitch}
+    />,
+  );
+}
+
+async function renderReady(report: unknown = READY, invite?: string) {
+  mockCheckPasskeyPlatform.mockResolvedValue(report);
+  const view = renderPasskey(undefined, invite);
+  await act(async () => undefined);
+  return view;
+}
+
+async function click(name: string): Promise<void> {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name }));
+  });
+}
+
+// "Create a new wallet" opens the welcome step; its button starts the passkey ceremony.
+async function createWallet(): Promise<void> {
+  await click('Create a new wallet');
+  expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+  await click('Create wallet');
+}
+
+const DEFAULT_NAME = /^DFX Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+
+describe('ConnectPasskey', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParams = {};
+    mockState = null;
+    setOpenPasskey(undefined);
+    setWalletLockReason(undefined);
+    mockClaim.mockResolvedValue('acquired');
+    mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
+  });
+
+  describe('the hand-off of Cancel payment from the home screen', () => {
+    beforeEach(() => {
+      mockParams = { txid: 'abc' };
+      mockPathname = '/wallet/tx/abc';
+      mockState = { cancel: true };
+      // As the router does: a replace with `state: null` takes the state out of the history entry.
+      mockNavigate.mockImplementation((_to: unknown, options?: { replace?: boolean; state?: unknown }) => {
+        if (options?.replace) mockState = options.state ?? null;
+      });
+    });
+
+    afterEach(() => {
+      mockPathname = '/login';
+      mockNavigate.mockReset();
+    });
+
+    it('opens the review on the transaction page of an open wallet once and takes it out of the history', async () => {
+      setOpenPasskey(session());
+      renderPasskey();
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc start-cancel');
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
+      expect(mockState).toBeNull();
+    });
+
+    it('shows another transaction as a new page, without the review of the one before', async () => {
+      setOpenPasskey(session());
+      renderPasskey();
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc start-cancel');
+      // A history jump to another transaction page: same route, another txid.
+      mockParams = { txid: 'def' };
+      mockPathname = '/wallet/tx/def';
+      act(() => setOpenPasskey(session()));
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('def');
+      expect(screen.getByTestId('tx-detail')).not.toHaveTextContent('start-cancel');
+    });
+
+    it('opens no review after a login: the history entry lost it before the page was shown', async () => {
+      mockLogin.mockResolvedValue(session());
+      await renderReady();
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/abc', { replace: true, state: null });
+      await click('Log in');
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+      expect(screen.getByTestId('tx-detail')).not.toHaveTextContent('start-cancel');
+    });
+  });
+
+  // walletBusinessHistory and walletBitcoinCancel on (dev, loc), with wallet-api serving the merged history: the
+  // payment page and Cancel payment of Outgoing payments stay reachable, and a history entry keeps its own page.
+  describe('the transaction page with the merged history served', () => {
+    const TXID = 'a'.repeat(64);
+    const NOT_FOUND = { statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' };
+    const received = {
+      id: `c-bitcoin-${TXID}`,
+      kind: 'receive',
+      state: 'completed',
+      time: '2026-12-01T10:30:00.000Z',
+      legs: [{ assetId: 'bitcoin:BTC', amount: '0.1', direction: 'in' }],
+    };
+    let getHistoryEntry: jest.Mock;
+    let flags: { history: boolean; cancel: boolean };
+
+    beforeEach(() => {
+      flags = { history: FeatureFlags.walletBusinessHistory, cancel: FeatureFlags.walletBitcoinCancel };
+      FeatureFlags.walletBusinessHistory = true;
+      FeatureFlags.walletBitcoinCancel = true;
+      mockRealBusinessDetail = true;
+      getHistoryEntry = jest.fn((id: string) =>
+        id === received.id ? Promise.resolve(received) : Promise.reject(NOT_FOUND),
+      );
+      mockUseWalletApi.mockReturnValue({
+        getHistory: jest.fn(),
+        getHistoryEntry,
+        getHistoryReceipt: jest.fn(),
+        getCoinTrackingExport: jest.fn(),
+      });
+      mockNavigate.mockImplementation((_to: unknown, options?: { replace?: boolean; state?: unknown }) => {
+        if (options?.replace) mockState = options.state ?? null;
+      });
+      setOpenPasskey(session());
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletBusinessHistory = flags.history;
+      FeatureFlags.walletBitcoinCancel = flags.cancel;
+      mockRealBusinessDetail = false;
+      mockPathname = '/login';
+      mockNavigate.mockReset();
+    });
+
+    it('opens the payment page of a Bitcoin txid the history does not hold', async () => {
+      mockParams = { txid: TXID };
+      mockPathname = `/wallet/tx/${TXID}`;
+      renderPasskey();
+      await act(async () => undefined);
+      expect(mockUseWalletApi).toHaveBeenCalledWith('wallet-token');
+      expect(getHistoryEntry).toHaveBeenCalledWith(TXID);
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent(TXID);
+      expect(screen.getByTestId('tx-detail')).not.toHaveTextContent('start-cancel');
+      expect(screen.queryByText('Transaction not found')).not.toBeInTheDocument();
+    });
+
+    it('opens the review of Cancel payment at once and keeps the payment page after the hand-off is gone', async () => {
+      mockParams = { txid: TXID };
+      mockPathname = `/wallet/tx/${TXID}`;
+      mockState = { cancel: true };
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent(`${TXID} start-cancel`);
+      expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${TXID}`, { replace: true, state: null });
+      expect(mockState).toBeNull();
+      // The hand-off left the history entry; the same page stays, without asking the history for the txid.
+      act(() => setOpenPasskey(session()));
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent(`${TXID} start-cancel`);
+      expect(getHistoryEntry).not.toHaveBeenCalled();
+    });
+
+    it('shows a history entry on its own page', async () => {
+      mockParams = { txid: received.id };
+      mockPathname = `/wallet/tx/${received.id}`;
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received');
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('lock, sign-out and one tab (M-07)', () => {
+    // These cases start their ceremony with a click; the restore of a reload (it claims the tab as well) is covered
+    // in "ConnectPasskey after a reload".
+    beforeEach(() => {
+      FeatureFlags.walletReload = false;
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletReload = true;
+    });
+
+    it('installs the wallet guards once, when the wallet entry loads', () => {
+      expect((globalThis as GuardInstalls).__mockGuardInstalls).toBe(1);
+    });
+
+    it('claims the tab before the ceremony and keeps the claim for the opened wallet', async () => {
+      mockLogin.mockResolvedValue(session());
+      await renderReady();
+      await click('Log in');
+      expect(mockClaim).toHaveBeenCalledTimes(1);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      // releaseWalletTab keeps the claim itself while a wallet is open; the screen always asks it.
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+    });
+
+    it('runs no ceremony while another tab holds the wallet; Use here takes it over and logs in', async () => {
+      mockClaim.mockResolvedValueOnce('busy');
+      mockLogin.mockResolvedValue(session());
+      await renderReady();
+      await click('Log in');
+      expect(mockLogin).not.toHaveBeenCalled();
+      // Nothing was claimed, so nothing is given back.
+      expect(mockRelease).not.toHaveBeenCalled();
+      expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.');
+      await click('Use here');
+      expect(mockTakeOver).toHaveBeenCalledTimes(1);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+    });
+
+    it('leaves the wallet to the other tab with Close', async () => {
+      mockClaim.mockResolvedValueOnce('busy');
+      await renderReady();
+      await click('Log in');
+      await click('Close');
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+      expect(mockTakeOver).not.toHaveBeenCalled();
+    });
+
+    it('does not open the wallet when another tab took it over during the passkey prompt', async () => {
+      let answer: (value: OpenPasskey) => void = () => undefined;
+      mockLogin.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      await renderReady();
+      fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+      await act(async () => undefined);
+      // "Use here" in the other tab while this prompt is open.
+      mockHoldsTab.mockReturnValue(false);
+      const ring = keys();
+      const opened = session(ring);
+      await act(async () => answer(opened));
+      expect(ring.wipe).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(opened);
+      expect(getOpenPasskey()).toBeUndefined();
+      expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.');
+    });
+
+    it('ends the wallet-api session of a login that does not open the wallet', async () => {
+      const locked = { token: 'locked-token', bitcoinNetwork: 'regtest' } as OpenPasskey;
+      mockLogin.mockResolvedValue(locked);
+      await renderReady();
+      await click('Log in');
+      expect(mockEndSession).toHaveBeenCalledWith(locked);
+      expect(getOpenPasskey()).toBeUndefined();
+
+      // A login that answers after the screen is gone opens nothing either.
+      let answer: (value: OpenPasskey) => void = () => undefined;
+      mockLogin.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const view = await renderReady();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Log in' })[1]);
+      await act(async () => undefined);
+      view.unmount();
+      const late = session();
+      await act(async () => answer(late));
+      expect(mockEndSession).toHaveBeenLastCalledWith(late);
+      expect(getOpenPasskey()).toBeUndefined();
+    });
+
+    it('does not show the other-tab view when the screen is gone before the claim answers', async () => {
+      let answer: (value: 'busy') => void = () => undefined;
+      mockClaim.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const view = await renderReady();
+      fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+      view.unmount();
+      await act(async () => answer('busy'));
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['idle', 'Your wallet was locked after 15 minutes without activity.', 'Unlock'],
+      ['other-tab', 'Your wallet was opened in another tab.', 'Unlock'],
+      ['signed-out', 'You signed out of your wallet.', 'Log in'],
+    ] as const)('says why the wallet is closed (%s) and logs in again', async (reason, text, button) => {
+      setWalletLockReason(reason);
+      mockLogin.mockResolvedValue(session());
+      await renderReady();
+      expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent(text);
+      await click(button);
+      expect(getWalletLockReason()).toBeUndefined();
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+    });
+  });
+
+  it('unlocks on a transaction URL and then shows that transaction, with a way back to the wallet', async () => {
+    mockParams = { txid: 'abc' };
+    const opened = session();
+    mockLogin.mockResolvedValue(opened);
+    await renderReady();
+    expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-login-card')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByTestId('passkey-login-card')).not.toHaveTextContent('DFX Wallet');
+    expect(screen.getByRole('button', { name: 'Log in' }).querySelector('svg')).not.toBeNull();
+    expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+    await click('Log in');
+    expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'tx-back' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+    // The same URL is the merged-history entry page, which keeps the Bitcoin page as its fallback.
+    expect(screen.getByTestId('business-detail')).toHaveAttribute('data-id', 'abc');
+    mockNavigate.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'business-back' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+  });
+
+  it('shows preparing with Close while the platform check is open', async () => {
+    renderPasskey();
+    // The look for a kept session (none here) ends; the platform check stays open.
+    await act(async () => undefined);
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    expect(screen.getByTestId('passkey-dfx-spinner')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'preparing');
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('border-dfxGray-500');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(mockCheckPasskeyPlatform).toHaveBeenCalledWith('loc');
+  });
+
+  // On a wallet page Close starts the wallet over, so it shows only where a ceremony can be given up.
+  describe('on a wallet page', () => {
+    beforeEach(() => {
+      mockPathname = '/wallet';
+    });
+    afterEach(() => {
+      mockPathname = '/login';
+    });
+
+    it('shows no Close while the platform check is open', () => {
+      renderPasskey();
+      expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['an old OS', { available: false, reason: 'os-too-old', prf: 'unknown', os: '16.0' }],
+      ['a blocked platform', { available: false, prf: 'unknown' }],
+      ['a wrong host', { available: false, reason: 'wrong-origin', prf: 'unknown' }],
+    ])('shows no Close on the screen for %s', async (_name, report) => {
+      await renderReady(report);
+      expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'start');
+      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    });
+
+    it('keeps Close while a login runs, and it gives the login up', async () => {
+      mockLogin.mockReturnValue(new Promise(() => undefined));
+      await renderReady();
+      await click('Log in');
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the Close of the non-wallet pages on the same screens', async () => {
+      mockPathname = '/login';
+      await renderReady({ available: false, prf: 'unknown' });
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('ignores a platform report that arrives after unmount', async () => {
+    let resolve: (report: unknown) => void = () => undefined;
+    mockCheckPasskeyPlatform.mockReturnValue(new Promise((next) => (resolve = next)));
+    const view = renderPasskey();
+    view.unmount();
+    await act(async () => resolve(READY));
+    expect(screen.queryByText('Log in with your passkey')).not.toBeInTheDocument();
+  });
+
+  it('shows the platform block', async () => {
+    await renderReady({ available: false, reason: 'no-webauthn', prf: 'unknown' });
+    expect(screen.getByText('This browser has no passkey support')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
+  it('shows the operating system hint with and without a version', async () => {
+    const view = await renderReady({ available: false, reason: 'os-too-old', prf: 'unknown', os: '16.0' });
+    expect(screen.getByRole('status')).toHaveTextContent('This operating system (16.0) cannot sign in with a passkey.');
+    view.unmount();
+    await renderReady({ available: false, reason: 'os-too-old', prf: 'unknown', os: 16 });
+    expect(screen.getByRole('status')).toHaveTextContent('This operating system cannot sign in with a passkey.');
+  });
+
+  describe('in-app browser card', () => {
+    const IN_APP = { available: false, reason: 'in-app-browser', prf: 'unknown' };
+    const originalAgent = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const originalExec = Object.getOwnPropertyDescriptor(document, 'execCommand');
+
+    afterEach(() => {
+      jest.useRealTimers();
+      if (originalAgent) Object.defineProperty(navigator, 'userAgent', originalAgent);
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+      if (originalExec) Object.defineProperty(document, 'execCommand', originalExec);
+      else delete (document as { execCommand?: unknown }).execCommand;
+    });
+
+    function setClipboard(value: unknown): void {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value });
+    }
+
+    function setExec(impl: () => boolean): jest.Mock {
+      const exec = jest.fn(impl);
+      Object.defineProperty(document, 'execCommand', { configurable: true, writable: true, value: exec });
+      return exec;
+    }
+
+    it('opens the page without its hash in the system browser and hints the iPhone icon', async () => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'iPhone Telegram' });
+      window.history.pushState({}, '', '/wallet#section');
+      await renderReady(IN_APP);
+      expect(screen.getByText('Open this page in your browser')).toBeInTheDocument();
+      expect(
+        screen.getByText("On iPhone, you'll find the compass or Safari icon at the top right."),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+      expect(mockOpenInSystemBrowser).toHaveBeenCalledWith(`${window.location.origin}/wallet`);
+      window.history.pushState({}, '', '/');
+    });
+
+    // the address bar no longer shows the invitation, and the system browser has its own storage
+    it('hands the invitation the page came with to the system browser and the copied link', async () => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android Telegram' });
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      window.history.pushState({}, '', '/wallet?lang=en#section');
+      await renderReady(IN_APP, 'Partner & Co');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+      await click('Copy link');
+
+      const expected = `${window.location.origin}/wallet?lang=en&invite=Partner+%26+Co`;
+      expect(mockOpenInSystemBrowser).toHaveBeenCalledWith(expected);
+      expect(writeText).toHaveBeenCalledWith(expected);
+      window.history.pushState({}, '', '/');
+    });
+
+    it('keeps an invite the address bar still shows', async () => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android Telegram' });
+      window.history.pushState({}, '', '/wallet?invite=Shown');
+      await renderReady(IN_APP, 'Stored');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+
+      expect(mockOpenInSystemBrowser).toHaveBeenCalledWith(`${window.location.origin}/wallet?invite=Shown`);
+      window.history.pushState({}, '', '/');
+    });
+
+    it('copies the link, shows Copied for 1200 ms and restarts the timer on a second copy', async () => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android Telegram' });
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      await renderReady(IN_APP);
+      expect(screen.queryByText("On iPhone, you'll find the compass or Safari icon at the top right.")).toBeNull();
+      jest.useFakeTimers();
+      await click('Copy link');
+      expect(writeText).toHaveBeenCalledWith(window.location.href.split('#')[0]);
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      await click('Copied');
+      act(() => jest.advanceTimersByTime(1200));
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+    });
+
+    it('falls back to execCommand without clipboard, after a rejected writeText and keeps the label on failure', async () => {
+      setClipboard(undefined);
+      const exec = setExec(() => true);
+      const view = await renderReady(IN_APP);
+      await click('Copy link');
+      expect(exec).toHaveBeenCalledWith('copy');
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      expect(document.querySelector('textarea')).toBeNull();
+      view.unmount();
+
+      setClipboard({ writeText: jest.fn().mockRejectedValue(new Error('denied')) });
+      setExec(() => false);
+      const second = await renderReady(IN_APP);
+      await click('Copy link');
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+      second.unmount();
+
+      setClipboard({});
+      setExec(() => {
+        throw new Error('exec failed');
+      });
+      await renderReady(IN_APP);
+      await click('Copy link');
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+    });
+
+    it('clears a pending copied timer on unmount', async () => {
+      setClipboard({ writeText: jest.fn().mockResolvedValue(undefined) });
+      const view = await renderReady(IN_APP);
+      jest.useFakeTimers();
+      await click('Copy link');
+      view.unmount();
+      expect(() => act(() => jest.advanceTimersByTime(1200))).not.toThrow();
+    });
+  });
+
+  it('logs in and opens the desk with the wallet-api session', async () => {
+    const opened = session();
+    mockLogin.mockResolvedValue(opened);
+    await renderReady();
+    expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    await click('Log in');
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'desk-home' }));
+    // The wallet's home is /wallet; the main app's / is never a target of the wallet.
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/');
+  });
+
+  it('hands a pending invitation link to the desk', () => {
+    setOpenPasskey(session());
+    renderPasskey(true);
+
+    expect(mockDeskProps.mock.calls.at(-1)?.[0].invitation).toBe(true);
+  });
+
+  it('hands the DFX buy and sell form it was given on to the desk', () => {
+    const trade = jest.fn();
+    setOpenPasskey(session());
+    render(
+      <ConnectPasskey
+        rootRef={createRef<HTMLDivElement>()}
+        wallet={'Passkey' as never}
+        isConnect={false}
+        trade={trade}
+        onLogin={mockOnLogin}
+        onCancel={mockOnCancel}
+        onSwitch={mockOnSwitch}
+      />,
+    );
+
+    expect(mockDeskProps.mock.calls.at(-1)?.[0].trade).toBe(trade);
+  });
+
+  it('passes handbook fixtures to the desk outside production only', async () => {
+    window.__dfxHandbookPasskeyBalance = { chf: 1, eur: 2 };
+    window.__dfxHandbookPasskeySend = jest.fn();
+    try {
+      setOpenPasskey(session());
+      const view = renderPasskey();
+      expect(mockDeskProps.mock.calls.at(-1)?.[0].balance).toEqual({ chf: 1, eur: 2 });
+      expect(mockDeskProps.mock.calls.at(-1)?.[0].send).toBe(window.__dfxHandbookPasskeySend);
+      expect(mockDeskProps.mock.calls.at(-1)?.[0].scrollRef).toBeDefined();
+      view.unmount();
+      const previous = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        renderPasskey();
+        expect(mockDeskProps.mock.calls.at(-1)?.[0].balance).toBeUndefined();
+        expect(mockDeskProps.mock.calls.at(-1)?.[0].send).toBeUndefined();
+        expect(mockDeskProps.mock.calls.at(-1)?.[0].scrollRef).toBeDefined();
+      } finally {
+        process.env.NODE_ENV = previous;
+      }
+    } finally {
+      delete window.__dfxHandbookPasskeyBalance;
+      delete window.__dfxHandbookPasskeySend;
+    }
+  });
+
+  it('shows the revoked notice when the desk reports a revocation', async () => {
+    mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    setOpenPasskey(session());
+    renderPasskey();
+    await click('desk-revoked');
+    expect(screen.getByText('The passkey wallet was revoked.')).toBeInTheDocument();
+  });
+
+  it('keeps a session without keys on the login card', async () => {
+    mockLogin.mockResolvedValue({ ...session(), keys: undefined });
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(DID_NOT_UNLOCK);
+    expect(screen.queryByTestId('passkey-login-notice')).not.toBeInTheDocument();
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('does not replace a session that opened while the login was running', async () => {
+    const ring = keys();
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockLogin.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    expect(screen.queryByTestId('passkey-creating-card')).not.toBeInTheDocument();
+    const other = { ...session(), token: 'other' };
+    await act(async () => {
+      setOpenPasskey(other);
+      finish(session(ring));
+    });
+    expect(getOpenPasskey()).toBe(other);
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+  });
+
+  it('wipes a login result that arrives after unmount', async () => {
+    const ring = keys();
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockLogin.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const view = await renderReady();
+    await click('Log in');
+    view.unmount();
+    await act(async () => finish(session(ring)));
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('wipes the slot key of the further wallets of a login result that arrives after unmount', async () => {
+    const ring = keys();
+    const wallets = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['wallets']> & { wipe: jest.Mock };
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockLogin.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const view = await renderReady();
+    await click('Log in');
+    view.unmount();
+    await act(async () => finish({ ...session(ring), wallets }));
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(wallets.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('wipes a login whose answer settles after a non-discrete removal and before the passive cleanups', async () => {
+    const ring = keys();
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockLogin.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const removeScreen = { current: (): void => undefined };
+    const actEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previousActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+
+    function Home(): JSX.Element {
+      const [connectTo, setConnectTo] = useState<'passkey' | undefined>('passkey');
+      removeScreen.current = () => setConnectTo(undefined);
+      useLayoutEffect(() => {
+        if (connectTo === undefined) {
+          finish(session(ring));
+          const started = performance.now();
+          let elapsed = 0;
+          while (elapsed < 20) elapsed = performance.now() - started;
+        }
+      }, [connectTo]);
+      return (
+        <>
+          {connectTo !== undefined ? (
+            <ConnectPasskey
+              rootRef={createRef<HTMLDivElement>()}
+              wallet={'Passkey' as never}
+              isConnect={false}
+              onLogin={mockOnLogin}
+              onCancel={mockOnCancel}
+              onSwitch={mockOnSwitch}
+            />
+          ) : null}
+        </>
+      );
+    }
+
+    try {
+      mockCheckPasskeyPlatform.mockResolvedValue(READY);
+      render(<Home />);
+      await act(async () => undefined);
+      await click('Log in');
+      expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+      expect(mockOnCancel).not.toHaveBeenCalled();
+
+      // Non-discrete removal. The answer settles in the parent's layout effect. The wait makes
+      // the commit outlast the scheduler's 5 ms slice, so the passive cleanups run in a later
+      // task, as on a slow device.
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+      removeScreen.current();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(ring.wipe).toHaveBeenCalledTimes(1);
+      expect(getOpenPasskey()).toBeUndefined();
+    } finally {
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+    }
+  });
+
+  it('wipes a register result that arrives after Cancel', async () => {
+    const ring = keys();
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockRegister.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Create a new wallet');
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    const before = getOpenPasskey();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { name: 'Creating your wallet' })).toBeInTheDocument();
+    await act(async () => finish(session(ring)));
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(before);
+    expect(screen.queryByRole('heading', { name: 'Creating your wallet' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    const nextRing = keys();
+    const opened = session(nextRing);
+    mockLogin.mockResolvedValueOnce(opened);
+    await click('Log in');
+    expect(nextRing.wipe).not.toHaveBeenCalled();
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('returns to the login card when a register fails after Cancel', async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    mockRegister.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Create a new wallet');
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    const before = getOpenPasskey();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { name: 'Creating your wallet' })).toBeInTheDocument();
+    await act(async () => fail(new Error('late')));
+    expect(getOpenPasskey()).toBe(before);
+    expect(screen.queryByRole('heading', { name: 'Creating your wallet' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create wallet' })).not.toBeInTheDocument();
+    expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    const nextRing = keys();
+    const opened = session(nextRing);
+    mockLogin.mockResolvedValueOnce(opened);
+    await click('Log in');
+    expect(nextRing.wipe).not.toHaveBeenCalled();
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('wipes a login result that arrives after Close', async () => {
+    const ring = keys();
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockLogin.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await renderReady();
+    await click('Log in');
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    const before = getOpenPasskey();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    await act(async () => finish(session(ring)));
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(before);
+    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    const nextRing = keys();
+    const opened = session(nextRing);
+    mockLogin.mockResolvedValueOnce(opened);
+    await click('Log in');
+    expect(nextRing.wipe).not.toHaveBeenCalled();
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('stays on the login card when a login fails after Close', async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    mockLogin.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+    await renderReady();
+    await click('Log in');
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    await act(async () => fail(new Error('late')));
+    expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
+    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+  });
+
+  it('ignores a login error after unmount', async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    mockLogin.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+    const view = await renderReady();
+    await click('Log in');
+    view.unmount();
+    await act(async () => fail(new Error('late')));
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('returns to the account choice after a dismissed login under StrictMode', async () => {
+    mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    render(
+      <StrictMode>
+        <ConnectPasskey
+          rootRef={createRef<HTMLDivElement>()}
+          wallet={'Passkey' as never}
+          isConnect={false}
+          onLogin={mockOnLogin}
+          onCancel={mockOnCancel}
+          onSwitch={mockOnSwitch}
+        />
+      </StrictMode>,
+    );
+    await act(async () => undefined);
+    await click('Log in');
+    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+  });
+
+  it('offers the account choice after a dismissed login and registers without an e-mail', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+    const choiceCard = screen.getByTestId('passkey-choice-card');
+    expect(choiceCard).toHaveAttribute('aria-hidden', 'true');
+    expect(choiceCard).toHaveTextContent('Wallet');
+    expect(choiceCard.querySelector('.truncate')?.textContent).toBe('');
+    expect(choiceCard.querySelector('#dfxchoice_p0')).not.toBeNull();
+    expect(screen.queryByLabelText('Email address')).not.toBeInTheDocument();
+
+    mockLogin.mockRejectedValueOnce(namedError('AbortError'));
+    await click('Log in with existing wallet');
+    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+
+    await click('Create a new wallet');
+    expect(mockRegister).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveFocus();
+    const field = screen.getByLabelText('Wallet name') as HTMLInputElement;
+    expect(field.value).toMatch(DEFAULT_NAME);
+
+    mockRegister.mockRejectedValueOnce({ code: 'ceremony-cancelled' });
+    await act(async () => {
+      fireEvent.change(field, { target: { value: '  My savings  ' } });
+    });
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenLastCalledWith('My savings');
+    // A dismissed passkey prompt returns to the welcome step and keeps the name.
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+    expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toBe('  My savings  ');
+
+    const opened = session();
+    mockRegister.mockResolvedValueOnce(opened);
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenCalledTimes(2);
+    expect(mockRegister).toHaveBeenLastCalledWith('My savings');
+    expect(getOpenPasskey()).toBe(opened);
+  });
+
+  it('does not start a second ceremony while the registration is still open', async () => {
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockRegister.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Create a new wallet');
+    const field = screen.getByLabelText('Wallet name');
+    const create = screen.getByRole('button', { name: 'Create wallet' });
+    const chosen = (field as HTMLInputElement).value;
+    // Both events land in one act scope, so React has not yet swapped the welcome step for the create screen.
+    await act(async () => {
+      fireEvent.click(create);
+      fireEvent.keyDown(field, { key: 'Enter' });
+    });
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { name: 'Creating your wallet' })).toHaveFocus();
+    expect(screen.getByTestId('passkey-creating-card')).toHaveTextContent(chosen);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
+    );
+    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+
+    const opened = session();
+    await act(async () => finish(opened));
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('goes back from the welcome step to the account choice without a ceremony', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Create a new wallet');
+    await click('Back');
+    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+    expect(mockRegister).not.toHaveBeenCalled();
+  });
+
+  it('keeps the welcome step on an invalid name and does not start the ceremony', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Create a new wallet');
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Wallet name'), { target: { value: '   ' } });
+    });
+    await click('Create wallet');
+    expect(screen.getByRole('alert')).toHaveTextContent('Please enter a wallet name.');
+    expect(mockRegister).not.toHaveBeenCalled();
+  });
+
+  it('shows a name the wallet package rejects on the name field and registers under the changed name', async () => {
+    const rejected = Object.assign(new Error('invalid wallet name'), { code: 'invalid-wallet-name' });
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Create a new wallet');
+    mockRegister.mockRejectedValueOnce(rejected);
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Wallet name'), { target: { value: 'Refused' } });
+    });
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenLastCalledWith('Refused');
+
+    // Back on the welcome step with the name kept and the rejection on the focused field.
+    const field = screen.getByLabelText('Wallet name') as HTMLInputElement;
+    expect(field.value).toBe('Refused');
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(NAME_REJECTED);
+    expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+
+    // A new welcome step starts without the rejection.
+    await click('Back');
+    await click('Create a new wallet');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
+    mockRegister.mockRejectedValueOnce(rejected);
+    await click('Create wallet');
+    expect(screen.getByRole('alert')).toHaveTextContent(NAME_REJECTED);
+
+    // Changing the name clears the rejection and the next attempt uses the new name.
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Wallet name'), { target: { value: 'Accepted' } });
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    const opened = session();
+    mockRegister.mockResolvedValueOnce(opened);
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenLastCalledWith('Accepted');
+    expect(getOpenPasskey()).toBe(opened);
+  });
+
+  it('keeps the generic sentence for a wallet-name code on login', async () => {
+    mockLogin.mockRejectedValueOnce({ code: 'invalid-wallet-name' });
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+  });
+
+  it('goes back from the welcome step to the unknown card it was opened from', async () => {
+    mockLogin.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
+    await renderReady();
+    await click('Log in');
+    await click('Create a new wallet');
+    await click('Back');
+    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+  });
+
+  it('shows the unknown card and keeps it after a later dismissed login', async () => {
+    mockLogin.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
+    await renderReady();
+    await click('Log in');
+    const notice = screen.getByTestId('passkey-login-notice');
+    expect(notice).toHaveTextContent('This passkey does not belong to a DFX wallet');
+    expect(notice).toHaveClass('bg-[#eef2f8]');
+    expect(notice.querySelector('svg')).not.toBeNull();
+    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await click('Try again');
+    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+    mockRegister.mockResolvedValueOnce(session());
+    await createWallet();
+    expect(mockRegister).toHaveBeenCalledWith(expect.stringMatching(DEFAULT_NAME));
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('shows the unknown card for a PasskeyCredentialNotFound answer and lets the user register', async () => {
+    const body = { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' };
+    mockLogin.mockRejectedValueOnce(Object.assign(new Error('Request failed'), { cause: body }));
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+    expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
+    const opened = session();
+    mockRegister.mockResolvedValueOnce(opened);
+    await createWallet();
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(opened);
+  });
+
+  it('opens the unknown card from the existing-account login', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError')).mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
+    await renderReady();
+    await click('Log in');
+    await click('Log in with existing wallet');
+    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['login', 'Log in'],
+    ['authenticate', 'Log in with existing wallet'],
+    ['register', 'Create a new wallet'],
+  ])('shows the PRF sentence for %s and retries the same ceremony', async (entry, button) => {
+    const prf = { code: 'prf-unavailable' };
+    mockLogin.mockReset();
+    mockRegister.mockReset();
+    if (entry === 'login') mockLogin.mockRejectedValueOnce(prf);
+    else mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    if (entry !== 'login') {
+      if (entry === 'authenticate') mockLogin.mockRejectedValueOnce(prf);
+      else mockRegister.mockRejectedValueOnce(prf);
+      await click(button);
+      if (entry === 'register') await click('Create wallet');
+    }
+    expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+    expect(screen.queryByTestId('passkey-login-notice')).not.toBeInTheDocument();
+    const opened = session();
+    mockLogin.mockResolvedValue(opened);
+    mockRegister.mockResolvedValue(opened);
+    await click('Try again');
+    expect(getOpenPasskey()).toBe(opened);
+    if (entry === 'register') {
+      expect(mockRegister).toHaveBeenCalledTimes(2);
+      // Try again registers under the same name as the first attempt.
+      expect(mockRegister.mock.calls[1][0]).toBe(mockRegister.mock.calls[0][0]);
+      expect(mockRegister.mock.calls[0][0]).toMatch(DEFAULT_NAME);
+    }
+  });
+
+  it('shows the generic sentence for any other error and for an unknown credential on register', async () => {
+    mockLogin.mockRejectedValueOnce(new Error('raw server text'));
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.queryByText('raw server text')).not.toBeInTheDocument();
+
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await click('Try again');
+    mockRegister.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+  });
+
+  it.each([
+    [{ statusCode: 0, message: 'Network error: Failed to fetch' }, UNREACHABLE],
+    [{ statusCode: 502, message: 'Bad Gateway' }, UNREACHABLE],
+    [{ statusCode: 404, message: 'Cannot POST /v1/wallet/passkey/authenticate/begin' }, UNREACHABLE],
+    [{ statusCode: 429, code: 'ChallengeRateLimited', message: 'ChallengeRateLimited' }, RATE_LIMITED],
+  ])('names the cause of a refused login (%j) instead of the raw message', async (error, sentence) => {
+    mockLogin.mockRejectedValueOnce(error);
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(sentence);
+    expect(screen.queryByText(error.message)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('keeps the generic sentence when a register ends with the unknown-passkey code', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    mockRegister.mockRejectedValueOnce({ statusCode: 404, code: 'PasskeyCredentialNotFound' });
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+  });
+});
+
+// The switch walletCreateOnError: "Create a new wallet" on the error card of a failed login. The cases set it
+// themselves, independent of loc.json, and give it back afterwards.
+describe('ConnectPasskey error card with a way to a new wallet', () => {
+  const walletCreateOnErrorDefault = FeatureFlags.walletCreateOnError;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParams = {};
+    setOpenPasskey(undefined);
+    mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
+    FeatureFlags.walletCreateOnError = true;
+  });
+
+  afterAll(() => {
+    FeatureFlags.walletCreateOnError = walletCreateOnErrorDefault;
+  });
+
+  it('offers only Try again on the error card of a failed login while the switch is off', async () => {
+    FeatureFlags.walletCreateOnError = false;
+    mockLogin.mockRejectedValueOnce(new Error('raw server text'));
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Try again']);
+  });
+
+  it('keeps only Try again on the error card of a failed registration, which creates the wallet again', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    mockRegister.mockRejectedValueOnce(new Error('raw server text'));
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Try again']);
+  });
+
+  // Owner decision of 2026-12-11: /wallet shows no way to the recovery words before the wallet is open.
+  it('offers no emergency words on the login card or on the error card, also when wallet-api is unreachable', async () => {
+    const view = await renderReady();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(view.container).not.toHaveTextContent(/recovery words|Emergency/i);
+    expect(screen.queryByTestId('passkey-emergency-words')).not.toBeInTheDocument();
+
+    mockLogin.mockRejectedValueOnce(Object.assign(new Error('Network error'), { statusCode: 0 }));
+    await click('Log in');
+    // A login without an answer (status 0) gets the M-14 sentence for an unreachable wallet service.
+    expect(screen.getByRole('alert')).toHaveTextContent('The wallet service cannot be reached right now.');
+    expect(view.container).not.toHaveTextContent(/recovery words|Emergency|not reachable/i);
+    expect(screen.queryByTestId('passkey-emergency-words')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Try again',
+      'Create a new wallet',
+    ]);
+  });
+
+  it('offers a new wallet on the error card of a failed login, through the welcome step of the entry screen', async () => {
+    mockLogin.mockRejectedValueOnce(new Error('raw server text'));
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveClass('bg-dfxBlue-800');
+    // Secondary to Try again: the outlined button of the card, under it.
+    const create = screen.getByRole('button', { name: 'Create a new wallet' });
+    expect(create).toHaveClass('border-dfxGray-500', 'bg-white');
+    expect(create).not.toHaveClass('bg-dfxBlue-800');
+
+    await click('Create a new wallet');
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+    expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
+    expect(mockRegister).not.toHaveBeenCalled();
+
+    // Back shows the error card again with its sentence.
+    await click('Back');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+
+    const opened = session();
+    mockRegister.mockResolvedValueOnce(opened);
+    await createWallet();
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(mockRegister).toHaveBeenCalledWith(expect.stringMatching(DEFAULT_NAME));
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('offers a new wallet on the error card of the existing-account login as well', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError')).mockRejectedValueOnce({ code: 'prf-unavailable' });
+    await renderReady();
+    await click('Log in');
+    await click('Log in with existing wallet');
+    expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+    await click('Create a new wallet');
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+  });
+
+  it('returns from a dismissed registration to the error card it came from, whose Try again logs in again', async () => {
+    mockLogin.mockRejectedValueOnce({ code: 'prf-unavailable' });
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+
+    mockRegister.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await createWallet();
+    // The dismissed passkey prompt keeps the welcome step; Back leads to the error card with its own sentence.
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+    await click('Back');
+    expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+    expect(screen.getByRole('button', { name: 'Create a new wallet' })).toBeInTheDocument();
+
+    const opened = session();
+    mockLogin.mockResolvedValueOnce(opened);
+    await click('Try again');
+    expect(mockLogin).toHaveBeenCalledTimes(2);
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(opened);
+  });
+});
+
+describe('ConnectPasskey with a passkey without PRF', () => {
+  const GOOD = 'correct horse battery';
+  const locked = (): OpenPasskey => ({ token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' });
+  const passwordWallet = () => ({ lock: jest.fn() }) as unknown as NonNullable<OpenPasskey['password']>;
+  const unlocked = (ring = keys()): OpenPasskey => ({ ...locked(), keys: ring, password: passwordWallet() });
+  const original = FeatureFlags.passwordWallet;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParams = {};
+    setOpenPasskey(undefined);
+    FeatureFlags.passwordWallet = true;
+    mockUnlockFromDevice.mockResolvedValue(undefined);
+  });
+
+  afterAll(() => {
+    FeatureFlags.passwordWallet = original;
+  });
+
+  const REMEMBER =
+    'Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.';
+
+  function type(label: string, value: string): void {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+
+  async function loginLocked(walletSeed: unknown): Promise<void> {
+    mockLogin.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed });
+    await renderReady();
+    await click('Log in');
+  }
+
+  it('unlocks a password account with its password and opens the wallet', async () => {
+    await loginLocked({ id: 'seed' });
+    expect(mockSeedState).toHaveBeenCalledWith(locked());
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    expect(getOpenPasskey()).toBeUndefined();
+
+    mockUnlockWithPassword.mockRejectedValueOnce({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' });
+    type('Password', 'wrong password');
+    await click('Unlock');
+    expect(screen.getByRole('alert')).toHaveTextContent('This password is not correct.');
+    expect(getOpenPasskey()).toBeUndefined();
+
+    const opened = unlocked();
+    mockUnlockWithPassword.mockResolvedValueOnce(opened);
+    type('Password', GOOD);
+    await click('Unlock');
+    expect(mockUnlockWithPassword).toHaveBeenLastCalledWith(locked(), GOOD, true);
+    expect(mockUnlockFromDevice).toHaveBeenCalledWith(locked());
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('keeps nothing on this device when the customer unticks it', async () => {
+    await loginLocked({ id: 'seed' });
+    const box = screen.getByLabelText(REMEMBER);
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
+
+    mockUnlockWithPassword.mockResolvedValueOnce(unlocked());
+    type('Password', GOOD);
+    await click('Unlock');
+    expect(mockUnlockWithPassword).toHaveBeenLastCalledWith(locked(), GOOD, false);
+  });
+
+  it('opens the wallet after the passkey sign-in with the data key of this device, without the password', async () => {
+    const opened = unlocked();
+    mockUnlockFromDevice.mockResolvedValueOnce(opened);
+    await loginLocked({ id: 'seed' });
+    expect(mockUnlockFromDevice).toHaveBeenCalledWith(locked());
+    expect(mockUnlockWithPassword).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('does not look for a device key while the account has no stored seed', async () => {
+    await loginLocked(null);
+    expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+  });
+
+  it('shows a seed mismatch of the device key as an error and opens nothing', async () => {
+    mockUnlockFromDevice.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+    await loginLocked({ id: 'seed' });
+    expect(screen.getByText(SEED_MISMATCH)).toBeInTheDocument();
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('wipes a ring from the device that comes after the screen was closed', async () => {
+    let finish: (value: OpenPasskey | undefined) => void = () => undefined;
+    mockUnlockFromDevice.mockReturnValueOnce(
+      new Promise<OpenPasskey | undefined>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await loginLocked({ id: 'seed' });
+    await click('Close');
+    const late = unlocked();
+    await act(async () => finish(late));
+    expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+    expect(late.password?.lock).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('wipes a ring from the device when another session opened meanwhile', async () => {
+    let finish: (value: OpenPasskey | undefined) => void = () => undefined;
+    mockUnlockFromDevice.mockReturnValueOnce(
+      new Promise<OpenPasskey | undefined>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await loginLocked({ id: 'seed' });
+    const other = unlocked();
+    act(() => setOpenPasskey(other));
+    const late = unlocked();
+    await act(async () => finish(late));
+    expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+    expect(late.password?.lock).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(other);
+  });
+
+  it('shows no password step when the screen was closed before the device answered without a key', async () => {
+    let finish: (value: OpenPasskey | undefined) => void = () => undefined;
+    mockUnlockFromDevice.mockReturnValueOnce(
+      new Promise<OpenPasskey | undefined>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await loginLocked({ id: 'seed' });
+    await click('Close');
+    await act(async () => finish(undefined));
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+  });
+
+  it('sets the password of a password account whose seed is not stored yet', async () => {
+    await loginLocked(null);
+    expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+
+    const opened = unlocked();
+    mockCreatePasswordWallet.mockResolvedValueOnce(opened);
+    type('Password', GOOD);
+    type('Confirm password', GOOD);
+    await click('Set password');
+    expect(mockCreatePasswordWallet).toHaveBeenCalledWith(locked(), GOOD, true);
+    expect(getOpenPasskey()).toBe(opened);
+  });
+
+  it('registers a password account with the switch on and goes on to the password step', async () => {
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: null });
+    await renderReady();
+    await click('Log in');
+    await createWallet();
+    expect(mockRegisterAllowsPassword).toHaveBeenCalledWith(true);
+    expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+    // The account was just created without a seed: no read of wallet-api, so no failed read can offer a retry that
+    // registers a second passkey.
+    expect(mockSeedState).not.toHaveBeenCalled();
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['set', 'unlock after already set'])(
+    'signs in on Try again after a seed mismatch of a new account in the %s step, and never registers again',
+    async (path) => {
+      mockLogin.mockRejectedValueOnce({ code: 'PasskeyCredentialNotFound' });
+      mockRegister.mockResolvedValue(locked());
+      await renderReady();
+      await click('Log in');
+      await createWallet();
+      expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+      if (path === 'set') {
+        mockCreatePasswordWallet.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+        type('Password', GOOD);
+        type('Confirm password', GOOD);
+        await click('Set password');
+      } else {
+        mockCreatePasswordWallet.mockRejectedValueOnce({ code: 'wallet-seed-exists' });
+        type('Password', GOOD);
+        type('Confirm password', GOOD);
+        await click('Set password');
+        mockUnlockWithPassword.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+        type('Password', GOOD);
+        await click('Unlock');
+      }
+      expect(screen.getByText(SEED_MISMATCH)).toBeInTheDocument();
+
+      mockLogin.mockResolvedValueOnce(session());
+      await click('Try again');
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+      expect(mockLogin).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+    },
+  );
+
+  it.each(['answer', 'failure'])(
+    'drops the password step when another session opened before its %s came in',
+    async (outcome) => {
+      await loginLocked({ id: 'seed' });
+      let settle: (value: OpenPasskey) => void = () => undefined;
+      let refuse: (error: unknown) => void = () => undefined;
+      mockUnlockWithPassword.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve, reject) => {
+          settle = resolve;
+          refuse = reject;
+        }),
+      );
+      type('Password', GOOD);
+      await click('Unlock');
+      const other = unlocked();
+      act(() => setOpenPasskey(other));
+      const late = unlocked();
+      await act(async () =>
+        outcome === 'answer'
+          ? settle(late)
+          : refuse({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }),
+      );
+      expect(getOpenPasskey()).toBe(other);
+      if (outcome === 'answer') {
+        expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+        expect(late.password?.lock).toHaveBeenCalledTimes(1);
+      }
+      // "Use another passkey" brings the start screen, not the old account's password step.
+      act(() => setOpenPasskey(undefined));
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    },
+  );
+
+  it.each(['answer', 'failure'])(
+    'drops the password step when another session opened and closed again before its %s came in',
+    async (outcome) => {
+      await loginLocked({ id: 'seed' });
+      let settle: (value: OpenPasskey) => void = () => undefined;
+      let refuse: (error: unknown) => void = () => undefined;
+      mockUnlockWithPassword.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve, reject) => {
+          settle = resolve;
+          refuse = reject;
+        }),
+      );
+      type('Password', GOOD);
+      await click('Unlock');
+      // Another session opens and its user takes "Use another passkey" before the answer is in (A, B, A).
+      act(() => setOpenPasskey(unlocked()));
+      act(() => setOpenPasskey(undefined));
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+
+      const late = unlocked();
+      await act(async () =>
+        outcome === 'answer'
+          ? settle(late)
+          : refuse({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }),
+      );
+      // The late answer opens nothing and leaves nothing behind.
+      expect(getOpenPasskey()).toBeUndefined();
+      if (outcome === 'answer') {
+        expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+        expect(late.password?.lock).toHaveBeenCalledTimes(1);
+      }
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    },
+  );
+
+  it.each(['answer', 'failure'])(
+    'leaves a session that opened just before the %s alone, before any render',
+    async (outcome) => {
+      await loginLocked({ id: 'seed' });
+      let settle: (value: OpenPasskey) => void = () => undefined;
+      let refuse: (error: unknown) => void = () => undefined;
+      mockUnlockWithPassword.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve, reject) => {
+          settle = resolve;
+          refuse = reject;
+        }),
+      );
+      type('Password', GOOD);
+      await click('Unlock');
+      const other = unlocked();
+      const late = unlocked();
+      // The other session is in the store before React renders and before the answer's callback runs.
+      await act(async () => {
+        setOpenPasskey(other);
+        if (outcome === 'answer') settle(late);
+        else refuse({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' });
+      });
+      expect(getOpenPasskey()).toBe(other);
+      if (outcome === 'answer') {
+        expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+        expect(late.password?.lock).toHaveBeenCalledTimes(1);
+      }
+      act(() => setOpenPasskey(undefined));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    },
+  );
+
+  it('ignores a device unlock that answers after another session opened just before it', async () => {
+    let answer: (value: OpenPasskey | undefined) => void = () => undefined;
+    mockUnlockFromDevice.mockReturnValueOnce(
+      new Promise<OpenPasskey | undefined>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await loginLocked({ id: 'seed' });
+    const other = unlocked();
+    const late = unlocked();
+    await act(async () => {
+      setOpenPasskey(other);
+      answer(late);
+    });
+    expect(getOpenPasskey()).toBe(other);
+    expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+    expect(late.password?.lock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['still open', 'closed again'])(
+    'shows no failure of the seed read, the device unlock or the login when another session opened meanwhile (%s)',
+    async (other) => {
+      const failures: [string, () => void][] = [];
+      // The seed read fails with a rate limit.
+      let failSeed: (error: unknown) => void = () => undefined;
+      mockLogin.mockResolvedValue(locked());
+      mockSeedState.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failSeed = reject;
+        }),
+      );
+      failures.push(['seed read', () => failSeed({ statusCode: 429, code: 'WalletSeedRateLimited' })]);
+      await renderReady();
+
+      const check = async (fail: () => void) => {
+        const session = unlocked();
+        act(() => setOpenPasskey(session));
+        if (other === 'closed again') act(() => setOpenPasskey(undefined));
+        await act(async () => fail());
+        if (other === 'still open') {
+          expect(getOpenPasskey()).toBe(session);
+          act(() => setOpenPasskey(undefined));
+        }
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      };
+
+      await click('Log in');
+      await check(failures[0][1]);
+
+      // The device unlock fails with a seed mismatch.
+      let failDevice: (error: unknown) => void = () => undefined;
+      mockSeedState.mockResolvedValueOnce({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      mockUnlockFromDevice.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failDevice = reject;
+        }),
+      );
+      await click('Log in');
+      await check(() => failDevice(new Error(SEED_MISMATCH)));
+
+      // The login itself fails.
+      let failLogin: (error: unknown) => void = () => undefined;
+      mockLogin.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failLogin = reject;
+        }),
+      );
+      await click('Log in');
+      await check(() => failLogin(new Error('offline')));
+    },
+  );
+
+  it.each(['keys', 'password account'])(
+    'drops a login that succeeds with %s after another session opened and closed again during its prompt',
+    async (answer) => {
+      let finish: (value: OpenPasskey) => void = () => undefined;
+      mockLogin.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve) => {
+          finish = resolve;
+        }),
+      );
+      mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      await renderReady();
+      await click('Log in');
+      act(() => setOpenPasskey(unlocked()));
+      act(() => setOpenPasskey(undefined));
+      const ring = keys();
+      await act(async () => finish(answer === 'keys' ? session(ring) : locked()));
+      // Like its failure: nothing opens, nothing shows, the keys are wiped.
+      expect(getOpenPasskey()).toBeUndefined();
+      if (answer === 'keys') expect(ring.wipe).toHaveBeenCalledTimes(1);
+      expect(mockSeedState).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    },
+  );
+
+  it('ignores a seed read that answers after another session opened and closed again', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    mockLogin.mockResolvedValue(locked());
+    mockSeedState.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await renderReady();
+    await click('Log in');
+    act(() => setOpenPasskey(unlocked()));
+    act(() => setOpenPasskey(undefined));
+    await act(async () => answer({ seedProtection: 'password', walletSeed: { id: 'seed' } }));
+    expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+  });
+
+  it('keeps the sentences of the codes for a rate limit and a refused registration while the switch is off', async () => {
+    FeatureFlags.passwordWallet = false;
+    mockLogin.mockRejectedValueOnce({ statusCode: 429, code: 'WalletSeedRateLimited' });
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(RATE_LIMITED);
+    expect(screen.queryByText('Too many attempts. Please wait a while and try again.')).not.toBeInTheDocument();
+
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
+    await click('Try again');
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This part of the wallet is not available right now. Please try again later.',
+    );
+    expect(screen.queryByText('This passkey cannot hold a wallet on this device.')).not.toBeInTheDocument();
+  });
+
+  it('names only WalletFeatureDisabled on a registration as a passkey that cannot hold a wallet', async () => {
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockRejectedValue({ statusCode: 404, code: 'NotFound' });
+    await renderReady();
+    await click('Log in');
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+  });
+
+  it.each(['wallet-seed-exists', 'WalletSeedExists'])(
+    'switches to the unlock step when the seed is stored already (%s)',
+    async (code) => {
+      await loginLocked(null);
+      mockCreatePasswordWallet.mockRejectedValueOnce({ code });
+      type('Password', GOOD);
+      type('Confirm password', GOOD);
+      await click('Set password');
+      expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    },
+  );
+
+  it('shows a seed mismatch as an error and a rate limit or another failure on the step', async () => {
+    await loginLocked({ id: 'seed' });
+    mockUnlockWithPassword.mockRejectedValueOnce({ statusCode: 429 });
+    type('Password', GOOD);
+    await click('Unlock');
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many attempts. Please wait a while and try again.');
+
+    mockUnlockWithPassword.mockRejectedValueOnce(new Error('offline'));
+    type('Password', GOOD);
+    await click('Unlock');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+
+    mockUnlockWithPassword.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+    type('Password', GOOD);
+    await click('Unlock');
+    expect(screen.getByText(SEED_MISMATCH)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+  });
+
+  it('drops the locked session on Cancel and wipes an answer that comes after it', async () => {
+    await loginLocked({ id: 'seed' });
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockUnlockWithPassword.mockReturnValueOnce(
+      new Promise<OpenPasskey>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    type('Password', GOOD);
+    await click('Unlock');
+    await click('Cancel');
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+
+    const late = unlocked();
+    await act(async () => finish(late));
+    expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+    expect(late.password?.lock).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the switch is off on wallet-api', { statusCode: 403, code: 'WalletFeatureDisabled' }],
+    ['wallet-api has no seed route', { statusCode: 404, code: 'NotFound' }],
+  ])('keeps the old answer when %s', async (_case, refusal) => {
+    mockLogin.mockResolvedValue(locked());
+    mockSeedState.mockRejectedValue(refusal);
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByText(DID_NOT_UNLOCK)).toBeInTheDocument();
+    expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+  });
+
+  it('shows the rate limit of the seed read, and the generic error for any other failure of it', async () => {
+    mockLogin.mockResolvedValue(locked());
+    mockSeedState.mockRejectedValueOnce({ statusCode: 429, code: 'WalletSeedRateLimited' });
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many attempts. Please wait a while and try again.');
+
+    mockSeedState.mockRejectedValueOnce(new Error('offline'));
+    await click('Try again');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+  });
+
+  it('asks for the password when the device store fails', async () => {
+    mockUnlockFromDevice.mockRejectedValueOnce(new Error('IndexedDB blocked'));
+    await loginLocked({ id: 'seed' });
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+  });
+
+  it('refuses a passkey without PRF as such while wallet-api has the password wallet off', async () => {
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
+    await renderReady();
+    await click('Log in');
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+  });
+
+  it('registers without a password account while the switch is off', async () => {
+    FeatureFlags.passwordWallet = false;
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockResolvedValue(session());
+    await renderReady();
+    await click('Log in');
+    await createWallet();
+    expect(mockRegisterAllowsPassword).toHaveBeenCalledWith(false);
+    expect(mockSeedState).not.toHaveBeenCalled();
+  });
+
+  it.each(['seed state', 'device'])(
+    'drops the locked session when another session opened while the %s answer was out',
+    async (step) => {
+      let answer: (value: unknown) => void = () => undefined;
+      const held = new Promise((resolve) => {
+        answer = resolve;
+      });
+      mockLogin.mockResolvedValue(locked());
+      if (step === 'seed state') {
+        mockSeedState.mockReturnValueOnce(held);
+      } else {
+        mockSeedState.mockResolvedValueOnce({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+        mockUnlockFromDevice.mockReturnValueOnce(held);
+      }
+      await renderReady();
+      await click('Log in');
+      const other = unlocked();
+      act(() => setOpenPasskey(other));
+      await act(async () =>
+        answer(step === 'seed state' ? { seedProtection: 'password', walletSeed: { id: 'seed' } } : undefined),
+      );
+      expect(getOpenPasskey()).toBe(other);
+      // "Use another passkey" brings the start screen, not the old account's password step.
+      act(() => setOpenPasskey(undefined));
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    },
+  );
+
+  it('keeps the choice of the checkbox and says why when the seed is stored already', async () => {
+    await loginLocked(null);
+    fireEvent.click(screen.getByLabelText(REMEMBER));
+    mockCreatePasswordWallet.mockRejectedValueOnce({ code: 'wallet-seed-exists' });
+    type('Password', GOOD);
+    type('Confirm password', GOOD);
+    await click('Set password');
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    expect(
+      screen.getByText('The password of this wallet is already set. Enter it to open the wallet.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(REMEMBER)).not.toBeChecked();
+
+    mockUnlockWithPassword.mockResolvedValueOnce(unlocked());
+    type('Password', GOOD);
+    await click('Unlock');
+    expect(mockUnlockWithPassword).toHaveBeenLastCalledWith(locked(), GOOD, false);
+  });
+
+  it('shows no failure of a step that was cancelled and blocks a login until its answer is in', async () => {
+    await loginLocked({ id: 'seed' });
+    let fail: (error: unknown) => void = () => undefined;
+    mockUnlockWithPassword.mockReturnValueOnce(
+      new Promise<OpenPasskey>((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    type('Password', GOOD);
+    await click('Unlock');
+    await click('Cancel');
+    // The screen waits for the cancelled step instead of showing a Log in button that would do nothing.
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    mockLogin.mockClear();
+
+    await act(async () => fail({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    await click('Log in');
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('wipes an answer that comes after the screen left the page', async () => {
+    mockLogin.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    const view = await renderReady();
+    await click('Log in');
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockUnlockWithPassword.mockReturnValueOnce(
+      new Promise<OpenPasskey>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    type('Password', GOOD);
+    await click('Unlock');
+    view.unmount();
+
+    const late = unlocked();
+    await act(async () => finish(late));
+    expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('keeps the old answer without a password for a PRF account, for a session without account and with the switch off', async () => {
+    mockLogin.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'prf', walletSeed: null });
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByText(DID_NOT_UNLOCK)).toBeInTheDocument();
+
+    mockLogin.mockResolvedValue({ token: 'wallet-token', bitcoinNetwork: 'regtest' });
+    await click('Log in');
+    expect(mockSeedState).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(DID_NOT_UNLOCK)).toBeInTheDocument();
+
+    FeatureFlags.passwordWallet = false;
+    mockLogin.mockResolvedValue(locked());
+    await click('Log in');
+    expect(mockSeedState).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(DID_NOT_UNLOCK)).toBeInTheDocument();
+  });
+
+  it('ignores a seed state that comes after the screen was closed', async () => {
+    mockLogin.mockResolvedValue(locked());
+    let answer: (value: unknown) => void = () => undefined;
+    mockSeedState.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await renderReady();
+    await click('Log in');
+    await click('Close');
+    await act(async () => answer({ seedProtection: 'password', walletSeed: null }));
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+  });
+
+  // M-07 on the password path: the step holds the tab claim of its ceremony, and every locked session that never
+  // opens the wallet is ended on wallet-api, as the passkey logins that do not open it.
+  describe('with the wallet guards (M-07)', () => {
+    function held<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (error: unknown) => void } {
+      let resolve: (value: T) => void = () => undefined;
+      let reject: (error: unknown) => void = () => undefined;
+      const promise = new Promise<T>((ok, fail) => {
+        resolve = ok;
+        reject = fail;
+      });
+      return { promise, resolve, reject };
+    }
+
+    beforeEach(() => {
+      mockClaim.mockResolvedValue('acquired');
+      setWalletLockReason(undefined);
+      // The restore of a reload claims the tab too; these cases count the claims of their own ceremony.
+      FeatureFlags.walletReload = false;
+    });
+
+    afterEach(() => {
+      setOpenPasskey(undefined);
+      setWalletLockReason(undefined);
+      FeatureFlags.walletReload = true;
+    });
+
+    it('keeps the tab claim through the password step and gives it back once the wallet is open', async () => {
+      setWalletLockReason('signed-out');
+      await loginLocked({ id: 'seed' });
+      expect(mockClaim).toHaveBeenCalledTimes(1);
+      expect(mockRelease).not.toHaveBeenCalled();
+      expect(mockEndSession).not.toHaveBeenCalled();
+
+      const opened = unlocked();
+      mockUnlockWithPassword.mockResolvedValueOnce(opened);
+      type('Password', GOOD);
+      await click('Unlock');
+      expect(getOpenPasskey()).toBe(opened);
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).not.toHaveBeenCalled();
+      expect(getWalletLockReason()).toBeUndefined();
+    });
+
+    it('ends the locked session and gives the claim back on Cancel', async () => {
+      await loginLocked(null);
+      await click('Cancel');
+      expect(mockEndSession).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(locked());
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends the session of a cancelled step only when its answer is in', async () => {
+      await loginLocked({ id: 'seed' });
+      const answer = held<OpenPasskey>();
+      mockUnlockWithPassword.mockReturnValueOnce(answer.promise);
+      type('Password', GOOD);
+      await click('Unlock');
+      await click('Cancel');
+      expect(mockEndSession).not.toHaveBeenCalled();
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+
+      const late = unlocked();
+      await act(async () => answer.resolve(late));
+      expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(late);
+      expect(getOpenPasskey()).toBeUndefined();
+    });
+
+    it('ends the session of a cancelled step whose answer fails', async () => {
+      await loginLocked({ id: 'seed' });
+      const answer = held<OpenPasskey>();
+      mockUnlockWithPassword.mockReturnValueOnce(answer.promise);
+      type('Password', GOOD);
+      await click('Unlock');
+      await click('Cancel');
+      await act(async () => answer.reject(new Error('offline')));
+      expect(mockEndSession).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(locked());
+    });
+
+    it('ends the locked session and gives the claim back when the screen leaves the page', async () => {
+      mockLogin.mockResolvedValue(locked());
+      mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: null });
+      const view = await renderReady();
+      await click('Log in');
+      expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+      view.unmount();
+      expect(mockEndSession).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(locked());
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends the session of a step that left the page with its answer out when the answer fails', async () => {
+      mockLogin.mockResolvedValue(locked());
+      mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      const view = await renderReady();
+      await click('Log in');
+      const answer = held<OpenPasskey>();
+      mockUnlockWithPassword.mockReturnValueOnce(answer.promise);
+      type('Password', GOOD);
+      await click('Unlock');
+      view.unmount();
+      expect(mockEndSession).not.toHaveBeenCalled();
+      await act(async () => answer.reject({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }));
+      expect(mockEndSession).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(locked());
+    });
+
+    it('sends no password when another tab took the wallet over during the step, and offers Use here', async () => {
+      await loginLocked({ id: 'seed' });
+      mockHoldsTab.mockReturnValue(false);
+      type('Password', GOOD);
+      await click('Unlock');
+      expect(mockUnlockWithPassword).not.toHaveBeenCalled();
+      expect(mockEndSession).toHaveBeenCalledWith(locked());
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.');
+
+      mockHoldsTab.mockReturnValue(true);
+      mockLogin.mockResolvedValue(session());
+      await click('Use here');
+      expect(mockTakeOver).toHaveBeenCalledTimes(1);
+      expect(mockLogin).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+    });
+
+    // After a registration the account exists: Use here signs in to it and never registers a second passkey.
+    async function registerAccount(opened: OpenPasskey): Promise<void> {
+      mockLogin.mockRejectedValueOnce({ code: 'PasskeyCredentialNotFound' });
+      mockRegister.mockResolvedValueOnce(opened);
+      await renderReady();
+      await click('Log in');
+      await createWallet();
+    }
+
+    async function useHereSignsIn(): Promise<void> {
+      expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.');
+      mockHoldsTab.mockReturnValue(true);
+      const signedIn = unlocked();
+      mockLogin.mockResolvedValueOnce(signedIn);
+      await click('Use here');
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+      expect(mockLogin).toHaveBeenCalledTimes(2);
+      expect(getOpenPasskey()).toBe(signedIn);
+    }
+
+    it('signs in on Use here when another tab took the wallet over during a registration with keys', async () => {
+      const opened = unlocked();
+      mockRegister.mockImplementationOnce(async () => {
+        mockHoldsTab.mockReturnValue(false);
+        return opened;
+      });
+      mockLogin.mockRejectedValueOnce({ code: 'PasskeyCredentialNotFound' });
+      await renderReady();
+      await click('Log in');
+      await createWallet();
+      expect(opened.keys?.wipe).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(opened);
+      await useHereSignsIn();
+    });
+
+    it('signs in on Use here when another tab took the wallet over before the password of a new account', async () => {
+      await registerAccount(locked());
+      expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+      mockHoldsTab.mockReturnValue(false);
+      type('Password', GOOD);
+      type('Confirm password', GOOD);
+      await click('Set password');
+      expect(mockCreatePasswordWallet).not.toHaveBeenCalled();
+      await useHereSignsIn();
+    });
+
+    it('signs in on Use here when another tab took the wallet over while the new password was out', async () => {
+      await registerAccount(locked());
+      const answer = held<OpenPasskey>();
+      mockCreatePasswordWallet.mockReturnValueOnce(answer.promise);
+      type('Password', GOOD);
+      type('Confirm password', GOOD);
+      await click('Set password');
+      mockHoldsTab.mockReturnValue(false);
+      const late = unlocked();
+      await act(async () => answer.resolve(late));
+      expect(mockEndSession).toHaveBeenCalledWith(late);
+      await useHereSignsIn();
+    });
+
+    it('does not open a password wallet when another tab took it over while the answer was out', async () => {
+      await loginLocked({ id: 'seed' });
+      const answer = held<OpenPasskey>();
+      mockUnlockWithPassword.mockReturnValueOnce(answer.promise);
+      type('Password', GOOD);
+      await click('Unlock');
+      mockHoldsTab.mockReturnValue(false);
+      const late = unlocked();
+      await act(async () => answer.resolve(late));
+      expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+      expect(late.password?.lock).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(late);
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+      expect(getOpenPasskey()).toBeUndefined();
+      expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.');
+    });
+
+    it('ends the session of a password whose addresses belong to another seed', async () => {
+      await loginLocked({ id: 'seed' });
+      mockUnlockWithPassword.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+      type('Password', GOOD);
+      await click('Unlock');
+      expect(screen.getByText(SEED_MISMATCH)).toBeInTheDocument();
+      expect(mockEndSession).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(locked());
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the session on the step after a wrong password', async () => {
+      await loginLocked({ id: 'seed' });
+      mockUnlockWithPassword.mockRejectedValueOnce({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' });
+      type('Password', 'wrong password');
+      await click('Unlock');
+      expect(mockEndSession).not.toHaveBeenCalled();
+      expect(mockRelease).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a seed mismatch of the device key', () => mockUnlockFromDevice.mockRejectedValueOnce(new Error(SEED_MISMATCH))],
+      ['a failed seed read', () => mockSeedState.mockRejectedValueOnce(new Error('offline'))],
+    ])('ends the session of a login that stops at %s', async (_case, arrange) => {
+      mockLogin.mockResolvedValue(locked());
+      mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      arrange();
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(mockEndSession).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(locked());
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends the session of an account that does not keep its seed under a password', async () => {
+      mockLogin.mockResolvedValue(locked());
+      mockSeedState.mockResolvedValue({ seedProtection: 'prf', walletSeed: null });
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByText(DID_NOT_UNLOCK)).toBeInTheDocument();
+      expect(mockEndSession).toHaveBeenCalledWith(locked());
+    });
+
+    it.each(['seed state', 'device'])(
+      'ends the session when the screen was closed while the %s answer was out',
+      async (step) => {
+        const answer = held<unknown>();
+        mockLogin.mockResolvedValue(locked());
+        if (step === 'seed state') {
+          mockSeedState.mockReturnValueOnce(answer.promise);
+        } else {
+          mockSeedState.mockResolvedValueOnce({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+          mockUnlockFromDevice.mockReturnValueOnce(answer.promise);
+        }
+        await renderReady();
+        await click('Log in');
+        await click('Close');
+        await act(async () =>
+          answer.resolve(step === 'seed state' ? { seedProtection: 'password', walletSeed: null } : undefined),
+        );
+        expect(mockEndSession).toHaveBeenCalledTimes(1);
+        expect(mockEndSession).toHaveBeenCalledWith(locked());
+        expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      },
+    );
+
+    it('ends the session of a device unlock that comes after the screen was closed', async () => {
+      const answer = held<OpenPasskey | undefined>();
+      mockUnlockFromDevice.mockReturnValueOnce(answer.promise);
+      await loginLocked({ id: 'seed' });
+      await click('Close');
+      const late = unlocked();
+      await act(async () => answer.resolve(late));
+      expect(mockEndSession).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(late);
+    });
+
+    it.each(['seed state', 'device'])(
+      'shows no password step when another tab took the wallet over while the %s answer was out',
+      async (step) => {
+        const answer = held<unknown>();
+        mockLogin.mockResolvedValue(locked());
+        if (step === 'seed state') {
+          mockSeedState.mockReturnValueOnce(answer.promise);
+        } else {
+          mockSeedState.mockResolvedValueOnce({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+          mockUnlockFromDevice.mockReturnValueOnce(answer.promise);
+        }
+        await renderReady();
+        await click('Log in');
+        mockHoldsTab.mockReturnValue(false);
+        await act(async () =>
+          answer.resolve(step === 'seed state' ? { seedProtection: 'password', walletSeed: null } : undefined),
+        );
+        expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+        expect(mockEndSession).toHaveBeenCalledWith(locked());
+        expect(mockRelease).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.');
+      },
+    );
+
+    it('does not open a wallet from the device when another tab took it over meanwhile', async () => {
+      const answer = held<OpenPasskey | undefined>();
+      mockUnlockFromDevice.mockReturnValueOnce(answer.promise);
+      await loginLocked({ id: 'seed' });
+      mockHoldsTab.mockReturnValue(false);
+      const late = unlocked();
+      await act(async () => answer.resolve(late));
+      expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+      expect(late.password?.lock).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(late);
+      expect(getOpenPasskey()).toBeUndefined();
+      expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.');
+    });
+
+    it('opens a wallet from the device and clears the lock sentence', async () => {
+      setWalletLockReason('signed-out');
+      const opened = unlocked();
+      mockUnlockFromDevice.mockResolvedValueOnce(opened);
+      await loginLocked({ id: 'seed' });
+      expect(getOpenPasskey()).toBe(opened);
+      expect(getWalletLockReason()).toBeUndefined();
+      expect(mockEndSession).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('passkey platform helpers', () => {
+  it('maps the page host onto the wallet environment', () => {
+    expect(walletEnvForHost('localhost', 'http://localhost:3000')).toBe('loc');
+    expect(walletEnvForHost('localhost', undefined)).toBe('loc');
+    expect(walletEnvForHost('127.0.0.1', 'https://stg.api.dfx.swiss')).toBe('loc');
+    expect(walletEnvForHost('dev-app.dfx.swiss')).toBe('dev');
+    expect(String(walletEnvForHost('stg-app.dfx.swiss'))).toBe('stg');
+    expect(walletEnvForHost('app.dfx.swiss')).toBe('prd');
+    expect(walletEnvForHost('example.test')).toBe('prd');
+  });
+
+  it('takes the environment of the hosted API on localhost', () => {
+    expect(String(walletEnvForHost('localhost', 'https://stg.api.dfx.swiss'))).toBe('stg');
+    expect(walletEnvForHost('localhost', 'https://dev.api.dfx.swiss')).toBe('dev');
+    expect(walletEnvForHost('localhost', 'https://api.dfx.swiss')).toBe('prd');
+    expect(walletEnvForHost('localhost', 'http://stg.api.dfx.swiss')).toBe('loc');
+    expect(walletEnvForHost('localhost', 'https://stg.api.dfx.swiss.evil.example')).toBe('loc');
+    expect(walletEnvForHost('localhost', 'not a url')).toBe('loc');
+    expect(walletEnvForHost('localhost', '')).toBe('loc');
+  });
+
+  it('reads REACT_APP_API_URL by default', () => {
+    const previous = process.env.REACT_APP_API_URL;
+    process.env.REACT_APP_API_URL = 'https://stg.api.dfx.swiss';
+    try {
+      expect(String(walletEnvForHost('localhost'))).toBe('stg');
+    } finally {
+      if (previous === undefined) delete process.env.REACT_APP_API_URL;
+      else process.env.REACT_APP_API_URL = previous;
+    }
+  });
+
+  it('does not treat the retired test hosts as a test environment', () => {
+    expect(walletEnvForHost('dev.app.dfx.swiss')).toBe('prd');
+    expect(walletEnvForHost('stg.app.dfx.swiss')).toBe('prd');
+  });
+
+  it('keeps an older wallet package on the production check for the staging host', () => {
+    const ids = RP_IDS as { stg?: string };
+    const previous = ids.stg;
+    delete ids.stg;
+    try {
+      expect(walletEnvForHost('stg-app.dfx.swiss')).toBe('prd');
+    } finally {
+      ids.stg = previous;
+    }
+  });
+
+  it('keeps a wallet package that still lists the retired hosts on the production check', () => {
+    const ids = RP_IDS as { dev: string; stg?: string };
+    const previous = { dev: ids.dev, stg: ids.stg };
+    ids.dev = 'dev.app.dfx.swiss';
+    ids.stg = 'stg.app.dfx.swiss';
+    try {
+      expect(walletEnvForHost('dev-app.dfx.swiss')).toBe('prd');
+      expect(walletEnvForHost('stg-app.dfx.swiss')).toBe('prd');
+      expect(walletEnvForHost('dev.app.dfx.swiss')).toBe('prd');
+      expect(walletEnvForHost('stg.app.dfx.swiss')).toBe('prd');
+    } finally {
+      ids.dev = previous.dev;
+      ids.stg = previous.stg;
+    }
+  });
+});
+
+describe('passkey ceremony helpers', () => {
+  it('classifies dismissed, unknown, prf and platform reports', () => {
+    expect(passkeyDismissed(null)).toBe(false);
+    expect(passkeyDismissed('nope')).toBe(false);
+    expect(passkeyDismissed(new Error('boom'))).toBe(false);
+    expect(passkeyDismissed(namedError('NotAllowedError'))).toBe(true);
+    expect(passkeyDismissed(namedError('AbortError'))).toBe(true);
+    expect(passkeyDismissed({ code: 'ceremony-cancelled' })).toBe(true);
+
+    expect(passkeyUnknownCredential(null)).toBe(false);
+    expect(passkeyUnknownCredential({ code: 'PasskeyCredentialNotFound', message: 'nope' })).toBe(true);
+    // Decided by the code only, never by the message (CONTRIBUTING: handle each error by its code).
+    expect(passkeyUnknownCredential({ message: 'Unknown credential' })).toBe(false);
+    expect(passkeyUnknownCredential({ message: 'PasskeyCredentialNotFound' })).toBe(false);
+    expect(passkeyUnknownCredential({ code: 'passkeycredentialnotfound' })).toBe(false);
+    expect(passkeyUnknownCredential({ code: 'unknown' })).toBe(false);
+    expect(passkeyUnknownCredential({ message: 1 })).toBe(false);
+
+    expect(passkeyPrfUnsupported(null)).toBe(false);
+    expect(passkeyPrfUnsupported({ code: 'prf-unavailable' })).toBe(true);
+    expect(
+      passkeyPrfUnsupported({
+        code: 'prf-unavailable',
+        message: 'This passkey cannot derive a wallet seed (no PRF extension)',
+      }),
+    ).toBe(true);
+    expect(passkeyPrfUnsupported(Object.assign(new Error('boom'), { cause: { code: 'prf-unavailable' } }))).toBe(true);
+    expect(passkeyPrfUnsupported({ message: 'no PRF' })).toBe(false);
+    expect(passkeyPrfUnsupported({ message: 1 })).toBe(false);
+
+    expect(passkeyOsTooOld(undefined)).toEqual({ key: 'This operating system cannot sign in with a passkey.' });
+    expect(passkeyOsTooOld(' 17.0 ')).toEqual({
+      key: 'This operating system ({{version}}) cannot sign in with a passkey.',
+      version: '17.0',
+    });
+
+    expect(passkeyShowIosHint('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)')).toBe(true);
+    expect(passkeyShowIosHint('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe(false);
+
+    expect(passkeyPlatformView(undefined)).toBe('pending');
+    expect(passkeyPlatformView({ available: true, reason: 'in-app-browser', prf: 'yes' })).toBe('in-app');
+    expect(passkeyPlatformView({ available: false, reason: 'os-too-old', prf: 'unknown', os: '16.0' })).toBe('os-old');
+    expect(passkeyPlatformView({ available: false, prf: 'unknown' })).toBe('blocked');
+    expect(passkeyPlatformView({ available: false, reason: 'wrong-origin', prf: 'unknown' })).toBe('wrong-host');
+    expect(passkeyPlatformView({ available: true, prf: 'yes' })).toBe('ready');
+
+    expect(passkeySeedMismatch(new Error(SEED_MISMATCH))).toBe(true);
+    expect(passkeySeedMismatch(new Error('other'))).toBe(false);
+    expect(passkeySeedMismatch({ message: SEED_MISMATCH })).toBe(false);
+  });
+
+  it('names a host that is not its relying party instead of claiming no passkey support', async () => {
+    await renderReady({ available: false, reason: 'wrong-origin', prf: 'unknown' });
+    expect(screen.getByText('The wallet is not available on this host.')).toBeInTheDocument();
+    expect(screen.queryByText('This browser has no passkey support')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not open the wallet on a seed mismatch and offers another try', async () => {
+    mockLogin.mockReset();
+    mockLogin.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(SEED_MISMATCH);
+    expect(getOpenPasskey()).toBeUndefined();
+    const opened = session();
+    mockLogin.mockResolvedValueOnce(opened);
+    await click('Try again');
+    expect(getOpenPasskey()).toBe(opened);
+  });
+
+  it("treats wallet-api's PasskeyCredentialNotFound as an unknown credential", () => {
+    const body = { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' };
+    expect(passkeyUnknownCredential(body)).toBe(true);
+    expect(passkeyUnknownCredential({ code: 404, message: 'PASSKEYCREDENTIALNOTFOUND' })).toBe(false);
+    expect(passkeyUnknownCredential(new Error('HTTP 404: {"code":"PasskeyCredentialNotFound"}'))).toBe(false);
+    expect(passkeyUnknownCredential({ statusCode: 404, code: 'NotFound', message: 'Not found' })).toBe(false);
+  });
+
+  it("finds PasskeyCredentialNotFound in the wallet package's passkey-refused error", () => {
+    // @dfx.swiss/wallet: PasskeyRefusedError has the code passkey-refused, the answer's code as its message and the
+    // answer under `refusal`.
+    const refused = Object.assign(new Error('PasskeyCredentialNotFound'), {
+      code: 'passkey-refused',
+      refusal: { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' },
+    });
+    expect(passkeyUnknownCredential(refused)).toBe(true);
+    const revoked = Object.assign(new Error('PasskeyCredentialRevoked'), {
+      code: 'passkey-refused',
+      refusal: { statusCode: 401, code: 'PasskeyCredentialRevoked', message: 'PasskeyCredentialRevoked' },
+    });
+    expect(passkeyUnknownCredential(revoked)).toBe(false);
+  });
+
+  it('finds PasskeyCredentialNotFound in an error the SDK wraps', () => {
+    const body = { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' };
+    const wrapped = Object.assign(new Error('Request failed'), { cause: body });
+    expect(passkeyUnknownCredential(wrapped)).toBe(true);
+    expect(passkeyUnknownCredential({ message: 'Request failed', body })).toBe(true);
+    expect(passkeyUnknownCredential({ message: 'Request failed', data: body })).toBe(true);
+    expect(passkeyUnknownCredential({ message: 'Request failed', error: body })).toBe(true);
+    expect(passkeyUnknownCredential({ message: 'Request failed', response: { status: 404, data: body } })).toBe(true);
+    expect(passkeyUnknownCredential({ cause: { cause: { cause: { code: 'PasskeyCredentialNotFound' } } } })).toBe(true);
+
+    expect(passkeyUnknownCredential({ message: 'Request failed', cause: 'PasskeyCredentialNotFound' })).toBe(false);
+    expect(passkeyUnknownCredential({ message: 'Request failed', cause: { code: 'NotFound' } })).toBe(false);
+    expect(passkeyUnknownCredential({ cause: { cause: { cause: { cause: body } } } })).toBe(false);
+
+    const cyclic: Record<string, unknown> = { message: 'Request failed' };
+    cyclic.cause = cyclic;
+    expect(passkeyUnknownCredential(cyclic)).toBe(false);
+  });
+
+  it('returns the text for a code, an own wallet text, and never the raw message', () => {
+    expect(passkeyMessage({ statusCode: 422, code: 'InsufficientFunds', message: 'InsufficientFunds' })).toBe(
+      'Your balance is not enough for this (including the network fee).',
+    );
+    expect(passkeyMessage(new Error(SEED_MISMATCH))).toBe(SEED_MISMATCH);
+    expect(passkeyMessage(new Error('Insufficient funds'))).toBe(FALLBACK);
+    expect(passkeyMessage('nope')).toBe(FALLBACK);
+    expect(passkeyMessage(new Error('  '))).toBe(FALLBACK);
+    expect(FALLBACK).toBe(GENERIC);
+  });
+});
+
+// A reload (or a new tab) opens the session the last load kept, without a passkey prompt (passkey-reload.ts).
+describe('ConnectPasskey after a reload', () => {
+  const original = FeatureFlags.passwordWallet;
+  const locked = (): OpenPasskey => ({ token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParams = {};
+    setOpenPasskey(undefined);
+    FeatureFlags.passwordWallet = original;
+  });
+
+  afterAll(() => {
+    FeatureFlags.passwordWallet = original;
+    FeatureFlags.walletReload = true;
+  });
+
+  // Switch walletReload off: the screen starts no restore and shows Log in at once, as before the feature.
+  it('starts no restore and shows Log in at once while the switch walletReload is off', async () => {
+    FeatureFlags.walletReload = false;
+    try {
+      mockRestore.mockResolvedValue(session());
+      await renderReady();
+      expect(mockRestore).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(getOpenPasskey()).toBeUndefined();
+    } finally {
+      FeatureFlags.walletReload = true;
+    }
+  });
+
+  function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+    let resolve: (value: T) => void = () => undefined;
+    const promise = new Promise<T>((next) => (resolve = next));
+    return { promise, resolve };
+  }
+
+  it('opens the kept wallet without the passkey, showing the preparing view meanwhile', async () => {
+    const kept = deferred<OpenPasskey | undefined>();
+    mockRestore.mockReturnValue(kept.promise);
+    await renderReady();
+    expect(mockRestore).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+
+    const opened = session();
+    await act(async () => kept.resolve(opened));
+
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  // One open wallet per browser (M-07): a new tab of a browser whose wallet is open in another tab reopens nothing of
+  // the kept session, it shows the other-tab view; Use here then signs in with the passkey.
+  // The waits between the claims of a restore, shortened: the claims and their order are what the cases check.
+  function shortClaimWaits(): jest.SpyInstance {
+    const realSetTimeout = global.setTimeout;
+    return jest
+      .spyOn(global, 'setTimeout')
+      .mockImplementation(((handler: () => void, ms?: number) =>
+        realSetTimeout(handler, ms === RESTORE_CLAIM_WAIT_MS ? 1 : ms)) as typeof setTimeout);
+  }
+
+  it('restores nothing while another tab holds the wallet, and Use here signs in with the passkey', async () => {
+    mockClaim.mockResolvedValue('busy');
+    mockRestore.mockResolvedValue(session());
+    const spy = shortClaimWaits();
+    try {
+      await renderReady();
+      await waitFor(() =>
+        expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.'),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    // The restore asked again before it gave up: the page before a reload may still hold the claim for a moment.
+    expect(mockClaim).toHaveBeenCalledTimes(RESTORE_CLAIM_TRIES);
+    expect(mockRestore).not.toHaveBeenCalled();
+    expect(getOpenPasskey()).toBeUndefined();
+
+    mockClaim.mockResolvedValue('acquired');
+    const opened = session();
+    mockLogin.mockResolvedValue(opened);
+    await click('Use here');
+    expect(mockTakeOver).toHaveBeenCalledTimes(1);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(mockRestore).not.toHaveBeenCalled();
+    expect(getOpenPasskey()).toBe(opened);
+  });
+
+  // A reload: the page before it gives its Web Lock back a moment after this page started.
+  it('reopens the kept wallet when the claim of the page before the reload is given back a moment later', async () => {
+    mockClaim.mockResolvedValueOnce('busy').mockResolvedValueOnce('busy').mockResolvedValue('acquired');
+    const opened = session();
+    mockRestore.mockResolvedValue(opened);
+    const spy = shortClaimWaits();
+    try {
+      await renderReady();
+      await waitFor(() => expect(getOpenPasskey()).toBe(opened));
+    } finally {
+      spy.mockRestore();
+    }
+    expect(mockClaim).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it('stops asking for the claim when the screen is closed while a restore waits for it', async () => {
+    mockClaim.mockResolvedValue('busy');
+    let release: () => void = () => undefined;
+    const realSetTimeout = global.setTimeout;
+    const spy = jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+      if (ms !== RESTORE_CLAIM_WAIT_MS) return realSetTimeout(handler, ms);
+      release = handler;
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout);
+    try {
+      await renderReady();
+      expect(mockClaim).toHaveBeenCalledTimes(1);
+      await click('Close');
+      await act(async () => release());
+    } finally {
+      spy.mockRestore();
+    }
+    // No claim after the wait: the screen is gone, and no restore runs.
+    expect(mockClaim).toHaveBeenCalledTimes(1);
+    expect(mockRestore).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('passkey-login-notice')).not.toBeInTheDocument();
+  });
+
+  it('opens the transaction of the reloaded URL with the kept wallet', async () => {
+    mockParams = { txid: 'abc' };
+    mockRestore.mockResolvedValue(session());
+    await renderReady();
+    expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it('shows Log in when nothing usable was kept, and the passkey opens the wallet then', async () => {
+    mockRestore.mockResolvedValue(undefined);
+    await renderReady();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(getOpenPasskey()).toBeUndefined();
+
+    const opened = session();
+    mockLogin.mockResolvedValue(opened);
+    await click('Log in');
+    expect(getOpenPasskey()).toBe(opened);
+  });
+
+  it('does not look for a kept session while a wallet is open', async () => {
+    const opened = session();
+    setOpenPasskey(opened);
+    await renderReady();
+    expect(mockRestore).not.toHaveBeenCalled();
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('looks once also in StrictMode', async () => {
+    mockRestore.mockResolvedValue(session());
+    mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    render(
+      <StrictMode>
+        <ConnectPasskey
+          rootRef={createRef<HTMLDivElement>()}
+          scrollRef={createRef<HTMLDivElement>()}
+          wallet={'Passkey' as never}
+          isConnect={false}
+          onLogin={mockOnLogin}
+          onCancel={mockOnCancel}
+          onSwitch={mockOnSwitch}
+        />
+      </StrictMode>,
+    );
+    await act(async () => undefined);
+    expect(mockRestore).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('wipes a kept wallet that arrives after Close and opens nothing', async () => {
+    const kept = deferred<OpenPasskey | undefined>();
+    mockRestore.mockReturnValue(kept.promise);
+    await renderReady();
+    await click('Close');
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+
+    const ring = keys();
+    await act(async () => kept.resolve(session(ring)));
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+    // The entry stays for the next load (passkey-reload.ts), so its session is not ended on wallet-api.
+    expect(mockEndSession).not.toHaveBeenCalled();
+  });
+
+  // On a wallet page Close starts the wallet over, which would only run the same check again: none while it runs.
+  it('offers no Close on a wallet page while the kept session is checked, and the login after it', async () => {
+    mockPathname = '/wallet';
+    const kept = deferred<OpenPasskey | undefined>();
+    mockRestore.mockReturnValue(kept.promise);
+    await renderReady();
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+
+    await act(async () => kept.resolve(undefined));
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+
+    // A login the visitor starts afterwards is a ceremony again and can be given up.
+    mockLogin.mockReturnValue(new Promise(() => undefined));
+    await click('Log in');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    mockPathname = '/login';
+  });
+
+  it('wipes a kept wallet that arrives after the screen left the page', async () => {
+    const kept = deferred<OpenPasskey | undefined>();
+    mockRestore.mockReturnValue(kept.promise);
+    const view = await renderReady();
+    view.unmount();
+    const ring = keys();
+    await act(async () => kept.resolve(session(ring)));
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(mockEndSession).not.toHaveBeenCalled();
+  });
+
+  it('opens a kept password wallet with the data key of this device, without passkey or password', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    const opened = { ...locked(), keys: keys() };
+    mockUnlockFromDevice.mockResolvedValue(opened);
+    await renderReady();
+    expect(mockSeedState).toHaveBeenCalledWith(locked());
+    expect(mockUnlockFromDevice).toHaveBeenCalledWith(locked());
+    expect(getOpenPasskey()).toBe(opened);
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it('asks a kept password wallet for its password when this device kept no data key, not for the passkey', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    mockUnlockFromDevice.mockResolvedValue(undefined);
+    await renderReady();
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    expect(mockLogin).not.toHaveBeenCalled();
+
+    // Cancel leaves the password step; the entry stays for the next load, so the kept session is not ended.
+    await click('Cancel');
+    expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+    expect(mockEndSession).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalled();
+  });
+
+  // A DFX logout (lockOpenPasskey removes the kept entry) while the password part of a restore waits wins: nothing
+  // opens and neither the password step nor an error shows.
+  it('opens nothing and shows no password step when a lock comes while the seed state of a kept wallet is read', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    const state = deferred<unknown>();
+    mockSeedState.mockReturnValue(state.promise);
+    await renderReady();
+    mockRemovals += 1;
+    await act(async () => state.resolve({ seedProtection: 'password', walletSeed: { id: 'seed' } }));
+    expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    // The lock removed the entry and ended the session itself (lockOpenPasskey); the screen ends nothing.
+    expect(mockEndSession).not.toHaveBeenCalled();
+  });
+
+  it('wipes and locks a kept password wallet the device opened after a lock came meanwhile', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    const unlocked = deferred<OpenPasskey | undefined>();
+    mockUnlockFromDevice.mockReturnValue(unlocked.promise);
+    await renderReady();
+    mockRemovals += 1;
+    const ring = keys();
+    const lock = jest.fn();
+    await act(async () =>
+      unlocked.resolve({ ...locked(), keys: ring, password: { lock } as unknown as OpenPasskey['password'] }),
+    );
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(lock).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+  });
+
+  // A wallet-api that answers the token check and then hangs: the password part gives up after RESTORE_CHECK_MS like
+  // the check itself, Log in shows without an error, and a late answer opens nothing.
+  it('gives up on a kept password wallet whose seed state does not come, shows Log in, and ignores the late answer', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    const state = deferred<unknown>();
+    mockSeedState.mockReturnValue(state.promise);
+    const realSetTimeout = global.setTimeout;
+    const waits: number[] = [];
+    const spy = jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+      waits.push(ms ?? 0);
+      return realSetTimeout(handler, ms === 8000 ? 10 : ms);
+    }) as typeof setTimeout);
+    try {
+      await renderReady();
+      expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(waits).toContain(8000);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      await act(async () => state.resolve({ seedProtection: 'password', walletSeed: { id: 'seed' } }));
+      expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+      expect(getOpenPasskey()).toBeUndefined();
+      expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+      // wallet-api did not answer in time: the entry stays for the next load, its session is not ended.
+      expect(mockEndSession).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('ends the wait of the password part once a kept password wallet opened', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    const opened = { ...locked(), keys: keys() };
+    mockUnlockFromDevice.mockResolvedValue(opened);
+    const realSetTimeout = global.setTimeout;
+    const checks: unknown[] = [];
+    const spy = jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+      const timer = realSetTimeout(handler, ms);
+      if (ms === 8000) checks.push(timer);
+      return timer;
+    }) as typeof setTimeout);
+    const clear = jest.spyOn(global, 'clearTimeout');
+    try {
+      await renderReady();
+      expect(getOpenPasskey()).toBe(opened);
+      expect(checks).toHaveLength(1);
+      expect(clear).toHaveBeenCalledWith(checks[0]);
+    } finally {
+      spy.mockRestore();
+      clear.mockRestore();
+    }
+  });
+
+  it('shows no error when the read of a kept password wallet fails after a lock came meanwhile', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    const state = deferred<unknown>();
+    mockSeedState.mockReturnValue(state.promise.then(() => Promise.reject(new Error('network'))));
+    await renderReady();
+    mockRemovals += 1;
+    await act(async () => state.resolve(undefined));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+  });
+
+  it('shows Log in for a kept session without keys while the password wallet is switched off', async () => {
+    FeatureFlags.passwordWallet = false;
+    mockRestore.mockResolvedValue(locked());
+    await renderReady();
+    expect(mockSeedState).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the error with Try again when the kept password wallet cannot be read; Try again signs in', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    mockSeedState.mockRejectedValue(new Error('network'));
+    await renderReady();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    expect(mockEndSession).not.toHaveBeenCalled();
+    const opened = session();
+    mockLogin.mockResolvedValue(opened);
+    await click('Try again');
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(opened);
+  });
+});

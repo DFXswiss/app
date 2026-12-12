@@ -18,10 +18,10 @@ import {
   useFiat,
   useSell,
   useSessionContext,
+  useUserContext,
 } from '@dfx.swiss/react';
 import {
   AssetIconVariant,
-  Form,
   SpinnerSize,
   StyledButton,
   StyledButtonColor,
@@ -45,23 +45,35 @@ import { Urls } from 'src/config/urls';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { ErrorHint } from '../components/error-hint';
-import { ExchangeRate } from '../components/exchange-rate';
+import { AlreadyVerifiedLink } from '../components/already-verified-link';
+import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-rate';
 import { SellCompletion } from '../components/payment/sell-completion';
 import { QuoteErrorHint } from '../components/quote-error-hint';
+import { QuoteRequestError, SESSION_EXPIRED_ERROR } from '../components/quote-request-error';
 import { SanctionHint } from '../components/sanction-hint';
+import { SellAddressCheckHint } from '../components/sell-address-check-hint';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
+import { TradeForm } from '../components/trade-form';
+import type { WalletTradeMode } from '../components/home/wallet-trade';
+import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
 import useDebounce from '../hooks/debounce.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
+import {
+  dropKeptSellPayment,
+  getOpenPasskey,
+  keepSellPayment,
+  keptSellPayment,
+} from '../components/home/wallet/passkey-session';
+import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
 import { getKycErrorFromMessage } from '../util/api-error';
-import { blankedAddress } from '../util/utils';
+import { displayWalletAddress } from '../util/lnurl';
 
 enum Side {
   SPEND = 'SPEND',
@@ -94,17 +106,33 @@ interface ValidatedData extends SellPaymentInfo {
   sideToUpdate?: Side;
 }
 
-export default function SellScreen(): JSX.Element {
-  useAddressGuard('/login');
+// The text of a failed payment on the wallet's sell page. It offers no manual transfer: the wallet never shows a
+// deposit address.
+export const WALLET_SELL_FAILED = 'The payment from your wallet failed. Please try again.';
+
+// A signed wallet payment whose submit failed, with the order it pays and its IBAN (see resubmitKept).
+interface KeptSellPayment {
+  failure: unknown;
+  paymentInfo: Sell;
+  iban?: string;
+}
+const SELL_FAILED_MANUAL = 'Transaction failed. Click Retry to see the deposit address for manual transfer.';
+
+// `wallet`: the form on the passkey wallet's own page /wallet/sell. The open wallet pays the sell itself after the
+// customer confirms (useTxHelper, paid through wallet-api), so the page shows no deposit address, no QR code and no
+// manual transfer, and leaves the layout and the session guard to the wallet around it.
+export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JSX.Element {
+  useAddressGuard('/login', wallet === undefined);
 
   const { translate, translateError, currency: prefCurrency } = useSettingsContext();
-  const { isInitialized, closeServices } = useAppHandlingContext();
+  const { isInitialized, handOff, isHandingOff } = useAppHandlingContext();
   const { logout } = useSessionContext();
-  const { session } = useAuthContext();
+  const { session, isLoggedIn } = useAuthContext();
+  const { user, isUserLoading } = useUserContext();
   const { width } = useWindowContext();
   const { bankAccounts, updateAccount } = useBankAccountContext();
   const { blockchain: walletBlockchain, activeWallet, switchBlockchain } = useWalletContext();
-  const { getBalances, sendTransaction, canSendTransaction } = useTxHelper();
+  const { getBalances, sendTransaction, resubmitTransaction, canSendTransaction } = useTxHelper();
   const { assets, getAssets } = useAssetContext();
   const { getAsset, isSameAsset } = useAsset();
   const { navigate } = useNavigation();
@@ -126,6 +154,11 @@ export default function SellScreen(): JSX.Element {
   const sellableCurrencies = useMemo(() => currencies?.filter((c) => c.sellable), [currencies]);
   const { toString } = useBlockchain();
   const { rootRef } = useLayoutContext();
+  const walletDesign = useWalletDesign();
+  const customerIdentity = typeof session?.account === 'number' ? session.account : undefined;
+  const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
+  const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
+  const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
 
   const [availableAssets, setAvailableAssets] = useState<Asset[]>();
   const [customAmountError, setCustomAmountError] = useState<CustomAmountError>();
@@ -137,11 +170,36 @@ export default function SellScreen(): JSX.Element {
   const [balances, setBalances] = useState<AssetBalance[]>();
   const [isProcessing, setIsProcessing] = useState(false);
   const [isTxDone, setTxDone] = useState<boolean>(false);
+  const [confirmedPaymentInfo, setConfirmedPaymentInfo] = useState<Sell>();
   const [sellTxId, setSellTxId] = useState<string>();
   const [bankAccountSelection, setBankAccountSelection] = useState(false);
   const [showsSwitchScreen, setShowsSwitchScreen] = useState(false);
   const [validatedData, setValidatedData] = useState<ValidatedData>();
   const [retryToken, setRetryToken] = useState(0);
+  // A signed wallet payment whose submit failed, with the order it pays and its IBAN (see resubmitKept). While it is
+  // kept, the page shows only that order and Try again: no field to edit, no new quote.
+  // It is also stored for the open passkey session (passkey-session.ts), so a return to the page restores it.
+  const [keptPayment, setKeptPaymentState] = useState<KeptSellPayment | undefined>(
+    () => keptSellPayment(getOpenPasskey()) as KeptSellPayment | undefined,
+  );
+  function setKeptPayment(next: KeptSellPayment | undefined): void {
+    const session = getOpenPasskey();
+    if (next && session) keepSellPayment(session, next);
+    else dropKeptSellPayment(session);
+    setKeptPaymentState(next);
+  }
+  // A resubmit of the kept payment that failed without a submit code; the payment stays kept.
+  const [keptError, setKeptError] = useState<string>();
+  const resubmitting = useRef(false);
+
+  // On the wallet's page the wallet holds its Back while the form runs a payment, from the click on, and while a
+  // payment that may already be on its way waits to be submitted again: leaving would drop it.
+  const onWalletBusy = wallet?.onBusy;
+  const walletHeld = isProcessing || keptPayment !== undefined;
+  useEffect(() => {
+    onWalletBusy?.(walletHeld);
+  }, [walletHeld, onWalletBusy]);
+  useEffect(() => () => onWalletBusy?.(false), [onWalletBusy]);
 
   // form
   const { control, handleSubmit, setValue, resetField } = useForm<FormData>({ mode: 'onTouched' });
@@ -196,8 +254,8 @@ export default function SellScreen(): JSX.Element {
       : [];
 
   useEffect(() => {
-    const activeBlockchain = walletBlockchain ?? blockchain;
-    const blockchains = activeBlockchain ? [activeBlockchain as Blockchain] : availableBlockchains ?? [];
+    const activeBlockchain = wallet?.blockchain ?? walletBlockchain ?? blockchain;
+    const blockchains = activeBlockchain ? [activeBlockchain as Blockchain] : (availableBlockchains ?? []);
     const blockchainAssets = getAssets(blockchains, { sellable: true, comingSoon: false }).filter(
       (a) => a.category === AssetCategory.PUBLIC || a.name === assetIn,
     );
@@ -229,8 +287,7 @@ export default function SellScreen(): JSX.Element {
       !spendClearedByUserRef.current &&
       !targetClearedByUserRef.current
     ) {
-      const defaultAmount =
-        selectedAsset.name === 'BTC' ? '0.001' : selectedAsset.name === 'ETH' ? '0.1' : '300';
+      const defaultAmount = selectedAsset.name === 'BTC' ? '0.001' : selectedAsset.name === 'ETH' ? '0.1' : '300';
       setVal('amount', defaultAmount);
     }
   }, [amountIn, amountOut, selectedAsset]);
@@ -431,7 +488,10 @@ export default function SellScreen(): JSX.Element {
           setPaymentInfo(undefined);
           setIsQuoteFinal(false);
           const kycErrorFromMessage = getKycErrorFromMessage(error.message);
-          if (kycErrorFromMessage) {
+          if (error.statusCode === 401) {
+            // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
+            setErrorMessage(SESSION_EXPIRED_ERROR);
+          } else if (kycErrorFromMessage) {
             setKycError(kycErrorFromMessage);
           } else {
             setErrorMessage(error.message ?? 'Unknown error');
@@ -523,8 +583,8 @@ export default function SellScreen(): JSX.Element {
       return amount > 0
         ? { amount, currency, asset, iban: bankAccount.iban }
         : targetAmount > 0
-        ? { currency, asset, targetAmount, iban: bankAccount.iban }
-        : undefined;
+          ? { currency, asset, targetAmount, iban: bankAccount.iban }
+          : undefined;
     }
   }
 
@@ -557,6 +617,20 @@ export default function SellScreen(): JSX.Element {
     );
   }
 
+  // The wallet's page names what happens, without the deposit address: the wallet sends the amount itself.
+  function getWalletPaymentInfoString(paymentInfo: Sell, selectedBankAccount: BankAccount | undefined): string {
+    return translate(
+      'screens/sell',
+      'Your wallet sends {{amount}} {{asset}} to DFX when you confirm. DFX pays the proceeds out to your IBAN {{iban}} in {{currency}}.',
+      {
+        amount: Utils.formatAmountCrypto(paymentInfo.amount),
+        asset: paymentInfo.asset.name,
+        currency: paymentInfo.currency.name,
+        iban: Utils.formatIban(selectedBankAccount?.iban) ?? '',
+      },
+    );
+  }
+
   // misc
   function filterAssets(assets: Asset[], filter?: string): Asset[] {
     if (!filter) return assets;
@@ -567,13 +641,23 @@ export default function SellScreen(): JSX.Element {
 
   function onSubmit(_data?: FormData) {
     if (spendClearedByUserRef.current || targetClearedByUserRef.current) return;
-    if (!paymentInfo || !isQuoteFinal || kycError || errorMessage || customAmountError?.hideInfos || isProcessing)
+    if (
+      !paymentInfo ||
+      !isQuoteFinal ||
+      kycError ||
+      errorMessage ||
+      customAmountError?.hideInfos ||
+      isProcessing ||
+      isHandingOff
+    )
       return;
     if (selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private')) return;
     void handleNext(paymentInfo);
   }
 
   function setAddress() {
+    // The wallet's page has no address choice: the wallet pays from its own addresses.
+    if (wallet) return;
     if (isInitialized && session?.address && addressItems) {
       const address = addressItems.find((a) => blockchain && a.chain === blockchain) ?? addressItems[0];
       setVal('address', address);
@@ -585,6 +669,49 @@ export default function SellScreen(): JSX.Element {
     navigate('/connect', { setRedirect: true });
   }
 
+  // A passkey payment that failed after signing may already be on its way (submit-unknown) or was refused unsent
+  // (submit-refused). Its signed transaction is kept, and the next click submits that same payment again for the
+  // order it was made for; neither a new quote nor a new payment follows (BitcoinSend's contract, CONTRIBUTING.md).
+  // The payment stays kept while wallet-api allows it again (paymentFailure(error).retry, with the newer failure) or
+  // when a resubmit got no answer about it (the error shown in the kept view), because the earlier attempt may already
+  // be on its way. It is dropped once it went through, or when wallet-api refused it for good: then nothing was sent and
+  // the form comes back with wallet-api's sentence. One run at a time; a second click before the first renders busy
+  // does nothing.
+  // A payment wallet-api refused for good: its sentence on the wallet's page, the manual transfer on the app's /sell.
+  function finalFailureText(error: unknown): string {
+    return wallet
+      ? translate('screens/home', paymentFailure(error).text)
+      : translate('screens/sell', SELL_FAILED_MANUAL);
+  }
+
+  async function resubmitKept(kept: KeptSellPayment): Promise<void> {
+    if (resubmitting.current) return;
+    resubmitting.current = true;
+    setIsProcessing(true);
+    setKeptError(undefined);
+    try {
+      const txId = await resubmitTransaction(kept.failure);
+      setKeptPayment(undefined);
+      setSellTxId(txId);
+      setConfirmedPaymentInfo(kept.paymentInfo);
+      setTxDone(true);
+    } catch (error) {
+      if (!submitFailureCode(error)) {
+        // No answer about this payment (another payment holds the wallet, the wallet closed): it stays kept.
+        setKeptError(translate('screens/sell', WALLET_SELL_FAILED));
+      } else if (paymentFailure(error).retry) {
+        setKeptPayment({ ...kept, failure: error });
+      } else {
+        // wallet-api refused it for good: nothing was sent, so the form comes back with wallet-api's sentence.
+        setKeptPayment(undefined);
+        setErrorMessage(finalFailureText(error));
+      }
+    } finally {
+      resubmitting.current = false;
+      setIsProcessing(false);
+    }
+  }
+
   async function handleNext(paymentInfo: Sell): Promise<void> {
     setIsProcessing(true);
     setErrorMessage(undefined);
@@ -592,20 +719,39 @@ export default function SellScreen(): JSX.Element {
     try {
       await updateBankAccount();
 
+      // The wallet's page never ends in a manual transfer: a wallet that cannot pay (closed meanwhile, or a DFX
+      // session that is not its own) sends nothing and the order is not marked as paid.
+      if (wallet && !canSendTransaction()) {
+        setErrorMessage(translate('screens/sell', WALLET_SELL_FAILED));
+        return;
+      }
+
       if (canSendTransaction() && !activeWallet) {
-        closeServices({ type: CloseType.SELL, isComplete: false, sell: paymentInfo }, false);
+        handOff({ type: CloseType.SELL, isComplete: false, sell: paymentInfo });
         return;
       }
 
       if (canSendTransaction()) {
         await sendTransaction(paymentInfo).then(setSellTxId);
       }
+      setConfirmedPaymentInfo(paymentInfo);
       setTxDone(true);
     } catch (error: any) {
       // User rejected in wallet - silently return, user stays on form
       if (error.code === 4001) return;
-      // Other errors - show message, user can click Retry to see deposit address for manual transfer
-      setErrorMessage(translate('screens/sell', 'Transaction failed. Click Retry to see the deposit address for manual transfer.'));
+      // A signed passkey payment that failed on submit is kept for the same payment again when wallet-api allows it
+      // (see resubmitKept); a final refusal sent nothing and ends here with wallet-api's sentence.
+      if (submitFailureCode(error)) {
+        if (paymentFailure(error).retry) {
+          setKeptPayment({ failure: error, paymentInfo, iban: selectedBankAccount?.iban });
+        } else {
+          setErrorMessage(finalFailureText(error));
+        }
+        return;
+      }
+      // Other errors - show message, user can click Retry to see deposit address for manual transfer (on the
+      // wallet's page: to try the payment again)
+      setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
     } finally {
       setIsProcessing(false);
     }
@@ -617,141 +763,205 @@ export default function SellScreen(): JSX.Element {
     currency: Validations.Required,
     amount: Validations.Required,
   });
+  const handleFormSubmit = handleSubmit(onSubmit);
 
-  useLayoutOptions({
-    title: bankAccountSelection
-      ? translate('screens/sell', 'Select payment account')
-      : translate('navigation/links', 'Sell'),
-    onBack: bankAccountSelection ? () => setBankAccountSelection(false) : undefined,
-    textStart: true,
-  });
+  useLayoutOptions(
+    {
+      title: bankAccountSelection
+        ? translate('screens/sell', 'Select payment account')
+        : isTxDone
+          ? translate('screens/buy', 'Done!')
+          : showsSwitchScreen
+            ? translate('screens/buy', 'Switch address')
+            : translate('navigation/links', 'Sell'),
+      onBack: bankAccountSelection ? () => setBankAccountSelection(false) : undefined,
+      textStart: true,
+    },
+    wallet === undefined,
+  );
+
+  const hasVisibleQuoteDisclosure =
+    paymentInfo != null &&
+    !kycError &&
+    !errorMessage &&
+    !customAmountError?.hideInfos &&
+    !(selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private'));
+
+  const quoteDisclosure =
+    hasVisibleQuoteDisclosure && paymentInfo ? (
+      <ExchangeRate
+        exchangeRate={1 / paymentInfo.exchangeRate}
+        rate={1 / paymentInfo.rate}
+        fees={paymentInfo.feesTarget}
+        feeCurrency={paymentInfo.currency}
+        from={paymentInfo.currency}
+        to={paymentInfo.asset}
+        steps={paymentInfo.priceSteps}
+        amountIn={paymentInfo.amount}
+        amountOut={paymentInfo.estimatedAmount}
+        type={TransactionType.SELL}
+        walletDesign={walletDesign}
+      />
+    ) : null;
 
   return (
     <>
       {showsSwitchScreen ? (
         <AddressSwitch onClose={(r) => (r ? onAddressSwitch() : setShowsSwitchScreen(false))} />
-      ) : paymentInfo && isTxDone ? (
-        <SellCompletion paymentInfo={paymentInfo} navigateOnClose={true} txId={sellTxId} />
+      ) : isTxDone && confirmedPaymentInfo ? (
+        <SellCompletion
+          paymentInfo={confirmedPaymentInfo}
+          navigateOnClose={wallet === undefined}
+          txId={sellTxId}
+          onClose={wallet?.onDone}
+        />
+      ) : keptPayment ? (
+        // Only the kept order and its Try again: what the page shows is what Try again submits.
+        <div className="flex w-full flex-col gap-4" data-testid="sell-kept-payment">
+          <div role="alert" className="w-full text-left text-dfxRed-150">
+            {/* wallet-api's sentence when it gave one (paymentFailure), as the wallet's own send shows it */}
+            <p className="font-semibold">{translate('screens/home', paymentFailure(keptPayment.failure).text)}</p>
+            {submitFailureCode(keptPayment.failure) === 'submit-unknown' && (
+              <p className="text-dfxBlue-800">{translate('screens/home', PAYMENT_RESUBMIT_HINT)}</p>
+            )}
+          </div>
+          {keptError && (
+            <p className="w-full text-left text-dfxRed-150" data-testid="sell-kept-error">
+              {keptError}
+            </p>
+          )}
+          <p className="w-full text-left text-dfxBlue-800" data-testid="sell-kept-order">
+            {Utils.formatAmountCrypto(keptPayment.paymentInfo.amount)} {keptPayment.paymentInfo.asset.name} →{' '}
+            {Utils.formatIban(keptPayment.iban) ?? ''} ({keptPayment.paymentInfo.currency.name})
+          </p>
+          <StyledButton
+            width={StyledButtonWidth.FULL}
+            label={translate('screens/home', 'Try again')}
+            onClick={() => void resubmitKept(keptPayment)}
+            caps={false}
+            className="dfx-wallet-primary-action"
+            isLoading={isProcessing}
+            color={walletDesign ? StyledButtonColor.BLUE : undefined}
+          />
+        </div>
       ) : (
-        <form
-          className="w-full"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSubmit();
-          }}
-        >
-        <Form
-          control={control}
-          rules={rules}
-          errors={{}}
-          onSubmit={handleSubmit(onSubmit)}
-          translate={translateError}
-          hasFormElement={false}
-        >
+        <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
           {availableAssets && sellableCurrencies && bankAccounts && (
-            <StyledVerticalStack gap={8} full center className="relative">
-              <StyledVerticalStack gap={2} full>
-                <h2 className="text-dfxGray-700">{translate('screens/buy', 'You spend')}</h2>
-                <StyledHorizontalStack gap={1}>
-                  <div className="flex-[3_1_9rem]">
-                    <StyledInput
-                      type="number"
-                      placeholder="0.00"
-                      prefix={selectedAsset && selectedAsset.name}
-                      name="amount"
-                      buttonLabel={availableBalance ? 'MAX' : undefined}
-                      buttonClick={() => availableBalance && setVal('amount', `${availableBalance}`)}
-                      forceError={
-                        (kycError &&
-                          [
-                            TransactionError.BANK_TRANSACTION_MISSING,
-                            TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING,
-                          ].includes(kycError)) ||
-                        customAmountError != null
-                      }
-                      forceErrorMessage={
-                        customAmountError &&
-                        translate(
-                          customAmountError.key,
-                          customAmountError.defaultValue,
-                          customAmountError.interpolation,
-                        )
-                      }
-                      loading={isLoading === Side.SPEND}
-                      disabled={isLoading === Side.SPEND}
-                      full
-                    />
-                  </div>
+            <StyledVerticalStack gap={8} full center className="dfx-wallet-trade-stack relative">
+              <SellAddressCheckHint blockchain={selectedAsset?.blockchain} />
+              <div className="dfx-wallet-amount-card">
+                <StyledVerticalStack gap={2} full className="dfx-wallet-amount-row">
+                  <h2 className="text-dfxGray-700">{translate('screens/buy', 'You spend')}</h2>
+                  <StyledHorizontalStack gap={1}>
+                    <div className="flex-[3_1_9rem]">
+                      <StyledInput
+                        type="number"
+                        placeholder="0.00"
+                        prefix={selectedAsset && selectedAsset.name}
+                        name="amount"
+                        buttonLabel={availableBalance ? 'MAX' : undefined}
+                        buttonClick={() => availableBalance && setVal('amount', `${availableBalance}`)}
+                        forceError={
+                          (kycError &&
+                            [
+                              TransactionError.BANK_TRANSACTION_MISSING,
+                              TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING,
+                            ].includes(kycError)) ||
+                          customAmountError != null
+                        }
+                        forceErrorMessage={
+                          customAmountError &&
+                          translate(
+                            customAmountError.key,
+                            customAmountError.defaultValue,
+                            customAmountError.interpolation,
+                          )
+                        }
+                        loading={isLoading === Side.SPEND}
+                        disabled={isLoading === Side.SPEND}
+                        full
+                      />
+                    </div>
 
-                  <div className="flex-[1_0_9rem]">
-                    <StyledSearchDropdown<Asset>
+                    <div className="flex-[1_0_9rem]">
+                      <StyledSearchDropdown<Asset>
+                        rootRef={rootRef}
+                        name="asset"
+                        placeholder={translate('general/actions', 'Select') + '...'}
+                        items={availableAssets.sort((a, b) => {
+                          const balanceA = findBalance(a) || 0;
+                          const balanceB = findBalance(b) || 0;
+                          return balanceB - balanceA;
+                        })}
+                        labelFunc={(item) => item.name}
+                        balanceFunc={findBalanceString}
+                        assetIconFunc={(item) => item.name as AssetIconVariant}
+                        descriptionFunc={(item) => toString(item.blockchain)}
+                        filterFunc={(item: Asset, search?: string | undefined) =>
+                          !search || item.name.toLowerCase().includes(search.toLowerCase())
+                        }
+                        hideBalanceWhenClosed
+                        full
+                      />
+                    </div>
+                  </StyledHorizontalStack>
+                  {!wallet && !hideTargetSelection && (
+                    <StyledDropdown<Address>
                       rootRef={rootRef}
-                      name="asset"
-                      placeholder={translate('general/actions', 'Select') + '...'}
-                      items={availableAssets.sort((a, b) => {
-                        const balanceA = findBalance(a) || 0;
-                        const balanceB = findBalance(b) || 0;
-                        return balanceB - balanceA;
-                      })}
-                      labelFunc={(item) => item.name}
-                      balanceFunc={findBalanceString}
-                      assetIconFunc={(item) => item.name as AssetIconVariant}
-                      descriptionFunc={(item) => toString(item.blockchain)}
-                      filterFunc={(item: Asset, search?: string | undefined) =>
-                        !search || item.name.toLowerCase().includes(search.toLowerCase())
-                      }
-                      hideBalanceWhenClosed
+                      name="address"
+                      items={addressItems}
+                      labelFunc={(item) => displayWalletAddress(item.address, { width })}
+                      descriptionFunc={(item) => item.label}
                       full
+                      forceEnable
                     />
-                  </div>
-                </StyledHorizontalStack>
-                {!hideTargetSelection && (
-                  <StyledDropdown<Address>
-                    rootRef={rootRef}
-                    name="address"
-                    items={addressItems}
-                    labelFunc={(item) => blankedAddress(item.address, { width })}
-                    descriptionFunc={(item) => item.label}
-                    full
-                    forceEnable
+                  )}
+                </StyledVerticalStack>
+
+                <StyledVerticalStack gap={2} full className="dfx-wallet-amount-row">
+                  <h2 className="text-dfxGray-700">
+                    {translate('screens/buy', paymentInfo?.rate === 1 ? 'You get' : 'You get about')}
+                  </h2>
+                  <StyledHorizontalStack gap={1}>
+                    <div className="flex-[3_1_9rem]">
+                      <StyledInput
+                        type="number"
+                        name="targetAmount"
+                        loading={isLoading === Side.GET}
+                        disabled={isLoading === Side.GET}
+                        full
+                      />
+                    </div>
+                    <div className="flex-[1_0_9rem]">
+                      <StyledDropdown<Fiat>
+                        rootRef={rootRef}
+                        name="currency"
+                        placeholder={translate('general/actions', 'Select') + '...'}
+                        items={sellableCurrencies}
+                        labelFunc={(item) => item.name}
+                        descriptionFunc={(item) => toDescription(item)}
+                        full
+                      />
+                    </div>
+                  </StyledHorizontalStack>
+                  <BankAccountSelector
+                    value={selectedBankAccount}
+                    onChange={(account) => setVal('bankAccount', account)}
+                    placeholder={translate('screens/sell', 'Add or select your IBAN')}
+                    isModalOpen={bankAccountSelection}
+                    onModalToggle={setBankAccountSelection}
+                    modalVariant={wallet ? 'dialog' : undefined}
                   />
-                )}
-              </StyledVerticalStack>
+                  {!isLoading && !paymentInfo && !kycError && !errorMessage && <AlreadyVerifiedLink />}
+                </StyledVerticalStack>
 
-              <StyledVerticalStack gap={2} full>
-                <h2 className="text-dfxGray-700">
-                  {translate('screens/buy', paymentInfo?.rate === 1 ? 'You get' : 'You get about')}
-                </h2>
-                <StyledHorizontalStack gap={1}>
-                  <div className="flex-[3_1_9rem]">
-                    <StyledInput
-                      type="number"
-                      name="targetAmount"
-                      loading={isLoading === Side.GET}
-                      disabled={isLoading === Side.GET}
-                      full
-                    />
-                  </div>
-                  <div className="flex-[1_0_9rem]">
-                    <StyledDropdown<Fiat>
-                      rootRef={rootRef}
-                      name="currency"
-                      placeholder={translate('general/actions', 'Select') + '...'}
-                      items={sellableCurrencies}
-                      labelFunc={(item) => item.name}
-                      descriptionFunc={(item) => toDescription(item)}
-                      full
-                    />
-                  </div>
-                </StyledHorizontalStack>
-                <BankAccountSelector
-                  value={selectedBankAccount}
-                  onChange={(account) => setVal('bankAccount', account)}
-                  placeholder={translate('screens/sell', 'Add or select your IBAN')}
-                  isModalOpen={bankAccountSelection}
-                  onModalToggle={setBankAccountSelection}
-                />
-              </StyledVerticalStack>
+                {walletDesign &&
+                  (hasVisibleQuoteDisclosure && paymentInfo ? (
+                    <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">{quoteDisclosure}</div>
+                  ) : (
+                    <UnavailableFeeDisclosure />
+                  ))}
+              </div>
 
               {isLoading && !paymentInfo ? (
                 <StyledVerticalStack center>
@@ -759,20 +969,23 @@ export default function SellScreen(): JSX.Element {
                 </StyledVerticalStack>
               ) : (
                 <>
-                  {kycError && !customAmountError && <QuoteErrorHint type={TransactionType.SELL} error={kycError} />}
+                  {kycError && !customAmountError && (
+                    <QuoteErrorHint
+                      type={TransactionType.SELL}
+                      error={kycError}
+                      showAlreadyVerifiedLink={
+                        !walletDesign ||
+                        (hasAuthenticatedCustomer &&
+                          !isActiveUserLoading &&
+                          activeUser !== undefined &&
+                          activeUser.kyc.level === 0)
+                      }
+                      alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
+                    />
+                  )}
 
                   {errorMessage && (
-                    <StyledVerticalStack center className="text-center">
-                      <ErrorHint message={errorMessage} />
-
-                      <StyledButton
-                        width={StyledButtonWidth.MIN}
-                        label={translate('general/actions', 'Retry')}
-                        onClick={() => setRetryToken((token) => token + 1)}
-                        className="mt-4"
-                        color={StyledButtonColor.STURDY_WHITE}
-                      />
-                    </StyledVerticalStack>
+                    <QuoteRequestError message={errorMessage} onRetry={() => setRetryToken((token) => token + 1)} />
                   )}
 
                   {paymentInfo &&
@@ -783,23 +996,18 @@ export default function SellScreen(): JSX.Element {
                       <PrivateAssetHint asset={selectedAsset} />
                     ) : (
                       <>
-                        <ExchangeRate
-                          exchangeRate={1 / paymentInfo.exchangeRate}
-                          rate={1 / paymentInfo.rate}
-                          fees={paymentInfo.feesTarget}
-                          feeCurrency={paymentInfo.currency}
-                          from={paymentInfo.currency}
-                          to={paymentInfo.asset}
-                          steps={paymentInfo.priceSteps}
-                          amountIn={paymentInfo.amount}
-                          amountOut={paymentInfo.estimatedAmount}
-                          type={TransactionType.SELL}
-                        />
+                        {!walletDesign && quoteDisclosure}
 
-                        <PaymentInformationContent
-                          info={paymentInfo}
-                          infoText={getPaymentInfoString(paymentInfo, selectedBankAccount)}
-                        />
+                        {wallet ? (
+                          <p className="w-full text-left text-dfxBlue-800" data-testid="wallet-sell-info">
+                            {getWalletPaymentInfoString(paymentInfo, selectedBankAccount)}
+                          </p>
+                        ) : (
+                          <PaymentInformationContent
+                            info={paymentInfo}
+                            infoText={getPaymentInfoString(paymentInfo, selectedBankAccount)}
+                          />
+                        )}
 
                         <SanctionHint />
 
@@ -817,15 +1025,16 @@ export default function SellScreen(): JSX.Element {
                             width={StyledButtonWidth.FULL}
                             label={translate(
                               'screens/sell',
-                              canSendTransaction()
+                              wallet || canSendTransaction()
                                 ? 'Complete transaction in your wallet'
                                 : 'Click here once you have issued the transaction',
                             )}
                             onClick={() => onSubmit()}
                             disabled={!isQuoteFinal}
                             caps={false}
-                            className="mt-4"
-                            isLoading={isProcessing}
+                            className="mt-4 dfx-wallet-primary-action"
+                            isLoading={isProcessing || isHandingOff}
+                            color={walletDesign ? StyledButtonColor.BLUE : undefined}
                           />
                         </div>
                       </>
@@ -834,8 +1043,7 @@ export default function SellScreen(): JSX.Element {
               )}
             </StyledVerticalStack>
           )}
-        </Form>
-        </form>
+        </TradeForm>
       )}
     </>
   );

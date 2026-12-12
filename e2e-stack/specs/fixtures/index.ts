@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { gotoWithSession, signatureLogin, testWallet } from './auth';
 import { normPath, recordVisitedRoute } from './routes';
 
@@ -7,7 +7,11 @@ export * from './auth';
 export * from './db';
 export * from './factories';
 export * from './mail';
+export * from './partner-redirect';
+export * from './paused';
+export * from './pii';
 export * from './routes';
+export * from './screen-sync';
 export * from './test-data';
 export { expect };
 
@@ -34,6 +38,11 @@ export function required<T>(value: T | null | undefined, description: string): T
  * Navigates to `path` with an authenticated session and waits until the screen has actually
  * rendered — not the loading spinner, and not a redirect away from `path` (the latter is the
  * typical symptom of a missing role).
+ *
+ * This is not a guarantee that every post-mount fetch finished. Suspense can detach and
+ * networkidle can briefly hold before a screen's own useEffect GET starts (e.g. /file/:id
+ * getFile). Callers that assert absence of result UI, or that navigate away from a hydrating
+ * destination, must wait for that screen's terminal state — see fixtures/screen-sync.ts.
  */
 export async function openScreen(page: Page, path: string, jwt: string): Promise<void> {
   await gotoWithSession(page, path, jwt);
@@ -78,7 +87,7 @@ export async function openScreen(page: Page, path: string, jwt: string): Promise
 function stackHosts(): Set<string> {
   const hosts = new Set(['localhost', '127.0.0.1']);
   const stackUrls = [
-    process.env.E2E_FRONTEND_URL ?? 'http://frontend',
+    process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
     process.env.E2E_API_URL ?? 'http://api:3000',
     process.env.E2E_WIDGET_URL ?? 'http://frontend-widget',
   ];
@@ -92,19 +101,32 @@ function stackHosts(): Set<string> {
  * Answers every browser request that leaves the stack with an empty 200.
  *
  * The sandbox network has no route to the internet, so anything the app pulls from a third party
- * (index.html loads a Google Fonts stylesheet, for one) fails DNS resolution and shows up as a
+ * (the login tiles load their images from dfx.swiss, for one) fails DNS resolution and shows up as a
  * console error. Left alone, that noise would drown the console assertions every screen test wants
  * to make. Answering instead of aborting keeps the request from failing at all — an aborted request
- * logs an error of its own. Serving no fonts is also the honest state of affairs: the app has to
- * work without them.
+ * logs an error of its own. Serving no third-party content, fonts included, is also the honest state
+ * of affairs: the app has to work without it.
+ *
+ * It covers `page` only: a spec that opens another page calls it there before the first `goto`.
  */
-async function isolateFromExternalHosts(page: Page): Promise<void> {
-  const allowed = stackHosts();
-  await page.route('**/*', async (route) => {
+export async function isolateFromExternalHosts(page: Page): Promise<void> {
+  await page.route('**/*', answerExternalHosts(stackHosts()));
+}
+
+function answerExternalHosts(allowed: Set<string>): (route: Route) => Promise<void> {
+  return async (route) => {
     const host = new URL(route.request().url()).hostname;
     if (allowed.has(host)) return route.continue();
     return route.fulfill({ status: 200, contentType: 'text/plain', body: '' });
-  });
+  };
+}
+
+/**
+ * The same answer for every page of a browser context, also a page the app opens itself (a link with target _blank),
+ * which a spec cannot reach before its first request.
+ */
+export async function isolateContextFromExternalHosts(context: BrowserContext): Promise<void> {
+  await context.route('**/*', answerExternalHosts(stackHosts()));
 }
 
 /**

@@ -1,0 +1,91 @@
+import dev from './features/dev.json';
+import loc from './features/loc.json';
+import prd from './features/prd.json';
+import stg from './features/stg.json';
+
+// Feature switches, one versioned file per environment in src/config/features/. The values live only in
+// those files: no env var or remote setting sets a switch, so changing one needs a reviewed PR and a
+// redeploy. The build only chooses the file (REACT_APP_FEATURE_ENV, set by scripts/build.sh,
+// scripts/build-widget.sh and the full-stack harness images). Without it only a development run or Jest
+// (NODE_ENV development or test: npm start, Jest) uses loc; every other build, for example an app that
+// bundles this package, uses prd, so no build ships a feature that is only on locally. Every file defines
+// every switch as true or false and nothing else: a missing, unknown or non-boolean switch fails the type
+// check of the build and the Jest suite, and the app refuses to load such a file. Code reads a switch only
+// through FeatureFlags below, never a file directly.
+export const FEATURE_FLAG_NAMES = [
+  'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
+  'passwordWallet', // passkey wallet: a passkey without PRF opens the wallet with a personal password (wallet-api passwordWallet)
+  'walletManagement', // passkey wallet: wallet list and import of addresses, xpubs and private keys (wallet-api walletManagement)
+  'walletBusinessHistory', // passkey wallet: merged business history of wallet-api, its detail page, receipts and CoinTracking
+  'debugQuery', // staff page /support/debug: structured queries to POST /v1/support/debug; off means no route and no sitemap entry
+  'walletInvitation', // invitation link ?invite=<wallet name>: the DFX sign-in sends that wallet, the passkey wallet signs in at once
+  'pwaAppShell', // installable app: service worker for the static app shell, no input zoom on iOS (src/pwa/)
+  'ultra', // DFX Ultra in the passkey wallet: the route /wallet/ultra and its Settings entry
+  'walletPortfolio', // passkey wallet: total balance chart and asset list from the pre-computed wallet-api portfolio
+  'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row and no sheet
+  'hardwareWallets', // Ledger, Trezor and BitBox02 accounts in the wallet (/wallet/hardware): route, menu entry and requests
+  'walletCreateOnError', // passkey login: "Create a new wallet" on the error card of a failed login; off means only Try again
+  'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
+  'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
+  'walletCustomFee', // passkey wallet "Check the payment": a fourth fee option Custom with a sat/vB field (wallet-api customFeeRate)
+  'walletBtcAmount', // passkey wallet send: the amount in BTC (default) or sats with a unit switch; off means sats only
+  'languageFromAccount', // app language: the visit's lang, else the signed-in DFX account's, else the browser's; nothing stored on the device
+  'walletBitcoinCancel', // passkey wallet: Cancel payment of an unconfirmed outgoing payment (wallet-api bitcoinCancel); off means no entry and no request
+  'walletPendingInvite', // with walletInvitation: the DFX API keeps the invite until the first sign-in, the device only its key dfx.srv.inviteKey
+  'staffHardwareKey', // staff YubiKey sign-in: /hardware-key, /admin/hardware-keys, their menu and sitemap entries and the gate; off means staff screens open ungated
+] as const;
+
+export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
+
+export type FeatureFlagSet = Record<Feature, boolean>;
+
+export type FeatureEnvironment = 'dev' | 'stg' | 'prd' | 'loc';
+
+// A file with a switch that is not in FEATURE_FLAG_NAMES fails the type check here, like one that lacks a switch.
+export function exactFeatureFlags<T extends FeatureFlagSet>(
+  config: T & Record<Exclude<keyof T, Feature>, never>,
+): FeatureFlagSet {
+  return config;
+}
+
+export const FEATURE_CONFIG: Readonly<Record<FeatureEnvironment, FeatureFlagSet>> = {
+  dev: exactFeatureFlags(dev),
+  stg: exactFeatureFlags(stg),
+  prd: exactFeatureFlags(prd),
+  loc: exactFeatureFlags(loc),
+};
+
+export function featureEnvironment(
+  value: string | undefined,
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+): FeatureEnvironment {
+  if (value === undefined || value === '') return nodeEnv === 'development' || nodeEnv === 'test' ? 'loc' : 'prd';
+  if (Object.prototype.hasOwnProperty.call(FEATURE_CONFIG, value)) return value as FeatureEnvironment;
+  throw new Error(`Unknown feature environment "${value}"`);
+}
+
+export function checkedFeatureFlags(environment: string, config: unknown): FeatureFlagSet {
+  if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+    throw new Error(`Feature configuration of ${environment} is not an object`);
+  }
+  const entries = config as Record<string, unknown>;
+  for (const name of Object.keys(entries)) {
+    if (!(FEATURE_FLAG_NAMES as readonly string[]).includes(name)) {
+      throw new Error(`Feature configuration of ${environment} has the unknown switch ${name}`);
+    }
+  }
+  for (const name of FEATURE_FLAG_NAMES) {
+    if (typeof entries[name] !== 'boolean') {
+      throw new Error(`Feature configuration of ${environment} does not set ${name} to true or false`);
+    }
+  }
+  return { ...(entries as FeatureFlagSet) };
+}
+
+export const FEATURE_ENVIRONMENT: FeatureEnvironment = featureEnvironment(process.env.REACT_APP_FEATURE_ENV);
+
+// A copy, so a test that switches a flag never changes the configuration of an environment.
+export const FeatureFlags: FeatureFlagSet = checkedFeatureFlags(
+  FEATURE_ENVIRONMENT,
+  FEATURE_CONFIG[FEATURE_ENVIRONMENT],
+);

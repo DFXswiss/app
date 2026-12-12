@@ -1,9 +1,20 @@
+const fs = require('fs');
 const path = require('path');
 const webpack = require('webpack');
+const { toWalletHtml } = require('./scripts/wallet-html');
+const { applyTailwind4 } = require('./scripts/tailwind-postcss');
+const { applyMapLibreUrlRule } = require('./scripts/maplibre-url');
 const version = require('./package.json').version;
 const widgetVersion = version.split('.').slice(0, 2).join('.');
 
-module.exports = function override(config, env) {
+function publishMapWorker() {
+  const source = path.join(__dirname, 'node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs');
+  const target = path.join(__dirname, 'public/maplibre-gl-worker.mjs');
+  fs.copyFileSync(source, target);
+}
+
+function override(config, env) {
+  publishMapWorker();
   config.resolve.fallback = {
     ...config.resolve.fallback,
     stream: require.resolve('stream-browserify'),
@@ -47,6 +58,9 @@ module.exports = function override(config, env) {
     }
   }
 
+  // Tailwind CSS 4 instead of the PostCSS plugin react-scripts hard-wires (scripts/tailwind-postcss.js)
+  applyTailwind4(config);
+
   // add support for WASM
   const wasmExtensionRegExp = /\.wasm$/;
   config.resolve.extensions.push('.wasm');
@@ -62,9 +76,67 @@ module.exports = function override(config, env) {
     include: path.resolve(__dirname, 'src'),
     use: [{ loader: require.resolve('wasm-loader'), options: {} }],
   });
+
+  // MapLibre's worker URL stays a plain `new URL(e, "<file url>")` (scripts/maplibre-url.js)
+  applyMapLibreUrlRule(config);
+
   config.experiments = {
     asyncWebAssembly: true,
   };
 
+  // Some dependencies (e.g. @dfx.swiss/core) ship source maps that point at src/*.ts files they do
+  // not publish. source-map-loader then warns for every file, and with CI=true react-scripts turns
+  // those warnings into a failed build. Only these dependency source-map warnings are ignored.
+  config.ignoreWarnings = [
+    ...(config.ignoreWarnings || []),
+    { module: /node_modules/, message: /Failed to parse source map/ },
+  ];
+
+  // react-scripts builds src/service-worker.ts with workbox's InjectManifest in every production build. The widget
+  // runs on partner pages and registers no worker, so its build drops it. The app's worker reads the list of every
+  // file of the build (src/pwa/app-shell-worker.ts keeps only files of that list), so no file is left out for its
+  // size.
+  const workerIndex = config.plugins.findIndex((plugin) => plugin.constructor.name === 'InjectManifest');
+  if (env === 'production' && process.env.REACT_APP_PUBLIC_URL && process.env.CUSTOM_CHUNK_PATH) {
+    if (workerIndex >= 0) config.plugins.splice(workerIndex, 1);
+  } else if (env === 'production') {
+    if (workerIndex < 0) throw new Error('InjectManifest is missing from the app build');
+    config.plugins[workerIndex].config.maximumFileSizeToCacheInBytes = 1024 * 1024 * 1024;
+  }
+
+  // Production app documents under /wallet are served from wallet.html (see public/_redirects).
+  // The widget build and the dev server do not need it.
+  if (env === 'production' && !(process.env.REACT_APP_PUBLIC_URL && process.env.CUSTOM_CHUNK_PATH)) {
+    const htmlPlugin = config.plugins.find((plugin) => plugin.constructor.name === 'HtmlWebpackPlugin');
+    if (!htmlPlugin) throw new Error('HtmlWebpackPlugin is missing from the app build');
+    const HtmlWebpackPlugin = htmlPlugin.constructor;
+    config.plugins.push({
+      apply(compiler) {
+        compiler.hooks.compilation.tap('WalletHtmlPlugin', (compilation) => {
+          HtmlWebpackPlugin.getHooks(compilation).beforeEmit.tap('WalletHtmlPlugin', (data) => {
+            if (data.outputName === 'index.html') {
+              compilation.emitAsset('wallet.html', new webpack.sources.RawSource(toWalletHtml(data.html)));
+            }
+            return data;
+          });
+        });
+      },
+    });
+  }
+
   return config;
-};
+}
+
+// CRA's own pattern that leaves every file below node_modules untransformed. react-app-rewired appends the
+// `transformIgnorePatterns` of package.json to CRA's list instead of replacing it, so without this the exception there
+// (the ES modules of @dfx.swiss, @scure, @noble, ...) never applied, and a test could not load the real wallet packages.
+const CRA_NODE_MODULES_PATTERN = '[/\\\\]node_modules[/\\\\].+\\.(js|jsx|mjs|cjs|ts|tsx)$';
+
+function jest(config) {
+  config.transformIgnorePatterns = config.transformIgnorePatterns.filter(
+    (pattern) => pattern !== CRA_NODE_MODULES_PATTERN,
+  );
+  return config;
+}
+
+module.exports = { webpack: override, jest };

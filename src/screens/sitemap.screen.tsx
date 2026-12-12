@@ -1,5 +1,6 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { Link, useLocation } from 'react-router-dom';
+import { Feature, FeatureFlags } from 'src/config/feature-flags';
 import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { personalIbanOnlyParams } from 'src/util/personal-iban';
@@ -8,6 +9,8 @@ import { relativeUrl } from 'src/util/utils';
 interface PageEntry {
   path: string;
   label: string;
+  // listed only while this feature switch is on
+  feature?: Feature;
 }
 
 interface PageSection {
@@ -26,6 +29,7 @@ const sections: PageSection[] = [
       { path: '/login', label: 'Login' },
       { path: '/login/mail', label: 'Login (Mail)' },
       { path: '/login/wallet', label: 'Login (Wallet)' },
+      { path: '/wallet', label: 'Passkey login' },
       { path: '/connect', label: 'Connect' },
       { path: '/mail-login', label: 'Mail Login' },
       { path: '/account-merge', label: 'Add wallet address' },
@@ -97,6 +101,7 @@ const sections: PageSection[] = [
       { path: '/compliance/custody-orders', label: 'Custody Orders' },
       { path: '/compliance/recalls', label: 'Recalls' },
       { path: '/compliance/pending-chargebacks', label: 'Pending Chargebacks' },
+      { path: '/compliance/pending-merges', label: 'Pending Merges' },
       { path: '/compliance/mros', label: 'MROS Reports' },
       { path: '/compliance/mros/create', label: 'Create MROS Report' },
       { path: '/compliance/call-queues', label: 'Call Queues' },
@@ -109,12 +114,15 @@ const sections: PageSection[] = [
       { path: '/support/dashboard/create', label: 'Create Issue' },
       { path: '/notes', label: 'Notes' },
       { path: '/templates', label: 'Support Templates' },
+      { path: '/support/debug', label: 'Debug Query', feature: 'debugQuery' },
     ],
   },
   {
     title: 'RealUnit',
     pages: [
       { path: '/realunit', label: 'RealUnit' },
+      { path: '/realunit/treasury', label: 'Treasury' },
+      { path: '/realunit/insights', label: 'Insights' },
       { path: '/realunit/holders', label: 'Holders' },
       { path: '/realunit/quotes', label: 'Quotes' },
       { path: '/realunit/transactions', label: 'Transactions' },
@@ -131,6 +139,7 @@ const sections: PageSection[] = [
       { path: '/dashboard/financial/history/expenses', label: 'Expenses' },
       { path: '/dashboard/financial/liquidity', label: 'Liquidity' },
       { path: '/dashboard/financial/log-validity', label: 'Log Validity' },
+      { path: '/dashboard/financial/kundengelder', label: 'Kundengelder' },
     ],
   },
   {
@@ -144,10 +153,22 @@ const sections: PageSection[] = [
     ],
   },
   {
+    title: 'Partner',
+    pages: [{ path: '/partner/onboarding-fee', label: 'Partner Onboarding Fee' }],
+  },
+  {
     title: 'Admin',
-    pages: [{ path: '/sitemap', label: 'Sitemap' }],
+    pages: [
+      { path: '/sitemap', label: 'Sitemap' },
+      { path: '/admin/hardware-keys', label: 'Hardware keys', feature: 'staffHardwareKey' },
+      { path: '/hardware-key', label: 'Staff sign-in', feature: 'staffHardwareKey' },
+    ],
   },
 ];
+
+function isListed(page: PageEntry): boolean {
+  return page.feature === undefined || FeatureFlags[page.feature];
+}
 
 export default function SitemapScreen(): JSX.Element {
   useAdminGuard();
@@ -162,7 +183,7 @@ export default function SitemapScreen(): JSX.Element {
           <div key={section.title} className="bg-white rounded-lg shadow-sm p-4">
             <h2 className="text-dfxBlue-800 font-semibold text-base mb-3">{section.title}</h2>
             <ul className="space-y-1">
-              {section.pages.map((page) => (
+              {section.pages.filter(isListed).map((page) => (
                 <li key={page.path}>
                   <Link
                     to={relativeUrl({ path: page.path, params: personalIbanParams })}

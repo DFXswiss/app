@@ -16,7 +16,6 @@ if ! compose config --services | grep -qx tests; then
   exit 1
 fi
 
-build_tests_image
 log_info "Running e2e tests..."
 # Declares that every spec is in scope, which is what lets the coverage gate check that each route
 # was actually opened rather than merely claimed. A filtered run instead gets only the gate's
@@ -65,7 +64,8 @@ else
   # passed empty rather than merely left unset: compose.tests.yml forwards ${E2E_FULL_RUN:-}, so a
   # value exported by the calling shell would otherwise survive into the container and let a
   # filtered run declare itself complete. CI does not go through run.sh at all — the workflow sets
-  # E2E_FULL_RUN itself (see .github/workflows/e2e-stack.yml) — so this is a local/dev safety net,
+  # its shards and checks the route gate once over all of them (see .github/workflows/full-stack-e2e.yml) — so
+  # this is a local/dev safety net,
   # not part of the merge gate.
   log_info "Filter argument given: running a subset, so the route gate checks ownership only."
   E2E_FULL_RUN= compose run --rm tests "$@"

@@ -16,39 +16,11 @@ jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { SM: 'sm', MD: 'md', LG: 'lg' },
   IconColor: { GRAY: 'gray' },
   StyledLoadingSpinner: ({ size }: { size?: string }) => <div data-testid="loading-spinner" data-size={size} />,
-  StyledButton: ({ label, onClick, disabled }: { label: string; onClick?: () => void; disabled?: boolean }) => (
-    <button type="button" onClick={onClick} disabled={disabled}>
-      {label}
-    </button>
-  ),
-  StyledButtonWidth: { MIN: 'min', FULL: 'full' },
-  StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
   CopyButton: ({ onCopy }: { onCopy?: () => void }) => (
     <button type="button" data-testid="copy-button" onClick={onCopy}>
       copy
     </button>
   ),
-}));
-
-jest.mock('src/components/error-hint', () => ({
-  ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
-}));
-
-jest.mock('src/components/realunit/price-history-chart', () => ({
-  PriceHistoryChart: ({ onTimeframeChange }: { onTimeframeChange?: () => void }) => (
-    <button type="button" data-testid="price-history-chart" onClick={onTimeframeChange}>
-      chart
-    </button>
-  ),
-}));
-jest.mock('src/components/realunit/buy-volume-chart', () => ({
-  BuyVolumeChart: () => <div data-testid="buy-volume-chart" />,
-}));
-jest.mock('src/components/realunit/holder-count-chart', () => ({
-  HolderCountChart: () => <div data-testid="holder-count-chart" />,
-}));
-jest.mock('src/components/realunit/registration-funnel', () => ({
-  RegistrationFunnel: () => <div data-testid="registration-funnel" />,
 }));
 
 jest.mock('src/hooks/guard.hook', () => ({
@@ -75,13 +47,17 @@ jest.mock('src/contexts/realunit.context', () => ({
   useRealunitContext: () => mockContext,
 }));
 
+jest.mock('src/components/realunit/payouts-panel', () => ({
+  PayoutsPanel: () => <div data-testid="payouts-panel" />,
+}));
+
 jest.mock('src/util/utils', () => ({
   blankedAddress: (address: string) => address,
   formatSwissDateTimeWithSeconds: (value: string) => value,
 }));
 
 import { StrictMode } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import RealunitScreen from 'src/screens/realunit.screen';
 
 const HOLDER = {
@@ -118,6 +94,10 @@ const TX = {
   outputDate: '2026-01-17T10:00:00.000Z',
   userAddress: '0x1234567890abcdef1234567890abcdef12345678',
 };
+
+function renderScreen() {
+  return render(<RealunitScreen />);
+}
 
 function setContext(overrides: Record<string, unknown> = {}) {
   mockContext = {
@@ -162,18 +142,19 @@ describe('RealunitScreen', () => {
     setContext();
   });
 
-  it('calls the realunit guard on render', () => {
-    render(<RealunitScreen />);
+  it('calls the realunit guard on render and shows referral and bonus payouts', () => {
+    renderScreen();
     expect(mockUseRealunitGuard).toHaveBeenCalledWith();
+    expect(screen.getByTestId('payouts-panel')).toBeInTheDocument();
   });
 
   it('shows a large spinner when holders and tokenInfo are empty', () => {
     setContext({ holders: [], tokenInfo: undefined });
-    render(<RealunitScreen />);
+    renderScreen();
     expect(screen.getByTestId('loading-spinner')).toHaveAttribute('data-size', 'lg');
   });
 
-  it('fetches empty collections on mount and skips fetches when data already exists', () => {
+  it('fetches empty collections on mount and skips fetches when data already exists', async () => {
     setContext({
       holders: [],
       tokenInfo: TOKEN_INFO,
@@ -181,30 +162,31 @@ describe('RealunitScreen', () => {
       quotes: [],
       transactions: [],
     });
-    const { unmount } = render(<RealunitScreen />);
-    expect(mockFetchHolders).toHaveBeenCalled();
+    const { unmount } = renderScreen();
+    await waitFor(() => expect(mockFetchHolders).toHaveBeenCalled());
     expect(mockFetchTokenInfo).not.toHaveBeenCalled();
-    expect(mockFetchPriceHistory).toHaveBeenCalled();
+    expect(mockFetchPriceHistory).not.toHaveBeenCalled();
     expect(mockFetchQuotes).toHaveBeenCalled();
     expect(mockFetchTransactions).toHaveBeenCalled();
-    expect(mockFetchBuyVolume).toHaveBeenCalledWith('All');
-    expect(mockFetchHolderCount).toHaveBeenCalledWith('All');
-    expect(mockFetchRegistrationStats).toHaveBeenCalledWith('All');
+    expect(mockFetchBuyVolume).not.toHaveBeenCalled();
+    expect(mockFetchHolderCount).not.toHaveBeenCalled();
+    expect(mockFetchRegistrationStats).not.toHaveBeenCalled();
     unmount();
 
     jest.clearAllMocks();
     setContext();
-    render(<RealunitScreen />);
+    renderScreen();
     expect(mockFetchHolders).not.toHaveBeenCalled();
     expect(mockFetchTokenInfo).not.toHaveBeenCalled();
     expect(mockFetchQuotes).not.toHaveBeenCalled();
     expect(mockFetchTransactions).not.toHaveBeenCalled();
-    expect(mockFetchBuyVolume).toHaveBeenCalledWith('All');
-    expect(mockFetchHolderCount).toHaveBeenCalledWith('All');
-    expect(mockFetchRegistrationStats).toHaveBeenCalledWith('All');
+    expect(mockFetchPriceHistory).not.toHaveBeenCalled();
+    expect(mockFetchBuyVolume).not.toHaveBeenCalled();
+    expect(mockFetchHolderCount).not.toHaveBeenCalled();
+    expect(mockFetchRegistrationStats).not.toHaveBeenCalled();
   });
 
-  it('bootstraps lists and stats only once when StrictMode re-invokes effects', () => {
+  it('bootstraps lists only once when StrictMode re-invokes effects', async () => {
     setContext({
       holders: [],
       tokenInfo: undefined,
@@ -217,101 +199,55 @@ describe('RealunitScreen', () => {
         <RealunitScreen />
       </StrictMode>,
     );
-    expect(mockFetchHolders).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockFetchHolders).toHaveBeenCalledTimes(1));
     expect(mockFetchTokenInfo).toHaveBeenCalledTimes(1);
-    expect(mockFetchPriceHistory).toHaveBeenCalledTimes(1);
     expect(mockFetchQuotes).toHaveBeenCalledTimes(1);
     expect(mockFetchTransactions).toHaveBeenCalledTimes(1);
-    expect(mockFetchBuyVolume).toHaveBeenCalledTimes(1);
-    expect(mockFetchHolderCount).toHaveBeenCalledTimes(1);
-    expect(mockFetchRegistrationStats).toHaveBeenCalledTimes(1);
+    expect(mockFetchPriceHistory).not.toHaveBeenCalled();
+    expect(mockFetchBuyVolume).not.toHaveBeenCalled();
+    expect(mockFetchHolderCount).not.toHaveBeenCalled();
+    expect(mockFetchRegistrationStats).not.toHaveBeenCalled();
   });
 
-  it('shows stats error hints and loading spinners', () => {
-    setContext({
-      buyVolumeError: true,
-      holderCountError: true,
-      registrationError: true,
-    });
-    render(<RealunitScreen />);
-    expect(screen.getByText('Failed to load buy volume.')).toBeInTheDocument();
-    expect(screen.getByText('Failed to load holder count.')).toBeInTheDocument();
-    expect(screen.getByText('Failed to load registration stats.')).toBeInTheDocument();
-  });
-
-  it('shows medium spinners while stats are loading without data', () => {
-    setContext({
-      buyVolumeLoading: true,
-      buyVolume: [],
-      holderCountLoading: true,
-      holderCount: [],
-      registrationLoading: true,
-      registrationStats: undefined,
-    });
-    render(<RealunitScreen />);
-    expect(screen.getAllByTestId('loading-spinner').some((el) => el.getAttribute('data-size') === 'md')).toBe(true);
-    expect(screen.queryByTestId('buy-volume-chart')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('holder-count-chart')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('registration-funnel')).not.toBeInTheDocument();
-  });
-
-  it('keeps stats charts visible while a timeframe refetch is loading', () => {
-    setContext({
-      buyVolumeLoading: true,
-      buyVolume: [{ timestamp: '2026-08-01T00:00:00.000Z', chf: 10, shares: 5, priceChf: 2 }],
-      holderCountLoading: true,
-      holderCount: [{ timestamp: '2026-08-01T00:00:00.000Z', holders: 3 }],
-      registrationLoading: true,
-      registrationStats: {
-        snapshot: {
-          completed: 1,
-          manualReview: 0,
-          confirmed: 1,
-          usersActive: 1,
-          usersNa: 0,
-          usersBlocked: 0,
-          usersDeleted: 0,
-        },
-        series: [{ timestamp: '2026-08-01T00:00:00.000Z', registered: 1, confirmed: 1 }],
-      },
-    });
-    render(<RealunitScreen />);
-    expect(screen.getByTestId('buy-volume-chart')).toBeInTheDocument();
-    expect(screen.getByTestId('holder-count-chart')).toBeInTheDocument();
-    expect(screen.getByTestId('registration-funnel')).toBeInTheDocument();
-    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
-  });
-
-  it('does not render the registration funnel when stats failed without a snapshot', () => {
-    setContext({
-      registrationError: true,
-      registrationStats: undefined,
-      registrationLoading: false,
-    });
-    render(<RealunitScreen />);
-    expect(screen.queryByTestId('registration-funnel')).not.toBeInTheDocument();
-    expect(screen.getByText('Failed to load registration stats.')).toBeInTheDocument();
-  });
-
-  it('shows token overview, totalCount fallback, price-history error, and support/compliance links', () => {
-    setContext({ totalCount: undefined, priceHistoryError: true });
-    render(<RealunitScreen />);
+  it('shows token overview, totalCount fallback and timestamp', () => {
+    setContext({ totalCount: undefined });
+    renderScreen();
     expect(screen.getByText('Holders')).toBeInTheDocument();
     expect(screen.getByText('0')).toBeInTheDocument();
     expect(screen.getByText('1,000')).toBeInTheDocument();
     expect(screen.getByText(/2,000 REALU/)).toBeInTheDocument();
-    expect(screen.getByTestId('error-hint')).toHaveTextContent('Failed to load price history.');
-    fireEvent.click(screen.getByRole('button', { name: 'RealUnit Support' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/realunit/support');
-    fireEvent.click(screen.getByRole('button', { name: 'RealUnit Compliance' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/realunit/compliance');
-    fireEvent.click(screen.getByTestId('price-history-chart'));
-    expect(mockFetchPriceHistory).toHaveBeenCalled();
+    expect(screen.getByText('2026-01-02T00:00:00.000Z')).toBeInTheDocument();
+  });
+
+  // The public holder list and token info answer only while the API has realUnit on; for DFX internal staff with
+  // realUnit off they fail and the overview shows them as not available instead of an error or an endless spinner.
+  it('shows the holder count and the top holders as not available when the holder list fails', () => {
+    setContext({ holders: [], holdersError: true });
+    renderScreen();
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Not available')).toHaveLength(2);
+    expect(screen.getByText('1,000')).toBeInTheDocument();
+  });
+
+  it('shows shares and total supply as not available when the token info fails', () => {
+    setContext({ tokenInfo: undefined, tokenInfoError: true });
+    renderScreen();
+    expect(screen.getAllByText('Not available')).toHaveLength(2);
+    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.queryByText('Timestamp')).not.toBeInTheDocument();
+  });
+
+  it('shows the overview with every public figure not available, not the spinner, when both fail', () => {
+    setContext({ holders: [], tokenInfo: undefined, holdersError: true, tokenInfoError: true });
+    renderScreen();
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Not available')).toHaveLength(4);
+    expect(screen.getByText('Pending Transactions', { selector: 'h2' })).toBeInTheDocument();
   });
 
   it('shows the medium spinner while token info is loading', () => {
     setContext({ isLoading: true, tokenInfo: undefined, holders: [HOLDER] });
-    render(<RealunitScreen />);
+    renderScreen();
     expect(screen.getByTestId('loading-spinner')).toHaveAttribute('data-size', 'md');
     expect(screen.queryByText('Overview')).not.toBeInTheDocument();
   });
@@ -325,14 +261,18 @@ describe('RealunitScreen', () => {
         { address: '0xdddddddddddddddddddddddddddddddddddddddd', balance: '4', percentage: 0.4 },
       ],
     });
-    render(<RealunitScreen />);
+    renderScreen();
     const holderButton = screen.getAllByRole('button').find((b) => b.textContent?.includes('0xabcd'));
     if (!holderButton) {
       throw new Error('holder address button missing');
     }
     fireEvent.click(holderButton);
     expect(mockNavigate).toHaveBeenCalledWith(`/realunit/user/${encodeURIComponent(HOLDER.address)}`);
-    fireEvent.click(screen.getAllByTestId('copy-button')[0]);
+    const holderRow = holderButton.closest('tr');
+    if (!holderRow) {
+      throw new Error('holder row missing');
+    }
+    fireEvent.click(within(holderRow).getByTestId('copy-button'));
     expect(mockCopy).toHaveBeenCalledWith(HOLDER.address);
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(mockNavigate).toHaveBeenCalledWith('/realunit/holders');
@@ -352,7 +292,7 @@ describe('RealunitScreen', () => {
         },
       ],
     });
-    render(<RealunitScreen />);
+    renderScreen();
     expect(screen.getAllByText('Address').length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText('User')).not.toBeInTheDocument();
     expect(screen.getByText('Name')).toBeInTheDocument();
@@ -370,13 +310,13 @@ describe('RealunitScreen', () => {
 
   it('shows dashes when pending quote userAddress and userName are missing', () => {
     setContext({ quotes: [{ ...QUOTE, userAddress: undefined, userName: undefined, amount: undefined }] });
-    render(<RealunitScreen />);
+    renderScreen();
     expect(screen.getAllByText('-').length).toBeGreaterThanOrEqual(2);
   });
 
   it('shows empty pending copy and a small spinner while quotes load', () => {
     setContext({ quotes: [], quotesLoading: true });
-    render(<RealunitScreen />);
+    renderScreen();
     expect(screen.getByTestId('loading-spinner')).toHaveAttribute('data-size', 'sm');
   });
 
@@ -385,7 +325,7 @@ describe('RealunitScreen', () => {
       quotes: [{ ...QUOTE, deactivatedAt: '2026-02-02T12:00:00.000Z' }],
       quotesLoading: false,
     });
-    render(<RealunitScreen />);
+    renderScreen();
     expect(screen.getByText('No pending transactions found')).toBeInTheDocument();
   });
 
@@ -398,7 +338,7 @@ describe('RealunitScreen', () => {
         { ...QUOTE, id: 4, userId: 4, userName: 'D' },
       ],
     });
-    render(<RealunitScreen />);
+    renderScreen();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(mockNavigate).toHaveBeenCalledWith('/realunit/quotes');
   });
@@ -411,7 +351,7 @@ describe('RealunitScreen', () => {
         { ...TX, id: 2, type: 'Other' },
       ],
     });
-    render(<RealunitScreen />);
+    renderScreen();
     expect(screen.getByText('Sell')).toBeInTheDocument();
     expect(screen.getByText('Other')).toBeInTheDocument();
     expect(screen.getByText('-')).toBeInTheDocument();
@@ -421,13 +361,13 @@ describe('RealunitScreen', () => {
 
   it('shows empty received copy and a small spinner while transactions load', () => {
     setContext({ transactions: [], transactionsLoading: true, quotes: [QUOTE] });
-    render(<RealunitScreen />);
+    renderScreen();
     expect(screen.getByTestId('loading-spinner')).toHaveAttribute('data-size', 'sm');
   });
 
   it('shows empty received copy when there are no transactions', () => {
     setContext({ transactions: [], transactionsLoading: false });
-    render(<RealunitScreen />);
+    renderScreen();
     expect(screen.getByText('No received transactions found')).toBeInTheDocument();
   });
 
@@ -441,7 +381,7 @@ describe('RealunitScreen', () => {
         { ...TX, id: 4 },
       ],
     });
-    render(<RealunitScreen />);
+    renderScreen();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(mockNavigate).toHaveBeenCalledWith('/realunit/transactions');
   });
@@ -455,15 +395,15 @@ describe('RealunitScreen', () => {
       ],
       transactions: [],
     });
-    render(<RealunitScreen />);
+    renderScreen();
     expect(screen.getByText('Buy')).toBeInTheDocument();
     expect(screen.getByText('Sell')).toBeInTheDocument();
     expect(screen.getByText('Swap')).toBeInTheDocument();
   });
 
-  it('fetches tokenInfo on mount when it is missing and holders already exist', () => {
+  it('fetches tokenInfo on mount when it is missing and holders already exist', async () => {
     setContext({ tokenInfo: undefined, holders: [HOLDER], isLoading: false });
-    render(<RealunitScreen />);
-    expect(mockFetchTokenInfo).toHaveBeenCalled();
+    renderScreen();
+    await waitFor(() => expect(mockFetchTokenInfo).toHaveBeenCalled());
   });
 });

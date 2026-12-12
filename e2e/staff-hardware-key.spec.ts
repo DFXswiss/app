@@ -1,0 +1,533 @@
+import { expect, imagesLoaded, Page, Route, test } from './visual/fixtures';
+
+/**
+ * Handbook baselines: the hardware-key gate in front of the staff areas and the admin page of the staff YubiKeys.
+ *
+ * Routes: /compliance (as the example of a staff area behind the gate), /sitemap (renewal over an open screen),
+ * /admin/hardware-keys.
+ *
+ * Every API answer, the local signing helper (http://127.0.0.1:48217) and the WebAuthn answers of the browser are
+ * SYNTHETIC: the spec answers them with page.route(...) and a stub of navigator.credentials only to bring each screen
+ * into the state it photographs. It proves nothing about the API; the real test of the functions is
+ * e2e-stack/specs/hardware-key.spec.ts.
+ */
+
+const STAFF_ACCOUNT = 9001;
+const FINGERPRINT = 'SHA256:q3H7Vb2kTq9N0yJm4sXcW1zLr8Pf6EaGd5UuKo2iBhY';
+const OTHER_FINGERPRINT = 'SHA256:Zx9Lm2Qp7Rt4Vw1Ny6Bc3Df8Gh5Jk0Ls2Ae4Io6Uy8T';
+const HELPER = 'http://127.0.0.1:48217';
+
+type KeyState = 'None' | 'Pending' | 'Active' | 'Rejected' | 'Revoked';
+type Path = 'Piv' | 'WebAuthn';
+
+interface Scenario {
+  keyState?: KeyState;
+  paths?: Path[]; // the paths of the active keys (default: Piv)
+  helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'deny-sign';
+  webAuthn?: 'ok' | 'pending' | 'cancel' | 'missing'; // the browser's answer to navigator.credentials
+  challenge?: number; // HTTP status of the login challenge
+  enroll?: number; // HTTP status of the registration through the helper
+  webAuthnRegister?: number; // HTTP status of the WebAuthn registration
+  keyList?: number; // HTTP status of the admin key list
+  approve?: number; // HTTP status of the approval
+  challengeCode?: string; // code of a refused login challenge
+  enrollCode?: string; // code of a refused registration
+  verifyCode?: string; // code of a refused verification (HTTP 401)
+  verifyStatus?: number; // HTTP status of a refused verification
+}
+
+function jwt(claims: Record<string, unknown>): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: STAFF_ACCOUNT,
+    user: STAFF_ACCOUNT,
+    ...claims,
+  })}.synthetic`;
+}
+
+const inSeconds = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
+const pendingToken = () => jwt({ role: 'Account', hardwareKeyUser: STAFF_ACCOUNT, exp: inSeconds(600) });
+const provenAdminToken = (seconds: number) => jwt({ role: 'Admin', hardwareKey: 1, exp: inSeconds(seconds) });
+
+async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
+  await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+}
+
+const staffKeys = {
+  Pending: [
+    {
+      id: 11,
+      userDataId: 4101,
+      name: 'Test Compliance',
+      mail: 'compliance@example.com',
+      fingerprint: FINGERPRINT,
+      publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticPendingKey',
+      serial: 31234567,
+      firmware: '5.7.1',
+      status: 'Pending',
+      path: 'Piv',
+      created: '2026-12-06T08:15:00.000Z',
+    },
+  ],
+  Active: [
+    {
+      id: 7,
+      userDataId: 4102,
+      name: 'Test Support',
+      mail: 'support@example.com',
+      fingerprint: OTHER_FINGERPRINT,
+      publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticActiveKey',
+      serial: 31234001,
+      firmware: '5.7.2',
+      status: 'Active',
+      path: 'Piv',
+      created: '2026-11-20T09:00:00.000Z',
+      lastUsed: '2026-12-06T07:45:00.000Z',
+    },
+  ],
+};
+
+// the answers of the admin key list per status (a WebAuthn key has no serial and no firmware)
+type KeyLists = Record<'Pending' | 'Active', Record<string, unknown>[]>;
+
+// The browser's WebAuthn as the scenario needs it: a stub of navigator.credentials, installed before the page runs
+async function installSyntheticWebAuthn(page: Page, mode: Scenario['webAuthn']): Promise<void> {
+  await page.addInitScript((answer) => {
+    if (answer === 'missing') {
+      Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: undefined });
+      return;
+    }
+    const buffer = () => new Uint8Array([1, 2, 3]).buffer;
+    const reply = () => {
+      if (answer === 'pending') return new Promise(() => undefined);
+      if (answer === 'cancel') return Promise.reject(new DOMException('cancelled', 'NotAllowedError'));
+      return Promise.resolve({
+        rawId: buffer(),
+        response: {
+          clientDataJSON: buffer(),
+          attestationObject: buffer(),
+          authenticatorData: buffer(),
+          signature: buffer(),
+        },
+      });
+    };
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create: reply, get: reply } });
+  }, mode ?? 'ok');
+}
+
+async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyLists = staffKeys): Promise<void> {
+  const keyState = scenario.keyState ?? 'Active';
+  const paths = keyState === 'Active' ? (scenario.paths ?? ['Piv']) : [];
+
+  await installSyntheticWebAuthn(page, scenario.webAuthn);
+
+  await page.route('**/v1/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+
+    if (method === 'GET' && path === '/v1/auth/hardwareKey/status') {
+      return fulfillJson(route, {
+        required: true,
+        keyState,
+        fingerprint: keyState === 'None' ? undefined : FINGERPRINT,
+        proven: false,
+        paths,
+        nextStep: paths.length ? 'Login' : 'Register',
+      });
+    }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey/challenge') {
+      if (scenario.challenge && scenario.challenge !== 201) {
+        const body = { statusCode: scenario.challenge, message: 'synthetic', code: scenario.challengeCode };
+        return fulfillJson(route, body, scenario.challenge);
+      }
+      return fulfillJson(route, {
+        challenge: 'synthetic-challenge',
+        message: 'synthetic message',
+        namespace: 'login@api.dfx.swiss',
+        expiry: new Date(Date.now() + 60_000).toISOString(),
+      });
+    }
+    const verifyPaths = ['/v1/auth/hardwareKey/verify', '/v1/auth/hardwareKey/webAuthn/verify'];
+    if (method === 'POST' && verifyPaths.includes(path)) {
+      if (scenario.verifyCode) {
+        const status = scenario.verifyStatus ?? 401;
+        return fulfillJson(route, { statusCode: status, message: 'synthetic', code: scenario.verifyCode }, status);
+      }
+      return fulfillJson(route, { accessToken: provenAdminToken(12 * 3600) });
+    }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey/enrollment/challenge') {
+      return fulfillJson(route, {
+        challenge: 'synthetic-enrollment',
+        message: 'synthetic enrollment message',
+        namespace: 'enrollment@api.dfx.swiss',
+        expiry: new Date(Date.now() + 60_000).toISOString(),
+      });
+    }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey') {
+      if (scenario.enroll && scenario.enroll !== 201) {
+        const body = { statusCode: scenario.enroll, message: 'synthetic', code: scenario.enrollCode };
+        return fulfillJson(route, body, scenario.enroll);
+      }
+      return fulfillJson(route, { ...staffKeys.Active[0], userDataId: STAFF_ACCOUNT });
+    }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey/webAuthn/registration/options') {
+      return fulfillJson(route, {
+        challenge: 'AQID',
+        rp: { id: 'localhost', name: 'DFX' },
+        user: { id: 'BAUG', name: `DFX staff ${STAFF_ACCOUNT}`, displayName: `DFX staff ${STAFF_ACCOUNT}` },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -8 },
+          { type: 'public-key', alg: -7 },
+        ],
+        timeout: 60000,
+        attestation: 'direct',
+        authenticatorSelection: { authenticatorAttachment: 'cross-platform', userVerification: 'discouraged' },
+        excludeCredentials: [],
+      });
+    }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey/webAuthn/registration') {
+      if (scenario.webAuthnRegister && scenario.webAuthnRegister !== 201) {
+        const body = { statusCode: scenario.webAuthnRegister, message: 'synthetic', code: scenario.enrollCode };
+        return fulfillJson(route, body, scenario.webAuthnRegister);
+      }
+      return fulfillJson(route, { key: staffKeys.Active[0], accessToken: provenAdminToken(12 * 3600) });
+    }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey/webAuthn/challenge') {
+      return fulfillJson(route, {
+        challenge: 'CgsM',
+        rpId: 'localhost',
+        allowCredentials: [{ type: 'public-key', id: 'BwgJ' }],
+        userVerification: 'discouraged',
+        timeout: 60000,
+      });
+    }
+    if (method === 'GET' && path === '/v1/hardwareKey') {
+      if (scenario.keyList) return fulfillJson(route, { statusCode: scenario.keyList }, scenario.keyList);
+      return fulfillJson(route, keys[url.searchParams.get('status') as 'Pending' | 'Active'] ?? []);
+    }
+    if (method === 'PUT' && /^\/v1\/hardwareKey\/\d+\/(approve|reject|revoke)$/.test(path)) {
+      const status = scenario.approve ?? 200;
+      return fulfillJson(route, status === 200 ? {} : { statusCode: status, message: 'synthetic' }, status);
+    }
+    if (
+      method === 'GET' &&
+      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(path)
+    ) {
+      return fulfillJson(route, []);
+    }
+    if (method === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+
+    return fulfillJson(route, { statusCode: 404, message: 'Not part of this synthetic test' }, 404);
+  });
+
+  await page.route('**/v2/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === 'GET' && path === '/v2/user') {
+      return fulfillJson(route, {
+        id: STAFF_ACCOUNT,
+        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+        addresses: [],
+        kyc: { level: 50, status: 'Completed' },
+        language: { id: 1, name: 'German', symbol: 'DE' },
+      });
+    }
+    return fulfillJson(route, { statusCode: 404, message: 'Not part of this synthetic test' }, 404);
+  });
+
+  await page.route(`${HELPER}/**`, async (route) => {
+    if (scenario.helper === 'down') return route.abort('connectionrefused');
+    const path = new URL(route.request().url()).pathname;
+    // a helper that does not answer yet keeps the busy screen up for the screenshot
+    if (scenario.helper === 'slow-status' && path === '/status') return new Promise<void>(() => undefined);
+    if (path === '/status') {
+      return fulfillJson(route, {
+        version: '1.0.0',
+        keyPresent: scenario.helper !== 'no-key',
+        publicKey: scenario.helper === 'no-key' ? undefined : 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticKey',
+        fingerprint:
+          scenario.helper === 'no-key' ? undefined : scenario.helper === 'other-key' ? OTHER_FINGERPRINT : FINGERPRINT,
+      });
+    }
+    if (path === '/sign' && scenario.helper === 'deny-sign') return fulfillJson(route, { error: 'refused' }, 403);
+    if (path === '/sign') return fulfillJson(route, { signature: '-----BEGIN SSH SIGNATURE-----\nsynthetic' });
+    if (path === '/attestation') {
+      return fulfillJson(route, {
+        publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticKey',
+        attestation: '-----BEGIN CERTIFICATE-----\nsynthetic',
+        attestationIntermediate: '-----BEGIN CERTIFICATE-----\nsynthetic',
+      });
+    }
+    return fulfillJson(route, {}, 404);
+  });
+}
+
+// opens a staff area behind the gate; the gate starts by itself and lands on the screen the heading names
+async function openGate(page: Page, scenario: Scenario, heading: string): Promise<void> {
+  await installSyntheticApi(page, scenario);
+  await page.goto(`/compliance?session=${pendingToken()}`);
+  await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  // The header logo arrives after the first paint; a gate run took shot 01 without it.
+  await imagesLoaded(page);
+  await expect(page).toHaveScreenshot(name, { fullPage: true });
+}
+
+const CONFIRM = 'Mit deinem YubiKey bestätigen';
+const WEBAUTHN: Scenario = { helper: 'down', paths: ['WebAuthn'] };
+
+test.describe('Staff hardware-key gate', () => {
+  test.use({ timezoneId: 'Europe/Zurich', locale: 'de-CH' });
+
+  test('01 without the DFX YubiKey app, the gate asks for a touch of the YubiKey', async ({ page }) => {
+    await openGate(page, WEBAUTHN, CONFIRM);
+    await expect(page.getByRole('heading', { name: CONFIRM })).toBeFocused();
+    await shot(page, 'hardware-key-01-confirm.png');
+  });
+
+  // adding a key is always free: a key set up for the DFX YubiKey app only is no dead end, this browser adds the
+  // YubiKey with one touch
+  test('02 the YubiKey is set up for the DFX YubiKey app only: this browser adds it', async ({ page }) => {
+    await openGate(page, { helper: 'down' }, 'Deinen YubiKey hinzufügen');
+    const text = page.getByText('Dein YubiKey ist für diesen Browser noch nicht hinzugefügt.', { exact: false });
+    await expect(text).toBeVisible();
+    await shot(page, 'hardware-key-02-register-browser.png');
+  });
+
+  test('03 no YubiKey plugged in', async ({ page }) => {
+    await openGate(page, { helper: 'no-key' }, 'Stecke deinen YubiKey ein');
+    await shot(page, 'hardware-key-03-key-missing.png');
+  });
+
+  test('04 no key registered: add this YubiKey with one touch', async ({ page }) => {
+    await openGate(page, { keyState: 'None', helper: 'down' }, 'Deinen YubiKey hinzufügen');
+    await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toBeVisible();
+    await shot(page, 'hardware-key-04-register.png');
+  });
+
+  test('05 the browser waits for the touch', async ({ page }) => {
+    await openGate(page, { ...WEBAUTHN, webAuthn: 'pending' }, CONFIRM);
+    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
+    await expect(page.getByRole('heading', { name: 'Berühre deinen YubiKey' })).toBeVisible();
+    await shot(page, 'hardware-key-05-touch.png');
+  });
+
+  test('06 the touch was cancelled', async ({ page }) => {
+    await openGate(page, { ...WEBAUTHN, webAuthn: 'cancel' }, CONFIRM);
+    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
+    await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
+    await shot(page, 'hardware-key-06-cancelled.png');
+  });
+
+  test('07 a security key that is no genuine YubiKey', async ({ page }) => {
+    await openGate(
+      page,
+      { keyState: 'None', helper: 'down', webAuthnRegister: 400, enrollCode: 'HardwareKeyAttestationInvalid' },
+      'Deinen YubiKey hinzufügen',
+    );
+    await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
+    await expect(page.getByRole('heading', { name: 'Das ist kein echter YubiKey' })).toBeVisible();
+    await shot(page, 'hardware-key-07-not-yubikey.png');
+  });
+
+  test('08 neither the DFX YubiKey app nor the browser can confirm', async ({ page }) => {
+    await openGate(page, { helper: 'down', webAuthn: 'missing' }, 'Dieser Browser kann deinen YubiKey nicht verwenden');
+    await shot(page, 'hardware-key-08-unsupported.png');
+  });
+
+  test('09 another YubiKey than the registered one is plugged in', async ({ page }) => {
+    await openGate(
+      page,
+      // a YubiKey of another account: not a key of this one, and the helper cannot add it (registered already)
+      {
+        helper: 'other-key',
+        verifyCode: 'HardwareKeyNotRegistered',
+        verifyStatus: 403,
+        enroll: 409,
+        enrollCode: 'HardwareKeyAlreadyRegistered',
+      },
+      'Das ist nicht dein registrierter YubiKey',
+    );
+    await shot(page, 'hardware-key-09-wrong-key.png');
+  });
+
+  test('10 the sign-in ran out', async ({ page }) => {
+    await openGate(page, { challenge: 401 }, 'Bitte melde dich erneut an');
+    await expect(page.getByRole('button', { name: 'Erneut anmelden' })).toBeVisible();
+    await shot(page, 'hardware-key-10-session-expired.png');
+  });
+
+  test('11 network or API error', async ({ page }) => {
+    await openGate(page, { challenge: 500 }, 'Verbindungsproblem');
+    await shot(page, 'hardware-key-11-error.png');
+  });
+
+  test('12 the registration through the DFX YubiKey app was refused', async ({ page }) => {
+    await openGate(
+      page,
+      { keyState: 'None', enroll: 400, enrollCode: 'HardwareKeyMismatch' },
+      'Der YubiKey konnte nicht registriert werden',
+    );
+    await shot(page, 'hardware-key-12-registration-error.png');
+  });
+
+  test('14 the check runs by itself, without a click', async ({ page }) => {
+    await openGate(page, { helper: 'slow-status' }, 'Dein YubiKey wird geprüft');
+    await shot(page, 'hardware-key-14-working.png');
+  });
+
+  test('16 the menu of a staff account that still needs its YubiKey leads to the staff sign-in', async ({ page }) => {
+    await openGate(page, WEBAUTHN, CONFIRM);
+    await page.getByRole('button', { name: 'Menü öffnen' }).click();
+    await expect(page.getByText('Mitarbeiter-Anmeldung', { exact: true }).last()).toBeVisible();
+    await shot(page, 'hardware-key-16-menu-staff-sign-in.png');
+  });
+
+  test('18 the account may not use the staff area', async ({ page }) => {
+    await openGate(
+      page,
+      { challenge: 403, challengeCode: 'HardwareKeyUserInactive' },
+      'Der Mitarbeiterbereich ist für dein Konto nicht verfügbar',
+    );
+    await shot(page, 'hardware-key-18-blocked.png');
+  });
+
+  test('19 the API refuses the signature', async ({ page }) => {
+    await openGate(
+      page,
+      { verifyCode: 'HardwareKeySignatureInvalid' },
+      'Die Anmeldung mit deinem YubiKey hat nicht geklappt',
+    );
+    await shot(page, 'hardware-key-19-signature-refused.png');
+  });
+
+  test('20 the DFX YubiKey app refuses to sign', async ({ page }) => {
+    await openGate(page, { helper: 'deny-sign' }, 'Die DFX-YubiKey-App hat die Anfrage abgelehnt');
+    await shot(page, 'hardware-key-20-helper-denied.png');
+  });
+
+  test('21 the touched YubiKey is not a key of the account (WebAuthn)', async ({ page }) => {
+    await openGate(page, { ...WEBAUTHN, verifyCode: 'HardwareKeyNotRegistered', verifyStatus: 403 }, CONFIRM);
+    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
+    await expect(page.getByRole('heading', { name: 'Das ist nicht dein registrierter YubiKey' })).toBeVisible();
+    await expect(page.getByText('Der YubiKey, den du berührt hast,', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toBeVisible();
+    await shot(page, 'hardware-key-21-webauthn-wrong-key.png');
+  });
+
+  test('22 the touch of a registration was cancelled: "Try again" adds the YubiKey', async ({ page }) => {
+    await openGate(page, { keyState: 'None', helper: 'down', webAuthn: 'cancel' }, 'Deinen YubiKey hinzufügen');
+    await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
+    await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toHaveCount(0);
+    await shot(page, 'hardware-key-22-cancelled-registration.png');
+  });
+
+  // the already-registered screen exists in the WebAuthn fallback only: on the helper path a YubiKey registered
+  // already leads to the wrong-key screen (09)
+  test('23 the touched YubiKey is registered already (WebAuthn)', async ({ page }) => {
+    await openGate(
+      page,
+      { keyState: 'None', helper: 'down', webAuthnRegister: 409, enrollCode: 'HardwareKeyAlreadyRegistered' },
+      'Deinen YubiKey hinzufügen',
+    );
+    await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
+    await expect(page.getByRole('heading', { name: 'Dieser YubiKey ist bereits registriert' })).toBeVisible();
+    await expect(page.getByText('Wenn dieser YubiKey dein registrierter ist,', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-23-already-registered-webauthn.png');
+  });
+
+  test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
+    await installSyntheticApi(page, WEBAUTHN);
+    await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
+    await expect(page.getByRole('heading', { name: CONFIRM })).toBeVisible();
+    await expect(page.getByText('Deine YubiKey-Bestätigung läuft bald ab.', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-13-renewal.png');
+  });
+});
+
+test.describe('Admin page of the staff YubiKeys', () => {
+  test.use({ timezoneId: 'Europe/Zurich', locale: 'de-CH' });
+
+  async function openAdmin(page: Page, keys: KeyLists = staffKeys, scenario: Scenario = {}): Promise<void> {
+    await installSyntheticApi(page, scenario, keys);
+    await page.goto(`/admin/hardware-keys?session=${provenAdminToken(12 * 3600)}`);
+    if (!scenario.keyList) await expect(page.getByRole('heading', { name: 'Warten auf Freigabe' })).toBeVisible();
+  }
+
+  test('06 the lists cannot be loaded', async ({ page }) => {
+    await openAdmin(page, staffKeys, { keyList: 500 });
+    await expect(page.getByText('Die Hardware-Schlüssel konnten nicht geladen werden.')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-06-load-failed.png');
+  });
+
+  test('07 a change cannot be saved', async ({ page }) => {
+    await openAdmin(page, staffKeys, { approve: 500 });
+    await page.getByRole('button', { name: 'Freigeben', exact: true }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Freigeben', exact: true }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-07-save-failed.png');
+  });
+
+  test('08 the admin menu links the hardware keys', async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole('button', { name: 'Menü öffnen' }).click();
+    await expect(page.getByText('Hardware-Schlüssel', { exact: true }).last()).toBeVisible();
+    await shot(page, 'hardware-keys-admin-08-menu.png');
+  });
+
+  test('01 pending and active keys', async ({ page }) => {
+    await openAdmin(page);
+    await expect(page.getByText('Test Compliance')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-01-lists.png');
+  });
+
+  test('02 approval names the person and the code', async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole('button', { name: 'Freigeben', exact: true }).first().click();
+    await expect(page.getByText('Diesen YubiKey freigeben?')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-02-approve.png');
+  });
+
+  test('03 rejection names the person and the code', async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole('button', { name: 'Ablehnen', exact: true }).first().click();
+    await expect(page.getByText('Diesen YubiKey ablehnen?')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-03-reject.png');
+  });
+
+  test('04 revocation of an active key', async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole('button', { name: 'Sperren', exact: true }).first().click();
+    await expect(page.getByText('Diesen Schlüssel sperren?')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-04-revoke.png');
+  });
+
+  test('05 no keys', async ({ page }) => {
+    await openAdmin(page, { Pending: [], Active: [] });
+    await expect(page.getByText('Kein YubiKey wartet auf Freigabe.')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-05-empty.png');
+  });
+
+  test('09 an active WebAuthn key next to a helper key', async ({ page }) => {
+    // a WebAuthn credential carries no serial and no firmware
+    const webAuthnKey = {
+      id: 8,
+      userDataId: 4103,
+      name: 'Test RealUnit',
+      mail: 'realunit@example.com',
+      fingerprint: 'SHA256:Wb4Kx8Nq2Lr6Tz0Vy3Pc7Hd1Jm5Fs9Ag2Eo4Iu6Ry8Q',
+      publicKey: 'webauthn-es256 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESyntheticWebAuthnKey',
+      status: 'Active',
+      path: 'WebAuthn',
+      created: '2026-12-05T10:30:00.000Z',
+      lastUsed: '2026-12-06T08:05:00.000Z',
+    };
+    await openAdmin(page, { Pending: [], Active: [...staffKeys.Active, webAuthnKey] });
+    await expect(page.getByText('Browser (WebAuthn)')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-09-webauthn.png');
+  });
+});

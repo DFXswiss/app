@@ -1,0 +1,296 @@
+import {
+  SpinnerSize,
+  StyledButton,
+  StyledButtonColor,
+  StyledButtonWidth,
+  StyledLoadingSpinner,
+} from '@dfx.swiss/react-components';
+import { PropsWithChildren, ReactNode, useEffect, useRef } from 'react';
+import { FeatureFlags } from 'src/config/feature-flags';
+import { useSettingsContext } from 'src/contexts/settings.context';
+import { HardwareKeyGate as Gate, HardwareKeyGateStep, useHardwareKeyGate } from 'src/hooks/hardware-key-gate.hook';
+import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import { HardwareKeyIllustration } from './hardware-key-illustration';
+
+const NS = 'screens/hardware-key';
+
+// Switch staffHardwareKey on: while the API requires the hardware-key proof (or the session's role is in proofFor), a
+// staff screen opens after the proof, and also when a later hardware-key call answers that this session needs no proof
+// (HardwareKeyNotRequired, e.g. a user who lost the covered role). A staff session without a proof first waits for the
+// status answer; the screen opens once it says no proof is needed or the status route answers 404 (an API without the
+// hardware-key routes). It opens at once, without a request, only for a proven token, a token the API cleared before,
+// a non-staff session or no session; an expired staff token gets the session-expired step. While the
+// proof is pending the gate shows one guided screen per state, with the next step and without a dead end. When the
+// proof runs out while the screen is open, the screen stays mounted (hidden) behind the gate, so the person continues
+// where they were.
+// proofFor: roles that need the proof on this screen even while the API does not require it yet.
+// Switch staffHardwareKey off: the screen opens at once, without a request to the hardware-key routes or the helper,
+// without proofFor, and without the gate's wait for the wallet and its session-expired step.
+export function HardwareKeyGate({ children, proofFor }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
+  if (!FeatureFlags.staffHardwareKey) return <OpenContent>{children}</OpenContent>;
+  return <ProofGate proofFor={proofFor}>{children}</ProofGate>;
+}
+
+function OpenContent({ children }: PropsWithChildren): JSX.Element {
+  return (
+    <div style={{ display: 'contents' }} data-testid="hardware-key-gate-content">
+      {children}
+    </div>
+  );
+}
+
+function ProofGate({ children, proofFor = [] }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
+  const gate = useHardwareKeyGate(proofFor);
+  const isOpen = gate.step === 'open';
+
+  return (
+    <>
+      {(isOpen || gate.renewal) && (
+        <div style={{ display: isOpen ? 'contents' : 'none' }} data-testid="hardware-key-gate-content">
+          {children}
+        </div>
+      )}
+      {!isOpen && (
+        <>
+          {!gate.renewal && <GateLayout />}
+          <GateScreen gate={gate} />
+        </>
+      )}
+    </>
+  );
+}
+
+function GateLayout(): null {
+  const { translate } = useSettingsContext();
+  useLayoutOptions({ title: translate(NS, 'Staff sign-in'), backButton: false });
+  return null;
+}
+
+interface StepContent {
+  title: string;
+  text: string;
+  busy?: boolean;
+  plugged?: boolean;
+  details?: ReactNode;
+  primary?: { label: string; onClick: () => void };
+  secondary?: { label: string; onClick: () => void };
+}
+
+function useStepContent(gate: Gate): StepContent | undefined {
+  const { translate } = useSettingsContext();
+  const t = (key: string, params?: Record<string, string>) => translate(NS, key, params);
+  const allowApps = (
+    <p className="text-sm text-dfxGray-800">
+      {t('If your browser asks whether this page may access apps on this device, allow it.')}
+    </p>
+  );
+  // adding a further YubiKey is always free: in the WebAuthn fallback, a YubiKey that is not (or no longer) a key of the
+  // account, e.g. a new one after a lost one, is added with the touch instead of asking for the registered one again
+  const addKey = gate.mode === 'webauthn' ? { label: t('Add this YubiKey'), onClick: gate.register } : undefined;
+
+  switch (gate.step as Exclude<HardwareKeyGateStep, 'open'>) {
+    case 'checking':
+      return undefined;
+
+    case 'working':
+      return {
+        title: t('Checking your YubiKey'),
+        text: t('This takes a few seconds. You do not need to do anything.'),
+        busy: true,
+        plugged: true,
+      };
+
+    case 'key-missing':
+      return {
+        title: t('Plug in your YubiKey'),
+        text: t('Plug your YubiKey into this computer. The sign-in continues by itself.'),
+      };
+
+    case 'confirm':
+      return {
+        title: t('Confirm with your YubiKey'),
+        text: gate.renewal
+          ? t('Your YubiKey confirmation runs out soon. Confirm again to keep working. Your page stays as it is.')
+          : t('Plug in your YubiKey, press the button and touch the YubiKey when it blinks.'),
+        primary: { label: t('Confirm with YubiKey'), onClick: gate.confirm },
+        secondary: addKey,
+      };
+
+    case 'register':
+      // adding a YubiKey is always free: the first one of the account, or one for this browser when the account's
+      // keys are set up for the DFX YubiKey app only
+      return {
+        title: t('Add your YubiKey'),
+        text: gate.accountHasKey
+          ? t(
+              'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
+            )
+          : t(
+              'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
+            ),
+        plugged: true,
+        primary: { label: t('Add this YubiKey'), onClick: gate.register },
+      };
+
+    case 'touch':
+      return {
+        title: t('Touch your YubiKey'),
+        text: t('Touch the gold contact of your YubiKey now. Your browser may show its own window for this.'),
+        busy: true,
+        plugged: true,
+      };
+
+    case 'cancelled':
+      return {
+        title: t('The confirmation was cancelled'),
+        text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
+        primary: { label: t('Try again'), onClick: gate.retryTouch },
+        // after a cancelled registration "Try again" adds the YubiKey already, or (an account with a WebAuthn
+        // credential) returns to the touch screen, which offers both buttons
+        secondary: gate.cancelledRegistration ? undefined : addKey,
+      };
+
+    case 'wrong-key':
+      return gate.mode === 'webauthn'
+        ? {
+            title: t('This is not your registered YubiKey'),
+            text: t('The YubiKey you touched is not registered for your account. Use your registered YubiKey.'),
+            primary: { label: t('Try again'), onClick: gate.confirm },
+            secondary: addKey,
+          }
+        : {
+            title: t('This is not your registered YubiKey'),
+            text: t(
+              'The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.',
+            ),
+            primary: { label: t('Check again'), onClick: gate.retry },
+          };
+
+    case 'unsupported':
+      return {
+        title: t('This browser cannot use your YubiKey'),
+        text: t(
+          'Neither the DFX YubiKey app nor this browser can confirm your sign-in. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.',
+        ),
+        details: allowApps,
+        primary: { label: t('Check again'), onClick: gate.retry },
+      };
+
+    case 'session-expired':
+      return {
+        title: t('Please sign in again'),
+        text: t('Your sign-in has run out. Sign in again; you will come back to this page.'),
+        primary: { label: t('Sign in again'), onClick: gate.signInAgain },
+      };
+
+    case 'error':
+      switch (gate.errorKind) {
+        case 'registration':
+          return {
+            title: t('The YubiKey could not be registered'),
+            text: t('This YubiKey could not be registered. It may not be set up for DFX yet. Please contact DFX IT.'),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+        case 'not-yubikey':
+          return {
+            title: t('This is not a genuine YubiKey'),
+            text: t(
+              'Only a YubiKey can be used for the staff area. Other security keys and passkeys saved in a browser or on a phone are not accepted. Use your YubiKey.',
+            ),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+        case 'already-registered':
+          // WebAuthn only (the helper path leads to the wrong-key screen instead): it can be the account's own YubiKey
+          // whose registration answer got lost; "Try again" reads the status and leads to the touch screen of that key
+          return {
+            title: t('This YubiKey is already registered'),
+            text: t(
+              'If this YubiKey is your registered one, press "Try again" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.',
+            ),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+        case 'signature':
+          return {
+            title: t('The sign-in with your YubiKey did not go through'),
+            text: t(
+              'The confirmation of your YubiKey could not be checked. Try again. If it happens again, please contact DFX IT.',
+            ),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+        case 'helper-denied':
+          return {
+            title: t('The DFX YubiKey app refused the request'),
+            text: t(
+              'The DFX YubiKey app on this computer did not accept the request of this page. Try again. If it happens again, please contact DFX IT.',
+            ),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+        case 'blocked':
+          return {
+            title: t('The staff area is not available for your account'),
+            text: t('Your account cannot use the staff area at the moment. Please contact a DFX administrator.'),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+        default:
+          return {
+            title: t('Connection problem'),
+            text: t(
+              'The check could not be completed. Please check your internet connection. This page tries again by itself.',
+            ),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+      }
+  }
+}
+
+function GateScreen({ gate }: { gate: Gate }): JSX.Element {
+  const { translate } = useSettingsContext();
+  const content = useStepContent(gate);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // every new state is announced: the heading takes the focus, so a screen reader reads it
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, [gate.step]);
+
+  if (!content) {
+    return (
+      <div role="status" aria-label={translate('general/actions', 'Loading')} className="flex justify-center py-10">
+        <StyledLoadingSpinner size={SpinnerSize.LG} />
+      </div>
+    );
+  }
+
+  return (
+    <section
+      className="flex flex-col items-center gap-5 w-full max-w-md mx-auto py-6 text-center"
+      aria-labelledby="hardware-key-gate-title"
+      aria-busy={content.busy === true}
+      data-testid={`hardware-key-gate-${gate.step}`}
+    >
+      <HardwareKeyIllustration plugged={content.plugged} />
+      <h2
+        id="hardware-key-gate-title"
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-xl font-bold text-dfxBlue-800 outline-none"
+      >
+        {content.title}
+      </h2>
+      <p className="text-base text-dfxBlue-800">{content.text}</p>
+      {content.details}
+      {content.busy && <StyledLoadingSpinner size={SpinnerSize.MD} />}
+      {content.primary && (
+        <StyledButton label={content.primary.label} onClick={content.primary.onClick} width={StyledButtonWidth.FULL} />
+      )}
+      {content.secondary && (
+        <StyledButton
+          label={content.secondary.label}
+          onClick={content.secondary.onClick}
+          width={StyledButtonWidth.FULL}
+          color={StyledButtonColor.STURDY_WHITE}
+        />
+      )}
+    </section>
+  );
+}

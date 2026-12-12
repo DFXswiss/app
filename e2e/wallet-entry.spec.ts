@@ -1,0 +1,299 @@
+import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
+import { installPasskeyBrandAssets } from './helpers/passkey-brand-assets';
+import { portfolioRoute } from './helpers/passkey-portfolio';
+// The open passkey session of the app (src/components/home/wallet/passkey-session.ts).
+type OpenPasskeySession = { token: string; credentialId: string; bitcoinNetwork: 'mainnet' | 'testnet4' | 'regtest' };
+
+type PasskeyWindow = {
+  __dfxSetOpenPasskey?: (next: OpenPasskeySession | undefined) => void;
+};
+
+// A value jwt-decode cannot read is removed on boot. The expiry is in the future. The signature is not checked.
+// The account claim makes the visual fixture a signed-in DFX session.
+const ACCOUNT_TOKEN =
+  'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJleHAiOjQxMDI0NDQ4MDAsImJsb2NrY2hhaW5zIjpbXSwiYWNjb3VudCI6N30.x';
+
+const VISUAL_USER = {
+  mail: 'user@example.com',
+  language: { id: 2, name: 'English', symbol: 'EN' },
+  kyc: { hash: '' },
+  addresses: [],
+};
+
+const LANGUAGES = [
+  { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },
+  { id: 2, name: 'English', symbol: 'EN', enable: true },
+  { id: 3, name: 'Français', symbol: 'FR', enable: true },
+  { id: 4, name: 'Italiano', symbol: 'IT', enable: true },
+];
+
+async function fulfillJson(route: Route, body: unknown): Promise<void> {
+  await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+}
+
+async function installRoutes(page: Page, holdUser?: Promise<void>): Promise<void> {
+  await page.route('https://geolocation-db.com/**', (route) => fulfillJson(route, { country_code: 'CH' }));
+
+  await page.route('**/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && path === '/v1/language') return fulfillJson(route, LANGUAGES);
+    // wallet-api launch configuration behind front-api: Bitcoin on-chain only.
+    if (request.method() === 'GET' && path === '/v1/wallet/config') {
+      return fulfillJson(route, { families: { bitcoin: true, evm: false, spark: false } });
+    }
+    // The pre-computed portfolio of the desk (switch walletPortfolio): a wallet-api account without a wallet.
+    const portfolio = portfolioRoute(new URL(request.url()), request.method(), 'none');
+    if (portfolio) {
+      return route.fulfill({
+        status: portfolio.status,
+        contentType: 'application/json',
+        body: JSON.stringify(portfolio.body),
+      });
+    }
+    if (request.method() === 'GET' && path === '/v1/fiat') {
+      return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
+    }
+    if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+    // wallet-api's merged history is off here (403 WalletFeatureDisabled), so the desk keeps its Bitcoin history.
+    if (path === '/v1/wallet/dfx-link' || path.startsWith('/v1/wallet/history')) {
+      const refusal = { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' };
+      return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify(refusal) });
+    }
+    return fulfillJson(route, []);
+  });
+
+  await page.route('**/v2/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const authorization = request.headers()['authorization'] ?? '';
+    if (authorization.includes(ACCOUNT_TOKEN)) {
+      if (request.method() === 'GET' && path === '/v2/user') {
+        if (holdUser) await holdUser;
+        return fulfillJson(route, VISUAL_USER);
+      }
+      return fulfillJson(route, []);
+    }
+    await route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'Unauthorized' }),
+    });
+  });
+}
+
+async function stubPasskeyPlatform(page: Page, available = true): Promise<void> {
+  await page.addInitScript((isAvailable) => {
+    if (!isAvailable) {
+      try {
+        Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: undefined });
+      } catch {
+        const credentials = navigator.credentials;
+        if (credentials) {
+          Object.defineProperty(credentials, 'create', { configurable: true, value: undefined });
+          Object.defineProperty(credentials, 'get', { configurable: true, value: undefined });
+        }
+      }
+      return;
+    }
+
+    class PublicKeyCredential {
+      static getClientCapabilities(): Promise<Record<string, boolean>> {
+        return Promise.resolve({ 'extension:prf': true });
+      }
+    }
+    Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: PublicKeyCredential });
+  }, available);
+}
+
+// Playwright freezes CSS animations on the first frame. That frame of this spinner has a
+// one-unit dash, and the real circle is 30px on a full-page shot. The shot enlarges it,
+// draws the track, and pins a visible arc.
+async function showSpinnerStroke(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const svg = document.querySelector('svg[viewBox="0 0 66 66"]');
+    if (!(svg instanceof SVGElement)) return;
+    svg.style.setProperty('width', '96px', 'important');
+    svg.style.setProperty('height', '96px', 'important');
+    svg.style.setProperty('margin', '48px', 'important');
+    svg.style.setProperty('display', 'block', 'important');
+    const circles = Array.from(svg.querySelectorAll('circle'));
+    const track = circles[0];
+    const arc = circles.at(-1);
+    if (track instanceof SVGElement) {
+      track.style.setProperty('stroke', 'rgba(7, 36, 64, 0.25)', 'important');
+    }
+    if (!(arc instanceof SVGElement)) return;
+    arc.style.setProperty('animation', 'none', 'important');
+    arc.style.setProperty('stroke', '#F5516C', 'important');
+    arc.style.setProperty('stroke-dasharray', '90, 174', 'important');
+    arc.style.setProperty('stroke-dashoffset', '0', 'important');
+  });
+}
+
+async function plantAccountToken(page: Page): Promise<void> {
+  await page.addInitScript((token) => {
+    window.localStorage.setItem('dfx.authenticationToken', token);
+  }, ACCOUNT_TOKEN);
+}
+
+async function expectWalletAddress(page: Page): Promise<void> {
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
+}
+
+// The login layout clips inside overflow-auto. Expanding those nodes and growing the viewport is
+// what makes each control fully visible instead of a 1280×720 crop.
+async function shoot(
+  page: Page,
+  name: string,
+  controls: Locator[],
+  prepare?: (page: Page) => Promise<void>,
+): Promise<void> {
+  await page.evaluate(() => {
+    const expanded: HTMLElement[] = [];
+    const collect = (): HTMLElement[] =>
+      Array.from(document.querySelectorAll('*')).filter(
+        (node): node is HTMLElement => node instanceof HTMLElement && node.scrollHeight > node.clientHeight,
+      );
+    const expand = (nodes: HTMLElement[]): void => {
+      for (const node of nodes) {
+        node.style.overflow = 'visible';
+        node.style.height = 'auto';
+        node.style.maxHeight = 'none';
+        expanded.push(node);
+      }
+    };
+    expand(collect());
+    expand(collect());
+    window.scrollTo(0, 0);
+    for (const node of expanded) node.scrollTop = 0;
+  });
+  const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+  if (scrollHeight > 5000) throw new Error(`document scroll height ${scrollHeight} exceeds 5000`);
+  await page.setViewportSize({ width: 1280, height: Math.max(720, scrollHeight) });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const viewport = page.viewportSize();
+  if (viewport === null) throw new Error(`viewport is missing before ${name}`);
+  for (let index = 0; index < controls.length; index += 1) {
+    const control = controls[index];
+    if (control === undefined) throw new Error(`required control is missing (${name} #${index})`);
+    const box = await control.boundingBox();
+    if (box === null) throw new Error(`required control bounding box is null (${name} #${index})`);
+    if (box.y < 0 || box.y + box.height > viewport.height) {
+      throw new Error(
+        `required control is outside the viewport (${name} #${index}): ` +
+          `y=${box.y} height=${box.height} viewport=${viewport.height}`,
+      );
+    }
+  }
+  if (prepare) await prepare(page);
+  // The header logo is the bundled `DFX` image on the standalone design and the remote `logo` image elsewhere.
+  await page
+    .locator('img[alt="DFX"], img[alt="logo"]')
+    .evaluateAll((images: HTMLImageElement[]) => Promise.all(images.map((image) => image.decode())));
+  await expect(page).toHaveScreenshot(name, { fullPage: true, animations: 'disabled' });
+}
+
+test.describe('/wallet passkey entry', () => {
+  test.beforeEach(async ({ context }) => {
+    await installPasskeyBrandAssets(context);
+  });
+
+  test('shows a spinner while the signed-in user is still loading', async ({ page }) => {
+    let release = (): void => undefined;
+    const holdUser = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await plantAccountToken(page);
+    await installRoutes(page, holdUser);
+    await page.goto('/wallet?lang=en');
+
+    const spinner = page.locator('svg[viewBox="0 0 66 66"]');
+    await expect(spinner).toBeVisible();
+    await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await expectWalletAddress(page);
+    await shoot(page, 'wallet-entry-loading.png', [spinner], showSpinnerStroke);
+    release();
+  });
+
+  test('shows the disabled placeholder when this browser has no passkeys', async ({ page }) => {
+    await stubPasskeyPlatform(page, false);
+    await installRoutes(page);
+    await page.goto('/wallet?lang=en');
+
+    const notice = page.getByText('This browser has no passkey support');
+    await expect(notice).toBeVisible();
+    // On a wallet page Close would only start the wallet over on this same notice, so it is not offered.
+    await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Passkey' })).toHaveCount(0);
+    await expect(page.getByText('Passkey login arrives with the wallet beta')).toHaveCount(0);
+    await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await expectWalletAddress(page);
+    await shoot(page, 'wallet-entry-blocked.png', [notice]);
+  });
+
+  test('opens the passkey form without leaving /wallet', async ({ page }) => {
+    await stubPasskeyPlatform(page);
+    await installRoutes(page);
+    await page.goto('/wallet?lang=en');
+
+    const heading = page.getByText('Log in with your passkey');
+    const login = page.getByRole('button', { name: 'Log in' });
+    await expect(heading).toBeVisible();
+    await expect(login).toBeVisible();
+    await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Create passkey' })).toHaveCount(0);
+    await expectWalletAddress(page);
+    await page.getByTestId('passkey-login-card').evaluate(async (card) => {
+      const match = getComputedStyle(card).backgroundImage.match(/url\("([^"]+)"\)/);
+      if (!match) throw new Error('Missing Passkey login card background image');
+      const background = new Image();
+      background.src = match[1];
+      await background.decode();
+    });
+    await shoot(page, 'wallet-entry-signed-out.png', [heading, login]);
+  });
+
+  test('shows the passkey wallet on /wallet without the header while a DFX session is signed in', async ({ page }) => {
+    await stubPasskeyPlatform(page);
+    await plantAccountToken(page);
+    await installRoutes(page);
+    await page.goto('/wallet?lang=en');
+    // A DFX session that existed when /wallet opened shows the unlock form, without the main app's header: the
+    // wallet is a product of its own, no logo link to / and no menu.
+    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
+    await expect(page.locator('a[href="/"]')).toHaveCount(0);
+    await page.waitForFunction(() => typeof (window as unknown as PasskeyWindow).__dfxSetOpenPasskey === 'function');
+    await page.evaluate(() => {
+      // A wallet-api session without a key ring: the desk renders, loads no account and derives nothing.
+      (window as unknown as PasskeyWindow).__dfxSetOpenPasskey?.({
+        token: 'handbook-wallet-token',
+        credentialId: 'handbook-credential',
+        bitcoinNetwork: 'regtest',
+      });
+    });
+    const settings = page.getByRole('button', { name: 'Settings' });
+    await expect(settings).toBeVisible();
+    await expect(page.getByRole('img', { name: 'DFX' })).toHaveCount(0);
+    await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+    await expectWalletAddress(page);
+    await shoot(page, 'wallet-entry-signed-in-passkey.png', [settings]);
+  });
+
+  test('opens the passkey form on /wallet also when a DFX session is already signed in', async ({ page }) => {
+    await stubPasskeyPlatform(page);
+    await plantAccountToken(page);
+    await installRoutes(page);
+    await page.goto('/wallet?lang=en');
+
+    const heading = page.getByText('Log in with your passkey');
+    const login = page.getByRole('button', { name: 'Log in' });
+    await expect(heading).toBeVisible();
+    await expect(login).toBeVisible();
+    await expect(page.locator('img[src*="/kaufen_"]')).toHaveCount(0);
+    await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await expectWalletAddress(page);
+    await shoot(page, 'wallet-entry-signed-in.png', [heading, login]);
+  });
+});

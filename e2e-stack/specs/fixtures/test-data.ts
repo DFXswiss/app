@@ -20,7 +20,74 @@ export const ROLE_WALLET_INDEX = {
   Support: 4,
   Marketing: 5,
   RealUnit: 6,
+  Partner: 7,
+  Debug: 8,
+  SuperAdmin: 9,
 } as const;
+
+/**
+ * HD wallet indices of hardware-key.spec.ts with the staff role of their case, one account per case. global.setup
+ * gives them that role and a verified name, so the API's staff KYC clearance (rebuilt every minute from the staff
+ * accounts with a verified name) keeps them.
+ */
+export const HARDWARE_KEY_STAFF_WALLETS = {
+  80: 'Compliance',
+  81: 'Compliance',
+  82: 'Admin',
+  83: 'Compliance',
+  84: 'Admin',
+  85: 'Compliance',
+  86: 'Admin',
+  87: 'Compliance',
+  88: 'Support',
+  89: 'Compliance',
+  90: 'Compliance',
+  91: 'Admin',
+  92: 'Compliance',
+  93: 'Compliance',
+  94: 'Compliance',
+  95: 'Compliance',
+  96: 'Compliance',
+  97: 'Compliance',
+  98: 'Compliance',
+  99: 'Compliance',
+  // 100 and above belong to the factory wallets (factories.ts)
+  70: 'Compliance',
+  71: 'Compliance',
+  72: 'Compliance',
+  73: 'Admin',
+  74: 'Compliance',
+  75: 'Compliance',
+  76: 'Admin',
+  77: 'Compliance',
+  78: 'RealUnit',
+  79: 'Compliance',
+  // 50 to 61 belong to auth.spec.ts
+  62: 'Compliance',
+  63: 'Compliance',
+  64: 'Compliance',
+  65: 'Compliance',
+  66: 'Compliance',
+  67: 'Compliance',
+  68: 'Compliance',
+  69: 'Compliance',
+  // 38 and 39: the switch-off cases of a client-side navigation from the sitemap (api-switch-off)
+  38: 'Admin',
+  39: 'Admin',
+  // 40 and 41 belong to cross-cutting.spec.ts
+  42: 'Compliance',
+  43: 'Compliance',
+  44: 'Compliance',
+  45: 'Compliance',
+  46: 'Compliance',
+  // 47 and 48: the switch-off cases (api-switch-off), next to 88
+  47: 'Compliance',
+  48: 'Admin',
+  // 49: a WebAuthn case (api-webauthn)
+  49: 'Compliance',
+} as const;
+
+export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;
 
 let testEmailCounter = 0;
 
@@ -35,8 +102,27 @@ export function testEmail(tag: string): string {
   return `e2e+${safe}-${testEmailCounter}-${entropy}@dfx.swiss`;
 }
 
-/** Public test IBAN (Swiss sample) for payment-related specs. */
-export const TEST_IBAN = 'CH9300762011623852957';
+const SWISS_TEST_IBAN_PATTERN = /^CH\d{2}00000\d{12}$/;
+
+function requireValidTestIban(name: 'TEST_IBAN' | 'TEST_COUNTERPARTY_IBAN'): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} must be set by the canonical tests-container entrypoint`);
+
+  const rearranged = `${value.slice(4)}1217${value.slice(2, 4)}`;
+  if (!SWISS_TEST_IBAN_PATTERN.test(value) || BigInt(rearranged) % 97n !== 1n) {
+    throw new Error(`${name} must be a valid synthetic Swiss IBAN using clearing number 00000`);
+  }
+
+  return value;
+}
+
+/** Synthetic, per-container Swiss IBANs for payment-related specs. */
+export const TEST_IBAN = requireValidTestIban('TEST_IBAN');
+export const TEST_COUNTERPARTY_IBAN = requireValidTestIban('TEST_COUNTERPARTY_IBAN');
+
+if (TEST_COUNTERPARTY_IBAN === TEST_IBAN) {
+  throw new Error('TEST_COUNTERPARTY_IBAN must differ from TEST_IBAN');
+}
 
 /**
  * Best-effort defaults from the standard API seed. A consuming test should confirm

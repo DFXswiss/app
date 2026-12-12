@@ -1,25 +1,22 @@
 import {
-  ApiError,
   Country,
   Fiat,
   InfoBanner,
   Language,
   useCountry,
   useFiatContext,
-  useKyc,
   useLanguage,
   useLanguageContext,
-  UserData,
   useSettings,
   useUserContext,
 } from '@dfx.swiss/react';
 import browserLang from 'browser-lang';
 import i18n from 'i18next';
-import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FeatureFlags } from '../config/feature-flags';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useStore } from '../hooks/store.hook';
-import { useAppHandlingContext } from './app-handling.context';
 
 const ValidationErrors: Record<string, string> = {
   required: 'Mandatory field',
@@ -32,6 +29,7 @@ const ValidationErrors: Record<string, string> = {
   json_file: 'Only JSON files are allowed',
   file_type: 'Allowed formats: PDF, JPG, JPEG, PNG',
   date_format: 'Invalid date format',
+  unsupported_characters: 'Contains unsupported characters. Use simple letters, e.g. l instead of ł.',
 };
 
 const languageToLocale: { [language: string]: string } = {
@@ -40,6 +38,13 @@ const languageToLocale: { [language: string]: string } = {
   fr: 'fr-FR',
   it: 'it-IT',
 };
+
+// A language chosen on this page (languageFromAccount on), with the account's language at that moment (undefined
+// before sign-in). It is kept in memory only.
+interface LanguageChoice {
+  symbol: string;
+  userLanguage?: string;
+}
 
 const appLanguages = ['DE', 'EN', 'FR', 'IT'];
 const stickerLanguages = ['DE', 'EN', 'FR', 'IT', 'SQ'];
@@ -60,7 +65,6 @@ interface SettingsInterface {
   changePhone: (phone: string) => void;
   translate: (key: string, defaultValue: string, interpolation?: Record<string, string | number>) => string;
   translateError: (key: string) => string;
-  processingKycData: boolean;
   infoBanner?: InfoBanner;
   closeInfoBanner: () => void;
   // generic storage
@@ -87,28 +91,7 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   } = useUserContext();
   const { language: storedLanguage, infoBanner: storedInfoBanner } = useStore();
   const { getCountries } = useCountry();
-  const { setData } = useKyc();
-  const {
-    lang,
-    mail,
-    accountType,
-    firstName,
-    lastName,
-    street,
-    houseNumber,
-    zip,
-    city,
-    country,
-    organizationName,
-    organizationStreet,
-    organizationHouseNumber,
-    organizationZip,
-    organizationCity,
-    organizationCountry,
-    phone,
-    setParams,
-  } = useAppParams();
-  const { isInitialized } = useAppHandlingContext();
+  const { lang, setParams } = useAppParams();
   const { t } = useTranslation();
   const { getInfoBanner } = useSettings();
 
@@ -116,9 +99,8 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   const [currency, setCurrency] = useState<Fiat>();
   const [countries, setCountries] = useState<Country[]>([]);
   const [store, setStore] = useState<Record<string, any>>({});
-  const [processingKycData, setProcessingKycData] = useState(true);
   const [infoBanner, setInfoBanner] = useState<InfoBanner>();
-  const submittedMail = useRef<string>();
+  const [choice, setChoice] = useState<LanguageChoice>();
 
   const availableLanguages = useMemo(
     () => languages?.filter((l) => appLanguages.includes(l.symbol)) ?? [],
@@ -141,93 +123,42 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
     getCountries().then((countries) => setCountries(countries.sort((a, b) => a.name.localeCompare(b.name))));
   }, []);
 
+  // While languageFromAccount is on, the device keeps no language: a value an earlier version stored is removed.
+  useEffect(() => {
+    if (FeatureFlags.languageFromAccount) storedLanguage.remove();
+  }, []);
+
   useEffect(() => {
     const browserLanguage = browserLang({ languages: appLanguages.map((l) => l.toLowerCase()), fallback: 'en' });
-    const customLanguage =
-      lang?.toUpperCase() ?? user?.language.symbol ?? storedLanguage.get() ?? browserLanguage.toUpperCase();
+    const customLanguage = FeatureFlags.languageFromAccount
+      ? accountLanguage(browserLanguage.toUpperCase())
+      : (lang?.toUpperCase() ?? user?.language.symbol ?? storedLanguage.get() ?? browserLanguage.toUpperCase());
     const customCurrency = user?.currency;
     const newAppLanguage =
       availableLanguages.find((l) => l.symbol === customLanguage) ?? getDefaultLanguage(availableLanguages);
 
     newAppLanguage && newAppLanguage.id !== language?.id && changeAppLanguage(newAppLanguage);
     customCurrency && customCurrency.id !== currency?.id && setCurrency(customCurrency);
-  }, [user, lang, language, currencies, availableLanguages]);
+  }, [user, lang, language, currencies, availableLanguages, choice]);
 
-  useEffect(() => {
-    // Normalised like the API (trim + lowercase), or a padded/mixed-case parameter would never close
-    // this guard and would re-submit on every change of the user object. The ref bounds pending,
-    // successful, and permanently rejected submissions while transient failures clear it for retry.
-    const paramMail = mail?.trim().toLowerCase();
-    if (!user || !paramMail) return;
-    if (user.mail?.trim().toLowerCase() === paramMail || submittedMail.current === paramMail) return;
+  // languageFromAccount on: the `lang` link parameter of this visit when the app offers it, else the language chosen
+  // on this page while the account's language is still the one it had then, else the DFX account's language, else
+  // the browser's. A choice ends when the account's language changes: on sign-in, on logout, and when the account
+  // took the chosen language.
+  function accountLanguage(browserLanguage: string): string {
+    const urlLanguage = lang?.toUpperCase();
+    if (urlLanguage && availableLanguages.some((l) => l.symbol === urlLanguage)) return urlLanguage;
 
-    submittedMail.current = paramMail;
-    updateUserMail(paramMail).catch((e: ApiError) => {
-      // A rejected address stays rejected — keep the guard. Anything transient (offline, rate limit,
-      // server error) has to stay retryable, or one blip loses the parameter for the whole session.
-      const isRetryable = !e?.statusCode || e.statusCode === 429 || e.statusCode >= 500;
-      if (isRetryable) submittedMail.current = undefined;
-      console.error('Failed to apply the mail parameter:', e);
-    });
-  }, [user, mail]);
+    const userLanguage = user?.language.symbol;
+    const validChoice = choice?.userLanguage === userLanguage ? choice : undefined;
+    if (choice && !validChoice) setChoice(undefined);
 
-  useEffect(() => {
-    if (!user?.kyc.hash || !isInitialized || !countries.length) return;
+    return validChoice?.symbol ?? userLanguage ?? browserLanguage;
+  }
 
-    if (!accountType) {
-      setProcessingKycData(false);
-      return;
-    }
-
-    const filteredCountries = countries.filter((c) => c.kycAllowed);
-
-    setData({
-      mail,
-      accountType,
-      firstName,
-      lastName,
-      phone,
-      address: {
-        street: street,
-        houseNumber: houseNumber,
-        city: city,
-        zip: zip,
-        country: filteredCountries.find((c) => c.symbol === country || c.name === country),
-      },
-      organizationName,
-      organizationAddress: organizationName && {
-        street: organizationStreet,
-        houseNumber: organizationHouseNumber,
-        city: organizationCity,
-        zip: organizationZip,
-        country: filteredCountries.find((c) => c.symbol === organizationCountry || c.name === organizationCountry),
-      },
-    } as UserData)
-      .catch(() => {
-        // Ignore API errors
-      })
-      .finally(() => setProcessingKycData(false));
-  }, [
-    user,
-    mail,
-    accountType,
-    firstName,
-    lastName,
-    street,
-    houseNumber,
-    zip,
-    city,
-    country,
-    organizationName,
-    organizationStreet,
-    organizationHouseNumber,
-    organizationZip,
-    organizationCity,
-    organizationCountry,
-    phone,
-    isInitialized,
-    countries,
-  ]);
+  // The mail, KYC data and special code of a link are never sent for the signed-in account by themselves: a link is
+  // written by whoever sent it (SEC-082). They pre-fill the mail and KYC forms (kyc-prefill.hook.ts), and the
+  // customer submits them there; the special code waits for a confirmation (special-code-confirmation.tsx).
 
   function closeInfoBanner() {
     setInfoBanner(undefined);
@@ -237,12 +168,14 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   function changeAppLanguage(lang: Language) {
     setLanguage(lang);
     i18n.changeLanguage(lang.symbol.toLowerCase());
-    storedLanguage.set(lang.symbol);
+    if (!FeatureFlags.languageFromAccount) storedLanguage.set(lang.symbol);
   }
 
+  // Signed in, the choice goes to the DFX account (PUT /v2/user); before sign-in it applies on this page only.
   function changeLanguage(lang: Language) {
     if (!availableLanguages.some((l) => l.id === lang.id) || language?.id === lang.id) return;
 
+    if (FeatureFlags.languageFromAccount) setChoice({ symbol: lang.symbol, userLanguage: user?.language.symbol });
     setParams({ lang: undefined });
     changeAppLanguage(lang);
     updateUserLanguage(lang);
@@ -297,7 +230,6 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
       changePhone,
       translate,
       translateError,
-      processingKycData,
       infoBanner,
       closeInfoBanner,
       get,
@@ -311,9 +243,11 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
       languageToLocale,
       currency,
       store,
-      processingKycData,
       infoBanner,
       languages,
+      // changeLanguage keeps the account's language with a choice: a context made before a sign-in or a logout
+      // would keep the earlier account's language, and the choice would end at once
+      user,
     ],
   );
 

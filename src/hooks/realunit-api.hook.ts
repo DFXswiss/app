@@ -3,9 +3,12 @@ import { useGuardedApi } from './guarded-api.hook';
 import {
   AccountHistory,
   AccountSummary,
+  AdminHoldersResponse,
+  HolderRegistration,
   HoldersResponse,
   PaginationDirection,
   PriceHistoryEntry,
+  RealUnitBuyLimit,
   RealUnitBuyVolumePoint,
   RealUnitHolderCountPoint,
   RealUnitQuote,
@@ -47,6 +50,21 @@ export function useRealunitApi() {
 
     return call<HoldersResponse>({
       url: apiUrl({ path: 'realunit/holders', params }),
+      method: 'GET',
+    });
+  }
+
+  async function getAdminHolders(
+    cursor?: string,
+    direction?: PaginationDirection,
+    registration?: HolderRegistration,
+  ): Promise<AdminHoldersResponse> {
+    const params = new URLSearchParams();
+    cursor && direction && params.set(String(direction) === 'prev' ? 'before' : 'after', cursor);
+    if (registration === 'registered' || registration === 'unregistered') params.set('registration', registration);
+
+    return call<AdminHoldersResponse>({
+      url: apiUrl({ path: 'realunit/admin/holders', params }),
       method: 'GET',
     });
   }
@@ -138,11 +156,27 @@ export function useRealunitApi() {
     });
   }
 
+  async function getBuyLimit(): Promise<RealUnitBuyLimit> {
+    return call<RealUnitBuyLimit>({
+      url: 'realunit/admin/buy-limit',
+      method: 'GET',
+    });
+  }
+
+  async function updateBuyLimit(maxTokensPerTx: number | null): Promise<RealUnitBuyLimit> {
+    return call<RealUnitBuyLimit>({
+      url: 'realunit/admin/buy-limit',
+      method: 'PUT',
+      data: { maxTokensPerTx },
+    });
+  }
+
   return useMemo(
     () => ({
       getAccountSummary,
       getAccountHistory,
       getHolders,
+      getAdminHolders,
       getTokenInfo,
       getTokenPrice,
       getPriceHistory,
@@ -153,6 +187,8 @@ export function useRealunitApi() {
       getBuyVolume,
       getRegistrationStats,
       getHolderCount,
+      getBuyLimit,
+      updateBuyLimit,
     }),
     [call],
   );
