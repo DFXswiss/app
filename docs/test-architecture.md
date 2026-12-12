@@ -952,7 +952,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   app-handling, settings, wallet and layout contexts, the feature tree and `useNavigation`, and drives
   `HomeScreen` through a memory router. The app-handling fake stores redirect changes in memory and records
   setter calls. The test checks with jsdom sessionStorage that KYC entries remain after a return. A green run
-  proves, against that harness, the login targets and that the fake redirect slot is left unchanged. It does not prove
+  proves, against that harness, the login targets and that the fake redirect slot is left unchanged; for the
+  Onramper and Thorwallet pages it takes the page from the real feature tree, and the fake states whether the
+  page load brought the mode itself (`src/__tests__/app-handling-context.test.tsx` checks against the real context
+  that this comes from the address or the widget attribute and not from the stored parameters). It does not prove
   a real login, a real SDK session or user change, the real app-handling context, or the real interplay with the
   app router and navigation.
 - **The deleted-address unit test replaces the SDK user and session hooks and the app contexts.**
@@ -2055,12 +2058,14 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   English), `GET /v1/fiat` (CHF), `GET /v1/asset` (one ETH coin), `GET /v1/bankAccount` and
   `GET /v1/country` (empty lists), and `GET /v1/setting/infoBanner` (no banner); `POST /v1/log/clientError`
   is answered with 201 and recorded. Any other `/v1/**` and every `/v2/**` call gets `501` instead of being
-  continued, and the app is opened with `lang=en` in the partner modes `bitcoinonly`, `kevinsoell` and
-  `lightning-wallets`. A green run proves how three screens render with those answers and no Alby tile: the
-  bitcoinonly sell wallet list, the kevinsoell sell hardware-wallet selection (reached through the Bitcoin
-  Lightning tile), and the `lightning-wallets` Bitcoin Lightning wallet list, each without "Oh, sorry,
-  something went wrong" and with no client-error report. It does not prove the API's real answers, a real
-  wallet connection, or anything beyond how these three screens render.
+  continued, and the app is opened with `lang=en` in the partner modes `bitcoinonly`, `kevinsoell`,
+  `lightning-wallets` and `onramper`. A green run proves how four screens render with those answers and no
+  Alby tile: the bitcoinonly sell wallet list, the kevinsoell sell hardware-wallet selection (reached through
+  the Bitcoin Lightning tile), the `lightning-wallets` Bitcoin Lightning wallet list, and the Onramper page
+  with its seven wallet tiles, each without "Oh, sorry, something went wrong" and with no client-error
+  report. It does not prove the API's real answers, a real wallet connection, a sign-in on the Onramper page
+  or that it continues to `/buy` (`e2e-stack/specs/auth.spec.ts` runs that), or anything beyond how these four
+  screens render.
 - **The MetaMask rejection hook test replaces the injected provider.**
   `src/hooks/wallets/__tests__/metamask-rejection.hook.test.ts` runs `useMetaMask` against the real web3 with
   an in-memory EIP-1193 provider (and a legacy `sendAsync` provider) that answers or rejects each method, and
