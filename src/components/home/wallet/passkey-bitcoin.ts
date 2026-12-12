@@ -1,5 +1,6 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
+import { FeatureFlags } from '../../../config/feature-flags';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // Display and request helpers for the passkey Bitcoin account. Balances, fees, input selection,
@@ -191,6 +192,8 @@ export interface PasskeyBitcoinHistoryRow {
   netAmount: number;
   fee?: number | null;
   direction: 'incoming' | 'outgoing' | 'self';
+  // wallet-api's opaque id of the entry while its feature `opaqueHistoryIds` is on; absent while it is off.
+  historyId?: string;
 }
 
 // Public explorers know mainnet and testnet4. A regtest chain is local, so it gets no link.
@@ -205,9 +208,37 @@ export function bitcoinExplorerTxUrl(network: PasskeyBitcoinNetwork, txid: strin
   return base === undefined ? undefined : `${base}${encodeURIComponent(txid)}`;
 }
 
-// Route of one history entry; HomeScreen opens the wallet unlock flow on it.
-export function walletTxPath(txid: string): string {
-  return `/wallet/tx/${encodeURIComponent(txid)}`;
+// Route of one history entry; HomeScreen opens the wallet unlock flow on it. `id` is the page id of txPageId below.
+export function walletTxPath(id: string): string {
+  return `/wallet/tx/${encodeURIComponent(id)}`;
+}
+
+// wallet-api's opaque id of a history entry (feature `opaqueHistoryIds`): `h-` and 22 base64url characters, random per
+// account. It does not reveal the txid.
+const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;
+
+export function isHistoryId(value: unknown): value is string {
+  return typeof value === 'string' && HISTORY_ID.test(value);
+}
+
+// The part of GET /v1/wallet/config this reads; `features` is absent from an older wallet-api.
+export interface TxLinkConfig {
+  families: unknown;
+  features?: Partial<Record<string, boolean>>;
+}
+
+// Transaction pages carry wallet-api's opaque history id instead of the txid only while both switches are on: the app's
+// `walletOpaqueTxIds` and wallet-api's `opaqueHistoryIds`. Either one off keeps the txid in the URL as before.
+export function opaqueTxLinks(config: TxLinkConfig): boolean {
+  return FeatureFlags.walletOpaqueTxIds && config.features?.opaqueHistoryIds === true;
+}
+
+// The id of the page /wallet/tx/<id> of a transaction, or undefined for one that opens no page. With opaque links only
+// a well-formed historyId opens a page: an entry without one (an older wallet-api answer) is shown without a link, so
+// no URL and no history state of this browser ever holds its txid. Without opaque links it is the txid, as before.
+export function txPageId(entry: { txid?: string; historyId?: string }, opaque: boolean): string | undefined {
+  if (opaque) return isHistoryId(entry.historyId) ? entry.historyId : undefined;
+  return entry.txid || undefined;
 }
 
 // Static hint for the address field. wallet-api is the authority on whether a destination is payable.
@@ -242,6 +273,7 @@ export function historyItems(
 ): PasskeyTx[] {
   return rows.map((row) => ({
     txid: row.txid,
+    historyId: row.historyId,
     type: row.direction === 'incoming' ? 'receive' : 'send',
     title: translate(HISTORY_TITLES[row.direction]),
     // Without a block time there is no date to show; a pending row says "Unconfirmed" through its pending label.
