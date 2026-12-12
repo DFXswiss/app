@@ -19,7 +19,7 @@ const WALLET_TARGET = /^(WALLET_ROOT|WALLET_PATHS(\.\w+|\[.+\])|walletTxPath\([^
 // decision; another site the check cannot read from a variable is declared here with the site it goes to.
 export const ALLOWED_EXITS: Record<string, string> = {
   // Buy and Sell open the wallet's own pages /wallet/buy and /wallet/sell. Only while the feature switch
-  // walletTradePages is off do the tiles keep the earlier hand-off
+  // walletTradePages is off (Staging and Production until it is switched on) do the tiles keep the earlier hand-off
   // to the app's /buy and /sell (LEGACY_TRADE_PATHS); passkey-desk.test.tsx tests both positions.
   'passkey-desk.tsx navigate(LEGACY_TRADE_PATHS[target])': 'Buy/Sell hand-off while walletTradePages is off',
   'passkey-desk.tsx navigate(LEGACY_TRADE_PATHS[target], { replace: true })':

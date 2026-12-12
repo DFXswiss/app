@@ -1151,7 +1151,7 @@ describe('PasskeyDesk', () => {
     expect(mockConnect).not.toHaveBeenCalled();
   });
 
-  describe('switch walletTradePages off', () => {
+  describe('switch walletTradePages off (Staging, Production)', () => {
     const original = FeatureFlags.walletTradePages;
 
     beforeEach(() => {

@@ -631,7 +631,7 @@ export default function PasskeyDesk({
           if (origin === 'page') pageAttempt.current = undefined;
           return;
         }
-        // Switch walletTradePages off: the earlier hand-off to the app's /buy and /sell; a tile
+        // Switch walletTradePages off (Staging, Production): the earlier hand-off to the app's /buy and /sell; a tile
         // pushes it, a wallet page replaces itself with it.
         if (!FeatureFlags.walletTradePages) {
           if (origin === 'tile') navigate(LEGACY_TRADE_PATHS[target]);

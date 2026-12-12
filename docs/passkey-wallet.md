@@ -569,7 +569,7 @@ Passkey-Wallet nicht bezahlt.
 
 ## Kaufen und Verkaufen in der Wallet
 
-Diese Seiten stehen hinter dem Schalter `walletTradePages` (in allen Umgebungen an).
+Diese Seiten stehen hinter dem Schalter `walletTradePages` (an in Develop und lokal, aus in Staging und Production).
 Solange er aus ist, führen **Bank purchase** und **To bank** wie bisher nach der DFX-Anmeldung auf /buy bzw. /sell der
 App, und /wallet/buy und /wallet/sell ersetzen sich nach ihrer Anmeldung durch diese Seiten.
 
