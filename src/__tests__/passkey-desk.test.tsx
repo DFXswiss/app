@@ -764,7 +764,7 @@ describe('PasskeyDesk', () => {
     expect(list).toHaveTextContent('Being sent');
     mockNavigate.mockClear();
     fireEvent.click(within(list).getByRole('button'));
-    expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/q1');
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/q1', { state: { payment: true } });
   });
 
   // Opaque links: the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds both on. A transaction opens with
@@ -820,8 +820,9 @@ describe('PasskeyDesk', () => {
       fireEvent.click(screen.getByRole('button', { name: /Received Bitcoin/ }));
       expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${ROW_ID}`);
       fireEvent.click(within(await screen.findByTestId('passkey-outgoing')).getByRole('button'));
-      expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`);
-      expect(mockNavigate.mock.calls.flat().join(' ')).not.toMatch(/t1|p1/);
+      // The payment hands over its Bitcoin page, so the merged history never shows its entry of the same opaque id.
+      expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { payment: true } });
+      expect(mockNavigate.mock.calls.map(([to]) => to).join(' ')).not.toMatch(/t1|p1/);
     });
 
     it('shows a row and a payment without a historyId without a page link', async () => {
@@ -856,7 +857,7 @@ describe('PasskeyDesk', () => {
       await renderDesk();
       mockNavigate.mockClear();
       fireEvent.click(within(await screen.findByTestId('passkey-outgoing')).getByRole('button'));
-      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/p1');
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/p1', { state: { payment: true } });
     });
 
     it('opens Cancel payment by the historyId, and offers none for a payment without one', async () => {

@@ -215,19 +215,23 @@ export default function ConnectPasskey(
   const { txid } = useParams();
   const location = useLocation();
   const onWalletPage = isWalletArea(location.pathname);
+  const handOff = location.state as { cancel?: unknown; payment?: unknown } | null;
   // Cancel payment of the home screen's Outgoing payments opens the transaction page with its review.
-  const startCancel = (location.state as { cancel?: unknown } | null)?.cancel === true;
-  // Cancel payment hands over the txid of a Bitcoin payment, so its page is the Bitcoin transaction page from the first
-  // render on, also with the merged history: the review must start before the hand-off leaves the history entry. This
-  // tab keeps that txid in memory only, so the page stays the same after the hand-off is gone.
+  const startCancel = handOff?.cancel === true;
+  // A tap on a payment of Outgoing payments opens its Bitcoin transaction page (sending status, Cancel payment), also
+  // when the merged history resolves its id (wallet-api resolves the opaque id of a Bitcoin row, mempool rows too).
+  const payment = handOff?.payment === true;
+  // Both hand-offs name a Bitcoin payment, so its page is the Bitcoin transaction page from the first render on, also
+  // with the merged history: the review must start before the hand-off leaves the history entry. This tab keeps that
+  // id in memory only, so the page stays the same after the hand-off is gone.
   const [paymentTxid, setPaymentTxid] = useState<string>();
   // Read once: the history entry loses it, so Back, Forward or a reload never opens the review (and prepares) again.
   // The transaction page read it when it mounted; a wallet that was still locked opens the page without the review.
   useEffect(() => {
-    if (!startCancel || !txid) return;
+    if ((!startCancel && !payment) || !txid) return;
     setPaymentTxid(txid);
     navigate(walletTxPath(txid), { replace: true, state: null });
-  }, [startCancel, txid]);
+  }, [startCancel, payment, txid]);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const lockReason = useSyncExternalStore(subscribeWalletLockReason, getWalletLockReason, getWalletLockReason);
   const [report, setReport] = useState<PlatformReport | undefined>();
@@ -816,9 +820,10 @@ export default function ConnectPasskey(
 
   // /wallet/tx/:txid: after a reload the kept session (or the login above) opens first, then the same URL shows the
   // entry. With the merged history (walletBusinessHistory) the id is wallet-api's history entry id; otherwise it is the
-  // Bitcoin page id (txPageId): wallet-api's opaque historyId with opaque links, else the txid. An id the merged history
-  // does not hold (a payment of Outgoing payments) falls back to the Bitcoin page there; under opaque links that page
-  // replaces an old txid link by the wallet home, so it leaves no transaction page in the browser history.
+  // Bitcoin page id (txPageId): wallet-api's opaque historyId with opaque links, else the txid. A payment of Outgoing
+  // payments opens the Bitcoin page directly (its hand-off, above), even when the merged history holds its id; an id
+  // the merged history does not hold falls back to the Bitcoin page there. Under opaque links that page replaces an
+  // old txid link by the wallet home, so it leaves no transaction page in the browser history.
   // Keyed by the id: another transaction is a new page, with no review, note or hand-off of the one before.
   if (open && txid) {
     const bitcoinPage = (
@@ -832,7 +837,7 @@ export default function ConnectPasskey(
     );
     return (
       <StyledVerticalStack gap={2} center full>
-        {startCancel || paymentTxid === txid ? (
+        {startCancel || payment || paymentTxid === txid ? (
           bitcoinPage
         ) : (
           <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />

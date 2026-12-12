@@ -1368,7 +1368,8 @@ export default function PasskeyDesk({
           unresolved={account.unresolvedPayment ?? undefined}
           outgoing={account.outgoing ?? []}
           pageId={(row) => txPageId(row, opaqueIds)}
-          onOpen={(id) => navigate(walletTxPath(id))}
+          // The payment's Bitcoin page (sending status, Cancel payment), never the merged history's entry of its id.
+          onOpen={(id) => navigate(walletTxPath(id), { state: { payment: true } })}
           onCancel={(id) => navigate(walletTxPath(id), { state: { cancel: true } })}
         />
       ) : null}
