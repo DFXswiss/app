@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import * as path from 'path';
 import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
 import {
   DESK_RECEIVED,
@@ -25,13 +27,23 @@ import { installDeskAuthenticator } from './passkey-desk-authenticator';
 // wallet-api prepares as a real PSBT the SDK verifies and signs (preparing, review, sent, already submitted); the sheet
 // states while an action runs or after it failed; and the transaction page. Every state is listed in
 // e2e/visual/passkey-catalog.json. The wallet-api answers are fixtures (see helpers/passkey-wallet.ts); these shots do
-// not prove a signature, a wallet-api answer or a broadcast.
+// not prove a signature, a wallet-api answer or a broadcast. The rename states of a watch-only wallet follow the switch
+// walletDataCentral as loc.json sets it (locSwitch) and are skipped while it is off.
 
 // Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
 // CI shards instead of running one after another in one worker (a render shard timed out on them).
 test.describe.configure({ mode: 'parallel' });
 
 const MOBILE = { width: 390, height: 844 };
+
+// The gate builds with src/config/features/loc.json (`npm start` sets no feature environment). A state that depends on
+// a switch follows the value of that file instead of asserting it (CONTRIBUTING.md, "Switch pull requests").
+function locSwitch(name: string): boolean {
+  const file = path.join(__dirname, '../src/config/features/loc.json');
+  const value = (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)[name];
+  if (typeof value !== 'boolean') throw new Error(`${file} sets no switch ${name}`);
+  return value;
+}
 
 type DeskWindow = { __deskGetMode?: 'hold' | 'fail' };
 
@@ -1789,7 +1801,10 @@ test.describe('Passkey wallet list', () => {
   });
 
   // While the switch walletDataCentral is on, the name of a watch-only wallet lives on wallet-api. The list names the
-  // account key "Cold storage"; the sheet renames it with POST wallet/wallets/:id/name.
+  // account key "Cold storage"; the sheet renames it with POST wallet/wallets/:id/name. While loc.json has it off,
+  // these states do not exist and their cases are skipped.
+  const DATA_CENTRAL = locSwitch('walletDataCentral');
+  const DATA_CENTRAL_OFF = 'walletDataCentral is off in loc.json: wallet names stay on the device, no rename';
   const NAMED_WALLETS = {
     items: WALLETS.items.map((item) =>
       item.id === '3f0c1c5e-2d1b-4e0a-9a51-6d5c4c3b2a10' ? { ...item, name: 'Cold storage' } : item,
@@ -1809,6 +1824,7 @@ test.describe('Passkey wallet list', () => {
   test('shows a named watch-only wallet with Rename wallet, the rename and a rename while it runs', async ({
     page,
   }) => {
+    test.skip(!DATA_CENTRAL, DATA_CENTRAL_OFF);
     const dialog = await openWallets(page, (route) => fulfillJson(route, NAMED_WALLETS));
     await expect(dialog.getByRole('button', { name: /Cold storage/ })).toContainText('Extended public key · 0.5 BTC');
     await dialog.getByRole('button', { name: /Cold storage/ }).click();
@@ -1830,6 +1846,7 @@ test.describe('Passkey wallet list', () => {
   });
 
   test('shows a rename wallet-api refuses while its wallet names are off', async ({ page }) => {
+    test.skip(!DATA_CENTRAL, DATA_CENTRAL_OFF);
     const rename = await openRename(page, (route) =>
       fulfillJson(route, { statusCode: 403, code: 'WalletFeatureDisabled', message: 'Disabled' }, 403),
     );
@@ -1840,6 +1857,7 @@ test.describe('Passkey wallet list', () => {
   });
 
   test('shows a name wallet-api refuses', async ({ page }) => {
+    test.skip(!DATA_CENTRAL, DATA_CENTRAL_OFF);
     const rename = await openRename(page, (route) =>
       fulfillJson(route, { statusCode: 400, code: 'WalletNameInvalid', message: 'WalletNameInvalid' }, 400),
     );
@@ -1850,6 +1868,7 @@ test.describe('Passkey wallet list', () => {
   });
 
   test('shows a key as the new name, refused on the device', async ({ page }) => {
+    test.skip(!DATA_CENTRAL, DATA_CENTRAL_OFF);
     const rename = await openRename(page, (route) => route.abort());
     await rename.getByLabel('Name').fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
     await rename.getByRole('button', { name: 'Save' }).click();
@@ -1860,6 +1879,7 @@ test.describe('Passkey wallet list', () => {
   });
 
   test('shows a new wallet whose name wallet-api did not store', async ({ page }) => {
+    test.skip(!DATA_CENTRAL, DATA_CENTRAL_OFF);
     const ADDED_ID = '6c2d9f14-8a3b-4e7c-b5d0-3f1a2e9c8b47';
     const added = walletEntry(ADDED_ID, 'address', { watchOnly: true, readOnlyReason: 'WatchOnly' });
     let created = false;

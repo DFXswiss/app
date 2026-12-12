@@ -23,11 +23,14 @@
  * camera that shows the QR code of an account key made here, and the page reads it from the real MediaStream. Paste
  * reads the real clipboard of the browser.
  *
- * Wallet data on wallet-api (while the switch walletDataCentral is on, its value in src/config/features/; wallet-api's
- * walletNames and walletSettings, on in its `dev`, DFXswiss/wallet-api#145): the name of a watch-only wallet is
- * stored in `account_wallet.name` (set right after the create, renamed and cleared in the sheet) and the display
- * currency in `wallet_account_setting`; neither is kept on the device (`dfx.wallet.labels.v1` and `dfx.wallet.currency` stay empty), and the currency comes back from
- * `GET /v1/wallet/settings` after the wallet was closed and opened again with the passkey.
+ * Wallet data on wallet-api (switch walletDataCentral; wallet-api's walletNames and walletSettings, on in its `dev`,
+ * DFXswiss/wallet-api#145): the cases follow the switch as the DEV build's file sets it (fixtures/feature-switches.ts)
+ * and never assert its position. While it is on, the name of a watch-only wallet is stored in `account_wallet.name`
+ * (set right after the create, renamed and cleared in the sheet) and the display currency in
+ * `wallet_account_setting`; neither is kept on the device (`dfx.wallet.labels.v1` and `dfx.wallet.currency` stay
+ * empty), and the currency comes back from `GET /v1/wallet/settings` after the wallet was closed and opened again with
+ * the passkey. While it is off, the name stays on the device as before and wallet-api stores none; the rename and the
+ * currency cases are skipped.
  *
  * Not covered here (see docs/test-architecture.md, reality declaration "wallet-api in the harness"):
  * - Spending from a private-key wallet: the app offers no payment from a further wallet yet.
@@ -37,6 +40,7 @@ import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
 import { expect, test } from './fixtures';
 import { randomRegtestWif, regtestAccountVprv, regtestAccountVpub, regtestReceiveAddress } from './fixtures/bip84';
+import { buildSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   countPasskeySignIns,
@@ -59,6 +63,10 @@ import {
 
 /** The wallet-api of the DEV build: the one environment of the harness with `walletManagement` on. */
 const ENV = 'dev';
+
+/** Whether the DEV build keeps wallet names and the display currency on wallet-api (switch walletDataCentral). */
+const DATA_CENTRAL = buildSwitch(ENV, 'walletDataCentral');
+const DATA_CENTRAL_OFF = 'walletDataCentral is off in the DEV build: names and currency stay on the device';
 
 // Another wallet's recovery words, made here; the camera of this file's browser shows the QR code of its account key.
 // Chromium reads the video when it starts, so the file is written before the browser of this file launches. The DEV
@@ -224,7 +232,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await expect(page.getByRole('button', { name: 'Remove wallet' })).toHaveCount(0);
   });
 
-  test('watch-only addresses: added, synced with their balance, named on wallet-api, removed', async ({ page }) => {
+  test('watch-only addresses: added, synced with their balance, named, removed', async ({ page }) => {
     test.setTimeout(300_000);
     const { walletAccountId } = await newWallet(page, 'E2E wallets addresses');
     const first = await receiverAddress();
@@ -236,7 +244,8 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     const row = walletRow(page, 'Savings watch');
     await expect(row).toContainText('Watch-only');
 
-    // wallet-api stored an address wallet with both addresses and its name; the device keeps no name.
+    // wallet-api stored an address wallet with both addresses. Its name: with walletDataCentral on wallet-api and not
+    // on the device; with the switch off on the device, keyed by the wallet id, and wallet-api stores none.
     const [stored] = await waitFor(
       'the address wallet',
       () => accountWallets(walletAccountId),
@@ -244,8 +253,14 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     );
     expect(stored).toMatchObject({ kind: 'address', blockchain: 'BitcoinRegtest', descriptor: null });
     expect((await walletAddresses(stored.id)).sort()).toEqual([first, second].sort());
-    expect(await storedName(stored.id)).toBe('Savings watch');
-    expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
+    if (DATA_CENTRAL) {
+      expect(await storedName(stored.id)).toBe('Savings watch');
+      expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
+    } else {
+      expect(await storedName(stored.id)).toBeNull();
+      const device = await deviceWalletData(page);
+      expect(JSON.parse(device.labels ?? '{}')).toEqual({ [stored.id]: 'Savings watch' });
+    }
 
     // A payment to the first address shows up as the balance of the wallet, read by the sync service.
     await payTo(first, 30_000);
@@ -414,6 +429,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
   });
 
   test('a watch-only wallet is renamed and its name cleared on wallet-api, never on the device', async ({ page }) => {
+    test.skip(!DATA_CENTRAL, DATA_CENTRAL_OFF);
     test.setTimeout(300_000);
     const { walletAccountId } = await newWallet(page, 'E2E wallets rename');
     await openWallets(page);
@@ -462,6 +478,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
   test('the display currency is stored on wallet-api and comes back after the wallet is opened again', async ({
     page,
   }) => {
+    test.skip(!DATA_CENTRAL, DATA_CENTRAL_OFF);
     test.setTimeout(300_000);
     const { walletAccountId } = await newWallet(page, 'E2E wallets currency');
     expect(await storedCurrency(walletAccountId)).toBeUndefined();
