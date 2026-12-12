@@ -41,7 +41,7 @@ import {
   waitForRow,
 } from './fixtures';
 import { cleanupCreatedData } from './fixtures/factories';
-import { createInvitationWallet, expectWalletInvitation } from './fixtures/invitation';
+import { createInvitationWallet, expectWalletInvitation, storedInvite, storedInviteKey } from './fixtures/invitation';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -482,5 +482,10 @@ test.describe('Widget mode — invitation attribute', () => {
     );
     trackRow('user_data', user.userDataId);
     await expectWalletInvitation(user.userDataId, referrer.userDataId);
+
+    // walletPendingInvite (on in loc.json): a widget keeps the key of its pending invite in memory only and leaves the
+    // host page's storage alone (SEC-076)
+    expect(await storedInviteKey(page)).toBeNull();
+    expect(await storedInvite(page)).toBeUndefined();
   });
 });

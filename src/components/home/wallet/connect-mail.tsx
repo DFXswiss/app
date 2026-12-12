@@ -1,4 +1,4 @@
-import { ApiError, Utils, Validations, useAuth, useSessionContext } from '@dfx.swiss/react';
+import { ApiError, Utils, Validations, useSessionContext } from '@dfx.swiss/react';
 import {
   Form,
   StyledButton,
@@ -14,9 +14,11 @@ import { useAppParams } from 'src/hooks/app-params.hook';
 import { useAppHandlingContext } from '../../../contexts/app-handling.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useWalletContext } from '../../../contexts/wallet.context';
+import { useMailSignIn } from '../../../hooks/mail-sign-in.hook';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { appOrigin } from '../../../util/app-origin';
 import { walletParam } from '../../../util/app-param-names';
+import { isPendingInviteOn } from '../../../util/pending-invite';
 import { loginCallbackPath, loginRedirectParams, loginTarget } from '../../../util/login-redirect';
 import { relativeUrl } from '../../../util/utils';
 import { ConnectError, ConnectProps } from '../connect-shared';
@@ -30,6 +32,8 @@ interface CodeMode {
   mail: string;
   secret: string;
   requestedAt: number;
+  // the key of the pending invite the code request carried
+  inviteKey?: string;
 }
 
 const TOO_MANY_ATTEMPTS = 'Too many attempts. Please wait a moment and try again.';
@@ -37,15 +41,17 @@ const GENERIC_ERROR = 'Something went wrong. Please try again.';
 
 export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectProps): JSX.Element {
   const { translate, translateError } = useSettingsContext();
-  const { requestMailLoginCode, signInWithMail } = useAuth();
+  const { requestMailLoginCode, signInWithMail } = useMailSignIn();
   const { setSession } = useWalletContext();
   const { logout } = useSessionContext();
   const { navigate } = useNavigation();
-  const { redirectPath, isWidget, widgetPersonalIban } = useAppHandlingContext();
+  const { redirectPath, isWidget, widgetPersonalIban, inviteKey, inviteRedeemed } = useAppHandlingContext();
   const { search, pathname } = useLocation();
   const appParams = useAppParams();
   const { recommendationCode } = appParams;
   const wallet = walletParam(appParams);
+  // the key of an invite the DFX API keeps (walletPendingInvite): the mail sign-in sends it as well
+  const sentInviteKey = isPendingInviteOn() ? inviteKey : undefined;
 
   const [isLoading, setIsLoading] = useState(false);
   const [mailSent, setMailSent] = useState(false);
@@ -82,14 +88,16 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
     if (isWidget) {
       // The code's validity starts when it is requested, not when the response arrives.
       const requestedAt = Date.now();
-      requestMailLoginCode(mail, redirectUri, recommendationCode, wallet)
-        .then(({ secret }) => setCodeMode({ mail, secret, requestedAt }))
+      requestMailLoginCode(mail, redirectUri, recommendationCode, wallet, sentInviteKey)
+        .then(({ secret }) => setCodeMode({ mail, secret, requestedAt, inviteKey: sentInviteKey }))
         .catch((error: ApiError) => setError(error.statusCode === 429 ? TOO_MANY_ATTEMPTS : GENERIC_ERROR))
         .finally(() => setIsLoading(false));
       return;
     }
 
-    signInWithMail(mail, redirectUri, recommendationCode, wallet)
+    // The sign-in completes when the mail link is opened, also in another browser; a key this browser still holds then
+    // is deleted at its next start, when the DFX API reports the invite as redeemed.
+    signInWithMail(mail, redirectUri, recommendationCode, wallet, sentInviteKey)
       .then(() => setMailSent(true))
       .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
       .finally(() => setIsLoading(false));
@@ -97,14 +105,16 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
 
   async function resendCode(mail: string): Promise<number> {
     const requestedAt = Date.now();
-    const { secret } = await requestMailLoginCode(mail, redirectUri, recommendationCode, wallet);
-    setCodeMode({ mail, secret, requestedAt });
+    const { secret } = await requestMailLoginCode(mail, redirectUri, recommendationCode, wallet, sentInviteKey);
+    setCodeMode({ mail, secret, requestedAt, inviteKey: sentInviteKey });
     return requestedAt;
   }
 
   async function completeLogin(accessToken: string): Promise<void> {
     if (!isConnect) await logout();
     await setSession(accessToken);
+    // the code sign-in that carried the key has redeemed the invite on the DFX API: the device deletes the key
+    if (codeMode?.inviteKey) inviteRedeemed(codeMode.inviteKey);
     onLogin();
     // Unlike the mail link, the code login completes without a page load, so the connect step has to be left here.
     onCancel();

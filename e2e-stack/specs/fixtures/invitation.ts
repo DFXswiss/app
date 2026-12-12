@@ -1,6 +1,5 @@
 // Shared by the invitation-link cases of auth.spec.ts, widget.spec.ts, passkey-wallet.spec.ts and sell-swap.spec.ts: an invitation wallet
-// of a referrer, the invitation the app keeps in its stored parameters, and the wallet invitation the API records for
-// an account.
+// of a referrer, the key of the pending invite the app keeps, and the wallet invitation the API records for an account.
 import { expect, type Page } from '@playwright/test';
 import { queryOne, queryRows, waitForRow, withDb } from './db';
 import { createUser, trackRow } from './factories';
@@ -37,6 +36,23 @@ export async function createInvitationWallet(
 export async function storedInvite(page: Page): Promise<unknown> {
   const stored = await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'));
   return stored ? (JSON.parse(stored) as { invite?: unknown }).invite : undefined;
+}
+
+// walletPendingInvite (on in loc.json): the DFX API keeps the invite of a link until the first sign-in, and the app
+// keeps only its key, never the invite.
+export async function storedInviteKey(page: Page): Promise<string | null> {
+  return page.evaluate(() => window.localStorage.getItem('dfx.srv.inviteKey'));
+}
+
+// Waits until the app has handed the invite of its link to the DFX API and kept the key, and checks that the device
+// keeps no invite; returns the key.
+export async function expectInviteKey(page: Page): Promise<string> {
+  await expect
+    .poll(async () => (await storedInviteKey(page)) ?? '', { timeout: 20000 })
+    .toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(await storedInvite(page)).toBeUndefined();
+  expect(await page.evaluate(() => window.localStorage.getItem('dfx.srv.deliveredInvite'))).toBeNull();
+  return (await storedInviteKey(page)) as string;
 }
 
 // The account is the referrer's confirmed wallet invitation, which approved its trading and gave every user of the

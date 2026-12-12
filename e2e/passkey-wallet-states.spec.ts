@@ -352,16 +352,17 @@ test.describe('Passkey wallet home states with the portfolio off', () => {
   });
 });
 
-// An invitation link (?invite=<wallet name>, kept in the stored parameters) makes the open wallet sign in to DFX at
-// once. The home keeps its actions disabled while that sign-in runs and shows a toast when it fails. Like the
-// password shots of passkey-login.spec.ts, these shots switch the portfolio off with the handbook flag, so they keep
-// the balance-chart home of their baselines.
+// An invitation link (?invite=<wallet name>) makes the open wallet sign in to DFX at once. With walletPendingInvite
+// (on in loc.json) the DFX API keeps the invite and the device only its key: the key is in place and the API reports
+// its invite pending (installLoginRoutes). The home keeps its actions disabled while that sign-in runs and shows a toast when it fails.
+// Like the password shots of passkey-login.spec.ts, these shots switch the portfolio off with the handbook flag, so
+// they keep the balance-chart home of their baselines.
 test.describe('Passkey invitation states', () => {
   test('shows the home while the invitation signs in and the toast when that sign-in fails', async ({ page }) => {
     await page.addInitScript(() => {
       (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
-      if (!localStorage.getItem('dfx.srv.queryParams')) {
-        localStorage.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner' }));
+      if (!localStorage.getItem('dfx.srv.inviteKey')) {
+        localStorage.setItem('dfx.srv.inviteKey', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q');
       }
     });
     await page.setViewportSize(MOBILE);

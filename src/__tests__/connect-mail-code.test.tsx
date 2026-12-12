@@ -7,6 +7,9 @@ const mockNavigate = jest.fn();
 const mockIsWidget = jest.fn();
 const mockUseLocation = jest.fn();
 const mockUseAppParams = jest.fn();
+const mockCall = jest.fn();
+const mockInviteRedeemed = jest.fn();
+let mockInviteKey: string | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   Utils: {
@@ -33,6 +36,7 @@ jest.mock('@dfx.swiss/react', () => ({
     Custom: (validator: (value: string) => true | string) => validator,
   },
   useSessionContext: () => ({ logout: mockLogout }),
+  useApi: () => ({ call: mockCall }),
   useAuth: () => ({
     requestMailLoginCode: mockRequestMailLoginCode,
     signInWithMail: mockSignInWithMail,
@@ -103,6 +107,8 @@ jest.mock('../contexts/app-handling.context', () => ({
     redirectPath: '/buy',
     isWidget: mockIsWidget(),
     widgetPersonalIban: undefined,
+    inviteKey: mockInviteKey,
+    inviteRedeemed: mockInviteRedeemed,
   }),
 }));
 
@@ -133,7 +139,18 @@ import ConnectMailCode from '../components/home/wallet/connect-mail-code';
 const MAX_CODE_ATTEMPTS = 5;
 const CODE_VALIDITY_MS = 10 * 60 * 1000;
 import ConnectMail from '../components/home/wallet/connect-mail';
+import { FeatureFlags } from '../config/feature-flags';
 import type { WalletType } from '../contexts/wallet.context';
+
+const INVITE_KEY = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
+const invitationSwitches = {
+  walletInvitation: FeatureFlags.walletInvitation,
+  walletPendingInvite: FeatureFlags.walletPendingInvite,
+};
+
+afterAll(() => {
+  Object.assign(FeatureFlags, invitationSwitches);
+});
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -445,6 +462,9 @@ describe('ConnectMail widget code login', () => {
     mockSignInWithMailCode.mockResolvedValue({ accessToken: 'widget-token' });
     mockSetSession.mockResolvedValue(undefined);
     mockLogout.mockResolvedValue(undefined);
+    mockInviteKey = undefined;
+    FeatureFlags.walletInvitation = true;
+    FeatureFlags.walletPendingInvite = true;
   });
 
   afterEach(() => {
@@ -620,5 +640,93 @@ describe('ConnectMail widget code login', () => {
     expect(
       await screen.findByText('We have sent an email with further instructions to the address provided.'),
     ).toBeInTheDocument();
+  });
+
+  // walletPendingInvite: the DFX API keeps the invite, and a mail sign-in sends its key (DFXswiss/backend#6886)
+  describe('with the key of a pending invite', () => {
+    beforeEach(() => {
+      mockInviteKey = INVITE_KEY;
+    });
+
+    it('sends the key with the code request and deletes it once the code sign-in succeeded', async () => {
+      mockCall.mockResolvedValue({ secret: 'key-secret' });
+      renderMail();
+      await requestCode();
+
+      expect(mockRequestMailLoginCode).not.toHaveBeenCalled();
+      expect(mockCall).toHaveBeenCalledWith({
+        url: 'auth/mail',
+        method: 'POST',
+        data: {
+          mail: 'user@example.com',
+          redirectUri: 'http://localhost/buy',
+          recommendationCode: 'REC1',
+          wallet: 'Mail',
+          withCode: true,
+          inviteKey: INVITE_KEY,
+        },
+        token: false,
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Send new code' }));
+      });
+      expect(mockCall).toHaveBeenCalledTimes(2);
+      expect(mockCall.mock.calls[1][0].data.inviteKey).toBe(INVITE_KEY);
+      expect(mockInviteRedeemed).not.toHaveBeenCalled();
+
+      fireEvent.change(screen.getByLabelText('6-digit code'), { target: { value: '123456' } });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId('form'));
+      });
+
+      expect(mockSignInWithMailCode).toHaveBeenCalledWith('key-secret', '123456');
+      expect(mockSetSession).toHaveBeenCalledWith('widget-token');
+      expect(mockInviteRedeemed).toHaveBeenCalledWith(INVITE_KEY);
+    });
+
+    it('sends the key with the mail link and keeps it until the API reports the invite redeemed', async () => {
+      mockIsWidget.mockReturnValue(false);
+      mockCall.mockResolvedValue(undefined);
+      renderMail();
+
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId('form'));
+      });
+
+      expect(mockSignInWithMail).not.toHaveBeenCalled();
+      expect(mockCall).toHaveBeenCalledWith({
+        url: 'auth/mail',
+        method: 'POST',
+        data: {
+          mail: 'user@example.com',
+          redirectUri: 'http://localhost/buy',
+          recommendationCode: 'REC1',
+          wallet: 'Mail',
+          inviteKey: INVITE_KEY,
+        },
+      });
+      expect(
+        await screen.findByText('We have sent an email with further instructions to the address provided.'),
+      ).toBeInTheDocument();
+      expect(mockInviteRedeemed).not.toHaveBeenCalled();
+    });
+
+    it('sends no key and deletes none while walletPendingInvite is off', async () => {
+      FeatureFlags.walletPendingInvite = false;
+      renderMail();
+      await requestCode();
+
+      expect(mockCall).not.toHaveBeenCalled();
+      expect(mockRequestMailLoginCode).toHaveBeenCalledWith('user@example.com', 'http://localhost/buy', 'REC1', 'Mail');
+
+      fireEvent.change(screen.getByLabelText('6-digit code'), { target: { value: '123456' } });
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId('form'));
+      });
+
+      expect(mockSetSession).toHaveBeenCalledWith('widget-token');
+      expect(mockInviteRedeemed).not.toHaveBeenCalled();
+    });
   });
 });

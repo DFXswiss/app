@@ -79,7 +79,7 @@ import {
   type QuoteForFeeDisclosure,
   type QuoteRequestExpectation,
 } from './fixtures/quote-fees';
-import { createInvitationWallet, expectWalletInvitation, storedInvite } from './fixtures/invitation';
+import { createInvitationWallet, expectInviteKey, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
@@ -1932,7 +1932,8 @@ test.describe('Sell + Swap e2e', () => {
   });
 
   // The invitation of a link outlives the merge that a partner launch starts: the launch signs the slave in with the
-  // stored invitation, and the verified master the slave is merged into is the referrer's invitation afterwards.
+  // key of the pending invite the DFX API keeps (walletPendingInvite, on in loc.json), and the verified master the
+  // slave is merged into is the referrer's invitation afterwards.
   test('/sell: an invitation link before a partner launch whose account is merged into a verified one keeps the referrer', async ({
     page,
     browser,
@@ -1941,13 +1942,14 @@ test.describe('Sell + Swap e2e', () => {
     const { referrer, walletName } = await createInvitationWallet('invite-merge-referrer');
     const { master, slave, mergeLink } = await startPartnerMerge(page, 'invite-merge', async (launchPage) => {
       await launchPage.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);
-      await expect.poll(() => storedInvite(launchPage), { timeout: 20000 }).toBe(walletName);
+      await expectInviteKey(launchPage);
     });
-    // the launch signed the slave in with the invitation wallet
+    // the launch signed the slave in with the key, so with the invitation wallet, and redeemed the invite
     await expectWalletInvitation(slave.userDataId, referrer.userDataId);
-    // the merge mail's return page keeps the invitation like every other page parameter
+    await expect.poll(() => storedInviteKey(page), { timeout: 20000 }).toBeNull();
+    // the invitation lives on the DFX API, not in a page parameter: the merge mail's return page names none
     const returnPage = new URL(required(mergeLink.searchParams.get('return-url'), 'return-url of the merge mail'));
-    expect(returnPage.searchParams.get('invite')).toBe(walletName);
+    expect(returnPage.searchParams.get('invite')).toBeNull();
 
     const mailBrowser = await browser.newContext();
     try {

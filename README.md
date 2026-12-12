@@ -197,8 +197,8 @@ DFX services supports the following parameters. Note that for the React componen
     invitation to the server; a mail sign-in, a launch or another wallet's sign-in leaves it due (feature
     `walletInvitation`). With the feature `walletPendingInvite` as well, the DFX API keeps the invitation instead
     (`POST /v1/auth/invite`): the app sends it there at once and keeps only the returned key (`localStorage`
-    `dfx.srv.inviteKey`) and the invite of the current visit in memory; the first sign-in sends the key as `inviteKey`,
-    the API redeems the invitation and the app deletes the key. The passkey wallet signs in for the invitation while the
+    `dfx.srv.inviteKey`) and the invite of the current visit in memory; the first sign-in, also a mail sign-in, sends
+    the key as `inviteKey`, the API redeems the invitation and the app deletes the key. The passkey wallet signs in for the invitation while the
     API reports it as pending (`GET /v1/auth/invite`)
   - Referral code (`refcode`): sign-up referral code
   - Special code (`special-code`): special/promo code; a logged-in user sees the code and adds it to the account only by confirming it (the login itself does not send it)

@@ -226,11 +226,13 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   when it is on, the app sends the `invite` of a link or widget at once to `POST /v1/auth/invite` and keeps only the
   returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes
   `dfx.srv.deliveredInvite` and a stored `invite` of `dfx.srv.queryParams` at the start and stores no `invite` there.
-  The key outlives a reload, a logout and a launch; a sign-in sends it as `inviteKey` and the app deletes it after a
-  successful one, and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
+  The key outlives a reload, a logout and a launch; a sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
+  `inviteKey` and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
+  the invite redeemed), and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
   expired or unknown key is deleted). When it is off, the app sends neither request and keeps the invitation as
   `walletInvitation` describes. `src/__tests__/app-handling-context.test.tsx`, `src/__tests__/wallet-context.test.tsx`,
-  `src/__tests__/connect-wrapper.test.tsx` and `src/__tests__/safe-storage.test.ts` test both positions.
+  `src/__tests__/connect-mail-code.test.tsx`, `src/__tests__/connect-wrapper.test.tsx` and
+  `src/__tests__/safe-storage.test.ts` test both positions.
 - `pwaAppShell`: when it is off, a page registers no service worker and leaves the viewport as it is, and it and the
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
