@@ -348,8 +348,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   the merged history loads its first page or failed; and while
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing; the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
-  reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet gets none
-  and keeps no copy on the device. It has no route and no backend request of its own.
+  reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
+  and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
+  needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
+  no copy shows after a reload. It has no route and no backend request of its own.
   `src/__tests__/passkey-offline.test.tsx` (the desk and the copy in memory) and `src/__tests__/passkey-reload.test.ts`
   (the copy on the device) test both positions, `src/__tests__/connect-passkey.test.tsx` the offline view after a
   restore, `src/__tests__/passkey-guard.test.ts` and `src/__tests__/passkey-lock.test.ts` its lock, and
@@ -1990,8 +1992,9 @@ keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyVa
 - for a password wallet: nothing of its seed. Its reload goes on as after its passkey sign-in: the data key the device
   kept ("Keep the wallet unlocked"), otherwise the password step.
 
-Beside the entry, and only while it exists and the switch `walletOfflineView` is on, the display copy of the offline
-view is kept in the same store (`wallet-display-cache` / `current`) and removed with the entry; without a valid entry
+Beside the entry, and only while it exists and the switch `walletOfflineView` is on (for a password wallet only while
+"Keep the wallet unlocked on this device" is kept; without it nothing is written and a copy written before goes at
+the next sync or sweep), the display copy of the offline view is kept in the same store (`wallet-display-cache` / `current`) and removed with the entry; without a valid entry
 of its account it is removed at the start of the app (with a reload marker) or when the wallet entry loads. What it
 holds and when it goes is in [The device never stores wallet data](#the-device-never-stores-wallet-data).
 
