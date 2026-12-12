@@ -262,7 +262,7 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   chart as well, and without `assetList` it leaves out the asset list and keeps the wallet rows it showed before.
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
-  keeps the balance chart that Staging and Production show; a production build ignores it.
+  keeps the balance chart of a build with the switch off; a production build ignores it.
 - `walletBtcAmount`: when it is off, the amount step of the passkey wallet send flow takes sats only, as before, and
   review and result show sats. When it is on, the amount field has a unit button BTC / sats (BTC first) and review and
   result show the unit the user chose. Either way the app sends wallet-api only the whole sats (or `max`), so the
