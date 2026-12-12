@@ -160,8 +160,23 @@ export default function SettingsScreen(): JSX.Element {
   const selectedPreferredPhoneTimes = useWatch({ control, name: 'preferredPhoneTimes' });
   const acceptCall = useWatch({ control, name: 'acceptCall' });
 
+  // The language the screen itself shows: the context's, which can change after the first render (the account's
+  // language arrives after the browser's, languageFromAccount). Only a selection other than it is the customer's
+  // choice; the screen's own copy of the context language is never sent to the account.
+  const shownLanguage = useRef<Language>();
+
+  // Declared before the field follows the context below: in a render where both changed, the field still holds the
+  // language shown before, which is no choice.
   useEffect(() => {
-    if (language && !selectedLanguage) setValue('language', language);
+    if (selectedLanguage && selectedLanguage.id !== shownLanguage.current?.id) {
+      changeLanguage(selectedLanguage);
+      flashLanguage();
+    }
+  }, [selectedLanguage]);
+
+  useEffect(() => {
+    shownLanguage.current = language;
+    if (language && selectedLanguage?.id !== language.id) setValue('language', language);
   }, [language]);
 
   useEffect(() => {
@@ -180,13 +195,6 @@ export default function SettingsScreen(): JSX.Element {
       setValue('acceptCall', value);
     }
   }, [user?.kyc.phoneCallAccepted]);
-
-  useEffect(() => {
-    if (selectedLanguage && selectedLanguage?.id !== language?.id) {
-      changeLanguage(selectedLanguage);
-      flashLanguage();
-    }
-  }, [selectedLanguage]);
 
   useEffect(() => {
     if (selectedCurrency && selectedCurrency?.id !== currency?.id) {
