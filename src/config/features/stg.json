@@ -2,14 +2,18 @@
   "serviceNotice": true,
   "passwordWallet": false,
   "walletManagement": false,
-  "debugQuery": false,
+  "debugQuery": true,
   "walletInvitation": false,
   "pwaAppShell": false,
   "ultra": false,
-  "walletPortfolio": false,
+  "walletPortfolio": true,
   "walletExit": false,
   "hardwareWallets": false,
-  "walletCreateOnError": false,
+  "walletCreateOnError": true,
   "walletReload": false,
-  "walletTradePages": false
+  "walletTradePages": false,
+  "walletCustomFee": false,
+  "walletBtcAmount": false,
+  "languageFromAccount": false,
+  "walletBitcoinCancel": false
 }
