@@ -13,5 +13,6 @@
   "walletReload": true,
   "walletTradePages": true,
   "walletBtcAmount": true,
+  "languageFromAccount": true,
   "walletBitcoinCancel": true
 }

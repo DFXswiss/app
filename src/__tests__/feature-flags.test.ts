@@ -121,6 +121,7 @@ describe('exactFeatureFlags', () => {
       walletReload: true,
       walletTradePages: false,
       walletBtcAmount: true,
+      languageFromAccount: false,
       walletBitcoinCancel: false,
     };
 
@@ -145,6 +146,7 @@ describe('checkedFeatureFlags', () => {
       walletReload: true,
       walletTradePages: true,
       walletBtcAmount: false,
+      languageFromAccount: true,
       walletBitcoinCancel: true,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -164,6 +166,7 @@ describe('checkedFeatureFlags', () => {
       walletReload: true,
       walletTradePages: true,
       walletBtcAmount: false,
+      languageFromAccount: true,
       walletBitcoinCancel: true,
     });
     expect(flags).not.toBe(config);
@@ -367,6 +370,7 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        languageFromAccount: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',
