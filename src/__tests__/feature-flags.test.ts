@@ -120,6 +120,8 @@ describe('exactFeatureFlags', () => {
       walletCreateOnError: true,
       walletReload: true,
       walletTradePages: false,
+      languageFromAccount: false,
+      walletBitcoinCancel: false,
       complianceCustomerBankData: true,
     };
 
@@ -143,6 +145,8 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      languageFromAccount: true,
+      walletBitcoinCancel: true,
       complianceCustomerBankData: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -161,6 +165,8 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      languageFromAccount: true,
+      walletBitcoinCancel: true,
       complianceCustomerBankData: false,
     });
     expect(flags).not.toBe(config);
@@ -366,6 +372,7 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        languageFromAccount: true,
         complianceCustomerBankData: true,
         passkey: true,
       },

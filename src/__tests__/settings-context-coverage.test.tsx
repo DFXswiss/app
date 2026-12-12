@@ -8,6 +8,8 @@ const mockSetParams = jest.fn();
 const mockI18nChangeLanguage = jest.fn();
 const mockStoredLanguageGet = jest.fn();
 const mockStoredLanguageSet = jest.fn();
+const mockStoredLanguageRemove = jest.fn();
+const mockFeatureFlags = { languageFromAccount: false };
 const mockStoredBannerGet = jest.fn();
 const mockStoredBannerSet = jest.fn();
 const mockStoredBannerRemove = jest.fn();
@@ -57,9 +59,15 @@ jest.mock('../hooks/app-params.hook', () => ({
 
 jest.mock('../hooks/store.hook', () => ({
   useStore: () => ({
-    language: { get: mockStoredLanguageGet, set: mockStoredLanguageSet },
+    language: { get: mockStoredLanguageGet, set: mockStoredLanguageSet, remove: mockStoredLanguageRemove },
     infoBanner: { get: mockStoredBannerGet, set: mockStoredBannerSet, remove: mockStoredBannerRemove },
   }),
+}));
+
+jest.mock('../config/feature-flags', () => ({
+  get FeatureFlags() {
+    return mockFeatureFlags;
+  },
 }));
 
 import { act, render, renderHook, waitFor } from '@testing-library/react';
@@ -92,6 +100,7 @@ describe('SettingsContextProvider', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockStoredLanguageSet.mockReset();
+    mockFeatureFlags.languageFromAccount = false;
     mockLanguages = [de, en, fr, sq];
     mockCurrencies = [chf, eur];
     mockUser = undefined;
@@ -108,7 +117,16 @@ describe('SettingsContextProvider', () => {
     expect(result.current).toBeUndefined();
   });
 
-  describe('language and currency', () => {
+  describe('language and currency (languageFromAccount off)', () => {
+    it('neither removes nor ignores the stored language at the start', async () => {
+      mockStoredLanguageGet.mockReturnValue('DE');
+
+      await renderSettings();
+
+      expect(mockStoredLanguageRemove).not.toHaveBeenCalled();
+      expect(settings.language).toBe(de);
+    });
+
     it('takes the language of the link before every other source', async () => {
       mockLang = 'de';
       mockUser = { language: en, currency: chf };
@@ -215,6 +233,148 @@ describe('SettingsContextProvider', () => {
       act(() => settings.changeCurrency(eur as never));
 
       expect(mockUpdateCurrency).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('language (languageFromAccount on)', () => {
+    beforeEach(() => {
+      mockFeatureFlags.languageFromAccount = true;
+    });
+
+    async function rerender(view: ReturnType<typeof render>) {
+      await act(async () => {
+        view.rerender(tree());
+      });
+    }
+
+    it('removes a stored language at the start and never reads or writes it', async () => {
+      mockStoredLanguageGet.mockReturnValue('DE');
+
+      await renderSettings();
+
+      expect(mockStoredLanguageRemove).toHaveBeenCalledTimes(1);
+      expect(mockStoredLanguageGet).not.toHaveBeenCalled();
+      expect(mockStoredLanguageSet).not.toHaveBeenCalled();
+      expect(settings.language).toBe(fr);
+      expect(mockI18nChangeLanguage).toHaveBeenCalledWith('fr');
+    });
+
+    it('takes the language of the link before the account and the browser', async () => {
+      mockLang = 'de';
+      mockUser = { language: en };
+
+      await renderSettings();
+
+      expect(settings.language).toBe(de);
+      expect(mockStoredLanguageSet).not.toHaveBeenCalled();
+    });
+
+    it('skips a link language the app does not offer', async () => {
+      mockLang = 'sq';
+      mockUser = { language: en };
+      (await renderSettings()).unmount();
+      expect(settings.language).toBe(en);
+
+      mockUser = undefined;
+      await renderSettings();
+      expect(settings.language).toBe(fr);
+      expect(mockGetDefaultLanguage).not.toHaveBeenCalled();
+    });
+
+    it("takes the account's language, then the browser's", async () => {
+      mockUser = { language: en };
+      (await renderSettings()).unmount();
+      expect(settings.language).toBe(en);
+
+      mockUser = undefined;
+      await renderSettings();
+      expect(settings.language).toBe(fr);
+      expect(mockBrowserLang).toHaveBeenCalledWith({ languages: ['de', 'en', 'fr', 'it'], fallback: 'en' });
+    });
+
+    it("applies a choice before sign-in on this page only, until the account's language takes over", async () => {
+      const view = await renderSettings();
+      expect(settings.language).toBe(fr);
+
+      act(() => settings.changeLanguage(de as never));
+
+      expect(settings.language).toBe(de);
+      expect(mockI18nChangeLanguage).toHaveBeenLastCalledWith('de');
+      expect(mockSetParams).toHaveBeenCalledWith({ lang: undefined });
+      expect(mockStoredLanguageSet).not.toHaveBeenCalled();
+
+      // the choice outlives a render that changes nothing
+      await rerender(view);
+      expect(settings.language).toBe(de);
+
+      // after sign-in the account's language wins
+      mockUser = { language: en };
+      await rerender(view);
+      expect(settings.language).toBe(en);
+
+      // after logout the browser's language applies again, not the earlier choice
+      mockUser = undefined;
+      await rerender(view);
+      expect(settings.language).toBe(fr);
+      expect(mockStoredLanguageSet).not.toHaveBeenCalled();
+    });
+
+    it('keeps a choice made after a logout that changed neither language nor currency', async () => {
+      mockBrowserLang.mockReturnValue('en');
+      mockUser = { language: en };
+      const view = await renderSettings();
+      expect(settings.language).toBe(en);
+
+      // the logout leaves the language as it was (account and browser both English)
+      mockUser = undefined;
+      await rerender(view);
+      expect(settings.language).toBe(en);
+
+      act(() => settings.changeLanguage(de as never));
+      await rerender(view);
+
+      expect(settings.language).toBe(de);
+      expect(mockStoredLanguageSet).not.toHaveBeenCalled();
+    });
+
+    it('keeps a choice made right after a sign-in that changed neither language nor currency', async () => {
+      mockBrowserLang.mockReturnValue('en');
+      const view = await renderSettings();
+      expect(settings.language).toBe(en);
+
+      mockUser = { language: en };
+      await rerender(view);
+      expect(settings.language).toBe(en);
+
+      act(() => settings.changeLanguage(de as never));
+      await rerender(view);
+
+      expect(settings.language).toBe(de);
+      expect(mockUpdateLanguage).toHaveBeenCalledWith(de);
+    });
+
+    it('sends a choice while signed in to the account and keeps it until the account has it', async () => {
+      mockUser = { language: en };
+      const view = await renderSettings();
+
+      act(() => settings.changeLanguage(de as never));
+
+      expect(mockUpdateLanguage).toHaveBeenCalledWith(de);
+      expect(settings.language).toBe(de);
+
+      // the account still answers with its earlier language until the update arrived
+      await rerender(view);
+      expect(settings.language).toBe(de);
+
+      mockUser = { language: de };
+      await rerender(view);
+      expect(settings.language).toBe(de);
+
+      // a later change of the account's language elsewhere applies
+      mockUser = { language: fr };
+      await rerender(view);
+      expect(settings.language).toBe(fr);
+      expect(mockStoredLanguageSet).not.toHaveBeenCalled();
     });
   });
 
