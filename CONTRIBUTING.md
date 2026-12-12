@@ -964,6 +964,61 @@ decision, and it follows the same route as any other deferral above: the
 reviewer grants the exception in writing on the pull request. It is never a
 reason to leave the bug unreported.
 
+### npm audit findings
+
+The PR review bot (`.github/workflows/pr-review-bot.yml`) runs `npm audit` on
+every pull request into `develop` or `main` and reports its high and critical
+findings: the count, and a table of the packages that carry the advisories
+(the first 60 packages, then the number of the rest), with their advisory ids,
+followed by the direct dependencies that pull them in. A package counts when it
+has such an advisory or depends on a package that has one, never above the
+severity `npm audit` gives it, so the count equals npm's when nothing is
+excepted. The column "In dependencies" says whether a high advisory of the
+package is also in `npm audit --omit=dev`, the `dependencies` tree of
+`package.json`. That tree includes build tooling such as `react-scripts`; it is
+not the browser bundle. The section goes into the bot's comment and into the
+job summary; a pull request from a fork gets no comment (its token is
+read-only), only the job summary. A comment longer than GitHub allows is cut
+at 60,000 characters with a note at its top; the job summary keeps the full
+security section. Advisory titles, reasons and commit subjects show without
+HTML, markdown formatting or @-mentions (issue numbers and bare links may still
+link). `scripts/checks/npm-audit-report.mjs` builds
+the section and `scripts/checks/pr-review-bot-comment.mjs` the comment; the
+lint job tests both at full coverage and checks the exceptions file.
+
+A finding is fixed, in this order of preference: by upgrading or removing the
+dependency, by an `overrides` entry in `package.json` that keeps the dependent
+package working, or by an accepted exception. An exception is an entry in
+`.github/npm-audit-exceptions.json`:
+
+```json
+{
+  "advisory": "GHSA-xxxx-xxxx-xxxx",
+  "package": "the package that carries the advisory",
+  "paths": ["node_modules/the-package"],
+  "inDependencies": true,
+  "reason": "why it is acceptable, for example where the code runs and why it is not reachable",
+  "decision": "who accepted it, and when"
+}
+```
+
+`paths` lists the install paths `npm audit --json` names for the package (its
+`nodes`; npm names them per package, not per advisory), as they were when the
+exception was accepted. When the package gains an install path the entry does
+not list, the advisory counts again and the bot names the new path, because the
+reason may not hold there. `inDependencies` says whether the advisory was
+accepted while it is in the `dependencies` tree (`npm audit --omit=dev`). An
+entry with `false` is accepted for dev tooling only: once the advisory shows in
+that tree, or that report is unusable, it counts again and the bot says why.
+Only the owner accepts a high or critical
+finding as an exception; the pull request that adds the entry names that
+decision. The bot leaves accepted advisories out of its count, lists them next
+to the other findings, and names the entries that no longer match a finding,
+so they can be removed. Each of these lists, the list of exceptions that do not
+apply as recorded and the list of problems show their first 60 entries and then
+the number of the rest. A file that does not fit this shape is reported in the
+comment, and then none of its entries applies.
+
 ## Local development against STG
 
 Running the app on localhost against the hosted STG API (`npm run start:stg`) is allowed, including the passkey
