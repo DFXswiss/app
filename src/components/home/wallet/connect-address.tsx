@@ -18,6 +18,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWalletContext } from 'src/contexts/wallet.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAppParams } from 'src/hooks/app-params.hook';
+import { usePendingHardwareKeySession } from 'src/hooks/pending-hardware-key-session.hook';
 import { useReportDisplayedError } from 'src/hooks/report-displayed-error.hook';
 import { KnownRejectionType } from 'src/util/known-rejections';
 import { displayWalletAddress } from 'src/util/lnurl';
@@ -44,6 +45,10 @@ export default function ConnectAddress({ onLogin, onCancel }: ConnectProps): JSX
   const { rootRef } = useLayoutContext();
 
   const sessionHasNoAddress = !session?.address;
+  // A pending staff session has no address and gets none before its hardware-key proof: a switch would only bring
+  // another pending token, and the page that sent it here would send it back (POST /v1/user/change in a loop). It
+  // neither switches nor creates a custody address; it goes to the staff sign-in (usePendingHardwareKeyRedirect).
+  const pendingProof = usePendingHardwareKeySession();
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -71,7 +76,7 @@ export default function ConnectAddress({ onLogin, onCancel }: ConnectProps): JSX
   useEffect(() => {
     const address = selectedAddress?.address;
     const isAddressChange = user?.activeAddress?.address !== address;
-    if (!address || !(isAddressChange || sessionHasNoAddress) || isUserLoading) return;
+    if (pendingProof || !address || !(isAddressChange || sessionHasNoAddress) || isUserLoading) return;
     if (attemptedAddress.current === address) return;
 
     attemptedAddress.current = address;
@@ -92,10 +97,10 @@ export default function ConnectAddress({ onLogin, onCancel }: ConnectProps): JSX
         });
         setIsLoading(false);
       });
-  }, [selectedAddress, user?.activeAddress, isUserLoading, sessionHasNoAddress]);
+  }, [selectedAddress, user?.activeAddress, isUserLoading, sessionHasNoAddress, pendingProof]);
 
   useEffect(() => {
-    if (!isUserLoading && isCustodySignup) {
+    if (!isUserLoading && isCustodySignup && !pendingProof) {
       call<{ accessToken: string }>({
         url: 'custody',
         method: 'POST',
@@ -109,7 +114,7 @@ export default function ConnectAddress({ onLogin, onCancel }: ConnectProps): JSX
         })
         .catch((error: ApiError) => setError(error.message || 'Unknown error'));
     }
-  }, [assetOut, hasAddress, isUserLoading]);
+  }, [assetOut, hasAddress, isUserLoading, pendingProof]);
 
   return (isLoading || isUserLoading || isCustodySignup) && !error ? (
     <StyledLoadingSpinner size={SpinnerSize.LG} />

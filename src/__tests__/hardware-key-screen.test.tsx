@@ -18,6 +18,9 @@ jest.mock('src/config/realunit-dashboard-roles', () => ({
 }));
 jest.mock('src/contexts/wallet.context', () => ({ useWalletContext: () => ({ isInitialized: mockIsInitialized }) }));
 jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
+// the location state with which the app sends a pending session here (usePendingHardwareKeyRedirect)
+let mockLocationState: unknown;
+jest.mock('react-router-dom', () => ({ useLocation: () => ({ state: mockLocationState }) }));
 jest.mock('src/components/hardware-key/hardware-key-gate', () => ({
   HardwareKeyGate: ({ children, proofFor }: { children: JSX.Element; proofFor?: string[] }) => (
     <div data-testid="gate" data-proof-for={proofFor?.join(',')}>
@@ -36,6 +39,7 @@ beforeEach(() => {
   mockIsInitialized = true;
   mockNavigate.mockClear();
   mockDashboardRoles = ['Admin', 'Compliance'];
+  mockLocationState = undefined;
 });
 
 describe('HardwareKeyScreen', () => {
@@ -83,6 +87,21 @@ describe('HardwareKeyScreen', () => {
     mockIsLoggedIn = false;
     render(<HardwareKeyScreen />);
     expect(mockNavigate).toHaveBeenCalledWith('/login', { setRedirect: true });
+  });
+
+  it('opens the page the pending session wanted to open, instead of the staff area', () => {
+    mockSession = { role: 'Admin' };
+    mockLocationState = { hardwareKeyTarget: '/buy?asset-out=BTC' };
+    render(<HardwareKeyScreen />);
+    expect(mockNavigate).toHaveBeenCalledWith('/buy?asset-out=BTC', { replace: true });
+    expect(mockNavigate).not.toHaveBeenCalledWith('/sitemap', expect.anything());
+  });
+
+  it('opens the staff area for a target it does not accept (the staff sign-in itself)', () => {
+    mockSession = { role: 'Admin' };
+    mockLocationState = { hardwareKeyTarget: '/hardware-key' };
+    render(<HardwareKeyScreen />);
+    expect(mockNavigate).toHaveBeenCalledWith('/sitemap', { replace: true });
   });
 
   it('waits until the wallet is initialised', () => {

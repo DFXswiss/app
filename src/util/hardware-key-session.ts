@@ -1,4 +1,5 @@
 import { jwtDecode } from 'jwt-decode';
+import { normalizeRoute } from './deleted-address';
 
 // The roles whose tokens count only after a hardware-key proof. SuperAdmin is not a session role of this app, but
 // the API issues it, so its tokens are recognised here as well. Debug is tier 2 and signs in without the proof.
@@ -6,6 +7,22 @@ export const HARDWARE_KEY_ROLES = ['Admin', 'SuperAdmin', 'Compliance', 'Support
 
 // Shown again this long before the proven token runs out, so the person renews it while the token still works.
 export const HARDWARE_KEY_RENEWAL_LEAD_MS = 10 * 60 * 1000;
+
+// The staff sign-in (switch staffHardwareKey), where a pending session proves its key.
+export const HARDWARE_KEY_ROUTE = '/hardware-key';
+
+// The location state with which the app sends a pending session to the staff sign-in: the page it wanted to open.
+export interface HardwareKeyProofState {
+  hardwareKeyTarget: string;
+}
+
+// The page the staff sign-in opens after the proof, from its location state: a path of this app (with its query), never
+// the staff sign-in itself; undefined: the staff home of the role.
+export function hardwareKeyTarget(state: unknown): string | undefined {
+  const target = (state as Partial<HardwareKeyProofState> | null | undefined)?.hardwareKeyTarget;
+  if (typeof target !== 'string' || !target.startsWith('/')) return undefined;
+  return normalizeRoute(target.split('?')[0]) === HARDWARE_KEY_ROUTE ? undefined : target;
+}
 
 interface HardwareKeyClaims {
   role?: string;

@@ -30,6 +30,16 @@ const mockSetWallet = jest.fn();
 const mockSetSession = jest.fn();
 const mockReportClientError = jest.fn();
 let mockAssetOut: string | undefined;
+// The token the app's useAuthContext reads (getAuthToken); undefined: a customer session as before.
+let mockAuthToken: string | undefined;
+
+function jwt(claims: Record<string, unknown>): string {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(claims)}.signature`;
+}
+
+// The pending account token of a staff account: no address, waiting for the hardware-key proof.
+const PENDING_TOKEN = jwt({ role: 'Account', account: 7, hardwareKeyUser: 12 });
 
 // stable like the real hook (memoized on the api caller)
 const mockUserApi = { getUser: mockGetUser, changeUserAddress: mockChangeUserAddress };
@@ -97,7 +107,7 @@ jest.mock('@dfx.swiss/react', () => ({
   KycStepName: { PHONE_CHANGE: 'PhoneChange', ADDRESS_CHANGE: 'AddressChange', NAME_CHANGE: 'NameChange' },
   Utils: { formatAmount: (value?: number) => `${value ?? ''}` },
   useUserContext: () => mockLoadUserContext().useUserContext(),
-  useAuthContext: () => ({ session: mockUseSession().session }),
+  useAuthContext: () => ({ session: mockUseSession().session, getAuthToken: () => mockAuthToken }),
   useSessionContext: () => ({ isLoggedIn: true }),
   useApi: () => ({ call: mockCall }),
   useUser: () => mockAppUserApi,
@@ -278,6 +288,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockReportClientError.mockReset();
   mockAssetOut = undefined;
+  mockAuthToken = undefined;
   mockCall.mockResolvedValue([]);
 });
 
@@ -596,6 +607,68 @@ describe('ConnectAddress automatic address switch', () => {
 
     expect(screen.getByRole('option', { name: /0xA MetaMask/ })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /0xB Main/ })).toBeInTheDocument();
+  });
+
+  // DEV 2026-12-12: a staff account signed in with a wallet got the pending token (role Account, no address); /buy sent
+  // it to /connect, which switched to the account's address (POST /v1/user/change), got a pending token again and sent
+  // it back to /buy, endlessly. A pending session goes to the staff sign-in instead and asks for no token here.
+  describe('pending staff session', () => {
+    beforeEach(() => {
+      mockAuthToken = PENDING_TOKEN;
+    });
+
+    it('does not switch to the active address of the account (no POST /v1/user/change)', async () => {
+      mockGetUser.mockResolvedValue({ addresses: [ADDRESS_A, ADDRESS_B], activeAddress: ADDRESS_A });
+      mockChangeUserAddress.mockResolvedValue({ accessToken: PENDING_TOKEN });
+      const onLogin = jest.fn();
+
+      renderWithUser(<ConnectAddress onLogin={onLogin} onCancel={jest.fn()} />);
+      await settle();
+
+      expect(screen.getByTestId('address-select')).toHaveValue('0xA');
+      expect(mockChangeUserAddress).not.toHaveBeenCalled();
+      expect(onLogin).not.toHaveBeenCalled();
+    });
+
+    it('does not switch either when another address is chosen', async () => {
+      mockGetUser.mockResolvedValue({ addresses: [ADDRESS_A, ADDRESS_B], activeAddress: ADDRESS_A });
+      mockChangeUserAddress.mockResolvedValue({ accessToken: PENDING_TOKEN });
+
+      renderWithUser(<ConnectAddress onLogin={jest.fn()} onCancel={jest.fn()} />);
+      await settle();
+      fireEvent.change(screen.getByTestId('address-select'), { target: { value: '0xB' } });
+      await settle();
+
+      expect(mockChangeUserAddress).not.toHaveBeenCalled();
+    });
+
+    it('does not create a custody address (no POST custody)', async () => {
+      mockAssetOut = 'ZCHF';
+      mockGetUser.mockResolvedValue({ addresses: [], activeAddress: undefined });
+      mockCall.mockResolvedValue({ accessToken: 'tok' });
+
+      renderWithUser(
+        <LoadedUser>
+          <ConnectAddress onLogin={jest.fn()} onCancel={jest.fn()} />
+        </LoadedUser>,
+      );
+      await settle();
+
+      expect(mockCall).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'custody' }));
+      expect(mockSetSession).not.toHaveBeenCalled();
+    });
+
+    it('switches as before for a customer token (no hardware-key claim) without an address', async () => {
+      mockAuthToken = jwt({ role: 'Account', account: 7 });
+      mockGetUser.mockResolvedValue({ addresses: [ADDRESS_A], activeAddress: ADDRESS_A });
+      mockChangeUserAddress.mockResolvedValue({ accessToken: '0xA' });
+
+      renderWithUser(<ConnectAddress onLogin={jest.fn()} onCancel={jest.fn()} />);
+      await settle();
+
+      expect(mockChangeUserAddress).toHaveBeenCalledTimes(1);
+      expect(mockChangeUserAddress).toHaveBeenCalledWith('0xA');
+    });
   });
 });
 

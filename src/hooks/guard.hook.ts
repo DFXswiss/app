@@ -5,6 +5,7 @@ import { useSessionUser } from '../contexts/session-user.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.util';
 import { useNavigation } from './navigation.hook';
+import { usePendingHardwareKeySession } from './pending-hardware-key-session.hook';
 
 export function useAddressGuard(redirectPath = '/', isActive = true) {
   useSessionGuard(true, redirectPath, isActive);
@@ -83,21 +84,24 @@ function useUserRoleGuard(requiresUserRoles: readonly string[], redirectPath: st
   }, [session, isLoggedIn, isInitialized, navigate, isActive]);
 }
 
+// A pending staff session has no address before its hardware-key proof, and /connect cannot give it one (it would only
+// ask the API for another pending token): it is not sent there, but to the staff sign-in (usePendingHardwareKeyRedirect).
 function useSessionGuard(requireActiveAddress: boolean, redirectPath: string, isActive: boolean) {
   const { isLoggedIn } = useSessionContext();
   const { session } = useAuthContext();
   const { isInitialized } = useWalletContext();
   const { navigate } = useNavigation();
+  const pendingProof = usePendingHardwareKeySession();
 
   useEffect(() => {
     if (isActive && isInitialized) {
       if (!isLoggedIn) {
         navigate(redirectPath, { setRedirect: true });
-      } else if (isLoggedIn && requireActiveAddress && !session?.address) {
+      } else if (isLoggedIn && requireActiveAddress && !session?.address && !pendingProof) {
         navigate('/connect', { setRedirect: true });
       }
     }
-  }, [session, isInitialized, isLoggedIn, navigate, isActive]);
+  }, [session, isInitialized, isLoggedIn, navigate, isActive, pendingProof]);
 }
 
 export function useKycLevelGuard(minLevel: number, redirectPath = '/') {
