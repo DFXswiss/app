@@ -18,6 +18,21 @@ import {
   walletTxPath,
   type PasskeyBitcoinBlockchain,
 } from './passkey-bitcoin';
+import {
+  DISPLAY_VERSION,
+  LAST_SYNCED,
+  OFFLINE_HINT,
+  displayAssetRows,
+  displayHistoryRows,
+  formatSyncedTime,
+  showWalletDisplay,
+  unreachableError,
+  useOnline,
+  useWalletDisplay,
+  type ShownHistoryList,
+  type WalletDisplay,
+  type WalletDisplayHistory,
+} from './passkey-offline';
 import PasskeyOutgoing from './passkey-outgoing';
 import {
   DEFAULT_PERIOD,
@@ -61,6 +76,7 @@ import {
 import { sendReview } from './passkey-send-review';
 import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
+import { keepWalletDisplay } from './passkey-reload';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
   clearDeskSendProgress,
@@ -351,6 +367,19 @@ export default function PasskeyDesk({
   const [portfolio, setPortfolio] = useState<PortfolioState<WalletPortfolio>>();
   const [portfolioHistory, setPortfolioHistory] = useState<PortfolioState<WalletPortfolioHistory>>();
   const [registry, setRegistry] = useState<RegistryState>();
+  // Switch walletOfflineView: when the browser is offline or wallet-api could not be reached on the last load, the desk
+  // shows the last synced state read-only (PasskeyOfflineDesk) with the time of that sync. `syncedAt` is the time of
+  // the last successful load of the open session.
+  const online = useOnline();
+  const [unreachable, setUnreachable] = useState(false);
+  const [syncedAt, setSyncedAt] = useState<number>();
+  // From the start of a reload (reloadWallet), which clears what the desk shows, until its load succeeds: the display
+  // copy keeps the last good state meanwhile. A failed reload leaves it set, so that copy stays until the next sync.
+  const [reloading, setReloading] = useState(false);
+  const shownDisplay = useWalletDisplay();
+  // The history list the home page showed last, as PasskeyBusinessHistory reports it; the display copy keeps that list.
+  const [historyShown, setHistoryShown] = useState<ShownHistoryList>();
+  const wasOnline = useRef(online);
   // A reload (Reload data, also after a send) reads portfolio, history and registry again. The desk never asks again
   // by itself: wallet-api documents no re-read for these routes yet, so a `syncing` or `stale` answer and a failed
   // read stay on the screen until the visitor reloads.
@@ -535,7 +564,14 @@ export default function PasskeyDesk({
     try {
       await loadAccount(session, attempt, newest);
     } catch (caught) {
-      if (newest()) throw caught;
+      if (!newest()) return;
+      if (isLive(session)) setUnreachable(unreachableError(caught));
+      throw caught;
+    }
+    if (newest() && isLive(session)) {
+      setUnreachable(false);
+      setReloading(false);
+      setSyncedAt(Date.now());
     }
   }
 
@@ -579,8 +615,10 @@ export default function PasskeyDesk({
 
   // «Reload data» and the reload after a send start a new source at once: total, fiat row and chart
   // drop the value from before (and its cache) and wait for the fresh answer, not only once discovery
-  // has finished. A failed reload shows the chart as not available instead of the old total.
+  // has finished. A failed reload shows the chart as not available instead of the old total. The display copy is not
+  // rewritten from the cleared values: it waits for the reload's successful load (`reloading`).
   async function reloadWallet(session: OpenPasskey): Promise<void> {
+    setReloading(true);
     // A reload also asks wallet-api again whether the portfolio is on.
     clearPortfolioCache();
     setRegistry(undefined);
@@ -668,6 +706,8 @@ export default function PasskeyDesk({
     setAccount(undefined);
     setChartSource(undefined);
     setChart(undefined);
+    setUnreachable(false);
+    setSyncedAt(undefined);
     // Another session never sees the portfolio of the one before, and asks wallet-api again whether it is on.
     clearPortfolioCache();
     setRegistry(undefined);
@@ -812,6 +852,83 @@ export default function PasskeyDesk({
       (data) => writeHistoryCache(key, data),
     );
   }, [token, portfolioOn, currentSymbol, period, portfolioReload]);
+
+  // The history list the home page shows: the Bitcoin history without the merged one's client or while the merged
+  // history shows it as its fallback, else the merged rows it shows; none while its first page loads or failed.
+  function deskHistory(session: OpenPasskey): WalletDisplayHistory | undefined {
+    const shown = historyShown?.token === session.token ? historyShown : undefined;
+    if (businessClient && shown?.list !== 'bitcoin') {
+      return shown?.list === 'merged' ? { list: 'merged', rows: shown.rows, truncated: shown.truncated } : undefined;
+    }
+    return (
+      account && {
+        list: 'bitcoin',
+        rows: displayHistoryRows(account.history),
+        truncated: 'historyComplete' in account && account.historyComplete === false,
+      }
+    );
+  }
+
+  // What the home page shows of wallet-api's answers, as the display copy of the offline view: the total and the rows of
+  // the shown currency, and the rows of the shown history list. The chart is left out.
+  function deskDisplay(session: OpenPasskey, at: number): WalletDisplay {
+    const portfolioData = portfolio?.key === currentSymbol ? portfolio.data : undefined;
+    const chartData =
+      chartSource && chart?.key === chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period)
+        ? chart.data
+        : undefined;
+    const listShown = portfolioOn && !registry?.disabled;
+    return {
+      v: DISPLAY_VERSION,
+      accountId: session.accountId as string,
+      syncedAt: at,
+      currency: currentSymbol,
+      network: session.bitcoinNetwork,
+      total: (portfolioOn ? portfolioData?.total : chartData?.total) ?? undefined,
+      testValue: portfolioOn ? portfolioData?.testValue : chartData?.testValue,
+      assets:
+        listShown && portfolioData && registry?.data
+          ? displayAssetRows(assetRows(portfolioData, registry.data))
+          : undefined,
+      bitcoin: !listShown && account ? { sats: String(account.balance.total), fiat: chartData?.total } : undefined,
+      history: deskHistory(session),
+    };
+  }
+
+  // After every successful sync, and as its later answers (portfolio, registry, chart) arrive, the display copy is
+  // replaced with what the desk shows: in this tab's memory and, beside the reload entry, on the device
+  // (keepWalletDisplay). Nothing is written while the desk is offline, between the start of a reload and its successful
+  // load (also not a merged history that failed meanwhile), nor while handbook values (balance, assets, history) stand
+  // in for wallet-api's answers.
+  const handbookValues = balance !== undefined || assets !== undefined || history !== undefined;
+  useEffect(() => {
+    const session = getOpenPasskey();
+    if (!FeatureFlags.walletOfflineView || handbookValues || reloading) return;
+    if (!session || syncedAt === undefined || !online || unreachable) return;
+    const display = deskDisplay(session, syncedAt);
+    showWalletDisplay({ token: session.token, display });
+    void keepWalletDisplay(session, display);
+  }, [
+    syncedAt,
+    online,
+    unreachable,
+    reloading,
+    account,
+    portfolio,
+    registry,
+    chart,
+    currentSymbol,
+    portfolioOn,
+    historyShown,
+    businessClient !== undefined,
+  ]);
+
+  // Back online: the desk loads the wallet again; a successful sync ends the offline view.
+  useEffect(() => {
+    const back = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (back && FeatureFlags.walletOfflineView) reloadOpenWallet();
+  }, [online]);
 
   const submissionPending = deskSend?.operation !== undefined;
   const sendProgress =
@@ -1221,6 +1338,31 @@ export default function PasskeyDesk({
     );
   }
 
+  // Offline (the browser, or wallet-api on the last load): the last synced state of this session, read-only, on every
+  // wallet page. A payment in flight keeps its page. Without a synced state the desk shows as before.
+  const offlineDisplay =
+    FeatureFlags.walletOfflineView && (!online || unreachable) && !submissionPending && !tradeBusy
+      ? shownDisplay?.token === open.token && shownDisplay.display
+      : undefined;
+  if (offlineDisplay) {
+    return (
+      <>
+        <PasskeyOfflineDesk
+          display={offlineDisplay}
+          busy={busy}
+          onHome={onHome}
+          onRetry={() =>
+            void run(async (_client, session) => {
+              await reloadWallet(session);
+            })
+          }
+          onSignOut={signOut}
+        />
+        {toastView}
+      </>
+    );
+  }
+
   if (page !== 'home') {
     const current = page;
     // A payment in flight keeps its page: the desk send on the send pages, any wallet payment (also the sell's own) on a
@@ -1381,6 +1523,7 @@ export default function PasskeyDesk({
       <PasskeyBusinessHistory
         onOpen={(id) => navigate(walletTxPath(id))}
         reload={historyReload}
+        onShown={setHistoryShown}
         fallback={<PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />}
       />
       {toastView}
@@ -1538,6 +1681,108 @@ export default function PasskeyDesk({
           }
         />
       )}
+    </main>
+  );
+}
+
+export interface PasskeyOfflineDeskProps {
+  display: WalletDisplay;
+  busy?: boolean;
+  onHome: () => void;
+  // Loads the wallet from wallet-api again.
+  onRetry: () => void;
+  onSignOut: () => void;
+}
+
+// The last synced state of the wallet, read-only, while the browser is offline or wallet-api cannot be reached: the
+// time of that sync, the total, the asset rows and the history as wallet-api answered them then. Nothing here changes
+// or sends anything: Receive, Send and Settings only point to the notice, which offers Try again and Sign out.
+export function PasskeyOfflineDesk({
+  display,
+  busy,
+  onHome,
+  onRetry,
+  onSignOut,
+}: PasskeyOfflineDeskProps): JSX.Element {
+  const { translate, locale } = useSettingsContext();
+  const t = (key: string) => translate('screens/home', key);
+  const [expanded, setExpanded] = useState(false);
+  const notice = useRef<HTMLDivElement>(null);
+  const showNotice = () => (notice.current as HTMLDivElement).focus();
+  // The list the desk showed: the merged rows as they were shown, or the Bitcoin rows; no row opens a page.
+  const history: PasskeyHistory | undefined = display.history && {
+    items: display.history.list === 'merged' ? display.history.rows : historyItems(display.history.rows, t, locale),
+    hasMore: false,
+    truncated: display.history.truncated,
+  };
+  const fiat = display.bitcoin?.fiat;
+  return (
+    <main
+      data-testid="passkey-offline-desk"
+      className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 sm:mt-8 [font-family:var(--passkey-font)]"
+    >
+      <PasskeyWalletCard
+        onHome={onHome}
+        total={display.total}
+        currency={display.currency}
+        testValue={display.testValue}
+        expanded={expanded}
+        onExpandedChange={setExpanded}
+        onSettings={showNotice}
+      />
+      <div
+        ref={notice}
+        tabIndex={-1}
+        role="status"
+        data-testid="passkey-offline"
+        className="mt-4 rounded-[16px] bg-dfxGray-300 p-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+      >
+        <p className="text-base font-semibold leading-[1.5]">
+          {translate('screens/home', LAST_SYNCED, { date: formatSyncedTime(display.syncedAt, locale) })}
+        </p>
+        <p className="mt-1 text-sm leading-[1.43] text-dfxGray-800">{t(OFFLINE_HINT)}</p>
+        <div className="mt-3 flex flex-wrap gap-3">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRetry}
+            className="min-h-[44px] rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-dfxGray-500 disabled:text-dfxGray-800"
+          >
+            {t('Try again')}
+          </button>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="min-h-[44px] rounded-[12px] bg-white px-4 text-base font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            {t('Sign out')}
+          </button>
+        </div>
+      </div>
+      <PasskeyWalletActions onAction={showNotice} />
+      {display.assets && <PasskeyAssetList rows={display.assets} currency={display.currency} />}
+      {expanded && (
+        <section id="passkey-wallet-details" className="mt-6">
+          <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
+          {display.bitcoin && (
+            <div className="flex min-h-[60px] items-center justify-between gap-2 rounded-[16px] bg-dfxGray-300 px-4 py-3">
+              <div>
+                <b className="font-semibold">Bitcoin</b>
+                <p className="text-sm leading-[1.43] text-dfxBlue-400">{t(bitcoinLabel(display.network))}</p>
+              </div>
+              <div className="text-right">
+                <div>{formatBtc(display.bitcoin.sats)}</div>
+                {fiat !== undefined && (
+                  <div className="text-sm leading-[1.43] text-dfxBlue-400">
+                    {display.currency} {formatWalletAmount(fiat, locale)}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+      <PasskeyWalletHistory history={history} />
     </main>
   );
 }

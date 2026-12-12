@@ -1627,6 +1627,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   signatures stay the authenticators' own and wallet-api verifies them. A green run does not prove a real quarter
   of an hour, a background tab whose timers the browser throttles, a real synced passkey's PRF output, or two
   windows of a real browser profile.
+- **`e2e-stack/specs/passkey-offline.spec.ts`: the network goes away with Playwright's `setOffline`
+  (switch `walletOfflineView`).**
+  The case runs the loc build against the real wallet-api of the harness and takes the browser context offline after
+  the desk loaded, which sets `navigator.onLine` and fires the offline and online events. The display copy beside the
+  reload entry and the offline view after a reload run in `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build,
+  where wallet-api cannot be reached because the harness switches front-api's link to it off. A green run of either
+  does not prove a real loss of the network (a radio, a captive portal, a wallet-api that hangs without answering),
+  the idle lock of the offline view after a reload (only the unit tests cover it), or what a real browser shows from
+  the app-shell cache.
 - **The CSP report function test calls the Pages Function by hand.**
   `src/__tests__/csp-report-function.test.ts` calls `onRequest` with a hand-built `{ request }` context
   instead of the Cloudflare runtime, captures `console.log` (the Workers Logs sink) with a spy and spies on

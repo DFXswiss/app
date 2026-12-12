@@ -137,14 +137,60 @@ jest.mock('../components/home/wallet/passkey-guard', () => ({
 const mockRestore = jest.fn();
 // The removals passkey-reload.ts counted; a plain counter, as the Jest setup resets mock implementations.
 let mockRemovals = 0;
+// The offline view (switch walletOfflineView): whether the last restore could not reach wallet-api, the display copy of
+// the kept entry, and the removal a lock asks for (it drops the copy in memory, as passkey-reload.ts does).
+let mockUnreachable = false;
+const mockRestoreDisplay = jest.fn();
+const mockForget = jest.fn();
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   RESTORE_CHECK_MS: 8000,
   restoreOpenPasskey: () => mockRestore(),
   reloadRemovals: () => mockRemovals,
+  restoreWasUnreachable: () => mockUnreachable,
+  restoreWalletDisplay: () => mockRestoreDisplay(),
+  // Runs when the screen's module loads, before this file's own variables exist: counted on the global object.
+  sweepDisplay: () => {
+    const counter = globalThis as { __mockDisplaySweeps?: number };
+    counter.__mockDisplaySweeps = (counter.__mockDisplaySweeps ?? 0) + 1;
+    return Promise.resolve();
+  },
+  forgetOpenPasskey: (token?: string) => {
+    mockForget(token);
+    jest
+      .requireActual<typeof import('../components/home/wallet/passkey-offline')>(
+        '../components/home/wallet/passkey-offline',
+      )
+      .dropWalletDisplay();
+    return Promise.resolve();
+  },
+  // The lock of the offline view: that entry's marker and the entry (passkey-reload.test.ts covers the marker).
+  forgetRestoredEntry: (token: string, end: number) => {
+    mockForget(token, end);
+    return Promise.resolve();
+  },
 }));
 
 jest.mock('../components/home/wallet/passkey-desk', () => ({
   __esModule: true,
+  PasskeyOfflineDesk: (props: {
+    display: { syncedAt: number };
+    onHome: () => void;
+    onRetry: () => void;
+    onSignOut: () => void;
+  }) => (
+    <div data-testid="offline-desk">
+      {props.display.syncedAt}
+      <button type="button" onClick={props.onHome}>
+        offline-home
+      </button>
+      <button type="button" onClick={props.onRetry}>
+        offline-retry
+      </button>
+      <button type="button" onClick={props.onSignOut}>
+        offline-sign-out
+      </button>
+    </div>
+  ),
   default: (props: {
     onHome: () => void;
     onCancel: () => void;
@@ -207,7 +253,7 @@ import {
   passkeyUnknownCredential,
   walletEnvForHost,
 } from '../components/home/wallet/passkey-host';
-import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
+import { getWalletLockReason, lockOfflineView, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
 const READY = { available: true, prf: 'yes' };
@@ -3022,5 +3068,299 @@ describe('ConnectPasskey after a reload', () => {
     await click('Try again');
     expect(mockLogin).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBe(opened);
+  });
+});
+
+// Switch walletOfflineView: a reload while wallet-api cannot be reached shows the kept wallet's last synced state
+// read-only (the display copy passkey-reload.ts keeps beside the reload entry), until a restore opens the wallet or a
+// lock removes the entry.
+describe('ConnectPasskey offline after a reload', () => {
+  const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+
+  function setOnline(online: boolean): void {
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => online });
+    act(() => {
+      window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+    });
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParams = {};
+    mockPathname = '/wallet';
+    mockRemovals = 0;
+    mockUnreachable = true;
+    setOpenPasskey(undefined);
+    mockClaim.mockResolvedValue('acquired');
+    mockRestore.mockResolvedValue(undefined);
+    mockRestoreDisplay.mockResolvedValue({ display: DISPLAY, entry: 'entry-token', end: 1_765_000_000_000 });
+    FeatureFlags.walletReload = true;
+  });
+
+  afterEach(() => {
+    jest
+      .requireActual<typeof import('../components/home/wallet/passkey-offline')>(
+        '../components/home/wallet/passkey-offline',
+      )
+      .dropWalletDisplay();
+    setOpenPasskey(undefined);
+    Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => true });
+    mockUnreachable = false;
+    mockPathname = '/login';
+  });
+
+  it('sweeps a display copy left without its reload entry once, when the wallet entry loads', () => {
+    expect((globalThis as { __mockDisplaySweeps?: number }).__mockDisplaySweeps).toBe(1);
+  });
+
+  it('shows the last synced state when wallet-api could not be reached, and Home stays in the wallet', async () => {
+    await renderReady();
+    expect(mockRestoreDisplay).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('offline-desk')).toHaveTextContent(String(DISPLAY.syncedAt));
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+    await click('offline-home');
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+  });
+
+  it('shows Log in when the restore failed for another reason', async () => {
+    mockUnreachable = false;
+    await renderReady();
+    expect(mockRestoreDisplay).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+  });
+
+  it('shows Log in when no copy was kept', async () => {
+    mockRestoreDisplay.mockResolvedValue(undefined);
+    await renderReady();
+    expect(mockRestoreDisplay).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+  });
+
+  it('shows nothing of the copy when a lock came while it was read', async () => {
+    mockRestoreDisplay.mockImplementation(async () => {
+      mockRemovals += 1;
+      return { display: DISPLAY, entry: 'entry-token', end: 1_765_000_000_000 };
+    });
+    await renderReady();
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing of the copy when a wallet opened while it was read', async () => {
+    mockRestoreDisplay.mockImplementation(async () => {
+      setOpenPasskey(session());
+      return { display: DISPLAY, entry: 'entry-token', end: 1_765_000_000_000 };
+    });
+    await renderReady();
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('tries the restore again with Try again; a restore that opens the wallet ends the offline view', async () => {
+    await renderReady();
+    expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+    const opened = session();
+    mockRestore.mockResolvedValue(opened);
+    await click('offline-retry');
+    expect(mockRestore).toHaveBeenCalledTimes(2);
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+  });
+
+  it('tries the restore again when the browser is back online, and keeps the view while it still cannot', async () => {
+    await renderReady();
+    setOnline(false);
+    expect(mockRestore).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+    setOnline(true);
+    await act(async () => undefined);
+    expect(mockRestore).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+  });
+
+  // wallet-api answers the next attempt, but not with the session (a 500 or 429 keeps the entry): the copy shown so far
+  // goes, and the sign-in shows instead of "Last synchronized on".
+  it('ends the offline view when Try again reaches wallet-api without opening the wallet, and shows Log in', async () => {
+    await renderReady();
+    expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+    mockUnreachable = false;
+    await click('offline-retry');
+    expect(mockRestore).toHaveBeenCalledTimes(2);
+    expect(mockRestoreDisplay).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    // The entry stays: no lock, no removal.
+    expect(mockForget).not.toHaveBeenCalled();
+  });
+
+  it('ends the offline view when the restore back online reaches wallet-api without opening the wallet', async () => {
+    await renderReady();
+    setOnline(false);
+    mockUnreachable = false;
+    setOnline(true);
+    await act(async () => undefined);
+    expect(mockRestore).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(mockForget).not.toHaveBeenCalled();
+  });
+
+  it('ends the offline view when Try again still cannot reach wallet-api but finds no copy any more', async () => {
+    await renderReady();
+    expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+    mockRestoreDisplay.mockResolvedValue(undefined);
+    await click('offline-retry');
+    expect(mockRestoreDisplay).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+  });
+
+  // A password wallet whose device unlock was kept showed its copy; back online the restore reaches wallet-api, but the
+  // device unlock no longer opens it: the password step shows, not the copy.
+  it('ends the offline view of a kept password wallet that now needs its password step', async () => {
+    const original = FeatureFlags.passwordWallet;
+    FeatureFlags.passwordWallet = true;
+    try {
+      await renderReady();
+      expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue({ token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' });
+      mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      mockUnlockFromDevice.mockResolvedValue(undefined);
+      await click('offline-retry');
+      expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    } finally {
+      FeatureFlags.passwordWallet = original;
+    }
+  });
+
+  // A password wallet whose device unlock was kept: wallet-api answers the token check, so the session comes back, but
+  // its password part (seed state, device unlock) cannot reach wallet-api. Its copy shows as for a PRF wallet whose
+  // reload secret got no answer; restoreWalletDisplay gives none without the kept device unlock.
+  describe('a kept password wallet whose password part cannot reach wallet-api', () => {
+    const LOCKED: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' };
+    let original: boolean;
+
+    beforeEach(() => {
+      original = FeatureFlags.passwordWallet;
+      FeatureFlags.passwordWallet = true;
+    });
+
+    afterEach(() => {
+      FeatureFlags.passwordWallet = original;
+    });
+
+    it('keeps the copy an earlier attempt showed when the seed state fails in the network', async () => {
+      await renderReady();
+      expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue(LOCKED);
+      mockSeedState.mockRejectedValue(new TypeError('Failed to fetch'));
+      await click('offline-retry');
+      expect(mockSeedState).toHaveBeenCalledTimes(1);
+      expect(mockRestoreDisplay).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('offline-desk')).toHaveTextContent(String(DISPLAY.syncedAt));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+      // The entry stays and its session is not ended.
+      expect(mockForget).not.toHaveBeenCalled();
+      expect(mockEndSession).not.toHaveBeenCalled();
+    });
+
+    it('shows the copy when the password part does not answer within the restore check', async () => {
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue(LOCKED);
+      mockSeedState.mockReturnValue(new Promise(() => undefined));
+      const realSetTimeout = global.setTimeout;
+      const spy = jest
+        .spyOn(global, 'setTimeout')
+        .mockImplementation(((handler: () => void, ms?: number) =>
+          realSetTimeout(handler, ms === 8000 ? 10 : ms)) as typeof setTimeout);
+      try {
+        await renderReady();
+        expect(await screen.findByTestId('offline-desk')).toHaveTextContent(String(DISPLAY.syncedAt));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+        expect(mockForget).not.toHaveBeenCalled();
+        expect(mockEndSession).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('shows no copy without the kept device unlock, and drops the one shown before', async () => {
+      await renderReady();
+      expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue(LOCKED);
+      mockSeedState.mockRejectedValue(new TypeError('Failed to fetch'));
+      mockRestoreDisplay.mockResolvedValue(undefined);
+      await click('offline-retry');
+      expect(mockRestoreDisplay).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    });
+
+    it('shows no copy when a lock came while it was read', async () => {
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue(LOCKED);
+      mockSeedState.mockRejectedValue(new TypeError('Failed to fetch'));
+      mockRestoreDisplay.mockImplementation(async () => {
+        mockRemovals += 1;
+        return { display: DISPLAY, entry: 'entry-token', end: 1_765_000_000_000 };
+      });
+      await renderReady();
+      expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['a 500', { statusCode: 500, message: 'Internal server error' }],
+      ['a 429', { statusCode: 429, code: 'WalletSeedRateLimited', message: 'WalletSeedRateLimited' }],
+    ])('shows no copy after %s in the password part, and the entry stays', async (_name, failure) => {
+      await renderReady();
+      expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue(LOCKED);
+      mockSeedState.mockRejectedValue(failure);
+      await click('offline-retry');
+      expect(mockRestoreDisplay).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(mockForget).not.toHaveBeenCalled();
+      expect(mockEndSession).not.toHaveBeenCalled();
+    });
+  });
+
+  it('removes the kept entry and its copy with Sign out, and shows Log in', async () => {
+    await renderReady();
+    await click('offline-sign-out');
+    // Only the entry the copy was read from goes: another tab may have kept a newer one.
+    expect(mockForget).toHaveBeenCalledWith('entry-token', 1_765_000_000_000);
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+  });
+
+  // The idle lock of the offline view (installWalletGuards, passkey-guard.test.ts) sets the reason idle and locks.
+  it('ends the offline view with the idle lock: the entry and its copy go, and Unlock shows', async () => {
+    await renderReady();
+    expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+    act(() => {
+      lockOfflineView('idle');
+    });
+    // Only the entry the copy was read from goes: another tab may have kept a newer one.
+    expect(mockForget).toHaveBeenCalledWith('entry-token', 1_765_000_000_000);
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unlock' })).toBeInTheDocument();
+    setWalletLockReason(undefined);
+  });
+
+  it('does not look for the copy while the switch walletReload is off', async () => {
+    FeatureFlags.walletReload = false;
+    await renderReady();
+    expect(mockRestoreDisplay).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
   });
 });

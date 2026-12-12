@@ -169,7 +169,7 @@ service notice on `/sell` and `/swap`), and the full-stack cases on the STG and 
 `dev.json`: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs with `stg.json` and `dev.json`,
 `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json` and depends on `walletPortfolio`,
 `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json` and depends on `walletReload` (and wallet-api's
-`sessionReloadSecret`), `e2e-stack/specs/passkey-wallets.spec.ts` with `dev.json` and depends on `walletManagement`
+`sessionReloadSecret`) and, for its offline cases, on `walletOfflineView`, `e2e-stack/specs/passkey-wallets.spec.ts` with `dev.json` and depends on `walletManagement`
 and `walletReload` (it expects a reload to keep the wallet without its further wallets),
 `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json` and depends on `walletBitcoinCancel` (and wallet-api's
 `bitcoinCancel`), `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
@@ -335,6 +335,27 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart of a build with the switch off; a production build ignores it.
+- `walletOfflineView` (owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized
+  on"): when it is off, the desk keeps no display copy, shows no offline view and behaves as before, and a display copy
+  an earlier build kept (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`) is removed at the
+  start of the app. That key is removed unless both switches are on and a valid reload entry of the copy's account
+  exists: at the start of the app where the reload marker exists, otherwise when the wallet entry (`/wallet` and its
+  subpages) loads, before a restore could read it, so a copy left without its entry does not stay and a visitor who
+  never opens the wallet loads nothing of it. When it is on, the desk keeps the state it showed after each successful
+  load from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), with the
+  history list the home page shows: the merged history's rows as its list shows them (without their entry ids) while
+  that list shows (`walletBusinessHistory`), the Bitcoin rows while the Bitcoin history shows, and no history while
+  the merged history loads its first page or failed; and while
+  the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
+  sends nothing; the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
+  reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
+  and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
+  needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
+  no copy shows after a reload. It has no route and no backend request of its own.
+  `src/__tests__/passkey-offline.test.tsx` (the desk and the copy in memory) and `src/__tests__/passkey-reload.test.ts`
+  (the copy on the device) test both positions, `src/__tests__/connect-passkey.test.tsx` the offline view after a
+  restore, `src/__tests__/passkey-guard.test.ts` and `src/__tests__/passkey-lock.test.ts` its lock, and
+  `e2e-stack/specs/passkey-offline.spec.ts` and `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
 - `walletFiatValues` (values in the display currency in the send flow, from wallet-api's feature `fiatValues`): when it
   is off, the send page shows the amount step, "Check the payment" and "Payment sent" in BTC or sats only (the unit of
   `walletBtcAmount`), as before, sends no request to `GET /v1/wallet/prices/btc/value`, and the review keeps no `fiat`
@@ -1099,7 +1120,8 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
 
 5. The wallet works offline with the last state it received from wallet-api, as a display cache only: one entry for
    the open wallet in the IndexedDB store `dfx-wallet`, with exactly what the wallet shows from wallet-api answers and
-   the time of that sync; no key, seed, session token or input of the user. Offline it shows that state read-only with
+   the time of that sync (of the history, only the list that shows: the merged history or the Bitcoin history, never
+   both, and no transaction or entry id); no key, seed, session token or input of the user. Offline it shows that state read-only with
    a visible line `Zuletzt synchronisiert am <date and time>` in every language of the app, and nothing can be
    changed or sent. wallet-api stays the only source of truth: every successful sync replaces the entry, and it is
    deleted on logout and lock and whenever the lock rules or the end of the reload entry close the wallet, so a locked
@@ -1969,6 +1991,12 @@ keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyVa
   passkey;
 - for a password wallet: nothing of its seed. Its reload goes on as after its passkey sign-in: the data key the device
   kept ("Keep the wallet unlocked"), otherwise the password step.
+
+Beside the entry, and only while it exists and the switch `walletOfflineView` is on (for a password wallet only while
+"Keep the wallet unlocked on this device" is kept; without it nothing is written and a copy written before goes at
+the next sync or sweep), the display copy of the offline view is kept in the same store (`wallet-display-cache` / `current`) and removed with the entry; without a valid entry
+of its account it is removed at the start of the app (with a reload marker) or when the wallet entry loads. What it
+holds and when it goes is in [The device never stores wallet data](#the-device-never-stores-wallet-data).
 
 Never stored: the words or the seed in plaintext, the reload secret, a private key, the password, the PRF output. A
 restore of a PRF wallet asks wallet-api for the secret after the token check; a refusal (a 4xx other than 408 and 429,

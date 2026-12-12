@@ -1,6 +1,12 @@
 {
   "description": "Every user-visible state of the passkey wallet UI and the baseline that shows it. A state names a baseline (`<spec file>-<screenshot name>` without the `-chromium-linux.png` suffix) or, when no visitor can reach it, `unreachable` with the reason. scripts/checks/passkey-visual-catalog.mjs checks the catalog in the lint job.",
-  "specs": ["passkey-login.spec.ts", "passkey-wallet.spec.ts", "passkey-wallet-states.spec.ts", "wallet-entry.spec.ts"],
+  "specs": [
+    "passkey-login.spec.ts",
+    "passkey-wallet.spec.ts",
+    "passkey-wallet-states.spec.ts",
+    "passkey-offline.spec.ts",
+    "wallet-entry.spec.ts"
+  ],
   "routes": {
     "/wallet": "desk-home",
     "/wallet/receive": "receive-bitcoin",
@@ -486,6 +492,18 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-registry-off",
       "description": "Registry off in wallet-api: no asset list, the expanded wallet keeps the account's own rows"
+    },
+    {
+      "id": "desk-offline-assets",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-offline.spec.ts-passkey-offline-assets",
+      "description": "Offline (switch walletOfflineView): the last synced state with the asset list, read-only, with \"Last synchronized on\""
+    },
+    {
+      "id": "desk-offline-bitcoin",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-offline.spec.ts-passkey-offline-bitcoin",
+      "description": "Offline with the portfolio off: the last synced state with the account's Bitcoin row, read-only"
     },
     {
       "id": "balance-chart-loading",

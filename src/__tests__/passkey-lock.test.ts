@@ -10,16 +10,20 @@ jest.mock('../components/home/wallet/passkey-portfolio', () => ({
 import { lastUnshownErrorCode, passkeyErrorMessage } from '../components/home/wallet/passkey-error-text';
 
 const mockForgetOpenPasskey = jest.fn();
+const mockForgetRestoredEntry = jest.fn();
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   forgetOpenPasskey: (token?: string) => mockForgetOpenPasskey(token),
+  forgetRestoredEntry: (token: string, end: number) => mockForgetRestoredEntry(token, end),
 }));
 
 import {
   getWalletLockReason,
+  lockOfflineView,
   lockOpenPasskey,
   setWalletLockReason,
   subscribeWalletLockReason,
 } from '../components/home/wallet/passkey-lock';
+import { dropWalletDisplay, getWalletDisplay, showWalletDisplay } from '../components/home/wallet/passkey-offline';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
 describe('lockOpenPasskey', () => {
@@ -148,5 +152,43 @@ describe('lockOpenPasskey', () => {
     lockOpenPasskey();
 
     expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+});
+
+// Switch walletOfflineView: the offline view of a kept wallet shows the display copy without an open session.
+describe('lockOfflineView', () => {
+  const display = {
+    v: 2 as const,
+    accountId: 'account-1',
+    syncedAt: 1,
+    currency: 'CHF' as const,
+    network: 'regtest' as const,
+  };
+
+  beforeEach(() => {
+    mockForgetOpenPasskey.mockClear();
+    mockForgetRestoredEntry.mockClear();
+    setOpenPasskey(undefined);
+    setWalletLockReason(undefined);
+    dropWalletDisplay();
+  });
+
+  it('drops the copy, shows the reason and removes only the entry the copy was read from, with its marker', () => {
+    showWalletDisplay({ entry: 'entry-token', end: 1234, display });
+    lockOfflineView('idle');
+    expect(getWalletDisplay()).toBeUndefined();
+    expect(getWalletLockReason()).toBe('idle');
+    expect(mockForgetRestoredEntry).toHaveBeenCalledWith('entry-token', 1234);
+    expect(mockForgetOpenPasskey).not.toHaveBeenCalled();
+  });
+
+  it('does nothing without such a view, also beside the copy of an open session', () => {
+    lockOfflineView('signed-out');
+    setOpenPasskey({ token: 'open-token', bitcoinNetwork: 'regtest' });
+    showWalletDisplay({ token: 'open-token', display });
+    lockOfflineView('signed-out');
+    expect(getWalletDisplay()?.token).toBe('open-token');
+    expect(getWalletLockReason()).toBeUndefined();
+    expect(mockForgetRestoredEntry).not.toHaveBeenCalled();
   });
 });

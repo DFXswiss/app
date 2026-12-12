@@ -6,7 +6,15 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import PasskeyDesk, { type WalletTradeSlot } from './passkey-desk';
+import PasskeyDesk, { PasskeyOfflineDesk, type WalletTradeSlot } from './passkey-desk';
+import {
+  dropWalletDisplay,
+  getWalletDisplay,
+  showWalletDisplay,
+  unreachableError,
+  useOnline,
+  useWalletDisplay,
+} from './passkey-offline';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyBusinessDetail from './passkey-business-detail';
 import PasskeyPassword, {
@@ -55,7 +63,14 @@ import {
   walletEnvForHost,
 } from './passkey-host';
 import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
-import { RESTORE_CHECK_MS, reloadRemovals, restoreOpenPasskey } from './passkey-reload';
+import {
+  RESTORE_CHECK_MS,
+  reloadRemovals,
+  restoreOpenPasskey,
+  restoreWalletDisplay,
+  restoreWasUnreachable,
+  sweepDisplay,
+} from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 import {
@@ -69,6 +84,7 @@ import {
 } from './passkey-guard';
 import {
   getWalletLockReason,
+  lockOfflineView,
   setWalletLockReason,
   subscribeWalletLockReason,
   type WalletLockReason,
@@ -114,6 +130,10 @@ const LOCK_NOTICE: Record<WalletLockReason, string> = {
 // From the first load of the wallet entry on, the idle lock and the end of a session on wallet-api run for
 // every page of this tab (a session opens only here).
 installWalletGuards();
+// A display copy of the offline view left without a valid reload entry goes when the wallet entry loads, before a
+// restore could read it (both run in the queue of passkey-reload.ts); the app's start sweeps only where a reload marker
+// exists, so a visitor who never opens the wallet loads nothing of it.
+void sweepDisplay();
 
 // The password step of a locked password account: its signed-in session without keys, the tab claim it keeps
 // from the ceremony that signed in, and whether a password answer is still out.
@@ -234,6 +254,9 @@ export default function ConnectPasskey(
   const [busy, setBusy] = useState(false);
   // The check of the session the last load kept (startRestore) runs: no ceremony the visitor started.
   const [restoring, setRestoring] = useState(false);
+  // Switch walletOfflineView: the display copy a restore found while wallet-api could not be reached (no session open).
+  const restoredDisplay = useWalletDisplay();
+  const online = useOnline();
   const [notice, setNotice] = useState<string>();
   const [view, setView] = useState<SheetView>('idle');
   const [entry, setEntry] = useState<CeremonyEntry>('login');
@@ -679,11 +702,32 @@ export default function ConnectPasskey(
       async (initialSession, step) => {
         const removals = reloadRemovals();
         const restored = await restoreOpenPasskey();
-        if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
+        // wallet-api could not be reached: the entry stayed, and its display copy shows read-only (offline view) until a
+        // restore opens the wallet, a lock removes the entry, or the visitor signs out. Not after a lock that came
+        // meanwhile, nor once a wallet opened.
+        const showKept = async (): Promise<boolean> => {
+          const found = await restoreWalletDisplay();
+          if (!found || reloadRemovals() !== removals || getOpenPasskey()) return false;
+          showWalletDisplay(found);
+          return true;
+        };
+        // This attempt shows no copy: wallet-api answered (also with a 500 or 429, which keep the entry), it opened the
+        // wallet or the password step, or no copy was found. A copy an earlier attempt showed (Try again, back online)
+        // goes, so the sign-in, the password step or the opened wallet shows instead of "Last synchronized on".
+        const dropShown = () => {
+          if (getWalletDisplay()?.entry !== undefined) dropWalletDisplay();
+        };
+        if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) {
+          if (!(!restored && restoreWasUnreachable() && (await showKept()))) dropShown();
+          return undefined;
+        }
         keptSessions.add(restored.token);
         // The password part (seed state, device unlock) asks wallet-api again, and the HTTP client has no timeout: past
-        // RESTORE_CHECK_MS the restore gives up as when wallet-api cannot answer (the entry stays, Log in shows), and a
-        // late answer counts as stale, so a wallet the device unlocked late is wiped and locked.
+        // RESTORE_CHECK_MS the restore gives up as when wallet-api cannot answer (the entry stays), and a late answer
+        // counts as stale, so a wallet the device unlocked late is wiped and locked. Only a password session gets there
+        // (a session with keys opens at once): when its password part could not reach wallet-api, in time or at all, its
+        // copy shows as for a PRF wallet whose reload secret got no answer; restoreWalletDisplay gives one only while the
+        // device unlock is kept. Without a copy, Log in or the error shows as before.
         let gaveUp = false;
         const locked = () => reloadRemovals() !== removals || gaveUp;
         const opening = remember(restored, initialSession, step, false, locked);
@@ -695,13 +739,19 @@ export default function ConnectPasskey(
             resolve(undefined);
           }, RESTORE_CHECK_MS);
         });
+        let shown = false;
         try {
-          return await Promise.race([opening, late]);
+          const next = await Promise.race([opening, late]);
+          if (gaveUp) shown = await showKept();
+          return next;
         } catch (caught) {
           if (locked()) return undefined;
+          if (unreachableError(caught)) shown = await showKept();
+          if (shown) return undefined;
           throw caught;
         } finally {
           clearTimeout(timer);
+          if (!shown) dropShown();
         }
       },
       true,
@@ -715,6 +765,12 @@ export default function ConnectPasskey(
   useEffect(() => {
     if (FeatureFlags.walletReload && !getOpenPasskey()) startRestore();
   }, []);
+
+  // The offline view of a kept wallet (no session open): back online, the restore runs again.
+  const offlineDisplay = !open && restoredDisplay?.entry !== undefined ? restoredDisplay.display : undefined;
+  useEffect(() => {
+    if (online && offlineDisplay && !busyRef.current) startRestore();
+  }, [online]);
 
   function startLogin(): void {
     void run('login', async (initialSession, step) =>
@@ -849,6 +905,21 @@ export default function ConnectPasskey(
           trade={trade}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
+        />
+      </StyledVerticalStack>
+    );
+  }
+
+  // wallet-api could not be reached for the kept wallet: its last synced state, read-only. Sign out removes the entry it
+  // was read from and its display copy (lockOfflineView); a sign-out in another tab ends the view (passkey-reload.ts).
+  if (offlineDisplay && !busy) {
+    return (
+      <StyledVerticalStack gap={2} center full>
+        <PasskeyOfflineDesk
+          display={offlineDisplay}
+          onHome={() => navigate(WALLET_ROOT)}
+          onRetry={startRestore}
+          onSignOut={() => lockOfflineView('signed-out')}
         />
       </StyledVerticalStack>
     );
