@@ -173,6 +173,7 @@ describe('passkey-offline', () => {
   it('keeps of a history row only what the history list shows', () => {
     const row = {
       txid: 't1',
+      historyId: 'h-AAAAAAAAAAAAAAAAAAAAAA',
       confirmed: true,
       height: 7,
       time: 1,
@@ -197,7 +198,14 @@ describe('passkey-offline', () => {
     };
     expect(
       displayBusinessRows([
-        { ...shown, txid: 'h1', pending: false, pendingLabel: 'Completed', statusLabel: undefined },
+        {
+          ...shown,
+          txid: 'h1',
+          historyId: 'h-AAAAAAAAAAAAAAAAAAAAAA',
+          pending: false,
+          pendingLabel: 'Completed',
+          statusLabel: undefined,
+        },
         { ...shown, txid: 'h2', pending: false, pendingLabel: 'Failed', statusLabel: 'Failed' },
         { ...shown, txid: 'h3' },
         { ...shown, txid: 'h4', pending: true, pendingLabel: 'Payout pending' },

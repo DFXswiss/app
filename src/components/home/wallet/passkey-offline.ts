@@ -30,8 +30,9 @@ export const DISPLAY_VERSION = 2;
 // A history row as the list shows it: direction, date from its time, amount and the pending mark.
 export type DisplayHistoryRow = Pick<ShownHistoryRow, 'confirmed' | 'time' | 'netAmount' | 'direction'>;
 
-// A row of the merged history as its list shows it, without the entry id that opens its page.
-export type DisplayBusinessRow = Omit<PasskeyTx, 'txid'>;
+// A row of the merged history as its list shows it, without the entry id (txid) or the opaque history id (historyId)
+// that open its page.
+export type DisplayBusinessRow = Omit<PasskeyTx, 'txid' | 'historyId'>;
 
 export type WalletDisplayHistory =
   | { list: 'bitcoin'; rows: DisplayHistoryRow[]; truncated: boolean }
