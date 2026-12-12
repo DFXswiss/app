@@ -52,7 +52,8 @@ if [[ -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
 fi
 
 if [[ -z "${E2E_FRONT_API_IMAGE:-}" ]]; then
-  front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" server.js 'front-api' E2E_FRONT_API_REPO)"
+  # Dockerfile, as for the other two: front-api's entry file moved from server.js into its NestJS build.
+  front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" Dockerfile 'front-api' E2E_FRONT_API_REPO)"
   log_info "Building front-api image dfx-front-api:${E2E_PROJECT} from ${front_api_repo} ..."
   docker build -t "dfx-front-api:${E2E_PROJECT}" "$front_api_repo"
   export E2E_FRONT_API_IMAGE="dfx-front-api:${E2E_PROJECT}"
@@ -294,6 +295,24 @@ if ! wait_for_healthy api 540; then
   service_logs --tail=200 api || true
   exit 1
 fi
+
+# front-api's login for its database routes (compose.yml, front-api): SELECT on country and language and nothing
+# else, so a query of any other table fails instead of passing as the schema owner. The tables exist only now that
+# the API has built the schema, and front-api starts below; on a database kept from an earlier up the role is
+# already there and the grants are repeated.
+log_info "Creating front-api's read-only database login..."
+compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'front_api_e2e') THEN
+    CREATE ROLE front_api_e2e LOGIN PASSWORD 'front_api_e2e';
+  END IF;
+END
+$$;
+GRANT CONNECT ON DATABASE dfx TO front_api_e2e;
+GRANT USAGE ON SCHEMA public TO front_api_e2e;
+GRANT SELECT ON country, language TO front_api_e2e;
+SQL
 
 # wallet-sync healthcheck budget (compose.yml): start_period 20s + retries 60 * (interval 5s + timeout 5s) =
 # 620s. Healthy means /health `ok`: no job is overdue and electrs's index is within 2 blocks of bitcoind's tip.
