@@ -169,8 +169,10 @@ with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with
 (and wallet-api's `sessionReloadSecret`, on in its `dev` environment), `e2e-stack/specs/passkey-wallets.spec.ts`
 with `dev.json`, where it needs `walletManagement` on and expects a reload to keep the wallet without its further
 wallets (`walletReload` on), `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json`, where it needs
-`walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev` environment), and
-`e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json`, where it needs `walletCustomFee` on (and wallet-api's `customFeeRate`, on in its `dev` environment). A pull request that
+`walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev` environment),
+`e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json`, where it needs `walletCustomFee` on (and wallet-api's `customFeeRate`, on in its `dev` environment), and
+`e2e-stack/specs/passkey-imports-password.spec.ts` with `dev.json`, where it needs `passwordWallet` and
+`walletSeedImport` on (and wallet-api's `passwordWallet`, on in its `dev` environment). A pull request that
 changes `stg.json` or `dev.json` changes those cases with it where the switch matters to them.
 
 #### The DFX feature configuration model
@@ -275,7 +277,7 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   and shows its sheet as before, and no request goes to wallet-api's imported-seed routes.
   `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack spec `e2e-stack/specs/passkey-imports.spec.ts`
-  runs with `loc.json`, where it is on.
+  runs with `loc.json`, where it is on, and `e2e-stack/specs/passkey-imports-password.spec.ts` with `dev.json` (above).
 - `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
   asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
   and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance

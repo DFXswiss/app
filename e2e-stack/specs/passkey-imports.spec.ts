@@ -19,8 +19,8 @@
  * imports are deleted in wallet-api's database, so the sync service is not left with their addresses (afterEach).
  *
  * Not covered here: spending from Taproot, Nested SegWit and Legacy addresses (E-28: shown read-only by the app,
- * covered by the unit tests of the sheet), and the imports of a password account under its `passphrase` slot (the
- * harness has no password account; covered by the unit tests and e2e/passkey-login.spec.ts).
+ * covered by the unit tests of the sheet), and the imports of a password account under its `passphrase` slot
+ * (passkey-imports-password.spec.ts, on the DEV build, whose wallet-api has `passwordWallet` on).
  */
 
 import type { Browser, Locator, Page } from '@playwright/test';

@@ -226,7 +226,8 @@ from the checkout every time; there is no prebuilt image of them.
 ### Writing passkey wallet tests
 
 - `fixtures/passkey-wallet.ts`: `installPrfAuthenticator(page)` adds the virtual authenticator (a
-  platform authenticator with resident keys, user verification and PRF) and returns the device, whose
+  platform authenticator with resident keys, user verification and PRF; with `{ prf: false }` a passkey without PRF,
+  which opens a password account, as `specs/passkey-imports-password.spec.ts` does) and returns the device, whose
   passkeys a test can read, add, or clear. `openWallet`, `registerWallet`, `loginWallet`,
   `openReceiveAddress` and `openSendAmount` drive the screens. Do not combine it with `installVirtualPasskey`
   of `passkey-virtual-authenticator.ts`, which adds a fixed PRF result for the specs that never reach
