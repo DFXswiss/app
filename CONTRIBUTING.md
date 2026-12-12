@@ -255,6 +255,12 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart that Staging and Production show; a production build ignores it.
+- `walletBtcAmount`: when it is off, the amount step of the passkey wallet send flow takes sats only, as before, and
+  review and result show sats. When it is on, the amount field has a unit button BTC / sats (BTC first) and review and
+  result show the unit the user chose. Either way the app sends wallet-api only the whole sats (or `max`), so the
+  switch has no route, menu entry or backend request of its own; `src/__tests__/passkey-send-amount-unit.test.tsx`
+  tests both positions, and `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`
+  run with it off.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
   on, the language is the `lang` link parameter of the current visit when the app offers it, else the language of the
   signed-in DFX account, else the browser's. A choice while signed in updates the account (`PUT /v2/user`) and applies;
