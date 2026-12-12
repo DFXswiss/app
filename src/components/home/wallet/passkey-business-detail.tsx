@@ -1,0 +1,340 @@
+import type { JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import {
+  assetSymbol,
+  BUSINESS_STATES,
+  BUSINESS_TITLES,
+  businessFailed,
+  businessPending,
+  businessRefusal,
+  dfxStatusTexts,
+  entryLegs,
+  FEE_KINDS,
+  fiatLegsText,
+  fiatMovementText,
+  fileName,
+  formatTime,
+  legsText,
+  PAYMENT_METHODS,
+  receiptErrorText,
+  receiptLanguage,
+  returnedText,
+  saveFile,
+  signedAmount,
+  type BusinessDetail,
+  type BusinessHistoryClient,
+} from './passkey-business';
+import { useBusinessClient } from './passkey-business-history';
+import { fiatKey, readWalletCurrency } from './passkey-price';
+
+export const ENTRY_LOAD_ERROR = 'Could not load the transaction.';
+
+// `other`: the id is no entry of the merged history, or wallet-api has it switched off; the page shows `fallback`.
+type View =
+  { status: 'loading' } | { status: 'error' } | { status: 'other' } | { status: 'found'; entry: BusinessDetail };
+
+interface Fact {
+  label: string;
+  value: string;
+  tone?: 'pending' | 'failed';
+}
+
+const TONES: Record<NonNullable<Fact['tone']>, string> = {
+  pending: 'text-[#8A5A00]',
+  failed: 'text-dfxRedBlue-400',
+};
+
+// One entry of the merged history (GET wallet/history/:id): amounts, times, status, fees, rates, the
+// payment method and the chain transactions, as wallet-api answers them, with its PDF receipt.
+// Without the merged history (switch off here or in wallet-api, or no client yet) it shows `fallback`, and so it does
+// for an id the history does not hold (HistoryEntryNotFound): the route also carries the Bitcoin txid of a payment the
+// home screen opens (Outgoing payments), which is never a history id (a chain transaction there is `c-<network>-<txid>`).
+// The Bitcoin page then finds the payment, or says that the wallet does not know the id. No id is parsed or stored.
+export default function PasskeyBusinessDetail({
+  id,
+  onBack,
+  fallback,
+}: {
+  id: string;
+  onBack: () => void;
+  fallback: JSX.Element;
+}): JSX.Element {
+  const { translate, locale, language } = useSettingsContext();
+  const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
+  // The DFX states and reasons carry the translations of the app's transaction screen.
+  const tPayment = (key: string) => translate('screens/payment', key);
+  const { client, token } = useBusinessClient();
+  const clientRef = useRef(client);
+  clientRef.current = client;
+  const available = client !== undefined;
+  const [view, setView] = useState<View>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const [receipt, setReceipt] = useState<'idle' | 'busy'>('idle');
+  const [receiptError, setReceiptError] = useState<string>();
+  const [copied, setCopied] = useState<string>();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const api = clientRef.current;
+    if (!api) return;
+    // A new session, entry or attempt re-runs this effect, which cancels the answer of the old one.
+    let cancelled = false;
+    setView({ status: 'loading' });
+    api
+      .getHistoryEntry(id)
+      .then((entry) => {
+        if (!cancelled) setView({ status: 'found', entry });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const refusal = businessRefusal(error);
+        setView({
+          status: refusal === 'HistoryEntryNotFound' || refusal === 'WalletFeatureDisabled' ? 'other' : 'error',
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, available, id, attempt]);
+
+  // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
+  useEffect(() => {
+    if (view.status !== 'loading') heading.current?.focus();
+  }, [view.status]);
+
+  async function downloadReceipt(entry: BusinessDetail): Promise<void> {
+    // A found entry came through this client; the page shows nothing to download without one.
+    const api = clientRef.current as BusinessHistoryClient;
+    setReceipt('busy');
+    setReceiptError(undefined);
+    try {
+      const file = await api.getHistoryReceipt(entry.id, {
+        currency: fiatKey(readWalletCurrency()),
+        language: receiptLanguage(language?.symbol),
+      });
+      saveFile(file, fileName(file, `dfx-receipt-${entry.id}.pdf`));
+    } catch (error) {
+      setReceiptError(receiptErrorText(error));
+    } finally {
+      setReceipt('idle');
+    }
+  }
+
+  async function copy(value: string): Promise<void> {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error();
+      await navigator.clipboard.writeText(value);
+      setCopied('Transaction ID copied');
+    } catch {
+      setCopied('Clipboard is not available.');
+    }
+  }
+
+  if (!available || view.status === 'other') return fallback;
+
+  const button =
+    'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
+  const title =
+    view.status === 'found'
+      ? t(view.entry.state === 'unassigned' ? 'Unassigned bank deposit' : BUSINESS_TITLES[view.entry.kind])
+      : t('Transaction');
+
+  return (
+    <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
+      <div className="flex items-center gap-2 pt-2">
+        <button type="button" className={`${button} -ml-2 flex items-center gap-1`} onClick={onBack}>
+          <span aria-hidden="true">←</span>
+          {t('Back')}
+        </button>
+      </div>
+      <h1 ref={heading} tabIndex={-1} className="mt-2 text-2xl font-bold focus:outline-none">
+        {title}
+      </h1>
+      {view.status === 'loading' && (
+        <p role="status" className="py-5 text-dfxGray-700">
+          {t('Loading transaction…')}
+        </p>
+      )}
+      {view.status === 'error' && (
+        <div className="py-5 text-dfxRed-150">
+          <p role="alert">{t(ENTRY_LOAD_ERROR)}</p>
+          <button type="button" className={`${button} -ml-4 underline`} onClick={() => setAttempt((n) => n + 1)}>
+            {t('Try again')}
+          </button>
+        </div>
+      )}
+      {view.status === 'found' && (
+        <EntryFacts
+          entry={view.entry}
+          locale={locale}
+          t={t}
+          tPayment={tPayment}
+          button={button}
+          copied={copied}
+          onCopy={(value) => void copy(value)}
+          receiptBusy={receipt === 'busy'}
+          receiptError={receiptError}
+          onReceipt={() => void downloadReceipt(view.entry)}
+        />
+      )}
+    </main>
+  );
+}
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+function EntryFacts({
+  entry,
+  locale,
+  t,
+  tPayment,
+  button,
+  copied,
+  onCopy,
+  receiptBusy,
+  receiptError,
+  onReceipt,
+}: {
+  entry: BusinessDetail;
+  locale: string;
+  t: Translate;
+  tPayment: (key: string) => string;
+  button: string;
+  copied?: string;
+  onCopy: (value: string) => void;
+  receiptBusy: boolean;
+  receiptError?: string;
+  onReceipt: () => void;
+}): JSX.Element {
+  // A failed or returned entry shows what it paid, and what came back as a fact of its own.
+  const split = entryLegs(entry);
+  const crypto = legsText(split.legs);
+  const fiat = fiatLegsText(split.fiatLegs);
+  const returned = returnedText(split);
+  const movements = entry.fiatMovements ?? [];
+  const pending = businessPending(entry.state);
+  const tone = pending ? 'pending' : businessFailed(entry.state) ? 'failed' : undefined;
+  const chains = entry.chainTransactions ?? [];
+  const facts: Fact[] = [{ label: t('Status'), value: t(BUSINESS_STATES[entry.state]), tone }];
+  // The state DFX reports for its business transaction (for example KYC required), with its reason when DFX names one.
+  const dfxStatus = dfxStatusTexts(entry);
+  if (dfxStatus) {
+    facts.push({ label: t('DFX status'), value: tPayment(dfxStatus.state) });
+    if (dfxStatus.reason) facts.push({ label: t('Reason'), value: tPayment(dfxStatus.reason) });
+  }
+  const times: [string, string | null | undefined][] = [
+    ['Created', entry.times?.created ?? entry.time],
+    ['Updated', entry.times?.updated],
+    ['Completed', entry.times?.completed],
+  ];
+  for (const [label, time] of times) {
+    const shown = formatTime(time, locale);
+    if (shown) facts.push({ label: t(label), value: shown });
+  }
+  if (crypto && fiat) facts.push({ label: t('Fiat amount'), value: fiat });
+  if (returned) facts.push({ label: t('Returned to you'), value: returned });
+  for (const fee of entry.fees ?? []) {
+    const unit = fee.currency ?? (fee.assetId ? assetSymbol(fee.assetId) : '');
+    facts.push({ label: t(FEE_KINDS[fee.kind]), value: `${fee.amount} ${unit}`.trim() });
+  }
+  // wallet-api answers a rate as units of `from` per unit of `to` (WalletHistoryRate), as the DFX API's exchange rate is
+  // the input per unit of the output: a buy of BTC for CHF reads "1 BTC = 80000 CHF".
+  for (const rate of entry.rates ?? []) {
+    facts.push({
+      label: t(rate.kind === 'final' ? 'Final rate' : 'Exchange rate'),
+      value: `1 ${assetSymbol(rate.to)} = ${rate.rate} ${assetSymbol(rate.from)}`,
+    });
+  }
+  if (entry.paymentMethod) facts.push({ label: t('Payment method'), value: t(PAYMENT_METHODS[entry.paymentMethod]) });
+  if (entry.dfxReference) facts.push({ label: t('DFX reference'), value: entry.dfxReference });
+
+  return (
+    <>
+      <p className={`mt-4 break-words text-3xl font-bold ${pending ? TONES.pending : ''}`}>{crypto || fiat}</p>
+      <dl className="mt-6 overflow-hidden rounded-[16px] bg-dfxGray-300">
+        {facts.map((fact, index) => (
+          <div
+            key={`${fact.label}:${index}`}
+            className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3"
+          >
+            <dt className="text-dfxGray-800">{fact.label}</dt>
+            <dd className={`break-all text-right font-semibold ${fact.tone ? TONES[fact.tone] : ''}`}>{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {movements.length > 0 && (
+        <section className="mt-6" aria-label={t('Balance movements')}>
+          <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Balance movements')}</h2>
+          <ul className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+            {movements.map((movement) => (
+              <li key={movement.id} data-testid="business-fiat-movement" className="border-b border-white px-4 py-3">
+                <div className="flex justify-between gap-3">
+                  <span className="text-dfxGray-800">{t(fiatMovementText(movement.type))}</span>
+                  <span className="font-semibold">
+                    {signedAmount(movement.amount, movement.direction, movement.currency)}
+                  </span>
+                </div>
+                {formatTime(movement.time, locale) && (
+                  <p className="text-sm text-dfxGray-800">{formatTime(movement.time, locale)}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {chains.length > 0 && (
+        <section className="mt-6" aria-label={t('Chain transactions')}>
+          <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Chain transactions')}</h2>
+          <ul className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+            {chains.map((chain) => (
+              <li key={`${chain.networkId}:${chain.txId}`} className="border-b border-white px-4 py-3">
+                <div className="flex justify-between gap-3">
+                  <span className="text-dfxGray-800">{chain.networkId}</span>
+                  <span className={`font-semibold ${chain.confirmed === false ? 'text-[#8A5A00]' : ''}`}>
+                    {chain.amount
+                      ? signedAmount(chain.amount, chain.direction, assetSymbol(chain.assetId))
+                      : assetSymbol(chain.assetId)}
+                  </span>
+                </div>
+                {chain.confirmed === false && <p className="text-sm text-[#8A5A00]">{t('Not confirmed yet')}</p>}
+                {formatTime(chain.blockTime, locale) && (
+                  <p className="text-sm text-dfxGray-800">{formatTime(chain.blockTime, locale)}</p>
+                )}
+                <div className="mt-1 flex items-start justify-between gap-2">
+                  <span className="min-w-0 break-all font-mono text-sm [font-feature-settings:'calt'_0]">
+                    {chain.txId}
+                  </span>
+                  <button
+                    type="button"
+                    className={button}
+                    aria-label={t('Copy transaction ID')}
+                    onClick={() => onCopy(chain.txId)}
+                  >
+                    ⧉
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <p role="status" className="min-h-[1.5rem] pt-2 text-sm text-dfxGray-800">
+        {copied ? t(copied) : ''}
+      </p>
+      <button
+        type="button"
+        className={`${button} mt-2 flex w-full items-center justify-center border border-dfxGray-500`}
+        disabled={receiptBusy}
+        onClick={onReceipt}
+      >
+        {t(receiptBusy ? 'Preparing the receipt…' : 'Download receipt (PDF)')}
+      </button>
+      {receiptError && (
+        <p role="alert" className="pt-2 text-sm text-dfxRed-150">
+          {t(receiptError)}
+        </p>
+      )}
+    </>
+  );
+}

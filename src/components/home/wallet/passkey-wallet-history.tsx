@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 
@@ -15,6 +16,8 @@ export interface PasskeyTx {
   pending?: boolean;
   // Text under a pending row; DFX payouts say "Payout pending", own on-chain rows "Unconfirmed".
   pendingLabel?: string;
+  // Text under a row that ended without success (a failed or returned DFX transaction), in red; not for a pending row.
+  statusLabel?: string;
 }
 export interface PasskeyHistory {
   items: PasskeyTx[];
@@ -127,6 +130,11 @@ export default function PasskeyWalletHistory({
                     {tx.pending && (
                       <span className="block font-semibold text-dfxYellow-700">
                         {translate('screens/home', tx.pendingLabel ?? 'Payout pending')}
+                      </span>
+                    )}
+                    {!tx.pending && tx.statusLabel && (
+                      <span className="block font-semibold text-dfxRedBlue-400">
+                        {translate('screens/home', tx.statusLabel)}
                       </span>
                     )}
                   </span>
