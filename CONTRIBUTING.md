@@ -904,6 +904,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    wallet such as its display currency, and every such datum added later), and for the DFX account in the DFX API (its
    language and an invitation that waits for the first sign-in). The passkey wallet (this app and `@dfx.swiss/wallet`
    as the app uses it) reads it from there and writes it there.
+
 2. The device is the frontend (rendering, collecting the user's intent, showing what the APIs return) and the manager
    of the private keys. This item and items 4 to 6 cover the passkey wallet and its DFX account: the places pull
    request #1920 lists, among them the app-wide places the wallet shares (the DFX session, the link parameters, the
@@ -914,8 +915,10 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    history state of the browser, or any other store that outlives the page. A pull request that needs a new place adds
    it to item 4 with its reason; it is rejected when the function could work without it, for example because wallet-api
    or the DFX API can hold the datum.
+
 3. The seed and the private keys stay on the device and never leave it; wallet-api holds of them only ciphertexts made
    on the device, without the key to them (see [Where the logic lives](#where-the-logic-lives)).
+
 4. The places the device keeps, each required for the reason given, with exactly the content named and nothing more
    (a pull request that keeps more, keeps it longer or in another form, or uses a place for another function, is
    rejected):
@@ -959,6 +962,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      `walletParent`, and `/wallet/tx/<id>` with the opaque id wallet-api gives the history entry, which does not reveal
      the transaction id. These are no wallet data. A link the user opens on another site (a block explorer such as
      mempool.space) is no storage of this app.
+
 5. The wallet works offline with the last state it received from wallet-api, as a display cache only: one entry for
    the open wallet in the IndexedDB store `dfx-wallet`, with exactly what the wallet shows from wallet-api answers and
    the time of that sync; no key, seed, session token or input of the user. Offline it shows that state read-only with
@@ -966,6 +970,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    changed or sent. wallet-api stays the only source of truth: every successful sync replaces the entry, and it is
    deleted on logout and lock and whenever the lock rules or the end of the reload entry close the wallet, so a locked
    wallet shows nothing. It exists only while the wallet is open on this device.
+
 6. Not required, so removed from the device:
 
    - the archived copies of the earlier app's passkey entries (`<credential key>.legacy-<timestamp>`): no function
@@ -985,13 +990,15 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    - archive, names and currency: #1930 (switch `walletDataCentral`), on DFXswiss/wallet-api#145 (switches
      `walletSettings`, `walletNames`) and DFXswiss/packages#334;
    - language: #1927 (switch `languageFromAccount`);
-   - invitation: the app's pull request with switch `walletPendingInvite`, on DFXswiss/backend#6886;
+   - invitation: #1933 (switch `walletPendingInvite`), on DFXswiss/backend#6886;
    - transaction id: #1931 (switch `walletOpaqueTxIds`), on DFXswiss/wallet-api#146 (switch `opaqueHistoryIds`) and
      DFXswiss/packages#334;
    - offline display cache (item 5): #1928 (switch `walletOfflineView`).
+
 7. A pull request that stores a new wallet datum on the device is incomplete: instead, it states in its body what
    wallet-api must store and which endpoint reads and writes it, as [Where the logic lives](#where-the-logic-lives)
    asks for logic.
+
 8. Where another section of this file or a document of wallet-api says that the client keeps a wallet datum on the
    device, this rule comes first and that text is out of date.
 
