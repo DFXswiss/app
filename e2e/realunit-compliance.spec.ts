@@ -19,7 +19,7 @@ import { test, expect, Page, Route } from './visual/fixtures';
  *
  * Intercepted endpoints (base `/v1/` is prepended by useApi):
  *   - GET  realunit/compliance/customers[?key=...] (on-demand load via Load all or keyed Search → RealUnitCustomerListDto[])
- *   - GET  realunit/compliance/customers/export     (CSV of the first purchases in a period)
+ *   - GET  realunit/compliance/customers/export     (only the refusal case: a synthetic 400)
  *   - GET  realunit/compliance/customers/:id        (dossier → RealUnitCustomerDetailDto)
  *   - PUT  realunit/compliance/customers/:id/insider (mark / unmark insider)
  *   - GET  realunit/compliance/name-check           (batch status)
@@ -491,7 +491,7 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
         status: 400,
         contentType: 'application/json',
         headers: { 'access-control-allow-origin': '*' },
-        body: JSON.stringify({ statusCode: 400, message: 'from must not be after to' }),
+        body: JSON.stringify({ statusCode: 400, message: 'From must not be after to' }),
       }),
     );
     await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
@@ -500,7 +500,7 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
     await expect(page.getByRole('button', { name: 'Screen all' })).toBeEnabled();
     await page.getByRole('button', { name: 'Download CSV' }).click();
 
-    await expect(page.getByText('from must not be after to')).toBeVisible();
+    await expect(page.getByText('From must not be after to')).toBeVisible();
     await expect(page).toHaveScreenshot('realunit-compliance-17-export-refused.png', { fullPage: true });
   });
 

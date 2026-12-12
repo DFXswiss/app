@@ -1,8 +1,11 @@
 jest.mock('src/components/error-hint', () => ({
   ErrorHint: ({ message }: { message: string }) => <div role="alert">{message}</div>,
 }));
+// the fallback text is translated: the mock answers it in German, every other key as itself
 jest.mock('src/contexts/settings.context', () => ({
-  useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
+  useSettingsContext: () => ({
+    translate: (_ns: string, key: string) => (key === 'Unknown error' ? 'Unbekannter Fehler' : key),
+  }),
 }));
 
 const mockExport = jest.fn();
@@ -63,11 +66,22 @@ describe('CustomerExportPanel', () => {
     fireEvent.click(button());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fail({});
-    expect(await screen.findByRole('alert')).toHaveTextContent('Unknown error');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unbekannter Fehler');
 
     // a refusal without a message text
     fireEvent.click(button());
     await waitFor(() => expect(mockExport).toHaveBeenCalledTimes(3));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Unknown error');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unbekannter Fehler');
+  });
+
+  it.each(['From', 'Until'])('removes a refusal when the %s day changes', async (label) => {
+    mockExport.mockRejectedValueOnce(new Error('From must not be after to'));
+    period('2026-12-31', '2026-12-01');
+    fireEvent.click(button());
+    expect(await screen.findByRole('alert')).toHaveTextContent('From must not be after to');
+
+    fireEvent.change(screen.getByLabelText(label), { target: { value: '2026-11-30' } });
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

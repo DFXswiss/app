@@ -238,11 +238,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   the clerk's verified name, while the deactivation by the RealUnit role, Marketing and a plain User answers `403` and
   leaves the row and the support log unchanged; `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
-  confirming a payment works, and not that the compliance search, list or screening works. The customer export
-  downloads its CSV for Compliance from the real API for a period without customers (`/realunit/compliance downloads
-the customer export of a period`) and shows the API's refusal of a period that ends before it starts: a green run
-  proves the route, the role, the column names and the refusal, not the staff audit row (DFXswiss/backend
-  `realunit-staff-audit.customer-flow.spec.ts` proves it) and not which customers a file holds.
+  confirming a payment works, and not that the compliance search, list or screening works. The customer export case
+  (`/realunit/compliance downloads the customer export of a period`) writes two RealUnit customers by SQL as its
+  starting state, each with one completed REALU buy, one inside and one after the period, and downloads the CSV of
+  the period for Compliance from the real API: a green run proves the route, the role, the column names, that the
+  customer of the period is in the file with the day of the first purchase and the other is not, and the `requested`
+  and `accepted` support log rows of the export with its period and the clerk. It does not prove which purchases the
+  API counts beyond a completed buy without a payment to DFX (DFXswiss/backend
+  `realunit-customer-export.projection.spec.ts` proves payments to DFX, confirmed orders and promo codes against a
+  real database). A second case shows the API's refusal of a period that ends before it starts.
 - **The RealUnit holders list and holder count have no full-stack case with data.**
   `GET /v1/realunit/admin/holders` (RealUnitAdminController) and `GET /v1/realunit/admin/stats/holders`
   (RealUnitStatsController) are mounted but read the RealUnit graph, which the e2e API has no URL for, so they answer
@@ -389,17 +393,23 @@ the customer export of a period`) and shows the API's refusal of a period that e
   live promo or relations API returns those payloads, that login or token verification works,
   that create/deactivate succeed against the server, or how the status reads at another time of
   day than the fixed clock.
-- **The RealUnit compliance visual spec answers the customer list, Dilisense actions, dossier, and insider mark itself.**
+- **The RealUnit compliance visual spec answers the customer list, Dilisense actions, dossier, insider mark, and
+  customer export refusal itself.**
   `e2e/realunit-compliance.spec.ts` fulfils `GET /v1/realunit/compliance/customers`,
   `GET /v1/realunit/compliance/customers/:id`, `PUT /v1/realunit/compliance/customers/:id/insider`,
-  `GET /v1/realunit/compliance/name-check`, `GET /v1/realunit/compliance/customers/export`,
+  `GET /v1/realunit/compliance/name-check`,
   `POST /v1/realunit/compliance/name-check` and `POST /v1/realunit/compliance/customers/:id/name-check`
-  with synthetic fixtures (including `addresses`, name-check results, and `realUnitInsider`). Auth is a synthetic Admin
+  with synthetic fixtures (including `addresses`, name-check results, and `realUnitInsider`); only the refusal case
+  answers `GET /v1/realunit/compliance/customers/export`, with a synthetic `400`. Auth is a synthetic Admin
   JWT plus staff bootstrap GETs. Unmatched `GET /v1/**` calls return `[]` and other unmatched
   `/v1/**` methods return `{}`, so a green visual run does not prove which other staff endpoints the
   screen calls. A green run proves those fixtures render, including the Screen / Screen-all confirm
-  dialogs, the insider confirm dialog, a marked-insider dossier, and a running-batch state. It does not prove that the API returns that payload, that login
-  works, that the server filters to RealUnit wallets, or that `PUT …/insider` persists `realUnitInsider`, nor what the customer export holds.
+  dialogs, the insider confirm dialog, a marked-insider dossier, a running-batch state, the export panel with a
+  period entered, and the export panel showing a refusal. It does not prove that the API returns that payload, that
+  login works, that the server filters to RealUnit wallets, that `PUT …/insider` persists `realUnitInsider`, or what
+  the customer export holds. The export panel while a download runs (the button shows `…`) has no baseline: the
+  state lasts only until the API answers, and the panel test (`src/__tests__/realunit-customer-export-panel.test.tsx`)
+  proves the disabled button during it.
 - **The Log Validity visual spec answers the app shell itself.**
   `e2e/dashboard-financial-log-validity.spec.ts` uses a synthetic unsigned Admin JWT and fulfils
   `/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,

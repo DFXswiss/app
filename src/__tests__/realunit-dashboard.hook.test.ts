@@ -25,6 +25,7 @@ jest.mock('src/util/utils', () => ({
 }));
 
 import { ResponseType } from '@dfx.swiss/react';
+import { downloadFile } from 'src/util/utils';
 import { useRealunitCompliance } from '../hooks/realunit-compliance.hook';
 import { useRealunitSupport } from '../hooks/realunit-support.hook';
 
@@ -178,7 +179,9 @@ describe('useRealunitCompliance', () => {
   });
 
   it('requests the customer export of a period as a blob', async () => {
-    mockCall.mockResolvedValue({ data: new Blob(['csv']), headers: {} });
+    const data = new Blob(['csv']);
+    const headers = { 'content-type': 'text/csv; charset=utf-8' };
+    mockCall.mockResolvedValue({ data, headers });
     const { result } = renderHook(() => useRealunitCompliance());
 
     await result.current.exportCustomers('2026-12-01', '2026-12-31');
@@ -188,6 +191,8 @@ describe('useRealunitCompliance', () => {
       method: 'GET',
       responseType: ResponseType.BLOB,
     });
+    // the file goes to the download with the API's headers, and the period as the name when they carry none
+    expect(downloadFile).toHaveBeenCalledWith(data, headers, 'RealUnit_customers_2026-12-01_2026-12-31.csv');
   });
 
   it('posts a per-customer Dilisense name-check', async () => {

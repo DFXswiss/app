@@ -269,6 +269,7 @@ The self-reference check is deliberately conservative for a key spanning several
 | Payout / batch **Complete** with on-chain `txId` from real chain | No blockchain nodes; factory sets placeholder `txId` / amounts for UI only                                                                                                                                                                                              |
 | **Checkout / card** txs                                          | External Checkout provider mocked; not covered by these factories                                                                                                                                                                                                       |
 | Customer-created RealUnit **buy quote** via `/buy`               | RealUnit admin quote screens still SQL-insert a `transaction_request` for a REALU token quote. That is not the customer bank-buy path: a `WaitingForPayment` CHF/EUR buy is created through `PUT /buy/paymentInfos` plus confirm (`waiting_for_payment_buy`).           |
+| Completed RealUnit **REALU purchase**                            | The settlement of a REALU buy runs at RealUnit, outside this stack: the customer export case SQL-inserts a `Completed` `transaction_request` with `completedAt` and sets `user_data.serviceProviders` to `RealUnit`                                                     |
 
 ### Transaction states attempted
 

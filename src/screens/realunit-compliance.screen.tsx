@@ -201,18 +201,12 @@ export default function RealunitComplianceScreen(): JSX.Element {
     }
   }
 
-  // the loaded customers and the ones the filters show, together, so the summary never sees one without the other
-  const view = useMemo(
-    () =>
-      results && {
-        all: results,
-        shown: isSearchActive ? results : filterCustomers(results, balanceFilter, insiderFilter),
-      },
+  const displayedResults = useMemo(
+    () => results && (isSearchActive ? results : filterCustomers(results, balanceFilter, insiderFilter)),
     [results, isSearchActive, balanceFilter, insiderFilter],
   );
-  const displayedResults = view?.shown;
 
-  const hiddenCount = view ? view.all.length - view.shown.length : 0;
+  const hiddenCount = results && displayedResults ? results.length - displayedResults.length : 0;
   const isBatchRunning = batch?.status === 'Running';
   const screeningLocked = batch == null || isBatchRunning || isConfirming;
 
@@ -269,11 +263,11 @@ export default function RealunitComplianceScreen(): JSX.Element {
         </p>
       )}
 
-      {view && !isLoading && (
+      {results && !isLoading && (
         <div className="bg-white rounded-lg shadow-sm p-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-dfxBlue-800">
           <span className="font-semibold">
-            {translate('screens/compliance', 'Customers')}: {view.shown.length}
-            {hiddenCount > 0 ? ` / ${view.all.length}` : ''}
+            {translate('screens/compliance', 'Customers')}: {results.length - hiddenCount}
+            {hiddenCount > 0 ? ` / ${results.length}` : ''}
           </span>
           {!isSearchActive && (
             <>

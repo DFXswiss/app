@@ -52,13 +52,14 @@ jest.mock('src/hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
+const mockExportCustomers = jest.fn();
 const mockSearchCustomers = jest.fn();
 const mockScreenCustomer = jest.fn();
 const mockStartNameCheckBatch = jest.fn();
 const mockGetNameCheckBatch = jest.fn();
 jest.mock('src/hooks/realunit-compliance.hook', () => ({
   useRealunitCompliance: () => ({
-    exportCustomers: jest.fn(),
+    exportCustomers: mockExportCustomers,
     searchCustomers: mockSearchCustomers,
     screenCustomer: mockScreenCustomer,
     startNameCheckBatch: mockStartNameCheckBatch,
@@ -123,6 +124,8 @@ describe('RealunitComplianceScreen customer export switch', () => {
     render(<RealunitComplianceScreen />);
     await waitFor(() => expect(mockGetNameCheckBatch).toHaveBeenCalled());
     expect(screen.queryAllByRole('button', { name: 'Download CSV' })).toHaveLength(count);
+    // the screen itself never requests the export; only the panel does, on a click
+    expect(mockExportCustomers).not.toHaveBeenCalled();
   });
 });
 

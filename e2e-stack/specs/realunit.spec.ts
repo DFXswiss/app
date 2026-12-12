@@ -838,17 +838,43 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  // The customer export against the real API: Compliance downloads the CSV of a period in which no customer of the seed
-  // made a first REALU purchase, so the file holds only the fixed column names. It proves the route, the role and the
-  // download; the staff audit row and which customers a file holds are shown in the API's own specs
-  // (realunit-staff-audit.customer-flow.spec.ts, realunit-customer-export.projection.spec.ts).
+  /**
+   * SQL seed: a RealUnit customer (the `RealUnit` service provider on the account, which is the API's export scope)
+   * with one completed REALU buy that RealUnit completed at `completedAt`. Not a buy through the app: the settlement
+   * that completes it runs outside this stack (see e2e-stack/docs/test-data.md).
+   */
+  async function seedRealUnitBuyer(tag: string, completedAt: string): Promise<{ mail: string }> {
+    const customer = await createUser({ tag });
+    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [customer.userDataId]);
+    const realu = await queryOne<{ id: number }>(
+      `SELECT id FROM asset WHERE name = 'REALU' AND blockchain = 'Sepolia' AND type = 'Token' ORDER BY id ASC LIMIT 1`,
+    );
+    const uid = `RX${Date.now().toString(36)}${customer.userId}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 20);
+    const row = await queryOne<{ id: number }>(
+      `INSERT INTO transaction_request
+         (type, "isComplete", "targetId", status, amount, "estimatedAmount", uid, "userId", "completedAt",
+          "routeId", "sourceId", "sourcePaymentMethod", "targetPaymentMethod", "exchangeRate", rate, "isValid")
+       VALUES ('Buy', true, $1, 'Completed', 100, 10, $2, $3, $4,
+               0, 0, 'Bank', 'Crypto', 1, 1, true)
+       RETURNING id`,
+      [required(realu?.id, 'loc REALU token on Sepolia'), uid, customer.userId, completedAt],
+    );
+    trackRow('transaction_request', required(row?.id, 'seeded transaction_request must return an id'));
+    return { mail: required(customer.mail, 'createUser sets a mail') };
+  }
+
+  // The customer export against the real API: Compliance downloads the CSV of a period. A RealUnit customer whose
+  // first REALU purchase falls in the period is in the file with that day, one whose purchase is after it is not, and
+  // the API records the export with its period and the clerk.
   test('/realunit/compliance downloads the customer export of a period', async ({ page }) => {
+    const inside = await seedRealUnitBuyer('ru-export-in', '2001-02-03T10:00:00Z');
+    const outside = await seedRealUnitBuyer('ru-export-out', '2001-03-01T10:00:00Z');
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
     await openScreen(page, '/realunit/compliance', jwt);
-    await page.getByLabel('From').fill('2000-01-01');
-    await page.getByLabel('Until').fill('2000-01-31');
+    await page.getByLabel('From').fill('2001-02-01');
+    await page.getByLabel('Until').fill('2001-02-28');
 
     const answered = page.waitForResponse((response) =>
       new URL(response.url()).pathname.endsWith('/v1/realunit/compliance/customers/export'),
@@ -858,13 +884,30 @@ test.describe('RealUnit area', () => {
 
     expect((await answered).status(), 'GET compliance/customers/export answered 200').toBe(200);
     const file = await download;
-    expect(file.suggestedFilename()).toBe('RealUnit_customers_2000-01-01_2000-01-31.csv');
-    const content = await readFile(required(await file.path(), 'download path'), 'utf8');
-    expect(content).toBe(
+    expect(file.suggestedFilename()).toBe('RealUnit_customers_2001-02-01_2001-02-28.csv');
+    const lines = (await readFile(required(await file.path(), 'download path'), 'utf8')).split('\r\n');
+    expect(lines[0]).toBe(
       'E-Mail-Adresse,Vorname,Nachname,Telefon,Strasse und Hausnummer,PLZ,Ort,Wohnsitzland,Datum Erstkauf,' +
-        'Promo-Code,Lifecycle-Phase,Zielgruppe,Beteiligungs-Typ,Import Quelle\r\n',
+        'Promo-Code,Lifecycle-Phase,Zielgruppe,Beteiligungs-Typ,Import Quelle',
     );
+    const row = lines.find((line) => line.startsWith(`${inside.mail},`));
+    expect(row?.split(',')[8], 'the first purchase day of the customer in the period').toBe('2001-02-03');
+    expect(lines.some((line) => line.startsWith(`${outside.mail},`))).toBe(false);
     await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
+
+    // the staff audit rows of the export (RealUnitStaffAuditService.run): no customer, the period, the clerk
+    const audit = (
+      await queryRows<{ message: string | null; clerk: string | null }>(
+        `SELECT message, clerk FROM support_log WHERE type = 'SupportLog' AND "userDataId" IS NULL ORDER BY id`,
+      )
+    )
+      .map((r) => ({ message: decryptPii(r.message), clerk: r.clerk }))
+      .filter((r) => r.message?.startsWith('RealUnit customer export 2001-02-01 to 2001-02-28 '));
+    expect(audit.slice(-2).map((r) => r.message)).toEqual([
+      'RealUnit customer export 2001-02-01 to 2001-02-28 requested',
+      'RealUnit customer export 2001-02-01 to 2001-02-28 accepted',
+    ]);
+    expect(audit.slice(-2).every((r) => !!r.clerk)).toBe(true);
 
     assertNoErrors(pageErrors, consoleErrors);
   });
@@ -884,7 +927,7 @@ test.describe('RealUnit area', () => {
     await page.getByRole('button', { name: 'Download CSV' }).click();
 
     expect((await answered).status(), 'GET compliance/customers/export answered 400').toBe(400);
-    await expect(page.getByText('from must not be after to')).toBeVisible();
+    await expect(page.getByText('From must not be after to')).toBeVisible();
 
     assertNoErrors(pageErrors, consoleErrors);
   });
