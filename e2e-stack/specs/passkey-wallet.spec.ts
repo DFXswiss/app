@@ -12,8 +12,8 @@
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed), a
  * custom fee rate on the DEV build against wallet-api in DEV (switch walletCustomFee and wallet-api's feature
- * customFeeRate, DFXswiss/wallet-api#136: its bounds, a rate above them refused in wallet-api's words, and a rate
- * inside them prepared, sent and paid on the chain; skipped with its reason while wallet-api names no bounds), more
+ * customFeeRate, on in its dev environment: its bounds, a rate above them refused in wallet-api's words, and a rate
+ * inside them prepared, sent and paid on the chain), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
  * with Try again, Receive without an address while wallet-api names no receive index, the passkey status and a
  * diagnostic from Settings, the recovery phrase checked against the shown address, the self-custody text of the
@@ -510,17 +510,13 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(confirm).toBeDisabled();
       await expect(confirm).toHaveAccessibleDescription('Apply the fee rate to update the payment.');
 
-      // wallet-api names the bounds of a custom rate (`custom` of GET fees) only with its feature customFeeRate.
+      // wallet-api names the bounds of a custom rate (`custom` of GET fees) only with its feature customFeeRate, which
+      // its dev environment has on: a missing line is a failure, not a reason to skip.
       const bounds = review.getByText(/^\d+ to \d+ sat\/vB$/);
-      const featureOn = await bounds.waitFor({ timeout: 10_000 }).then(
-        () => true,
-        () => false,
-      );
-      test.skip(
-        !featureOn,
-        'wallet-api in DEV names no bounds of a custom fee rate: its feature customFeeRate is off or not deployed ' +
-          'in that environment',
-      );
+      await expect(
+        bounds,
+        'wallet-api in DEV names the bounds of a custom fee rate (its feature customFeeRate is on there)',
+      ).toBeVisible({ timeout: 10_000 });
       const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+/g)!.map(Number);
       // wallet-api's rule: the relay minimum, and five times the fast rate, at least 10 and at most 1000 sat/vB.
       expect(min).toBe(1);
