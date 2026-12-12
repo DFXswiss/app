@@ -1132,8 +1132,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   user's BTC or sats text into the whole sats it hands the send callback, which unit it shows on the amount step,
   the review and the result, and how it converts the text on a unit change; it does not prove the language the real
   settings context chooses, the languages a real browser names or the separator a real device keypad offers, that wallet-api receives those sats (the full-stack case
-  `e2e-stack/specs/passkey-wallet.spec.ts`, «a payment is prepared by wallet-api…», does), or the switch's value in
-  any environment.
+  `e2e-stack/specs/passkey-wallet.spec.ts`, «a payment is prepared by wallet-api…», does on the loc build: it types
+  `0.00015` BTC, switches to sats and back with the unit button, and finds exactly 15000 sats in wallet-api's outbox
+  and in the mempool output to the destination), or the switch's value in any environment.
 - **`src/__tests__/passkey-transfer.test.tsx`: clipboard-hook substitute.**
   `useClipboard` is a stub whose `copy` is a `jest.fn` and whose `isCopying` is a test-controlled flag; one case sets it to `true` to show the «Copied» label. A green run does not prove that the real hook writes the address to a clipboard, nor when it sets or clears `isCopying` (that hook is tested in `src/__tests__/clipboard.hook.test.ts`).
 - **`src/__tests__/passkey-payment.test.ts` and `src/__tests__/tx-helper-passkey.test.ts`: BitcoinSend substitute.**
