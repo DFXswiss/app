@@ -72,6 +72,7 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
+import { RECEIVE_MISMATCH } from '../components/home/wallet/passkey-bitcoin';
 import { clearChartCache } from '../components/home/wallet/passkey-chart';
 import PasskeyDesk, { PasskeyOfflineDesk } from '../components/home/wallet/passkey-desk';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
@@ -162,14 +163,28 @@ describe('passkey-offline', () => {
     );
   });
 
-  it('counts a network error and a gateway without answer as unreachable, any other answer not', () => {
-    expect(unreachableError(new Error('Failed to fetch'))).toBe(true);
-    expect(unreachableError(null)).toBe(true);
+  it('counts only a failed request as unreachable: a network error, a timeout or a gateway without answer', () => {
+    expect(unreachableError(new TypeError('Failed to fetch'))).toBe(true);
+    expect(unreachableError(new TypeError('NetworkError when attempting to fetch resource.'))).toBe(true);
+    expect(unreachableError(new TypeError('Load failed'))).toBe(true);
+    expect(unreachableError(new Error('Network request failed'))).toBe(true);
+    expect(unreachableError(Object.assign(new Error('aborted'), { name: 'AbortError' }))).toBe(true);
+    expect(unreachableError(Object.assign(new Error('late'), { name: 'TimeoutError' }))).toBe(true);
+    expect(unreachableError({ statusCode: 408 })).toBe(true);
     expect(unreachableError({ statusCode: 502 })).toBe(true);
     expect(unreachableError({ statusCode: 503 })).toBe(true);
     expect(unreachableError({ statusCode: 504 })).toBe(true);
+  });
+
+  it('does not count a refusal or a check of this device as unreachable', () => {
     expect(unreachableError({ statusCode: 500 })).toBe(false);
     expect(unreachableError({ statusCode: 401 })).toBe(false);
+    // The receive index wallet-api named does not match the address this device derives (passkey-bitcoin.ts).
+    expect(unreachableError(new Error(RECEIVE_MISMATCH))).toBe(false);
+    expect(unreachableError(new Error())).toBe(false);
+    expect(unreachableError({ message: 1 })).toBe(false);
+    expect(unreachableError(null)).toBe(false);
+    expect(unreachableError('Failed to fetch')).toBe(false);
   });
 
   it('follows the online state of the browser', () => {
@@ -210,7 +225,7 @@ describe('passkey-offline', () => {
   });
 
   it('keeps the copy a restore found while no session is open, until one opens', () => {
-    showWalletDisplay({ display: display() });
+    showWalletDisplay({ entry: 'entry-token', display: display() });
     setOpenPasskey(undefined);
     expect(getWalletDisplay()?.display).toEqual(display());
     setOpenPasskey({ token: 't', bitcoinNetwork: 'regtest' });
@@ -224,7 +239,7 @@ describe('passkey-offline', () => {
     const first = installWalletDisplay();
     expect(installWalletDisplay()).toBe(first);
     first();
-    showWalletDisplay({ display: display() });
+    showWalletDisplay({ entry: 'entry-token', display: display() });
     setOpenPasskey({ token: 't', bitcoinNetwork: 'regtest' });
     expect(getWalletDisplay()).toBeDefined();
     installWalletDisplay();
@@ -554,6 +569,19 @@ describe('PasskeyDesk offline', () => {
     open({ token: 'second-token' });
     await act(async () => undefined);
     expect(getWalletDisplay()?.display.history?.truncated).toBe(false);
+  });
+
+  it('keeps nothing while handbook values stand in for the answers of wallet-api', async () => {
+    open();
+    render(
+      <MemoryRouter initialEntries={['/wallet']}>
+        <RouterProbe />
+        <PasskeyDesk onCancel={jest.fn()} onRevoked={jest.fn()} balance={{ chf: 1, eur: 1 }} />
+      </MemoryRouter>,
+    );
+    await act(async () => undefined);
+    expect(getWalletDisplay()).toBeUndefined();
+    expect(mockKeepDisplay).not.toHaveBeenCalled();
   });
 
   it('keeps no history or Bitcoin row of a wallet without Bitcoin', async () => {

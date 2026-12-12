@@ -222,7 +222,7 @@ import {
   passkeyUnknownCredential,
   walletEnvForHost,
 } from '../components/home/wallet/passkey-host';
-import { getWalletLockReason, lockOpenPasskey, setWalletLockReason } from '../components/home/wallet/passkey-lock';
+import { getWalletLockReason, lockOfflineView, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
 const READY = { available: true, prf: 'yes' };
@@ -2977,7 +2977,7 @@ describe('ConnectPasskey offline after a reload', () => {
     setOpenPasskey(undefined);
     mockClaim.mockResolvedValue('acquired');
     mockRestore.mockResolvedValue(undefined);
-    mockRestoreDisplay.mockResolvedValue(DISPLAY);
+    mockRestoreDisplay.mockResolvedValue({ display: DISPLAY, entry: 'entry-token' });
     FeatureFlags.walletReload = true;
   });
 
@@ -3025,7 +3025,7 @@ describe('ConnectPasskey offline after a reload', () => {
   it('shows nothing of the copy when a lock came while it was read', async () => {
     mockRestoreDisplay.mockImplementation(async () => {
       mockRemovals += 1;
-      return DISPLAY;
+      return { display: DISPLAY, entry: 'entry-token' };
     });
     await renderReady();
     expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
@@ -3034,7 +3034,7 @@ describe('ConnectPasskey offline after a reload', () => {
   it('shows nothing of the copy when a wallet opened while it was read', async () => {
     mockRestoreDisplay.mockImplementation(async () => {
       setOpenPasskey(session());
-      return DISPLAY;
+      return { display: DISPLAY, entry: 'entry-token' };
     });
     await renderReady();
     expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
@@ -3067,7 +3067,8 @@ describe('ConnectPasskey offline after a reload', () => {
   it('removes the kept entry and its copy with Sign out, and shows Log in', async () => {
     await renderReady();
     await click('offline-sign-out');
-    expect(mockForget).toHaveBeenCalledWith(undefined);
+    // Only the entry the copy was read from goes: another tab may have kept a newer one.
+    expect(mockForget).toHaveBeenCalledWith('entry-token');
     expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
   });
@@ -3077,10 +3078,10 @@ describe('ConnectPasskey offline after a reload', () => {
     await renderReady();
     expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
     act(() => {
-      setWalletLockReason('idle');
-      lockOpenPasskey('idle');
+      lockOfflineView('idle');
     });
-    expect(mockForget).toHaveBeenCalledWith(undefined);
+    // Only the entry the copy was read from goes: another tab may have kept a newer one.
+    expect(mockForget).toHaveBeenCalledWith('entry-token');
     expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Unlock' })).toBeInTheDocument();
     setWalletLockReason(undefined);

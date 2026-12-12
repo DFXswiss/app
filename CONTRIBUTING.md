@@ -163,11 +163,12 @@ and visual tests build with `loc.json` and test a feature in the state it has th
 exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
 with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
 `walletPortfolio` on, `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
-(and wallet-api's `sessionReloadSecret`, on in its `dev` environment), `e2e-stack/specs/passkey-wallets.spec.ts`
-with `dev.json`, where it needs `walletManagement` on and expects a reload to keep the wallet without its further
-wallets (`walletReload` on), and `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json`, where it needs
-`walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev` environment). A pull request that changes
-`stg.json` or `dev.json` changes those cases with it where the switch matters to them.
+(and wallet-api's `sessionReloadSecret`, on in its `dev` environment) and, for its offline cases, `walletOfflineView`
+on, `e2e-stack/specs/passkey-wallets.spec.ts` with `dev.json`, where it needs `walletManagement` on and expects a
+reload to keep the wallet without its further wallets (`walletReload` on), and `e2e-stack/specs/passkey-cancel.spec.ts`
+with `dev.json`, where it needs `walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev`
+environment). A pull request that changes `stg.json` or `dev.json` changes those cases with it where the switch matters
+to them.
 
 #### The DFX feature configuration model
 

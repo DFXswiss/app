@@ -14,10 +14,11 @@
  * What the tests plant: nothing. The network is taken away with Playwright's `setOffline`, which also sets
  * `navigator.onLine` and fires the browser's offline and online events.
  *
- * Not covered here (docs/test-architecture.md): the display copy on the device beside the reload entry and the offline
- * view after a reload, because the loc app's wallet-api keeps `sessionReloadSecret` off, so the loc app keeps no reload
- * entry for a PRF wallet (passkey-reload.spec.ts runs the reload on the DEV build); the unit tests of passkey-reload.ts
- * and connect-passkey.tsx cover them, and those of passkey-guard.ts the idle lock of that view.
+ * Covered elsewhere: the display copy on the device beside the reload entry, the offline view after a reload while
+ * wallet-api cannot be reached, its return once wallet-api answers and Sign out of it run in passkey-reload.spec.ts on
+ * the DEV build, because the loc app's wallet-api keeps `sessionReloadSecret` off and the loc app keeps no reload entry
+ * for a PRF wallet. Not covered end to end (docs/test-architecture.md): the idle lock of that offline view (the unit
+ * tests of passkey-guard.ts cover it).
  */
 
 import type { Page } from '@playwright/test';

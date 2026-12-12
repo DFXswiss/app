@@ -1,5 +1,5 @@
 import { IdleLock, TabLock } from '@dfx.swiss/wallet';
-import { lockOpenPasskey, setWalletLockReason, type WalletLockReason } from './passkey-lock';
+import { lockOfflineView, lockOpenPasskey, type WalletLockReason } from './passkey-lock';
 import { getWalletDisplay, subscribeWalletDisplay } from './passkey-offline';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
@@ -128,7 +128,8 @@ function releaseUnusedWalletTab(): void {
 // lifetime. Installed once, when the wallet entry loads; a session can only open through it.
 // The offline view of a kept wallet (switch walletOfflineView: a restore found wallet-api unreachable and shows the
 // display copy without an open session) has the same idle lock: after WALLET_IDLE_MS without activity it locks with
-// the reason `idle`, which removes the reload entry and the copy (lockOpenPasskey), so the data do not stay visible.
+// the reason `idle`, which removes the reload entry the copy was read from and the copy (lockOfflineView), so the data
+// do not stay visible.
 let installed: (() => void) | undefined;
 
 export function installWalletGuards(): () => void {
@@ -137,16 +138,9 @@ export function installWalletGuards(): () => void {
   let idle: IdleLock | undefined;
   let offlineIdle: IdleLock | undefined;
   const syncOffline = (): void => {
-    const shown = getWalletDisplay();
-    const restored = getOpenPasskey() === undefined && shown !== undefined && shown.token === undefined;
+    const restored = getOpenPasskey() === undefined && getWalletDisplay()?.entry !== undefined;
     if (restored && !offlineIdle) {
-      offlineIdle = new IdleLock({
-        delay: WALLET_IDLE_MS,
-        onIdle: () => {
-          setWalletLockReason('idle');
-          lockOpenPasskey('idle');
-        },
-      });
+      offlineIdle = new IdleLock({ delay: WALLET_IDLE_MS, onIdle: () => lockOfflineView('idle') });
     } else if (!restored && offlineIdle) {
       offlineIdle.stop();
       offlineIdle = undefined;

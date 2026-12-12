@@ -79,10 +79,19 @@ export function formatSyncedTime(syncedAt: number, locale: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(syncedAt));
 }
 
-// wallet-api could not be reached: no HTTP status (network error, no answer), or a gateway that had no answer.
+// The messages a browser gives a request that got no answer (fetch rejects with a TypeError): Chromium, Firefox, Safari.
+const NETWORK_FAILURE = /^(Failed to fetch|NetworkError when attempting to fetch resource\.|Load failed|Network request failed)$/;
+// The statuses of a request that got no answer from wallet-api itself: a timeout or a gateway without an answer.
+const NO_ANSWER_STATUS = [408, 502, 503, 504];
+
+// wallet-api could not be reached: the request failed in the network, timed out or a gateway had no answer from it.
+// Any other error (a refusal of wallet-api, a check of this device such as a receive-address mismatch) is not.
 export function unreachableError(error: unknown): boolean {
-  const status = (error as { statusCode?: unknown } | null)?.statusCode;
-  return typeof status !== 'number' || status === 502 || status === 503 || status === 504;
+  if (typeof error !== 'object' || error === null) return false;
+  const { statusCode, name, message } = error as { statusCode?: unknown; name?: unknown; message?: unknown };
+  if (typeof statusCode === 'number') return NO_ANSWER_STATUS.includes(statusCode);
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  return typeof message === 'string' && NETWORK_FAILURE.test(message);
 }
 
 // The browser's online state, followed through its online and offline events.
@@ -104,11 +113,11 @@ export function useOnline(): boolean {
 }
 
 // The display copy in this tab's memory: of the open session (`token`), or the one a restore found on the device while
-// wallet-api could not be reached (no token: no session is open).
-export interface ShownDisplay {
-  token?: string;
-  display: WalletDisplay;
-}
+// wallet-api could not be reached (no session is open; `entry` is the token of the reload entry it was read from, kept
+// in memory only, so its lock removes only that entry).
+export type ShownDisplay =
+  | { token: string; entry?: undefined; display: WalletDisplay }
+  | { token?: undefined; entry: string; display: WalletDisplay };
 
 let shown: ShownDisplay | undefined;
 const listeners = new Set<() => void>();

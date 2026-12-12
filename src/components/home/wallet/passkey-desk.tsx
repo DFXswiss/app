@@ -856,10 +856,13 @@ export default function PasskeyDesk({
 
   // After every successful sync, and as its later answers (portfolio, registry, chart) arrive, the display copy is
   // replaced with what the desk shows: in this tab's memory and, beside the reload entry, on the device
-  // (keepWalletDisplay). Nothing is written while the desk is offline.
+  // (keepWalletDisplay). Nothing is written while the desk is offline, nor while handbook values (balance, assets,
+  // history) stand in for wallet-api's answers.
+  const handbookValues = balance !== undefined || assets !== undefined || history !== undefined;
   useEffect(() => {
     const session = getOpenPasskey();
-    if (!FeatureFlags.walletOfflineView || !session || syncedAt === undefined || !online || unreachable) return;
+    if (!FeatureFlags.walletOfflineView || handbookValues) return;
+    if (!session || syncedAt === undefined || !online || unreachable) return;
     const display = deskDisplay(session, syncedAt);
     showWalletDisplay({ token: session.token, display });
     void keepWalletDisplay(session, display);

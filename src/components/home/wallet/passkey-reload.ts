@@ -1,6 +1,6 @@
 import type { KeyRing, KeyValueStore } from '@dfx.swiss/wallet';
 import { FeatureFlags } from '../../../config/feature-flags';
-import { dropWalletDisplay, isWalletDisplay, type WalletDisplay } from './passkey-offline';
+import { dropWalletDisplay, getWalletDisplay, isWalletDisplay, type WalletDisplay } from './passkey-offline';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 
 // A page reload, or a new tab of the same browser while no other tab holds the wallet (one open wallet per browser,
@@ -391,9 +391,12 @@ export function restoreWasUnreachable(): boolean {
   return restoreUnreachable;
 }
 
-// The display copy of the kept entry, for the offline view while wallet-api cannot be reached: only while the entry
-// exists, has its marker and has not ended, and only when the copy is of the entry's account.
-export async function restoreWalletDisplay(): Promise<WalletDisplay | undefined> {
+// The display copy of the kept entry, for the offline view while wallet-api cannot be reached, with the token of the
+// entry it was read from (`entry`, so its lock removes only that entry): only while the entry exists, has its marker and
+// has not ended, and only when the copy is of the entry's account. A password wallet gets none: it opens only with its
+// password step or the data key "Keep the wallet unlocked" kept, and both need wallet-api (the seed state, the
+// ciphertext of the seed), so offline its copy would show what a locked wallet must not.
+export async function restoreWalletDisplay(): Promise<{ display: WalletDisplay; entry: string } | undefined> {
   if (!FeatureFlags.walletReload || !FeatureFlags.walletOfflineView) return undefined;
   await queue;
   const end = readMarker();
@@ -401,12 +404,21 @@ export async function restoreWalletDisplay(): Promise<WalletDisplay | undefined>
   try {
     const { store } = await loadDevice();
     const entry = await store.get(RELOAD_NAMESPACE, RELOAD_ENTRY);
-    if (!isRecord(entry) || entry.expiresAt <= Date.now()) return undefined;
+    if (!isRecord(entry) || entry.expiresAt <= Date.now() || entry.password) return undefined;
     const display = await store.get(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
-    return isWalletDisplay(display) && display.accountId === entry.accountId ? display : undefined;
+    return isWalletDisplay(display) && display.accountId === entry.accountId
+      ? { display, entry: entry.token }
+      : undefined;
   } catch {
     return undefined;
   }
+}
+
+// A change of the reload marker in another tab of this browser (a sign-out or lock there removes it, a sign-in there
+// replaces it) ends the offline view of a kept wallet in this tab: the entry it was read from is gone or replaced.
+function followOtherTabs(event: StorageEvent): void {
+  if (event.key !== RELOAD_MARKER && event.key !== null) return;
+  if (getWalletDisplay()?.entry !== undefined) dropWalletDisplay();
 }
 
 // wallet-api refuses the token: 4xx, except a rate limit (429) or a timeout (408), which only say "not now".
@@ -555,8 +567,10 @@ export function installReloadPersistence(): () => void {
     else removeAt(end);
     void sweepDisplay();
   }
+  window.addEventListener('storage', followOtherTabs);
   unsubscribe = () => {
     stop();
+    window.removeEventListener('storage', followOtherTabs);
     clearTimeout(endTimer);
     unsubscribe = undefined;
   };

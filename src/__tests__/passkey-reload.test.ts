@@ -1313,6 +1313,35 @@ describe('passkey-reload', () => {
       expect(storedDisplay()).toBeUndefined();
     });
 
+    // Another tab of this browser signs out, locks or signs in: the reload marker changes there, and the offline view of
+    // a kept wallet in this tab ends, since the entry it was read from is gone or replaced.
+    it('ends the offline view of a kept wallet when the reload marker changes in another tab', () => {
+      const changed = (key: string | null) => window.dispatchEvent(new StorageEvent('storage', { key }));
+      installReloadPersistence()();
+      installReloadPersistence();
+      showWalletDisplay({ entry: 'entry-token', display: copy() });
+      changed('dfx.srv.language');
+      expect(getWalletDisplay()).toBeDefined();
+      changed(RELOAD_MARKER);
+      expect(getWalletDisplay()).toBeUndefined();
+      // localStorage.clear() in another tab names no key.
+      showWalletDisplay({ entry: 'entry-token', display: copy() });
+      changed(null);
+      expect(getWalletDisplay()).toBeUndefined();
+      // The copy of a session open in this tab stays: its own lock and the tab claim end it.
+      setOpenPasskey({ token: 'open-token', bitcoinNetwork: 'regtest' });
+      showWalletDisplay({ token: 'open-token', display: copy() });
+      changed(RELOAD_MARKER);
+      expect(getWalletDisplay()?.token).toBe('open-token');
+      // Uninstalled, the persistence follows no other tab.
+      installReloadPersistence()();
+      setOpenPasskey(undefined);
+      showWalletDisplay({ entry: 'entry-token', display: copy() });
+      changed(RELOAD_MARKER);
+      expect(getWalletDisplay()).toBeDefined();
+      installReloadPersistence();
+    });
+
     describe('restoreWalletDisplay', () => {
       it('reads the copy of the kept entry after wallet-api could not be reached', async () => {
         const session = await keptSession();
@@ -1320,9 +1349,30 @@ describe('passkey-reload', () => {
         mockCredentials.mockRejectedValue(new Error('network'));
         expect(await restoreOpenPasskey()).toBeUndefined();
         expect(restoreWasUnreachable()).toBe(true);
-        expect(await restoreWalletDisplay()).toEqual(copy());
+        // With the token of the entry it was read from, so its lock removes only that entry.
+        expect(await restoreWalletDisplay()).toEqual({ display: copy(), entry: session.token });
         // The entry and its copy stay for the next load.
         expect(stored()).toBeDefined();
+      });
+
+      // A password wallet opens only with its password step or the device unlock, and both need wallet-api.
+      it('reads no copy of a password wallet, whatever the switch passwordWallet', async () => {
+        const session: OpenPasskey = {
+          token: jwt({ exp: Date.now() / 1000 + 600 }),
+          accountId: 'account-1',
+          bitcoinNetwork: 'regtest',
+          password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+        };
+        await keepOpenPasskey(session);
+        expect(stored()?.password).toBe(true);
+        await keepWalletDisplay(session, copy());
+        expect(storedDisplay()).toBeDefined();
+        const passwordWallet = FeatureFlags.passwordWallet;
+        for (const on of [true, false]) {
+          FeatureFlags.passwordWallet = on;
+          expect(await restoreWalletDisplay()).toBeUndefined();
+        }
+        FeatureFlags.passwordWallet = passwordWallet;
       });
 
       it('counts a reload secret wallet-api could not answer as unreachable, and a restore that opens as not', async () => {
@@ -1344,7 +1394,7 @@ describe('passkey-reload', () => {
         FeatureFlags.walletReload = false;
         expect(await restoreWalletDisplay()).toBeUndefined();
         FeatureFlags.walletReload = true;
-        expect(await restoreWalletDisplay()).toEqual(copy());
+        expect(await restoreWalletDisplay()).toEqual({ display: copy(), entry: session.token });
 
         const marker = window.localStorage.getItem(RELOAD_MARKER) as string;
         window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1));

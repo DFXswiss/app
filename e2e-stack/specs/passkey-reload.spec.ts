@@ -4,7 +4,10 @@
  * session is valid, a new tab while the first holds the wallet reopens nothing (one tab, M-07), the words of a wallet
  * whose seed comes from the passkey are kept only under the session's reload secret and a non-extractable key of the
  * browser, and signing out or a session wallet-api ended opens nothing. The device is a Chromium virtual authenticator
- * with the PRF extension.
+ * with the PRF extension. With the switch `walletOfflineView` (on in dev.json) the desk keeps its display copy beside
+ * the reload entry, a reload while wallet-api cannot be reached (front-api's link to it switched off) shows that copy
+ * read-only with "Last synchronized on", the next load once wallet-api answers opens the wallet, and signing out (also
+ * from the offline view) removes the entry and the copy.
  *
  * The cases run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003, whose relying
  * party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
@@ -21,9 +24,10 @@
  * wallet-api's `wallet_session` row.
  *
  * Not covered here (docs/test-architecture.md): a copy of a real browser profile on disk (the test reads the entry
- * through the page), the end of the token's own `exp` (only the unit tests cover it), a reload while wallet-api cannot
- * answer or hangs (the entry stays and Log in shows after RESTORE_CHECK_MS; the unit tests of passkey-reload.ts and
- * connect-passkey.tsx cover it), and a password wallet (its reload needs no secret; the unit tests cover it).
+ * through the page), the end of the token's own `exp` (only the unit tests cover it), a reload while wallet-api hangs
+ * without answering (the entry stays after RESTORE_CHECK_MS; the unit tests of passkey-reload.ts and connect-passkey.tsx
+ * cover it), the idle lock of the offline view (the unit tests of passkey-guard.ts cover it), and a password wallet (its
+ * reload needs no secret, and it gets no offline view; the unit tests cover it).
  */
 
 import type { Page } from '@playwright/test';
@@ -91,6 +95,33 @@ async function keptEntry(page: Page): Promise<KeptEntry | undefined> {
                   : value,
               ),
             });
+          };
+        };
+      }),
+  );
+}
+
+/**
+ * The display copy of the offline view (switch `walletOfflineView`) the browser keeps beside the reload entry, read
+ * through the page: the entry with `syncedAt` and `accountId` in the wallet's IndexedDB, with its keys and text.
+ */
+async function keptDisplay(page: Page): Promise<{ keys: string[]; text: string } | undefined> {
+  return page.evaluate(
+    () =>
+      new Promise<{ keys: string[]; text: string } | undefined>((resolve, reject) => {
+        const open = indexedDB.open('dfx-wallet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (db.objectStoreNames.length === 0) return resolve(undefined);
+          const store = db.transaction(db.objectStoreNames[0], 'readonly').objectStore(db.objectStoreNames[0]);
+          const all = store.getAll();
+          all.onerror = () => reject(all.error);
+          all.onsuccess = () => {
+            const found = (all.result as unknown[])
+              .map((row) => ((row as { value?: unknown }).value ?? row) as Record<string, unknown> | undefined)
+              .find((value) => typeof value?.syncedAt === 'number' && typeof value?.accountId === 'string');
+            resolve(found && { keys: Object.keys(found).sort(), text: JSON.stringify(found) });
           };
         };
       }),
@@ -214,6 +245,82 @@ test.describe('Passkey wallet reload with wallet-api', () => {
       .toBe('0');
     await loginWallet(page);
     expect(await openReceiveAddress(page)).toBe(address);
+  });
+
+  // Switch walletOfflineView (on in dev.json): the desk keeps what it showed beside the reload entry, and a reload while
+  // wallet-api cannot be reached shows that state read-only with the time of its sync.
+  test('the display copy lies beside the reload entry; a reload while wallet-api cannot be reached shows it read-only, and once it can the wallet opens again', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const { address } = await newWallet(page, 'E2E offline wallet');
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.reload.v1'))).not.toBeNull();
+
+    // The copy holds what the desk showed and nothing of the session: no token, no words, no address.
+    await expect.poll(async () => (await keptDisplay(page))?.keys, { timeout: 30_000 }).toBeDefined();
+    const copy = (await keptDisplay(page))!;
+    expect(copy.keys).toEqual(expect.arrayContaining(['accountId', 'currency', 'network', 'syncedAt', 'v']));
+    expect(copy.text).not.toContain(address);
+    expect(copy.text).not.toMatch(/\b(?:[a-z]{3,8} ){11}[a-z]{3,8}\b/);
+    const entry = JSON.parse((await keptEntry(page))!.text) as { token: string; accountId: string };
+    expect(copy.text).not.toContain(entry.token);
+    expect(copy.text).toContain(entry.accountId);
+
+    // wallet-api cannot be reached: the reload shows the last synced state with its line, and nothing can be sent.
+    await setWalletApiReachable(false, ENV);
+    try {
+      await page.reload();
+      const notice = page.getByTestId('passkey-offline');
+      await expect(notice).toBeVisible({ timeout: 60_000 });
+      await expect(notice.getByText(/^Last synchronized on .+/)).toBeVisible();
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      expect(new URL(page.url()).pathname).toBe('/wallet');
+      await expect(notice).toBeFocused();
+      // The entry and its copy stay for the next load.
+      expect(await keptEntry(page)).toBeDefined();
+      expect(await keptDisplay(page)).toBeDefined();
+    } finally {
+      await setWalletApiReachable(true, ENV);
+    }
+
+    // wallet-api answers again: the next load opens the wallet, without the line.
+    await page.reload();
+    await expectDesk(page);
+    await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+    expect(await openReceiveAddress(page)).toBe(address);
+    await backToDesk(page, 'Receive');
+
+    // Signing out removes the entry and its copy.
+    await signOutWallet(page);
+    expect(await keptEntry(page)).toBeUndefined();
+    expect(await keptDisplay(page)).toBeUndefined();
+  });
+
+  test('Sign out of the offline view removes the reload entry and its copy, and the passkey opens the wallet again', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await newWallet(page, 'E2E offline sign-out wallet');
+    await expect.poll(async () => (await keptDisplay(page)) !== undefined, { timeout: 30_000 }).toBe(true);
+
+    await setWalletApiReachable(false, ENV);
+    try {
+      await page.reload();
+      const notice = page.getByTestId('passkey-offline');
+      await expect(notice).toBeVisible({ timeout: 60_000 });
+      await notice.getByRole('button', { name: 'Sign out' }).click();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+      await expect.poll(async () => (await keptEntry(page)) === undefined, { timeout: 30_000 }).toBe(true);
+      expect(await keptDisplay(page)).toBeUndefined();
+    } finally {
+      await setWalletApiReachable(true, ENV);
+    }
+
+    // A reload shows the login form, not the offline view, and the passkey opens the wallet.
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await loginWallet(page);
   });
 
   test('a session wallet-api ended is not opened by a reload: the login form shows, and the passkey opens the wallet', async ({
