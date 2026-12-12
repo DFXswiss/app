@@ -35,9 +35,12 @@ export function testWallet(index = 0): TestWallet {
   };
 }
 
-/** GET /v1/auth/signMessage -> sign with ethers v5. The signature a partner passes as `signature` with `address`. */
-export async function loginSignature(wallet: TestWallet): Promise<string> {
-  const signRes = await fetch(`${apiBase()}/v1/auth/signMessage?address=${encodeURIComponent(wallet.address)}`);
+/**
+ * GET /v1/auth/signMessage -> sign with ethers v5. The signature a partner passes as `signature` with `address`.
+ * `base`: another process of the API on the same database (hardware-key.spec.ts), else the api service.
+ */
+export async function loginSignature(wallet: TestWallet, base = apiBase()): Promise<string> {
+  const signRes = await fetch(`${base}/v1/auth/signMessage?address=${encodeURIComponent(wallet.address)}`);
   if (!signRes.ok) {
     const body = await signRes.text();
     throw new Error(`signMessage failed: ${signRes.status} ${body}`);
@@ -47,11 +50,14 @@ export async function loginSignature(wallet: TestWallet): Promise<string> {
   return new ethers.Wallet(wallet.privateKey).signMessage(message);
 }
 
-/** Full signature login: GET /v1/auth/signMessage -> sign with ethers v5 -> POST /v1/auth. Returns the JWT. */
-export async function signatureLogin(wallet: TestWallet): Promise<string> {
-  const signature = await loginSignature(wallet);
+/**
+ * Full signature login: GET /v1/auth/signMessage -> sign with ethers v5 -> POST /v1/auth. Returns the JWT. `base` as
+ * for loginSignature.
+ */
+export async function signatureLogin(wallet: TestWallet, base = apiBase()): Promise<string> {
+  const signature = await loginSignature(wallet, base);
 
-  const authRes = await fetch(`${apiBase()}/v1/auth`, {
+  const authRes = await fetch(`${base}/v1/auth`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ address: wallet.address, signature }),

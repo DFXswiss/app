@@ -65,7 +65,15 @@ const CONFIRM_STEP = 'Confirm on your {{device}} when it asks you to';
 function guideSteps(device: HardwareDevice, transport: DeviceTransport, pairing: boolean): string[] {
   const plug = PLUG_STEP[transport];
   if (device === 'ledger') return [plug, UNLOCK_STEP, 'Open the {{app}} app on your Ledger', CHOOSE_STEP, CONFIRM_STEP];
-  if (device === 'trezor') return [plug, CHOOSE_STEP, 'Follow the steps in the Trezor Connect website', CONFIRM_STEP];
+  if (device === 'trezor') {
+    // Trezor Connect 10 runs in Trezor Suite (desktop app or Suite Web), which asks for the device itself.
+    return [
+      plug,
+      'Click on "{{action}}"',
+      'Follow the steps in Trezor Suite (desktop app, or Suite Web in a Chromium browser such as Chrome)',
+      CONFIRM_STEP,
+    ];
+  }
   if (pairing) {
     return [
       'Check that the pairing code below matches the one displayed on your BitBox',

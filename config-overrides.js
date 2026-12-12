@@ -3,6 +3,7 @@ const path = require('path');
 const webpack = require('webpack');
 const { toWalletHtml } = require('./scripts/wallet-html');
 const { applyTailwind4 } = require('./scripts/tailwind-postcss');
+const { applyMapLibreUrlRule } = require('./scripts/maplibre-url');
 const version = require('./package.json').version;
 const widgetVersion = version.split('.').slice(0, 2).join('.');
 
@@ -75,6 +76,10 @@ function override(config, env) {
     include: path.resolve(__dirname, 'src'),
     use: [{ loader: require.resolve('wasm-loader'), options: {} }],
   });
+
+  // MapLibre's worker URL stays a plain `new URL(e, "<file url>")` (scripts/maplibre-url.js)
+  applyMapLibreUrlRule(config);
+
   config.experiments = {
     asyncWebAssembly: true,
   };

@@ -37,11 +37,15 @@ describe('readHardwareKeySession', () => {
     });
   });
 
+  it('lists the tier 1 staff roles and not Debug', () => {
+    expect(HARDWARE_KEY_ROLES).toEqual(['Admin', 'SuperAdmin', 'Compliance', 'Support', 'RealUnit', 'Marketing']);
+  });
+
   it.each(HARDWARE_KEY_ROLES)('counts %s as a role that needs the proof', (role) => {
     expect(readHardwareKeySession(jwt({ role }))?.coveredRole).toBe(true);
   });
 
-  it.each(['User', 'Account', 'Partner', 'KycClientCompany'])('does not count %s', (role) => {
+  it.each(['User', 'Account', 'Partner', 'KycClientCompany', 'Debug'])('does not count %s', (role) => {
     expect(readHardwareKeySession(jwt({ role }))?.coveredRole).toBe(false);
   });
 

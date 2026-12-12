@@ -10,7 +10,7 @@
  * SQL factory instead.
  */
 
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
 import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
@@ -140,9 +140,58 @@ async function recordForeignRequests(page: Page): Promise<string[]> {
   return seen;
 }
 
+/**
+ * The long polls of a pending payment: the API holds each up to 60 s until the payment changes
+ * (`/lnurlp/wait/` of src/contexts/payment-link.context.tsx, `paymentLink/payment/wait` of
+ * src/contexts/payment-link-pos.context.tsx), and the app asks again at once. While a payment is
+ * pending one of them is always open, so `networkidle` never comes before the API ends it.
+ */
+const LONG_POLLS = ['/lnurlp/wait/', '/paymentLink/payment/wait'];
+
+interface PageRequests {
+  open: Set<Request>;
+  /** When the last of these requests started or ended. */
+  lastChange: number;
+}
+
+const pageRequests = new WeakMap<Page, PageRequests>();
+
+/** Follows the requests of the page from its first one on, apart from the long polls. */
+function trackRequests(page: Page): void {
+  const requests: PageRequests = { open: new Set(), lastChange: Date.now() };
+  const isLongPoll = (request: Request) => LONG_POLLS.some((path) => request.url().includes(path));
+  page.on('request', (request) => {
+    if (isLongPoll(request)) return;
+    requests.open.add(request);
+    requests.lastChange = Date.now();
+  });
+  const settle = (request: Request) => {
+    if (requests.open.delete(request)) requests.lastChange = Date.now();
+  };
+  page.on('requestfinished', settle);
+  page.on('requestfailed', settle);
+  pageRequests.set(page, requests);
+}
+
+test.beforeEach(({ page }) => trackRequests(page));
+
+/**
+ * `networkidle` without the long polls: the page has loaded, and for 500 ms no other request was
+ * open, started or ended. A page this file did not track waits for `networkidle` itself.
+ */
+async function waitForNetworkQuiet(page: Page): Promise<void> {
+  const requests = pageRequests.get(page);
+  if (!requests) return page.waitForLoadState('networkidle');
+
+  await page.waitForLoadState('load');
+  while (requests.open.size > 0 || Date.now() - requests.lastChange < 500) {
+    await page.waitForTimeout(100);
+  }
+}
+
 /** Wait until the app has left a loading spinner (best-effort) and pathname is stable. */
 async function waitForPublicPath(page: Page, expectedPath: string, timeout = 20000): Promise<void> {
-  await page.waitForLoadState('networkidle');
+  await waitForNetworkQuiet(page);
   const spinner = page.locator('[role="status"], .animate-spin').first();
   if ((await spinner.count()) > 0) {
     await spinner.waitFor({ state: 'detached', timeout: 15000 }).catch(() => {
@@ -1060,6 +1109,98 @@ test.describe('Payment links / routes / invoice', () => {
     // That is the real product behaviour, not a harness gap (see test-data.md: no Lightning seed).
     const createPlBtn = page.locator('button', { hasText: 'Create Payment Link' });
     await expect(createPlBtn).toBeHidden();
+  });
+
+  test('/routes: Download QR code names the file after the account and the external ID, every space replaced', async ({
+    page,
+  }) => {
+    const user = await createUser({ tag: 'pl-routes-qr', language: 'EN', kycLevel: 30, completePersonalData: true });
+    // an external ID with several spaces and capitals; the suffix keeps it apart from earlier runs
+    const suffix = Date.now().toString(36);
+    const pl = await createPaymentLink(user.jwt, {
+      tag: 'pl-routes-qr',
+      label: 'e2e-routes-qr-label',
+      externalId: `E2E Shop Till ${suffix}`,
+    });
+    await waitForRow(`SELECT id FROM payment_link WHERE id = $1`, [pl.paymentLinkId]);
+    const { accountId } = await apiGet<{ accountId: number }>('user', { jwt: user.jwt, version: 'v2' });
+
+    await openScreen(page, '/routes', user.jwt);
+    await page.getByText('e2e-routes-qr-label', { exact: true }).click();
+
+    const download = page.waitForEvent('download');
+    await page.getByText('Download QR code', { exact: true }).click();
+    const filename = (await download).suggestedFilename();
+
+    // `<account>_<external ID>` in lower case with every space replaced; the browser may add the extension
+    expect(filename.replace(/\.png$/, '')).toBe(`${accountId}_e2e_shop_till_${suffix}`);
+  });
+
+  test('/routes: a refused default configuration save stays in its form with the error, the next save is stored', async ({
+    page,
+  }) => {
+    const user = await createUser({
+      tag: 'pl-routes-config',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    await createPaymentLink(user.jwt, { tag: 'pl-routes-config', label: 'e2e-routes-config-label' });
+    const storedConfig = async () =>
+      (
+        await queryOne<{ paymentLinksConfig: string | null }>(
+          `SELECT "paymentLinksConfig" FROM user_data WHERE id = $1`,
+          [user.userDataId],
+        )
+      )?.paymentLinksConfig ?? null;
+    const before = await storedConfig();
+
+    await openScreen(page, '/routes', user.jwt);
+    // the row opens with its chevron, not with its text
+    await page.getByText('Default configuration', { exact: true }).locator('xpath=..').getByRole('img').click();
+    await page.getByRole('button', { name: 'Edit configuration', exact: true }).click();
+    // the payment timeout is the only number field of the form, which replaces the list while it is open
+    const timeout = page.getByRole('spinbutton');
+    await expect(timeout).toBeVisible();
+
+    // The API refuses the first save. No request the API itself refuses for a valid form is known to this test, so the
+    // answer is injected for this one request only; every other request reaches the real API
+    // (docs/test-architecture.md, reality declaration).
+    const message = 'E2E refused configuration';
+    let refused = 0;
+    await page.route('**/v1/paymentLink/config', async (route) => {
+      if (route.request().method() !== 'PUT' || refused > 0) return route.fallback();
+      refused++;
+      return route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 400, message, error: 'Bad Request' }),
+      });
+    });
+
+    await timeout.fill('120');
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toBeEnabled({ timeout: 15000 });
+    await save.click();
+
+    // the form stays open with the typed value and the error, and nothing was stored
+    await expect(page.getByText(message, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(timeout).toHaveValue('120');
+    expect(refused).toBe(1);
+    expect(await storedConfig()).toBe(before);
+
+    // the next save reaches the real API, closes the form and is stored
+    const stored = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/v1/paymentLink/config',
+    );
+    await save.click();
+    expect((await stored).ok()).toBe(true);
+    await expect(timeout).toBeHidden({ timeout: 15000 });
+    await expect(page.getByText(message, { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Default configuration', { exact: true })).toBeVisible();
+    await expect
+      .poll(async () => JSON.parse((await storedConfig()) ?? '{}').paymentTimeout, { timeout: 15000 })
+      .toBe(120);
   });
 
   // =========================================================================

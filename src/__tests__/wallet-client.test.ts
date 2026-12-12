@@ -286,15 +286,20 @@ describe('createWalletClient', () => {
     const otherKeys = () => ({ wipe: jest.fn() }) as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };
     const client = createWalletClient();
 
-    // The account holds addresses of another seed: the SDK still hands back the derived keys.
+    // The account holds addresses of another seed: the SDK still hands back the derived keys. The session that
+    // wallet-api issued opens nothing, so it is ended there at once; a failure of that call changes nothing.
     const mismatch = otherKeys();
+    mockApiLogout.mockResolvedValueOnce(undefined);
     mockAuth.login.mockResolvedValueOnce({ token: 'login-token', keys: mismatch, state: 'seed-mismatch' });
     await expect(client.login()).rejects.toThrow('seed mismatch');
     expect(mismatch.wipe).toHaveBeenCalledTimes(1);
+    expect(mockApiLogout).toHaveBeenLastCalledWith('login-token');
     const registered = otherKeys();
+    mockApiLogout.mockRejectedValueOnce(new Error('offline'));
     mockAuth.register.mockResolvedValueOnce({ token: 'register-token', keys: registered, state: 'seed-mismatch' });
     await expect(client.register('My wallet')).rejects.toThrow('seed mismatch');
     expect(registered.wipe).toHaveBeenCalledTimes(1);
+    expect(mockApiLogout).toHaveBeenLastCalledWith('register-token');
 
     // Any other state opens a session without keys, so the form reports that the wallet did not unlock.
     for (const state of ['locked', 'compromised', 'open-elsewhere']) {
@@ -381,8 +386,8 @@ describe('createWalletClient', () => {
     const client = createWalletClient();
     const withoutId: OpenPasskey = { token: 'wallet-token', keys, bitcoinNetwork: 'regtest' };
 
-    await expect(client.revoke(withoutId)).resolves.toBe('revoked');
-    expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', undefined);
+    await expect(client.revoke(withoutId, { confirmLast: true })).resolves.toBe('revoked');
+    expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', undefined, { confirmLast: true });
     await expect(client.exportMnemonic(withoutId)).resolves.toEqual(['word']);
     expect(mockAuth.exportMnemonic).toHaveBeenCalledWith(undefined);
   });
@@ -397,14 +402,23 @@ describe('createWalletClient', () => {
 
     await expect(client.syncAddresses(session, keys)).resolves.toBe('synced');
     expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', keys);
-    await expect(client.revoke(session)).resolves.toBe('revoked');
-    expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', credentialBytes('AQID'));
+    await expect(client.revoke(session, { confirmLast: false })).resolves.toBe('revoked');
+    expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', credentialBytes('AQID'), { confirmLast: false });
     await expect(client.credentials(session)).resolves.toEqual(['one']);
     expect(mockAuth.credentials).toHaveBeenCalledWith('wallet-token');
     await expect(client.exportMnemonic(session)).resolves.toEqual(['word']);
     expect(mockAuth.exportMnemonic).toHaveBeenCalledWith(credentialBytes('AQID'));
     await client.diagnostics(session, { stage: 'Capability' } as never);
     expect(mockDiagnostics).toHaveBeenCalledWith({ stage: 'Capability' }, 'wallet-token');
+  });
+
+  it('signs out with the wallet token through the wallet-api client', async () => {
+    mockApiLogout.mockResolvedValue(undefined);
+    const client = createWalletClient();
+    await expect(
+      client.logout({ token: 'wallet-token', credentialId: 'AQID', bitcoinNetwork: 'regtest' }),
+    ).resolves.toBeUndefined();
+    expect(mockApiLogout).toHaveBeenCalledWith('wallet-token');
   });
 
   describe('password wallet', () => {
@@ -553,6 +567,8 @@ describe('createWalletClient', () => {
       await expect(client.unlockFromDevice(locked)).rejects.toThrow('seed mismatch');
       expect(foreign.wipe).toHaveBeenCalledTimes(1);
       expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(1);
+      // The locked session stays the caller's: the login screen ends it on wallet-api (connect-passkey.tsx).
+      expect(mockApiLogout).not.toHaveBeenCalled();
     });
 
     it('gives the words of a password wallet after its password and wipes and locks what it opened', async () => {
@@ -607,6 +623,7 @@ describe('createWalletClient', () => {
       expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
       expect(offline.wipe).toHaveBeenCalledTimes(1);
       expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(2);
+      expect(mockApiLogout).not.toHaveBeenCalled();
     });
 
     it('changes the password with the passkey step-up of the wallet package', async () => {
@@ -685,6 +702,22 @@ describe('createWalletClient', () => {
     await expect(device.reloadSecret('new-token')).resolves.toEqual({ secret: 's' });
     expect(mockReloadSecret).toHaveBeenCalledWith('new-token');
     expect(mockAuthCreated).not.toHaveBeenCalled();
+  });
+
+  // The offline view of a kept password wallet needs to know, without wallet-api, whether "Keep the wallet unlocked" is
+  // kept on this device: the package reads its device unlock entry of the account from the same store.
+  it('reads until when a password account stays unlocked on this device from the device store, without a request', async () => {
+    const until = new Date(1_800_000_000_000);
+    mockPasswordWallet.deviceUnlockUntil.mockResolvedValue(until);
+    const device = reloadDevice();
+    await expect(device.deviceUnlockUntil('kept-token', 'account-1')).resolves.toBe(until);
+    expect(mockPasswordWallet.deviceUnlockUntil).toHaveBeenCalledWith(device.store);
+    const [deps, session] = mockPasswordWalletCreated.mock.calls[0] as [Record<string, unknown>, unknown];
+    expect(session).toEqual({ token: 'kept-token', walletAccountId: 'account-1' });
+    expect(deps).toMatchObject({ bitcoinNetwork: 'regtest', env: 'stg' });
+    expect(mockAuthCreated).not.toHaveBeenCalled();
+    expect(mockApiLogout).not.toHaveBeenCalled();
+    expect(mockReloadSecret).not.toHaveBeenCalled();
   });
 
   describe('with the switch walletManagement on', () => {

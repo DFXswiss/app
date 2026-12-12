@@ -10,11 +10,20 @@ jest.mock('../components/home/wallet/passkey-portfolio', () => ({
 import { lastUnshownErrorCode, passkeyErrorMessage } from '../components/home/wallet/passkey-error-text';
 
 const mockForgetOpenPasskey = jest.fn();
+const mockForgetRestoredEntry = jest.fn();
 jest.mock('../components/home/wallet/passkey-reload', () => ({
-  forgetOpenPasskey: () => mockForgetOpenPasskey(),
+  forgetOpenPasskey: (token?: string) => mockForgetOpenPasskey(token),
+  forgetRestoredEntry: (token: string, end: number) => mockForgetRestoredEntry(token, end),
 }));
 
-import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
+import {
+  getWalletLockReason,
+  lockOfflineView,
+  lockOpenPasskey,
+  setWalletLockReason,
+  subscribeWalletLockReason,
+} from '../components/home/wallet/passkey-lock';
+import { dropWalletDisplay, getWalletDisplay, showWalletDisplay } from '../components/home/wallet/passkey-offline';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
 describe('lockOpenPasskey', () => {
@@ -23,6 +32,37 @@ describe('lockOpenPasskey', () => {
     mockClearPortfolioCache.mockClear();
     mockForgetOpenPasskey.mockClear();
     setOpenPasskey(undefined);
+    setWalletLockReason(undefined);
+  });
+
+  it('records why the wallet was locked, and a lock without a reason clears it', () => {
+    const heard = jest.fn();
+    const unsubscribe = subscribeWalletLockReason(heard);
+    setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
+
+    lockOpenPasskey('idle');
+    expect(getWalletLockReason()).toBe('idle');
+    expect(heard).toHaveBeenCalledTimes(1);
+
+    // The same reason again tells nobody.
+    setWalletLockReason('idle');
+    expect(heard).toHaveBeenCalledTimes(1);
+
+    // A later lock without an open wallet (the DFX logout after Sign out) keeps the sentence.
+    lockOpenPasskey();
+    expect(getWalletLockReason()).toBe('idle');
+    expect(heard).toHaveBeenCalledTimes(1);
+
+    // A lock of an open wallet without a reason (DFX logout, "Use another passkey") clears it.
+    setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
+    lockOpenPasskey();
+    expect(getWalletLockReason()).toBeUndefined();
+    expect(heard).toHaveBeenCalledTimes(2);
+
+    unsubscribe();
+    setWalletLockReason('signed-out');
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(getWalletLockReason()).toBe('signed-out');
   });
 
   it('wipes the key ring, closes the session, drops the cached chart and portfolio and what a reload would open', () => {
@@ -40,6 +80,19 @@ describe('lockOpenPasskey', () => {
     expect(mockClearChartCache).toHaveBeenCalledTimes(1);
     expect(mockClearPortfolioCache).toHaveBeenCalledTimes(1);
     expect(mockForgetOpenPasskey).toHaveBeenCalledTimes(1);
+    expect(mockForgetOpenPasskey).toHaveBeenCalledWith(undefined);
+  });
+
+  // Another tab took the wallet over and may keep its own new session for a reload by now: this tab removes only
+  // the entry of its own session.
+  it('removes only the own kept session when another tab took the wallet over', () => {
+    setOpenPasskey({ token: 'own-token', bitcoinNetwork: 'regtest' });
+    lockOpenPasskey('other-tab');
+    expect(mockForgetOpenPasskey).toHaveBeenCalledWith('own-token');
+
+    // Without an open wallet there is no own session to name: everything kept goes.
+    lockOpenPasskey('other-tab');
+    expect(mockForgetOpenPasskey).toHaveBeenLastCalledWith(undefined);
   });
 
   it('wipes the slot key of the further wallets with the key ring', () => {
@@ -99,5 +152,43 @@ describe('lockOpenPasskey', () => {
     lockOpenPasskey();
 
     expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+});
+
+// Switch walletOfflineView: the offline view of a kept wallet shows the display copy without an open session.
+describe('lockOfflineView', () => {
+  const display = {
+    v: 2 as const,
+    accountId: 'account-1',
+    syncedAt: 1,
+    currency: 'CHF' as const,
+    network: 'regtest' as const,
+  };
+
+  beforeEach(() => {
+    mockForgetOpenPasskey.mockClear();
+    mockForgetRestoredEntry.mockClear();
+    setOpenPasskey(undefined);
+    setWalletLockReason(undefined);
+    dropWalletDisplay();
+  });
+
+  it('drops the copy, shows the reason and removes only the entry the copy was read from, with its marker', () => {
+    showWalletDisplay({ entry: 'entry-token', end: 1234, display });
+    lockOfflineView('idle');
+    expect(getWalletDisplay()).toBeUndefined();
+    expect(getWalletLockReason()).toBe('idle');
+    expect(mockForgetRestoredEntry).toHaveBeenCalledWith('entry-token', 1234);
+    expect(mockForgetOpenPasskey).not.toHaveBeenCalled();
+  });
+
+  it('does nothing without such a view, also beside the copy of an open session', () => {
+    lockOfflineView('signed-out');
+    setOpenPasskey({ token: 'open-token', bitcoinNetwork: 'regtest' });
+    showWalletDisplay({ token: 'open-token', display });
+    lockOfflineView('signed-out');
+    expect(getWalletDisplay()?.token).toBe('open-token');
+    expect(getWalletLockReason()).toBeUndefined();
+    expect(mockForgetRestoredEntry).not.toHaveBeenCalled();
   });
 });

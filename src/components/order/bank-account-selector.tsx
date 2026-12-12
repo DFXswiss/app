@@ -18,7 +18,7 @@ interface BankAccountSelectorProps {
   onModalToggle: (isOpen: boolean) => void;
   className?: string;
   // 'dialog' on the passkey wallet's sell page: the wallet has no app header with a Back for a full-screen list, so
-  // the list opens as a dialog that a click beside it or Escape closes.
+  // the list opens as a dialog with its own title and close control that a click beside it or Escape closes too.
   modalVariant?: 'fullscreen' | 'dialog';
 }
 
@@ -39,6 +39,8 @@ export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
   const { width } = useWindowContext();
 
   const [confirmedIban, setConfirmedIban] = useState<string>();
+  const isDialog = modalVariant === 'dialog';
+  const dialogTitle = translate('screens/sell', 'Select payment account');
 
   // The `bank-account` link parameter is unsigned. It is only a default for an empty selection and never replaces an
   // account the customer chose; an IBAN that is not on the account is added only after the customer confirms it.
@@ -83,30 +85,42 @@ export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
         />
       )}
 
-      <Modal isOpen={isModalOpen} onClose={() => onModalToggle(false)} className={className} variant={modalVariant}>
-        <StyledVerticalStack gap={6} center marginX={9}>
-          <ActionableList
-            items={bankAccounts?.map((account) => {
-              return {
-                key: account.id,
-                label: account.label ?? `${account.iban.slice(0, 2)} ${account.iban.slice(-4)}`,
-                subLabel: blankedAddress(Utils.formatIban(account.iban) ?? account.iban, { width }),
-                tag: account.default ? translate('screens/settings', 'Default').toUpperCase() : undefined,
-                onClick: () => {
-                  onChange(account);
-                  onModalToggle(false);
-                },
-              };
-            })}
-          />
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => onModalToggle(false)}
+        className={className}
+        variant={modalVariant}
+        maxWidthClass={isDialog ? 'max-w-lg' : undefined}
+        label={dialogTitle}
+        // The app's header names the full-screen list already; the wallet's dialog has no header and names it here.
+        title={isDialog ? <h2 className="text-lg font-semibold">{dialogTitle}</h2> : undefined}
+      >
+        {/* In the dialog a padding of its own replaces the wide side margin of the full-screen list. */}
+        <div className={isDialog ? 'px-6 pb-6' : undefined}>
+          <StyledVerticalStack gap={6} center marginX={isDialog ? 0 : 9}>
+            <ActionableList
+              items={bankAccounts?.map((account) => {
+                return {
+                  key: account.id,
+                  label: account.label ?? `${account.iban.slice(0, 2)} ${account.iban.slice(-4)}`,
+                  subLabel: blankedAddress(Utils.formatIban(account.iban) ?? account.iban, { width }),
+                  tag: account.default ? translate('screens/settings', 'Default').toUpperCase() : undefined,
+                  onClick: () => {
+                    onChange(account);
+                    onModalToggle(false);
+                  },
+                };
+              })}
+            />
 
-          <AddBankAccount
-            onSubmit={(account) => {
-              onChange(account);
-              onModalToggle(false);
-            }}
-          />
-        </StyledVerticalStack>
+            <AddBankAccount
+              onSubmit={(account) => {
+                onChange(account);
+                onModalToggle(false);
+              }}
+            />
+          </StyledVerticalStack>
+        </div>
       </Modal>
     </>
   );

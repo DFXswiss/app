@@ -60,8 +60,8 @@ const LEDGER_STEPS = [
 ];
 const TREZOR_STEPS = [
   'Connect your Trezor with your computer',
-  'Click on "Connect with USB" and choose your Trezor in the browser window',
-  'Follow the steps in the Trezor Connect website',
+  'Click on "Connect with USB"',
+  'Follow the steps in Trezor Suite (desktop app, or Suite Web in a Chromium browser such as Chrome)',
   'Confirm on your Trezor when it asks you to',
 ];
 const BITBOX_STEPS = [

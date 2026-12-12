@@ -1,5 +1,6 @@
 {
   "schema": "pr-guard/v1",
+  "public_ci_on_github": true,
   "a38": {
     "enforce": ["develop"],
     "exclude": ["staging", "main"],

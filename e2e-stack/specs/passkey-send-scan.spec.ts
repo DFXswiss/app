@@ -79,11 +79,11 @@ test.describe('Passkey wallet: send to a scanned QR code', () => {
     await expect(amount.getByText(`${SCANNED.slice(0, 10)}…${SCANNED.slice(-8)}`, { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-send-scan')).toHaveCount(0);
 
-    await amount.getByLabel('Amount (sats)').fill('12000');
+    await amount.getByLabel('Amount (BTC)').fill('0.00012');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
-    await expect(review.getByText('12000 sats', { exact: true })).toBeVisible();
+    await expect(review.getByText('0.00012 BTC', { exact: true })).toBeVisible();
     await review.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByTestId('passkey-send-done').getByRole('status')).toHaveText('Payment sent', {
       timeout: 60_000,

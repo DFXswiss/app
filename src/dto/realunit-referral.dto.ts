@@ -48,6 +48,8 @@ export interface RealUnitAdminPayout {
   qualifyingBuy?: RealUnitQualifyingBuy;
 }
 
+// One row of GET realunit/referral/admin/relations. The list carries no payment reference: that is
+// sensitive data the API counts per customer, so only the single-relation read loads it.
 export interface RealUnitReferralRelation {
   id: number;
   kind: RealUnitCodeKind;
@@ -58,8 +60,6 @@ export interface RealUnitReferralRelation {
   code: string;
   consumedAt?: string;
   credited: boolean;
-  // Aktionariat payment reference of the buy that triggered the credit; absent while not credited
-  qualifyingBuyReference?: string;
   created: string;
   reviewStatus?: RealUnitManualReviewStatus;
   reviewedAt?: string;
@@ -68,6 +68,13 @@ export interface RealUnitReferralRelation {
   manualRewardedAt?: string;
   manualRewardedBy?: string;
   manualRewardReason?: string;
+}
+
+// One relation as GET realunit/referral/admin/relations/:id and the approve, reject and manual-prize
+// actions answer it: the list fields plus the payment reference.
+export interface RealUnitReferralRelationDetail extends RealUnitReferralRelation {
+  // Aktionariat payment reference of the buy that triggered the credit; absent while not credited
+  qualifyingBuyReference?: string;
 }
 
 export interface RealUnitPrizeWallet {

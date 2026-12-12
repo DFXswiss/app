@@ -135,8 +135,8 @@ async function seedStaffKycClearance(): Promise<void> {
     throw new Error('seedStaffKycClearance: Admin JWT missing after loginAs loop');
   }
 
-  // hardware-key.spec.ts gives each case its own staff wallet (the keys of an account outlive a case - since stage 1
-  // an account adds any number of active keys - so each case starts from the key state of its own account);
+  // hardware-key.spec.ts gives each case its own staff wallet (the keys of an account outlive a case - an account adds
+  // any number of active keys - so each case starts from the key state of its own account);
   // those accounts need the clearance as well. They get their staff role and a verified name here, because the
   // API's clearance job rebuilds the list every minute from exactly those accounts.
   for (const [index, role] of Object.entries(HARDWARE_KEY_STAFF_WALLETS)) {

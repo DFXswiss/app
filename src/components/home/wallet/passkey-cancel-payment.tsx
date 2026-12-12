@@ -1,0 +1,248 @@
+import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
+import { useEffect, useRef, useState } from 'react';
+import { formatBtc } from './passkey-bitcoin';
+import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
+
+export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
+export const CANCEL_REVIEW_BODY =
+  'The wallet sends a new transaction with a higher network fee that pays the amount back to your own wallet. Once it is confirmed, the payment cannot arrive any more. If the payment is confirmed first, it is not cancelled.';
+export const CANCEL_PREPARING = 'Preparing the cancellation…';
+export const CANCEL_SENDING = 'Sending the cancellation…';
+export const CANCEL_SENT = 'The cancellation was sent. Its status is shown on this page.';
+export const CANCEL_MAY_BE_SENT =
+  'The cancellation may have been sent. Try again submits this same cancellation again.';
+export const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still waiting for confirmation.';
+export const CANCEL_EXPIRED = 'This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.';
+export const CANCEL_CONFIRM = 'Cancel payment';
+export const CANCEL_KEEP = 'Keep payment';
+export const CANCEL_RETRY = 'Try again';
+export const CANCEL_REFUND_LABEL = 'Refund to your wallet';
+export const CANCEL_NEW_FEE_LABEL = 'New network fee';
+export const CANCEL_PAID_FEE_LABEL = 'Network fee paid so far';
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+// The parts of @dfx.swiss/wallet's BitcoinSubmitError this step needs: the payment it can submit again.
+type SubmitFailure = {
+  code: 'submit-unknown' | 'submit-refused';
+  prepared: PreparedBitcoinCancel;
+  signed: Parameters<BitcoinSend['submit']>[1];
+  refusal?: { retryable?: boolean };
+};
+
+// The codes of wallet-api whose text already speaks of the cancellation (or of the payment's state); every other refusal
+// of a submitted cancellation gets a text of its own, as the texts of a payment refusal would ask to send the payment
+// again, which is sent and still unconfirmed.
+const CANCEL_CODES = [
+  'PaymentNotFound',
+  'PaymentConfirmed',
+  'PaymentNotBroadcast',
+  'PaymentNotCancellable',
+  'CancelPending',
+  'PaymentHasDescendants',
+  'CancelNotAffordable',
+  'PaymentCancelled',
+];
+
+function refusedText(error: unknown): string {
+  const code = passkeyErrorCode(error);
+  if (code !== undefined && CANCEL_CODES.includes(code)) return passkeyErrorMessage(error);
+  return code === 'PrepareExpired' || code === 'PrepareNotFound' ? CANCEL_EXPIRED : CANCEL_NOT_SENT;
+}
+
+function submitFailure(error: unknown): SubmitFailure | undefined {
+  const candidate = error as Partial<SubmitFailure> | null;
+  return candidate &&
+    (candidate.code === 'submit-unknown' || candidate.code === 'submit-refused') &&
+    candidate.prepared &&
+    candidate.signed
+    ? (candidate as SubmitFailure)
+    : undefined;
+}
+
+type Step =
+  | { status: 'preparing' }
+  | { status: 'review'; prepared: PreparedBitcoinCancel }
+  | { status: 'sending'; prepared: PreparedBitcoinCancel }
+  | { status: 'submit-failed'; failure: SubmitFailure; message: string; retry: boolean }
+  | { status: 'error'; message: string };
+
+// The review step of Cancel payment, on @dfx.swiss/wallet's BitcoinSend.cancelPayment: wallet-api decides whether the
+// payment can be cancelled and prepares the replacement with its fee; the SDK checks it on this device, this step shows
+// the refund and the new fee, and the SDK signs and submits once the user confirms. The SDK releases the prepared
+// cancellation when the user keeps the payment, leaves the page, or signing fails. A submit without an outcome keeps
+// the signed replacement and submits that same one again (Try again), never a new one. The status afterwards is
+// wallet-api's (the page reloads it).
+export default function PasskeyCancelPayment({
+  txid,
+  send,
+  t,
+  onClose,
+  onSent,
+}: {
+  txid: string;
+  send: BitcoinSend;
+  t: Translate;
+  onClose: () => void;
+  onSent: () => void;
+}): JSX.Element {
+  const [step, setStep] = useState<Step>({ status: 'preparing' });
+  const heading = useRef<HTMLHeadingElement>(null);
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const onSentRef = useRef(onSent);
+  onSentRef.current = onSent;
+  // The answer to the SDK's confirm callback while the review is shown.
+  const decision = useRef<(confirmed: boolean) => void>();
+
+  function failed(error: unknown): void {
+    const failure = submitFailure(error);
+    if (failure) {
+      setStep({
+        status: 'submit-failed',
+        failure,
+        message: failure.code === 'submit-unknown' ? CANCEL_MAY_BE_SENT : refusedText(error),
+        retry: failure.code === 'submit-unknown' || failure.refusal?.retryable === true,
+      });
+      return;
+    }
+    setStep({ status: 'error', message: passkeyErrorMessage(error) });
+  }
+
+  useEffect(() => {
+    let alive = true;
+    sendRef.current
+      .cancelPayment(
+        txid,
+        (prepared) =>
+          new Promise<boolean>((resolve) => {
+            if (!alive) return resolve(false);
+            decision.current = resolve;
+            setStep({ status: 'review', prepared });
+          }),
+      )
+      .then(() => {
+        if (alive) onSentRef.current();
+      })
+      .catch((error: unknown) => {
+        // Keep payment or leaving the page declined it; the SDK released it.
+        if (!alive || (error as { code?: string } | null)?.code === 'send-cancelled') return;
+        failed(error);
+      });
+    return () => {
+      alive = false;
+      // Leaving the page while the review is shown declines it: the SDK releases the prepared cancellation.
+      decision.current?.(false);
+      decision.current = undefined;
+    };
+  }, [txid]);
+
+  useEffect(() => {
+    heading.current?.focus();
+  }, [step.status]);
+
+  function answer(confirmed: boolean): void {
+    const resolve = decision.current;
+    decision.current = undefined;
+    resolve?.(confirmed);
+  }
+
+  function confirm(prepared: PreparedBitcoinCancel): void {
+    setStep({ status: 'sending', prepared });
+    answer(true);
+  }
+
+  function keep(): void {
+    // Closed at once, so nothing can confirm it any more; the SDK releases it in the background.
+    answer(false);
+    onClose();
+  }
+
+  async function retry(failure: SubmitFailure): Promise<void> {
+    setStep({ status: 'sending', prepared: failure.prepared });
+    try {
+      await sendRef.current.submit(failure.prepared, failure.signed, {
+        outcomeUnknown: failure.code === 'submit-unknown',
+      });
+      onSentRef.current();
+    } catch (error) {
+      failed(error);
+    }
+  }
+
+  const button =
+    'min-h-[44px] w-full rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
+  const prepared = step.status === 'review' || step.status === 'sending' ? step.prepared : undefined;
+
+  return (
+    <section
+      className="mt-6 rounded-[16px] border border-dfxGray-500 p-4"
+      aria-labelledby="passkey-cancel-title"
+      data-testid="passkey-cancel-payment"
+    >
+      <h2 id="passkey-cancel-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
+        {t(CANCEL_REVIEW_TITLE)}
+      </h2>
+      {step.status === 'preparing' && (
+        <p role="status" className="py-3 text-dfxGray-700">
+          {t(CANCEL_PREPARING)}
+        </p>
+      )}
+      {(step.status === 'error' || step.status === 'submit-failed') && (
+        <>
+          <p role="alert" className="py-3 text-dfxRed-150">
+            {t(step.message)}
+          </p>
+          <div className="grid gap-2">
+            {step.status === 'submit-failed' && step.retry && (
+              <button
+                type="button"
+                className={`${button} bg-dfxBlue-800 text-white`}
+                onClick={() => void retry(step.failure)}
+              >
+                {t(CANCEL_RETRY)}
+              </button>
+            )}
+            <button type="button" className={`${button} border border-dfxGray-500`} onClick={onClose}>
+              {t('Close')}
+            </button>
+          </div>
+        </>
+      )}
+      {prepared && (
+        <>
+          <p className="py-3 text-dfxGray-800">{t(CANCEL_REVIEW_BODY)}</p>
+          <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+            {[
+              [CANCEL_REFUND_LABEL, formatBtc(prepared.prepare.refund)],
+              [CANCEL_NEW_FEE_LABEL, formatBtc(prepared.prepare.fee)],
+              [CANCEL_PAID_FEE_LABEL, formatBtc(prepared.prepare.originalFee)],
+            ].map(([label, value]) => (
+              <div
+                key={label}
+                className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3 last:border-b-0"
+              >
+                <dt className="text-dfxGray-800">{t(label)}</dt>
+                <dd className="text-right font-semibold">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {step.status === 'sending' ? (
+            <p role="status" className="py-3 text-dfxGray-700">
+              {t(CANCEL_SENDING)}
+            </p>
+          ) : (
+            <div className="mt-4 grid gap-2">
+              <button type="button" className={`${button} bg-dfxBlue-800 text-white`} onClick={() => confirm(prepared)}>
+                {t(CANCEL_CONFIRM)}
+              </button>
+              <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
+                {t(CANCEL_KEEP)}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
