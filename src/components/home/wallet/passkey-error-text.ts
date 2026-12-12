@@ -164,9 +164,6 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PrepareNotFound: PASSKEY_ERROR_OUTCOME_UNKNOWN,
   PrepareRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   PrfResultsRefused: null,
-  // No longer answered by wallet-api (it became PricesNotSynced), still listed in @dfx.swiss/core's WalletApiErrorCode:
-  // the price history has no source, so this part of the wallet is not there.
-  PriceSourceNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
   PricesNotSynced: PASSKEY_ERROR_SYNCING,
   PsbtTooLarge: PASSKEY_ERROR_TOO_MANY_INPUTS,
   RegistrationRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -280,7 +277,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.11 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.0.0-beta.19 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).

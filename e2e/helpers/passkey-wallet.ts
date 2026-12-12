@@ -400,7 +400,24 @@ export interface DeskRouteOptions {
   // The passkey answers its second PRF output and the session names its account, so the device holds the slot key
   // that encrypts private keys of the wallet list (see openDesk).
   slotKey?: boolean;
+  // wallet-api's feature fiatValues is on: GET prices/btc/value answers SEND_FIAT_VALUE and prepare carries
+  // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
+  // wallet-api does while the feature is off.
+  fiat?: boolean;
 }
+
+// Placeholder values in the display currency (CHF by default), not real prices: the amount step shows
+// SEND_FIAT_VALUE, review and confirmation the values of the prepare answer.
+export const SEND_FIAT_VALUE = '108.77';
+export const SEND_PREPARE_FIAT = {
+  chf: { amount: '108.77', fee: '0.32' },
+  eur: { amount: '116.68', fee: '0.34' },
+  usd: { amount: '135.35', fee: '0.40' },
+  sourceTime: '2026-12-11T12:00:00.000Z',
+  stale: false,
+  // The desk pays on BitcoinRegtest: wallet-api marks its values as test values.
+  testValue: true,
+};
 
 // The wallet account of a session with a slot key (DeskRouteOptions.slotKey).
 export const DESK_ACCOUNT_ID = '0b5c6f3e-2b1d-4c58-9d4c-0f4f8f5f7a11';
@@ -507,7 +524,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
       const prepared = preparedPayment(request.postData());
       preparedTxid = String(prepared.txid);
-      return fulfillJson(route, prepared);
+      return fulfillJson(route, options.fiat ? { ...prepared, fiat: SEND_PREPARE_FIAT } : prepared);
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/submit') && options.submit) {
       if (options.submit === 'hold') return;
@@ -530,6 +547,21 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       return fulfillJson(route, {
         txid: preparedTxid,
         ...(options.submit === 'already' ? { alreadySubmitted: true } : {}),
+      });
+    }
+    if (method === 'GET' && path.endsWith('/prices/btc/value')) {
+      if (!options.fiat) {
+        const off = { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' };
+        return fulfillJson(route, off, 403);
+      }
+      return fulfillJson(route, {
+        sats: url.searchParams.get('sats'),
+        currency: url.searchParams.get('currency'),
+        value: SEND_FIAT_VALUE,
+        sourceTime: SEND_PREPARE_FIAT.sourceTime,
+        stale: false,
+        // As wallet-api: a test network named in `blockchain` is a test value.
+        testValue: (url.searchParams.get('blockchain') ?? 'Bitcoin') !== 'Bitcoin',
       });
     }
     if (method === 'GET' && /price/i.test(path)) return fulfillJson(route, deskPriceHistory());
