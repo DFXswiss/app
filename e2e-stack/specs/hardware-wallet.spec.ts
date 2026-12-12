@@ -16,9 +16,9 @@
  * The page starts with the device selection; each chosen device opens its guide with the connect button, and Back
  * returns to the selection.
  *
- * Trezor: the visitor chooses the Trezor and connects it with "Connect with USB" in its guide. The real Trezor Connect 10 of the page's signer
- * (src/hardware/device-transport.ts, coreMode `auto`) runs its calls in Trezor Suite, the one part replaced
- * (fixtures/trezor-suite.ts, as in trezor-suite.spec.ts):
+ * Trezor: the visitor chooses the Trezor and connects it with "Connect with USB" in its guide. The real Trezor
+ * Connect 10 of the page's signer (src/hardware/device-transport.ts, coreMode `auto`) runs its calls in Trezor Suite,
+ * the one part replaced (fixtures/trezor-suite.ts, as in trezor-suite.spec.ts):
  * - with Suite desktop, the stand-in answers the account key of a test seed (`getPublicKey` of m/84'/1'/0' for
  *   regtest, then of m/0' with `_v9_compat` for the master fingerprint); the page sends wallet-api exactly one
  *   `POST wallet/wallets/xpub` with that key and its origin, and shows wallet-api's answer: with `walletManagement` off
@@ -110,8 +110,8 @@ test.describe('Hardware wallets with wallet-api', () => {
       await expect(devices.getByRole('button', { name: device, exact: true })).toBeVisible();
     }
     await expect(page.getByRole('button', { name: 'Connect with USB' })).toHaveCount(0);
-    // Chromium reaches every device over USB (WebHID, WebUSB): each chosen device gets its guide with the connect button,
-    // and Back returns to the selection.
+    // Chromium reaches every device over USB (WebHID, WebUSB): each chosen device gets its guide with the connect
+    // button, and Back returns to the selection.
     for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
       await devices.getByRole('button', { name: device, exact: true }).click();
       const guide = page.getByRole('region', { name: `Connect your ${device}` });
