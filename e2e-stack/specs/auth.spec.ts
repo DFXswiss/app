@@ -546,6 +546,12 @@ test.describe('Auth area e2e', () => {
 
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
     await expectBuyFormOfLink(page, '250');
+
+    // /buy replaced the partner page: Back leaves the app instead of bouncing between `/` and /buy.
+    await page.goBack();
+    await page.waitForTimeout(2000);
+    expect(page.url()).not.toContain('/buy');
+    expect(page.url()).not.toContain('mode=onramper');
   });
 
   test('/?mode=onramper sends a customer who is signed in with an address straight to /buy', async ({ page }) => {

@@ -232,14 +232,36 @@ function HomeScreenContent(): JSX.Element {
   }, [appParams.mode, appParams.wallets, specialMode]);
 
   useEffect(() => {
-    // A requested blockchain has to be one of the session. Without one, only a page that names its service starts
-    // on its own, for a session that has an address.
-    const sessionFits = appParams.blockchain
-      ? session?.blockchains.includes(appParams.blockchain as Blockchain)
-      : pageTarget != null && session?.address != null;
-
-    if ((currentPage?.id.includes('wallets') || pageTarget) && sessionFits && !specialMode) start();
+    if (
+      currentPage?.id.includes('wallets') &&
+      appParams.blockchain &&
+      session?.blockchains.includes(appParams.blockchain as Blockchain) &&
+      !specialMode
+    )
+      start();
   }, [currentPage, session, appParams, specialMode]);
+
+  // A page that names its service does not show its wallet tiles to a customer who is signed in: a requested
+  // blockchain has to be one of the session, without one the session needs an address. It replaces the page, so
+  // Back leaves the app instead of returning here, and it goes to the service itself, never to an older return
+  // path. A sign-in that is under way continues through start().
+  const sessionFitsLink = appParams.blockchain
+    ? session?.blockchains.includes(appParams.blockchain as Blockchain)
+    : session?.address != null;
+  const skipTarget =
+    !specialMode &&
+    isInitialized &&
+    isLoggedIn &&
+    connectTo == null &&
+    !loginSuccessful &&
+    service !== Service.CONNECT &&
+    sessionFitsLink
+      ? pageTarget
+      : undefined;
+
+  useEffect(() => {
+    if (skipTarget) navigate(skipTarget, { replace: true });
+  }, [skipTarget]);
 
   // tile handling
   function handleNext(tile: Tile) {
@@ -293,8 +315,15 @@ function HomeScreenContent(): JSX.Element {
         navigate('/');
 
       default:
-        // A screen that asked to be returned to (for example the guard of /sell) wins over the page's service.
-        const path = loginTarget(redirectPath ?? pageTarget, pathname) ?? (session?.address ? '/account' : undefined);
+        // A screen that asked to be returned to (for example the guard of /sell) wins over the page's service. The
+        // service replaces its page, so Back does not return to the wallet tiles of a customer who is signed in.
+        const target = loginTarget(redirectPath, pathname);
+        if (!target && pageTarget) {
+          navigate(pageTarget, { replace: true });
+          break;
+        }
+
+        const path = target ?? (session?.address ? '/account' : undefined);
         path && navigate(path);
         break;
     }
