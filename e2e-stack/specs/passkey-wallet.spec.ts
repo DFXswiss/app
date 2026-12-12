@@ -9,7 +9,9 @@
  * that each of them opens the unlock form. This file covers what happens after the unlock.
  *
  * Covered: registration and login with the passkey, no way into the main app before and after the unlock, Receive (unconfirmed and confirmed, valued at the price
- * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
+ * source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
+ * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
+ * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
  * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
  * with Try again, Receive without an address while wallet-api names no receive index, the passkey status and a
@@ -386,6 +388,12 @@ test.describe('Passkey wallet with wallet-api', () => {
     const amount = await openSendAmount(page, destination);
     await expect(amount.getByText('Available 0.002 BTC', { exact: true })).toBeVisible();
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
+    // The unit button converts the typed text exactly, to sats and back.
+    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
+    await expect(amount.getByText('Available 200000 sats', { exact: true })).toBeVisible();
+    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -396,7 +404,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
     await expect(done.getByText('0.00015 BTC', { exact: true })).toBeVisible();
 
-    // wallet-api's outbox holds the transaction, the sync service broadcast it, and the node has it.
+    // wallet-api's outbox holds the transaction with exactly the sats of the typed BTC, the sync service broadcast it,
+    // and the node has it, paying exactly those sats to the destination.
     const [sent] = await waitFor(
       'the payment to be broadcast',
       () => outgoingTransactions(account!.wallet_account_id),
@@ -404,6 +413,12 @@ test.describe('Passkey wallet with wallet-api', () => {
     );
     expect(sent).toMatchObject({ amount: '15000', destination });
     expect(await mempoolTxids()).toContain(sent.txid);
+    const mempoolTx = await bitcoinRpc<{ vout: { value: number; scriptPubKey: { address?: string } }[] }>(
+      'getrawtransaction',
+      [sent.txid, true],
+    );
+    const paid = mempoolTx.vout.filter((output) => output.scriptPubKey.address === destination);
+    expect(paid.map((output) => Math.round(output.value * 100_000_000))).toEqual([15_000]);
 
     // The desk lists the payment with wallet-api's status of it, and its page shows it unconfirmed.
     await done.getByRole('button', { name: 'Done' }).click();
