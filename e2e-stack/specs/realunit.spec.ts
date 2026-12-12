@@ -839,9 +839,9 @@ test.describe('RealUnit area', () => {
   });
 
   // The customer export against the real API: Compliance downloads the CSV of a period in which no customer of the seed
-  // made a first REALU purchase, so the file holds only the fixed column names. It proves the route, the role, the
-  // staff audit with the clerk's verified name and the download; which customers a file holds is shown in the API's
-  // own specs (realunit-customer-export.projection.spec.ts).
+  // made a first REALU purchase, so the file holds only the fixed column names. It proves the route, the role and the
+  // download; the staff audit row and which customers a file holds are shown in the API's own specs
+  // (realunit-staff-audit.customer-flow.spec.ts, realunit-customer-export.projection.spec.ts).
   test('/realunit/compliance downloads the customer export of a period', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);

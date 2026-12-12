@@ -479,6 +479,8 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
     await page.getByLabel('From').fill('2026-12-01');
     await page.getByLabel('Until').fill('2026-12-31');
     await expect(page.getByRole('button', { name: 'Download CSV' })).toBeEnabled();
+    // loaded: the screening state answered, so "Screen all" is no longer dimmed
+    await expect(page.getByRole('button', { name: 'Screen all' })).toBeEnabled();
     await expect(page).toHaveScreenshot('realunit-compliance-16-export-period.png', { fullPage: true });
   });
 
@@ -495,6 +497,7 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
     await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
     await page.getByLabel('From').fill('2026-12-31');
     await page.getByLabel('Until').fill('2026-12-01');
+    await expect(page.getByRole('button', { name: 'Screen all' })).toBeEnabled();
     await page.getByRole('button', { name: 'Download CSV' }).click();
 
     await expect(page.getByText('from must not be after to')).toBeVisible();
