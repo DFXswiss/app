@@ -704,6 +704,22 @@ describe('createWalletClient', () => {
     expect(mockAuthCreated).not.toHaveBeenCalled();
   });
 
+  // The offline view of a kept password wallet needs to know, without wallet-api, whether "Keep the wallet unlocked" is
+  // kept on this device: the package reads its device unlock entry of the account from the same store.
+  it('reads until when a password account stays unlocked on this device from the device store, without a request', async () => {
+    const until = new Date(1_800_000_000_000);
+    mockPasswordWallet.deviceUnlockUntil.mockResolvedValue(until);
+    const device = reloadDevice();
+    await expect(device.deviceUnlockUntil('kept-token', 'account-1')).resolves.toBe(until);
+    expect(mockPasswordWallet.deviceUnlockUntil).toHaveBeenCalledWith(device.store);
+    const [deps, session] = mockPasswordWalletCreated.mock.calls[0] as [Record<string, unknown>, unknown];
+    expect(session).toEqual({ token: 'kept-token', walletAccountId: 'account-1' });
+    expect(deps).toMatchObject({ bitcoinNetwork: 'regtest', env: 'stg' });
+    expect(mockAuthCreated).not.toHaveBeenCalled();
+    expect(mockApiLogout).not.toHaveBeenCalled();
+    expect(mockReloadSecret).not.toHaveBeenCalled();
+  });
+
   describe('with the switch walletManagement on', () => {
     beforeEach(() => {
       FeatureFlags.walletManagement = true;

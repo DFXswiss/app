@@ -1404,6 +1404,26 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` and the visual state `passkey-home-fiat`
   of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
   real test.
+  `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) the same
+  way, on the DEV build against wallet-api in its `dev` environment, because wallet-api's `loc` environment keeps
+  `opaqueHistoryIds` off and has no switch to turn it on; its first case checks both environments. The cases read the
+  app's switches from the DEV build's file in `src/config/features/` (`e2e-stack/specs/fixtures/feature-switches.ts`)
+  and follow them, asserting no position: the link case runs while `walletOpaqueTxIds` is on and is skipped while it
+  is off. It opens a received payment from the history the build shows - while `walletBusinessHistory` is on the
+  merged history (row and page titled «Received», the txid under «Chain transactions»), while it is off the Bitcoin
+  history («Received Bitcoin») - under its opaque id, finds that id in `wallet_history_id`, and opens the old txid link
+  in the running app (a history entry, not a page load): the merged history does not hold it (`HistoryEntryNotFound`),
+  the Bitcoin page does not look it up, and the wallet home replaces it; the opaque link opens the entry again.
+  `e2e-stack/specs/passkey-cancel.spec.ts` follows the same switches: its pages open under the payment's opaque id
+  while opaque links are on, else under its txid; while `walletBusinessHistory` is on, a tap on an unconfirmed payment
+  of Outgoing payments opens the Bitcoin page («Sent Bitcoin»), and once that page is left the payment's merged history
+  row opens its merged entry («Sent»), under the same id with opaque links (the case is skipped while the switch is
+  off). A green run does not prove the history the build does not show under opaque links, a row without a
+  `historyId` under opaque links (the harness cannot produce one), nor a position of a switch other than the one the
+  build's file holds; the unit tests `passkey-desk`, `passkey-tx-detail`, `passkey-outgoing` and
+  `passkey-wallet-history` cover those from wallet-api's documented answers; they are limits of the harness.
+  While wallet-api's `opaqueHistoryIds` is off, as in its `loc` environment, the loc cases of `passkey-wallet.spec.ts`
+  open transactions under their txid, whatever the app's switch.
   The case of a failure without a sentence of its own (M-14) makes wallet-api's database refuse the write itself: it
   adds a `CHECK (false) NOT VALID` constraint on `passkey_diagnostic` by SQL and drops it afterwards, so wallet-api
   answers 500 `InternalServerError`. A green run proves how the app behaves when wallet-api's database refuses the
@@ -1427,14 +1447,30 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `npm run start:stg` or `start:dev` (port 3001, `loc.json` feature switches), and wallet-api's `PASSKEY_LOCAL_ORIGIN`
   names those ports; that the development server on port 3001 works against the deployed STG or DEV wallet-api is
   not proven by them.
-- **The hardware wallet full-stack case has no device.** `e2e-stack/specs/hardware-wallet.spec.ts` opens
-  `/wallet/hardware` from the settings of a real passkey wallet in the same harness. It plants nothing and answers no
-  request. A green run proves only the page of an open wallet with the pinned wallet management client: the connect
-  buttons this Chromium offers, only `GET wallet/wallets` asked, and the load error, because the harness runs
-  wallet-api in its local environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub
-  wallets of wallet-api#93 are merged). It does not prove connecting a Ledger, Trezor or BitBox02, registering an
-  account key, the address check on the device or a payment from it; those cases are `test.fixme` until
-  `walletManagement` is on in the wallet-api the harness runs and a device emulator is there.
+- **The hardware wallet full-stack cases replace Trezor Suite and have no device.**
+  `e2e-stack/specs/hardware-wallet.spec.ts` opens `/wallet/hardware` from the settings of a real passkey wallet in the
+  same harness. It plants nothing and answers no request to the API or wallet-api. Its Trezor cases replace Trezor
+  Suite with the stand-in of `e2e-stack/specs/fixtures/trezor-suite.ts` (see "The Trezor full-stack cases replace
+  Trezor Suite"), which also answers `getPublicKey` with the public node of the test seed (`m/84'/1'/0'` as a `tpub`
+  for the coin `regtest`, `m/0'` for the master fingerprint, no `rootFingerprint`). A green run proves the page of an
+  open wallet with the pinned wallet management client: the connect buttons this Chromium offers, only
+  `GET wallet/wallets` asked on opening, and the load error, because the harness runs wallet-api in its local
+  environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub wallets of wallet-api#93
+  are merged); that "Connect with USB" of the Trezor runs the real Trezor Connect 10 of the page's signer (coreMode
+  `auto`) through Suite desktop, asks it for exactly these two public keys, sends wallet-api exactly one
+  `POST wallet/wallets/xpub` with the account key and its origin, and shows wallet-api's refusal of it; and that
+  without Suite desktop Connect falls back to Suite Web by itself and the page shows the refused handshake of its
+  bootstrap frame as the device's error and sends wallet-api nothing. It does not prove a registered device account
+  (the answered wallet, its receive address, the address check on the device) or a payment from it, which wait for
+  `walletManagement` in the wallet-api the harness runs; nor Ledger or BitBox02, which need a device emulator; nor a
+  real Trezor Suite or device. It does not prove the retry with coreMode `suite-web` after Connect rejected `auto`
+  with `Browser_LocalNetworkPermissionMissing`: Connect reports that only when the browser answers the permission
+  `local-network-access` as `denied`, and the Chromium of the harness cannot be made to answer it so: the headless
+  shell of Playwright 1.56 (Chromium 141) answers `prompt` on every page, the DevTools command `Browser.setPermission`
+  with `denied` leaves that answer unchanged, and Playwright's `grantPermissions` does not know the permission.
+  Without Suite desktop the harness's Connect therefore always takes its own fallback to Suite Web; the Jest suite
+  `src/__tests__/hardware-device-transport.test.ts` checks the retry against a replaced signer only.
+  The cases still pending are `test.fixme`.
 - **`e2e-stack/specs/passkey-wallet.spec.ts`: Bitcoin Core stands in for the other wallet of "Open your wallet
   outside DFX".** The case gives the descriptors of the sheet to the harness's bitcoind, which plays the standard
   wallet (Sparrow, BlueWallet, Electrum or Blockstream App) a user would open. A green run proves that Bitcoin Core
@@ -1698,6 +1734,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   signatures stay the authenticators' own and wallet-api verifies them. A green run does not prove a real quarter
   of an hour, a background tab whose timers the browser throttles, a real synced passkey's PRF output, or two
   windows of a real browser profile.
+- **`e2e-stack/specs/passkey-offline.spec.ts`: the network goes away with Playwright's `setOffline`
+  (switch `walletOfflineView`).**
+  The case runs the loc build against the real wallet-api of the harness and takes the browser context offline after
+  the desk loaded, which sets `navigator.onLine` and fires the offline and online events. The display copy beside the
+  reload entry and the offline view after a reload run in `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build,
+  where wallet-api cannot be reached because the harness switches front-api's link to it off. A green run of either
+  does not prove a real loss of the network (a radio, a captive portal, a wallet-api that hangs without answering),
+  the idle lock of the offline view after a reload (only the unit tests cover it), or what a real browser shows from
+  the app-shell cache.
 - **The CSP report function test calls the Pages Function by hand.**
   `src/__tests__/csp-report-function.test.ts` calls `onRequest` with a hand-built `{ request }` context
   instead of the Cloudflare runtime, captures `console.log` (the Workers Logs sink) with a spy and spies on
@@ -2120,6 +2165,27 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   exactly those shapes and codes, or answers an unknown chain with 4902 before the add-chain request, that a
   transaction reaches a chain, a signature or transaction cancel in the Solana and Tron wallets, the swap
   screen, or WalletConnect, whose relay the harness network cannot reach.
+- **The Trezor full-stack cases replace Trezor Suite.** `e2e-stack/specs/fixtures/trezor-suite.ts` answers the
+  WebSocket that Trezor Connect 10 opens to Suite desktop (`ws://127.0.0.1:21335/connect-ws`) inside the page with
+  `page.routeWebSocket`, so no socket leaves the browser: it answers the handshake and pings, leaves a cancel
+  (`core-call-cancel`) unanswered as Suite desktop does, and derives the addresses and signs the login message with the
+  keys of the public development seed (`test … junk`), as native SegWit mainnet addresses with BIP-137 compact
+  signatures for Bitcoin and as `personal_sign` signatures without `0x` for EVM; in one case it answers the first call
+  like a closed Suite dialog (`Method_Interrupted`, "Popup closed"), in another it leaves the first call open and
+  answers each later call only after 25 seconds, longer than the 20 seconds Connect waits for the answer to a message
+  without a deadline of its own before it closes the socket. Without Suite desktop it
+  answers `https://suite.trezor.io` (the Suite Web popup and its hidden bootstrap frame) with a page that refuses the
+  handshake of the bootstrap frame (`storage-access-denied`). `e2e-stack/specs/trezor-suite.spec.ts` uses it, and so
+  does `e2e-stack/specs/hardware-wallet.spec.ts` (see "The hardware wallet full-stack cases replace Trezor Suite and
+  have no device"). A green
+  run proves, through the real frontend, the real Trezor Connect 10 in the page, the API's signature check and
+  Postgres, that a Trezor signs in on Bitcoin with an address chosen from the loaded address list and on an EVM chain
+  (Arbitrum), that a closed Suite dialog returns to the wallet selection with no error, no `POST /v1/log/clientError`,
+  no `POST /v1/auth` and no user row, that a retry behind a call Suite leaves open signs in on the same socket although
+  Suite confirms it only after 25 seconds, and that a refused Suite Web handshake is shown and reported. It does not prove
+  that real Trezor Suite (desktop or Suite Web) or a Trezor device answers with exactly these shapes and codes, the
+  Suite permission prompt, device choice and passphrase in Suite, Chrome's local network access prompt, quitting
+  Suite desktop during a request, a popup the browser blocks, or a successful call through the Suite Web popup.
 - **The EVM payment-link full-stack cases replace the in-app wallet and start from SQL rows.**
   `e2e-stack/specs/payment-links.spec.ts` ("Payment links: EVM payment to the own address of the quote") opens the
   pay page with a MetaMask-mobile user agent and installs the injected EIP-1193 wallet of
@@ -2537,9 +2603,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
   (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
   (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, `passkey-portfolio.spec.ts`,
-  `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`
-  and `passkey-cancel.spec.ts`, none of
-  which checks anything about the worker. A green run
+  `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`,
+  `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`, none of which checks anything about the worker. A green run
   does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
   the unit tests of `src/pwa/` cover those paths without a browser.
 

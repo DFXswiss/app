@@ -18,6 +18,8 @@
   "walletBtcAmount": false,
   "languageFromAccount": false,
   "walletBitcoinCancel": false,
+  "walletOfflineView": false,
+  "walletOpaqueTxIds": false,
   "lastPasskeyWarning": false,
   "walletPendingInvite": false,
   "staffHardwareKey": false,
