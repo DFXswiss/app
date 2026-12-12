@@ -83,22 +83,25 @@ binds in this repository; a change of the rule comes into this section through a
   Staging.
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
 - Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
-  only Develop, `staging` deploys only Staging, and `main` is Production. Every deployment runs automatically after the
-  merge, with no manual step and no manual approval between the merge and the rollout.
+  only Develop, `staging` deploys only Staging, and `main` is the branch of Production. Today Develop and Staging
+  deploy automatically after the merge, with no manual step and no approval between the merge and the rollout.
+  Planned: a two-key gate for all environments, Develop and Staging included (owner decision 2026-12-12). Production is rolled out only after two SSH approvals from two different approver devices; a merge into `main` is
+  not the production rollout (see [Production rollout](#production-rollout)).
 - The release pull requests `develop` -> `staging` and `staging` -> `main` come only from the release automation of
   this repository. No person and no agent opens one by hand (no `gh pr create`, no `github.create_pull_request`, no
   pull request opened on the GitHub page).
 - An agent develops and tests locally, merges into `develop` and tests the feature on Develop, then merges the release
   pull request `develop` -> `staging` and tests on Staging that the feature is really off and that the existing
   functions still work. It goes to the next stage only after successful tests and then reports to a person that the
-  change is ready for Production. Only a person merges into Production.
+  change is ready for Production. Only a person merges into `main`, and Production is rolled out only after the two
+  device approvals.
 - Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
   files: no code, no fix, no refactoring and no unrelated configuration change. A test or a document that states the
   value of a switch counts as part of the feature configuration, so it changes in that same pull request. An agent
   prepares and opens it only after an explicit order of a person; it never decides on its own to switch a feature on
   or off. An activation changes `stg.json` and `prd.json` together; it is then merged into `develop`, reaches `staging`
-  through the release pull request, is tested on Staging, and a person merges the release pull request into `main`,
-  which switches the feature on in Production.
+  through the release pull request, is tested on Staging, and a person merges the release pull request into `main`;
+  the feature is on in Production once that commit is rolled out there after the two device approvals.
 - Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
   operational kill switch that can only switch off, and later back to the value of its file. Whoever does so opens
   the config pull request that follows it up. Switching a feature **on** beyond its file is never possible without a
@@ -128,7 +131,7 @@ or a local merge into `staging` is not allowed. The conditions are:
 The agent merges with one explicit merge at exactly that head, never with the auto-merge switch, and then checks that
 the merge commit is on the target branch. If a condition cannot be met for a reason outside its reach, for example an
 approval only a person can give, it does not merge and reports what is missing. An agent never merges into `main`:
-`main` is Production here, and only a person merges into it, including the release pull request `staging` -> `main`
+`main` is the branch of Production here, and only a person merges into it, including the release pull request `staging` -> `main`
 (see [Releases into main](#releases-into-main)).
 
 Not settled by the rule yet: the technical enforcement through GitHub permissions and CI checks, and the test procedure
@@ -325,7 +328,8 @@ changing what a person can see needs the owner's order.
 | Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
 
 Every pull request targets `develop`. The release path is `develop` -> `staging` -> `main`: a push to `develop`
-deploys DEV, a push to `staging` deploys STG and a push to `main` deploys PRD. `.github/workflows/auto-release-pr.yaml`
+deploys DEV and a push to `staging` deploys STG; `main` holds what may go to PRD, and PRD is rolled out only after two
+SSH approvals from two different approver devices (see [Production rollout](#production-rollout)). `.github/workflows/auto-release-pr.yaml`
 runs after every push to `develop` or `staging` (and by hand) and opens the release pull requests `develop` ->
 `staging` and `staging` -> `main` whenever the head has commits the base lacks and no such pull request is open;
 nobody opens a release pull request by hand. The check `Release source branch` runs only for the release pull requests
@@ -340,8 +344,10 @@ exception first: the job runs, fail-closed and for a few seconds, for every pull
 Release pull requests are merged with a merge commit. An AI agent may merge into `develop` and, under the conditions of
 this file, the release pull request `develop` -> `staging`; only a person merges `staging` -> `main`.
 
-In this repository each push deploys automatically, with no manual step and no manual approval between the merge and
-the rollout; `staging` deploys Staging with the feature configuration of Production. The check `Release source branch`
+In this repository each push to `develop` or `staging` deploys automatically today, with no manual step and no
+approval between the merge and the rollout (planned: a two-key gate for all environments, see
+[Production rollout](#production-rollout)); `staging` deploys Staging with the feature configuration of Production. A
+push to `main` deploys nothing (see [Production rollout](#production-rollout)). The check `Release source branch`
 (`.github/workflows/release-source-branch.yml`) also fails a pull request into `main` whose `staging` head carries a
 non-merge commit that is neither on `main` nor on `develop` (a commit made on `staging`, or a squash or rebase merge of
 the release into `staging`). The same check runs `scripts/release-ancestry.sh` on every release pull request: head
@@ -360,6 +366,22 @@ tests the script. A38 does not apply to the release pull requests (`.github/pr-g
 `staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
 `main`.
+
+### Production rollout
+
+Production is rolled out only after two SSH approvals from two different approver devices. A merge into `main` by a
+person is not the production rollout; nothing goes live with the merge.
+
+Today Develop and Staging deploy automatically from `develop` and `staging`, without an approval. Planned: Develop and
+Staging also need two key approvals; a two-key gate for all environments is designed and built in a task of its own
+(owner decision 2026-12-12).
+
+The workflow `PRD CI/CD` (`.github/workflows/prd.yml`) is disabled on GitHub, so a push to `main` starts no deploy;
+its file is unchanged. The deploy by hand ([When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)) is a
+production rollout as well and needs the same two device approvals before `publish`.
+
+Open point: no tool for the two device approvals exists yet. Without both approvals, Production of this app is not
+rolled out. Until the tool exists, it is rolled out only by hand, after the two approvals.
 
 ## Pull requests
 
@@ -506,7 +528,8 @@ other.
 | `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                                                                                 |
 | `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                            |
 | `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                       |
-| `dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`                                                           | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                  |
+| `dev.yml`, `stg.yml`, `handbook-deploy.yaml`                                                                      | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                  |
+| `prd.yml`                                                                                                         | deploy    | never; disabled on GitHub, starts on no push (see [Production rollout](#production-rollout))                                                                                                                                                                                                                   |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
 nothing left to say.
@@ -599,10 +622,11 @@ request:
 The runs that are no pull-request runs go on:
 
 - on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within about 8 minutes, Lint and
-  Markdown format about 2 minutes), the deploy of that branch (`dev.yml`, `stg.yml`, `prd.yml`: verify and the two
+  Markdown format about 2 minutes), the deploy of `develop` or `staging` (`dev.yml`, `stg.yml`: verify and the two
   builds side by side with 6-minute limits, then a deploy with a 3-minute limit; `handbook-deploy.yaml` on handbook
   changes of `develop`, about 1 to 2 minutes plus a smoke of at most 4 minutes) and, for `develop` and `staging`,
-  `auto-release-pr.yaml` (under 30 seconds);
+  `auto-release-pr.yaml` (under 30 seconds); `prd.yml`, the deploy of `main`, is disabled on GitHub and starts on no
+  push (see [Production rollout](#production-rollout));
 - the sweep of `dfx pr guard` twice an hour (`17,47 * * * *`; under 2 minutes per open pull request, limit 45 minutes);
 - a push of a branch and a closed pull request start the cancellers, which take no runner.
 
@@ -730,7 +754,8 @@ pull request `staging` -> `main` that the release automation opens (see
 [Branches and environments](#branches-and-environments)). Any other pull
 request into `main` is not allowed; its `Release source branch` job is skipped
 under the [CI start rule](#ci-start-rule). Only a person merges into `main`; an agent never does
-(see [Who merges](#who-merges)).
+(see [Who merges](#who-merges)). The merge is not the production rollout, which needs two SSH approvals from two
+different approver devices (see [Production rollout](#production-rollout)).
 
 ### Staging
 
@@ -784,10 +809,9 @@ hosts do not work on the new ones; test users create new passkeys on DEV and STG
 ### When the PRD workflow cannot run
 
 `PRD CI/CD` (`.github/workflows/prd.yml`) builds `main` and deploys it to the Cloudflare Pages project
-`dfx-app-prd`. When GitHub Actions does not run in this repository (no new runs, a dispatched run stays
-`queued` without jobs), a person with deploy rights on `dfx-app-prd` deploys by hand with the same steps (the
-fallback for an outage of GitHub Actions only, not a step of a release: normally `prd.yml` deploys every push to `main`
-automatically):
+`dfx-app-prd`. The workflow is disabled on GitHub (see [Production rollout](#production-rollout)). The script below
+does the same steps by hand; a person with deploy rights on `dfx-app-prd` uses it only for a production rollout that
+has the two SSH approvals from two different approver devices, and never as a way around them:
 
 ```bash
 # Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB); OUT defaults to
@@ -1494,12 +1518,13 @@ failed part (and fails), but when the run itself is cancelled, for example by a
 newer commit, it ends cancelled instead of leaving a red check (`always()` did
 that, run 48552670124); `scripts/checks/ci-start-rule.test.mjs` requires exactly
 this condition. The heavy
-suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploys that a push starts are
+suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows are
 built the same way: lint and test, the app build and the widget build run side
 by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
 PRD; on STG and PRD it also runs the smoke test, which waits at most 75
 seconds). The jobs of a DEV, STG or PRD run therefore take at most 9 minutes
-together; from the measured times such a run takes 3.5 to 7.5. The limits are guards, not targets: in the PR CI
+together; from the measured times such a run takes 3.5 to 7.5. `prd.yml` is disabled on GitHub and starts on no
+push (see [Production rollout](#production-rollout)). The limits are guards, not targets: in the PR CI
 runs 48532946977 and 48525661446 (whole Jest suite) Unit tests, the slowest part, took 4m31s (`npm ci` 1m34s, Jest
 2m33s) and 4m29s, Build app 3m4s and 3m9s, and Build widget 2m18s and 2m12s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
 the tenth for the jobs to get their runners. A run never queues behind another run unless it
