@@ -82,6 +82,8 @@ async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{
   await waitForAccountSynced(accountId, 90_000, ENV);
 
   const amount = await openSendAmount(page, await receiverAddress());
+  // The DEV build has walletBtcAmount on, so the amount step opens in BTC; this case pays in sats.
+  await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
   await amount.getByLabel('Amount (sats)').fill('15000');
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
