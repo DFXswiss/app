@@ -227,17 +227,18 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   loaded panel without an error hint. A green run does not prove that the export writes a formula-leading cell as
   text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
-- **The RealUnit quote actions and the RealUnit compliance screening have no full-stack case.** The e2e API runs
+- **The RealUnit payment confirmation and the RealUnit compliance screening have no full-stack case.** The e2e API runs
   `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switch `realUnitStaffDashboard` is on
   (as on dev, stg and prd), so DFXswiss/backend mounts its RealUnit staff controllers (`realunit.module.ts`) for DFX
-  internal staff only and only for reading: every staff change answers `403` `REALUNIT_STAFF_READ_ONLY`.
+  internal staff only.
   `e2e-stack/specs/realunit.spec.ts` proves that the staff reads the screens call answer Compliance with `200` and the
   RealUnit role and a plain User with `403`; for a quote seeded by SQL, Compliance sees `Deactivate Quote` and
-  `Confirm Payment Received`, Support only `Deactivate Quote`, and the deactivation answers `403`, the overlay shows
-  the API's sentence and the row stays `WaitingForPayment` with no `deactivatedAt`; `/realunit/compliance` loads the
+  `Confirm Payment Received`, Support only `Deactivate Quote`, and the deactivation of either answers `200`, returns to
+  the quotes list, stores `deactivatedAt` on the row and writes the `requested` and `accepted` support log rows with
+  the clerk's verified name, while the deactivation by the RealUnit role, Marketing and a plain User answers `403` and
+  leaves the row and the support log unchanged; `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
-  deactivating or confirming a quote works (the API refuses both here), and not that the compliance search, list or
-  screening works.
+  confirming a payment works, and not that the compliance search, list or screening works.
 - **The RealUnit holders list and holder count have no full-stack case with data.**
   `GET /v1/realunit/admin/holders` (RealUnitAdminController) and `GET /v1/realunit/admin/stats/holders`
   (RealUnitStatsController) are mounted but read the RealUnit graph, which the e2e API has no URL for, so they answer
@@ -1124,6 +1125,16 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The `/wallet/tx/:txid` case opens a synthetic 64-character txid without a passkey session and checks only that the unlock form appears on that URL. A green run of it does not prove that a login on that URL opens the transaction page or the not-found state against real data; `e2e-stack/specs/passkey-wallet.spec.ts` opens the page of a real regtest payment from the history.
 - **`src/__tests__/passkey-transfer.test.tsx`: send callback substitute.**
   The send callback is a test function that calls `confirm` with a fixed summary, and the resubmit callback is a `jest.fn`; a failed submit is an `Error` with the `code` (`submit-unknown`, `submit-refused`), a placeholder `prepared` and `signed`, and for a refusal a cause with a fixed message; a refusal for missing funds is an `Error` with wallet-api's code `InsufficientFunds` and a placeholder message. A green run proves the review, confirm, back, error, Try again and result states of the panel, and that Try again calls the resubmit with the kept failure and never the send callback again; it does not prove that the SDK verified the summary, signed the PSBT, that wallet-api broadcast it, or that the published SDK throws exactly that shape.
+- **`src/__tests__/passkey-send-amount-unit.test.tsx`: settings and send callback substitutes.**
+  The settings context is a stub whose `locale` the test sets (`en-US`, `de-DE`, `fr-FR`, `it-IT`) and whose
+  `translate` returns the English text; `navigator.languages` is a getter the test sets (the browser's languages); the send and resubmit callbacks are test functions that call `confirm` with a
+  fixed summary, and the switch `walletBtcAmount` is set by the test. A green run proves that the panel turns the
+  user's BTC or sats text into the whole sats it hands the send callback, which unit it shows on the amount step,
+  the review and the result, and how it converts the text on a unit change; it does not prove the language the real
+  settings context chooses, the languages a real browser names or the separator a real device keypad offers, that wallet-api receives those sats (the full-stack case
+  `e2e-stack/specs/passkey-wallet.spec.ts`, «a payment is prepared by wallet-api…», does on the loc build: it types
+  `0.00015` BTC, switches to sats and back with the unit button, and finds exactly 15000 sats in wallet-api's outbox
+  and in the mempool output to the destination), or the switch's value in any environment.
 - **`src/__tests__/passkey-transfer.test.tsx`: clipboard-hook substitute.**
   `useClipboard` is a stub whose `copy` is a `jest.fn` and whose `isCopying` is a test-controlled flag; one case sets it to `true` to show the «Copied» label. A green run does not prove that the real hook writes the address to a clipboard, nor when it sets or clears `isCopying` (that hook is tested in `src/__tests__/clipboard.hook.test.ts`).
 - **`src/__tests__/passkey-payment.test.ts` and `src/__tests__/tx-helper-passkey.test.ts`: BitcoinSend substitute.**
@@ -1219,7 +1230,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   from the passkey wallet is not exercised at all (see above): the stack's API offers no Bitcoin sale on regtest, so
   neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,
   `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
-  documented answers. A reload that keeps the wallet (switch `walletReload`) runs in
+  documented answers. Cancel payment (switch `walletBitcoinCancel`) runs in `e2e-stack/specs/passkey-cancel.spec.ts` on
+  the DEV build against wallet-api in DEV, the one wallet-api of the harness with `bitcoinCancel` on: the replacement
+  replaces the payment in the mempool and in a block, Keep payment releases the prepared cancellation, a cancellation
+  whose submit got no answer (wallet-api cut off behind front-api) is submitted again with Try again and queued once,
+  and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
+  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
+  `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
   harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the
   passkey and nothing of the words is kept. The DEV case of a session wallet-api ended sets `expires_at` of that
@@ -1238,11 +1255,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the
   frames with its own decoder as Safari, Firefox and Chrome on Windows and Linux do. A green run does not prove how a
   real camera or lens reads a code, nor the native `BarcodeDetector` of Chromium on Android, ChromeOS and macOS.
-  `e2e-stack/specs/passkey-wallets.spec.ts` runs the further wallets (switch `walletManagement`) the same way; the
-  keys and addresses the visitor brings are made in the test. The QR scan of the import runs with Chromium's fake
-  camera, which plays a video of the QR code of a key made in the test (`e2e-stack/specs/fixtures/qr-camera.ts`), so
-  a green run does not prove how a real camera or lens reads a code. It does not prove spending from a private-key
-  wallet either, which the app does not offer yet.
+  `e2e-stack/specs/passkey-wallets.spec.ts` runs the further wallets (switch `walletManagement`) the same way, but on
+  the DEV build against wallet-api in its `dev` environment, like `passkey-portfolio.spec.ts` below, because
+  wallet-api's `loc` environment keeps `walletManagement` off and has no switch to turn it on; its first case checks
+  that the switch is on. The keys and addresses the visitor brings are made in the test. The QR scan of the import
+  runs with Chromium's fake camera, which plays a video of the QR code of a key made in the test
+  (`e2e-stack/specs/fixtures/qr-camera.ts`), so a green run does not prove how a real camera or lens reads a code. It
+  does not prove spending from a private-key wallet either, which the app does not offer yet.
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
   (`scripts/build.sh dev`, `dev.json`) on `http://localhost:3003` against wallet-api in its `dev` environment
   (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because
@@ -1405,6 +1424,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The tests stub `QrBasic`; a green run does not prove a real QR renderer or image.
 - **`src/__tests__/passkey-send-scan.test.tsx`: camera and video substitutes.**
   The tests render the send panel in an open/close harness instead of the desk and replace `navigator.mediaDevices.getUserMedia`, `BarcodeDetector`, `window.requestAnimationFrame`, `window.cancelAnimationFrame`, and the `srcObject` setter and `play` of `HTMLMediaElement.prototype`; a green run does not prove a real camera, BarcodeDetector or the desk's send page.
+  The cases of a payment that ends while the scanner is open again render the panel in the wallet page with a `progress` the test sets itself, and go Back from the submitting payment through the page's Back, which the desk holds while its payment is sent (`sendBusy` in `passkey-desk.tsx`); a green run proves the panel's stop of the camera and of a late paste, not a way a visitor reaches that state on `/wallet/send`.
 - **`src/__tests__/connect-passkey.test.tsx`: navigation substitute.**
   Navigation is stubbed; a green run does not prove the real router.
 - **`src/__tests__/connect-passkey.test.tsx`: user-agent substitute.**
@@ -2251,7 +2271,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   Pages rewrite of `/wallet`.
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
   (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
-  (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, which checks nothing about the worker. A green run
+  (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, `passkey-portfolio.spec.ts`,
+  `passkey-reload.spec.ts` and `passkey-wallets.spec.ts`, none of which checks anything about the worker. A green run
   does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
   the unit tests of `src/pwa/` cover those paths without a browser.
 
