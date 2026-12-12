@@ -19,5 +19,6 @@
   "walletBitcoinCancel": false,
   "walletOfflineView": false,
   "walletPendingInvite": false,
-  "staffHardwareKey": false
+  "staffHardwareKey": false,
+  "optionalMails": false
 }

@@ -416,6 +416,17 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   balances. The clock is pinned, so a green run does not prove that the year list rolls over. The
   bookings capture expands the page with injected CSS and stitches viewport slices, so a green run
   does not prove native scrolling or an unmodified screenshot.
+- **The optional e-mails visual spec answers the mail preference itself.**
+  `e2e/settings-optional-mails.spec.ts` uses a synthetic unsigned User JWT, fulfils the settings bootstrap
+  GETs and `/v2/user` with synthetic fixtures, answers `GET /v1/mailPreference` with a fixed value or a `500` that carries a message or an empty one,
+  and answers `PUT /v1/mailPreference` by echoing its body (once also held back until the busy state is
+  captured) or with a `500` that carries a message or an empty one; other `/v1/**` and `/v2/**` calls get
+  `501`. The spec only brings the screen into each photographed state and asserts nothing about what a save did.
+  A green run proves the switch renders on and off, the busy state while saving, and the read error and the save
+  error, each with the API's message and with the section's own text when the API sends none. It does not prove
+  production auth, that a click sends the PUT, or that the API stores the preference;
+  `e2e-stack/specs/account.spec.ts` checks that against the real API. The Danger Zone and Verification Call
+  visual specs answer `GET /v1/mailPreference` with `{ optionalMails: true }` for the same reason.
 - **The standalone trade visual spec supplies its own user, session and quote API.**
   `e2e/standalone-trade-design.spec.ts` uses a fictional authenticated user and session and fulfils
   the language, fiat, asset, bank-account, Buy personal-IBAN, country, info-banner, wallet-config,
@@ -729,22 +740,24 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e/settings-verification-call.spec.ts` fulfils `/v2/user` with three synthetic kyc payloads
   (`phoneCallAccepted` unset / true / false) and fulfils the Settings bootstrap GETs
   (`/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,
-  `/v1/setting/infoBanner`) plus user PUT/PATCH. Unmatched `/v1/**` and `/v2/**` calls
+  `/v1/setting/infoBanner`, `/v1/mailPreference` with `{ optionalMails: true }`) plus
+  user PUT/PATCH. Unmatched `/v1/**` and `/v2/**` calls
   get `501`. The session is a synthetic unsigned JWT, so a green run does not prove
   login or token verification. A green run proves those three consent states render.
   It does not prove that a live account has those kyc fields, that those bootstrap
-  endpoints return real data, that `updateCallSettings` persists, or that
-  Completed/Failed hide the section.
+  endpoints return real data, that `updateCallSettings` persists, that the account
+  receives optional e-mails, or that Completed/Failed hide the section.
 - **The settings Danger Zone visual spec answers GET /v2/user itself.**
   `e2e/settings-danger-zone.spec.ts` fulfils `/v2/user` with a synthetic kyc payload
   (`phoneCallStatus: 'Completed'`) and fulfils the Settings bootstrap GETs
   (`/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,
-  `/v1/setting/infoBanner`) plus user PUT/PATCH. Unmatched `/v1/**` and `/v2/**` calls
+  `/v1/setting/infoBanner`, `/v1/mailPreference` with `{ optionalMails: true }`) plus
+  user PUT/PATCH. Unmatched `/v1/**` and `/v2/**` calls
   get `501`. The session is a synthetic unsigned JWT, so a green run does not prove
   login or token verification. A green run proves the collapsed, expanded and overlay
   fixtures render. It does not prove that those bootstrap endpoints return real data,
-  that a live account has that kyc status, or that `deleteAccount` persists against
-  the API.
+  that a live account has that kyc status or receives optional e-mails, or that
+  `deleteAccount` persists against the API.
 - **The info-banner layout visual spec answers GET /v1/setting/infoBanner itself.**
   `e2e/info-banner-layout.spec.ts` fulfils `/v1/setting/infoBanner` with synthetic
   multilingual copy, fulfils `GET /v1/support/issue` with one fixture ticket, and

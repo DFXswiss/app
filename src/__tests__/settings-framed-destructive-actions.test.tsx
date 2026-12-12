@@ -93,6 +93,7 @@ jest.mock('src/components/overlay/edit-overlay', () => ({
   EditOverlay: () => <div data-testid="edit-overlay" />,
 }));
 jest.mock('src/components/payment/add-bank-account', () => ({ AddBankAccount: () => null }));
+jest.mock('src/components/settings/optional-mails-setting', () => ({ OptionalMailsSetting: () => null }));
 jest.mock('copy-to-clipboard', () => jest.fn());
 jest.mock('react-hook-form', () => ({
   useForm: () => ({ control: {}, setValue: jest.fn(), formState: { errors: {} } }),
