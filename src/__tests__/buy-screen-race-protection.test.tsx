@@ -33,10 +33,14 @@ const mockAssets = [
   { name: 'WBTC', uniqueName: 'Bitcoin/WBTC', category: 'Public', blockchain: 'Bitcoin', description: 'Wrapped' },
 ];
 const mockAssetsMap = new Map([['Ethereum', mockAssets]]);
+// The DFX API's asset list: still loading, loaded with none of it sold on the asked chain, or not loaded at all.
+let mockAssetsLoading = false;
+let mockNoneOnChain = false;
+let mockNoAssetsLoaded = false;
 const mockGetAssetsCalls = jest.fn();
 const mockGetAssets = (...args: unknown[]) => {
   mockGetAssetsCalls(...args);
-  return mockAssets;
+  return mockNoneOnChain ? [] : mockAssets;
 };
 const mockAddressGuard = jest.fn();
 const mockLayoutEnabled = jest.fn();
@@ -99,7 +103,8 @@ jest.mock('@dfx.swiss/react', () => {
       isSameAsset: mockIsSameAsset,
     }),
     useAssetContext: () => ({
-      assets: mockAssetsMap,
+      assets: mockNoAssetsLoaded ? new Map() : mockAssetsMap,
+      assetsLoading: mockAssetsLoading,
       getAssets: mockGetAssets,
     }),
     useAuthContext: () => ({ session: mockSession }),
@@ -409,7 +414,7 @@ jest.mock('../hooks/navigation.hook', () => ({
 
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import BuyScreen from 'src/screens/buy.screen';
+import BuyScreen, { WALLET_BUY_UNAVAILABLE } from 'src/screens/buy.screen';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -570,6 +575,12 @@ describe('BuyScreen quote race protection', () => {
 // opposite side — the exact-price echo used to write the recomputed equivalent (e.g. 299.98 for
 // the 300 default) into the field mid-typing, making custom amounts nearly impossible to enter.
 describe('BuyScreen cleared amount protection', () => {
+  afterEach(() => {
+    mockAssetsLoading = false;
+    mockNoneOnChain = false;
+    mockNoAssetsLoaded = false;
+  });
+
   beforeEach(() => {
     mockRejectAsset = false;
     jest.clearAllMocks();
@@ -1581,6 +1592,15 @@ describe('BuyScreen cleared amount protection', () => {
     );
   });
 
+  it('keeps the form on the app page when the DFX API sells nothing on the chosen chain', async () => {
+    mockNoneOnChain = true;
+    mockUseAppParams.mockReturnValue(baseAppParams());
+    render(<BuyScreen />);
+    await settle(() => expect(mockGetAssetsCalls).toHaveBeenCalled());
+    expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dropdown-asset')).toBeInTheDocument();
+  });
+
   describe('on the passkey wallet page /wallet/buy', () => {
     const onDone = jest.fn();
     const WALLET_LOGIN = 'bc1qwalletloginaddress000000000000000000';
@@ -1604,6 +1624,52 @@ describe('BuyScreen cleared amount protection', () => {
     function renderWallet() {
       return render(<BuyScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
     }
+
+    it('says buying is not available when the DFX API sells nothing on the wallet chain, once its assets loaded', async () => {
+      mockNoneOnChain = true;
+      mockAssetsLoading = true;
+      const view = renderWallet();
+      await settle(() => expect(mockGetAssetsCalls).toHaveBeenCalled());
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+
+      mockAssetsLoading = false;
+      view.rerender(<BuyScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      await settle(() =>
+        expect(screen.getByTestId('wallet-trade-unavailable')).toHaveTextContent(WALLET_BUY_UNAVAILABLE),
+      );
+      expect(screen.queryByTestId('dropdown-asset')).not.toBeInTheDocument();
+      expect(mockReceiveFor).not.toHaveBeenCalled();
+    });
+
+    it('shows no notice while the DFX API has loaded no asset at all', async () => {
+      mockNoneOnChain = true;
+      mockNoAssetsLoaded = true;
+      renderWallet();
+      await settle(() => expect(mockGetAssetsCalls).toHaveBeenCalled());
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    });
+
+    it('never shows the notice when the asset list arrives with the wallet chain on it', async () => {
+      mockNoneOnChain = true;
+      mockNoAssetsLoaded = true;
+      const view = renderWallet();
+      await settle(() => expect(mockGetAssetsCalls).toHaveBeenCalled());
+      const shown: boolean[] = [];
+      const observer = new MutationObserver(() =>
+        shown.push(view.container.querySelector('[data-testid="wallet-trade-unavailable"]') !== null),
+      );
+      observer.observe(view.container, { childList: true, subtree: true });
+
+      // The list and the end of loading arrive in one update, as the SDK sets them.
+      mockNoneOnChain = false;
+      mockNoAssetsLoaded = false;
+      view.rerender(<BuyScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      await settle(() => expect(screen.getByTestId('dropdown-asset')).toBeInTheDocument());
+      observer.disconnect();
+
+      expect(shown).not.toContain(true);
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    });
 
     it('offers only the wallet chain and shows no target address and no address choice', async () => {
       const { container } = renderWallet();

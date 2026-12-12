@@ -1100,7 +1100,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   submitted again with Try again as exactly one transaction to that deposit. It does not prove the KYC steps that
   reach level 50, a buy payout (the processing chain is off, see Known gaps), that the DFX API books the received
   sell, the deposit pool of a deployed environment, a lost answer after wallet-api took the payment (the cut is
-  before it), or that the kept payment survives a reload (it lives in tab memory only, by design).
+  before it), or that the kept payment survives a reload (it lives in tab memory only, by design). The sell cases
+  need an API whose loc environment sells BitcoinRegtest (`sellBlockchains.BitcoinRegtest`, DFXswiss/backend#6889).
+  One more case plants a closed chain: an Admin session of the harness sets regtest BTC not buyable and not sellable
+  through `PUT /v1/asset/:id` (the API's own write path, which empties its asset cache, DFXswiss/backend#6890),
+  and puts back the stored
+  flags afterwards; the harness runs serially, so no other case sees the closed chain. A green run proves that
+  `/wallet/buy` and `/wallet/sell` then show **Buying into this wallet is not available yet.** and **Selling from
+  this wallet is not available yet.** instead of a form, also after a reload of the sell page, without a quote and
+  without an address. It does not prove which chains a deployed API closes.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
 - **`src/__tests__/passkey-outgoing.test.tsx`: settings-context substitute.**
@@ -1916,6 +1924,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   green run proves how the full-screen bank-account list renders below the app header and that its close control and
   Escape return to the form; it does not prove the session, the account list of a real customer or a quote. The real
   test of the wallet dialog's ways back is the `/wallet/sell` case of `e2e-stack/specs/passkey-wallet.spec.ts`.
+- **The wallet trade-unavailable visuals answer the DFX API themselves.** `e2e/wallet-trade-unavailable.spec.ts`
+  opens the fixture wallet of `e2e/helpers/passkey-wallet.ts` and answers its DFX sign-in like the wallet sell
+  bank-account dialog visual: the login text of the wallet's own address and a synthetic unsigned JWT
+  (`alg: none`, role User, BitcoinRegtest). It fulfils `GET /v2/user` with a synthetic customer at KYC level 30,
+  `GET /v1/asset` with one BitcoinRegtest BTC that is not sellable (sell page) or not buyable (buy page),
+  `GET /v1/fiat`, `GET /v1/bankAccount` and `GET /v1/buy/personalIban` with an empty list and
+  `POST /v1/log/clientError`; any other `/v1/**` or
+  `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test. A green run proves how `/wallet/sell` and
+  `/wallet/buy` render their notice instead of the form. It does not prove what the real API reports for a chain;
+  the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,
