@@ -127,6 +127,14 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // Imported seeds (M-03 part B): pure local checks of recovery words and names (the SDK's rules, not copies), the
+    // list of script types and the import limit; no connection.
+    'IMPORT_SCRIPT_TYPES',
+    'IMPORT_SEND_SCAN',
+    'MAX_IMPORTED_WALLETS',
+    'normalizeImportMnemonic',
+    'normalizeImportName',
+    'suggestBip39Words',
     // The voluntary recovery-word self-check (gap analysis M-22): pure functions on the word list on the device, no
     // network and no storage.
     'checkRecoveryWord',
@@ -235,6 +243,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'WalletApiAuth',
       'rpIdFor',
       'walletApiBitcoinNetwork',
+      // Imported seeds (M-03 part B) on the same WalletApi.
+      'ImportedWallets',
       // Further wallets of the account (switch walletManagement) on the same WalletApi.
       'WalletManagement',
     ]),

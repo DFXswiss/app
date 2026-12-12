@@ -230,6 +230,11 @@ function keys() {
   return { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };
 }
 
+// The imported wallets of a session (M-03 part B); only their wipe matters here.
+function imported() {
+  return { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['imports']> & { wipe: jest.Mock };
+}
+
 function session(ring = keys()): OpenPasskey {
   return { token: 'wallet-token', credentialId: 'cred', keys: ring, bitcoinNetwork: 'regtest' };
 }
@@ -821,12 +826,15 @@ describe('ConnectPasskey', () => {
   });
 
   it('keeps a session without keys on the login card', async () => {
-    mockLogin.mockResolvedValue({ ...session(), keys: undefined });
+    const imports = imported();
+    mockLogin.mockResolvedValue({ ...session(), keys: undefined, imports });
     await renderReady();
     await click('Log in');
     expect(screen.getByRole('alert')).toHaveTextContent(DID_NOT_UNLOCK);
     expect(screen.queryByTestId('passkey-login-notice')).not.toBeInTheDocument();
     expect(getOpenPasskey()).toBeUndefined();
+    // The dropped session takes the slot key of its imported wallets with it.
+    expect(imports.wipe).toHaveBeenCalledTimes(1);
   });
 
   it('does not replace a session that opened while the login was running', async () => {
@@ -853,8 +861,10 @@ describe('ConnectPasskey', () => {
     const view = await renderReady();
     await click('Log in');
     view.unmount();
-    await act(async () => finish(session(ring)));
+    const imports = imported();
+    await act(async () => finish({ ...session(ring), imports }));
     expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(imports.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
   });
 

@@ -173,8 +173,10 @@ service notice on `/sell` and `/swap`), and the full-stack cases on the STG and 
 and `walletReload` (it expects a reload to keep the wallet without its further wallets),
 `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json` and depends on `walletBitcoinCancel` (and wallet-api's
 `bitcoinCancel`), `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
-(and wallet-api's `customFeeRate`), and `e2e-stack/specs/passkey-fiat-values.spec.ts` with `dev.json` and depends on
-`walletFiatValues` and `walletBtcAmount` (and wallet-api's `fiatValues`).
+(and wallet-api's `customFeeRate`), `e2e-stack/specs/passkey-fiat-values.spec.ts` with `dev.json` and depends on
+`walletFiatValues` and `walletBtcAmount` (and wallet-api's `fiatValues`), and
+`e2e-stack/specs/passkey-imports-password.spec.ts` with `dev.json` and depends on `passwordWallet` and
+`walletSeedImport` (and wallet-api's `passwordWallet`).
 
 #### Switch pull requests
 
@@ -328,6 +330,14 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
   `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
+- `walletSeedImport` (imported BIP39 seeds, M-03 part B, wallet-api `/v1/wallet/imported-seeds`): when it is off, the
+  session builds no `ImportedWallets` (neither after a PRF sign-in nor after the password of a password account), so
+  the passkey settings show no "Imported wallets" row, the sheet cannot open, "Block passkey" checks no imported wallet
+  and shows its sheet as before, and no request goes to wallet-api's imported-seed routes.
+  `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
+  `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack spec `e2e-stack/specs/passkey-imports.spec.ts`
+  runs with `loc.json` and `e2e-stack/specs/passkey-imports-password.spec.ts` with `dev.json` (above); both depend on
+  this switch.
 - `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
   asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
   and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
@@ -1007,7 +1017,18 @@ Spark is merged and switched off by configuration; it is completed rule-conformi
 wallet-api and its sync service, not from the device (see the wallet client rule below). wallet-api may store the
 Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
 through wallet-api, which answers from its database; only its sync service contacts the LNURL servers. A pull request
-that moves the seed or the private key off the device is incomplete.
+that moves the seed or the private key off the device is incomplete; the one exception follows.
+
+Imported seeds are the one exception, approved by the owner on 2026-12-07 for measure M-03 part B (encrypted seed
+import; the product owner decided on 2026-12-04 that existing seeds can be added). An imported seed leaves the device
+only as ciphertext made on the device by `@dfx.swiss/wallet`: the words, the BIP39 passphrase, the data key and the
+key that wraps it (derived from the passkey's PRF output, or for a password account from its password,
+`PasswordWallet.slotKey()`) never leave the device. wallet-api stores the ciphertext and
+cannot decrypt it; it holds no key and no code for that. The encryption and the keyring of imported seeds live in
+`@dfx.swiss/wallet`, not in this app. Words, passphrase, keys and the decrypted wallet name stay in the memory of the
+tab: never in `localStorage`, `sessionStorage`, IndexedDB, a cookie, a URL, a log, an error report or analytics. A
+pull request that sends any of them, or that decrypts or encrypts a seed in this app instead of the package, is
+incomplete.
 
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login and the
 existing buy and sell flows may use the DFX API (the exception below); swap, KYC, and banking are not part of it.
@@ -1191,10 +1212,11 @@ the review. It allows the wallet files only a fixed list of named imports from `
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
-`walletApiBitcoinNetwork`, `WalletManagement`), the device store of a password wallet (`createDefaultKeyValueStore`),
-the key ring of the words a reload kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)),
-`passkey-guard.ts` the guards of the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a
-Web Lock of this browser, no service), and
+`walletApiBitcoinNetwork`, `WalletManagement`, and `ImportedWallets` for the imported seeds of M-03 part B on the same
+`WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
+kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
+the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
+service), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
 `WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
@@ -1915,7 +1937,8 @@ route of `passkey-wallet-routes.ts`) has a baseline, listed in
 reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
 (lint job) fails when a UI file, a route or a state has no committed baseline,
 or when a baseline of a catalogued spec (`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
-`passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
+`passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`, `passkey-imports.spec.ts`) belongs to no state. A screenshot
+a spec no longer
 takes disappears with the next update run, and its state then fails as not
 committed. A new passkey screen or state therefore comes with a screenshot in
 the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
@@ -2005,6 +2028,12 @@ Not kept: the further wallets (switch `walletManagement`). They need the passkey
 passkey sign-in and stays in memory only; keeping it would widen what a copied profile opens (below). A restored session
 therefore has no `wallets`, and Settings offers "Manage wallets" again only after "Use another passkey" and a new
 passkey sign-in.
+
+Not kept either: the imported seeds (`imports`, M-03 part B), for the same reason; their key is the passkey's slot key or
+the password key, both in memory only. Settings keeps the row "Imported wallets", and the screen asks for the factor
+instead of refusing: a restored PRF session reads "Sign in with your passkey again to open your imported wallets.", and
+a password session without the password key in memory (a restore, or "Keep the wallet unlocked on this device") asks
+for the password, which brings the key back into the session's password wallet.
 
 What remains: the browser's key and the ciphertext lie in the same IndexedDB entry, and a copy of the browser profile
 holds both; it opens only the inner ciphertext. The words need the reload secret as well, which wallet-api hands out
@@ -2390,7 +2419,8 @@ source. front-api forwards `<api>/v1/wallet/*` to wallet-api and every other pat
 to the DFX API, as in the deployed environments. The browser uses a Chromium virtual authenticator with the PRF
 extension, so registration and login are real WebAuthn ceremonies. A change to a passkey wallet function
 therefore gets its real test in this harness like any other website function
-(`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
+(`e2e-stack/specs/passkey-wallet.spec.ts`, `e2e-stack/specs/passkey-imports.spec.ts` for imported wallets, and
+the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
 the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build

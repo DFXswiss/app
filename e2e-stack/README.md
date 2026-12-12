@@ -226,7 +226,8 @@ from the checkout every time; there is no prebuilt image of them.
 ### Writing passkey wallet tests
 
 - `fixtures/passkey-wallet.ts`: `installPrfAuthenticator(page)` adds the virtual authenticator (a
-  platform authenticator with resident keys, user verification and PRF) and returns the device, whose
+  platform authenticator with resident keys, user verification and PRF; with `{ prf: false }` a passkey without PRF,
+  which opens a password account, as `specs/passkey-imports-password.spec.ts` does) and returns the device, whose
   passkeys a test can read, add, or clear. `openWallet`, `registerWallet`, `loginWallet`,
   `openReceiveAddress` and `openSendAmount` drive the screens. Do not combine it with `installVirtualPasskey`
   of `passkey-virtual-authenticator.ts`, which adds a fixed PRF result for the specs that never reach
@@ -243,9 +244,10 @@ from the checkout every time; there is no prebuilt image of them.
   (`setPriceMockMode` sets it without a callback; `whilePriceSeries({ 1: 'error' }, run)` changes only that of the
   price series of some lengths in days). Switch back in a `finally`; the helpers that take a
   callback do it themselves.
-- `fixtures/bip84.ts`: `regtestReceiveAddress(mnemonic, index)` computes a regtest receive address from
-  recovery words without the app or `@dfx.swiss/wallet`, so a test can check exported words against the
-  wallet it opened.
+- `fixtures/bip84.ts`: `regtestReceiveAddress(mnemonic, index, passphrase?)` computes a regtest receive
+  address from recovery words (and an optional BIP-39 passphrase) without the app or `@dfx.swiss/wallet`,
+  so a test can check exported words against the wallet it opened. `randomMnemonic()` makes new words for
+  an imported wallet (`specs/passkey-imports.spec.ts`).
 
 The desk loads the wallet when it opens and when the visitor chooses Settings › Reload data; it does not
 poll. `reloadUntilShown(page, locator)` does what a visitor would do until a payment shows up. wallet-api

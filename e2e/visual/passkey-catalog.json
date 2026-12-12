@@ -1,6 +1,12 @@
 {
   "description": "Every user-visible state of the passkey wallet UI and the baseline that shows it. A state names a baseline (`<spec file>-<screenshot name>` without the `-chromium-linux.png` suffix) or, when no visitor can reach it, `unreachable` with the reason. scripts/checks/passkey-visual-catalog.mjs checks the catalog in the lint job.",
-  "specs": ["passkey-login.spec.ts", "passkey-wallet.spec.ts", "passkey-wallet-states.spec.ts", "wallet-entry.spec.ts"],
+  "specs": [
+    "passkey-login.spec.ts",
+    "passkey-wallet.spec.ts",
+    "passkey-wallet-states.spec.ts",
+    "wallet-entry.spec.ts",
+    "passkey-imports.spec.ts"
+  ],
   "routes": {
     "/wallet": "desk-home",
     "/wallet/receive": "receive-bitcoin",
@@ -2022,6 +2028,264 @@
       "source": "src/components/home/wallet/passkey-qr-scan.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-unavailable",
       "description": "The camera stage when this device has no camera or the page may not use it"
+    },
+    {
+      "id": "imports-empty",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-empty",
+      "description": "Imported wallets without an import: the add button and what it does"
+    },
+    {
+      "id": "imports-add",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add",
+      "description": "Add existing wallet: recovery words, the first address for comparison, the name and the encryption note"
+    },
+    {
+      "id": "imports-add-invalid-word",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-invalid-word",
+      "description": "Add existing wallet with a word that is no recovery word"
+    },
+    {
+      "id": "imports-list",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-list",
+      "description": "Imported wallets with one import"
+    },
+    {
+      "id": "imports-wallet",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-wallet",
+      "description": "An opened import: balance per address type, the read-only note, history and the receive address"
+    },
+    {
+      "id": "imports-words",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-words",
+      "description": "The recovery words of an import after the warning was acknowledged"
+    },
+    {
+      "id": "imports-remove",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-remove",
+      "description": "The confirmation before an import is removed"
+    },
+    {
+      "id": "imports-unavailable",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-unavailable",
+      "description": "Imported wallets when the passkey gave no key for them"
+    },
+    {
+      "id": "imports-sign-in-again",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-sign-in-again",
+      "description": "Imported wallets of a session a reload restored: it asks for a new passkey sign-in"
+    },
+    {
+      "id": "imports-password-list",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-imports",
+      "description": "Imported wallets of a password account, opened with its password key"
+    },
+    {
+      "id": "imports-password-add",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-imports-add",
+      "description": "Add form of a password account: the note names the password instead of the passkeys"
+    },
+    {
+      "id": "imports-password-step",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-imports-password",
+      "description": "Imported wallets of a password account opened from this device: it asks for the password"
+    },
+    {
+      "id": "imports-password-wrong",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-imports-wrong",
+      "description": "The password step of the imported wallets after a wrong password"
+    },
+    {
+      "id": "imports-unreadable",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-unreadable",
+      "description": "An import this passkey cannot open, in the list"
+    },
+    {
+      "id": "imports-unreadable-remove",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-unreadable-remove",
+      "description": "The confirmation before an import this passkey cannot open is removed"
+    },
+    {
+      "id": "imports-add-suggestions",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-suggestions",
+      "description": "Add existing wallet with suggestions for the word being typed"
+    },
+    {
+      "id": "imports-add-electrum",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-electrum",
+      "description": "Add existing wallet with words that could also come from Electrum"
+    },
+    {
+      "id": "imports-add-passphrase",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-passphrase",
+      "description": "Add existing wallet with a BIP39 passphrase"
+    },
+    {
+      "id": "imports-add-invalid-name",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-invalid-name",
+      "description": "Add existing wallet with a name the wallet cannot take"
+    },
+    {
+      "id": "imports-add-refused",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-refused",
+      "description": "An import refused by wallet-api, with its reason"
+    },
+    {
+      "id": "imports-opening",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-opening",
+      "description": "An import while it opens"
+    },
+    {
+      "id": "imports-review",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-review",
+      "description": "The review of a payment from an import as the device checked it"
+    },
+    {
+      "id": "imports-sending",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-sending",
+      "description": "A payment from an import while it is sent"
+    },
+    {
+      "id": "imports-sent",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-sent",
+      "description": "A payment from an import that was sent"
+    },
+    {
+      "id": "imports-kept-unknown",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-kept-unknown",
+      "description": "A kept payment from an import whose outcome is unknown"
+    },
+    {
+      "id": "imports-kept-refused",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-kept-refused",
+      "description": "A kept payment from an import that was refused"
+    },
+    {
+      "id": "imports-kept-unknown-reason",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-kept-unknown-reason",
+      "description": "A kept payment from an import whose outcome is unknown, with wallet-api's reason"
+    },
+    {
+      "id": "imports-list-failed",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-list-failed",
+      "description": "Imported wallets when the list could not be loaded"
+    },
+    {
+      "id": "imports-add-word-count",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-word-count",
+      "description": "Add existing wallet with a wrong number of words"
+    },
+    {
+      "id": "imports-add-checksum",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-checksum",
+      "description": "Add existing wallet with words that do not fit their checksum"
+    },
+    {
+      "id": "imports-add-electrum-refused",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-electrum-refused",
+      "description": "Add existing wallet with Electrum recovery words, refused"
+    },
+    {
+      "id": "imports-add-duplicate",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-duplicate",
+      "description": "An import refused because the wallet is already in the account"
+    },
+    {
+      "id": "imports-add-limit",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-limit",
+      "description": "An import refused at the limit of imported wallets"
+    },
+    {
+      "id": "imports-open-failed",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-open-failed",
+      "description": "An import that could not be opened: Back and the error"
+    },
+    {
+      "id": "imports-syncing",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-syncing",
+      "description": "An opened import while its addresses are still read"
+    },
+    {
+      "id": "imports-wallet-empty",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-wallet-empty",
+      "description": "An opened import without coins or history"
+    },
+    {
+      "id": "imports-send-cancelled",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-send-cancelled",
+      "description": "A payment from an import whose review was cancelled"
+    },
+    {
+      "id": "imports-send-insufficient",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-send-insufficient",
+      "description": "A payment from an import refused before signing: amount and fee over the balance"
+    },
+    {
+      "id": "imports-words-passphrase",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-words-passphrase",
+      "description": "The recovery words of an import with its BIP39 passphrase"
+    },
+    {
+      "id": "imports-remove-pending",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-remove-pending",
+      "description": "The list after a remove refused while a payment of the import is not final"
+    },
+    {
+      "id": "revoke-imports-names",
+      "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-revoke-names",
+      "description": "Block passkey: the imports only this passkey opens are named"
+    },
+    {
+      "id": "revoke-imports-checking",
+      "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-revoke-checking",
+      "description": "Block passkey while the imports are checked"
+    },
+    {
+      "id": "revoke-imports-unknown",
+      "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-revoke-unknown",
+      "description": "Block passkey when the imports could not be checked"
     }
   ]
 }

@@ -19,6 +19,7 @@
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
   "walletPendingInvite": true,
+  "walletSeedImport": true,
   "staffHardwareKey": true,
   "optionalMails": true
 }

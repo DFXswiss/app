@@ -81,10 +81,18 @@ export function extendedKeyBody(key: string): string {
   return ethers.utils.hexlify(payload.slice(4));
 }
 
-/** The regtest P2WPKH receive address at `index` of the BIP-84 account 0 of `mnemonic`. */
-export function regtestReceiveAddress(mnemonic: string, index: number): string {
-  const node = ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'/0/${index}`);
+/**
+ * The regtest P2WPKH receive address at `index` of the BIP-84 account 0 of `mnemonic`, with the optional BIP-39
+ * passphrase (the "25th word"; empty or absent: none).
+ */
+export function regtestReceiveAddress(mnemonic: string, index: number, passphrase?: string): string {
+  const node = ethers.utils.HDNode.fromMnemonic(mnemonic, passphrase || undefined).derivePath(`m/84'/1'/0'/0/${index}`);
   return regtestP2wpkhAddress(node.publicKey);
+}
+
+/** New random BIP-39 recovery words (English list, 12 words), made in the test for one imported wallet. */
+export function randomMnemonic(): string {
+  return ethers.utils.entropyToMnemonic(ethers.utils.randomBytes(16));
 }
 
 function base58Check(payload: Uint8Array): string {

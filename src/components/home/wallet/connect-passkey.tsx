@@ -56,7 +56,7 @@ import {
 } from './passkey-host';
 import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
 import { RESTORE_CHECK_MS, reloadRemovals, restoreOpenPasskey } from './passkey-reload';
-import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
+import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, wipeImports, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 import {
   claimWalletTab,
@@ -148,11 +148,12 @@ function leavePasswordStep(step: PasswordStep): void {
 }
 
 // Wipes what a session that does not open the wallet holds: its key ring, the keys of its further wallets and the
-// data key of its password wallet.
+// data key of its password wallet, and the slot key of its imported wallets (M-03 part B).
 function wipeSession(session: OpenPasskey): void {
   session.keys?.wipe();
   session.wallets?.wipe();
   session.password?.lock();
+  wipeImports(session.imports);
 }
 
 // Drops a session that does not open the wallet: it is wiped, and wallet-api ends it (unless a reload reopened it).
@@ -441,6 +442,8 @@ export default function ConnectPasskey(
         return state.walletSeed ? 'password-unlock' : 'password-set';
       }
     }
+    // A dropped session takes the slot key of its imported wallets with it.
+    wipeImports(result.imports);
     endUnlessKept(result);
     setSheetError(PASSKEY_DID_NOT_UNLOCK);
     return undefined;

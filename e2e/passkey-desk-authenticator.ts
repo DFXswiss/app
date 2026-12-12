@@ -6,7 +6,10 @@ export const DESK_CREDENTIAL_BYTES = Array.from({ length: 32 }, (_, index) => in
 /** Fixed 32-byte PRF output. Registration, login and the recovery words derive from it. */
 export const DESK_PRF_BYTES = Array.from({ length: 32 }, (_, index) => (index * 7 + 3) & 255);
 
-/** Fixed second PRF output: the key of the passkey's slots of encrypted secrets (private keys of the wallet list). */
+/**
+ * Fixed second PRF output: the key of the passkey's slots of encrypted secrets (private keys of the wallet list,
+ * imported seeds).
+ */
 export const DESK_PRF_SECOND_BYTES = Array.from({ length: 32 }, (_, index) => (index * 11 + 5) & 255);
 
 export function deskBase64Url(bytes: number[]): string {
