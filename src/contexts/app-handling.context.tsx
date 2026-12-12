@@ -1,13 +1,23 @@
-import { Blockchain, Buy, Sell, Swap, useAuthContext, useSessionContext } from '@dfx.swiss/react';
+import { ApiError, Blockchain, Buy, Sell, Swap, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { Router } from '@remix-run/router';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useChange } from 'src/hooks/change.hook';
 import { Service } from '../App';
 import { FeatureFlags } from '../config/feature-flags';
 import { useIframe } from '../hooks/iframe.hook';
+import { usePendingInviteApi } from '../hooks/pending-invite.hook';
 import { useStore } from '../hooks/store.hook';
 import { removeAccountMutationParams } from '../util/account-mutation-params';
 import { APP_PARAM_URL_NAMES, TRADE_RESET } from '../util/app-param-names';
+import {
+  PendingInviteStatus,
+  isInviteKey,
+  isPendingInviteOn,
+  readInviteKey,
+  removeInviteKey,
+  removeStoredInvite,
+  storeInviteKey,
+} from '../util/pending-invite';
 import { isKnownReturnTarget } from '../util/return-target';
 import { storageRemove } from '../util/safe-storage';
 import { isSafeRedirectUri, relativeUrl, url } from '../util/utils';
@@ -207,6 +217,20 @@ interface AppHandlingContextInterface {
    */
   isHandingOff: boolean;
   service?: Service;
+  /**
+   * With `walletPendingInvite` (and `walletInvitation`): the key of the invite the DFX API keeps until the first
+   * sign-in, sent there as `inviteKey`. The device keeps only this key (`dfx.srv.inviteKey`), never the invite.
+   */
+  inviteKey?: string;
+  /** With `walletPendingInvite`: the DFX API reports the invite of `inviteKey` as still to be redeemed. */
+  invitePending: boolean;
+  /** A sign-in that carried `inviteKey` succeeded: the device deletes the key. */
+  inviteRedeemed: (key: string) => void;
+  /**
+   * The key a sign-in sends as `inviteKey`: waits for a registration of this visit's invite that still runs, so a
+   * sign-in that starts before the DFX API answered carries the key too; after a failed one, the key kept before.
+   */
+  inviteKeyForSignIn: () => Promise<string | undefined>;
 }
 
 interface AppHandlingContextProps extends PropsWithChildren {
@@ -257,6 +281,18 @@ function removeBankAccount(params: AppParams): AppParams {
   return copy;
 }
 
+// While the DFX API keeps the invite (walletPendingInvite), the device neither stores nor restores `invite`: the invite
+// of this visit's link lives in memory only, and the key of the pending invite is all the device keeps.
+function withoutDeviceInvite(params: AppParams): AppParams {
+  if (!isPendingInviteOn() || !('invite' in params)) return params;
+
+  const copy = { ...params };
+
+  delete copy.invite;
+
+  return copy;
+}
+
 // The redirect URI is kept for one browser session only (store.hook.ts), never in the stored parameters;
 // on a reload in the same session, loadQueryParams takes it from the session store.
 function removeRedirectUri(params: AppParams): AppParams {
@@ -273,8 +309,20 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const { readBalances } = useBalanceContext();
   const { isInitialized: isSessionInitialized, isLoggedIn, availableBlockchains } = useSessionContext();
   const { isInitialized: isAuthInitialized, session } = useAuthContext();
+  const { createPendingInvite, getPendingInviteStatus } = usePendingInviteApi();
   const sessionAccount = useRef<{ account?: number }>();
   const restoredParams = useRef<AppParams>();
+  // the invite of this visit's link that went to the DFX API, so a second start of init does not send it again
+  const registeredInvite = useRef<string>();
+  // The key of the pending invite: a standalone page reads it from the device, a widget keeps the one of its own
+  // mount in memory only (it never touches the host page's storage, SEC-076).
+  const [pendingInvite, setPendingInvite] = useState<{ key?: string; pending: boolean }>(() => ({
+    key: isPendingInviteOn() && !props.params ? readInviteKey() : undefined,
+    pending: false,
+  }));
+  // the current key at once, for a sign-in that runs before the next render, and the running registration of the invite
+  const inviteKeyRef = useRef(pendingInvite.key);
+  const registration = useRef<Promise<void>>();
 
   const [isInitialized, setIsInitialized] = useState(false);
   const [hasSession, setHasSession] = useState(false);
@@ -296,7 +344,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // the same test as loadQueryParams: only parameters it would store count as the address's own
   const [urlHasStorableParams] = useState(() =>
     paramsIsNotEmpty(
-      removeBankAccount(removeNonStorageParams(withoutSwitchedOffParams(extractUrlParams(props.params)))),
+      removeBankAccount(
+        removeNonStorageParams(withoutDeviceInvite(withoutSwitchedOffParams(extractUrlParams(props.params)))),
+      ),
     ),
   );
 
@@ -321,7 +371,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       // account as it outlives a logout (clearCustomerSessionState). A widget leaves the host page's storage alone.
       if (!props.params) {
         const stored = storeQueryParams.get();
-        const invite = stored ? withoutSwitchedOffParams(stored).invite : undefined;
+        const invite = stored ? withoutDeviceInvite(withoutSwitchedOffParams(stored)).invite : undefined;
         storeQueryParams.remove();
         if (invite !== undefined) storeQueryParams.set({ invite });
       }
@@ -342,6 +392,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       if (storedRedirectUri && isKnownReturnTarget(storedRedirectUri)) setRedirectUri(storedRedirectUri);
       else storeRedirectUri.remove();
     }
+    checkStoredInviteKey();
   }, []);
 
   useEffect(() => {
@@ -365,6 +416,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     // a widget or library instance neither reads nor rewrites the host page's stored parameters (SEC-076)
     if (props.params) return;
 
+    // while the DFX API keeps the invite, what earlier versions kept of an invitation on the device is removed
+    // while it does not, a key a former start stored has no function any more and is removed
+    if (isPendingInviteOn()) removeStoredInvite();
+    else removeInviteKey();
+
     const storedParams = storeQueryParams.get();
     if (!storedParams) return;
 
@@ -379,7 +435,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     // An invitation is the link the visitor came with, not session state: a logout keeps it for the next sign-in.
     // A widget or library instance takes no invite from the host page's storage: it keeps only its own attribute.
     const stored = props.params ? undefined : storeQueryParams.get();
-    const invite = stored ? withoutSwitchedOffParams(stored).invite : undefined;
+    const invite = stored ? withoutDeviceInvite(withoutSwitchedOffParams(stored)).invite : undefined;
     storeQueryParams.remove();
     if (invite !== undefined) storeQueryParams.set({ invite });
     storeRedirectUri.remove();
@@ -396,7 +452,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       const updatedParams = { ...p, ...params };
       // a widget keeps its parameters in memory only (see loadQueryParams)
       if (!props.params)
-        storeQueryParams.set(removeRedirectUri(removeBankAccount(removeNonStorageParams(updatedParams))));
+        storeQueryParams.set(
+          withoutDeviceInvite(removeRedirectUri(removeBankAccount(removeNonStorageParams(updatedParams)))),
+        );
       return updatedParams;
     });
   }
@@ -410,7 +468,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   function loadQueryParams(): AppParams {
-    let queryParams = withoutSwitchedOffParams(extractUrlParams(props.params));
+    const linkParams = withoutSwitchedOffParams(extractUrlParams(props.params));
+    // while the DFX API keeps the invite, this visit's invite is kept in memory only and never stored
+    const linkInvite = isPendingInviteOn() ? linkParams.invite : undefined;
+    let queryParams = withoutDeviceInvite(linkParams);
     const urlStoreParams = removeBankAccount(removeNonStorageParams(queryParams));
 
     // A widget or library instance neither stores nor restores parameters: the stored ones belong to the host page's
@@ -418,7 +479,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     // type, prefill data), so only the embedder's attributes of this mount apply.
     if (!props.params) {
       const stored = storeQueryParams.get();
-      const storedParams = stored && withoutSwitchedOffParams(stored);
+      const storedParams = stored && withoutDeviceInvite(withoutSwitchedOffParams(stored));
       const resetsTrade =
         query.get(TRADE_RESET.queryParam) === TRADE_RESET.queryValue &&
         TRADE_RESET.paths.some((path) => path === props.router.state.location.pathname);
@@ -452,12 +513,68 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       );
     }
 
+    if (linkInvite !== undefined) queryParams.invite = linkInvite;
+
     setParams(queryParams);
     return queryParams;
   }
 
+  // The invite of this visit's link goes to the DFX API at once, which keeps it until the first sign-in and returns its
+  // key; the device keeps only that key. A newer link replaces the key of an older one. A failed request keeps nothing.
+  // A sign-in started while the request runs waits for it (inviteKeyForSignIn), so it carries the key.
+  function registerInvite(invite: string) {
+    if (registeredInvite.current === invite) return;
+    registeredInvite.current = invite;
+
+    registration.current = createPendingInvite(invite)
+      .then(({ key }) => {
+        if (!isInviteKey(key)) return;
+        if (!props.params) storeInviteKey(key);
+        inviteKeyRef.current = key;
+        setPendingInvite({ key, pending: true });
+      })
+      .catch(() => undefined);
+  }
+
+  // The key a sign-in sends: it waits for a registration of this visit's invite that is still running; a failed one
+  // lets the sign-in go on with the key kept before, if any.
+  async function inviteKeyForSignIn(): Promise<string | undefined> {
+    await registration.current;
+    return inviteKeyRef.current;
+  }
+
+  // A key kept from an earlier visit counts only while the DFX API reports its invite as pending; a redeemed, expired
+  // or unknown one (404, also while the API has pending invites switched off) is deleted.
+  function checkStoredInviteKey() {
+    const key = pendingInvite.key;
+    if (!key) return;
+
+    getPendingInviteStatus(key)
+      .then((status) => (status === PendingInviteStatus.PENDING ? confirmInviteKey(key) : forgetInviteKey(key)))
+      .catch((e: ApiError) => {
+        if (e?.statusCode === 404) forgetInviteKey(key);
+      });
+  }
+
+  function confirmInviteKey(key: string) {
+    setPendingInvite((current) => (current.key === key ? { key, pending: true } : current));
+  }
+
+  function forgetInviteKey(key: string) {
+    if (!props.params && readInviteKey() === key) removeInviteKey();
+    if (inviteKeyRef.current === key) inviteKeyRef.current = undefined;
+    setPendingInvite((current) => (current.key === key ? { pending: false } : current));
+  }
+
+  // The first sign-in that carried the key has redeemed the invite on the DFX API: the device deletes the key.
+  function inviteRedeemed(key: string) {
+    forgetInviteKey(key);
+  }
+
   async function init() {
     const params = loadQueryParams();
+
+    if (isPendingInviteOn() && params.invite) registerInvite(params.invite);
 
     // standalone, loadQueryParams kept only a known return target; a widget's comes from the embedding page
     if (params.redirectUri && isSafeRedirectUri(params.redirectUri)) {
@@ -697,6 +814,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       canClose: redirectUri != null,
       isHandingOff,
       service: props.service,
+      inviteKey: pendingInvite.key,
+      invitePending: pendingInvite.pending,
+      inviteRedeemed,
+      inviteKeyForSignIn,
     }),
     [
       props.isWidget,
@@ -709,6 +830,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       params,
       redirectPath,
       availableBlockchains,
+      pendingInvite,
     ],
   );
 
