@@ -195,6 +195,19 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   also intercepts `PUT /v1/userData/1005/riskStatus` and answers HTTP 400 with
   `Risk status change refused`. A green run proves how the form renders those values, not that the API
   resolves that clerk or that it refuses a real change.
+- **The route-change visuals answer or hold the change and rewrite the fetched dossier themselves.**
+  `e2e/compliance.spec.ts` (`compliance-user-28` to `-31`, `-35`): `-28` intercepts `PUT /v1/buyCrypto/:id` and
+  answers HTTP 400 with `Cannot update route: payout already in progress or completed`; `-29` sets the
+  pending transaction's `buyCryptoRouteChangeBuyIds` to `[]` in the fetched dossier `/v1/support/1005`; `-30`
+  and `-31` set its `buyCryptoRouteChangeResetsMail` to `true` in that dossier, and `-31` never answers the
+  `PUT /v1/buyCrypto/:id`; `-35` answers that `PUT` with the same HTTP 400 and, after it, sets the
+  pending transaction's `buyCryptoRouteChangeAllowed` to `false` with `buyCryptoRouteChangeRefusal`
+  `PayoutStarted` in every reloaded dossier. A green run proves how the dialog renders the refusal, the missing
+  target, the mail note, the running change and the change that the reloaded transaction no longer allows, not
+  that the API refuses that change, that the customer has no other active route, that the change resets the
+  mail send date, that the API is slow, or that a payout started. `-36` and `-37` answer that `PUT` with the
+  same HTTP 400 and, after it, answer every reload of `/v1/support/1005` with HTTP 500 `Internal server error`; a
+  green run proves how the dialog and the dossier render a failed reload, not that the API fails.
 - **The Compliance-role visual gives the browser an unsigned session and the Admin token to the API.**
   `e2e/compliance.spec.ts` (`compliance-user-23`) gives the browser an unsigned session with role
   Compliance and rewrites the Authorization header of every API request to the Admin token. A green
@@ -579,6 +592,24 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `amlReason` `HighRiskKycNeeded` as the starting state. A green run does **not** prove that the AML
   pipeline fails a sale with that reason, nor that it re-runs the check after the reset, because the
   AML processes are off during the run.
+- **The Stop and Resume refusal visuals answer the call themselves.** `e2e/compliance.spec.ts`
+  (`compliance-user-33`, `-34`): `-33` intercepts `POST /v1/transaction/admin/:id/resume` and answers HTTP 400
+  with `Only transactions with passed AML check can be resumed`; `-34` intercepts
+  `POST /v1/transaction/admin/:id/stop` and answers HTTP 400 with `Transaction is already stopped`. A green
+  run proves how the dialogs render the refusal, not that the API refuses the stop or the resume.
+- **The full-stack route change, resume and chargeback specs SQL-seed a pending buy and batch it by SQL.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (the `/compliance/user/:id` route change cases, the
+  stop-and-resume case and the transactions-tab chargeback case) writes, through `createTransaction` with
+  state `pending_buy`, a `transaction`, a `bank_tx` and a `buy_crypto` row with status `Created` on the
+  customer's first buy route as the starting state, with AML check `Pending` (`Pass` for the resume case,
+  because the API resumes only a passed transaction); the API (DFXswiss/backend#6675) decides from these rows whether the route may change; the refusal case then sets that
+  `buy_crypto.status` to `Batched` by SQL while the dialog is open, the stop-refusal case sets it to `Stopped` by SQL while
+  the Stop dialog is open (another clerk's stop), and the payout-batch case inserts a `buy_crypto_batch`
+  row and links the buy to it with status `PendingLiquidity` by SQL before the screen opens. A green run
+  does **not** prove that the bank-tx cron
+  creates such a buy, that the AML pipeline passes or holds it, that the payout pipeline batches it, that
+  the customer mail is sent again after a route change, or any payout or refund transfer, because those
+  processes are off during the run.
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.

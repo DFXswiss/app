@@ -294,6 +294,9 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/translations-setup.test.ts` and `src/__tests__/app-handling-context.test.tsx` test both positions,
   `src/__tests__/boot-standalone.test.ts` and `src/__tests__/app-widget-rerender.test.tsx` the standalone and the widget
   start, and `e2e-stack/specs/cross-cutting.spec.ts` (Language switching) tests it on.
+- `buyCryptoRouteChange`: with it off, the compliance transactions tab shows neither the "Change route" action
+  nor its dialog and sends no `PUT buyCrypto/:id` for a route;
+  `src/__tests__/compliance-transaction-route-change.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

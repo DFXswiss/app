@@ -200,7 +200,7 @@ describe('TransactionsTable stop/resume refresh handling', () => {
     expect(screen.queryByText('Resume failed')).not.toBeInTheDocument();
   });
 
-  it('reports a failed resume and keeps the dialog open', async () => {
+  it('reports a failed resume, keeps the dialog open and reloads the list and the details', async () => {
     const onStatusChanged = jest.fn();
     mockResumeTransaction.mockRejectedValue(new Error('Transaction is not stopped'));
 
@@ -219,8 +219,8 @@ describe('TransactionsTable stop/resume refresh handling', () => {
       expect(screen.getByText('Transaction is not stopped')).toBeInTheDocument();
     });
     expect(screen.getByText('Transaktion fortsetzen')).toBeInTheDocument();
-    expect(onStatusChanged).not.toHaveBeenCalled();
-    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
+    expect(onStatusChanged).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2));
   });
 
   it('keeps the stop result when only the detail refresh fails', async () => {

@@ -125,6 +125,7 @@ describe('exactFeatureFlags', () => {
       languageFromAccount: false,
       walletBitcoinCancel: false,
       staffHardwareKey: false,
+      buyCryptoRouteChange: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -152,6 +153,7 @@ describe('checkedFeatureFlags', () => {
       languageFromAccount: true,
       walletBitcoinCancel: true,
       staffHardwareKey: true,
+      buyCryptoRouteChange: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -174,6 +176,7 @@ describe('checkedFeatureFlags', () => {
       languageFromAccount: true,
       walletBitcoinCancel: true,
       staffHardwareKey: true,
+      buyCryptoRouteChange: true,
     });
     expect(flags).not.toBe(config);
   });
