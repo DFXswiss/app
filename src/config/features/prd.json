@@ -16,5 +16,6 @@
   "walletBtcAmount": false,
   "languageFromAccount": false,
   "walletBitcoinCancel": false,
-  "walletOfflineView": false
+  "walletOfflineView": false,
+  "staffHardwareKey": false
 }

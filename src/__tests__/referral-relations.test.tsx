@@ -1,7 +1,7 @@
 // Component tests for the shared RealUnit redemption table: loading, error and empty states, the kind
 // filter, the held-for-review filter and column, the credited filter, the incomplete rows hidden by
-// default, row navigation per kind, and the search over guest name, guest account and remittance info
-// with its "x of y shown" counter.
+// default, row navigation per kind, the search over guest name and guest account with its "x of y shown"
+// counter, and that the list neither shows nor searches a payment reference.
 
 jest.mock('@dfx.swiss/react', () => ({}));
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -43,9 +43,11 @@ const PROMO_NAMED: RealUnitReferralRelation = {
   guestName: 'Axel Mueller',
   code: 'WEWO',
   credited: true,
-  qualifyingBuyReference: 'REALU-160704',
   created: '2026-10-01T10:00:00Z',
 };
+// The same row as an API from before the split still answers it, with the payment reference in the list.
+// The table neither shows nor searches it: only the detail screen loads the reference.
+const PROMO_WITH_LIST_REFERENCE = { ...PROMO_NAMED, qualifyingBuyReference: 'REALU-160704' };
 const PROMO_ANONYMOUS: RealUnitReferralRelation = {
   id: 6,
   kind: RealUnitCodeKind.PROMO,
@@ -114,11 +116,16 @@ describe('matchesRelationSearch', () => {
     expect(matchesRelationSearch(PROMO_BARE, '   ')).toBe(true);
   });
 
-  it('matches guest name, guest account and remittance info case-insensitively', () => {
+  it('matches guest name and guest account case-insensitively', () => {
     expect(matchesRelationSearch(PROMO_NAMED, 'mueller')).toBe(true);
     expect(matchesRelationSearch(PROMO_NAMED, ' AXEL ')).toBe(true);
     expect(matchesRelationSearch(PROMO_NAMED, '4342')).toBe(true);
-    expect(matchesRelationSearch(PROMO_NAMED, 'realu-160704')).toBe(true);
+  });
+
+  it('does not match the payment reference, even when a row still carries one', () => {
+    expect(matchesRelationSearch(PROMO_WITH_LIST_REFERENCE, 'realu-160704')).toBe(false);
+    expect(matchesRelationSearch(PROMO_WITH_LIST_REFERENCE, 'REALU')).toBe(false);
+    expect(matchesRelationSearch(PROMO_WITH_LIST_REFERENCE, 'mueller')).toBe(true);
   });
 
   it('does not match the code, the id or a row without the searched fields', () => {
@@ -186,12 +193,37 @@ describe('RealunitReferralRelations', () => {
       within(named)
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['5', 'WEWO', '434248', 'Axel Mueller', 'Yes', 'REALU-160704', 'at 2026-10-01T10:00:00Z']);
+    ).toEqual(['5', 'WEWO', '434248', 'Axel Mueller', 'Yes', 'at 2026-10-01T10:00:00Z']);
     expect(
       within(bare)
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['7', 'WOV', '-', '-', 'No', '-', 'at 2026-10-03T10:00:00Z']);
+    ).toEqual(['7', 'WOV', '-', '-', 'No', 'at 2026-10-03T10:00:00Z']);
+  });
+
+  it('has no remittance column and never renders a payment reference a row still carries', async () => {
+    mockGetRelations.mockResolvedValue([PROMO_WITH_LIST_REFERENCE]);
+    renderPromo();
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'ID',
+      'Code',
+      'Guest account',
+      'Name',
+      'Credited',
+      'Created',
+    ]);
+    expect(screen.queryByRole('columnheader', { name: 'Remittance info' })).not.toBeInTheDocument();
+    expect(screen.queryByText('REALU-160704')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search name or guest account')).toBeInTheDocument();
+
+    // a search for the reference finds nothing: the row is matched by guest name and account only
+    fireEvent.change(screen.getByPlaceholderText('Search name or guest account'), {
+      target: { value: 'REALU-160704' },
+    });
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByText('0 of 1 shown')).toBeInTheDocument();
   });
 
   it('shows the empty hint when no row of its kind exists', async () => {
@@ -273,20 +305,20 @@ describe('RealunitReferralRelations', () => {
     expect(screen.getByText('0 of 2 shown')).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Held for review only (1)'));
-    fireEvent.change(screen.getByPlaceholderText('Search name, guest account or remittance info'), {
+    fireEvent.change(screen.getByPlaceholderText('Search name or guest account'), {
       target: { value: 'ab12' },
     });
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByText('0 of 2 shown')).toBeInTheDocument();
   });
 
-  it('filters by guest name, guest account or remittance info and counts the shown rows', async () => {
+  it('filters by guest name or guest account and counts the shown rows', async () => {
     mockGetRelations.mockResolvedValue([PROMO_NAMED, PROMO_ANONYMOUS, PROMO_BARE]);
     renderPromo();
     await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
     showIncomplete(2);
 
-    const search = screen.getByPlaceholderText('Search name, guest account or remittance info');
+    const search = screen.getByPlaceholderText('Search name or guest account');
 
     fireEvent.change(search, { target: { value: 'MUELLER' } });
     expect(rows()).toHaveLength(1);
@@ -296,10 +328,6 @@ describe('RealunitReferralRelations', () => {
     fireEvent.change(search, { target: { value: '434352' } });
     expect(rows()).toHaveLength(1);
     expect(screen.getByText('TICHY')).toBeInTheDocument();
-
-    fireEvent.change(search, { target: { value: 'realu-1607' } });
-    expect(rows()).toHaveLength(1);
-    expect(screen.getByText('WEWO')).toBeInTheDocument();
 
     fireEvent.change(search, { target: { value: 'nobody' } });
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
@@ -317,13 +345,13 @@ describe('RealunitReferralRelations', () => {
     await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
 
     fireEvent.click(screen.getByLabelText('Held for review only (1)'));
-    fireEvent.change(screen.getByPlaceholderText('Search name, guest account or remittance info'), {
+    fireEvent.change(screen.getByPlaceholderText('Search name or guest account'), {
       target: { value: 'pending' },
     });
     expect(rows()).toHaveLength(1);
     expect(screen.getByText('AB12CD')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByPlaceholderText('Search name, guest account or remittance info'), {
+    fireEvent.change(screen.getByPlaceholderText('Search name or guest account'), {
       target: { value: '434001x' },
     });
     expect(screen.getByText('No entries found')).toBeInTheDocument();
@@ -343,7 +371,7 @@ describe('RealunitReferralRelations', () => {
     expect(screen.getByText('1 of 3 shown')).toBeInTheDocument();
 
     // a search for a hidden row finds it only once the incomplete rows are shown
-    fireEvent.change(screen.getByPlaceholderText('Search name, guest account or remittance info'), {
+    fireEvent.change(screen.getByPlaceholderText('Search name or guest account'), {
       target: { value: '434352' },
     });
     expect(screen.getByText('No entries found')).toBeInTheDocument();
@@ -354,7 +382,7 @@ describe('RealunitReferralRelations', () => {
     expect(screen.getByText('TICHY')).toBeInTheDocument();
     expect(screen.getByText('1 of 3 shown')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByPlaceholderText('Search name, guest account or remittance info'), {
+    fireEvent.change(screen.getByPlaceholderText('Search name or guest account'), {
       target: { value: '' },
     });
     expect(rows()).toHaveLength(3);
