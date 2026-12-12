@@ -1105,7 +1105,7 @@ describe('passkey-reload', () => {
 
     it('keeps the copy of the kept session beside its entry and replaces it on the next sync, never merged', async () => {
       const session = await keptSession();
-      await keepWalletDisplay(session, { ...copy(), history: { rows: [], truncated: true } });
+      await keepWalletDisplay(session, { ...copy(), history: { list: 'bitcoin', rows: [], truncated: true } });
       expect(storedDisplay()).toMatchObject({ accountId: 'account-1', syncedAt: 1_000 });
       await keepWalletDisplay(session, copy('account-1', 2_000));
       expect(storedDisplay()).toEqual(copy('account-1', 2_000));
@@ -1318,6 +1318,13 @@ describe('passkey-reload', () => {
       expect(stored()).toBeDefined();
     });
 
+    it('removes at the start a copy of version 1 beside a valid reload entry of its account', async () => {
+      await keptSession();
+      mockStoreData.set(DISPLAY, { ...copy(), v: 1, history: { rows: [], truncated: false } });
+      await sweepDisplay();
+      expect(storedDisplay()).toBeUndefined();
+    });
+
     it('removes at the start a copy whose reload entry cannot be read', async () => {
       await keptSession();
       mockStoreData.set(DISPLAY, copy());
@@ -1513,6 +1520,9 @@ describe('passkey-reload', () => {
         mockStoreData.set(DISPLAY, copy('account-2'));
         expect(await restoreWalletDisplay()).toBeUndefined();
         mockStoreData.set(DISPLAY, { ...copy(), v: 0 });
+        expect(await restoreWalletDisplay()).toBeUndefined();
+        // A copy of version 1 (its history without the name of its list) is not shown.
+        mockStoreData.set(DISPLAY, { ...copy(), v: 1, history: { rows: [], truncated: false } });
         expect(await restoreWalletDisplay()).toBeUndefined();
 
         const entry = stored() as Record<string, unknown>;

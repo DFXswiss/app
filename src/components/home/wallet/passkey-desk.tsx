@@ -29,7 +29,9 @@ import {
   unreachableError,
   useOnline,
   useWalletDisplay,
+  type ShownHistoryList,
   type WalletDisplay,
+  type WalletDisplayHistory,
 } from './passkey-offline';
 import PasskeyOutgoing from './passkey-outgoing';
 import {
@@ -371,6 +373,8 @@ export default function PasskeyDesk({
   const [unreachable, setUnreachable] = useState(false);
   const [syncedAt, setSyncedAt] = useState<number>();
   const shownDisplay = useWalletDisplay();
+  // The history list the home page showed last, as PasskeyBusinessHistory reports it; the display copy keeps that list.
+  const [historyShown, setHistoryShown] = useState<ShownHistoryList>();
   const wasOnline = useRef(online);
   // A reload (Reload data, also after a send) reads portfolio, history and registry again. The desk never asks again
   // by itself: wallet-api documents no re-read for these routes yet, so a `syncing` or `stale` answer and a failed
@@ -842,8 +846,24 @@ export default function PasskeyDesk({
     );
   }, [token, portfolioOn, currentSymbol, period, portfolioReload]);
 
+  // The history list the home page shows: the Bitcoin history without the merged one's client or while the merged
+  // history shows it as its fallback, else the merged rows it shows; none while its first page loads or failed.
+  function deskHistory(session: OpenPasskey): WalletDisplayHistory | undefined {
+    const shown = historyShown?.token === session.token ? historyShown : undefined;
+    if (businessClient && shown?.list !== 'bitcoin') {
+      return shown?.list === 'merged' ? { list: 'merged', rows: shown.rows, truncated: shown.truncated } : undefined;
+    }
+    return (
+      account && {
+        list: 'bitcoin',
+        rows: displayHistoryRows(account.history),
+        truncated: 'historyComplete' in account && account.historyComplete === false,
+      }
+    );
+  }
+
   // What the home page shows of wallet-api's answers, as the display copy of the offline view: the total and the rows of
-  // the shown currency, and the history rows. The chart is left out.
+  // the shown currency, and the rows of the shown history list. The chart is left out.
   function deskDisplay(session: OpenPasskey, at: number): WalletDisplay {
     const portfolioData = portfolio?.key === currentSymbol ? portfolio.data : undefined;
     const chartData =
@@ -864,10 +884,7 @@ export default function PasskeyDesk({
           ? displayAssetRows(assetRows(portfolioData, registry.data))
           : undefined,
       bitcoin: !listShown && account ? { sats: String(account.balance.total), fiat: chartData?.total } : undefined,
-      history: account && {
-        rows: displayHistoryRows(account.history),
-        truncated: 'historyComplete' in account && account.historyComplete === false,
-      },
+      history: deskHistory(session),
     };
   }
 
@@ -883,7 +900,19 @@ export default function PasskeyDesk({
     const display = deskDisplay(session, syncedAt);
     showWalletDisplay({ token: session.token, display });
     void keepWalletDisplay(session, display);
-  }, [syncedAt, online, unreachable, account, portfolio, registry, chart, currentSymbol, portfolioOn]);
+  }, [
+    syncedAt,
+    online,
+    unreachable,
+    account,
+    portfolio,
+    registry,
+    chart,
+    currentSymbol,
+    portfolioOn,
+    historyShown,
+    businessClient !== undefined,
+  ]);
 
   // Back online: the desk loads the wallet again; a successful sync ends the offline view.
   useEffect(() => {
@@ -1473,6 +1502,7 @@ export default function PasskeyDesk({
       <PasskeyBusinessHistory
         onOpen={(id) => navigate(walletTxPath(id))}
         reload={historyReload}
+        onShown={setHistoryShown}
         fallback={<PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />}
       />
       {toastView}
@@ -1658,8 +1688,9 @@ export function PasskeyOfflineDesk({
   const [expanded, setExpanded] = useState(false);
   const notice = useRef<HTMLDivElement>(null);
   const showNotice = () => (notice.current as HTMLDivElement).focus();
+  // The list the desk showed: the merged rows as they were shown, or the Bitcoin rows; no row opens a page.
   const history: PasskeyHistory | undefined = display.history && {
-    items: historyItems(display.history.rows, t, locale),
+    items: display.history.list === 'merged' ? display.history.rows : historyItems(display.history.rows, t, locale),
     hasMore: false,
     truncated: display.history.truncated,
   };

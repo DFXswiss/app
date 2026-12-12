@@ -353,7 +353,7 @@ describe('passkey wallet guards', () => {
     // display copy without a session) locks after the same idle time; the lock removes the entry and the copy.
     describe('the offline view of a kept wallet', () => {
       const display = {
-        v: 1 as const,
+        v: 2 as const,
         accountId: 'account-1',
         syncedAt: 1,
         currency: 'CHF' as const,

@@ -3,6 +3,7 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import type { PasskeyBitcoinHistoryRow, PasskeyBitcoinNetwork, ShownHistoryRow } from './passkey-bitcoin';
 import { isFiatHoldingRow, type PortfolioRow, type ShownPortfolioRow } from './passkey-portfolio';
 import type { WalletCurrency } from './passkey-price';
+import type { PasskeyTx } from './passkey-wallet-history';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 
 // Offline view of the passkey wallet (switch `walletOfflineView`, owner decision of 2026-12-12: "auch ohne internet soll
@@ -14,21 +15,34 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // currency and network, the total and its test-value mark, the rows of the asset list as the list reads them (the
 // asset's name, network id, symbol and decimals, the network's name or the fiat currency, and the holding's asset id,
 // source, balance, value and state) or the account's own Bitcoin row (balance in sats and its fiat value), and the
-// shown history rows (confirmation, time, amount, direction) with the mark that wallet-api cut the list. No txid, since
-// the offline view opens no transaction. No key, no words, no session token, no address, nothing the user typed.
+// rows of the history list the desk showed, with the mark that wallet-api cut the list: the Bitcoin history
+// (confirmation, time, amount, direction) while that list shows, or the merged history of wallet-api (switch
+// `walletBusinessHistory`) as its rows read on the screen (icon kind, title, date, amounts, direction, state labels)
+// while that list shows, never both. No txid and no history entry id, since the offline view opens no transaction. No
+// key, no words, no session token, no address, nothing the user typed.
 //
 // It lives in this tab's memory while the wallet is open, and passkey-reload.ts keeps one copy on the device for the
 // open wallet only, beside the reload entry (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`),
 // while switches `walletReload` and `walletOfflineView` are on; every removal of the reload entry removes it too.
-export const DISPLAY_VERSION = 1;
+// Version 2: the history names its list (`list`); a copy of version 1 is not shown and is replaced on the next sync.
+export const DISPLAY_VERSION = 2;
 
 // A history row as the list shows it: direction, date from its time, amount and the pending mark.
 export type DisplayHistoryRow = Pick<ShownHistoryRow, 'confirmed' | 'time' | 'netAmount' | 'direction'>;
 
-export interface WalletDisplayHistory {
-  rows: DisplayHistoryRow[];
-  truncated: boolean;
-}
+// A row of the merged history as its list shows it, without the entry id that opens its page.
+export type DisplayBusinessRow = Omit<PasskeyTx, 'txid'>;
+
+export type WalletDisplayHistory =
+  | { list: 'bitcoin'; rows: DisplayHistoryRow[]; truncated: boolean }
+  | { list: 'merged'; rows: DisplayBusinessRow[]; truncated: boolean };
+
+// The history list the desk shows now, as PasskeyBusinessHistory reports it for the session `token`: the Bitcoin
+// history (its fallback), the merged history with the rows it shows, or none (its error).
+export type ShownHistoryList =
+  | { token?: string; list: 'bitcoin' }
+  | { token?: string; list: 'merged'; rows: DisplayBusinessRow[]; truncated: boolean }
+  | { token?: string; list: 'none' };
 
 export interface WalletDisplay {
   v: typeof DISPLAY_VERSION;
@@ -51,6 +65,21 @@ export const OFFLINE_HINT = 'You are offline. Sending, receiving and changes nee
 // The history rows as the list shows them, without anything else wallet-api answered.
 export function displayHistoryRows(rows: PasskeyBitcoinHistoryRow[]): DisplayHistoryRow[] {
   return rows.map(({ confirmed, time, netAmount, direction }) => ({ confirmed, time, netAmount, direction }));
+}
+
+// The rows of the merged history as its list shows them, without the entry id and without empty fields.
+export function displayBusinessRows(rows: PasskeyTx[]): DisplayBusinessRow[] {
+  return rows.map(({ type, title, date, amount, direction, fiatValue, pending, pendingLabel, statusLabel }) => ({
+    type,
+    title,
+    date,
+    amount,
+    direction,
+    fiatValue,
+    ...(pending !== undefined && { pending }),
+    ...(pendingLabel !== undefined && { pendingLabel }),
+    ...(statusLabel !== undefined && { statusLabel }),
+  }));
 }
 
 // The asset rows as the list reads them, without the rest of wallet-api's registry and portfolio records.
@@ -80,7 +109,9 @@ export function isWalletDisplay(value: unknown): value is WalletDisplay {
     typeof display.currency === 'string' &&
     typeof display.network === 'string' &&
     (display.assets === undefined || Array.isArray(display.assets)) &&
-    (display.history === undefined || Array.isArray(display.history.rows)),
+    (display.history === undefined ||
+      ((display.history.list === 'bitcoin' || display.history.list === 'merged') &&
+        Array.isArray(display.history.rows))),
   );
 }
 

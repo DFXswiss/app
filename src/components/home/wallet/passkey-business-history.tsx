@@ -18,6 +18,7 @@ import {
   type DfxLinkState,
 } from './passkey-business';
 import PasskeyDfxLink from './passkey-dfx-link';
+import { displayBusinessRows, type ShownHistoryList } from './passkey-offline';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeyWalletHistory from './passkey-wallet-history';
 
@@ -36,7 +37,14 @@ export function useBusinessClient(): { client?: BusinessHistoryClient; token?: s
   return { client: businessHistoryClient(walletApi), token: open?.token };
 }
 
-type Loaded = { status: 'loaded'; entries: BusinessEntry[]; nextCursor?: string | null; link?: DfxLinkState };
+// `token`: the session whose first page this list is.
+type Loaded = {
+  status: 'loaded';
+  token?: string;
+  entries: BusinessEntry[];
+  nextCursor?: string | null;
+  link?: DfxLinkState;
+};
 
 // The link state of the DFX account, read beside the first page; a package without the call, a failed read or an
 // answer without a known state shows the history without a notice.
@@ -57,15 +65,18 @@ type View = { status: 'loading' } | { status: 'unavailable' } | { status: 'error
 // Every entry opens its detail page; the list keeps the order and the pages wallet-api answers. Without
 // the merged history (switch off here or in wallet-api, or no client yet) it shows `fallback`. A new `reload` (the
 // desk's «Reload data» and its reload after a send) loads the first page again and keeps the shown list until the answer
-// is in.
+// is in. `onShown` tells the desk which list shows (switch walletOfflineView keeps exactly that list): the fallback, the
+// merged rows as the list shows them, or none while the load failed; nothing while the first page loads.
 export default function PasskeyBusinessHistory({
   onOpen,
   fallback,
   reload = 0,
+  onShown,
 }: {
   onOpen: (id: string) => void;
   fallback: JSX.Element;
   reload?: number;
+  onShown?: (shown: ShownHistoryList) => void;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
@@ -95,7 +106,7 @@ export default function PasskeyBusinessHistory({
         if (current !== generation.current) return;
         // A next page asked for while this reload ran belongs to the list this answer replaces: drop it.
         generation.current += 1;
-        setView({ status: 'loaded', entries: page.entries, nextCursor: page.nextCursor, link });
+        setView({ status: 'loaded', token, entries: page.entries, nextCursor: page.nextCursor, link });
       })
       .catch((error: unknown) => {
         if (current !== generation.current) return;
@@ -103,6 +114,21 @@ export default function PasskeyBusinessHistory({
         setView({ status: businessRefusal(error) === 'WalletFeatureDisabled' ? 'unavailable' : 'error' });
       });
   }, [token, available, attempt, reload]);
+
+  // A loaded list names the session of its answer, so a list of the session before never counts for the next one.
+  useEffect(() => {
+    if (!onShown) return;
+    if (!available || view.status === 'unavailable') onShown({ token, list: 'bitcoin' });
+    else if (view.status === 'error') onShown({ token, list: 'none' });
+    else if (view.status === 'loaded') {
+      onShown({
+        token: view.token,
+        list: 'merged',
+        rows: displayBusinessRows(view.entries.map((entry) => businessRow(entry, t, locale))),
+        truncated: Boolean(view.nextCursor),
+      });
+    }
+  }, [available, view, token, locale]);
 
   async function loadMore(cursor: string): Promise<void> {
     const current = generation.current;

@@ -293,7 +293,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   exists: at the start of the app where the reload marker exists, otherwise when the wallet entry (`/wallet` and its
   subpages) loads, before a restore could read it, so a copy left without its entry does not stay and a visitor who
   never opens the wallet loads nothing of it. When it is on, the desk keeps the state it showed after each successful
-  load from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), and while
+  load from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), with the
+  history list the home page shows: the merged history's rows as its list shows them (without their entry ids) while
+  that list shows (`walletBusinessHistory`), the Bitcoin rows while the Bitcoin history shows, and no history while
+  the merged history loads its first page or failed; and while
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing; the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
   reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet gets none
@@ -1058,7 +1061,8 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
 
 5. The wallet works offline with the last state it received from wallet-api, as a display cache only: one entry for
    the open wallet in the IndexedDB store `dfx-wallet`, with exactly what the wallet shows from wallet-api answers and
-   the time of that sync; no key, seed, session token or input of the user. Offline it shows that state read-only with
+   the time of that sync (of the history, only the list that shows: the merged history or the Bitcoin history, never
+   both, and no transaction or entry id); no key, seed, session token or input of the user. Offline it shows that state read-only with
    a visible line `Zuletzt synchronisiert am <date and time>` in every language of the app, and nothing can be
    changed or sent. wallet-api stays the only source of truth: every successful sync replaces the entry, and it is
    deleted on logout and lock and whenever the lock rules or the end of the reload entry close the wallet, so a locked

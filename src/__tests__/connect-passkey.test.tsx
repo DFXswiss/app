@@ -3075,7 +3075,7 @@ describe('ConnectPasskey after a reload', () => {
 // read-only (the display copy passkey-reload.ts keeps beside the reload entry), until a restore opens the wallet or a
 // lock removes the entry.
 describe('ConnectPasskey offline after a reload', () => {
-  const DISPLAY = { v: 1, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+  const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
 
   function setOnline(online: boolean): void {
     Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => online });

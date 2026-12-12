@@ -158,7 +158,7 @@ describe('lockOpenPasskey', () => {
 // Switch walletOfflineView: the offline view of a kept wallet shows the display copy without an open session.
 describe('lockOfflineView', () => {
   const display = {
-    v: 1 as const,
+    v: 2 as const,
     accountId: 'account-1',
     syncedAt: 1,
     currency: 'CHF' as const,

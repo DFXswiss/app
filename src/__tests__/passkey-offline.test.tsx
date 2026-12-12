@@ -13,6 +13,8 @@ const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
 const mockKeepDisplay = jest.fn();
 let mockOwnSession = false;
+// The history calls of wallet-api's merged history (walletBusinessHistory); absent, the desk shows the Bitcoin history.
+let mockBusiness: Record<string, jest.Mock> | undefined;
 const mockClient = {
   bitcoinSend: jest.fn(),
   syncAddresses: jest.fn(),
@@ -27,6 +29,7 @@ jest.mock('@dfx.swiss/react', () => ({
     getPortfolio: (...args: unknown[]) => mockGetPortfolio(...args),
     getPortfolioHistory: (...args: unknown[]) => mockGetPortfolioHistory(...args),
     getAssets: (...args: unknown[]) => mockGetAssets(...args),
+    ...mockBusiness,
   }),
 }));
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -86,6 +89,7 @@ import { getWalletLockReason, setWalletLockReason } from '../components/home/wal
 import {
   DISPLAY_VERSION,
   displayAssetRows,
+  displayBusinessRows,
   displayHistoryRows,
   dropWalletDisplay,
   formatSyncedTime,
@@ -143,9 +147,16 @@ describe('passkey-offline', () => {
 
   it('accepts only a display copy of its own shape and version', () => {
     expect(isWalletDisplay(display())).toBe(true);
-    expect(isWalletDisplay(display({ assets: [], history: { rows: [], truncated: false } }))).toBe(true);
+    expect(isWalletDisplay(display({ assets: [], history: { list: 'bitcoin', rows: [], truncated: false } }))).toBe(
+      true,
+    );
+    expect(isWalletDisplay(display({ history: { list: 'merged', rows: [], truncated: false } }))).toBe(true);
     expect(isWalletDisplay(undefined)).toBe(false);
-    expect(isWalletDisplay({ ...display(), v: 2 })).toBe(false);
+    // Version 1 kept the Bitcoin rows without the name of the list.
+    expect(isWalletDisplay({ ...display(), v: 1, history: { rows: [], truncated: false } })).toBe(false);
+    expect(isWalletDisplay({ ...display(), history: { rows: [], truncated: false } })).toBe(false);
+    expect(isWalletDisplay({ ...display(), history: { list: 'other', rows: [], truncated: false } })).toBe(false);
+    expect(isWalletDisplay({ ...display(), history: { list: 'merged', rows: {} } })).toBe(false);
     expect(isWalletDisplay(display({ accountId: '' }))).toBe(false);
     expect(isWalletDisplay({ ...display(), accountId: 1 })).toBe(false);
     expect(isWalletDisplay({ ...display(), syncedAt: '1' })).toBe(false);
@@ -169,6 +180,28 @@ describe('passkey-offline', () => {
     };
     const [kept] = displayHistoryRows([row]);
     expect(kept).toStrictEqual({ confirmed: true, time: 1, netAmount: 5, direction: 'incoming' });
+  });
+
+  it('keeps of a merged history row only what its list shows, without the entry id', () => {
+    const shown = {
+      type: 'swap' as const,
+      title: 'Swapped',
+      date: '12/1/2026',
+      amount: '−1 BTC / +22 ETH',
+      direction: 'in' as const,
+      fiatValue: '',
+    };
+    expect(
+      displayBusinessRows([
+        { ...shown, txid: 'h1', pending: false, pendingLabel: 'Completed', statusLabel: undefined },
+        { ...shown, txid: 'h2', pending: false, pendingLabel: 'Failed', statusLabel: 'Failed' },
+        { ...shown, txid: 'h3' },
+      ]),
+    ).toStrictEqual([
+      { ...shown, pending: false, pendingLabel: 'Completed' },
+      { ...shown, pending: false, pendingLabel: 'Failed', statusLabel: 'Failed' },
+      shown,
+    ]);
   });
 
   it('keeps of an asset row only what the asset list reads', () => {
@@ -489,7 +522,7 @@ describe('PasskeyDesk offline', () => {
     await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
     const kept = getWalletDisplay();
     expect(kept?.token).toBe('wallet-token');
-    expect(kept?.display).toEqual({
+    expect(kept?.display).toStrictEqual({
       v: DISPLAY_VERSION,
       accountId: 'account-1',
       syncedAt: SYNCED,
@@ -500,6 +533,7 @@ describe('PasskeyDesk offline', () => {
       assets: undefined,
       bitcoin: { sats: '15000', fiat: 12 },
       history: {
+        list: 'bitcoin',
         rows: [{ confirmed: true, time: 1764288000, netAmount: 15000, direction: 'incoming' }],
         truncated: false,
       },
@@ -693,6 +727,192 @@ describe('PasskeyDesk offline', () => {
     expect(kept.total).toBeUndefined();
     expect(kept.assets).toBeUndefined();
     expect(kept.bitcoin?.sats).toBe('15000');
+  });
+
+  // The history list the home page shows decides the history of the copy: the merged history of wallet-api while it
+  // shows (switch walletBusinessHistory), else the Bitcoin history, never a list the wallet does not show.
+  describe('the history list the desk shows', () => {
+    const ENTRY_TIME = '2026-12-01T10:30:00.000Z';
+    const entryDate = new Date(ENTRY_TIME).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+    const getHistory = jest.fn();
+    let businessHistory: boolean;
+
+    function page(nextCursor: string | null = 'cursor-2') {
+      return {
+        entries: [
+          {
+            id: 'entry-id-1',
+            kind: 'swap',
+            state: 'completed',
+            time: ENTRY_TIME,
+            legs: [
+              { assetId: 'bitcoin:BTC', amount: '1', direction: 'out' },
+              { assetId: 'ethereum:ETH', amount: '22', direction: 'in' },
+            ],
+            chainTxIds: [{ networkId: 'bitcoin', txId: 'f'.repeat(64) }],
+          },
+          {
+            id: 'entry-id-2',
+            kind: 'receive',
+            state: 'pending',
+            time: ENTRY_TIME,
+            legs: [{ assetId: 'bitcoin:BTC', amount: '0.5', direction: 'in' }],
+          },
+        ],
+        nextCursor,
+      };
+    }
+
+    const MERGED_ROWS = [
+      {
+        type: 'swap',
+        title: 'Swapped',
+        date: entryDate,
+        amount: '−1 BTC / +22 ETH',
+        direction: 'out',
+        fiatValue: '',
+        pending: false,
+        pendingLabel: 'Completed',
+      },
+      {
+        type: 'receive',
+        title: 'Received',
+        date: entryDate,
+        amount: '+0.5 BTC',
+        direction: 'in',
+        fiatValue: '',
+        pending: true,
+        pendingLabel: 'Pending',
+      },
+    ];
+
+    const BITCOIN_HISTORY = {
+      list: 'bitcoin',
+      rows: [{ confirmed: true, time: 1764288000, netAmount: 15000, direction: 'incoming' }],
+      truncated: false,
+    };
+
+    function kept(history: WalletDisplay['history']): WalletDisplay {
+      return {
+        v: DISPLAY_VERSION,
+        accountId: 'account-1',
+        syncedAt: SYNCED,
+        currency: 'CHF',
+        network: 'regtest',
+        total: 12,
+        testValue: true,
+        assets: undefined,
+        bitcoin: { sats: '15000', fiat: 12 },
+        history,
+      };
+    }
+
+    beforeEach(() => {
+      businessHistory = FeatureFlags.walletBusinessHistory;
+      FeatureFlags.walletBusinessHistory = true;
+      getHistory.mockReset();
+      getHistory.mockResolvedValue(page());
+      mockBusiness = {
+        getHistory,
+        getHistoryEntry: jest.fn(),
+        getHistoryReceipt: jest.fn(),
+        getCoinTrackingExport: jest.fn(),
+      };
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletBusinessHistory = businessHistory;
+      mockBusiness = undefined;
+    });
+
+    it('keeps the merged rows the history shows, without entry ids, and shows them offline read-only', async () => {
+      open();
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.history?.list).toBe('merged'));
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      const copy = kept({ list: 'merged', rows: MERGED_ROWS, truncated: true } as WalletDisplay['history']);
+      expect(getWalletDisplay()?.display).toStrictEqual(copy);
+      expect(mockKeepDisplay).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'wallet-token' }), copy);
+      // Nothing that opens an entry or names a transaction.
+      const stored = JSON.stringify(getWalletDisplay()?.display);
+      expect(stored).not.toContain('entry-id');
+      expect(stored).not.toContain('f'.repeat(64));
+      expect(screen.getByRole('button', { name: /Swapped/ })).toBeInTheDocument();
+
+      setOnline(false);
+      const desk = screen.getByTestId('passkey-offline-desk');
+      expect(within(desk).getByText('Swapped')).toBeInTheDocument();
+      expect(within(desk).getByText('−1 BTC / +22 ETH')).toBeInTheDocument();
+      expect(within(desk).getByText('+0.5 BTC')).toBeInTheDocument();
+      expect(within(desk).getByText('Pending')).toBeInTheDocument();
+      // Not the Bitcoin list, which the wallet did not show; no row opens a page and no export is offered.
+      expect(within(desk).queryByText('Received Bitcoin')).not.toBeInTheDocument();
+      expect(within(desk).queryByRole('button', { name: /Swapped/ })).not.toBeInTheDocument();
+      expect(within(desk).queryByRole('button', { name: /Export/ })).not.toBeInTheDocument();
+    });
+
+    it('keeps no history while the merged history failed, and shows none offline', async () => {
+      getHistory.mockRejectedValue({ statusCode: 500, message: 'Internal' });
+      open();
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      expect(screen.getByText('Could not load transactions.')).toBeInTheDocument();
+      expect(getWalletDisplay()?.display).toStrictEqual(kept(undefined));
+      setOnline(false);
+      const desk = screen.getByTestId('passkey-offline-desk');
+      expect(within(desk).getByText('Not available yet')).toBeInTheDocument();
+      expect(within(desk).queryByText('Received Bitcoin')).not.toBeInTheDocument();
+    });
+
+    it('keeps no history while the first page of the merged history loads', async () => {
+      getHistory.mockReturnValue(new Promise(() => undefined));
+      open();
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      expect(getWalletDisplay()?.display).toStrictEqual(kept(undefined));
+    });
+
+    it('keeps the Bitcoin rows while wallet-api has the merged history off', async () => {
+      getHistory.mockRejectedValue({
+        statusCode: 403,
+        code: 'WalletFeatureDisabled',
+        message: 'WalletFeatureDisabled',
+      });
+      open();
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.history?.list).toBe('bitcoin'));
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      expect(getWalletDisplay()?.display).toStrictEqual(kept(BITCOIN_HISTORY as WalletDisplay['history']));
+      setOnline(false);
+      expect(within(screen.getByTestId('passkey-offline-desk')).getByText('Received Bitcoin')).toBeInTheDocument();
+    });
+
+    it('keeps the Bitcoin rows while the switch walletBusinessHistory is off', async () => {
+      FeatureFlags.walletBusinessHistory = false;
+      open();
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      expect(getHistory).not.toHaveBeenCalled();
+      expect(getWalletDisplay()?.display).toStrictEqual(kept(BITCOIN_HISTORY as WalletDisplay['history']));
+      setOnline(false);
+      const desk = screen.getByTestId('passkey-offline-desk');
+      expect(within(desk).getByText('Received Bitcoin')).toBeInTheDocument();
+      expect(within(desk).queryByText('Swapped')).not.toBeInTheDocument();
+    });
+
+    it('keeps no merged rows of the session before for the next one', async () => {
+      open();
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.history?.list).toBe('merged'));
+      getHistory.mockReturnValue(new Promise(() => undefined));
+      act(() => {
+        setOpenPasskey(undefined);
+      });
+      open({ token: 'second-token' });
+      await waitFor(() => expect(getWalletDisplay()?.token).toBe('second-token'));
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      expect(getWalletDisplay()?.display.history).toBeUndefined();
+    });
   });
 
   it('keeps nothing and shows the desk as before while the switch walletOfflineView is off', async () => {
