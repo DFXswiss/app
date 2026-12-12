@@ -344,7 +344,7 @@ its file is unchanged. The deploy by hand ([When the PRD workflow cannot run](#w
 production rollout as well and needs the same two device approvals before `publish`.
 
 Open point: no tool for the two device approvals exists yet. Without both approvals, Production of this app is not
-rolled out.
+rolled out. Until the tool exists, it is rolled out only by hand, after the two approvals.
 
 ## Pull requests
 
