@@ -496,6 +496,25 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
     expect((await download).suggestedFilename()).toBe('RealUnit_customers_2026-12-01_2026-12-31.csv');
   });
 
+  test('customer export shows the refusal of the API', async ({ page }) => {
+    await installComplianceRoutes(page);
+    await page.route(/\/realunit\/compliance\/customers\/export\?/, (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({ statusCode: 400, message: 'from must not be after to' }),
+      }),
+    );
+    await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
+    await page.getByLabel('From').fill('2026-12-31');
+    await page.getByLabel('Until').fill('2026-12-01');
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+
+    await expect(page.getByRole('alert')).toHaveText('from must not be after to');
+    await expect(page).toHaveScreenshot('realunit-compliance-17-export-refused.png', { fullPage: true });
+  });
+
   test('Screen on a named row opens the Dilisense confirm dialog', async ({ page }) => {
     await installComplianceRoutes(page);
 

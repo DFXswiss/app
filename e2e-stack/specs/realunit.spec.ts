@@ -69,6 +69,7 @@ const STAFF_READS = [
   'realunit/referral/admin/prize-wallet/alerts',
   'realunit/support/counts',
   'realunit/compliance/customers',
+  'realunit/compliance/customers/export?from=2000-01-01&to=2000-01-01',
 ];
 
 const IMPLAUSIBLE_ID = '999999999';
