@@ -144,15 +144,6 @@ export function randomRegtestWif(): { wif: string; privateKeyHex: string; addres
   return { wif, privateKeyHex: privateKeyHex.slice(2), address };
 }
 
-// BIP-32 version bytes of a test-network public extended key (`tpub`), the form an output descriptor carries.
-const TPUB = [0x04, 0x35, 0x87, 0xcf];
-
-/** The account key m/84'/1'/0' of `mnemonic` as a `tpub`: an extended public key that does not tell its script type. */
-export function regtestAccountTpub(mnemonic: string): string {
-  const account = ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'`);
-  return withVersion(account.neuter().extendedKey, TPUB);
-}
-
 // The checksum of an output descriptor (BIP-380), computed here independently of the app and of `@dfx.swiss/wallet`.
 const DESCRIPTOR_INPUT =
   '0123456789()[],\'/*abcdefgh@:$%{}IJKLMNOPQRSTUVWXYZ&+-.;<=>?!^_|~ijklmnopqrstuvwxyzABCDEFGH`#"\\ ';
