@@ -13,11 +13,13 @@
   "walletCreateOnError": true,
   "walletReload": false,
   "walletTradePages": false,
+  "walletFiatValues": false,
   "walletCustomFee": false,
   "walletBtcAmount": false,
   "languageFromAccount": false,
   "walletBitcoinCancel": false,
   "walletPendingInvite": false,
   "staffHardwareKey": false,
+  "optionalMails": false,
   "complianceOrganizationEdit": false
 }

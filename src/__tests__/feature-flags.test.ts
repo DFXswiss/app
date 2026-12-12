@@ -121,12 +121,14 @@ describe('exactFeatureFlags', () => {
       walletCreateOnError: true,
       walletReload: true,
       walletTradePages: false,
+      walletFiatValues: true,
       walletCustomFee: false,
       walletBtcAmount: true,
       languageFromAccount: false,
       walletBitcoinCancel: false,
       walletPendingInvite: true,
       staffHardwareKey: false,
+      optionalMails: true,
       complianceOrganizationEdit: false,
     };
 
@@ -151,12 +153,14 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      walletFiatValues: false,
       walletCustomFee: true,
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
       walletPendingInvite: false,
       staffHardwareKey: true,
+      optionalMails: true,
       complianceOrganizationEdit: true,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -176,12 +180,14 @@ describe('checkedFeatureFlags', () => {
       walletCreateOnError: false,
       walletReload: true,
       walletTradePages: true,
+      walletFiatValues: false,
       walletCustomFee: true,
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
       walletPendingInvite: false,
       staffHardwareKey: true,
+      optionalMails: true,
       complianceOrganizationEdit: true,
     });
     expect(flags).not.toBe(config);
@@ -303,6 +309,11 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletTradePages to true or false',
     ],
     [
+      'a configuration without the walletFiatValues switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletFiatValues').map((name) => [name, true])),
+      'Feature configuration of test does not set walletFiatValues to true or false',
+    ],
+    [
       'a configuration without the BTC amount switch',
       Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletBtcAmount').map((name) => [name, true])),
       'Feature configuration of test does not set walletBtcAmount to true or false',
@@ -329,6 +340,11 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
       },
       'Feature configuration of test does not set walletReload to true or false',
+    ],
+    [
+      'a configuration without the optional e-mails switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'optionalMails').map((name) => [name, true])),
+      'Feature configuration of test does not set optionalMails to true or false',
     ],
     [
       'a switch that is not true or false',
@@ -446,6 +462,7 @@ describe('checkedFeatureFlags', () => {
         hardwareWallets: null,
         walletCreateOnError: true,
         walletReload: true,
+        optionalMails: true,
       },
       'Feature configuration of test does not set hardwareWallets to true or false',
     ],
@@ -485,8 +502,10 @@ describe('checkedFeatureFlags', () => {
         walletCreateOnError: true,
         walletReload: true,
         walletTradePages: true,
+        walletFiatValues: true,
         walletCustomFee: true,
         languageFromAccount: true,
+        optionalMails: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',
