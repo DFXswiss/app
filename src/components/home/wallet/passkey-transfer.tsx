@@ -1275,6 +1275,10 @@ export function PasskeySendPanel({
   const progressStatusRef = useRef(progress?.status);
   loadFeesRef.current = loadFees;
 
+  // Back during submitting can reopen the scanner before the payment ends. Done and send-failed leave the camera stage
+  // like every other way out: the stage change unmounts the recipient field, whose cleanup stops a live camera and,
+  // through the generation checks of its onScan, a camera or QR reader that is still awaited; a paste still awaited is
+  // dropped as well.
   useEffect(() => {
     if (progress?.status === 'done' && progressStatusRef.current === 'submitting') {
       setFeeRate(progress.input.feeRate);

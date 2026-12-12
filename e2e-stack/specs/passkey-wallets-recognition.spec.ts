@@ -1,9 +1,12 @@
 /**
- * Add wallet with content recognition against the real wallet-api (switch walletManagement, on in loc.json): the visitor
+ * Add wallet with content recognition against the real wallet-api (switch walletManagement, on in dev.json): the visitor
  * pastes or types (Enter) what a wallet can be added from, the real `@dfx.swiss/wallet` in the page recognises it on the
  * device, the sheet shows what it recognised, and Add wallet adds it. End to end: the real frontend, wallet-api with its
  * own Postgres and its sync service, and the Bitcoin regtest chain. The device is the Chromium virtual authenticator
  * with PRF (fixtures/passkey-wallet.ts).
+ *
+ * The cases run on the DEV build of the app against wallet-api in its `dev` environment, as passkey-wallets.spec.ts
+ * does (fixtures/further-wallets.ts): wallet-api's `loc` environment keeps `walletManagement` off.
  *
  * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -37,15 +40,20 @@ import {
 import {
   accountWallets,
   carries,
+  FURTHER_WALLETS_BROWSER_ARGS,
+  FURTHER_WALLETS_ENV as ENV,
   newWallet,
   openWallets,
   submitAdd,
   walletAddresses,
   walletRow,
 } from './fixtures/further-wallets';
-import { loginWallet, PASSKEY_PAGE_ORIGIN } from './fixtures/passkey-wallet';
+import { loginWallet } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
+
+// The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /** 12 new random recovery words, made here, independently of the app and of `@dfx.swiss/wallet`. */
 function randomMnemonic(): string {
@@ -72,14 +80,14 @@ async function enter(sheet: Locator, text: string): Promise<void> {
 
 test.describe('Passkey wallet: Add wallet recognises what the visitor brings', () => {
   test.beforeEach(async () => {
-    await setWalletApiReachable(true);
+    await setWalletApiReachable(true, ENV);
     await setPriceMockMode('ok');
   });
 
   test('an address pasted from the clipboard is recognised as watch-only, confirmed and added', async ({ page }) => {
     test.setTimeout(300_000);
-    const { walletAccountId } = await newWallet(page, 'E2E recognise paste');
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PASSKEY_PAGE_ORIGIN });
+    const { walletAccountId, origin } = await newWallet(page, 'E2E recognise paste');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const pasted = await receiverAddress();
     await page.evaluate((text) => navigator.clipboard.writeText(text), `  ${pasted}\n`);
     const sheet = await openAdd(page);
@@ -398,7 +406,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     // A payment to the first BIP-84 (Native SegWit) address of the account, confirmed and synced.
     await payTo(regtestReceiveAddress(mnemonic, 0), 25_000);
     await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await waitForChainTip(await blockCount(), 60_000, ENV);
     const sheet = await openAdd(page);
 
     await enter(sheet, regtestAccountTpub(mnemonic));

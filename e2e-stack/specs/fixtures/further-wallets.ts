@@ -1,8 +1,8 @@
 import { expect, type Page, type Request } from '@playwright/test';
+import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './hosted-wallet';
 import {
   installAuthenticatorWithoutPrf,
   installPrfAuthenticator,
-  openWallet,
   registerPasswordWallet,
   registerWallet,
 } from './passkey-wallet';
@@ -12,7 +12,18 @@ import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
  * The further wallets of the passkey wallet (switch walletManagement) as passkey-wallets.spec.ts and
  * passkey-wallets-recognition.spec.ts reach them: a new passkey wallet, Settings › Manage wallets, the list and what
  * wallet-api stored. Nothing here plants a wallet; the tables are read only.
+ *
+ * Both specs run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003 against
+ * wallet-api in its `dev` environment, as passkey-portfolio.spec.ts does: wallet-api's `loc` environment keeps
+ * `walletManagement` off and has no way to switch it on. The DEV build calls dev.api.dfx.swiss, which only a browser
+ * started with `FURTHER_WALLETS_BROWSER_ARGS` resolves, to tls-edge.
  */
+
+/** The wallet-api of the DEV build: the one environment of the harness with `walletManagement` on. */
+export const FURTHER_WALLETS_ENV = 'dev';
+
+/** The launch arguments a browser of these specs needs, before any of its own (a fake camera). */
+export const FURTHER_WALLETS_BROWSER_ARGS: readonly string[] = HOSTED_RESOLVER_ARGS;
 
 export type AccountWallet = { id: string; kind: string; blockchain: string; descriptor: string | null };
 
@@ -21,6 +32,7 @@ export async function accountWallets(walletAccountId: string): Promise<AccountWa
   return walletDb<AccountWallet>(
     `SELECT id::text, kind, blockchain, descriptor FROM account_wallet WHERE wallet_account_id = $1 ORDER BY created_at`,
     [walletAccountId],
+    FURTHER_WALLETS_ENV,
   );
 }
 
@@ -29,6 +41,7 @@ export async function walletAddresses(walletId: string): Promise<string[]> {
   const rows = await walletDb<{ address: string }>(
     `SELECT address FROM account_wallet_address WHERE wallet_id = $1 ORDER BY chain NULLS FIRST, derivation_index`,
     [walletId],
+    FURTHER_WALLETS_ENV,
   );
   return rows.map((row) => row.address);
 }
@@ -62,28 +75,31 @@ export function walletRow(page: Page, name: string) {
 }
 
 /**
- * A new passkey wallet, every request of the page recorded: with the PRF authenticator, or with `password` a password
- * wallet of a passkey without PRF (with `keepUnlocked`, kept unlocked on this device).
+ * A new passkey wallet on the DEV build, every request of the page recorded: with the PRF authenticator, or with
+ * `password` a password wallet of a passkey without PRF (with `keepUnlocked`, kept unlocked on this device). `origin`
+ * is the page's origin, for example for the clipboard permissions.
  */
 export async function newWallet(
   page: Page,
   name: string,
   password?: string,
   keepUnlocked = false,
-): Promise<{ walletAccountId: string; sent: string[] }> {
+): Promise<{ walletAccountId: string; sent: string[]; origin: string }> {
+  await allowHostedNames(page);
   const device =
     password === undefined ? await installPrfAuthenticator(page) : await installAuthenticatorWithoutPrf(page);
   const sent = recordRequests(page);
-  await openWallet(page);
+  const origin = await ensureLocalBuildPage(FURTHER_WALLETS_ENV);
+  await openWalletAt(page, origin);
   if (password === undefined) await registerWallet(page, name);
   else await registerPasswordWallet(page, name, password, keepUnlocked);
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
-    'wallet-api to store the passkey',
-    () => walletAccountOfCredential(credentialId),
+    'wallet-api in DEV to store the passkey',
+    () => walletAccountOfCredential(credentialId, FURTHER_WALLETS_ENV),
     (row) => row !== undefined,
   );
-  return { walletAccountId: account!.wallet_account_id, sent };
+  return { walletAccountId: account!.wallet_account_id, sent, origin };
 }
 
 /**

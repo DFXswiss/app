@@ -1,15 +1,17 @@
 /**
- * Further wallets of the passkey wallet against the real wallet-api (switch walletManagement, on in loc.json): the
+ * Further wallets of the passkey wallet against the real wallet-api (switch walletManagement, on in dev.json): the
  * wallet list, adding addresses, an extended public key and a private key, and removing a wallet, end to end: the real
  * frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain. The device is the
  * Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
  *
- * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
+ * The cases run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003, whose relying
+ * party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
+ * relying parties"), as passkey-portfolio.spec.ts does: wallet-api's `loc` environment, which the loc app of this
+ * harness uses, keeps `walletManagement` off (every `/v1/wallet/wallets` route answers 403 `WalletFeatureDisabled`)
+ * and has no way to switch it on, while its `dev` environment has it on, as Develop runs it. The first case checks
+ * that before any screen.
  *
- * Needs wallet-api with the `/v1/wallet/wallets` routes (DFXswiss/wallet-api#93): until it is merged, a run names it
- * as the wallet-api override (`-f wallet_api=93`), then the head of wallet-api's develop. Open outside condition:
- * at that head wallet-api's loc environment, which the harness runs, has `walletManagement` off and no switch to turn
- * it on, so these tests cannot pass until wallet-api gives the harness a way to switch the feature on.
+ * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
  *
  * What the tests plant: nothing in wallet-api. The keys and addresses a visitor brings are made here, independently of
  * the app and of `@dfx.swiss/wallet` (fixtures/bip84.ts); payments to them come from the funding wallet of the regtest
@@ -32,15 +34,29 @@ import { expect, test } from './fixtures';
 import { randomRegtestWif, regtestAccountVprv, regtestAccountVpub, regtestReceiveAddress } from './fixtures/bip84';
 import {
   accountWallets,
+  FURTHER_WALLETS_BROWSER_ARGS,
+  FURTHER_WALLETS_ENV as ENV,
   newWallet,
   openWallets,
   submitAdd,
   walletAddresses,
   walletRow,
 } from './fixtures/further-wallets';
+import { countPasskeySignIns, expectDesk, signOutWallet } from './fixtures/passkey-wallet';
 import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
-import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip, walletDb } from './fixtures/wallet-api';
+import {
+  setPriceMockMode,
+  setWalletApiReachable,
+  waitFor,
+  waitForChainTip,
+  walletApiGet,
+  walletDb,
+} from './fixtures/wallet-api';
+
+// The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge
+// (fixtures/further-wallets.ts).
+test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 // Another wallet's recovery words, made here; the camera of the scan describe's browser shows the QR code of its account
 // key. Chromium reads the video when it starts, so the file is written at module load, before that browser launches. The
@@ -81,9 +97,19 @@ async function reopenUntilRowShows(page: Page, name: string, text: string, timeo
 }
 
 test.describe('Passkey wallet: further wallets with wallet-api', () => {
+  // A test that timed out inside a switch of the stack may not have switched it back; every test starts with
+  // wallet-api reachable and the price source answering.
   test.beforeEach(async () => {
-    await setWalletApiReachable(true);
+    await setWalletApiReachable(true, ENV);
     await setPriceMockMode('ok');
+  });
+
+  test('wallet-api in the stack has the further wallets on', async () => {
+    // A wallets route checks its switch before the session (403 WalletFeatureDisabled when off), so without a session
+    // it answers 401 only while the switch is on.
+    const answer = await walletApiGet('/v1/wallet/wallets', ENV);
+    expect(answer.status).toBe(401);
+    expect((answer.body as { code?: string }).code).toBe('SessionRequired');
   });
 
   test('the list shows the passkey wallet, which cannot be removed', async ({ page }) => {
@@ -123,13 +149,14 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     const [{ text }] = await walletDb<{ text: string }>(
       `SELECT row_to_json(w)::text AS text FROM account_wallet w WHERE id = $1`,
       [stored.id],
+      ENV,
     );
     expect(text).not.toContain('Savings watch');
 
     // A payment to the first address shows up as the balance of the wallet, read by the sync service.
     await payTo(first, 30_000);
     await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await waitForChainTip(await blockCount(), 60_000, ENV);
     await reopenUntilRowShows(page, 'Savings watch', '0.0003 BTC');
 
     // The detail of the wallet: watch-only, nothing can be sent. Removing it removes it from wallet-api.
@@ -176,7 +203,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
 
     await payTo(first, 40_000);
     await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await waitForChainTip(await blockCount(), 60_000, ENV);
     await reopenUntilRowShows(page, 'Cold storage', '0.0004 BTC');
   });
 
@@ -283,6 +310,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     const secrets = await walletDb<{ ciphertext: Buffer; purpose: string }>(
       `SELECT ciphertext, purpose FROM encrypted_secret WHERE id = $1`,
       [stored.id],
+      ENV,
     );
     expect(secrets).toHaveLength(1);
     expect(secrets[0].purpose).toBe('private-key');
@@ -298,11 +326,29 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       ).toEqual([]);
     }
 
-    // A reload asks for the passkey (wallet-api's loc environment hands out no reload secret, so nothing is kept).
-    // After a new login the name comes back from the ciphertext, opened with the same passkey on this device.
+    // A reload keeps the open wallet without a passkey sign-in (walletReload is on in dev.json, and wallet-api in
+    // DEV hands out the session's reload secret; passkey-reload.spec.ts). The further wallets are not kept: they need
+    // the passkey's slot key, which only a passkey sign-in gives (CONTRIBUTING.md, "Reload of the passkey wallet"), so
+    // Settings offers no "Manage wallets" in the restored session.
+    const signIns = countPasskeySignIns(page);
+    await page.reload();
+    await expectDesk(page);
+    expect(signIns()).toBe(0);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await expect(settings).toBeVisible();
+    await expect(settings.getByRole('button', { name: /^Manage wallets/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
+
+    // After "Use another passkey" and a new passkey sign-in the name comes back from the ciphertext, opened with the
+    // same passkey on this device.
+    await signOutWallet(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
+    await expectDesk(page);
+    expect(signIns()).toBe(1);
     await openWallets(page);
     await expect(walletRow(page, name)).toBeVisible();
   });
@@ -311,10 +357,14 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
 // The camera of this describe's browser shows the QR code of an account key made here (Chromium's fake camera, a new
 // worker). Add wallet opens the camera at once: the first code it reads is recognised on the device and confirmed.
 test.describe('Passkey wallet: a further wallet read with the camera', () => {
-  test.use({ launchOptions: { args: fakeCameraArgs(writeQrVideo('passkey-wallets-vpub', SCANNED_VPUB)) } });
+  test.use({
+    launchOptions: {
+      args: [...FURTHER_WALLETS_BROWSER_ARGS, ...fakeCameraArgs(writeQrVideo('passkey-wallets-vpub', SCANNED_VPUB))],
+    },
+  });
 
   test.beforeEach(async () => {
-    await setWalletApiReachable(true);
+    await setWalletApiReachable(true, ENV);
     await setPriceMockMode('ok');
   });
 
