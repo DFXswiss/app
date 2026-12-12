@@ -162,9 +162,11 @@ and visual tests build with `loc.json` and test a feature in the state it has th
 `stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request. The
 exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
 with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
-`walletPortfolio` on, and `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
-(and wallet-api's `sessionReloadSecret`, on in its `dev` environment). A pull request that changes `stg.json` or
-`dev.json` changes those cases with it where the switch matters to them.
+`walletPortfolio` on, `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
+(and wallet-api's `sessionReloadSecret`, on in its `dev` environment), and `e2e-stack/specs/passkey-wallets.spec.ts`
+with `dev.json`, where it needs `walletManagement` on and expects a reload to keep the wallet without its further
+wallets (`walletReload` on). A pull request that changes `stg.json` or `dev.json` changes those cases with it where the
+switch matters to them.
 
 #### The DFX feature configuration model
 
@@ -2013,7 +2015,8 @@ therefore gets its real test in this harness like any other website function
 (`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
 the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
-network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`,
+network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
+also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts` and `passkey-wallets.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
