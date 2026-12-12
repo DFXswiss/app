@@ -41,6 +41,11 @@ import { AbortError } from '../util/abort-error';
 const popupClosed = { success: false, error: { message: 'Popup closed', code: 'Method_Interrupted' } };
 const failure = (message: string, code: string) => ({ success: false, error: { message, code } });
 
+// Connect 10's own errors (connect-common lib/constants/errors.js): `emitClosed` in popup/abstract.js answers a call
+// whose Suite Web popup the user closed with `{ success: false, error: TypedError('Method_Interrupted') }`, an Error
+// instance, and `serializeError` gives an error without a code the code `Failure_UnknownCode`.
+const { TypedError } = jest.requireActual('@trezor/connect-common/lib/constants/errors.js');
+
 const manifest = {
   appName: 'DFX Services',
   email: 'support@dfx.swiss',
@@ -84,8 +89,28 @@ describe('isUserCancel', () => {
     ['a cancel on the device', { message: 'Action cancelled by user', code: 'Failure_ActionCancelled' }],
     ['a refused permission without a code', { message: 'Permissions not granted' }],
     ['a cancel without a code', { message: 'Cancelled' }],
+    // #1850's cases in Connect 10 terms
+    ['a closed popup with the popup event text', { message: 'popup-closed', code: 'Method_Interrupted' }],
+    ['a refused permission with the unknown code', { message: 'Permissions not granted', code: 'Failure_UnknownCode' }],
+    ['a cancel text with the unknown code', { message: 'Cancelled', code: 'Failure_UnknownCode' }],
   ])('treats %s as a cancel', (_case, error) => {
     expect(isUserCancel(error)).toBe(true);
+  });
+
+  it.each(['Method_Interrupted', 'Method_PermissionsNotGranted', 'Method_Cancel'])(
+    "treats Connect 10's own %s error with its own text as a cancel",
+    (code) => {
+      const error = TypedError(code);
+
+      expect(error).toBeInstanceOf(Error);
+      expect(isUserCancel(error)).toBe(true);
+    },
+  );
+
+  it("keeps Connect 10's own errors of a failed popup or a missing Suite as errors", () => {
+    for (const code of ['Handshake_Error', 'Desktop_ConnectionMissing', 'Browser_LocalNetworkPermissionMissing']) {
+      expect(isUserCancel(TypedError(code))).toBe(false);
+    }
   });
 
   it.each([
@@ -201,6 +226,32 @@ describe('useTrezor', () => {
 
       await expect(trezor().connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT)).rejects.toBeInstanceOf(
         AbortError,
+      );
+    });
+
+    it.each([
+      [
+        'a closed Suite Web popup, answered with the Connect 10 error',
+        { success: false, error: TypedError('Method_Interrupted') },
+      ],
+      ['a cancel in Suite', failure('Canceled', 'Method_Cancel')],
+      ['a refused permission with the unknown code', failure('Permissions not granted', 'Failure_UnknownCode')],
+    ])('cancels on %s', async (_case, answer) => {
+      mockGetAddress.mockResolvedValue(answer);
+
+      const error = await trezor()
+        .connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT)
+        .catch((e) => e);
+
+      expect(error).toBeInstanceOf(AbortError);
+      expect(error.message).toBe('User cancelled');
+    });
+
+    it('fails with the message of a Connect 10 error that is no cancel', async () => {
+      mockGetAddress.mockResolvedValue({ success: false, error: TypedError('Desktop_ConnectionMissing') });
+
+      await expect(trezor().connect(WalletType.TREZOR_BTC, BitcoinAddressType.NATIVE_SEGWIT)).rejects.toThrow(
+        'Trezor not connected: Unable to establish connection with Suite',
       );
     });
 
