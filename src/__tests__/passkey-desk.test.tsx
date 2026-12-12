@@ -925,7 +925,7 @@ describe('PasskeyDesk', () => {
       fiat?: {
         currency: string;
         blockchain?: string;
-        load?: (sats: string, currency: string, blockchain?: string) => Promise<{ value: string }>;
+        load: (sats: string, currency: string, blockchain?: string) => Promise<{ value: string }>;
       };
     };
 
@@ -966,23 +966,9 @@ describe('PasskeyDesk', () => {
       expect(props.fiat?.currency).toBe('EUR');
       // The blockchain the page names to wallet-api for its other calls (a regtest wallet here).
       expect(props.fiat?.blockchain).toBe('BitcoinRegtest');
-      await expect(props.fiat?.load?.('150000', 'eur', 'BitcoinRegtest')).resolves.toEqual({ value: '12.34' });
+      await expect(props.fiat?.load('150000', 'eur', 'BitcoinRegtest')).resolves.toEqual({ value: '12.34' });
       expect(getBtcValue).toHaveBeenCalledWith('150000', 'eur', 'BitcoinRegtest');
       expect(await reviewOfPayment()).toMatchObject({ amount: '100', fee: '141', fiat });
-    });
-
-    it('on with a client without the value route: no request, the review still has the values of prepare', async () => {
-      FeatureFlags.walletFiatValues = true;
-      const base = mockUseWalletApi.getMockImplementation() as (token?: string) => Record<string, unknown>;
-      mockUseWalletApi.mockImplementation((token?: string) => {
-        const { getBtcValue: _none, ...rest } = base(token);
-        return rest;
-      });
-      open();
-      await renderDesk({}, '/wallet/send');
-      const props = mockSendPanel.mock.calls.at(-1)?.[0] as FiatPanelProps;
-      expect(props.fiat).toEqual({ currency: 'CHF', load: undefined, blockchain: 'BitcoinRegtest' });
-      expect(await reviewOfPayment()).toMatchObject({ fiat });
     });
 
     it('off: no fiat for the send page, no request, and the review without the values of prepare', async () => {

@@ -11,6 +11,8 @@ export const OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], string> = 
   confirmed: 'Confirmed',
   rejected: 'Refused by the Bitcoin network',
   failed: 'Could not be sent',
+  // A cancelling replacement of the payment is in a block, so the payment itself never will be.
+  replaced: 'Cancelled',
 };
 
 // The payments wallet-api still sends, or that ended without reaching the chain in the last days. A confirmed payment

@@ -1,3 +1,10 @@
+import type {
+  WalletBitcoinBlockchain,
+  WalletBitcoinPrepare,
+  WalletBitcoinPrepareFiat,
+  WalletBtcValue,
+  WalletFiatCurrency,
+} from '@dfx.swiss/core';
 import { useEffect, useRef, useState } from 'react';
 import { fiatKey, formatMoney, type WalletCurrency } from './passkey-price';
 
@@ -13,11 +20,8 @@ export const FIAT_VALUE_DEBOUNCE_MS = 300;
 // 21 million BTC in sats: wallet-api values no more, so a larger amount is not asked for.
 const MAX_SATS = '2100000000000000';
 
-// wallet-api's answer of the value route, as far as the send flow reads it.
-export interface FiatValueAnswer {
-  value: string;
-  testValue?: boolean;
-}
+// wallet-api's answer of the value route (`WalletBtcValue`), as far as the send flow reads it.
+export type FiatValueAnswer = Pick<WalletBtcValue, 'value'> & Partial<Pick<WalletBtcValue, 'testValue'>>;
 
 // A value the send page shows: the decimal value and whether wallet-api marked it as a test value.
 export interface ShownFiatValue {
@@ -25,12 +29,12 @@ export interface ShownFiatValue {
   testValue: boolean;
 }
 
-// The value of whole sats of `blockchain` in the display currency; rejects for any failure (403 while wallet-api has
-// the feature off, 503 without a price, a lost answer).
+// The value of whole sats of `blockchain` in the display currency (`getBtcValue` of useWalletApi); rejects for any
+// failure (403 while wallet-api has the feature off, 503 without a price, a lost answer).
 export type LoadFiatValue = (
   sats: string,
-  currency: 'chf' | 'eur' | 'usd',
-  blockchain: string | undefined,
+  currency: WalletFiatCurrency,
+  blockchain: WalletBitcoinBlockchain | undefined,
 ) => Promise<FiatValueAnswer>;
 
 // What the send page needs for fiat values: the display currency (Settings → Display), the value route and the
@@ -38,31 +42,21 @@ export type LoadFiatValue = (
 // walletFiatValues is off: the page then shows no fiat value and asks wallet-api for none.
 export interface SendFiat {
   currency: WalletCurrency;
-  // Absent with a client that has no value route yet (@dfx.swiss/react before DFXswiss/packages#330): the amount step
-  // then shows no value, while review and confirmation still show the values of the prepare answer.
-  load?: LoadFiatValue;
-  blockchain?: string;
+  load: LoadFiatValue;
+  blockchain?: WalletBitcoinBlockchain;
 }
 
-// The value route of the wallet-api client (`getBtcValue` of useWalletApi), when the installed client has one.
-export function fiatValueLoader(api: object): LoadFiatValue | undefined {
-  const getBtcValue = (api as { getBtcValue?: unknown }).getBtcValue;
-  return typeof getBtcValue === 'function' ? (getBtcValue as LoadFiatValue) : undefined;
-}
+// `fiat` of wallet-api's prepare answer: the values of the amount and the fee in each currency with a stored price,
+// `sourceTime` and `stale` of the oldest price, and `testValue` on a test network.
+export type PrepareFiat = WalletBitcoinPrepareFiat;
 
 // The review with wallet-api's values of the prepared payment (`fiat` of the prepare answer), when it sent some.
-export function withPrepareFiat<T extends object>(review: T, prepare: object): T & { fiat?: PrepareFiat } {
-  const fiat = prepareFiat(prepare);
-  return fiat ? { ...review, fiat } : review;
+export function withPrepareFiat<T extends object>(
+  review: T,
+  prepare: Pick<WalletBitcoinPrepare, 'fiat'>,
+): T & { fiat?: PrepareFiat } {
+  return prepare.fiat ? { ...review, fiat: prepare.fiat } : review;
 }
-
-// `fiat` of wallet-api's prepare answer: the values of the amount and the fee in each currency with a stored price, and
-// `testValue` on a test network.
-export type PrepareFiat = Partial<Record<'chf' | 'eur' | 'usd', { amount: string; fee: string }>> & {
-  sourceTime?: string;
-  stale?: boolean;
-  testValue?: boolean;
-};
 
 // Whole sats wallet-api can value: a decimal string without leading zeros, at most 21 million BTC.
 export function valuableSats(sats: string | undefined): string | undefined {
@@ -83,13 +77,7 @@ export function reviewFiat(
   currency: WalletCurrency,
 ): { amount: string; fee: string; testValue: boolean } | undefined {
   const values = fiat?.[fiatKey(currency)];
-  return values ? { ...values, testValue: (fiat as PrepareFiat).testValue === true } : undefined;
-}
-
-// The `fiat` of the prepare answer the SDK verified (`prepared.prepare`, passed through unchanged by BitcoinSend).
-export function prepareFiat(prepare: object): PrepareFiat | undefined {
-  const fiat = (prepare as { fiat?: unknown }).fiat;
-  return typeof fiat === 'object' && fiat !== null ? (fiat as PrepareFiat) : undefined;
+  return values ? { amount: values.amount, fee: values.fee, testValue: fiat?.testValue === true } : undefined;
 }
 
 // The value of `sats` in the display currency for the amount step: asked FIAT_VALUE_DEBOUNCE_MS after the amount
@@ -100,7 +88,7 @@ export function useFiatValue(fiat: SendFiat | undefined, sats: string | undefine
   // The page builds `load` anew on every render; only the amount, the currency and the blockchain start a request.
   const loadRef = useRef(fiat?.load);
   loadRef.current = fiat?.load;
-  const asked = fiat?.load ? valuableSats(sats) : undefined;
+  const asked = fiat ? valuableSats(sats) : undefined;
   const key =
     fiat === undefined || asked === undefined
       ? undefined
@@ -108,7 +96,7 @@ export function useFiatValue(fiat: SendFiat | undefined, sats: string | undefine
 
   useEffect(() => {
     if (key === undefined) return undefined;
-    const [amount, currency, blockchain] = JSON.parse(key) as [string, 'chf' | 'eur' | 'usd', string | null];
+    const [amount, currency, blockchain] = JSON.parse(key) as [string, WalletFiatCurrency, WalletBitcoinBlockchain | null];
     let current = true;
     const timer = setTimeout(() => {
       (loadRef.current as LoadFiatValue)(amount, currency, blockchain ?? undefined).then(

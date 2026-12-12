@@ -251,7 +251,7 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   request to `GET /v1/wallet/prices/btc/value`, and the review keeps no `fiat` of the prepare answer;
   `src/__tests__/passkey-fiat-value.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions. When the
   app has it on and wallet-api has `fiatValues` off, the value route answers 403 and prepare sends no `fiat`, so nothing
-  is shown; the amount step asks only with a `@dfx.swiss/react` that has `getBtcValue`.
+  is shown.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

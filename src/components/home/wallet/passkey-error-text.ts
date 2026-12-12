@@ -144,9 +144,6 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PrepareNotFound: PASSKEY_ERROR_OUTCOME_UNKNOWN,
   PrepareRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   PrfResultsRefused: null,
-  // No longer answered by wallet-api (it became PricesNotSynced), still listed in @dfx.swiss/core's WalletApiErrorCode:
-  // the price history has no source, so this part of the wallet is not there.
-  PriceSourceNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
   PricesNotSynced: PASSKEY_ERROR_SYNCING,
   PsbtTooLarge: PASSKEY_ERROR_TOO_MANY_INPUTS,
   RegistrationRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -248,16 +245,31 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WalletNotFound: null,
   WalletPaymentPending: null,
   WalletSeedExists: null,
+  // Listed by @dfx.swiss/core 1.0.0-beta.13. A custom fee rate outside wallet-api's bounds (feature customFeeRate) and
+  // the cancel of a sent payment (feature bitcoinCancel): this app sends neither yet; their own texts come with those
+  // changes. Until then the general sentence shows and the code goes to the diagnostic.
+  FeeRateOutOfRange: null,
+  CancelNotAffordable: null,
+  CancelPending: null,
+  PaymentCancelled: null,
+  PaymentConfirmed: null,
+  PaymentHasDescendants: null,
+  PaymentNotBroadcast: null,
+  PaymentNotCancellable: null,
+  PaymentNotFound: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.11 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.0.0-beta.19 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
 export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   'amount-below-dust': PASSKEY_ERROR_DUST,
   'async-key-use': null,
+  // The check of a prepared cancel of a sent payment (1.0.0-beta.19, feature bitcoinCancel): this app cancels no
+  // payment yet, so only an app error reaches it; the general sentence shows and the code goes to the diagnostic.
+  'cancel-mismatch': null,
   'ceremony-cancelled': PASSKEY_ERROR_NOT_CONFIRMED,
   'ceremony-superseded': PASSKEY_ERROR_NOT_CONFIRMED,
   'chain-unavailable': PASSKEY_ERROR_UNAVAILABLE,

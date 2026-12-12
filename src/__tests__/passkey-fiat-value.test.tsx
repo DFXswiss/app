@@ -21,9 +21,7 @@ jest.mock('react-qr-code', () => ({ __esModule: true, default: () => <svg data-t
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import {
   FIAT_VALUE_DEBOUNCE_MS,
-  fiatValueLoader,
   formatFiatValue,
-  prepareFiat,
   reviewFiat,
   valuableSats,
   withPrepareFiat,
@@ -48,6 +46,7 @@ const FIAT = {
   eur: { amount: '11.67', fee: '0.11' },
   sourceTime: '2026-12-11T12:00:00.000Z',
   stale: false,
+  testValue: false,
 };
 const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate: 4, change: 84859, fiat: FIAT };
 
@@ -90,21 +89,10 @@ describe('the fiat value helpers', () => {
     expect(reviewFiat(undefined, 'EUR')).toBeUndefined();
   });
 
-  it('takes fiat of the prepare answer only as an object, and adds it to the review only when present', () => {
-    expect(prepareFiat({ fiat: FIAT })).toBe(FIAT);
-    expect(prepareFiat({})).toBeUndefined();
-    expect(prepareFiat({ fiat: null })).toBeUndefined();
-    expect(prepareFiat({ fiat: '12.34' })).toBeUndefined();
+  it('adds fiat of the prepare answer to the review only when wallet-api sent it', () => {
     const review = { amount: '1' };
     expect(withPrepareFiat(review, { fiat: FIAT })).toEqual({ amount: '1', fiat: FIAT });
     expect(withPrepareFiat(review, {})).toBe(review);
-  });
-
-  it('uses the value route of the wallet-api client only where the installed client has one', () => {
-    const getBtcValue = jest.fn();
-    expect(fiatValueLoader({ getBtcValue })).toBe(getBtcValue);
-    expect(fiatValueLoader({})).toBeUndefined();
-    expect(fiatValueLoader({ getBtcValue: 'no' })).toBeUndefined();
   });
 });
 
@@ -262,14 +250,7 @@ describe('fiat values in the send flow', () => {
     expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
   });
 
-  it('asks nothing without a value route, and shows nothing without the switch', async () => {
-    const view = await renderPanel({ currency: 'CHF' });
-    enterAddress();
-    typeAmount('15000');
-    await wait(FIAT_VALUE_DEBOUNCE_MS);
-    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
-    view.unmount();
-
+  it('shows nothing without the switch', async () => {
     await renderPanel(undefined);
     enterAddress();
     typeAmount('15000');

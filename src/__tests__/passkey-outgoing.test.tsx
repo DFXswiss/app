@@ -44,7 +44,7 @@ describe('PasskeyOutgoing', () => {
     render(
       <PasskeyOutgoing
         unresolved={payment('q', 'queued')}
-        outgoing={[payment('b', 'broadcast'), payment('f', 'failed')]}
+        outgoing={[payment('b', 'broadcast'), payment('f', 'failed'), payment('x', 'replaced')]}
         onOpen={onOpen}
       />,
     );
@@ -54,6 +54,7 @@ describe('PasskeyOutgoing', () => {
       '«Being sent»',
       '«Sent, waiting for confirmation»',
       '«Could not be sent»',
+      '«Cancelled»',
     ]);
     expect(rows[0]).toHaveTextContent('-0.00005 BTC');
     expect(rows[0]).toHaveTextContent('bcrt1qdddd…dddddddd');
