@@ -73,15 +73,25 @@ const run = (id, extra = {}) => ({
   ...extra,
 });
 const job = (name, conclusion = 'success') => ({ name, conclusion });
+// The run names (display_title) of full-stack-e2e.yml and pr-review-bot.yml, and the summary job name of
+// full-stack-e2e.yml, as their run-name and job name templates make them.
+export const stackTitle = ({ branch = 'staging', app = '-', walletApi = '-', frontApi = '-', backend = '-' } = {}) =>
+  `Full-stack E2E (branch ${branch}, app ${app}, wallet-api ${walletApi}, front-api ${frontApi}, backend ${backend})`;
+export const stackJob = ({ branch = 'staging', app = HEAD, api = 'a'.repeat(40) } = {}) =>
+  `Full-stack E2E (branch ${branch}, app ${app}, api ${api}, wallet-api ${'b'.repeat(40)}, front-api ${'e'.repeat(40)})`;
+export const botTitle = (number = PR, base = 'main') => `PR Review Bot #${number} into ${base}`;
+const TITLES = { 'full-stack-e2e.yml': stackTitle(), 'pr-review-bot.yml': botTitle() };
 
 // A world in which the gate passes; each case changes one part.
 export function passingWorld() {
   return {
     list: [{ number: PR, head: { ref: 'staging', repo: { full_name: REPO } } }],
     pull: { state: 'open', base: { ref: 'main' }, head: { ref: 'staging', sha: HEAD, repo: { full_name: REPO } } },
-    runs: Object.fromEntries(HEAVY.map((file, index) => [file, [run(100 + index)]])),
+    runs: Object.fromEntries(
+      HEAVY.map((file, index) => [file, [run(100 + index, { display_title: TITLES[file] ?? `${file} run` })]]),
+    ),
     jobs: {
-      100: [job('Resolve heads'), job('Shard 1'), job(`Full-stack E2E (app ${HEAD})`)],
+      100: [job('Resolve heads'), job('Shard 1'), job(stackJob())],
       101: [job('Visual shard 1/10'), job('Visual regression')],
       102: [job('Analyze (actions)'), job('Analyze (javascript-typescript)')],
       103: [job('review')],
@@ -169,8 +179,14 @@ export function runScript(script, world, env = {}) {
   return { status: result.status, statuses, requests, outputs, out: result.stdout + result.stderr };
 }
 
-export const runGate = (world, { number = String(PR), event = 'issue_comment', script = gateScript() } = {}) =>
-  runScript(script, world, { NUMBER: number, EVENT: event, RECORDERS: world.recorders });
+// PR_HEAD is the event's head on a pull_request event (by default the pull request's head) and empty otherwise.
+export const runGate = (world, { number = String(PR), event = 'issue_comment', prHead, script = gateScript() } = {}) =>
+  runScript(script, world, {
+    NUMBER: number,
+    EVENT: event,
+    PR_HEAD: prHead ?? (event === 'pull_request' ? world.pull.head.sha : ''),
+    RECORDERS: world.recorders,
+  });
 
 const change = (edit) => {
   const world = passingWorld();
@@ -235,22 +251,98 @@ export const CASES = [
   },
   {
     name: 'a full-stack run of another app commit fails',
-    world: withJobs(100, [job('Resolve heads'), job(`Full-stack E2E (app ${OLD})`)]),
+    world: withJobs(100, [job('Resolve heads'), job(stackJob({ app: OLD }))]),
+    final: 'failure',
+    missing: 'full-stack-e2e.yml',
+  },
+  {
+    name: 'a full-stack run whose summary job names another branch fails',
+    world: withJobs(100, [job('Resolve heads'), job(stackJob({ branch: 'develop' }))]),
+    final: 'failure',
+    missing: 'full-stack-e2e.yml',
+  },
+  {
+    name: 'a full-stack run with the old summary job name fails',
+    world: withJobs(100, [job('Resolve heads'), job(`Full-stack E2E (app ${HEAD})`)]),
     final: 'failure',
     missing: 'full-stack-e2e.yml',
   },
   {
     name: 'a full-stack run whose summary job failed fails',
-    world: withJobs(100, [job('Resolve heads'), job(`Full-stack E2E (app ${HEAD})`, 'failure')]),
+    world: withJobs(100, [job('Resolve heads'), job(stackJob(), 'failure')]),
     final: 'failure',
+  },
+  ...[
+    ['on branch develop', { branch: 'develop' }],
+    ['on branch main', { branch: 'main' }],
+    ['with a wallet-api override', { walletApi: '107' }],
+    ['with a front-api override', { frontApi: 'f'.repeat(40) }],
+    ['with a backend override', { backend: 'develop' }],
+    ['with an app override of another commit', { app: OLD }],
+    ['with an app override of a pull request', { app: '1953' }],
+    ['with an app override of a branch', { app: 'staging' }],
+  ].map(([what, title]) => ({
+    name: `a full-stack run ${what} fails, whatever its summary job says`,
+    world: withRun('full-stack-e2e.yml', [run(100, { display_title: stackTitle(title) })]),
+    final: 'failure',
+    missing: 'full-stack-e2e.yml',
+  })),
+  {
+    name: 'a full-stack run without a run name fails',
+    world: withRun('full-stack-e2e.yml', [run(100)]),
+    final: 'failure',
+    missing: 'full-stack-e2e.yml',
+  },
+  {
+    name: 'a full-stack run with the app override = this head passes',
+    world: withRun('full-stack-e2e.yml', [run(100, { display_title: stackTitle({ app: HEAD }) })]),
+    final: 'success',
   },
   {
     name: 'a second successful full-stack run of the head passes',
     world: change((w) => {
-      w.runs['full-stack-e2e.yml'] = [run(100), run(200)];
-      w.jobs[100] = [job(`Full-stack E2E (app ${OLD})`)];
-      w.jobs[200] = [job('Resolve heads'), job(`Full-stack E2E (app ${HEAD})`)];
+      w.runs['full-stack-e2e.yml'] = [
+        run(100, { display_title: stackTitle() }),
+        run(200, { display_title: stackTitle() }),
+      ];
+      w.jobs[100] = [job(stackJob({ app: OLD }))];
+      w.jobs[200] = [job('Resolve heads'), job(stackJob())];
     }),
+    final: 'success',
+  },
+  ...[
+    ['for another pull request', botTitle(1865)],
+    ['into develop', botTitle(PR, 'develop')],
+    ['into staging', botTitle(PR, 'staging')],
+    ['without a run name', undefined],
+    ['named only by the workflow', 'PR Review Bot'],
+  ].map(([what, title]) => ({
+    name: `a review bot run ${what} fails`,
+    world: withRun('pr-review-bot.yml', [run(103, title === undefined ? {} : { display_title: title })]),
+    final: 'failure',
+    missing: 'pr-review-bot.yml',
+  })),
+  {
+    name: 'on a pull_request event a head that moved since the event fails the job without a status',
+    world: passingWorld(),
+    event: 'pull_request',
+    prHead: OLD,
+    final: 'none',
+    exit: 1,
+  },
+  {
+    name: 'on a pull_request event without the event head the job fails without a status',
+    world: passingWorld(),
+    event: 'pull_request',
+    prHead: '',
+    final: 'none',
+    exit: 1,
+  },
+  {
+    name: 'on another event the event head is not compared',
+    world: passingWorld(),
+    event: 'schedule',
+    prHead: OLD,
     final: 'success',
   },
   {
@@ -474,7 +566,12 @@ export const CASES = [
 
 // Whether a case holds for a script, with the reason when it does not.
 export function check(c, script) {
-  const got = runGate(c.world, { number: c.number ?? String(PR), event: c.event ?? 'issue_comment', script });
+  const got = runGate(c.world, {
+    number: c.number ?? String(PR),
+    event: c.event ?? 'issue_comment',
+    prHead: c.prHead,
+    script,
+  });
   const expectedExit = c.exit ?? 0;
   const problems = [];
   if (got.status !== expectedExit) problems.push(`exit ${got.status}, expected ${expectedExit}`);
@@ -567,6 +664,49 @@ test('release gate: it starts no workflow, checks out nothing and reads the reco
   assert.equal(workflow.jobs.evaluate.steps.length, 1);
 });
 
+// The run names and the summary job name the gate reads come from these templates; the release gates of the other
+// repositories read the same run (also through the log line of "Resolve heads", which stays as it is).
+const readWorkflowFile = (file) => fs.readFileSync(new URL(`.github/workflows/${file}`, root), 'utf8');
+const render = (template, values) =>
+  template.replace(/\$\{\{\s*([\w.]+)(?:\s*\|\|\s*'-')?\s*\}\}/g, (_m, name) => values[name] || '-');
+
+test('release gate: the run names and the summary job it reads are those of the heavy workflows', () => {
+  const stackText = readWorkflowFile('full-stack-e2e.yml');
+  const stack = parse(stackText);
+  assert.equal(
+    stack['run-name'],
+    "Full-stack E2E (branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})",
+  );
+  assert.equal(
+    stack.jobs.result.name,
+    'Full-stack E2E (branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})',
+  );
+  assert.ok(
+    stackText.includes(
+      'echo "Branch ${BRANCH}: app ${app}, API ${api}, wallet-api ${wallet_api}, front-api ${front_api}"',
+    ),
+    'the log line of Resolve heads stays as it is',
+  );
+  assert.equal(render(stack['run-name'], { 'inputs.branch': 'staging' }), stackTitle());
+  assert.equal(
+    render(stack['run-name'], { 'inputs.branch': 'staging', 'inputs.app': HEAD }),
+    stackTitle({ app: HEAD }),
+  );
+  assert.equal(
+    render(stack.jobs.result.name, {
+      'needs.heads.outputs.branch': 'staging',
+      'needs.heads.outputs.app': HEAD,
+      'needs.heads.outputs.api': 'a'.repeat(40),
+      'needs.heads.outputs.wallet_api': 'b'.repeat(40),
+      'needs.heads.outputs.front_api': 'e'.repeat(40),
+    }),
+    stackJob(),
+  );
+  const bot = parse(readWorkflowFile('pr-review-bot.yml'));
+  assert.equal(bot['run-name'], 'PR Review Bot #${{ inputs.pr_number }} into ${{ inputs.base_ref }}');
+  assert.equal(render(bot['run-name'], { 'inputs.pr_number': String(PR), 'inputs.base_ref': 'main' }), botTitle());
+});
+
 // Each mutation removes or widens one condition of the job evaluate; at least one case must fail on it.
 export const MUTATIONS = [
   ...HEAVY.map((file) => [
@@ -575,6 +715,19 @@ export const MUTATIONS = [
     `heavy='${HEAVY.filter((f) => f !== file).join(' ')}'`,
   ]),
   ['the app commit of the full-stack run', `if [ "$file" = 'full-stack-e2e.yml' ] && ! jq`, 'if false && ! jq'],
+  [
+    'the branch in the summary job of the full-stack run',
+    '.name | startswith($prefix)',
+    '.name | contains($prefix | sub("^Full-stack E2E \\\\(branch staging, "; ""))',
+  ],
+  ['the run names of the full-stack run', 'full-stack-e2e.yml)\n', 'full-stack-e2e-unknown.yml)\n'],
+  ['the run name of the review bot', 'pr-review-bot.yml) titles=', 'pr-review-bot-unknown.yml) titles='],
+  ['the run name filter', ' and ($titles == null or (.display_title as $t | $titles | any(.[]; . == $t)))', ''],
+  [
+    'the head of a pull_request event',
+    `if [ "$EVENT" = 'pull_request' ] && [ "$head" != "\${PR_HEAD:-}" ]; then`,
+    'if false; then',
+  ],
   [
     'the skipped jobs',
     'all(.jobs[]; .conclusion == "success")',

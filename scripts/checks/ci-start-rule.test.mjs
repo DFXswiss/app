@@ -2331,6 +2331,7 @@ function releaseGateProblems(workflow, fail) {
     REPO: 'github.repository',
     NUMBER: 'matrix.number',
     EVENT: 'github.event_name',
+    PR_HEAD: 'github.event.pull_request.head.sha',
     RECORDERS: 'vars.A38_RELEASE_RECORDERS',
   };
   for (const [key, value] of Object.entries(expectedEnv)) {

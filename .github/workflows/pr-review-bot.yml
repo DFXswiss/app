@@ -1,4 +1,7 @@
 name: PR Review Bot
+# The run name says which pull request and base the run reviewed: the release gate into main (release-gate-main.yml)
+# counts only a run named `PR Review Bot #<release pull request> into main`.
+run-name: 'PR Review Bot #${{ inputs.pr_number }} into ${{ inputs.base_ref }}'
 
 # A heavy suite under the CI start rule (CONTRIBUTING.md, "CI start rule"): it starts only by hand,
 # never on a pull request, push, label or ready for review. Start it on the branch of the pull request:

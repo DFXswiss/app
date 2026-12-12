@@ -1764,7 +1764,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   its PR CI run; every heavy suite, each started by hand by a person on `staging` while `staging` is at that head:
 
   ```sh
-  gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging -f app=staging
+  gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging
   gh workflow run visual.yml --repo DFXswiss/app --ref staging
   gh workflow run codeql.yml --repo DFXswiss/app --ref staging
   gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref staging -f pr_number=<release pull request> -f base_ref=main
@@ -1797,9 +1797,13 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
 - **Enforced by** the workflow `release-gate-main.yml`. It sets the commit status `Release gate (main)` on the head of
   the release pull request: `success` only when, for exactly that head, every heavy suite of stage 3 has a successful
   run started by hand in which every job succeeded (a skipped job is no evidence, and no heavy suite of this repository
-  has a skip it proves legitimate; for the full-stack E2E also its job `Full-stack E2E (app <head>)`), and a release
-  review record and a Cloudflare security review record count as passed; `failure` naming what is missing otherwise;
-  `pending` while it judges or after an error. On a `pull_request` event a failing gate also fails its job. It judges
+  has a skip it proves legitimate). The full-stack E2E counts only on branch `staging` without an override but
+  `app` = the head: its run name is `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or
+  `app <head>`), and its summary job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>,
+  front-api <sha>)` names every commit that ran. The review bot counts only for this pull request into `main`: its run
+  name is `PR Review Bot #<number> into main`. And a release review record and a Cloudflare security review record
+  count as passed. Otherwise it sets `failure` naming what is missing, and `pending` while it judges or after an error.
+  On a `pull_request` event a failing gate also fails its job, and so does a head that moved since the event. It judges
   again when the release pull request gets a new head, when a comment that holds a record, or held one before an edit,
   is posted, edited or deleted, when a heavy suite started by hand on `staging` completes (its pull request, or else the
   open release pull request found through the API), every 15 minutes in a sweep that catches every other change, and by
@@ -1828,7 +1832,11 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   does not close it either: its job runs only for the release pull requests and is skipped, so counts as passed, on
   every other pull request into `main` (see [Branches and environments](#branches-and-environments)). Closing it needs the
   owner's narrow exception named under [Branches and environments](#branches-and-environments): a fail-closed run of
-  seconds for every pull request into `main`.
+  seconds for every pull request into `main`. A second gap: the required run judges at its `pull_request` event (and
+  fails when the head moved since). A change after that run passed - a `fail` record, an edited record of a recorder,
+  a deleted record - turns the head red only through the status, which is forgeable as above; the gate starts no
+  workflow and so does not re-run the required run. Before merging, the person who merges re-runs the required run of
+  the head, or checks its records and status.
 - **Admin settings of `main`** (an admin of the repository sets them; the A38 standard lists them per repository):
   the required checks `Release gate (main)` (source GitHub Actions), `Lint and Markdown format` and `Build and test`;
   a ruleset "Require workflows to pass" with `.github/workflows/release-gate-main.yml` of the default branch; a pull

@@ -26,13 +26,21 @@
 # does not hold against a forged status. Gap: on a pull request into main that is no release pull request every job here
 # is skipped (no runner before Review 1), which a required workflow counts as passed; only the rule that a person merges
 # into main holds such a pull request with a forged status, until the owner allows a fail-closed run for every pull
-# request into main.
+# request into main. Second gap: the required run judges at its pull_request event. A change after that run passed (a
+# fail record, an edited record of a recorder, a deleted record) turns the head red only through the status, which is
+# forgeable as above; this gate does not re-run that required run (it starts no workflow). Before merging, the person
+# who merges re-runs the required run of the head, or judges the head's records and status themselves.
+# On a pull_request event the job also fails when the pull request's head is no longer the event's head.
 #
 # What passes, for the head SHA of the release pull request (head branch staging of this repository, base main):
 # - every heavy suite of the A38 row of this repository has a successful run started by hand (workflow_dispatch) on
 #   that SHA in which every job succeeded (a skipped job is no evidence; no heavy suite of this repository has a skip it
-#   proves legitimate): `gh workflow run <file> --ref staging` while staging is at that SHA. Full-stack E2E must also
-#   have run the app at that SHA: its job `Full-stack E2E (app <sha>)` (`-f branch=staging -f app=staging`);
+#   proves legitimate): `gh workflow run <file> --ref staging` while staging is at that SHA. Full-stack E2E must have run
+#   on branch staging without an override but app = that SHA: its run name is
+#   `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <sha>`), and its summary job
+#   `Full-stack E2E (branch staging, app <sha>, api ...` (`-f branch=staging`, or also `-f app=<sha>`). The review bot
+#   must have reviewed this pull request into main: its run name is `PR Review Bot #<number> into main`
+#   (`-f pr_number=<number> -f base_ref=main`);
 # - a comment on the release pull request records the release review, and one the Cloudflare security review, as passed
 #   for that SHA, each with exactly one line
 #   `<!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-char sha>","result":"pass"} -->`
@@ -152,6 +160,7 @@ jobs:
           REPO: ${{ github.repository }}
           NUMBER: ${{ matrix.number }}
           EVENT: ${{ github.event_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
           RECORDERS: ${{ vars.A38_RELEASE_RECORDERS }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -202,13 +211,28 @@ jobs:
             echo "::error::#${NUMBER}: the head '${head}' is no commit SHA."
             exit 1
           fi
+          # On a pull_request event the judged head is the event's head: a newer head gets its own run.
+          if [ "$EVENT" = 'pull_request' ] && [ "$head" != "${PR_HEAD:-}" ]; then
+            echo "::error::#${NUMBER}: the head moved from ${PR_HEAD:-<none>} to ${head}; the run of the new head judges it."
+            exit 1
+          fi
           post "$head" pending 'Judging the heavy suites and the release records of this head'
           missing=()
 
           # 1. Every heavy suite: a successful run started by hand on exactly this head, every job of it succeeded.
+          #    Where a suite takes inputs, its run name (display_title) must show the inputs stage 3 needs: the
+          #    full-stack E2E on branch staging without an override but app = this head, the review bot for this pull
+          #    request into main.
           for file in $heavy; do
+            case "$file" in
+              full-stack-e2e.yml)
+                titles="$(jq -cn --arg head "$head" '["Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)", "Full-stack E2E (branch staging, app \($head), wallet-api -, front-api -, backend -)"]')"
+                ;;
+              pr-review-bot.yml) titles="$(jq -cn --arg number "$NUMBER" '["PR Review Bot #\($number) into main"]')" ;;
+              *) titles='null' ;;
+            esac
             runs="$(gh api "repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&status=success&per_page=100")"
-            ids="$(jq -r --arg head "$head" --arg repo "$REPO" '.workflow_runs[] | select(.head_sha == $head and .event == "workflow_dispatch" and .conclusion == "success" and .head_repository.full_name == $repo) | .id' <<< "$runs")"
+            ids="$(jq -r --arg head "$head" --arg repo "$REPO" --argjson titles "$titles" '.workflow_runs[] | select(.head_sha == $head and .event == "workflow_dispatch" and .conclusion == "success" and .head_repository.full_name == $repo and ($titles == null or (.display_title as $t | $titles | any(.[]; . == $t)))) | .id' <<< "$runs")"
             ok=''
             for id in $ids; do
               jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100")"
@@ -217,9 +241,10 @@ jobs:
                 echo "::notice::${file}: run ${id} has a job that did not succeed (a skipped job is no evidence)."
                 continue
               fi
-              # The full-stack run tested the app at this head, not only its harness: its summary job names the commit.
-              if [ "$file" = 'full-stack-e2e.yml' ] && ! jq -e --arg name "Full-stack E2E (app ${head})" 'any(.jobs[]; .name == $name)' <<< "$jobs" > /dev/null; then
-                echo "::notice::${file}: run ${id} did not test the app at ${head}."
+              # The full-stack run tested branch staging with the app at this head, not only its harness: its summary
+              # job names the branch and every resolved commit.
+              if [ "$file" = 'full-stack-e2e.yml' ] && ! jq -e --arg prefix "Full-stack E2E (branch staging, app ${head}, api " 'any(.jobs[]; .name | startswith($prefix))' <<< "$jobs" > /dev/null; then
+                echo "::notice::${file}: run ${id} did not test branch staging with the app at ${head}."
                 continue
               fi
               ok=1
@@ -228,7 +253,7 @@ jobs:
             if [ -n "$ok" ]; then
               echo "${file}: a successful run by hand on ${head}"
             else
-              echo "::warning::${file}: no successful run by hand on ${head}."
+              echo "::warning::${file}: no successful run by hand on ${head} with the run name and jobs stage 3 needs."
               missing+=("$file")
             fi
           done
