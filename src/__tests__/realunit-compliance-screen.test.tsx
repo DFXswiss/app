@@ -58,6 +58,7 @@ const mockStartNameCheckBatch = jest.fn();
 const mockGetNameCheckBatch = jest.fn();
 jest.mock('src/hooks/realunit-compliance.hook', () => ({
   useRealunitCompliance: () => ({
+    exportCustomers: jest.fn(),
     searchCustomers: mockSearchCustomers,
     screenCustomer: mockScreenCustomer,
     startNameCheckBatch: mockStartNameCheckBatch,
@@ -119,9 +120,7 @@ describe('RealunitComplianceScreen on-demand load and filters', () => {
   it('shows empty list copy on mount', async () => {
     render(<RealunitComplianceScreen />);
     await waitFor(() => {
-      expect(
-        screen.getByText('No customers loaded. Search for a name or load all customers.'),
-      ).toBeInTheDocument();
+      expect(screen.getByText('No customers loaded. Search for a name or load all customers.')).toBeInTheDocument();
     });
     expect(mockSearchCustomers).not.toHaveBeenCalled();
   });
@@ -143,9 +142,7 @@ describe('RealunitComplianceScreen on-demand load and filters', () => {
     await waitFor(() => {
       expect(screen.getByText('No entries found')).toBeInTheDocument();
     });
-    expect(
-      screen.queryByText('No customers loaded. Search for a name or load all customers.'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('No customers loaded. Search for a name or load all customers.')).not.toBeInTheDocument();
   });
 
   it('loads the complete list only after Load all customers', async () => {

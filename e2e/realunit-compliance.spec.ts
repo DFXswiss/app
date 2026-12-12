@@ -19,6 +19,7 @@ import { test, expect, Page, Route } from './visual/fixtures';
  *
  * Intercepted endpoints (base `/v1/` is prepended by useApi):
  *   - GET  realunit/compliance/customers[?key=...] (on-demand load via Load all or keyed Search → RealUnitCustomerListDto[])
+ *   - GET  realunit/compliance/customers/export     (CSV of the first purchases in a period)
  *   - GET  realunit/compliance/customers/:id        (dossier → RealUnitCustomerDetailDto)
  *   - PUT  realunit/compliance/customers/:id/insider (mark / unmark insider)
  *   - GET  realunit/compliance/name-check           (batch status)
@@ -470,6 +471,27 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
     await expect(page).toHaveScreenshot('realunit-compliance-01-search.png', {
       fullPage: true,
     });
+  });
+
+  test('customer export downloads the CSV file of the period', async ({ page }) => {
+    await installComplianceRoutes(page);
+    await page.route(/\/realunit\/compliance\/customers\/export\?/, (route) =>
+      route.fulfill({
+        contentType: 'text/csv; charset=utf-8',
+        headers: { 'access-control-allow-origin': '*' },
+        body: 'E-Mail-Adresse\r\nalice@example.com\r\n',
+      }),
+    );
+    await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
+    await page.getByLabel('From').fill('2026-12-01');
+    await page.getByLabel('Until').fill('2026-12-31');
+
+    const requested = page.waitForRequest(/customers\/export\?from=2026-12-01&to=2026-12-31$/);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+
+    await requested;
+    expect((await download).suggestedFilename()).toBe('RealUnit_customers_2026-12-01_2026-12-31.csv');
   });
 
   test('Screen on a named row opens the Dilisense confirm dialog', async ({ page }) => {

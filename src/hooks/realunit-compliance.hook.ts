@@ -49,6 +49,17 @@ export function useRealunitCompliance() {
     saveFile(data, headers, `RealUnit_dossier_${id}_${filenameDateFormat()}.zip`);
   }
 
+  // Customers with their first REALU purchase in the period (yyyy-mm-dd, both days included) as a CSV file for HubSpot.
+  async function exportCustomers(from: string, to: string): Promise<void> {
+    const { data, headers } = await call<{ data: Blob; headers: Record<string, string> }>({
+      url: `realunit/compliance/customers/export?from=${from}&to=${to}`,
+      method: 'GET',
+      responseType: ResponseType.BLOB,
+    });
+
+    saveFile(data, headers, `RealUnit_customers_${from}_${to}.csv`);
+  }
+
   async function screenCustomer(id: number): Promise<RealUnitNameCheckResultDto> {
     return call<RealUnitNameCheckResultDto>({
       url: `realunit/compliance/customers/${id}/name-check`,
@@ -84,6 +95,7 @@ export function useRealunitCompliance() {
       getCustomer,
       downloadFile,
       downloadDossier,
+      exportCustomers,
       screenCustomer,
       startNameCheckBatch,
       getNameCheckBatch,
