@@ -7,7 +7,14 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk, { PasskeyOfflineDesk, type WalletTradeSlot } from './passkey-desk';
-import { dropWalletDisplay, getWalletDisplay, showWalletDisplay, useOnline, useWalletDisplay } from './passkey-offline';
+import {
+  dropWalletDisplay,
+  getWalletDisplay,
+  showWalletDisplay,
+  unreachableError,
+  useOnline,
+  useWalletDisplay,
+} from './passkey-offline';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyBusinessDetail from './passkey-business-detail';
 import PasskeyPassword, {
@@ -696,18 +703,31 @@ export default function ConnectPasskey(
         const removals = reloadRemovals();
         const restored = await restoreOpenPasskey();
         // wallet-api could not be reached: the entry stayed, and its display copy shows read-only (offline view) until a
-        // restore opens the wallet, a lock removes the entry, or the visitor signs out.
-        const found = !restored && restoreWasUnreachable() ? await restoreWalletDisplay() : undefined;
-        if (found && reloadRemovals() === removals && !getOpenPasskey()) showWalletDisplay(found);
-        // This attempt shows no copy: wallet-api answered (also with a 500 or 429, which keep the entry), it restored the
-        // session, or no copy was found. A copy an earlier attempt showed (Try again, back online) goes, so the sign-in,
-        // the password step or the opened wallet shows instead of "Last synchronized on".
-        else if (getWalletDisplay()?.entry !== undefined) dropWalletDisplay();
-        if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
+        // restore opens the wallet, a lock removes the entry, or the visitor signs out. Not after a lock that came
+        // meanwhile, nor once a wallet opened.
+        const showKept = async (): Promise<boolean> => {
+          const found = await restoreWalletDisplay();
+          if (!found || reloadRemovals() !== removals || getOpenPasskey()) return false;
+          showWalletDisplay(found);
+          return true;
+        };
+        // This attempt shows no copy: wallet-api answered (also with a 500 or 429, which keep the entry), it opened the
+        // wallet or the password step, or no copy was found. A copy an earlier attempt showed (Try again, back online)
+        // goes, so the sign-in, the password step or the opened wallet shows instead of "Last synchronized on".
+        const dropShown = () => {
+          if (getWalletDisplay()?.entry !== undefined) dropWalletDisplay();
+        };
+        if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) {
+          if (!(!restored && restoreWasUnreachable() && (await showKept()))) dropShown();
+          return undefined;
+        }
         keptSessions.add(restored.token);
         // The password part (seed state, device unlock) asks wallet-api again, and the HTTP client has no timeout: past
-        // RESTORE_CHECK_MS the restore gives up as when wallet-api cannot answer (the entry stays, Log in shows), and a
-        // late answer counts as stale, so a wallet the device unlocked late is wiped and locked.
+        // RESTORE_CHECK_MS the restore gives up as when wallet-api cannot answer (the entry stays), and a late answer
+        // counts as stale, so a wallet the device unlocked late is wiped and locked. Only a password session gets there
+        // (a session with keys opens at once): when its password part could not reach wallet-api, in time or at all, its
+        // copy shows as for a PRF wallet whose reload secret got no answer; restoreWalletDisplay gives one only while the
+        // device unlock is kept. Without a copy, Log in or the error shows as before.
         let gaveUp = false;
         const locked = () => reloadRemovals() !== removals || gaveUp;
         const opening = remember(restored, initialSession, step, false, locked);
@@ -719,13 +739,19 @@ export default function ConnectPasskey(
             resolve(undefined);
           }, RESTORE_CHECK_MS);
         });
+        let shown = false;
         try {
-          return await Promise.race([opening, late]);
+          const next = await Promise.race([opening, late]);
+          if (gaveUp) shown = await showKept();
+          return next;
         } catch (caught) {
           if (locked()) return undefined;
+          if (unreachableError(caught)) shown = await showKept();
+          if (shown) return undefined;
           throw caught;
         } finally {
           clearTimeout(timer);
+          if (!shown) dropShown();
         }
       },
       true,

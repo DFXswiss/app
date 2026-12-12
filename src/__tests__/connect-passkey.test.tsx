@@ -3237,6 +3237,103 @@ describe('ConnectPasskey offline after a reload', () => {
     }
   });
 
+  // A password wallet whose device unlock was kept: wallet-api answers the token check, so the session comes back, but
+  // its password part (seed state, device unlock) cannot reach wallet-api. Its copy shows as for a PRF wallet whose
+  // reload secret got no answer; restoreWalletDisplay gives none without the kept device unlock.
+  describe('a kept password wallet whose password part cannot reach wallet-api', () => {
+    const LOCKED: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' };
+    let original: boolean;
+
+    beforeEach(() => {
+      original = FeatureFlags.passwordWallet;
+      FeatureFlags.passwordWallet = true;
+    });
+
+    afterEach(() => {
+      FeatureFlags.passwordWallet = original;
+    });
+
+    it('keeps the copy an earlier attempt showed when the seed state fails in the network', async () => {
+      await renderReady();
+      expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue(LOCKED);
+      mockSeedState.mockRejectedValue(new TypeError('Failed to fetch'));
+      await click('offline-retry');
+      expect(mockSeedState).toHaveBeenCalledTimes(1);
+      expect(mockRestoreDisplay).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('offline-desk')).toHaveTextContent(String(DISPLAY.syncedAt));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+      // The entry stays and its session is not ended.
+      expect(mockForget).not.toHaveBeenCalled();
+      expect(mockEndSession).not.toHaveBeenCalled();
+    });
+
+    it('shows the copy when the password part does not answer within the restore check', async () => {
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue(LOCKED);
+      mockSeedState.mockReturnValue(new Promise(() => undefined));
+      const realSetTimeout = global.setTimeout;
+      const spy = jest
+        .spyOn(global, 'setTimeout')
+        .mockImplementation(((handler: () => void, ms?: number) =>
+          realSetTimeout(handler, ms === 8000 ? 10 : ms)) as typeof setTimeout);
+      try {
+        await renderReady();
+        expect(await screen.findByTestId('offline-desk')).toHaveTextContent(String(DISPLAY.syncedAt));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+        expect(mockForget).not.toHaveBeenCalled();
+        expect(mockEndSession).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('shows no copy without the kept device unlock, and drops the one shown before', async () => {
+      await renderReady();
+      expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue(LOCKED);
+      mockSeedState.mockRejectedValue(new TypeError('Failed to fetch'));
+      mockRestoreDisplay.mockResolvedValue(undefined);
+      await click('offline-retry');
+      expect(mockRestoreDisplay).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+    });
+
+    it('shows no copy when a lock came while it was read', async () => {
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue(LOCKED);
+      mockSeedState.mockRejectedValue(new TypeError('Failed to fetch'));
+      mockRestoreDisplay.mockImplementation(async () => {
+        mockRemovals += 1;
+        return { display: DISPLAY, entry: 'entry-token', end: 1_765_000_000_000 };
+      });
+      await renderReady();
+      expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['a 500', { statusCode: 500, message: 'Internal server error' }],
+      ['a 429', { statusCode: 429, code: 'WalletSeedRateLimited', message: 'WalletSeedRateLimited' }],
+    ])('shows no copy after %s in the password part, and the entry stays', async (_name, failure) => {
+      await renderReady();
+      expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue(LOCKED);
+      mockSeedState.mockRejectedValue(failure);
+      await click('offline-retry');
+      expect(mockRestoreDisplay).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(mockForget).not.toHaveBeenCalled();
+      expect(mockEndSession).not.toHaveBeenCalled();
+    });
+  });
+
   it('removes the kept entry and its copy with Sign out, and shows Log in', async () => {
     await renderReady();
     await click('offline-sign-out');
