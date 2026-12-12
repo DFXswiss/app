@@ -93,6 +93,8 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
+import { linkDfxAccountAtLogin } from './passkey-business';
+import PasskeyBusinessHistory, { useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import PasskeyUltra from './passkey-ultra';
 import PasskeyWalletPage from './passkey-wallet-page';
@@ -331,6 +333,8 @@ export default function PasskeyDesk({
   const deskSend = useSyncExternalStore(subscribeDeskSend, getDeskSend, getDeskSend);
   const walletApi = useWalletApi(open?.token);
   const dfxAccount = usePasskeyDfxAccount(invitation);
+  // The merged history's client (none while walletBusinessHistory is off), for the history grant at the DFX login.
+  const businessClient = useBusinessClient().client;
   // The display currency. Switch walletDataCentral off: the choice this device kept (passkey-price.ts). On: CHF until
   // wallet-api answers the account's settings (the effect after the session's load below), never from the device.
   const [currentSymbol, setCurrentSymbol] = useState<WalletCurrency>(() =>
@@ -343,6 +347,8 @@ export default function PasskeyDesk({
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [chartSource, setChartSource] = useState<ChartSource>();
   const [chart, setChart] = useState<ChartState>();
+  // Raised by every reload of the wallet, so the merged history (walletBusinessHistory) loads its first page again too.
+  const [historyReload, setHistoryReload] = useState(0);
   // The source whose answers the chart cache holds; a newer source starts without them.
   const cachedSource = useRef<ChartSource | undefined>(undefined);
   // The pre-computed portfolio replaces the balance chart and the account's asset row while its switch is on and
@@ -592,6 +598,7 @@ export default function PasskeyDesk({
     cachedSource.current = undefined;
     setChartSource(undefined);
     setChart(undefined);
+    setHistoryReload((count) => count + 1);
     try {
       await loadWallet(session);
     } catch (caught) {
@@ -623,6 +630,12 @@ export default function PasskeyDesk({
         invitationAttempt.current = session.token;
         await dfxAccount.connect(session.keys);
         if (!isCurrent()) return;
+        // The history grant at this same DFX login, once (only while wallet-api has no link of this wallet): no second
+        // login and no screen of its own. It does not hold up buy or sell; a failure leaves the history without the DFX
+        // account, and the next DFX login tries again. The grant is bound to the DFX session this login opened and the link
+        // to this wallet session, so a later login of another wallet or account neither joins nor redirects it.
+        const grant = dfxAccount.sessionHistoryGrant();
+        if (grant) linkDfxAccountAtLogin(businessClient, grant, session.token).catch(() => undefined);
         if (getDeskSend()?.operation) {
           if (origin === 'page') pageAttempt.current = undefined;
           return;
@@ -1418,7 +1431,11 @@ export default function PasskeyDesk({
           onCancel={(txid) => navigate(walletTxPath(txid), { state: { cancel: true } })}
         />
       ) : null}
-      <PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />
+      <PasskeyBusinessHistory
+        onOpen={(id) => navigate(walletTxPath(id))}
+        reload={historyReload}
+        fallback={<PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />}
+      />
       {toastView}
       {sheet === 'settings' && (
         <PasskeySettingsSheet
