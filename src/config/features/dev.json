@@ -11,5 +11,7 @@
   "hardwareWallets": true,
   "walletCreateOnError": true,
   "walletReload": true,
-  "walletTradePages": true
+  "walletTradePages": true,
+  "languageFromAccount": true,
+  "walletBitcoinCancel": true
 }

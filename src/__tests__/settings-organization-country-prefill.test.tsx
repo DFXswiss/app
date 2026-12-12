@@ -41,7 +41,7 @@ jest.mock('../hooks/app-params.hook', () => ({
 
 jest.mock('../hooks/store.hook', () => ({
   useStore: () => ({
-    language: { get: jest.fn(), set: jest.fn() },
+    language: { get: jest.fn(), set: jest.fn(), remove: jest.fn() },
     infoBanner: { get: jest.fn(), set: jest.fn(), remove: jest.fn() },
   }),
 }));
