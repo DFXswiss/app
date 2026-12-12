@@ -1190,6 +1190,97 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
   stored there, and handle that shape: a legacy entry under the same key as the
   SDK's `CredentialCache` broke registration until it was migrated.
 
+## Passkey wallet: permanent RP ID and frozen derivations
+
+**Both rules below are binding, approved by the owner on 2026-12-11, and every review checks them.** The seed of a PRF
+wallet exists nowhere but in the PRF output of its passkey, and that output depends on the RP ID and on every input of
+the derivation. Changing either makes every wallet of an environment unreachable, on every device and in every later
+client (browser extension, Android, iOS, desktop). The same rules are in the CONTRIBUTING.md of DFXswiss/wallet-api and
+DFXswiss/packages. A change of them needs the owner's decision, written into this section.
+
+### The WebAuthn RP ID is permanent
+
+1. The RP IDs are `app.dfx.swiss` (PRD), `stg-app.dfx.swiss` (STG) and `dev-app.dfx.swiss` (DEV) (DFXswiss/packages
+   `packages/wallet/src/config/environment.ts:13-27`; DFXswiss/wallet-api `src/config/relying-party.ts:8-13`). This app
+   takes them from the package only: `walletEnvForHost` (`src/components/home/wallet/passkey-host.ts:75-90`) maps the
+   page host onto an environment and `rpIdFor` (`wallet-client.ts:110-113`) gives its RP ID. They never change. A
+   passkey is bound to its RP ID for good, and the seed of a PRF wallet comes from the PRF output of that passkey
+   (DFXswiss/packages `packages/wallet/src/derivation/v1.ts:12-48`), so a new RP ID would orphan every passkey and every
+   wallet of its environment. `localhost` (a local run, see
+   [Local development against STG](#local-development-against-stg)) holds no customer wallet.
+2. `dfx.swiss` is never an RP ID, and neither is any other parent of `app.dfx.swiss`: a page may request a ceremony for
+   its own host or any registrable parent of it, so with `dfx.swiss` every subdomain of DFX could request the PRF output
+   and derive the seed.
+3. The domain `app.dfx.swiss` is never given up, let lapse or put to another use. No code of a third party is ever
+   hosted under it (no third-party script, widget or page served from it), and no other host that serves code lives
+   below it (see [Staging](#staging)). Its host must always be able to serve static files under `/.well-known/` with
+   status 200, without a redirect and as `application/json`: later clients prove there that they belong to the RP ID
+   (`assetlinks.json` for Android, `apple-app-site-association` for iOS and macOS, `webauthn` for related origins). In
+   this app Cloudflare Pages serves a file of `public/` as it is; a path without a file gets the app shell (status 200,
+   `text/html`) through the last rule of `public/_redirects` (`/* /index.html 200`), so a missing `assetlinks.json`
+   would look like an answer. A path listed in `public/_routes.json` goes through `functions/[[path]].js`, which answers
+   404 instead of the app shell. Today only `security.txt` is under `/.well-known/` and listed
+   (`src/__tests__/security-txt.test.ts`); a new file under `/.well-known/` comes with its entry in `_routes.json`, an
+   entry in `public/_headers` that sets `Content-Type: application/json` where Pages does not derive it from the name
+   (`apple-app-site-association` and `webauthn` have no extension), and a test like that one that also checks the
+   content type. No change to `_redirects`, `_headers` or the Pages setup may redirect or shadow `/.well-known/`.
+4. Later clients join through the same RP ID, never through a new one: a browser extension with a host permission for
+   the RP ID's host, an Android app through Digital Asset Links, an iOS or macOS app through Associated Domains, another
+   web origin through Related Origin Requests. Each signs in with the same passkey and derives the same seed. A pull
+   request that adds a second RP ID for an existing environment is rejected.
+
+### Frozen derivations and formats
+
+5. Version 1 of the following is frozen. Changing an input, a constant, an order or an encoding changes or breaks every
+   wallet or every stored secret. The derivations live in `@dfx.swiss/wallet` (DFXswiss/packages); this app only calls
+   them and changes none of their inputs:
+   - Seed derivation v1 (DFXswiss/packages `packages/wallet/src/derivation/v1.ts:12-24`, `:32-48`, `:75-77`): PRF input
+     (`prf.eval.first`) is SHA-256 of the UTF-8 label `dfx.swiss/passkey-seed/prf/v1`; HKDF-SHA-256 over the 32-byte
+     PRF output with salt `dfx.swiss/passkey-seed/hkdf/v1` and info `bip39-entropy-128` gives 16 bytes of entropy, 12
+     English BIP-39 words, with the empty BIP-39 passphrase; pinned by the known-answer vectors of
+     `packages/wallet/src/__tests__/fixtures/derivation-v1.json`.
+   - The key of a `passkey-prf` slot of an encrypted secret (DFXswiss/packages
+     `packages/wallet/src/encrypted-secret/encrypted-secret.ts:33-36` and `deriveSlotKey`): PRF input
+     (`prf.eval.second`) is SHA-256 of `dfx.swiss/encrypted-secret/prf/v1`; HKDF-SHA-256 with salt
+     `dfx.swiss/encrypted-secret/kek/v1` and info `passkey-prf|<wallet account id>|<credential id>`.
+   - Envelope v1 (DFXswiss/packages `packages/wallet/src/encrypted-secret/encrypted-secret.ts:7-36`, `payloadAad`
+     and `slotAad`): a random 256-bit data key, AES-256-GCM with a 12-byte nonce and a 128-bit tag, and these associated
+     data of the payload and of a slot:
+
+     ```text
+     dfx.swiss/encrypted-secret|v1|payload|<purpose>|<wallet account>|<secret id>
+     dfx.swiss/encrypted-secret|v1|slot|<purpose>|<wallet account>|<secret id>|<slot id>|<kind>|<binding>
+     ```
+
+     The binding of a `passphrase` slot is its Argon2id parameters as JSON without white space, fields in exactly the
+     order `name, version, memoryKiB, iterations, parallelism, salt` (`encrypted-secret.ts:56-64`, `checkPassphraseKdf`,
+     `passphraseKdfText`); the password key is Argon2id version 0x13 with one lane over the password in Unicode NFKC
+     as UTF-8 (`passphrase.ts:34-49`).
+
+   - The payload of a password wallet's seed (DFXswiss/packages
+     `packages/wallet/src/password-wallet/password-wallet.ts:91-129`): the UTF-8 JSON
+     `{ t: 'wallet-seed', v: 1, mnemonic, createdAt }`, 12 English words.
+   - The derivation paths (DFXswiss/packages `packages/wallet/src/derivation/bitcoin-keys.ts:12-17`, `:44-47`,
+     `evm-keys.ts:9-13`, `keyring.ts:99-103`, `spark-keys.ts:10`): Bitcoin BIP-84 `m/84'/0'/0'` on mainnet
+     (`m/84'/1'/0'` on testnet4 and regtest) with receive chain 0 and change chain 1; EVM `m/44'/60'/0'/0/i`; the Spark
+     identity `m/8797555'/1'/0'`. The wallet exit sheet ("Open your wallet outside DFX",
+     `src/components/home/wallet/passkey-exit.ts`) tells the user the Bitcoin and EVM paths.
+6. Every input of a derivation, a key or an associated data is a constant that is the same on every platform, or an
+   input of the user (the PRF output, the password) or an id wallet-api stores. Nothing specific to an origin, a host, a
+   browser, an operating system, a device or an app build enters it: no origin or RP ID text, user agent, client data,
+   authenticator data, credential public key, device id or local setting. This app passes no such value to the package
+   as an input of a derivation, and passes no own Argon2id parameters (it builds `PasswordWallet` with the package's
+   defaults, `wallet-client.ts:168-174`).
+7. A change comes only as a new version beside the old one, in the package, with known-answer vectors of its own; old
+   versions stay readable forever. A PRF wallet of v1 stays on v1; moving it would need a new seed and a transfer of its
+   coins, which only the owner decides.
+8. A new `passphrase` slot asks for at most 256 MiB of Argon2id memory (DFXswiss/packages
+   `PASSPHRASE_KDF_NEW_SLOT_MAX_MEMORY_KIB`; DFXswiss/wallet-api `MAX_KDF_MEMORY_KIB`), because phones and browser
+   extensions run Argon2id in one JavaScript thread and must unlock what a desktop set up; the defaults are 64 MiB and 3
+   passes. Raising the ceiling needs the owner's decision.
+9. A pull request that changes anything listed in 5 to 8 other than by a new version beside it is rejected; reviews
+   report it as a defect.
+
 ## Launch state
 
 A launch is a standalone page load whose URL brings login credentials:
