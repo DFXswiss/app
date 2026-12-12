@@ -861,8 +861,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `permissions: {}`, on `resolve` `pull-requests: read` and on `evaluate` `actions`, `contents`, `issues` and
   `pull-requests` read and `statuses: write`, it takes its recorders from anything but the repository variable
   `A38_RELEASE_RECORDERS`, it does not set exactly the status `Release gate (main)`, or it does not require, and run
-  again on the completion of, every heavy suite but `visual-update.yml`; or another workflow can write commit statuses,
-  a workflow sets no top-level permissions, or a job of any workflow is named `Release gate (main)`;
+  again on the completion of, every heavy suite but `visual-update.yml`; or another workflow than the gate and the pinned
+  `dfx pr guard` (which sets its own A38 status) can write commit statuses, a workflow sets no top-level permissions, or a job of any workflow is named `Release gate (main)`;
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,
   types, workflows and cron; a new or widened trigger such as `push` of every branch fails), a workflow outside the list
   starts on anything but `workflow_dispatch` or `workflow_call`, or any workflow starts on `status`, `check_suite`,
@@ -1816,7 +1816,7 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
 - **Forged statuses.** Any account that can push a branch to this repository can add a workflow on that branch (with a
   `pull_request` or `push` trigger) that posts the status `Release gate (main)` as `success` with the token of GitHub
   Actions, so with the same source as the gate. `scripts/checks/ci-start-rule.test.mjs` fails every workflow but the
-  gate that can write commit statuses, but it sees only the files of the branch it runs on. Against a forged status the
+  gate and the pinned `dfx pr guard` that can write commit statuses, but it sees only the files of the branch it runs on. Against a forged status the
   admin settings below require, besides the status with the source GitHub Actions, a ruleset "Require workflows to pass"
   pinned to `.github/workflows/release-gate-main.yml` on the default branch: on every `pull_request` event of the release
   pull request into `main` (release pull requests keep their checks without Review 1) that run judges from the reviewed

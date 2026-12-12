@@ -424,7 +424,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': 'b014de146586f147f899d6fc1d1e881e99b130a82224d9ebcc0ee8442ccb3d8f',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'a3d1a7a55b42e23f8e534801a10471bdd49459e1a52c45ffb701d5a482d7abb2',
-  'release-gate-main.yml': 'fe47565c2bd2837010345ff67c9b086f6a86da7eedeee32c1a9fb89d20c4d734',
+  'release-gate-main.yml': '4f27ba8e792cbfb6de03e91c81e50fcccb26f83cde16310ff7a06f8fbb1236d0',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -2257,13 +2257,22 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   }
   if (name === RELEASE_GATE.file) {
     releaseGateProblems(workflow, fail);
-  } else if (grantsStatuses(workflow?.permissions) || jobs.some(([, job]) => grantsStatuses(job.permissions))) {
+  } else if (
+    !(name in STATUS_WRITERS) &&
+    (grantsStatuses(workflow?.permissions) || jobs.some(([, job]) => grantsStatuses(job.permissions)))
+  ) {
     fail('l', 'only the release gate may write commit statuses (statuses: write, or write-all)');
   }
 
   return found;
 }
 
+// The workflows besides the release gate that may write commit statuses, each with its reason. Each is pinned as a whole
+// file (z), so a change of what it runs is a visible change of its pin.
+export const STATUS_WRITERS = {
+  'a38-guard.yml':
+    'the pinned A38 guard (an action of DFXswiss/agent at a fixed commit) sets its own A38 status on pull request heads',
+};
 const grantsStatuses = (permissions) =>
   permissions === 'write-all' ||
   (typeof permissions === 'object' && permissions !== null && permissions.statuses === 'write');
@@ -2335,7 +2344,10 @@ function releaseGateProblems(workflow, fail) {
   if (sortedJson(scriptHeavy(run)) !== sortedJson(required)) {
     fail('l', `the release gate must require exactly the heavy suites ${required.join(', ')}`);
   }
-  const names = required.map((file) => parse(readWorkflow(file))?.name);
+  // A heavy suite without its file (a name only in HEAVY) has no name, so the list cannot match.
+  const names = required.map((file) =>
+    fs.existsSync(new URL(file, workflowsDir)) ? parse(readWorkflow(file))?.name : `missing ${file}`,
+  );
   if (sortedJson(triggers(workflow).workflow_run?.workflows ?? []) !== sortedJson(names)) {
     fail('l', `the release gate must run again on the completion of exactly ${names.join(', ')}`);
   }
@@ -5168,7 +5180,8 @@ test('release gate: it requires every heavy suite but the listed ones, and is th
       Object.values(workflow?.jobs ?? {}).some((job) => grantsStatuses(job.permissions))
     );
   });
-  assert.deepEqual(writers, [RELEASE_GATE.file]);
+  assert.deepEqual(writers.sort(), [RELEASE_GATE.file, ...Object.keys(STATUS_WRITERS)].sort());
+  for (const file of Object.keys(STATUS_WRITERS)) assert.ok(file in PINNED_WORKFLOW_SHA256, `${file} is pinned`);
   // A job without permissions in a workflow without top-level permissions would get the repository's default token,
   // which can write commit statuses: every workflow sets its top-level permissions.
   const unset = files.filter((file) => !('permissions' in (parse(readWorkflow(file)) ?? {})));

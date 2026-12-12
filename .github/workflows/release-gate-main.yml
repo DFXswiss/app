@@ -13,8 +13,8 @@
 # - A new head of the release pull request has no status until a run judges it, and a run that stops on an error
 #   leaves its `pending`: neither lets the merge through. On a pull_request event the judging job also fails when the
 #   gate fails, so the run that a ruleset "Require workflows to pass" requires is red until the gate passes.
-# - No job of any workflow in this repository is named `Release gate (main)`, and no other workflow file on develop may
-#   write commit statuses (scripts/checks/ci-start-rule.test.mjs).
+# - No job of any workflow in this repository is named `Release gate (main)`, and no other workflow file on develop but
+#   the pinned A38 guard (its own A38 status) may write commit statuses (scripts/checks/ci-start-rule.test.mjs).
 #
 # Forged statuses, stated plainly: any account that can push a branch to this repository can add a workflow on that
 # branch (for example with a pull_request or push trigger) that posts the status `Release gate (main)` = success with
