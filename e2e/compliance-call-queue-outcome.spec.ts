@@ -213,10 +213,7 @@ test.describe('Call-queue outcome form signature', () => {
       Math.max(document.body.scrollHeight, document.documentElement.scrollHeight),
     );
     await page.setViewportSize({ width: 1280, height: Math.min(Math.max(pageHeight, 1400), 5000) });
-    await expect(page).toHaveScreenshot('compliance-call-queue-outcome-fullpage.png', {
-      fullPage: true,
-      maxDiffPixels: 5000,
-    });
+    await expect(page).toHaveScreenshot('compliance-call-queue-outcome-fullpage.png', { fullPage: true });
 
     const form = signatureBlock.locator('xpath=ancestor::div[contains(@class,"rounded-lg")][1]');
     await form.scrollIntoViewIfNeeded();
