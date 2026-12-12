@@ -748,7 +748,11 @@ test.describe('Passkey fiat balances', () => {
     await openLoadedWallet(page, { fiat: fiatBalances('ok') });
     const section = region(page, 'Cash balances');
     await expect(section.getByTestId('passkey-fiat-available-CHF')).toHaveText('CHF 80.50');
-    await expect(section.getByRole('button', { name: 'Pay out CHF' })).toBeVisible();
+    const payOut = section.getByRole('button', { name: 'Pay out CHF' });
+    await expect(payOut).toBeVisible();
+    // The page scrolls inside its container: both rows and their actions are in the picture only once the last action
+    // of the section is scrolled into view.
+    await payOut.scrollIntoViewIfNeeded();
     await shot(page, 'passkey-fiat-balances.png');
   });
 
@@ -757,7 +761,10 @@ test.describe('Passkey fiat balances', () => {
       await openLoadedWallet(page, { fiat: fiatBalances(note.state) });
       const section = region(page, 'Cash balances');
       await expect(section.getByTestId('passkey-fiat-state')).toHaveText(note.text);
-      await expect(section.getByRole('button', { name: 'Pay out CHF' })).toBeVisible();
+      const payOut = section.getByRole('button', { name: 'Pay out CHF' });
+      await expect(payOut).toBeVisible();
+      // The note, both rows and their actions in the picture.
+      await payOut.scrollIntoViewIfNeeded();
       await shot(page, note.name);
     });
   }
