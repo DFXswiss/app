@@ -250,6 +250,9 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
   `src/__tests__/app-shell-worker.test.ts` test both positions.
+- `realunitCustomerExport`: when it is off, `/realunit/compliance` shows no customer export panel and sends no
+  request to `GET /v1/realunit/compliance/customers/export`; `src/__tests__/realunit-compliance-screen.test.tsx`
+  renders the screen in both positions.
 - `walletTradePages`: when it is off, the passkey wallet's Bank purchase and To bank tiles keep the earlier hand-off:
   after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
   themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has
