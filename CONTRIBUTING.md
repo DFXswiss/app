@@ -343,8 +343,8 @@ The workflow `PRD CI/CD` (`.github/workflows/prd.yml`) is disabled on GitHub, so
 its file is unchanged. The deploy by hand ([When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)) is a
 production rollout as well and needs the same two device approvals before `publish`.
 
-Open point: no tool for the two device approvals exists yet. Until it exists and both approvals are given, Production of
-this app is not rolled out.
+Open point: no tool for the two device approvals exists yet. Without both approvals, Production of this app is not
+rolled out.
 
 ## Pull requests
 
