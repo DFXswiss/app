@@ -10,8 +10,8 @@
  * view, bank buy (with legal and client policy), receipt and customer referral controllers and the staff controllers
  * of the dashboard (admin quotes, transactions and holders, stats, support, compliance, the staff referral controller,
  * insiders, prize-wallet alerts, buy limit), but not RealUnitController (transfer, swap, pay, the public holders and
- * tokenInfo), which answers 404. The staff routes serve DFX internal staff only and only read: the RealUnit role and a
- * plain User get 403, every staff change answers 403 REALUNIT_STAFF_READ_ONLY. See the RealUnit entries of
+ * tokenInfo), which answers 404. The staff routes, reads and changes, serve DFX internal staff only: the RealUnit role and a
+ * plain User get 403. See the RealUnit entries of
  * docs/test-architecture.md for what a green run does not prove.
  *
  * Subgraph-backed surfaces (admin holders / holder count / account history) answer 503 here, because the e2e API has
@@ -19,7 +19,20 @@
  */
 
 import type { Locator, Page } from '@playwright/test';
-import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, queryOne, required, test } from './fixtures';
+import {
+  apiGet,
+  apiPut,
+  decryptPii,
+  expect,
+  gotoWithSession,
+  loginAs,
+  normPath,
+  openScreen,
+  queryOne,
+  queryRows,
+  required,
+  test,
+} from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
 
 /** Routes owned by this lane's RealUnit half (17 paths). */
@@ -404,7 +417,7 @@ test.describe('RealUnit area', () => {
 
   /**
    * SQL seed of transaction_request: the starting state of the quote detail cases, which prove the detail and the
-   * refused deactivation against the real API. Not a customer-created quote through /buy (see
+   * deactivation against the real API. Not a customer-created quote through /buy (see
    * e2e-stack/docs/test-data.md).
    */
   async function seedWaitingForPaymentBuyQuote(): Promise<number> {
@@ -432,41 +445,82 @@ test.describe('RealUnit area', () => {
     return id;
   }
 
-  // The API refuses every RealUnit staff change while its realUnit switch is off (403 REALUNIT_STAFF_READ_ONLY). The
-  // confirmation overlay shows the API's sentence, the quote stays on screen and the seeded row is unchanged. This
-  // proves the refusal, not that deactivating a quote works.
-  async function expectDeactivationRefused(page: Page, quoteId: number): Promise<void> {
-    let deactivate403 = 0;
-    page.on('response', (response) => {
-      if (
-        response.status() === 403 &&
-        new URL(response.url()).pathname === `/v1/realunit/admin/quotes/${quoteId}/deactivate`
-      ) {
-        deactivate403 += 1;
-      }
-    });
+  // The support log rows the API writes for a staff action on the quote (RealUnitStaffAuditService of DFXswiss/backend):
+  // one `requested` row before the action and one with its outcome, on the quote's customer, with the clerk's verified
+  // name: 'E2E Test Staff' from loginAs, or 'E2E <role> Clearance' when ensureStaffKycClearance ran after it. The API
+  // stores support_log.message encrypted, so the rows are filtered after decryptPii, not in SQL.
+  async function quoteAuditRows(quoteId: number): Promise<Array<{ message: string | null; clerk: string | null }>> {
+    const rows = await queryRows<{ message: string | null; clerk: string | null }>(
+      `SELECT l.message, l.clerk
+         FROM support_log l
+         JOIN "user" u ON u."userDataId" = l."userDataId"
+         JOIN transaction_request t ON t."userId" = u.id
+        WHERE t.id = $1 AND l.type = 'SupportLog'
+        ORDER BY l.id`,
+      [quoteId],
+    );
+    return rows
+      .map((row) => ({ message: decryptPii(row.message), clerk: row.clerk }))
+      .filter((row) => row.message?.startsWith(`RealUnit quote ${quoteId} `));
+  }
+
+  // Deactivates the quote on its detail screen: the API answers 200, the app goes back to the quotes list, the seeded
+  // row holds the time of the deactivation and the support log names the clerk who requested it.
+  async function expectDeactivated(page: Page, quoteId: number, clerk: string): Promise<void> {
+    const deactivated = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/v1/realunit/admin/quotes/${quoteId}/deactivate`,
+    );
 
     await page.getByRole('button', { name: 'Deactivate Quote' }).click();
     await expect(page.getByText('Are you sure you want to deactivate this quote?')).toBeVisible();
     await page.getByRole('button', { name: 'Confirm', exact: true }).click();
 
-    await expect(page.getByText('RealUnit staff changes are switched off', { exact: false })).toBeVisible();
-    expect(deactivate403, 'PUT admin/quotes/:id/deactivate answered 403').toBe(1);
-    expect(normPath(new URL(page.url()).pathname)).toBe(`/realunit/quotes/${quoteId}`);
+    expect((await deactivated).status(), 'PUT admin/quotes/:id/deactivate answered 200').toBe(200);
+    await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/realunit/quotes');
 
-    const row = await queryOne<{ status: string; deactivatedAt: string | Date | null }>(
-      `SELECT status, "deactivatedAt" FROM transaction_request WHERE id = $1`,
-      [quoteId],
+    const row = required(
+      await queryOne<{ status: string; deactivatedAt: string | Date | null }>(
+        `SELECT status, "deactivatedAt" FROM transaction_request WHERE id = $1`,
+        [quoteId],
+      ),
+      'the seeded quote must still exist',
     );
-    expect(row, 'the refused deactivation changes nothing').toEqual({
-      status: 'WaitingForPayment',
-      deactivatedAt: null,
-    });
+    expect(row.status).toBe('WaitingForPayment');
+    expect(row.deactivatedAt, 'the deactivation is stored').not.toBeNull();
+
+    expect(await quoteAuditRows(quoteId), 'the support log names the clerk of the deactivation').toEqual([
+      { message: `RealUnit quote ${quoteId} deactivate requested`, clerk },
+      { message: `RealUnit quote ${quoteId} deactivate accepted`, clerk },
+    ]);
   }
 
-  test('Compliance sees Deactivate and Confirm Payment on a seeded quote, and the API refuses the deactivation', async ({
-    page,
-  }) => {
+  // Support and Compliance may deactivate (the cases below); the RealUnit role (while realUnit is off), Marketing and a
+  // plain User may not, and their refused request leaves neither a change nor an audit row.
+  test('the API refuses a quote deactivation by the RealUnit role, Marketing and a plain User', async () => {
+    const quoteId = await seedWaitingForPaymentBuyQuote();
+
+    for (const role of ['User', 'RealUnit', 'Marketing'] as const) {
+      const { jwt } = await loginAs(role);
+      let status: number | undefined;
+      await apiPut(`realunit/admin/quotes/${quoteId}/deactivate`, undefined, {
+        jwt,
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      expect(status, `PUT admin/quotes/:id/deactivate as ${role}`).toBe(403);
+    }
+
+    const row = await queryOne<{ deactivatedAt: string | Date | null }>(
+      `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
+      [quoteId],
+    );
+    expect(required(row, 'the seeded quote must still exist').deactivatedAt).toBeNull();
+    expect(await quoteAuditRows(quoteId), 'a refused deactivation writes no audit row').toEqual([]);
+  });
+
+  test('Compliance sees Deactivate and Confirm Payment on a seeded quote and deactivates it', async ({ page }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
@@ -475,12 +529,12 @@ test.describe('RealUnit area', () => {
 
     await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toBeVisible();
-    await expectDeactivationRefused(page, quoteId);
+    await expectDeactivated(page, quoteId, 'E2E Test Staff');
 
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  test('Support reaches the quote detail, sees Deactivate (not Confirm Payment), and the API refuses it', async ({
+  test('Support reaches the quote detail, sees Deactivate (not Confirm Payment) and deactivates it', async ({
     page,
   }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
@@ -499,7 +553,8 @@ test.describe('RealUnit area', () => {
 
     await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toHaveCount(0);
-    await expectDeactivationRefused(page, quoteId);
+    // ensureStaffKycClearance above replaced the verified name loginAs set.
+    await expectDeactivated(page, quoteId, 'E2E Support Clearance');
 
     assertNoErrors(pageErrors, consoleErrors);
   });
@@ -638,7 +693,7 @@ test.describe('RealUnit area', () => {
 
   // The screen reads the name-check batch on open (GET /v1/realunit/compliance/name-check), a staff read the API serves
   // to Compliance: the screen shows its search UI and the empty copy without an error hint. It does not prove the
-  // search, the list or the screening (a screening is a change the API refuses while realUnit is off).
+  // search, the list or the screening.
   test('/realunit/compliance list shows its search UI and loads the name-check state', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);

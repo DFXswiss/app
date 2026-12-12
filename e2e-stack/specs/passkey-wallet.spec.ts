@@ -26,11 +26,15 @@
  * open them, the wallet signs in with its own address, no address is shown, a reload keeps the page, a failed sign-in
  * of the page is tried again, the IBAN is chosen in the sell page's dialog, a sell is paid by the wallet itself to the
  * quoted deposit address, and a sell whose submission got no answer is kept across leaving the page and submitted
- * again once with Try again).
+ * again once with Try again), and an address of another network. The texts are those of
+ * M-14: the entry wording of the choice, and for wallet-api's answers without a sentence of its own the
+ * sentence of their code (unreachable, blocked passkey, unknown passkey, another network, a failure without a
+ * sentence of its own), never the raw message, and the code of such a failure in the next diagnostic.
  *
  * What the tests plant: in wallet-api a gap in the EUR price series (the failing price source) and, for the
  * receive-index case, a used-up budget of account requests (the wallet's own account request sent again until
- * wallet-api answers 429 AccountRateLimited); on the chain, the double-spend case spends the wallet's coins from the
+ * wallet-api answers 429 AccountRateLimited), and one test lets wallet-api's diagnostic table refuse new rows for a
+ * moment (a constraint it drops again) to get a real 500; on the chain, the double-spend case spends the wallet's coins from the
  * node with the wallet's own key before the visitor confirms; the invitation cases add referrers and their invitation wallets to the
  * DFX database (fixtures/invitation.ts); the buy and sell cases set KYC level 50, a deposit limit and complete
  * personal data on the account the wallet's own sign-in opened. The starting state of a payment test is a payment from the
@@ -646,9 +650,13 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Reload data' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
-    await expect(settings).toContainText('Your wallet was refreshed too often. Please try again in a minute.', {
+    const alert = settings.getByRole('alert');
+    await expect(alert).toHaveText('Your wallet was refreshed too often. Please try again in a minute.', {
       timeout: 30_000,
     });
+    // The sentence sits at the top of the sheet, far above Reload data: the sheet scrolls it into view, so the visitor
+    // sees it (#1899); a sentence that is only in the page would pass toHaveText out of view.
+    await expect(alert).toBeInViewport();
     await expect(settings).not.toContainText('AccountRateLimited');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
@@ -668,6 +676,36 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(await openReceiveAddress(page)).toBe(address);
   });
 
+  // M-14: wallet-api answers a destination of another Bitcoin network with 400 DestinationWrongNetwork; the app shows
+  // the sentence of that code (never the code or wallet-api's message) and nothing is prepared or sent.
+  test('an address of another Bitcoin network is refused with its own sentence', async ({ page }) => {
+    test.setTimeout(240_000);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E network wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payTo(address, 50_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 36 \.26 CHF/ }));
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    // A mainnet address (BIP-173 test vector) on the regtest wallet.
+    const amount = await openSendAmount(page, 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
+    await amount.getByLabel('Amount (sats)').fill('10000');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.getByText('This address belongs to another Bitcoin network.', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText('The payment could not be prepared', { exact: true })).toBeVisible();
+    await expect(page.getByText(/DestinationWrongNetwork|statusCode/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
+
+    expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+  });
+
   test('login while wallet-api is unreachable shows an error and works once it is back', async ({ page }) => {
     test.setTimeout(180_000);
     await installPrfAuthenticator(page);
@@ -677,20 +715,27 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 
-    // The login's first request to wallet-api (authenticate/begin) meets front-api's 503 for an unreachable wallet-api.
+    // The login's first request to wallet-api (authenticate/begin) meets front-api's 503 for an unreachable
+    // wallet-api: M-14 names the unreachable wallet service, never the raw answer.
     await whileWalletApiUnreachable(async () => {
       await page.getByRole('button', { name: 'Log in' }).click();
-      await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.', { timeout: 30_000 });
+      await expect(page.getByRole('alert')).toHaveText(
+        'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
+        { timeout: 30_000 },
+      );
+      await expect(page.getByText(/50[23]|Bad Gateway|Service Unavailable/)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
       // No way to the recovery words on /wallet (owner decision 2026-12-11), also without an answer from wallet-api.
       await expect(page.getByText(/Emergency|recovery words|not reachable/i)).toHaveCount(0);
       // The error card offers a new wallet (switch walletCreateOnError, on in loc.json): the welcome step of the
       // entry screen, and Back returns to the error card with its sentence.
-      await page.getByRole('button', { name: 'Open a new account' }).click();
+      await page.getByRole('button', { name: 'Create a new wallet' }).click();
       await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
       await page.getByRole('button', { name: 'Back' }).click();
-      await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.');
+      await expect(page.getByRole('alert')).toHaveText(
+        'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
+      );
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     });
 
@@ -709,12 +754,15 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     await whileWalletApiUnreachable(async () => {
       await page.getByRole('button', { name: 'Log in' }).click();
-      await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.', { timeout: 30_000 });
+      await expect(page.getByRole('alert')).toHaveText(
+        'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
+        { timeout: 30_000 },
+      );
     });
 
     // The welcome step of the entry screen: the name the visitor gives becomes a new passkey and a new account of the
     // harness's wallet-api, and the desk opens.
-    await page.getByRole('button', { name: 'Open a new account' }).click();
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
     await page.getByLabel('Wallet name').fill('E2E wallet from the error card');
     await page.getByRole('button', { name: 'Create wallet' }).click();
@@ -739,6 +787,67 @@ test.describe('Passkey wallet with wallet-api', () => {
       [account!.wallet_account_id],
     );
     expect(diagnostics[0].n).toBe(1);
+  });
+
+  // M-14: a failure whose code has no sentence of its own shows the general sentence, never the code; the next
+  // diagnostic sends that code once as a failure record of its own.
+  test('a failure without a sentence of its own shows the general sentence and its code goes to the next diagnostic', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E failure record wallet');
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await page.getByRole('button', { name: 'Settings' }).click();
+
+    // For a moment wallet-api cannot store a diagnostic: a constraint that every new row breaks makes its insert fail,
+    // and wallet-api answers 500 InternalServerError, a code without a sentence of its own.
+    await walletDb(`ALTER TABLE passkey_diagnostic ADD CONSTRAINT e2e_refuse_diagnostic CHECK (false) NOT VALID`);
+    try {
+      await page.getByRole('button', { name: 'Record a diagnostic' }).click();
+      await expect(
+        page.getByText('Something went wrong. Your bitcoin is safe. Please try again.', { exact: true }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/InternalServerError|statusCode/)).toHaveCount(0);
+    } finally {
+      await walletDb(`ALTER TABLE passkey_diagnostic DROP CONSTRAINT IF EXISTS e2e_refuse_diagnostic`);
+    }
+
+    // wallet-api stores again: the diagnostic and, once, the failure record with the code.
+    await page.getByRole('button', { name: 'Record a diagnostic' }).click();
+    await expect(page.getByText('Diagnostic recorded.')).toBeVisible({ timeout: 30_000 });
+    const failures = await walletDb<{ stage: string; outcome: string; error_name: string }>(
+      `SELECT payload->>'stage' AS stage, payload->>'outcome' AS outcome, payload->>'errorName' AS error_name
+         FROM passkey_diagnostic WHERE wallet_account_id = $1 AND payload->>'stage' = 'Error'`,
+      [account!.wallet_account_id],
+    );
+    expect(failures).toEqual([{ stage: 'Error', outcome: 'Failure', error_name: 'InternalServerError' }]);
+    const all = await walletDb<{ n: number }>(
+      `SELECT count(*)::int AS n FROM passkey_diagnostic WHERE wallet_account_id = $1`,
+      [account!.wallet_account_id],
+    );
+    expect(all[0].n).toBe(2);
+
+    // Sent once: the next diagnostic carries no failure record.
+    await page.getByRole('button', { name: 'Record a diagnostic' }).click();
+    await expect
+      .poll(
+        async () =>
+          (
+            await walletDb<{ n: number }>(
+              `SELECT count(*)::int AS n FROM passkey_diagnostic WHERE wallet_account_id = $1`,
+              [account!.wallet_account_id],
+            )
+          )[0].n,
+        { timeout: 30_000 },
+      )
+      .toBe(3);
+    const after = await walletDb<{ n: number }>(
+      `SELECT count(*)::int AS n FROM passkey_diagnostic WHERE wallet_account_id = $1 AND payload->>'stage' = 'Error'`,
+      [account!.wallet_account_id],
+    );
+    expect(after[0].n).toBe(1);
   });
 
   test('the recovery phrase is the seed of the wallet the passkey opens', async ({ page }) => {
@@ -770,8 +879,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have an account?')).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Open a new account' }).click();
+    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
 
     await expect(
@@ -1091,14 +1200,17 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
 
-    // wallet-api refuses the revoked passkey; today the screen shows only the generic sentence (M-14 owns the
-    // wording of this refusal).
+    // wallet-api refuses the revoked passkey (401 PasskeyCredentialRevoked, wrapped by the wallet package as
+    // passkey-refused): M-14 names the blocked passkey.
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.', { timeout: 30_000 });
+    await expect(page.getByRole('alert')).toHaveText(
+      'This passkey was blocked. Log in with another passkey of this wallet.',
+      { timeout: 30_000 },
+    );
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   });
 
-  test('a passkey wallet-api never registered is not an account', async ({ page }) => {
+  test('a passkey wallet-api never registered does not belong to a DFX wallet', async ({ page }) => {
     test.setTimeout(120_000);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
@@ -1114,7 +1226,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('This passkey is not an account')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('This passkey does not belong to a DFX wallet')).toBeVisible({ timeout: 30_000 });
+    // The card offers the new wallet in the M-14 wording.
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
   });
 });
 

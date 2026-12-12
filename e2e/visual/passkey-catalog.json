@@ -107,19 +107,31 @@
       "id": "login-choice",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-choice",
-      "description": "Account choice after a dismissed login"
+      "description": "Wallet choice after a dismissed login"
     },
     {
       "id": "login-unknown",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-unknown",
-      "description": "This passkey is not an account"
+      "description": "This passkey does not belong to a DFX wallet"
     },
     {
       "id": "login-error",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-error",
-      "description": "Generic ceremony error with Try again"
+      "description": "General ceremony error (your bitcoin is safe) with Try again"
+    },
+    {
+      "id": "login-unreachable",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-unreachable",
+      "description": "wallet-api cannot be reached (502) with Try again"
+    },
+    {
+      "id": "login-rate-limited",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-rate-limited",
+      "description": "Too many attempts (ChallengeRateLimited) with Try again"
     },
     {
       "id": "login-prf",
@@ -131,7 +143,7 @@
       "id": "login-seed-mismatch",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-entry-seed-mismatch",
-      "description": "The passkey does not match the account's addresses"
+      "description": "The passkey does not match the wallet's addresses"
     },
     {
       "id": "login-failed",
@@ -300,6 +312,30 @@
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-another",
       "description": "Login form after Use another passkey"
+    },
+    {
+      "id": "login-locked-idle",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-locked-idle",
+      "description": "Login form after the idle lock of 15 minutes, with Unlock"
+    },
+    {
+      "id": "login-locked-other-tab",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-locked-other-tab",
+      "description": "Login form after another tab took the wallet over, with Unlock"
+    },
+    {
+      "id": "login-signed-out",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-signed-out",
+      "description": "Login form after Sign out"
+    },
+    {
+      "id": "login-elsewhere",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-elsewhere",
+      "description": "The wallet is open in another tab: Use here or Close"
     },
     {
       "id": "welcome",
@@ -1190,6 +1226,12 @@
       "description": "The payment was refused (desktop)"
     },
     {
+      "id": "desk-send-submit-refused-reason",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-submit-refused-reason",
+      "description": "The payment was refused, with the reason of its code (desktop)"
+    },
+    {
       "id": "desk-send-submit-unknown",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-submit-unknown",
@@ -1416,6 +1458,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-refused",
       "description": "The payment was refused (phone)"
+    },
+    {
+      "id": "phone-send-submit-refused-reason",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-refused-reason",
+      "description": "The payment was refused, with the reason of its code (phone)"
     },
     {
       "id": "phone-send-submit-unknown",
