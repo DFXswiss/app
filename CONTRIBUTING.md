@@ -1531,8 +1531,10 @@ this service's database.
 ### A38
 
 This repository requires A38 according to the canonical A38 standard in
-[DFXswiss/agent](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38.md)
-at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
+[DFXswiss/agent](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38.md)
+at commit `4893350b5f6317a3f04a7a2607b44e03187acc10`. The guard takes its AI attribution patterns from the Actions
+variable `A38_ATTRIBUTION_PATTERNS` (input `attribution_patterns`); without it every assessed pull request fails
+([attribution patterns](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#attribution-patterns)). Repo job selection:
 `.github/a38.json`. Target-branch applicability and fork workflow approval:
 `.github/pr-guard.json`. Under the [CI start rule](#ci-start-rule) the guard
 runs on a pull request only for its A38 comments (review declaration, local CI
@@ -1545,11 +1547,11 @@ through `pull_request_target`: for those the permission-less
 (`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
 the guard on `workflow_run`; the pinned guard resolves the pull request by its
 head branch and head commit. Everything else, for example a new commit, the
-guard's sweep at minutes 17 and 47 of each hour picks up. The signal follows the open draft DFXswiss/agent#623,
-which the pinned guard documentation does not describe yet. `workflow_approval.workflows` stays a required field
+guard's sweep at minutes 17 and 47 of each hour picks up. The pinned guard documentation describes this signal
+([installation without `pull_request_target`](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#installation-without-pull_request_target)). `workflow_approval.workflows` stays a required field
 there but no longer filters: after a fresh enforce pass the guard approves
 every initial held fork `pull_request` run. `dfx pr guard` is
-[wired in](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
+[wired in](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
 `.github/pr-guard.json` also turns on the held-run drain (`held_run_drain`): on the
 all-open reconcile (`schedule`, or `workflow_dispatch` without a pull request number)
 the guard deletes never-started held fork `pull_request` runs that no open pull request

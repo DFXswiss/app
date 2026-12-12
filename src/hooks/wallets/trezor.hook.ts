@@ -7,6 +7,19 @@ import { AbortError } from '../../util/abort-error';
 
 export type TrezorWallet = WalletType.TREZOR_BTC | WalletType.TREZOR_ETH;
 
+// The error payload of a failed Trezor Connect call: `error` is the text, `code` the Connect error code when it has one.
+export interface TrezorErrorPayload {
+  error: string;
+  code?: string;
+}
+
+// Trezor Connect answers a popup the user closed with the code `Method_Interrupted`, the same in Connect 9 and 10; its
+// text is "Popup closed" or "popup-closed" depending on the core mode, so the code decides. Like a cancel on the device
+// or a refused permission, it ends the action without an error.
+export function isUserCancel({ error, code }: TrezorErrorPayload): boolean {
+  return code === 'Method_Interrupted' || error === 'Permissions not granted' || error.toLowerCase().includes('cancel');
+}
+
 export interface TrezorInterface {
   isSupported: () => Promise<boolean>;
   addressTypes: BitcoinAddressType[];
@@ -76,7 +89,7 @@ export function useTrezor(): TrezorInterface {
       return result.payload.address;
     }
 
-    handlePayloadError('Trezor not connected', result.payload.error);
+    handlePayloadError('Trezor not connected', result.payload);
   }
 
   async function fetchAddresses(
@@ -107,7 +120,7 @@ export function useTrezor(): TrezorInterface {
       return result.payload.map((p) => p.address);
     }
 
-    handlePayloadError('Trezor not connected', result.payload.error);
+    handlePayloadError('Trezor not connected', result.payload);
   }
 
   async function signMessage(
@@ -133,15 +146,15 @@ export function useTrezor(): TrezorInterface {
       return result.payload.signature;
     }
 
-    handlePayloadError('Cannot sign message', result.payload.error);
+    handlePayloadError('Cannot sign message', result.payload);
   }
 
-  function handlePayloadError(message: string, payloadError: string): never {
-    if (payloadError === 'Permissions not granted' || payloadError.toLowerCase().includes('cancel')) {
+  function handlePayloadError(message: string, payload: TrezorErrorPayload): never {
+    if (isUserCancel(payload)) {
       throw new AbortError('User cancelled');
     }
 
-    throw new Error(`${message}: ${payloadError}`);
+    throw new Error(`${message}: ${payload.error}`);
   }
 
   return useMemo(
