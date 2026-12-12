@@ -251,6 +251,39 @@ test.describe('KYC area e2e', () => {
     await expect(page.getByText('Terminated', { exact: true })).toBeVisible();
   });
 
+  // A visitor without a session gets the country and language lists of the app from front-api's database routes
+  // (compose.yml, front-api: FRONT_API_DB_ROUTES), read with its read-only login: the browser's requests are answered
+  // with `x-front-api: db`, and each body is the API's own answer for the same rows. A signed-in visitor's requests
+  // carry a token in their Authorization header, which front-api always forwards to the API, so this case runs
+  // without a session (the header is then empty).
+  test('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
+    const answerOf = (path: string) =>
+      page.waitForResponse(
+        (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === path,
+      );
+    const countryResponse = answerOf('/v1/country');
+    const languageResponse = answerOf('/v1/language');
+
+    await page.goto('/kyc');
+    await page.waitForURL((url) => url.pathname.includes('/login'), { timeout: 15000 });
+
+    for (const [path, pending] of [
+      ['/v1/country', countryResponse],
+      ['/v1/language', languageResponse],
+    ] as const) {
+      const response = await pending;
+      // The SDK sends an empty Authorization header while no one is signed in.
+      expect(response.request().headers()['authorization'] ?? '', path).toBe('');
+      expect(response.status(), path).toBe(200);
+      expect(response.headers()['x-front-api'], path).toBe('db');
+      const upstream = await fetch(`${apiBase()}${path}`);
+      expect(upstream.status, path).toBe(200);
+      expect(await response.json(), path).toEqual(await upstream.json());
+    }
+    const countries = (await (await countryResponse).json()) as { symbol: string }[];
+    expect(countries.map((country) => country.symbol)).toContain('CH');
+  });
+
   test('/kyc without session redirects to login (useUserGuard)', async ({ page }) => {
     await page.goto('/kyc');
     await page.waitForURL((url) => url.pathname.includes('/login'), { timeout: 15000 });
