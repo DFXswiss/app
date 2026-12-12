@@ -518,8 +518,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       );
       test.skip(
         !featureOn,
-        'wallet-api in DEV names no bounds of a custom fee rate: the stack runs a wallet-api without the feature ' +
-          'customFeeRate (DFXswiss/wallet-api#136); run with the input wallet_api=136 until it is merged',
+        'wallet-api in DEV names no bounds of a custom fee rate: its feature customFeeRate is off or not deployed ' +
+          'in that environment',
       );
       const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+/g)!.map(Number);
       // wallet-api's rule: the relay minimum, and five times the fast rate, at least 10 and at most 1000 sat/vB.

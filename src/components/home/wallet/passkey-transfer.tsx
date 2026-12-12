@@ -1433,7 +1433,7 @@ export function PasskeySendPanel({
       customFeeOn &&
       stage === 'review' &&
       customOpen &&
-      !(isCustomFeeRate(feeRate) && String(feeRate.custom) === customEntry);
+      !(isCustomFeeRate(feeRate) && customEntry !== '' && feeRate.custom === Number(customEntry));
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.
@@ -1563,7 +1563,8 @@ export function PasskeySendPanel({
                     autoComplete="off"
                     value={customEntry}
                     aria-describedby={fees?.custom ? customHintId : undefined}
-                    onChange={(event) => setCustomEntry(event.target.value.replace(/\D/g, ''))}
+                    // Digits only, without leading zeros: "012" is the rate 12, as Apply sends it.
+                    onChange={(event) => setCustomEntry(event.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''))}
                     onKeyDown={(event) => {
                       if (event.key !== 'Enter') return;
                       event.preventDefault();

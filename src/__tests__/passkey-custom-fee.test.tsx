@@ -206,6 +206,31 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12');
   });
 
+  it('takes a rate typed with a leading zero as that number, so its payment can be confirmed', async () => {
+    FeatureFlags.walletCustomFee = true;
+    const { send } = reviewingSend([REVIEW, CUSTOM_REVIEW]);
+    await renderSend(send);
+    await toReview();
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    const field = screen.getByLabelText('Fee rate (sat/vB)');
+    fireEvent.change(field, { target: { value: '012' } });
+    expect(field).toHaveValue('12');
+    fireEvent.change(field, { target: { value: '000' } });
+    expect(field).toHaveValue('0');
+    fireEvent.change(field, { target: { value: '012' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: '15000', feeRate: { custom: 12 } },
+      expect.any(Function),
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent('Custom12 sat/vB'));
+    // The payment has the rate in the field: it can be confirmed, and no line asks for Apply.
+    expect(confirmButton()).toBeEnabled();
+    expect(confirmButton()).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByText(CUSTOM_APPLY_HINT)).not.toBeInTheDocument();
+  });
+
   it('shows no hint without bounds from wallet-api, and a choice closes Custom', async () => {
     FeatureFlags.walletCustomFee = true;
     const { send } = reviewingSend([REVIEW, REVIEW]);
