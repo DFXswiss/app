@@ -8,8 +8,8 @@
  * The cases run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003 against wallet-api
  * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
  * `bitcoinCancel` on. A run needs a wallet-api with the route `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`
- * (DFXswiss/wallet-api#134; until it is merged, the `wallet_api` input of the Full-stack E2E workflow names it). The
- * first case checks that before any screen.
+ * (DFXswiss/wallet-api#134, on wallet-api's develop). The first case checks that `bitcoinCancel` is on before any
+ * screen.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -85,7 +85,20 @@ async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{
   await amount.getByLabel('Amount (sats)').fill('15000');
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
+  // Opening Send asks wallet-api about the receive addresses after the one the funding used; until the sync service
+  // has read them, prepare answers 409 AccountSyncPending ("still being synchronised") with Try again. The visitor
+  // waits and tries again; so does the test, a bounded number of times.
+  const confirm = page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' });
+  const prepareError = page.getByTestId('passkey-send-review-error');
+  for (let attempt = 0; ; attempt += 1) {
+    await expect(confirm.or(prepareError)).toBeVisible({ timeout: 30_000 });
+    if (await confirm.isVisible()) break;
+    await expect(prepareError).toContainText('still being synchronised');
+    expect(attempt, 'prepare still refused after the account was synced').toBeLessThan(5);
+    await waitForAccountSynced(accountId, 90_000, ENV);
+    await page.getByRole('button', { name: 'Try again' }).click();
+  }
+  await confirm.click();
   const done = page.getByTestId('passkey-send-done');
   await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
   const [sent] = await waitFor(
