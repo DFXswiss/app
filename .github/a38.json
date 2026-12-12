@@ -160,6 +160,11 @@
       "reason": "Release source policy (a PR into staging must come from this repo's develop, one into main from its staging), run only for the release pull requests. External/policy gate, not a code or test suite."
     },
     {
+      "workflow": ".github/workflows/release-gate-main.yml",
+      "job": "evaluate",
+      "reason": "Release gate into main (stage 3 of the A38 test and review protocol): reads the heavy runs and the release records of the release pull request's head through the API and sets the commit status Release gate (main). Checks out nothing; not a code or test suite."
+    },
+    {
       "workflow": ".github/workflows/auto-release-pr.yaml",
       "job": "create-release-pr",
       "reason": "Housekeeping bot that opens the develop→staging and staging→main release PRs. Not author CI."

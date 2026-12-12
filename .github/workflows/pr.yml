@@ -36,10 +36,15 @@
 # `--findRelatedTests` on changed files under `src/**` and `functions/**`. The
 # whole Jest suite (Unit tests 4m31s in run 48532946977, Jest 2m33s of it, and
 # 4m29s in run 48525661446) runs for pushes, PRs into main, a dispatch without
-# base, test/build infrastructure changes, unsafe path characters, and any
-# deleted (or renamed-as-deleted) source file under `src/` or `functions/`. No
-# label changes the scope. Lint, Markdown format check, `build:dev`, and
-# `widget:dev` always run in full.
+# base, an empty change list, test/build infrastructure changes, unsafe path
+# characters, any deleted (or renamed-as-deleted) source file under `src/` or
+# `functions/`, and any changed path that no rule maps (fail closed, A38 test and
+# review protocol, stage 1). Only changes to paths no Jest test reads (Markdown
+# files at the root, `docs/`, `e2e/`, `e2e-stack/`) run no Jest test, when the
+# PR changes nothing under `src/` or `functions/`. No label changes the scope.
+# Lint, Markdown format check, `build:dev`, and `widget:dev` always run in full.
+# scripts/checks/jest-scope.test.mjs runs the scope step below on real git
+# histories.
 
 name: PR CI
 
@@ -196,6 +201,16 @@ jobs:
       - name: Check the CI start rule
         run: node --test scripts/checks/ci-start-rule.test.mjs
 
+      # The test scope of Unit tests fails closed (A38 test and review protocol, stage 1): the
+      # scope step of the job test runs on real git histories.
+      - name: Check the Jest test scope
+        run: node --test scripts/checks/jest-scope.test.mjs
+
+      # The release gate into main (release-gate-main.yml, stage 3): its script runs against a
+      # stub of the GitHub API, with a mutation proof of every condition.
+      - name: Check the release gate
+        run: node --test scripts/checks/release-gate.test.mjs
+
   # The three parts of Build and test run side by side. Their limit is a guard, not a target.
   # Measured on 4-vCPU GitHub-hosted runners (runs 48532946977 and 48525661446, both with the whole
   # Jest suite): Unit tests 4m31s (npm ci 1m34s, Jest 2m33s) and 4m29s, Build app 3m4s and 3m9s,
@@ -314,11 +329,19 @@ jobs:
             finish_scope full
           fi
 
+          # Fail closed (A38 test and review protocol, stage 1): a change list that is empty
+          # cannot be told apart from one that could not be read, so it runs the whole suite.
+          if [[ -z "$diff_all" ]]; then
+            echo 'Full run: the change list against the base is empty.'
+            finish_scope full
+          fi
+
           # Any hit on test/build infrastructure forces the full run. Root-level / these
           # paths only: package manifests, craco configs, CRA overrides, this workflow, the
-          # build scripts, and the Jest test helper src/setupTests.ts.
+          # build scripts, the Jest test helper src/setupTests.ts and the shared Jest mocks
+          # under src/__mocks__/.
           rc=0
-          infra=$(grep -E '^(package\.json|package-lock\.json|craco[^/]*|config-overrides\.js|\.github/workflows/pr\.yml|scripts/build\.sh|scripts/build-widget\.sh|src/setupTests\.ts)$' <<< "$diff_all") || rc=$?
+          infra=$(grep -E '^(package\.json|package-lock\.json|craco[^/]*|config-overrides\.js|\.github/workflows/pr\.yml|scripts/build\.sh|scripts/build-widget\.sh|src/setupTests\.ts|src/__mocks__/.*)$' <<< "$diff_all") || rc=$?
           if (( rc >= 2 )); then
             echo "::error::grep failed while matching test infrastructure paths (exit $rc)."
             exit 1
@@ -345,6 +368,25 @@ jobs:
             finish_scope full
           fi
 
+          # Fail closed: every changed path (deleted ones included) must be mapped by a rule.
+          # Two rules map a path: a file under src/ or functions/ (its related tests, below),
+          # and the paths no Jest test reads (Markdown files at the root, docs/, the
+          # Playwright suites under e2e/ and e2e-stack/; scripts/checks/jest-scope.test.mjs
+          # checks that no file under src/ or functions/ reads them). Any other path - for
+          # example tsconfig.json, public/, scripts/ or a workflow - runs the whole suite. The
+          # empty line of an empty list is no path (that case ended above).
+          rc=0
+          unmapped=$(grep -Ev '^$|^(src/|functions/|docs/|e2e/|e2e-stack/|[^/]+\.md$)' <<< "$diff_all") || rc=$?
+          if (( rc >= 2 )); then
+            echo "::error::grep failed while matching unmapped paths (exit $rc)."
+            exit 1
+          fi
+          if (( rc == 0 )); then
+            echo 'Full run: the PR changes paths that no rule of the test scope maps:'
+            echo "$unmapped"
+            finish_scope full
+          fi
+
           rc=0
           files_lines=$(grep -E '^(src/|functions/)' <<< "$diff") || rc=$?
           if (( rc >= 2 )); then
@@ -354,7 +396,7 @@ jobs:
           files=$(tr '\n' ' ' <<< "$files_lines" | sed 's/ *$//')
 
           if [[ -z "$files" ]]; then
-            echo 'No run: the PR has no non-deleted files under src/ or functions/ to test.'
+            echo 'No run: the PR changes only paths that no Jest test reads.'
             finish_scope none
           fi
 
@@ -372,9 +414,9 @@ jobs:
         run: npm ci
 
       # One step for all three scope modes: the step always runs so the check cannot be
-      # defeated by a skip. Full suite for push/main/dispatch/infra/unsafe/deleted;
-      # related tests for develop PRs with changed src/ or functions/ files; none when
-      # there is nothing under those trees to hand to Jest.
+      # defeated by a skip. Full suite for push/main/dispatch/empty/infra/unsafe/deleted/
+      # unmapped; related tests for develop PRs with changed src/ or functions/ files;
+      # none when the PR changes only paths that no Jest test reads.
       - name: Run tests
         env:
           MODE: ${{ steps.scope.outputs.mode }}
@@ -390,7 +432,7 @@ jobs:
               CI=true npm test -- --findRelatedTests $FILES --passWithNoTests
               ;;
             none)
-              echo 'Nothing to test: the PR has no non-deleted files under src/ or functions/.'
+              echo 'Nothing to test: the PR changes only paths that no Jest test reads.'
               ;;
             *)
               echo "::error::Unknown scope mode: '$MODE'."

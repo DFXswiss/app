@@ -1,0 +1,204 @@
+# Release gate (main): stage 3 of the A38 test and review protocol (CONTRIBUTING.md, "Test and review protocol").
+#
+# Before every merge of the release pull request staging -> main, on exactly its head, every heavy suite of this
+# repository has passed, started by hand, and a release review and a Cloudflare security review are recorded as passed.
+# This workflow checks that and sets the commit status `Release gate (main)` on the head of the release pull request:
+# `success` only when everything holds, `failure` with what is missing otherwise, and `pending` while it evaluates.
+# It starts no heavy suite itself, checks out nothing and runs no code of the pull request.
+#
+# Fail closed:
+# - The required check of main is the commit status `Release gate (main)`, not a job of this workflow: a job that is
+#   skipped counts as passed on GitHub, a status that was never set does not. A pull request into main that is no
+#   release pull request gets no run (its job is skipped, no runner) and so never this status, and stays unmergeable.
+# - A new head of the release pull request has no status until a run evaluates it, and a run that stops on an error
+#   leaves its `pending`: neither lets the merge through.
+# - No job of any workflow is named `Release gate (main)`, and no other workflow may write commit statuses
+#   (scripts/checks/ci-start-rule.test.mjs).
+#
+# What passes, for the head SHA of the release pull request (head branch staging of this repository, base main):
+# - every heavy suite of the A38 row of this repository has a successful run started by hand (workflow_dispatch) on
+#   that SHA: `gh workflow run <file> --ref staging` while staging is at that SHA. Full-stack E2E must also have run the
+#   app at that SHA: its job `Full-stack E2E (app <sha>)` succeeded (`-f branch=staging`, or `-f app=<sha>`);
+# - a comment on the release pull request records the release review, and one the Cloudflare security review, as passed
+#   for that SHA, each with exactly one line
+#   `<!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-char sha>","result":"pass"} -->`
+#   (kind `cloudflare-security-review` for the second), posted by an account with write, maintain or admin permission
+#   on this repository (collaborators/<login>/permission) or by the platform App `dfx-agent[bot]`; no other bot counts.
+#   A record with `"result":"fail"` of such an account for that SHA and kind blocks, whatever passes beside it. A record
+#   for another SHA counts for nothing: a new head needs new records and new heavy runs.
+#
+# When it runs (one evaluation at a time, job-level group; a waiting run replaced by a newer one loses nothing, because
+# each run reads the whole state again):
+# - the release pull request staging -> main is opened, gets a new head, is reopened or edited;
+# - a comment with `<!-- A38-RELEASE-RECORD:v1` is created, edited or deleted on a pull request titled
+#   `Release: staging -> main` (the title auto-release-pr.yaml gives it) by a poster that is no bot with the association
+#   OWNER, MEMBER, COLLABORATOR or CONTRIBUTOR, or by `dfx-agent[bot]`; every other comment gives a run whose job is
+#   skipped (no runner);
+# - a heavy suite started by hand on staging completes;
+# - by hand: `gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop [-f pr=<number>]`.
+# On a comment and on a completed heavy suite the workflow runs from the default branch, so a change to it acts there
+# only after its merge.
+
+name: Release gate (main)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  issue_comment:
+    types: [created, edited, deleted]
+  workflow_run:
+    workflows: [Full-stack E2E, Visual regression, CodeQL Advanced, PR Review Bot, Handbook Build Check]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Release pull request number (empty = every open release pull request staging -> main)
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  evaluate:
+    name: Evaluate the release gate
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && github.head_ref == 'staging') || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.title == 'Release: staging -> main' && contains(github.event.comment.body, '<!-- A38-RELEASE-RECORD:v1 ') && ((github.event.comment.user.type != 'Bot' && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR')) || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]'))) || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'staging' && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One evaluation at a time, for every event: no workflow-level group (a skipped run of another comment would enter
+    # it), and no cancel-in-progress (a running evaluation ends and sets its status; a newer one replaces only a waiting
+    # one and reads the state again).
+    concurrency:
+      group: release-gate-main
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Set the status on the head of the release pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          context='Release gate (main)'
+          # The heavy suites of this repository's row of the A38 test and review protocol, by workflow file.
+          heavy='full-stack-e2e.yml visual.yml codeql.yml pr-review-bot.yml handbook-check.yaml'
+          kinds='release-review cloudflare-security-review'
+
+          post() {
+            local sha=$1 state=$2 description=$3
+            gh api -X POST "repos/${REPO}/statuses/${sha}" -f state="$state" -f context="$context" \
+              -f description="${description:0:140}" -f target_url="$RUN_URL" > /dev/null
+          }
+
+          if [ -n "${PR:-}" ]; then
+            numbers="$PR"
+          else
+            numbers="$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" |
+              jq -r --arg repo "$REPO" '.[] | select(.head.ref == "staging" and .head.repo.full_name == $repo) | .number')"
+          fi
+          if [ -z "$numbers" ]; then
+            echo '::notice::No open release pull request staging -> main; nothing to evaluate.'
+            exit 0
+          fi
+
+          for number in $numbers; do
+            if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Not a pull request number: '${number}'."
+              exit 1
+            fi
+            pull="$(gh api "repos/${REPO}/pulls/${number}")"
+            state="$(jq -r '.state' <<< "$pull")"
+            base_ref="$(jq -r '.base.ref' <<< "$pull")"
+            head_ref="$(jq -r '.head.ref' <<< "$pull")"
+            head_repo="$(jq -r '.head.repo.full_name // ""' <<< "$pull")"
+            head="$(jq -r '.head.sha' <<< "$pull")"
+            if [ "$state" != 'open' ] || [ "$base_ref" != 'main' ] || [ "$head_ref" != 'staging' ] || [ "$head_repo" != "$REPO" ]; then
+              echo "::notice::#${number} is no open release pull request staging -> main of ${REPO}; it gets no status, so it cannot be merged into main."
+              continue
+            fi
+            if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::#${number}: the head '${head}' is no commit SHA."
+              exit 1
+            fi
+            post "$head" pending 'Evaluating the heavy suites and the release records of this head'
+            missing=()
+
+            # 1. Every heavy suite: a successful run started by hand on exactly this head.
+            for file in $heavy; do
+              runs="$(gh api "repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&status=success&per_page=100")"
+              ids="$(jq -r --arg head "$head" --arg repo "$REPO" '.workflow_runs[] | select(.head_sha == $head and .event == "workflow_dispatch" and .conclusion == "success" and .head_repository.full_name == $repo) | .id' <<< "$runs")"
+              ok=''
+              for id in $ids; do
+                if [ "$file" = 'full-stack-e2e.yml' ]; then
+                  # The run tested the app at this head, not only its harness: its summary job names the app commit.
+                  jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?per_page=100")"
+                  if jq -e --arg name "Full-stack E2E (app ${head})" '[.jobs[] | select(.name == $name and .conclusion == "success")] | length > 0' <<< "$jobs" > /dev/null; then
+                    ok=1
+                    break
+                  fi
+                else
+                  ok=1
+                  break
+                fi
+              done
+              if [ -n "$ok" ]; then
+                echo "${file}: a successful run by hand on ${head}"
+              else
+                echo "::warning::${file}: no successful run by hand on ${head}."
+                missing+=("$file")
+              fi
+            done
+
+            # 2. The release review and the Cloudflare security review, recorded for exactly this head by an account
+            #    with write access (or the platform App).
+            comments="$(gh api --paginate "repos/${REPO}/issues/${number}/comments?per_page=100" | jq -s 'add // []')"
+            records="$(jq -c --arg head "$head" '[.[] | {login: (.user.login // ""), type: (.user.type // ""), body: (.body // "")} | . as $c
+              | ($c.body | [scan("<!-- A38-RELEASE-RECORD:v1 (\\{[^{}]*\\}) -->")[0]])[]
+              | (try fromjson catch null) as $r
+              | select(($r | type) == "object" and $r.head == $head)
+              | {login: $c.login, type: $c.type, kind: $r.kind, result: $r.result}]' <<< "$comments")"
+            trusted='[]'
+            while IFS=$'\t' read -r login type; do
+              [ -n "$login" ] || continue
+              if [ "$type" = 'Bot' ]; then
+                if [ "$login" = 'dfx-agent[bot]' ]; then
+                  trusted="$(jq -c --arg login "$login" '. + [$login]' <<< "$trusted")"
+                fi
+                continue
+              fi
+              permission="$(gh api "repos/${REPO}/collaborators/${login}/permission" | jq -r '.permission')"
+              case "$permission" in
+                write | maintain | admin) trusted="$(jq -c --arg login "$login" '. + [$login]' <<< "$trusted")" ;;
+                *) echo "::notice::${login} has no write access (${permission}); the records of that account count for nothing." ;;
+              esac
+            done < <(jq -r 'unique_by([.login, .type]) | .[] | [.login, .type] | @tsv' <<< "$records")
+            for kind in $kinds; do
+              counts="$(jq -r --arg kind "$kind" --argjson trusted "$trusted" '[.[] | select(.kind == $kind and (.login as $l | $trusted | any(.[]; . == $l)))] | "\([.[] | select(.result == "pass")] | length) \([.[] | select(.result == "fail")] | length)"' <<< "$records")"
+              passes="${counts% *}"
+              fails="${counts#* }"
+              if [ "$fails" != 0 ]; then
+                echo "::warning::${kind}: recorded as failed for ${head}."
+                missing+=("${kind} failed")
+              elif [ "$passes" = 0 ]; then
+                echo "::warning::${kind}: no record of a pass for ${head}."
+                missing+=("$kind")
+              else
+                echo "${kind}: recorded as passed for ${head}"
+              fi
+            done
+
+            if [ "${#missing[@]}" -eq 0 ]; then
+              post "$head" success 'Every heavy suite, the release review and the Cloudflare security review passed on this head'
+              echo "#${number} ${head}: the release gate passes."
+            else
+              post "$head" failure "Missing on this head: ${missing[*]}"
+              echo "#${number} ${head}: the release gate fails: ${missing[*]}."
+            fi
+          done

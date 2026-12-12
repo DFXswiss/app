@@ -446,8 +446,10 @@ jobs:
         if: always()
         run: bash e2e-stack/scripts/down.sh
 
+  # Its name carries the app commit that ran: the release gate into main (release-gate-main.yml) counts a run for the
+  # head of the release pull request only when this job, `Full-stack E2E (app <that head>)`, succeeded.
   result:
-    name: Full-stack E2E
+    name: Full-stack E2E (app ${{ needs.heads.outputs.app }})
     needs: [heads, api-image, images, shard]
     if: always()
     runs-on: ubuntu-24.04-arm

@@ -492,7 +492,9 @@ tests the script. A38 does not apply to the release pull requests (`.github/pr-g
 `staging` and `main`). Not in place yet, an open point for an admin of the repository: branch protection of
 `staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
-`main`.
+`main`. A second open point for an admin, of the [Test and review protocol](#test-and-review-protocol): the required
+checks of `main` `Release gate (main)` (a commit status, never skipped), `Lint and Markdown format` and `Build and
+test`.
 
 ### Production rollout
 
@@ -536,8 +538,11 @@ Review 1 comment:
 
 The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
 `auto-release-pr.yaml` opens from this repository's own branches. By the rule of this repository they get no review
-comments, so they keep the light checks automatically (and `Release source branch` and `a38 pr event`), and nothing
-else.
+comments, so they keep the light checks automatically (and `Release source branch`, `a38 pr event` and, for the
+release pull request into `main`, the release gate `Release gate (main)`), and nothing else. The release gate also runs
+on a release record comment (see [Test and review protocol](#test-and-review-protocol)) on a pull request titled
+`Release: staging -> main`, for seconds and without a checkout, and its job checks through the API that the pull request
+is the release pull request before it sets anything.
 
 A **Review 1 comment for the head** is an issue comment on the pull request whose author has write, maintain or admin permission on this repository, or is the platform's GitHub App `dfx-agent[bot]` (user type `Bot`; it posts Review 1 for the pull requests it authors,
 and the A38 guard counts only the author's review comments; no other bot counts, whatever its association, and no former or unclaimed App login is
@@ -653,6 +658,7 @@ other.
 | `a38-pr-event.yml` (`a38 pr event`)                                                                               | control   | only the release pull requests                                                                                                                                                                                                                                                                                 |
 | `a38-guard.yml` (`dfx pr guard`)                                                                                  | control   | comments with `<!-- A38-REVIEW:v1 -->` or `<!-- DFX-LOCAL-CI:v1 -->` by a non-bot `OWNER`/`MEMBER`/`COLLABORATOR`/`CONTRIBUTOR` or the platform App `dfx-agent[bot]`; completed light runs (dispatched and not cancelled, or successful ones of a release pull request); successful `a38 pr event` runs; sweep |
 | `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                                                                                 |
+| `release-gate-main.yml` (`Release gate (main)`)                                                                   | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a heavy suite started by hand on `staging` that completed, and by hand; sets the commit status `Release gate (main)` (no checkout, seconds)                                           |
 | `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                            |
 | `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                       |
 | `dev.yml`, `stg.yml`, `handbook-deploy.yaml`                                                                      | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                  |
@@ -764,7 +770,10 @@ required check.
 
 **Control workflows** build and test nothing: `a38-pr-event.yml`, `a38-guard.yml` (serialized per head by design;
 the sweep has its own group), `release-source-branch.yml`, `auto-release-pr.yaml` (one run at a time with
-`cancel-in-progress: false`, so two pushes never open two release pull requests) and the gate.
+`cancel-in-progress: false`, so two pushes never open two release pull requests), `release-gate-main.yml` (one
+evaluation at a time in a job-level group with `cancel-in-progress: false` and no workflow-level group, so a skipped run
+of another comment never cancels or holds an evaluation; see [Test and review protocol](#test-and-review-protocol))
+and the gate.
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
@@ -838,6 +847,15 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   on which runs count for a head; or this section or the baseline update names a decision date; or this list omits
   one of these topics;
 - the gate workflow has a workflow-level concurrency group (a skipped run of another comment would enter it);
+- the release gate `release-gate-main.yml` leaves its rule: its job condition is not exactly the release gate condition
+  (the release pull request `staging` -> `main` of this repository, a release record comment on a pull request titled
+  `Release: staging -> main` by the authors the gate accepts, a heavy suite started by hand on `staging` of this
+  repository, or by hand), its `pull_request` is not filtered to `main`, it has a workflow-level concurrency group or
+  its job another group than `release-gate-main` or `cancel-in-progress: true`, its permissions are not exactly
+  `permissions: {}` and on its job `actions`, `contents`, `issues` and `pull-requests` read and `statuses: write`, it
+  does not set exactly the status `Release gate (main)`, or it does not require, and run again on the completion of,
+  every heavy suite but `visual-update.yml`; or another workflow can write commit statuses, or a job of any workflow is
+  named `Release gate (main)`;
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,
   types, workflows and cron; a new or widened trigger such as `push` of every branch fails), a workflow outside the list
   starts on anything but `workflow_dispatch` or `workflow_call`, or any workflow starts on `status`, `check_suite`,
@@ -1715,6 +1733,70 @@ one defect; a newer well-formed second review with `blocks_merge` false clears
 that. The merger
 does not click Approve and run workflows. Do not ask a maintainer to approve
 workflow runs.
+
+### Test and review protocol
+
+This repository follows the A38 test and review protocol of the core repositories of DFX, defined in
+[DFXswiss/agent `docs/a38.md`, "Test and review protocol"](https://github.com/DFXswiss/agent/blob/1b72cc376872b26da45aa2c7dd8deb73d7aa9293/docs/a38.md#test-and-review-protocol)
+(ADR-1065 there). The protocol complements the [CI start rule](#ci-start-rule) and replaces none of it: no CI before
+Review 1, and heavy suites only by hand. This is this repository's row of it.
+
+- **Stage 1, feature pull request into `develop`.** After the Review 1 comment of the head the light checks of PR CI
+  run (`Lint and Markdown format`, and `Build and test` with `Unit tests`, `Build app` and `Build widget`). `Unit tests`
+  runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
+  `--findRelatedTests` on the changed files under `src/` and `functions/`; the whole Jest suite for an empty change
+  list, an infrastructure change (package manifests, the CRA and craco overrides, `pr.yml`, the build scripts,
+  `src/setupTests.ts`, `src/__mocks__/`), a deleted or renamed source file, an unsafe path name and every changed path
+  that no rule maps (for example `tsconfig.json`, `public/`, `scripts/` or a workflow). Only Markdown files at the root,
+  `docs/`, `e2e/` and `e2e-stack/`, which no Jest test reads, run no Jest test when nothing under `src/` or
+  `functions/` changes. A selector that cannot read the change list fails the job. `scripts/checks/jest-scope.test.mjs`
+  runs that step on real git histories and proves each rule with a mutation. A touched test that is heavy (full-stack
+  E2E, visual) stays by hand.
+- **Stage 2, release pull request `develop` -> `staging`.** Only its PR CI run, as before.
+- **Stage 3, release pull request `staging` -> `main`.** Before every merge, on exactly its head: the light checks of
+  its PR CI run; every heavy suite, each started by hand by a person on `staging` while `staging` is at that head:
+
+  ```sh
+  gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging -f app=staging
+  gh workflow run visual.yml --repo DFXswiss/app --ref staging
+  gh workflow run codeql.yml --repo DFXswiss/app --ref staging
+  gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref staging -f pr_number=<release pull request> -f base_ref=main
+  gh workflow run handbook-check.yaml --repo DFXswiss/app --ref staging
+  ```
+
+  the release review (one review run of the diff between `main` and the head, posted on the release pull request
+  without the A38 review marker, so it is no Review 1 or Review 2 comment); and the Cloudflare security review of the
+  released range. `visual-update.yml` renders baselines and tests nothing, so it is no part of stage 3. A new head needs
+  all of it again.
+- **Release records.** The release review and the Cloudflare security review are each recorded in a comment on the
+  release pull request with one line, `kind` `release-review` or `cloudflare-security-review`, `result` `pass` or
+  `fail`, and the full head SHA:
+
+  ```text
+  <!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-character head SHA>","result":"pass"} -->
+  ```
+
+  A record counts only when its poster has write, maintain or admin permission on this repository, or is the platform
+  App `dfx-agent[bot]`; a `fail` record of such a poster blocks the head, whatever passes beside it.
+- **Enforced by** the workflow `release-gate-main.yml`. It sets the commit status `Release gate (main)` on the head of
+  the release pull request: `success` only when, for exactly that head, every heavy suite of stage 3 has a successful
+  run started by hand (for the full-stack E2E, its job `Full-stack E2E (app <head>)`), and a release review record and
+  a Cloudflare security review record of a trusted poster pass; `failure` naming what is missing otherwise; `pending`
+  while it evaluates or after an error. It evaluates again when the release pull request gets a new head, when a
+  record comment is posted, edited or deleted, when a heavy suite started by hand on `staging` completes, and by hand
+  (`gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop -f pr=<number>`). It starts no heavy suite
+  itself. The required check of `main` is that status, never a job: a pull request into `main` that is no release pull
+  request never gets the status and stays unmergeable. `scripts/checks/release-gate.test.mjs` runs its script against
+  a stub of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the required
+  checks `Lint and Markdown format` and `Build and test` of `main` beside it; `Build and test` alone would not do, since
+  it is skipped, and so counts as passed, on a pull request into `main` that is no release pull request, while the
+  missing status keeps such a pull request out. Until an admin of the repository makes these three required checks of
+  `main` (see [Branches and environments](#branches-and-environments)), the person who merges checks them on the head.
+- **Limits.** A pull request's own workflow changes take effect before Review 1 (see [The gate](#the-gate)): a workflow
+  that a pull request adds with `statuses: write` could set the status on any commit, so changes to workflow files
+  need a person's review, and `scripts/checks/ci-start-rule.test.mjs` fails every workflow but the release gate that
+  can write commit statuses. A successful run of CodeQL or of the review bot means that the suite ran on the head; their
+  findings (code scanning alerts, the bot's comment) are judged in the release review.
 
 ### Test architecture
 
