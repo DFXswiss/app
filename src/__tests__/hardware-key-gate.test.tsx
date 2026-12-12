@@ -1353,8 +1353,10 @@ describe('HardwareKeyGate', () => {
     });
   });
 
-  // the page for a further YubiKey is named only for a YubiKey it can add: a registered one (revoked, rejected, of
-  // another account) would be refused there as well (HardwareKeyAlreadyRegistered)
+  // the page for a further YubiKey is named for a YubiKey that is no key of this account (HardwareKeyNotRegistered; the
+  // API answers a key of another account the same way, and that page then says it is registered already), not for a
+  // revoked or rejected one, nor for one refused as registered already (HardwareKeyAlreadyRegistered), which that page
+  // would refuse as well
   describe('wrong-key screen and the page for a further YubiKey', () => {
     const link = () => screen.queryByRole('link', { name: 'Add a further YubiKey' });
 

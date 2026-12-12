@@ -70,8 +70,11 @@ interface GateState {
   errorKind?: HardwareKeyGateErrorKind;
   // 'cancelled': the cancelled touch was a registration. "Try again" touches for the registration again
   cancelledRegistration?: boolean;
-  // 'wrong-key': the YubiKey is no key of any account yet, so /hardware-key/add can add it. False for a YubiKey that is
-  // registered already (revoked, rejected, or a key of another account), which that page would refuse as well
+  // 'wrong-key': the screen names /hardware-key/add. True for a YubiKey that is no key of this account (the API answers
+  // HardwareKeyNotRegistered; it answers a key of another account the same way, so the link shows for it too and
+  // /hardware-key/add then says it is registered already) and for the helper YubiKey of an account with WebAuthn keys
+  // only. False for a revoked or rejected YubiKey and for one refused as registered already, which that page would
+  // refuse as well
   addable?: boolean;
 }
 
@@ -399,8 +402,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
   // The YubiKey in the helper cannot prove for this account (no key of the account, or revoked, rejected, or a key of
   // another account): another YubiKey has to be plugged in. The helper answers, so this stays on the helper path
-  // (WebAuthn only when the helper does not answer); the wrong-key screen re-checks by itself. addable: the YubiKey is
-  // no key of any account, so the screen may name /hardware-key/add; a registered one would be refused there as well.
+  // (WebAuthn only when the helper does not answer); the wrong-key screen re-checks by itself. addable: the screen names
+  // /hardware-key/add (see GateState.addable): for a YubiKey that is no key of this account, not for a revoked, rejected
+  // or registered-already one.
   const otherKey = useCallback(
     (helper: HardwareKeyHelperStatus, addable: boolean) => {
       refusedFingerprint.current = helper.fingerprint;
@@ -439,7 +443,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
             }
             continue;
           }
-          // NotRegistered: no key of any account, /hardware-key/add can add it; Rejected, Revoked: an admin decided
+          // NotRegistered: no key of this account. The API answers a key of another account the same way, so the link
+          // shows for it too and /hardware-key/add then says it is registered already. Revoked, Rejected: an admin
+          // decided, no link
           if (OTHER_KEY_CODES.includes(code as string))
             return otherKey(helper, code === HardwareKeyErrorCode.NOT_REGISTERED);
           throw e;
