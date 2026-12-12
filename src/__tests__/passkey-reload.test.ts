@@ -985,22 +985,17 @@ describe('passkey-reload', () => {
       setOpenPasskey(prfSession());
       await settle();
       expect(mockStore.set).not.toHaveBeenCalled();
-      // The start only removes a display copy (sweepDisplay); it reads no reload entry for a restore.
-      expect(mockStore.delete).toHaveBeenCalledWith(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
-      expect(mockStore.delete).not.toHaveBeenCalledWith(RELOAD_NAMESPACE, RELOAD_ENTRY);
+      expect(mockDeviceLoads).toBe(0);
       off();
       FeatureFlags.walletReload = true;
       installReloadPersistence();
     });
 
-    it('only removes a display copy without a marker', async () => {
+    it('does nothing without a marker', async () => {
       installReloadPersistence()();
       installReloadPersistence();
       await settle();
-      expect(mockStore.set).not.toHaveBeenCalled();
-      expect(mockStore.delete).toHaveBeenCalledWith(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
-      expect(mockStore.delete).not.toHaveBeenCalledWith(RELOAD_NAMESPACE, RELOAD_ENTRY);
-      expect(mockLogout).not.toHaveBeenCalled();
+      expect(mockDeviceLoads).toBe(0);
     });
 
     it('works without localStorage', async () => {
@@ -1247,17 +1242,31 @@ describe('passkey-reload', () => {
       expect(storedDisplay()).toEqual(copy());
     });
 
-    it('removes at the start a copy left without its reload entry (the page ended after a sign-out)', async () => {
+    it('loads nothing at the start without a marker; the sweep of the wallet entry removes a copy left behind', async () => {
       installReloadPersistence()();
       const session = await keptSession();
       await keepWalletDisplay(session, copy());
       // The sign-out cleared the reload marker at once; the page ended before the queued removal ran.
       window.localStorage.removeItem(RELOAD_MARKER);
+      mockDeviceLoads = 0;
       installReloadPersistence();
+      await settle();
+      expect(mockDeviceLoads).toBe(0);
+      expect(storedDisplay()).toBeDefined();
+      // The wallet entry loads (connect-passkey.tsx sweeps before a restore could read the copy).
       await sweepDisplay();
       expect(storedDisplay()).toBeUndefined();
       // The reload entry without its marker is left to the next restore, which ends its session.
       expect(stored()).toBeDefined();
+    });
+
+    it('sweeps at the start where a reload marker exists', async () => {
+      installReloadPersistence()();
+      await keptSession();
+      mockStoreData.set(DISPLAY, copy('account-2'));
+      installReloadPersistence();
+      await settle(() => storedDisplay() === undefined);
+      expect(storedDisplay()).toBeUndefined();
     });
 
     it('removes at the start a copy whose reload entry is gone, ended, unreadable or of another account', async () => {
@@ -1282,14 +1291,14 @@ describe('passkey-reload', () => {
       expect(storedDisplay()).toBeUndefined();
     });
 
-    it('removes at the start a copy left without its reload entry while the switch walletReload is off', async () => {
+    it('removes a copy left without its reload entry in the sweep while the switch walletReload is off', async () => {
       installReloadPersistence()();
       const session = await keptSession();
       await keepWalletDisplay(session, copy());
       window.localStorage.removeItem(RELOAD_MARKER);
       FeatureFlags.walletReload = false;
       installReloadPersistence();
-      await settle(() => storedDisplay() === undefined);
+      await sweepDisplay();
       expect(storedDisplay()).toBeUndefined();
       installReloadPersistence()();
       FeatureFlags.walletReload = true;

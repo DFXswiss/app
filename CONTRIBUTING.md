@@ -251,9 +251,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
 - `walletOfflineView` (owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized
   on"): when it is off, the desk keeps no display copy, shows no offline view and behaves as before, and a display copy
   an earlier build kept (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`) is removed at the
-  start of the app. Every start removes that key unless both switches are on and a valid reload entry of the copy's
-  account exists, so a copy left without its entry does not stay; the copy has no mark of its own, so the start reads
-  the wallet's store each time. When it is on, the desk keeps the state it showed after each successful load
+  start of the app. That key is removed unless both switches are on and a valid reload entry of the copy's account
+  exists: at the start of the app where the reload marker exists, otherwise when the wallet entry (`/wallet` and its
+  subpages) loads, before a restore could read it, so a copy left without its entry does not stay and a visitor who
+  never opens the wallet loads nothing of it. When it is on, the desk keeps the state it showed after each successful load
   from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), and while the
   browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and sends
   nothing; the offline view of a kept wallet locks after the idle time like an open wallet. It has no route and no
@@ -1644,9 +1645,9 @@ keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyVa
   kept ("Keep the wallet unlocked"), otherwise the password step.
 
 Beside the entry, and only while it exists and the switch `walletOfflineView` is on, the display copy of the offline
-view is kept in the same store (`wallet-display-cache` / `current`) and removed with the entry, and every start of the
-app removes it unless a valid entry of its account exists; what it holds and when it goes is in
-[The device never stores wallet data](#the-device-never-stores-wallet-data).
+view is kept in the same store (`wallet-display-cache` / `current`) and removed with the entry; without a valid entry
+of its account it is removed at the start of the app (with a reload marker) or when the wallet entry loads. What it
+holds and when it goes is in [The device never stores wallet data](#the-device-never-stores-wallet-data).
 
 Never stored: the words or the seed in plaintext, the reload secret, a private key, the password, the PRF output. A
 restore of a PRF wallet asks wallet-api for the secret after the token check; a refusal (a 4xx other than 408 and 429,
@@ -1666,9 +1667,8 @@ wins over it, and a newer sign-in replaces the entry. The lock of a tab whose wa
 the entry of its own session, so the entry the other tab may have kept stays. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The timer
 of a session this page kept or restored removes only that session's entry and ends only that session, so a newer entry
 another tab kept stays; the timer of the app start reads the end again when it fires and waits for a later one. The
-localStorage key `dfx.wallet.reload.v1` holds only the end time of the entry, so a DFX logout loads nothing of the
-wallet in a browser that keeps no entry; the start of the app loads the wallet's store once to remove a display copy
-left without its entry. A sign-out removes this page's marker at once, before its
+localStorage key `dfx.wallet.reload.v1` holds only the end time of the entry, so a DFX logout and the start of the app
+load nothing of the wallet in a browser that keeps no entry. A sign-out removes this page's marker at once, before its
 queued removal runs, and a write still running for that session writes nothing (one that already reached the store
 removes what it wrote and sets no marker): a page that ends right after the sign-out (a reload) may never run the
 removal, and a restore opens no entry without its marker; it removes such an entry and ends its session. When the store

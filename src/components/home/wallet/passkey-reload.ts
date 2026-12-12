@@ -31,8 +31,8 @@ export const RELOAD_ENTRY = 'current';
 // wallet-api's session lifetime (WALLET_SESSION_TTL_SECONDS of wallet-api, 12 hours): no entry outlives it, also when
 // the token carries no expiry of its own.
 export const RELOAD_MAX_MS = 12 * 60 * 60 * 1000;
-// When the kept entry ends, in localStorage: no secret, only a time. It lets a DFX logout know without loading the
-// wallet package whether this browser keeps an entry at all (the app's start loads it for sweepDisplay).
+// When the kept entry ends, in localStorage: no secret, only a time. It lets the app's start and a DFX logout know
+// without loading the wallet package whether this browser keeps an entry at all.
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
 // How long a restore waits for each answer of wallet-api. The screen shows only a spinner meanwhile, and the HTTP client
 // has no timeout of its own: a wallet-api that hangs would otherwise hide the login. Past this time the restore counts
@@ -44,8 +44,8 @@ export const RELOAD_VERSION = 2;
 // The display copy of the offline view (passkey-offline.ts, switch `walletOfflineView`): one entry beside the reload
 // entry, only while that entry exists, for its account only. Written after every successful sync of the session this
 // page kept or restored, never merged; removed with the reload entry (every lock, the end of the entry, a refused or
-// unreadable entry), by a newer session, and at every start of the app unless a valid reload entry of the same account
-// exists and both switches are on (no mark of its own: the start removes the key also when nothing is there).
+// unreadable entry), by a newer session, and by sweepDisplay unless a valid reload entry of the same account exists and
+// both switches are on (at the start of the app with a reload marker, otherwise when the wallet entry loads).
 export const DISPLAY_NAMESPACE = 'wallet-display-cache';
 export const DISPLAY_ENTRY = 'current';
 
@@ -507,10 +507,11 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
 // off it keeps nothing, and an entry an earlier build kept is removed and its session ended at the start.
 let unsubscribe: (() => void) | undefined;
 
-// At every start of the app the display copy goes unless a valid reload entry of its account exists and both switches
-// are on: a copy left without its entry (a page that ended right after a sign-out, before the queued removal ran; a
-// build with a switch off) is not kept. The copy has no mark of its own, so this reads the store every time; removing
-// a key that is not there is harmless.
+// Removes the display copy unless a valid reload entry of its account exists and both switches are on: a copy left
+// without its entry (a page that ended right after a sign-out, before the queued removal ran; a build with a switch off)
+// is not kept. It runs at the start of the app where a reload marker exists, and otherwise when the wallet entry loads
+// (connect-passkey.tsx), before a restore could read the copy; a visitor who never opens the wallet loads nothing of it.
+// Removing a key that is not there is harmless.
 export function sweepDisplay(): Promise<void> {
   return enqueue(async () => {
     const { store } = await loadDevice();
@@ -532,9 +533,8 @@ export function sweepDisplay(): Promise<void> {
 export function installReloadPersistence(): () => void {
   if (unsubscribe) return unsubscribe;
   if (!FeatureFlags.walletReload) {
-    // An entry an earlier build kept goes, and that session ends; so does any display copy.
+    // An entry an earlier build kept goes with its display copy, and that session ends.
     if (readMarker() !== undefined) void forgetOpenPasskey();
-    void sweepDisplay();
     unsubscribe = () => {
       unsubscribe = undefined;
     };
@@ -553,8 +553,8 @@ export function installReloadPersistence(): () => void {
   if (end !== undefined) {
     if (!(end > Date.now())) void dropEntry();
     else removeAt(end);
+    void sweepDisplay();
   }
-  void sweepDisplay();
   unsubscribe = () => {
     stop();
     clearTimeout(endTimer);

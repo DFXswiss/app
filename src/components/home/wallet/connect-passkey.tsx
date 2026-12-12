@@ -61,6 +61,7 @@ import {
   restoreOpenPasskey,
   restoreWalletDisplay,
   restoreWasUnreachable,
+  sweepDisplay,
 } from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
@@ -120,6 +121,10 @@ const LOCK_NOTICE: Record<WalletLockReason, string> = {
 // From the first load of the wallet entry on, the idle lock and the end of a session on wallet-api run for
 // every page of this tab (a session opens only here).
 installWalletGuards();
+// A display copy of the offline view left without a valid reload entry goes when the wallet entry loads, before a
+// restore could read it (both run in the queue of passkey-reload.ts); the app's start sweeps only where a reload marker
+// exists, so a visitor who never opens the wallet loads nothing of it.
+void sweepDisplay();
 
 // The password step of a locked password account: its signed-in session without keys, the tab claim it keeps
 // from the ceremony that signed in, and whether a password answer is still out.

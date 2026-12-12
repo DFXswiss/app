@@ -107,6 +107,12 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
   reloadRemovals: () => mockRemovals,
   restoreWasUnreachable: () => mockUnreachable,
   restoreWalletDisplay: () => mockRestoreDisplay(),
+  // Runs when the screen's module loads, before this file's own variables exist: counted on the global object.
+  sweepDisplay: () => {
+    const counter = globalThis as { __mockDisplaySweeps?: number };
+    counter.__mockDisplaySweeps = (counter.__mockDisplaySweeps ?? 0) + 1;
+    return Promise.resolve();
+  },
   forgetOpenPasskey: (token?: string) => {
     mockForget(token);
     jest
@@ -2923,6 +2929,10 @@ describe('ConnectPasskey offline after a reload', () => {
     Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => true });
     mockUnreachable = false;
     mockPathname = '/login';
+  });
+
+  it('sweeps a display copy left without its reload entry once, when the wallet entry loads', () => {
+    expect((globalThis as { __mockDisplaySweeps?: number }).__mockDisplaySweeps).toBe(1);
   });
 
   it('shows the last synced state when wallet-api could not be reached, and Home stays in the wallet', async () => {
