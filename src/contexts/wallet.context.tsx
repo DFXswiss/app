@@ -1,17 +1,17 @@
-import { Blockchain, Utils, useApiSession, useAuth, useSessionContext, useUserContext } from '@dfx.swiss/react';
+import { Blockchain, Utils, useApiSession, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { Router } from '@remix-run/router';
 import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
+import { SignInfo, signsStaticMessage, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
 import { UrlLoginGate } from '../components/url-login-gate';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { walletParam } from '../util/app-param-names';
 import { markInviteDelivered } from '../util/invite-delivery';
 import { storageGet } from '../util/safe-storage';
-import { installSessionRenewal, launchCredentials } from '../util/session-renewal';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
 import { useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
@@ -166,6 +166,7 @@ interface WalletInterface {
     blockchain: Blockchain,
     onSignMessage: (address: string, message: string) => Promise<string>,
     key?: string,
+    signInfo?: SignInfo,
   ) => Promise<void>;
   setSession: (session: string, wallet?: WalletType, blockchain?: Blockchain) => Promise<void>;
   setWallet: (wallet?: WalletType) => void;
@@ -194,7 +195,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   const { updateSession } = useApiSession();
   const api = useSessionContext();
   const { isInitialized: isParamsInitialized, params: appParams, isWidget } = useAppHandlingContext();
-  const { getSignMessage } = useAuth();
+  const { getSignInfo, authenticate: authenticateWithChallenge } = useSignInChallenge();
   const { readBalances } = useBalanceContext();
   const { activeWallet: activeWalletStore } = useStore();
   const { reloadUser } = useUserContext();
@@ -210,26 +211,19 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   // not after a logout, so a later change of the parameters cannot end the restored session.
   const rejectedLinkCredentials = useRef<{ address?: string; signature?: string; session?: string }>({});
   const wasLoggedIn = useRef(false);
-  const renewSession = useRef(createSession);
-  renewSession.current = createSession;
   const restoreSession = useRef(restoreReplacedSession);
   restoreSession.current = restoreReplacedSession;
 
+  // The launch signature is never replayed (SEC-084); only a link session of the same account stays on trial.
   useEffect(() => {
     if (isWidget) return;
-    const currentSession = () => storageGet('localStorage', SESSION_KEY);
-    const removeRenewal = installSessionRenewal(
-      ({ address, signature, pubkey }) => renewSession.current(address, signature, pubkey),
-      currentSession,
+    return installLinkSessionCheck(
+      (replaced, rejectedToken) => {
+        rejectedLinkCredentials.current = { session: rejectedToken };
+        restoreSession.current(replaced);
+      },
+      () => storageGet('localStorage', SESSION_KEY),
     );
-    const removeLinkSessionCheck = installLinkSessionCheck((replaced, rejectedToken) => {
-      rejectedLinkCredentials.current = { session: rejectedToken };
-      restoreSession.current(replaced);
-    }, currentSession);
-    return () => {
-      removeLinkSessionCheck();
-      removeRenewal();
-    };
   }, [isWidget]);
 
   // A DFX logout (the menu, an expired or rejected session) also locks the passkey wallet of this tab. Only the
@@ -297,15 +291,12 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
           throw new Error('Invalid session');
         }
         authenticatedCustomerIdentity(appParams.session);
-        // A start with a session is not the launch login: it ends the renewal by an earlier launch in this tab.
-        launchCredentials.remove();
         // A session that replaced one of the same account stays on trial until the API has answered it (url-login.ts).
         checkLinkSession(appParams.session);
         updateSession(appParams.session);
         return true;
       }
     } catch (e) {
-      launchCredentials.remove();
       // A failed link login of the account that was already signed in keeps that session (url-login.ts) and is not
       // tried again.
       const replaced = takeReplacedSession();
@@ -345,16 +336,23 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     blockchain: Blockchain,
     onSignMessage: (address: string, message: string) => Promise<string>,
     key?: string,
+    signInfo?: SignInfo,
   ): Promise<void> {
     const previousSession = wallet === WalletType.PASSKEY ? storageGet('localStorage', SESSION_KEY) : undefined;
     try {
-      const message = await getSignMessage(address);
-      const signature = await onSignMessage(address, message);
-      launchCredentials.remove();
-      await createSession(address, signature, key, wallet);
+      // A signature made before the login (the command line) comes with the sign info it was made for.
+      const info = signInfo ?? (await getSignInfo(address));
+      // An API that issues a single-use challenge verifies the signature over it, so the challenge is signed and sent
+      // back unchanged; without one, the static message is signed. The passkey wallet's LoginAutoSigner
+      // (@dfx.swiss/wallet) signs only the static login text, so it keeps that text until the wallet package accepts
+      // the challenge. A custodial Lightning address is checked against its stored signature over the static message,
+      // so it signs that message and sends no challenge either.
+      const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
+      const signature = await onSignMessage(address, challenge ?? info.message);
+      await createSession(address, signature, key, wallet, challenge);
     } catch (e) {
-      // A failed sign-in of the passkey wallet (the Bank purchase or To bank tile, or a former /wallet/buy or
-      // /wallet/sell address) keeps the session that existed: a logout here would lock the open wallet, and
+      // A failed sign-in of the passkey wallet (the Bank purchase or To bank tile, or the wallet's own /wallet/buy or
+      // /wallet/sell page) keeps the session that existed: a logout here would lock the open wallet, and
       // the page shows "DFX could not be reached" instead.
       // The SDK drops the current token itself when /auth answers 401 for it; restoring it in the same tick
       // keeps the session (React applies both updates together), so the wallet does not lock either.
@@ -374,17 +372,20 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     reloadUser();
   }
 
-  // Only the launch with address and signature may renew a session; every other login (this one, a wallet login, a
-  // start with a session, the account merge) drops the launch credentials.
   async function setSession(session: string, wallet?: WalletType, blockchain?: Blockchain): Promise<void> {
-    launchCredentials.remove();
     updateSession(session);
 
     setWallet(wallet);
     setActiveBlockchain(blockchain);
   }
 
-  async function createSession(address: string, signature: string, key?: string, wallet?: WalletType): Promise<string> {
+  async function createSession(
+    address: string,
+    signature: string,
+    key?: string,
+    wallet?: WalletType,
+    challenge?: string,
+  ): Promise<string> {
     let authWallet = wallet && WalletTypeMap[wallet];
 
     if (wallet === WalletType.META_MASK) {
@@ -409,17 +410,34 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
 
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
-    const session = await api.authenticate(
-      address,
-      signature,
-      key,
-      undefined,
-      walletParam(appParams),
-      appParams.refcode,
-      authWallet,
-      appParams.recommendationCode,
-      browserLanguage,
-    );
+    let session: string;
+    if (!challenge) {
+      session = await api.authenticate(
+        address,
+        signature,
+        key,
+        undefined,
+        walletParam(appParams),
+        appParams.refcode,
+        authWallet,
+        appParams.recommendationCode,
+        browserLanguage,
+      );
+    } else {
+      session = await authenticateWithChallenge(
+        address,
+        signature,
+        key,
+        undefined,
+        walletParam(appParams),
+        appParams.refcode,
+        authWallet,
+        appParams.recommendationCode,
+        browserLanguage,
+        challenge,
+      );
+      updateSession(session);
+    }
     // The passkey wallet's own account has signed in with the invitation, and the API has decided on it: the open
     // wallet no longer signs in for it alone. Any other sign-in is another account and leaves the passkey wallet's due.
     if (wallet === WalletType.PASSKEY && appParams.invite) markInviteDelivered(appParams.invite);

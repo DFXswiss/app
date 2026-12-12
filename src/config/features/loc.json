@@ -1,7 +1,21 @@
 {
   "serviceNotice": true,
   "passwordWallet": true,
+  "walletManagement": true,
   "debugQuery": true,
   "walletInvitation": true,
+  "pwaAppShell": true,
+  "ultra": true,
+  "walletPortfolio": true,
+  "walletExit": true,
+  "hardwareWallets": true,
+  "walletCreateOnError": true,
+  "walletReload": true,
+  "walletTradePages": true,
+  "walletCustomFee": true,
+  "walletBtcAmount": true,
+  "languageFromAccount": true,
+  "walletBitcoinCancel": true,
+  "staffHardwareKey": true,
   "buyCryptoRouteChange": true
 }

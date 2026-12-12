@@ -10,8 +10,8 @@
  * view, bank buy (with legal and client policy), receipt and customer referral controllers and the staff controllers
  * of the dashboard (admin quotes, transactions and holders, stats, support, compliance, the staff referral controller,
  * insiders, prize-wallet alerts, buy limit), but not RealUnitController (transfer, swap, pay, the public holders and
- * tokenInfo), which answers 404. The staff routes serve DFX internal staff only and only read: the RealUnit role and a
- * plain User get 403, every staff change answers 403 REALUNIT_STAFF_READ_ONLY. See the RealUnit entries of
+ * tokenInfo), which answers 404. The staff routes, reads and changes, serve DFX internal staff only: the RealUnit role and a
+ * plain User get 403. See the RealUnit entries of
  * docs/test-architecture.md for what a green run does not prove.
  *
  * Subgraph-backed surfaces (admin holders / holder count / account history) answer 503 here, because the e2e API has
@@ -19,7 +19,20 @@
  */
 
 import type { Locator, Page } from '@playwright/test';
-import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, queryOne, required, test } from './fixtures';
+import {
+  apiGet,
+  apiPut,
+  decryptPii,
+  expect,
+  gotoWithSession,
+  loginAs,
+  normPath,
+  openScreen,
+  queryOne,
+  queryRows,
+  required,
+  test,
+} from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
 
 /** Routes owned by this lane's RealUnit half (17 paths). */
@@ -192,8 +205,9 @@ test.describe('RealUnit area', () => {
     }
 
     await page.getByRole('button', { name: 'Open menu' }).click();
+    // The nav element itself has no size (its content is positioned), so the menu is open once an entry shows.
     const menu = page.locator('#dfx-navigation-menu');
-    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Logout' })).toBeVisible();
     await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(0);
   });
 
@@ -249,8 +263,8 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  // The staff referral and stats controllers are mounted: the promo list and the redemption table load (the e2e
-  // database holds no promo code and no relation). GET /v1/realunit/admin/stats/holders needs the RealUnit graph,
+  // The staff referral and stats controllers are mounted: the promo list and the redemption table load (empty, or with
+  // the relation the detail case below seeds). GET /v1/realunit/admin/stats/holders needs the RealUnit graph,
   // which the e2e API has no URL for, so it answers 503 and Insights shows its holder-count hint.
   test('Compliance opens treasury, promo codes, referrals and insights from the section nav', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
@@ -279,7 +293,7 @@ test.describe('RealUnit area', () => {
     // redemption table filters: credited-only starts off, a search without a match shows the empty hint
     await expect(page.getByRole('checkbox', { name: /Credited only/ })).not.toBeChecked();
     await expect(page.getByRole('checkbox', { name: /Show incomplete/ })).not.toBeChecked();
-    const promoSearch = page.getByPlaceholder('Search name, guest account or remittance info');
+    const promoSearch = page.getByPlaceholder('Search name or guest account');
     await promoSearch.fill('no-such-redemption-e2e');
     await expect(page.getByText('No entries found')).toBeVisible();
     await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
@@ -291,7 +305,7 @@ test.describe('RealUnit area', () => {
     await expect(page.getByRole('checkbox', { name: /Held for review only/ })).not.toBeChecked();
     await expect(page.getByRole('checkbox', { name: /Credited only/ })).not.toBeChecked();
     await expect(page.getByRole('checkbox', { name: /Show incomplete/ })).not.toBeChecked();
-    await expect(page.getByPlaceholder('Search name, guest account or remittance info')).toBeVisible();
+    await expect(page.getByPlaceholder('Search name or guest account')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Referrals' })).toHaveAttribute('aria-current', 'page');
 
     await page.getByRole('link', { name: 'Insights' }).click();
@@ -301,6 +315,125 @@ test.describe('RealUnit area', () => {
     expect(holderStats503, 'GET admin/stats/holders answered 503').toBeGreaterThan(0);
 
     assertNoErrors(pageErrors, withoutCounted503(consoleErrors, holderStats503));
+  });
+
+  /**
+   * SQL seed of a credited promo redemption of a RealUnit customer, with the completed REALU buy whose Aktionariat
+   * payment reference the relation detail shows: the starting state of the relation detail case. The tenant marker,
+   * the promo code, the binding and the buy are written directly, not created through the RealUnit app and a
+   * settlement run (see e2e-stack/docs/test-data.md).
+   */
+  async function seedCreditedPromoRelation(reference: string, guestName: string): Promise<number> {
+    const guest = await createUser({ tag: 'ru-relation' });
+    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit', "verifiedName" = $1 WHERE id = $2`, [
+      guestName,
+      guest.userDataId,
+    ]);
+    // Must match RealUnitService.getRealuAsset() in loc (Sepolia + Token), the asset the qualifying buy targets.
+    const realu = await queryOne<{ id: number }>(
+      `SELECT id FROM asset WHERE name = 'REALU' AND blockchain = 'Sepolia' AND type = 'Token' ORDER BY id ASC LIMIT 1`,
+    );
+    const realuId = required(realu?.id, 'seedCreditedPromoRelation: no loc REALU token on Sepolia in seed data');
+
+    const suffix = `${Date.now().toString(36)}${guest.userId}`.toUpperCase();
+    const promo = await queryOne<{ id: number }>(
+      `INSERT INTO real_unit_promo_code (code, "minBuyRealu", "redemptionCap", "redemptionCount", "validFrom", "validUntil")
+       VALUES ($1, 1, 1, 1, now() - interval '1 day', now() + interval '1 day')
+       RETURNING id`,
+      [`E2E${suffix}`.slice(0, 40)],
+    );
+    const promoId = required(promo?.id, 'seeded real_unit_promo_code must return an id');
+    trackRow('real_unit_promo_code', promoId);
+
+    const binding = await queryOne<{ id: number }>(
+      `INSERT INTO real_unit_code_binding ("userId", kind, "promoCodeId", "consumedAt", credited)
+       VALUES ($1, 'Promo', $2, now(), true)
+       RETURNING id`,
+      [guest.userId, promoId],
+    );
+    const bindingId = required(binding?.id, 'seeded real_unit_code_binding must return an id');
+    trackRow('real_unit_code_binding', bindingId);
+
+    const buy = await queryOne<{ id: number }>(
+      `INSERT INTO transaction_request
+         (type, "isComplete", "targetId", status, amount, "estimatedAmount", uid, "userId",
+          "routeId", "sourceId", "sourcePaymentMethod", "targetPaymentMethod", "exchangeRate", rate, "isValid",
+          "aktionariatResponse")
+       VALUES ('Buy', true, $1, 'Completed', 100, 10, $2, $3,
+               0, 0, 'Bank', 'Crypto', 1, 1, true, $4)
+       RETURNING id`,
+      [realuId, `RR${suffix}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 20), guest.userId, JSON.stringify({ reference })],
+    );
+    trackRow('transaction_request', required(buy?.id, 'seeded transaction_request must return an id'));
+
+    return bindingId;
+  }
+
+  // GET /v1/realunit/referral/admin/relations/:id answers Compliance with one relation and its payment reference, and
+  // refuses the RealUnit role and a plain User. The redemption list does not carry the reference: opening the row shows
+  // it on the detail, and searching the list for it finds nothing. An id that names no relation shows "Relation not
+  // found". This proves the read and the screens against the real API; the relation itself is seeded (see above).
+  test('Compliance opens a credited promo redemption from the list and sees its payment reference only on the detail', async ({
+    page,
+  }) => {
+    const reference = `REALU-E2E-${Date.now().toString(36).toUpperCase()}`;
+    const guestName = `E2E Relation Guest ${Date.now().toString(36)}`;
+    const relationId = await seedCreditedPromoRelation(reference, guestName);
+
+    const jwts = {
+      User: (await loginAs('User')).jwt,
+      RealUnit: (await loginAs('RealUnit')).jwt,
+      Compliance: (await loginAs('Compliance')).jwt,
+    };
+    for (const [role, expected] of [
+      ['User', 403],
+      ['RealUnit', 403],
+      ['Compliance', 200],
+    ] as const) {
+      let status: number | undefined;
+      await apiGet(`realunit/referral/admin/relations/${relationId}`, {
+        jwt: jwts[role],
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      expect(status, `GET /v1/realunit/referral/admin/relations/:id as ${role}`).toBe(expected);
+    }
+    const detail = await apiGet<{ id: number; qualifyingBuyReference?: string }>(
+      `realunit/referral/admin/relations/${relationId}`,
+      { jwt: jwts.Compliance },
+    );
+    expect(detail).toMatchObject({ id: relationId, qualifyingBuyReference: reference });
+    const list = await apiGet<{ id: number }[]>('realunit/referral/admin/relations', { jwt: jwts.Compliance });
+    const listed = list.find((relation) => relation.id === relationId);
+    expect(listed, 'the seeded relation is in the staff list').toBeDefined();
+    expect(listed).not.toHaveProperty('qualifyingBuyReference');
+
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const detailReads: string[] = [];
+    page.on('response', (response) => {
+      const { pathname } = new URL(response.url());
+      if (pathname.startsWith('/v1/realunit/referral/admin/relations/')) detailReads.push(pathname);
+    });
+
+    await openScreen(page, '/realunit/promo', jwts.Compliance);
+    await expect(tableHeader(page, 'Remittance info')).toHaveCount(0);
+    const search = page.getByPlaceholder('Search name or guest account');
+    await search.fill(reference);
+    await expect(page.getByText('No entries found')).toBeVisible();
+    await search.fill(guestName);
+    await page.getByText(guestName, { exact: true }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/realunit/promo/${relationId}(\\?|$)`));
+    const remittanceRow = page.getByRole('row').filter({ hasText: 'Remittance info' });
+    await expect(remittanceRow).toContainText(reference);
+    // Only this relation is read; a repeated read of it (the SDK call may be renewed during navigation) is no leak.
+    expect([...new Set(detailReads)]).toEqual([`/v1/realunit/referral/admin/relations/${relationId}`]);
+
+    await openScreen(page, `/realunit/promo/${IMPLAUSIBLE_ID}`, jwts.Compliance);
+    await expect(page.getByText('Relation not found')).toBeVisible();
+    await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
   });
 
   // The API serves GET /v1/realunit/referral/admin/payouts to Compliance. The payouts panel loads the list from it;
@@ -377,7 +510,8 @@ test.describe('RealUnit area', () => {
     await expect(tableHeader(page, 'Name')).toBeVisible();
     await expect(tableHeader(page, 'Created')).toBeVisible();
 
-    await expect(page.getByText('No pending transactions found').or(page.locator('tbody tr').first())).toBeVisible();
+    // A quote's row or the row "No pending transactions found".
+    await expect(page.locator('tbody tr').first()).toBeVisible();
     await expect(page.getByText('Failed to load pending transactions.')).toHaveCount(0);
     expect(adminQuotes200, 'GET admin/quotes answered 200').toBeGreaterThan(0);
 
@@ -402,7 +536,7 @@ test.describe('RealUnit area', () => {
 
   /**
    * SQL seed of transaction_request: the starting state of the quote detail cases, which prove the detail and the
-   * refused deactivation against the real API. Not a customer-created quote through /buy (see
+   * deactivation against the real API. Not a customer-created quote through /buy (see
    * e2e-stack/docs/test-data.md).
    */
   async function seedWaitingForPaymentBuyQuote(): Promise<number> {
@@ -430,41 +564,82 @@ test.describe('RealUnit area', () => {
     return id;
   }
 
-  // The API refuses every RealUnit staff change while its realUnit switch is off (403 REALUNIT_STAFF_READ_ONLY). The
-  // confirmation overlay shows the API's sentence, the quote stays on screen and the seeded row is unchanged. This
-  // proves the refusal, not that deactivating a quote works.
-  async function expectDeactivationRefused(page: Page, quoteId: number): Promise<void> {
-    let deactivate403 = 0;
-    page.on('response', (response) => {
-      if (
-        response.status() === 403 &&
-        new URL(response.url()).pathname === `/v1/realunit/admin/quotes/${quoteId}/deactivate`
-      ) {
-        deactivate403 += 1;
-      }
-    });
+  // The support log rows the API writes for a staff action on the quote (RealUnitStaffAuditService of DFXswiss/backend):
+  // one `requested` row before the action and one with its outcome, on the quote's customer, with the clerk's verified
+  // name: 'E2E Test Staff' from loginAs, or 'E2E <role> Clearance' when ensureStaffKycClearance ran after it. The API
+  // stores support_log.message encrypted, so the rows are filtered after decryptPii, not in SQL.
+  async function quoteAuditRows(quoteId: number): Promise<Array<{ message: string | null; clerk: string | null }>> {
+    const rows = await queryRows<{ message: string | null; clerk: string | null }>(
+      `SELECT l.message, l.clerk
+         FROM support_log l
+         JOIN "user" u ON u."userDataId" = l."userDataId"
+         JOIN transaction_request t ON t."userId" = u.id
+        WHERE t.id = $1 AND l.type = 'SupportLog'
+        ORDER BY l.id`,
+      [quoteId],
+    );
+    return rows
+      .map((row) => ({ message: decryptPii(row.message), clerk: row.clerk }))
+      .filter((row) => row.message?.startsWith(`RealUnit quote ${quoteId} `));
+  }
+
+  // Deactivates the quote on its detail screen: the API answers 200, the app goes back to the quotes list, the seeded
+  // row holds the time of the deactivation and the support log names the clerk who requested it.
+  async function expectDeactivated(page: Page, quoteId: number, clerk: string): Promise<void> {
+    const deactivated = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/v1/realunit/admin/quotes/${quoteId}/deactivate`,
+    );
 
     await page.getByRole('button', { name: 'Deactivate Quote' }).click();
     await expect(page.getByText('Are you sure you want to deactivate this quote?')).toBeVisible();
     await page.getByRole('button', { name: 'Confirm', exact: true }).click();
 
-    await expect(page.getByText('RealUnit staff changes are switched off', { exact: false })).toBeVisible();
-    expect(deactivate403, 'PUT admin/quotes/:id/deactivate answered 403').toBe(1);
-    expect(normPath(new URL(page.url()).pathname)).toBe(`/realunit/quotes/${quoteId}`);
+    expect((await deactivated).status(), 'PUT admin/quotes/:id/deactivate answered 200').toBe(200);
+    await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/realunit/quotes');
 
-    const row = await queryOne<{ status: string; deactivatedAt: string | Date | null }>(
-      `SELECT status, "deactivatedAt" FROM transaction_request WHERE id = $1`,
-      [quoteId],
+    const row = required(
+      await queryOne<{ status: string; deactivatedAt: string | Date | null }>(
+        `SELECT status, "deactivatedAt" FROM transaction_request WHERE id = $1`,
+        [quoteId],
+      ),
+      'the seeded quote must still exist',
     );
-    expect(row, 'the refused deactivation changes nothing').toEqual({
-      status: 'WaitingForPayment',
-      deactivatedAt: null,
-    });
+    expect(row.status).toBe('WaitingForPayment');
+    expect(row.deactivatedAt, 'the deactivation is stored').not.toBeNull();
+
+    expect(await quoteAuditRows(quoteId), 'the support log names the clerk of the deactivation').toEqual([
+      { message: `RealUnit quote ${quoteId} deactivate requested`, clerk },
+      { message: `RealUnit quote ${quoteId} deactivate accepted`, clerk },
+    ]);
   }
 
-  test('Compliance sees Deactivate and Confirm Payment on a seeded quote, and the API refuses the deactivation', async ({
-    page,
-  }) => {
+  // Support and Compliance may deactivate (the cases below); the RealUnit role (while realUnit is off), Marketing and a
+  // plain User may not, and their refused request leaves neither a change nor an audit row.
+  test('the API refuses a quote deactivation by the RealUnit role, Marketing and a plain User', async () => {
+    const quoteId = await seedWaitingForPaymentBuyQuote();
+
+    for (const role of ['User', 'RealUnit', 'Marketing'] as const) {
+      const { jwt } = await loginAs(role);
+      let status: number | undefined;
+      await apiPut(`realunit/admin/quotes/${quoteId}/deactivate`, undefined, {
+        jwt,
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      expect(status, `PUT admin/quotes/:id/deactivate as ${role}`).toBe(403);
+    }
+
+    const row = await queryOne<{ deactivatedAt: string | Date | null }>(
+      `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
+      [quoteId],
+    );
+    expect(required(row, 'the seeded quote must still exist').deactivatedAt).toBeNull();
+    expect(await quoteAuditRows(quoteId), 'a refused deactivation writes no audit row').toEqual([]);
+  });
+
+  test('Compliance sees Deactivate and Confirm Payment on a seeded quote and deactivates it', async ({ page }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
@@ -473,12 +648,12 @@ test.describe('RealUnit area', () => {
 
     await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toBeVisible();
-    await expectDeactivationRefused(page, quoteId);
+    await expectDeactivated(page, quoteId, 'E2E Test Staff');
 
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  test('Support reaches the quote detail, sees Deactivate (not Confirm Payment), and the API refuses it', async ({
+  test('Support reaches the quote detail, sees Deactivate (not Confirm Payment) and deactivates it', async ({
     page,
   }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
@@ -497,7 +672,8 @@ test.describe('RealUnit area', () => {
 
     await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toHaveCount(0);
-    await expectDeactivationRefused(page, quoteId);
+    // ensureStaffKycClearance above replaced the verified name loginAs set.
+    await expectDeactivated(page, quoteId, 'E2E Support Clearance');
 
     assertNoErrors(pageErrors, consoleErrors);
   });
@@ -636,7 +812,7 @@ test.describe('RealUnit area', () => {
 
   // The screen reads the name-check batch on open (GET /v1/realunit/compliance/name-check), a staff read the API serves
   // to Compliance: the screen shows its search UI and the empty copy without an error hint. It does not prove the
-  // search, the list or the screening (a screening is a change the API refuses while realUnit is off).
+  // search, the list or the screening.
   test('/realunit/compliance list shows its search UI and loads the name-check state', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);

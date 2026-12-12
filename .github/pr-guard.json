@@ -1,5 +1,6 @@
 {
   "schema": "pr-guard/v1",
+  "public_ci_on_github": true,
   "a38": {
     "enforce": ["develop"],
     "exclude": ["staging", "main"],
@@ -14,7 +15,6 @@
     "workflows": [
       ".github/workflows/pr.yml",
       ".github/workflows/pr-review-bot.yml",
-      ".github/workflows/ci-on-ready.yaml",
       ".github/workflows/handbook-check.yaml",
       ".github/workflows/release-source-branch.yml"
     ]
@@ -26,7 +26,14 @@
     "ignored_workflows": [
       ".github/workflows/a38-guard.yml",
       ".github/workflows/a38-pr-event.yml",
-      ".github/workflows/ci-on-ready.yaml",
+      ".github/workflows/ci-after-review-1.yml",
+      ".github/workflows/light-cancel-pr-ci.yml",
+      ".github/workflows/heavy-cancel-codeql.yml",
+      ".github/workflows/heavy-cancel-pr-review-bot.yml",
+      ".github/workflows/heavy-cancel-visual.yml",
+      ".github/workflows/heavy-cancel-visual-update.yml",
+      ".github/workflows/heavy-cancel-handbook-check.yml",
+      ".github/workflows/heavy-cancel-full-stack-e2e.yml",
       ".github/workflows/visual-update.yml"
     ],
     "required_checks": {

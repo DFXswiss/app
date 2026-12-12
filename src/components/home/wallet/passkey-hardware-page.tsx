@@ -1,0 +1,356 @@
+import { useWalletApi } from '@dfx.swiss/react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import {
+  DEVICE_ERROR_TEXT,
+  DeviceTransportError,
+  closeDeviceTransport,
+  deviceError,
+  openDeviceTransport,
+} from '../../../hardware/device-transport';
+import { accountKey } from '../../../hardware/hardware-signer';
+import type { DeviceSigner } from '../../../hardware/hardware-signer';
+import {
+  DEVICE_NAMES,
+  HARDWARE_DEVICES,
+  TRANSPORT_TEXT,
+  UNSUPPORTED_TEXT,
+  deviceSupport,
+  documentPolicy,
+  readPlatform,
+} from '../../../hardware/platform-support';
+import type { DeviceSupport, HardwareDevice, PagePolicy, PlatformNavigator } from '../../../hardware/platform-support';
+import { useNavigation } from '../../../hooks/navigation.hook';
+import { bitcoinBlockchain } from './passkey-bitcoin';
+import {
+  HARDWARE_BACKEND_MISSING,
+  descriptorFingerprint,
+  deviceAccountQuery,
+  hardwareBackend,
+  registrationErrorText,
+  type HardwareWalletBackend,
+  type HardwareWalletEntry,
+} from './passkey-hardware-api';
+import { walletEnvForHost } from './passkey-host';
+import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
+import PasskeyWalletPage from './passkey-wallet-page';
+
+// Ledger, Trezor and BitBox02 accounts beside the passkey wallet, under /wallet/hardware (switch hardwareWallets).
+// The device keeps its keys: this page reads the public account key from it, registers that key with wallet-api as an
+// xpub wallet and shows what wallet-api answers. Every address check and every signature happens on the device.
+
+// One connected device per wallet-api wallet, for this tab only.
+interface ConnectedDevice {
+  device: HardwareDevice;
+  signer: DeviceSigner;
+}
+
+type ConnectState =
+  | { step: 'idle' }
+  | { step: 'connecting'; device: HardwareDevice; pairingCode?: string }
+  | { step: 'error'; device: HardwareDevice; message: string };
+
+type VerifyState =
+  | { step: 'idle' }
+  | { step: 'verifying' }
+  | { step: 'matched' }
+  | { step: 'mismatch' }
+  | { step: 'error'; message: string };
+
+interface PasskeyHardwarePageProps {
+  // A test or the handbook passes its own browser; the page reads `navigator` otherwise.
+  platform?: PlatformNavigator;
+  // A test passes the page's Permissions-Policy; the page reads the document's otherwise.
+  policy?: PagePolicy;
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof DeviceTransportError) return DEVICE_ERROR_TEXT[error.code];
+  return registrationErrorText(error);
+}
+
+export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwarePageProps): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { navigate } = useNavigation();
+  const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
+  const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
+  // The session, not the object: a change of the same session (the receive index after address discovery) replaces
+  // the object but leaves the session and its devices as they are.
+  const sessionKey = open ? JSON.stringify([open.token, open.credentialId]) : undefined;
+  const walletApi = useWalletApi(open?.token);
+  const backend = useMemo(() => hardwareBackend(walletApi), [walletApi]);
+  const support = useMemo<DeviceSupport[]>(() => {
+    const browser = readPlatform(platform ?? navigator, policy ?? documentPolicy());
+    return HARDWARE_DEVICES.map((device) => deviceSupport(device, browser));
+  }, [platform, policy]);
+  const [accounts, setAccounts] = useState<HardwareWalletEntry[]>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [connect, setConnect] = useState<ConnectState>({ step: 'idle' });
+  const [selected, setSelected] = useState<string>();
+  const [verify, setVerify] = useState<VerifyState>({ step: 'idle' });
+  const connected = useRef(new Map<string, ConnectedDevice>());
+  // Counts the sessions this page has left: a connect that ends after the page unmounted or the open wallet changed
+  // closes its device instead of keeping it.
+  const generation = useRef(0);
+
+  // No device stays held by this tab: leaving the page or the open wallet closes every connected device.
+  useEffect(() => {
+    const devices = connected.current;
+    const left = generation;
+    return () => {
+      left.current += 1;
+      for (const { signer } of devices.values()) void closeDeviceTransport(signer);
+      devices.clear();
+    };
+  }, [sessionKey]);
+
+  // Shows the device accounts wallet-api answers for the open blockchain (it filters by kind and blockchain); an answer
+  // for a session that is no longer open is dropped.
+  async function load(api: HardwareWalletBackend, session: OpenPasskey): Promise<void> {
+    try {
+      const { items } = await api.getWallets(deviceAccountQuery(bitcoinBlockchain(session.bitcoinNetwork)));
+      if (!sameSession(getOpenPasskey(), session)) return;
+      setAccounts(items);
+      setLoadFailed(false);
+    } catch {
+      if (sameSession(getOpenPasskey(), session)) setLoadFailed(true);
+    }
+  }
+
+  // A new session starts with a clean page: nothing of the session before (its accounts, a load or connect error, the
+  // chosen account, an address check) is shown in it.
+  useEffect(() => {
+    setAccounts(undefined);
+    setLoadFailed(false);
+    setConnect({ step: 'idle' });
+    setSelected(undefined);
+    setVerify({ step: 'idle' });
+    if (open && backend) void load(backend, open);
+  }, [sessionKey, backend]);
+
+  // Reads the public account key from the device and sends it to wallet-api, which decides whether it registers it; the
+  // page shows the wallet it answers - a new one, or the xpub wallet it holds for this key already - or its refusal (the
+  // key held in another form, docs/hardware-wallets.md). The device stays connected in this tab for the address check of
+  // the answered wallet.
+  async function connectDevice(
+    entry: DeviceSupport & { supported: true },
+    session: OpenPasskey,
+    api: HardwareWalletBackend,
+  ): Promise<void> {
+    const { device, transport } = entry;
+    const started = generation.current;
+    // True once the page or the session was left: such a connect only closes its device. It writes nothing and shows
+    // nothing, also not its end: the new session started clean, and a connect started there keeps its own status.
+    const stale = () => generation.current !== started;
+    const abandon = (opened: DeviceSigner): Promise<void> => closeDeviceTransport(opened);
+    setConnect({ step: 'connecting', device });
+    setVerify({ step: 'idle' });
+    // A device this tab still holds is closed first, so it can be opened again.
+    for (const [id, held] of connected.current) {
+      if (held.device !== device) continue;
+      connected.current.delete(id);
+      await closeDeviceTransport(held.signer);
+    }
+    let signer: DeviceSigner | undefined;
+    try {
+      // The signer opens the device and reads its public account (xpub, master fingerprint, path).
+      signer = await openDeviceTransport(device, transport, {
+        bitcoinNetwork: session.bitcoinNetwork,
+        env: walletEnvForHost(window.location.hostname),
+        onPairingCode: (pairingCode: string) => {
+          if (!stale()) setConnect({ step: 'connecting', device, pairingCode });
+        },
+      });
+      // Checked after every wait: a connect the page or the session left asks and writes nothing more.
+      if (stale()) return await abandon(signer);
+      // Checked before any wallet-api call: only a public account key is ever sent.
+      // The package writes the account key with its origin (`originKey()`), the form wallet-api takes.
+      const extendedKey = accountKey(signer.account()?.originKey());
+      const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
+      const wallet = await api.createXpubWallet({ blockchain, extendedKey, scriptType: 'wpkh' });
+      if (stale()) return await abandon(signer);
+      // The same account on another device (one seed on two devices): only the device connected last stays open.
+      // It is stored before the earlier one is closed, so leaving the page during that close still closes it.
+      const previous = connected.current.get(wallet.id);
+      connected.current.set(wallet.id, { device, signer });
+      if (previous) await closeDeviceTransport(previous.signer);
+      setSelected(wallet.id);
+      setConnect({ step: 'idle' });
+      await load(api, session);
+    } catch (error) {
+      if (signer) await closeDeviceTransport(signer);
+      if (!stale()) setConnect({ step: 'error', device, message: errorMessage(error) });
+    }
+  }
+
+  async function verifyAddress(device: ConnectedDevice, address: string, index: number): Promise<void> {
+    const started = generation.current;
+    setVerify({ step: 'verifying' });
+    try {
+      // The signer has the device show the address and compares it with the one the account derives itself.
+      const shown = await device.signer.showAddress(0, index);
+      // A check the page or the session left (its device is closed by then) shows nothing in the next one.
+      if (generation.current !== started) return;
+      setVerify(shown === address ? { step: 'matched' } : { step: 'mismatch' });
+    } catch (error) {
+      if (generation.current !== started) return;
+      const mapped = deviceError(error);
+      setVerify(mapped.code === 'mismatch' ? { step: 'mismatch' } : { step: 'error', message: errorMessage(mapped) });
+    }
+  }
+
+  const button =
+    'min-h-[52px] rounded-[12px] px-4 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
+  const busy = connect.step === 'connecting' || verify.step === 'verifying';
+
+  return (
+    <PasskeyWalletPage title={t('Hardware wallets')} busy={busy} onBack={() => navigate('/wallet')}>
+      <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
+        {t('Your device keeps its keys. Every address check and every payment is confirmed on the device.')}
+      </p>
+      {!open ? (
+        <div className="mt-4 rounded-[16px] bg-dfxGray-300 p-4">
+          <p className="text-base leading-[1.5]">{t('Open your wallet first to add a hardware wallet.')}</p>
+          <button className={`${button} mt-4 w-full bg-dfxBlue-800 text-white`} onClick={() => navigate('/wallet')}>
+            {t('Open wallet')}
+          </button>
+        </div>
+      ) : (
+        !backend && (
+          <p role="status" className="mt-4 rounded-[16px] bg-dfxGray-300 p-4 text-sm leading-[1.43]">
+            {t(HARDWARE_BACKEND_MISSING)}
+          </p>
+        )
+      )}
+      {/* Which device this browser can reach is shown also before the wallet is open; connecting needs it open. */}
+      <ul aria-label={t('Devices')} className="mt-4 flex flex-col gap-2">
+        {support.map((entry) => (
+          <li key={entry.device} className="rounded-[16px] bg-dfxGray-300 p-4" data-hardware-device={entry.device}>
+            <h2 className="text-base font-bold">{DEVICE_NAMES[entry.device]}</h2>
+            {!entry.supported ? (
+              <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">{t(UNSUPPORTED_TEXT[entry.reason])}</p>
+            ) : (
+              open &&
+              backend && (
+                <button
+                  className={`${button} mt-3 w-full bg-dfxBlue-800 text-white`}
+                  disabled={busy}
+                  onClick={() => void connectDevice(entry, open, backend)}
+                >
+                  {t(TRANSPORT_TEXT[entry.transport])}
+                </button>
+              )
+            )}
+            {connect.step === 'connecting' && connect.device === entry.device && (
+              <p role="status" className="mt-3 text-sm leading-[1.43]">
+                {connect.pairingCode
+                  ? t('Check that your device shows this pairing code, then confirm it there: {{code}}', {
+                      code: connect.pairingCode,
+                    })
+                  : t('Unlock your device, open the Bitcoin app and confirm on the device.')}
+              </p>
+            )}
+            {connect.step === 'error' && connect.device === entry.device && (
+              <p role="alert" className="mt-3 text-sm leading-[1.43] text-dfxRed-100">
+                {t(connect.message)}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <>
+          {loadFailed && (
+            <p role="alert" className="mt-4 text-sm leading-[1.43] text-dfxRed-100">
+              {t('Your hardware wallet accounts could not be loaded. Try again later.')}
+            </p>
+          )}
+          {accounts && accounts.length > 0 && (
+            <section aria-labelledby="hardware-accounts-title" className="mt-6">
+              <h2 id="hardware-accounts-title" className="text-base font-bold">
+                {t('Your hardware wallet accounts')}
+              </h2>
+              <ul className="mt-2 flex flex-col gap-2">
+                {accounts.map((wallet) => {
+                  const fingerprint = descriptorFingerprint(wallet.descriptor);
+                  const receive = wallet.addresses.find((entry) => entry.chain === 0 && entry.index === 0);
+                  const isSelected = selected === wallet.id;
+                  const device = connected.current.get(wallet.id);
+                  return (
+                    <li key={wallet.id} className="rounded-[16px] bg-dfxGray-300 p-4" data-hardware-account={wallet.id}>
+                      <p className="text-base font-bold">
+                        {fingerprint ? t('Bitcoin account {{fingerprint}}', { fingerprint }) : t('Bitcoin account')}
+                      </p>
+                      <p className="text-sm text-dfxGray-800">
+                        {t(wallet.syncState === 'synced' ? 'Up to date' : 'Still loading this account')}
+                      </p>
+                      <button
+                        className={`${button} mt-3 w-full border border-dfxGray-500 bg-white`}
+                        disabled={busy}
+                        aria-expanded={isSelected}
+                        onClick={() => {
+                          setSelected(isSelected ? undefined : wallet.id);
+                          setVerify({ step: 'idle' });
+                        }}
+                      >
+                        {t('Receive')}
+                      </button>
+                      {isSelected && (
+                        <div className="mt-3">
+                          {receive ? (
+                            <>
+                              <p className="break-all font-mono text-sm" data-testid="hardware-receive-address">
+                                {receive.address}
+                              </p>
+                              {device ? (
+                                <button
+                                  className={`${button} mt-3 w-full bg-dfxBlue-800 text-white`}
+                                  disabled={busy}
+                                  onClick={() => void verifyAddress(device, receive.address, 0)}
+                                >
+                                  {t('Check the address on the device')}
+                                </button>
+                              ) : (
+                                <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
+                                  {t('Connect the device of this account to check the address on it.')}
+                                </p>
+                              )}
+                              {verify.step === 'verifying' && (
+                                <p role="status" className="mt-2 text-sm">
+                                  {t('Compare the address on the device with the one shown here.')}
+                                </p>
+                              )}
+                              {verify.step === 'matched' && (
+                                <p role="status" className="mt-2 text-sm">
+                                  {t('The device shows the same address.')}
+                                </p>
+                              )}
+                              {verify.step === 'mismatch' && (
+                                <p role="alert" className="mt-2 text-sm text-dfxRed-100">
+                                  {t('The device shows another address. Do not use this address.')}
+                                </p>
+                              )}
+                              {verify.step === 'error' && (
+                                <p role="alert" className="mt-2 text-sm text-dfxRed-100">
+                                  {t(verify.message)}
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <p className="text-sm leading-[1.43] text-dfxGray-800">
+                              {t('This account has no address yet. Try again in a moment.')}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </PasskeyWalletPage>
+  );
+}

@@ -1,7 +1,21 @@
 {
   "serviceNotice": true,
   "passwordWallet": false,
-  "debugQuery": false,
+  "walletManagement": false,
+  "debugQuery": true,
   "walletInvitation": false,
+  "pwaAppShell": false,
+  "ultra": false,
+  "walletPortfolio": true,
+  "walletExit": false,
+  "hardwareWallets": false,
+  "walletCreateOnError": true,
+  "walletReload": false,
+  "walletTradePages": false,
+  "walletCustomFee": false,
+  "walletBtcAmount": false,
+  "languageFromAccount": false,
+  "walletBitcoinCancel": false,
+  "staffHardwareKey": false,
   "buyCryptoRouteChange": false
 }
