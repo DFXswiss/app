@@ -3180,6 +3180,63 @@ describe('ConnectPasskey offline after a reload', () => {
     expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
   });
 
+  // wallet-api answers the next attempt, but not with the session (a 500 or 429 keeps the entry): the copy shown so far
+  // goes, and the sign-in shows instead of "Last synchronized on".
+  it('ends the offline view when Try again reaches wallet-api without opening the wallet, and shows Log in', async () => {
+    await renderReady();
+    expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+    mockUnreachable = false;
+    await click('offline-retry');
+    expect(mockRestore).toHaveBeenCalledTimes(2);
+    expect(mockRestoreDisplay).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    // The entry stays: no lock, no removal.
+    expect(mockForget).not.toHaveBeenCalled();
+  });
+
+  it('ends the offline view when the restore back online reaches wallet-api without opening the wallet', async () => {
+    await renderReady();
+    setOnline(false);
+    mockUnreachable = false;
+    setOnline(true);
+    await act(async () => undefined);
+    expect(mockRestore).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(mockForget).not.toHaveBeenCalled();
+  });
+
+  it('ends the offline view when Try again still cannot reach wallet-api but finds no copy any more', async () => {
+    await renderReady();
+    expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+    mockRestoreDisplay.mockResolvedValue(undefined);
+    await click('offline-retry');
+    expect(mockRestoreDisplay).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+  });
+
+  // A password wallet whose device unlock was kept showed its copy; back online the restore reaches wallet-api, but the
+  // device unlock no longer opens it: the password step shows, not the copy.
+  it('ends the offline view of a kept password wallet that now needs its password step', async () => {
+    const original = FeatureFlags.passwordWallet;
+    FeatureFlags.passwordWallet = true;
+    try {
+      await renderReady();
+      expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+      mockUnreachable = false;
+      mockRestore.mockResolvedValue({ token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' });
+      mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      mockUnlockFromDevice.mockResolvedValue(undefined);
+      await click('offline-retry');
+      expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    } finally {
+      FeatureFlags.passwordWallet = original;
+    }
+  });
+
   it('removes the kept entry and its copy with Sign out, and shows Log in', async () => {
     await renderReady();
     await click('offline-sign-out');

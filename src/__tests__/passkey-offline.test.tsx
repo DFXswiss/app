@@ -64,8 +64,12 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
     invitationPending: false,
   }),
 }));
+// The device part a reload uses (passkey-reload.ts): only the password session's cases below give it a store.
+const mockReloadDevice = jest.fn();
+const mockDeviceUnlockUntil = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
+  reloadDevice: () => mockReloadDevice(),
 }));
 // The receive and send pages stand in as plain panels: their camera and QR code are not what these cases test.
 jest.mock('../components/home/wallet/passkey-transfer', () => ({
@@ -719,6 +723,108 @@ describe('PasskeyDesk offline', () => {
     expect(getWalletLockReason()).toBe('signed-out');
     expect(getWalletDisplay()).toBeUndefined();
     expect(mockDisconnect).toHaveBeenCalled();
+  });
+
+  // A password wallet equals a PRF wallet (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): its desk keeps
+  // the copy in memory and shows the offline view alike; on the device the copy lies beside the reload entry while
+  // "Keep the wallet unlocked" is kept, since a reload then opens the wallet without the password, and not otherwise.
+  describe('with a password session', () => {
+    const reload = jest.requireActual<typeof import('../components/home/wallet/passkey-reload')>(
+      '../components/home/wallet/passkey-reload',
+    );
+    const DEVICE_COPY = `${reload.DISPLAY_NAMESPACE}/${reload.DISPLAY_ENTRY}`;
+    const deviceData = new Map<string, unknown>();
+    const originalReload = FeatureFlags.walletReload;
+
+    function passwordSession(): OpenPasskey {
+      return open({ password: { lock: jest.fn() } as unknown as OpenPasskey['password'] });
+    }
+
+    beforeEach(() => {
+      deviceData.clear();
+      window.localStorage.clear();
+      FeatureFlags.walletReload = true;
+      mockReloadDevice.mockReturnValue({
+        store: {
+          get: async (namespace: string, key: string) => deviceData.get(`${namespace}/${key}`),
+          set: async (namespace: string, key: string, value: unknown) => {
+            deviceData.set(`${namespace}/${key}`, value);
+          },
+          delete: async (namespace: string, key: string) => {
+            deviceData.delete(`${namespace}/${key}`);
+          },
+        },
+        logout: async () => undefined,
+        reloadSecret: jest.fn(),
+        deviceUnlockUntil: (token: string, accountId: string) => mockDeviceUnlockUntil(token, accountId),
+      });
+      // The desk's write runs through the real keepWalletDisplay, beside the reload entry of the session.
+      mockKeepDisplay.mockImplementation(reload.keepWalletDisplay);
+    });
+
+    afterEach(async () => {
+      setOpenPasskey(undefined);
+      await reload.forgetOpenPasskey();
+      FeatureFlags.walletReload = originalReload;
+    });
+
+    it('keeps the copy in memory and shows the offline view read-only, as for a PRF session', async () => {
+      mockDeviceUnlockUntil.mockResolvedValue(new Date(SYNCED + 60_000));
+      const session = passwordSession();
+      await reload.keepOpenPasskey(session);
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      expect(getWalletDisplay()?.token).toBe(session.token);
+      expect(mockKeepDisplay).toHaveBeenLastCalledWith(
+        expect.objectContaining({ token: session.token, password: session.password }),
+        getWalletDisplay()?.display,
+      );
+
+      setOnline(false);
+      const notice = screen.getByTestId('passkey-offline');
+      expect(notice).toHaveTextContent(offlineLine());
+      await click('Send');
+      expect(routerLocation.pathname).toBe('/wallet');
+      expect(document.activeElement).toBe(notice);
+      expect(screen.getByText('Received Bitcoin')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Received Bitcoin/ })).not.toBeInTheDocument();
+    });
+
+    it('writes the copy on the device while its device unlock is kept', async () => {
+      mockDeviceUnlockUntil.mockResolvedValue(new Date(SYNCED + 60_000));
+      const session = passwordSession();
+      await reload.keepOpenPasskey(session);
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      await waitFor(() => expect(deviceData.get(DEVICE_COPY)).toStrictEqual(getWalletDisplay()?.display));
+      expect(mockDeviceUnlockUntil).toHaveBeenCalledWith(session.token, 'account-1');
+      expect(JSON.stringify(deviceData.get(DEVICE_COPY))).not.toContain(session.token);
+
+      // "Keep the wallet unlocked" switched off: the next sync removes the copy from the device; the one in memory stays.
+      mockDeviceUnlockUntil.mockResolvedValue(undefined);
+      now.mockReturnValue(SYNCED + 60_000);
+      setOnline(false);
+      setOnline(true);
+      await waitFor(() => expect(getWalletDisplay()?.display.syncedAt).toBe(SYNCED + 60_000));
+      await waitFor(() => expect(deviceData.has(DEVICE_COPY)).toBe(false));
+      expect(getWalletDisplay()?.token).toBe(session.token);
+    });
+
+    it('writes no copy on the device while its device unlock is not kept', async () => {
+      mockDeviceUnlockUntil.mockResolvedValue(undefined);
+      const session = passwordSession();
+      await reload.keepOpenPasskey(session);
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      await waitFor(() => expect(mockDeviceUnlockUntil).toHaveBeenCalledWith(session.token, 'account-1'));
+      await act(async () => undefined);
+      expect(deviceData.has(DEVICE_COPY)).toBe(false);
+      // The reload entry of the session is there; only the copy is not.
+      expect(deviceData.get(`${reload.RELOAD_NAMESPACE}/${reload.RELOAD_ENTRY}`)).toMatchObject({ password: true });
+      // The desk's copy in memory and its offline view stay.
+      setOnline(false);
+      expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());
+    });
   });
 
   it('keeps the page of a payment in flight', async () => {

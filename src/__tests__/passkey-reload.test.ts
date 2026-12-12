@@ -25,6 +25,8 @@ const mockKeysFromWords = jest.fn();
 const mockLogout = jest.fn();
 // wallet-api's reload secret of a session (`POST wallet/session/reload-secret`), by token.
 const mockReloadSecret = jest.fn();
+// Until when a password account stays unlocked on this device ("Keep the wallet unlocked"), by token and account.
+const mockDeviceUnlockUntil = jest.fn();
 let mockClientFails = false;
 // A plain counter: how often the device part of the wallet client was loaded.
 let mockDeviceLoads = 0;
@@ -38,6 +40,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
       store: mockStore,
       logout: (token: string) => mockLogout(token),
       reloadSecret: (token: string) => mockReloadSecret(token),
+      deviceUnlockUntil: (token: string, accountId: string) => mockDeviceUnlockUntil(token, accountId),
     };
   },
   createWalletClient: () => {
@@ -154,6 +157,7 @@ describe('passkey-reload', () => {
     FeatureFlags.walletReload = true;
     FeatureFlags.walletOfflineView = true;
     mockReloadSecret.mockResolvedValue({ secret: SECRET });
+    mockDeviceUnlockUntil.mockResolvedValue(undefined);
     mockCredentials.mockResolvedValue([]);
     mockKeysFromWords.mockImplementation(() => ring());
     mockLogout.mockResolvedValue(undefined);
@@ -1103,6 +1107,80 @@ describe('passkey-reload', () => {
       return session;
     }
 
+    async function keptPasswordSession(patch: Partial<OpenPasskey> = {}): Promise<OpenPasskey> {
+      const session: OpenPasskey = {
+        token: jwt({ exp: Math.floor(Date.now() / 1000) + 600 }),
+        accountId: 'account-1',
+        bitcoinNetwork: 'regtest',
+        keys: ring(),
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+        ...patch,
+      };
+      await keepOpenPasskey(session);
+      expect(stored()?.password).toBe(true);
+      return session;
+    }
+
+    describe('of a password wallet', () => {
+      it('is kept beside its entry like a PRF wallet while its device unlock is kept', async () => {
+        const session = await keptPasswordSession();
+        mockDeviceUnlockUntil.mockResolvedValue(new Date(Date.now() + 60_000));
+        await keepWalletDisplay(session, copy());
+        expect(storedDisplay()).toEqual(copy());
+        expect(mockDeviceUnlockUntil).toHaveBeenCalledWith(session.token, 'account-1');
+        // Replaced on the next sync, never merged; no word, key or token in it.
+        await keepWalletDisplay(session, copy('account-1', 2_000));
+        expect(storedDisplay()).toEqual(copy('account-1', 2_000));
+        expect(JSON.stringify(storedDisplay())).not.toContain(session.token);
+        // It goes with the entry on every lock, as a PRF wallet's.
+        await forgetOpenPasskey(session.token);
+        expect(stored()).toBeUndefined();
+        expect(storedDisplay()).toBeUndefined();
+      });
+
+      it('is not kept while its device unlock is not kept, and a copy written before goes', async () => {
+        const session = await keptPasswordSession();
+        await keepWalletDisplay(session, copy());
+        expect(storedDisplay()).toBeUndefined();
+        expect(mockStore.set).toHaveBeenCalledTimes(1);
+
+        // Kept while the device unlock is on; switched off ("Keep the wallet unlocked" off, or it ended), the next sync
+        // removes it.
+        mockDeviceUnlockUntil.mockResolvedValue(new Date(Date.now() + 60_000));
+        await keepWalletDisplay(session, copy());
+        expect(storedDisplay()).toEqual(copy());
+        mockDeviceUnlockUntil.mockResolvedValue(undefined);
+        await keepWalletDisplay(session, copy('account-1', 2_000));
+        expect(storedDisplay()).toBeUndefined();
+
+        // A device store that fails counts as not kept.
+        mockDeviceUnlockUntil.mockRejectedValue(new Error('store'));
+        await keepWalletDisplay(session, copy());
+        expect(storedDisplay()).toBeUndefined();
+        // The entry itself stays.
+        expect(stored()?.token).toBe(session.token);
+      });
+
+      it('is not kept for a password session without its account', async () => {
+        const session = await keptPasswordSession({ accountId: undefined });
+        mockDeviceUnlockUntil.mockResolvedValue(new Date(Date.now() + 60_000));
+        await keepWalletDisplay(session, { ...copy(), accountId: undefined as unknown as string });
+        expect(storedDisplay()).toBeUndefined();
+        expect(mockDeviceUnlockUntil).not.toHaveBeenCalled();
+      });
+
+      it('stays in the sweep only while its device unlock is kept', async () => {
+        await keptPasswordSession();
+        mockStoreData.set(DISPLAY, copy());
+        mockDeviceUnlockUntil.mockResolvedValue(new Date(Date.now() + 60_000));
+        await sweepDisplay();
+        expect(storedDisplay()).toEqual(copy());
+        mockDeviceUnlockUntil.mockResolvedValue(undefined);
+        await sweepDisplay();
+        expect(storedDisplay()).toBeUndefined();
+      });
+    });
+
     it('keeps the copy of the kept session beside its entry and replaces it on the next sync, never merged', async () => {
       const session = await keptSession();
       await keepWalletDisplay(session, { ...copy(), history: { list: 'bitcoin', rows: [], truncated: true } });
@@ -1432,20 +1510,31 @@ describe('passkey-reload', () => {
         expect(stored()).toBeDefined();
       });
 
-      // A password wallet opens only with its password step or the device unlock, and both need wallet-api.
-      it('reads no copy of a password wallet, whatever the switch passwordWallet', async () => {
-        const session: OpenPasskey = {
-          token: jwt({ exp: Date.now() / 1000 + 600 }),
-          accountId: 'account-1',
-          bitcoinNetwork: 'regtest',
-          password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
-        };
-        await keepOpenPasskey(session);
-        expect(stored()?.password).toBe(true);
-        // Its copy is not kept on the device at all.
+      // A password wallet equals a PRF wallet: with "Keep the wallet unlocked" kept, a reload opens it without its factor,
+      // so its copy is kept and shown the same way. Only without the device unlock (a reload needs the password step)
+      // does nothing show.
+      it('reads the copy of a password wallet whose device unlock is kept, after wallet-api could not be reached', async () => {
+        const session = await keptPasswordSession();
+        mockDeviceUnlockUntil.mockResolvedValue(new Date(Date.now() + 60_000));
         await keepWalletDisplay(session, copy());
-        expect(storedDisplay()).toBeUndefined();
-        // A copy that is there anyway (an earlier build) is not read either.
+        expect(storedDisplay()).toEqual(copy());
+        mockCredentials.mockRejectedValue(new TypeError('Failed to fetch'));
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(restoreWasUnreachable()).toBe(true);
+        mockDeviceUnlockUntil.mockClear();
+        expect(await restoreWalletDisplay()).toEqual({
+          display: copy(),
+          entry: session.token,
+          end: stored()?.expiresAt,
+        });
+        // Read on the device for the entry's account, no request.
+        expect(mockDeviceUnlockUntil).toHaveBeenCalledWith(session.token, 'account-1');
+        expect(mockCredentials).toHaveBeenCalledTimes(1);
+      });
+
+      it('reads no copy of a password wallet whose device unlock is not kept, whatever the switch passwordWallet', async () => {
+        await keptPasswordSession();
+        // A copy that is there anyway (written while the device unlock was kept) is not read.
         mockStoreData.set(DISPLAY, copy());
         const passwordWallet = FeatureFlags.passwordWallet;
         for (const on of [true, false]) {
@@ -1453,6 +1542,16 @@ describe('passkey-reload', () => {
           expect(await restoreWalletDisplay()).toBeUndefined();
         }
         FeatureFlags.passwordWallet = passwordWallet;
+        // A device store that fails counts as not kept.
+        mockDeviceUnlockUntil.mockRejectedValue(new Error('store'));
+        expect(await restoreWalletDisplay()).toBeUndefined();
+        // An entry without its account has no device unlock to read.
+        mockDeviceUnlockUntil.mockResolvedValue(new Date(Date.now() + 60_000));
+        mockDeviceUnlockUntil.mockClear();
+        mockStoreData.set(ENTRY, { ...(stored() as Record<string, unknown>), accountId: undefined });
+        mockStoreData.set(DISPLAY, { ...copy(), accountId: undefined });
+        expect(await restoreWalletDisplay()).toBeUndefined();
+        expect(mockDeviceUnlockUntil).not.toHaveBeenCalled();
       });
 
       it('counts a reload secret wallet-api could not answer as unreachable, and a restore that opens as not', async () => {

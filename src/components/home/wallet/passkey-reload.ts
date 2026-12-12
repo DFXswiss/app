@@ -51,7 +51,10 @@ export const RELOAD_VERSION = 2;
 // entry, only while that entry exists, for its account only. Written after every successful sync of the session this
 // page kept or restored, never merged; removed with the reload entry (every lock, the end of the entry, a refused or
 // unreadable entry), by a newer session, and by sweepDisplay unless a valid reload entry of the same account exists and
-// both switches are on (at the start of the app with a reload marker, otherwise when the wallet entry loads).
+// both switches are on (at the start of the app with a reload marker, otherwise when the wallet entry loads). A password
+// wallet has the same copy while "Keep the wallet unlocked" is kept on this device (deviceUnlockKept), since a reload
+// then opens it without its factor as it opens a PRF wallet; without it, a reload needs the password step, and no copy
+// is kept or shown.
 export const DISPLAY_NAMESPACE = 'wallet-display-cache';
 export const DISPLAY_ENTRY = 'current';
 
@@ -87,12 +90,13 @@ export interface ReloadClient {
   reloadSecret(session: OpenPasskey): Promise<ReloadSecret>;
 }
 
-// What writing and removing need: the device store, the sign-out of a token and the reload secret of a session,
-// without building the wallet client.
+// What writing and removing need: the device store, the sign-out of a token, the reload secret of a session and until
+// when a password account stays unlocked on this device, without building the wallet client.
 export interface ReloadDevice {
   store: KeyValueStore;
   logout(token: string): Promise<unknown>;
   reloadSecret(token: string): Promise<ReloadSecret>;
+  deviceUnlockUntil(token: string, accountId: string): Promise<Date | undefined>;
 }
 
 // Both are loaded on first use, so the main app's bundle does not carry the wallet package.
@@ -138,6 +142,15 @@ function writeMarker(expiresAt: number | undefined): void {
 // Removes the display copy; a missing one is no error.
 async function deleteDisplay(store: KeyValueStore): Promise<void> {
   await store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+}
+
+// Whether "Keep the wallet unlocked" of a password account is kept on this device: then a reload opens the wallet
+// without the password, as the kept words open a PRF wallet, and its display copy is kept and shown like a PRF wallet's.
+// Read from the device only (the package's device unlock entry of the account), no request; a store that fails, or an
+// account without id, counts as not kept.
+async function deviceUnlockKept(device: ReloadDevice, token: string, accountId: string | undefined): Promise<boolean> {
+  if (accountId === undefined) return false;
+  return (await device.deviceUnlockUntil(token, accountId).catch(() => undefined)) !== undefined;
 }
 
 const RELOAD_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -377,16 +390,20 @@ function dropEntry(): Promise<void> {
 
 // Keeps the display copy of `session` beside its reload entry, replacing the one before. Only for the session this page
 // kept or restored while its entry exists, and only while both `walletReload` and `walletOfflineView` are on; a lock
-// while it is written removes what was written.
+// while it is written removes what was written. A password wallet keeps it like a PRF wallet while its device unlock is
+// kept; without it (never kept, switched off, ended) a reload needs the password step: nothing is written, and a copy
+// written before goes. The copy in memory of its open desk stays in either case, as for a PRF wallet.
 export function keepWalletDisplay(session: OpenPasskey, display: WalletDisplay): Promise<void> {
   if (!FeatureFlags.walletReload || !FeatureFlags.walletOfflineView) return queue;
-  // A password wallet gets no offline view after a reload (restoreWalletDisplay), so its copy is not kept on the device;
-  // the copy in memory of its open desk stays.
-  if (session.password) return queue;
   if (session.token !== keptToken || display.accountId !== session.accountId) return queue;
   return enqueue(async () => {
     if (keptToken !== session.token || readMarker() === undefined) return;
-    const { store } = await loadDevice();
+    const device = await loadDevice();
+    const { store } = device;
+    if (session.password && !(await deviceUnlockKept(device, session.token, session.accountId))) {
+      await deleteDisplay(store);
+      return;
+    }
     await store.set(DISPLAY_NAMESPACE, DISPLAY_ENTRY, display);
     if (keptToken !== session.token) await deleteDisplay(store);
   });
@@ -403,9 +420,9 @@ export function restoreWasUnreachable(): boolean {
 
 // The display copy of the kept entry, for the offline view while wallet-api cannot be reached, with the token of the
 // entry it was read from (`entry`, so its lock removes only that entry): only while the entry exists, has its marker and
-// has not ended, and only when the copy is of the entry's account. A password wallet gets none: it opens only with its
-// password step or the data key "Keep the wallet unlocked" kept, and both need wallet-api (the seed state, the
-// ciphertext of the seed), so offline its copy would show what a locked wallet must not.
+// has not ended, and only when the copy is of the entry's account. A password wallet gets it like a PRF wallet while
+// "Keep the wallet unlocked" is kept on this device, since the next restore then opens it without the password; without
+// it the wallet opens only with its password step, so its copy would show what a locked wallet must not, and none shows.
 export async function restoreWalletDisplay(): Promise<
   { display: WalletDisplay; entry: string; end: number } | undefined
 > {
@@ -414,9 +431,11 @@ export async function restoreWalletDisplay(): Promise<
   const end = readMarker();
   if (end === undefined || !(end > Date.now())) return undefined;
   try {
-    const { store } = await loadDevice();
+    const device = await loadDevice();
+    const { store } = device;
     const entry = await store.get(RELOAD_NAMESPACE, RELOAD_ENTRY);
-    if (!isRecord(entry) || entry.expiresAt <= Date.now() || entry.password) return undefined;
+    if (!isRecord(entry) || entry.expiresAt <= Date.now()) return undefined;
+    if (entry.password && !(await deviceUnlockKept(device, entry.token, entry.accountId))) return undefined;
     const display = await store.get(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
     return isWalletDisplay(display) && display.accountId === entry.accountId
       ? { display, entry: entry.token, end: entry.expiresAt }
@@ -545,25 +564,24 @@ let unsubscribe: (() => void) | undefined;
 
 // Removes the display copy unless a valid reload entry of its account exists and both switches are on: a copy left
 // without its entry (a page that ended right after a sign-out, before the queued removal ran; a build with a switch off)
-// is not kept. It runs at the start of the app where a reload marker exists, and otherwise when the wallet entry loads
-// (connect-passkey.tsx), before a restore could read the copy; a visitor who never opens the wallet loads nothing of it.
-// Removing a key that is not there is harmless.
+// is not kept, nor the copy of a password wallet whose device unlock is no longer kept. It runs at the start of the app
+// where a reload marker exists, and otherwise when the wallet entry loads (connect-passkey.tsx), before a restore could
+// read the copy; a visitor who never opens the wallet loads nothing of it. Removing a key that is not there is harmless.
 export function sweepDisplay(): Promise<void> {
   return enqueue(async () => {
-    const { store } = await loadDevice();
-    const end = readMarker();
-    const entry = await store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined);
-    const keptAccount =
-      FeatureFlags.walletReload &&
-      FeatureFlags.walletOfflineView &&
-      end !== undefined &&
-      end > Date.now() &&
-      isRecord(entry) &&
-      entry.expiresAt > Date.now()
-        ? entry.accountId
-        : undefined;
-    await dropDisplayUnlessOf(store, keptAccount);
+    const device = await loadDevice();
+    const entry = await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined);
+    await dropDisplayUnlessOf(device.store, await keptAccountOf(device, entry, readMarker()));
   });
+}
+
+// The account of a valid reload entry whose display copy may stay, or undefined.
+async function keptAccountOf(device: ReloadDevice, entry: unknown, end: number | undefined): Promise<unknown> {
+  if (!FeatureFlags.walletReload || !FeatureFlags.walletOfflineView) return undefined;
+  if (end === undefined || !(end > Date.now())) return undefined;
+  if (!isRecord(entry) || entry.expiresAt <= Date.now()) return undefined;
+  if (entry.password && !(await deviceUnlockKept(device, entry.token, entry.accountId))) return undefined;
+  return entry.accountId;
 }
 
 export function installReloadPersistence(): () => void {

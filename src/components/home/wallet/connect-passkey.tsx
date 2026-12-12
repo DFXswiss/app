@@ -7,7 +7,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk, { PasskeyOfflineDesk, type WalletTradeSlot } from './passkey-desk';
-import { showWalletDisplay, useOnline, useWalletDisplay } from './passkey-offline';
+import { dropWalletDisplay, getWalletDisplay, showWalletDisplay, useOnline, useWalletDisplay } from './passkey-offline';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyBusinessDetail from './passkey-business-detail';
 import PasskeyPassword, {
@@ -697,10 +697,12 @@ export default function ConnectPasskey(
         const restored = await restoreOpenPasskey();
         // wallet-api could not be reached: the entry stayed, and its display copy shows read-only (offline view) until a
         // restore opens the wallet, a lock removes the entry, or the visitor signs out.
-        if (!restored && restoreWasUnreachable()) {
-          const found = await restoreWalletDisplay();
-          if (found && reloadRemovals() === removals && !getOpenPasskey()) showWalletDisplay(found);
-        }
+        const found = !restored && restoreWasUnreachable() ? await restoreWalletDisplay() : undefined;
+        if (found && reloadRemovals() === removals && !getOpenPasskey()) showWalletDisplay(found);
+        // This attempt shows no copy: wallet-api answered (also with a 500 or 429, which keep the entry), it restored the
+        // session, or no copy was found. A copy an earlier attempt showed (Try again, back online) goes, so the sign-in,
+        // the password step or the opened wallet shows instead of "Last synchronized on".
+        else if (getWalletDisplay()?.entry !== undefined) dropWalletDisplay();
         if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
         keptSessions.add(restored.token);
         // The password part (seed state, device unlock) asks wallet-api again, and the HTTP client has no timeout: past
