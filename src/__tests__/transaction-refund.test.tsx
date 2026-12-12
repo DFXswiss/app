@@ -229,6 +229,7 @@ jest.mock('@dfx.swiss/react-components', () => {
     label,
     items,
     labelFunc,
+    matchFunc,
     disabled,
     forceEnable,
     placeholder,
@@ -248,6 +249,17 @@ jest.mock('@dfx.swiss/react-components', () => {
           'div',
           { 'data-testid': `${name}-search-dropdown` },
           label ? React.createElement('label', null, label) : null,
+          // Mirrors the text input of the real component: a typed or autofilled text selects the one item that
+          // matchFunc accepts, and leaves the value unchanged otherwise.
+          React.createElement('input', {
+            'data-testid': `${name}-search`,
+            autoComplete: 'country',
+            disabled: isDisabled,
+            onChange: (e: any) => {
+              const matches = (items ?? []).filter((item: any) => matchFunc?.(item, e.target.value));
+              if (matches.length === 1) onChange(matches[0]);
+            },
+          }),
           React.createElement(
             'button',
             {
@@ -436,8 +448,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import TransactionScreen from '../screens/transaction.screen';
 
-const COUNTRY_CH = { symbol: 'CH', name: 'Switzerland' };
-const COUNTRY_DE = { symbol: 'DE', name: 'Germany' };
+// GET /v1/country also answers the native name and the ISO alpha-3 code.
+const COUNTRY_CH = { symbol: 'CH', symbol3: 'CHE', name: 'Switzerland', foreignName: 'Schweiz' };
+const COUNTRY_DE = { symbol: 'DE', symbol3: 'DEU', name: 'Germany', foreignName: 'Deutschland' };
 
 const BANK_IBAN_DE = 'DE89370400440532013000';
 const BANK_IBAN_CH = 'CH9300762011623852957';
@@ -1498,5 +1511,77 @@ describe('TransactionRefund guest uid path', () => {
     expect(mockSetTransactionRefundTarget).not.toHaveBeenCalled();
     expect(mockSetGuestRefund).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalledWith('/tx/T123');
+  });
+});
+
+describe('TransactionRefund country autofill', () => {
+  // A browser fills the country field with the name in its own language: the value is set without focus and only a
+  // change event follows.
+  function autofillCountry(text: string) {
+    fireEvent.change(screen.getByTestId('creditorCountry-search'), { target: { value: text } });
+  }
+
+  async function fillAddressWithoutCountry() {
+    changeAndBlur('iban', BANK_IBAN_DE);
+    changeAndBlur('creditorName', 'Jane Doe');
+    changeAndBlur('creditorStreet', 'Main Street');
+    changeAndBlur('creditorHouseNumber', '12');
+    changeAndBlur('creditorZip', '8000');
+    changeAndBlur('creditorCity', 'Zurich');
+  }
+
+  beforeEach(() => {
+    mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
+    mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined, bankDetails: undefined }));
+  });
+
+  it.each(['Schweiz', 'Suisse', 'Svizzera', ' switzerland ', 'CHE'])(
+    'selects Switzerland for the autofilled text %p and submits the country code',
+    async (text) => {
+      renderRefund();
+      await waitForRefundFormLoaded();
+      await fillAddressWithoutCountry();
+
+      autofillCountry(text);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('creditorCountry-trigger')).toHaveTextContent('Switzerland');
+      });
+      await waitForSubmitEnabled('Confirm refund');
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
+      });
+
+      await waitFor(() => {
+        expect(mockSetGuestRefund).toHaveBeenCalledWith(
+          'T123',
+          ACTION_SECRET,
+          expect.objectContaining({ creditorData: expect.objectContaining({ country: 'CH' }) }),
+        );
+      });
+    },
+  );
+
+  it('keeps the form invalid for an unknown country and names the empty field when the button is clicked', async () => {
+    renderRefund();
+    await waitForRefundFormLoaded();
+    await fillAddressWithoutCountry();
+
+    autofillCountry('Schwei');
+
+    const button = screen.getByRole('button', { name: 'Confirm refund' });
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(screen.getByTestId('creditorCountry-trigger')).toHaveTextContent('Select...');
+    expect(screen.queryByText('required')).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('submit-reason'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('creditorCountry-search-dropdown')).toHaveTextContent('required');
+    });
+    expect(mockSetGuestRefund).not.toHaveBeenCalled();
   });
 });

@@ -2,6 +2,7 @@ const mockGetTransactionRefundData = jest.fn();
 const mockChargebackTransaction = jest.fn();
 const mockSetValue = jest.fn();
 const mockReset = jest.fn();
+const mockTrigger = jest.fn();
 
 let mockFormData: Record<string, unknown> = {};
 let mockIsValid = true;
@@ -80,6 +81,7 @@ jest.mock('react-hook-form', () => ({
     formState: { isValid: mockIsValid, errors: {} },
     setValue: mockSetValue,
     reset: mockReset,
+    trigger: mockTrigger,
   }),
 }));
 
@@ -128,9 +130,7 @@ const refundData = {
   refundAsset: { name: 'EUR' },
 };
 
-function renderModal(
-  overrides: Partial<React.ComponentProps<typeof ChargebackModal>> = {},
-): ReturnType<typeof render> {
+function renderModal(overrides: Partial<React.ComponentProps<typeof ChargebackModal>> = {}): ReturnType<typeof render> {
   return render(
     <ChargebackModal
       isOpen
@@ -176,9 +176,7 @@ describe('ChargebackModal', () => {
     const view = renderModal();
     await screen.findByTestId('refund-data');
 
-    view.rerender(
-      <ChargebackModal isOpen={false} transactionId={42} onClose={jest.fn()} onSuccess={jest.fn()} />,
-    );
+    view.rerender(<ChargebackModal isOpen={false} transactionId={42} onClose={jest.fn()} onSuccess={jest.fn()} />);
 
     expect(screen.queryByTestId('modal')).not.toBeInTheDocument();
     expect(mockReset).toHaveBeenCalled();
@@ -373,9 +371,7 @@ describe('ChargebackModal', () => {
   it('does not submit after the transaction id is removed', async () => {
     const view = renderModal();
     await screen.findByTestId('refund-data');
-    view.rerender(
-      <ChargebackModal isOpen transactionId={undefined} onClose={jest.fn()} onSuccess={jest.fn()} />,
-    );
+    view.rerender(<ChargebackModal isOpen transactionId={undefined} onClose={jest.fn()} onSuccess={jest.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
     expect(mockChargebackTransaction).not.toHaveBeenCalled();
   });
@@ -410,5 +406,16 @@ describe('ChargebackModal', () => {
     mockIsValid = false;
     renderModal();
     expect(await screen.findByRole('button', { name: 'Confirm refund' })).toBeDisabled();
+  });
+
+  it('validates the form when the disabled Confirm refund is clicked, so the invalid fields show their reason', async () => {
+    mockIsValid = false;
+    renderModal();
+    await screen.findByRole('button', { name: 'Confirm refund' });
+
+    fireEvent.click(screen.getByTestId('submit-reason'));
+
+    expect(mockTrigger).toHaveBeenCalledTimes(1);
+    expect(mockChargebackTransaction).not.toHaveBeenCalled();
   });
 });

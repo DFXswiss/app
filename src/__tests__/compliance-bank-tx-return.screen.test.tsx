@@ -6,6 +6,7 @@ const mockGoBack = jest.fn();
 const mockUseComplianceGuard = jest.fn();
 const mockTranslate = jest.fn((ns: string, key: string) => key);
 const mockSetValue = jest.fn();
+const mockTrigger = jest.fn();
 
 let mockLocationState: unknown = undefined;
 let mockRouteId: string | undefined = '9002';
@@ -59,6 +60,7 @@ jest.mock('react-hook-form', () => ({
     handleSubmit: (fn: (data: unknown) => void) => () => fn(mockFormData),
     formState: { isValid: mockIsValid, errors: {} },
     setValue: mockSetValue,
+    trigger: mockTrigger,
   }),
 }));
 
@@ -218,9 +220,7 @@ describe('ComplianceBankTxReturnScreen', () => {
     });
     render(<ComplianceBankTxReturnScreen />);
 
-    expect(await screen.findByTestId('pending-refund-banner')).toHaveTextContent(
-      'Creditor name: Countryless Creditor',
-    );
+    expect(await screen.findByTestId('pending-refund-banner')).toHaveTextContent('Creditor name: Countryless Creditor');
     expect(mockSetValue).toHaveBeenCalledWith('creditorName', 'Countryless Creditor');
     expect(mockSetValue).toHaveBeenCalledWith('creditorStreet', 'Side Street');
     expect(mockSetValue).toHaveBeenCalledWith('creditorHouseNumber', '7');
@@ -304,6 +304,17 @@ describe('ComplianceBankTxReturnScreen', () => {
     render(<ComplianceBankTxReturnScreen />);
 
     expect(await screen.findByRole('button', { name: 'Confirm refund' })).toBeDisabled();
+  });
+
+  it('validates the form when the disabled Confirm refund is clicked, so the invalid fields show their reason', async () => {
+    mockIsValid = false;
+    render(<ComplianceBankTxReturnScreen />);
+    await screen.findByRole('button', { name: 'Confirm refund' });
+
+    fireEvent.click(screen.getByTestId('submit-reason'));
+
+    expect(mockTrigger).toHaveBeenCalledTimes(1);
+    expect(mockChargebackTransaction).not.toHaveBeenCalled();
   });
 
   it('maps already-charged-back API errors to plain language', async () => {

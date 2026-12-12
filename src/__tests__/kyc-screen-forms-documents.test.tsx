@@ -661,6 +661,23 @@ describe('KycScreen signatory power data', () => {
 });
 
 describe('KycScreen beneficial owner data', () => {
+  it('names the missing answer when the disabled Next is clicked', async () => {
+    await renderStep('BeneficialOwner', { url: 'step-url', type: 'Browser', additionalInfo: {} });
+    jest.useFakeTimers();
+    await pick('ownerCount', 0);
+    await clickNextAndFlushReload();
+    expect(screen.getByText('Is the account holder the managing director?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(screen.queryByText('error:required')).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('submit-reason'));
+    });
+
+    expect(await screen.findByText('error:required', undefined, { timeout: 10000 })).toBeInTheDocument();
+    expect(mockSetBeneficialData).not.toHaveBeenCalled();
+  });
+
   it('submits a normalized managing director and continues', async () => {
     const request = controlledSuccess();
     mockSetBeneficialData.mockReturnValue(request.chain);
