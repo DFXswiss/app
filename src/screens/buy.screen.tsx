@@ -185,9 +185,13 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   );
 
   const [availableAssets, setAvailableAssets] = useState<Asset[]>();
-  // On the wallet's page, once the DFX API's assets have loaded: none of them is bought on the wallet's chain.
+  // On the wallet's page, once the DFX API's assets have loaded: none of them is bought on the wallet's chain. Read from
+  // the asset context in this render, not from availableAssets, which its effect sets only one commit later.
   const walletChainUnavailable =
-    wallet !== undefined && !assetsLoading && assets.size > 0 && availableAssets?.length === 0;
+    wallet !== undefined &&
+    !assetsLoading &&
+    assets.size > 0 &&
+    offeredAssets([wallet.blockchain as Blockchain]).length === 0;
   // Quote metadata is committed atomically and only remains active for the customer it belongs to.
   // The payment method is included because Buy has no paymentMethod field, while the sent provider
   // must never be inferred from live selector state after a request has started.
@@ -353,10 +357,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   useEffect(() => {
     const activeBlockchain = wallet?.blockchain ?? walletBlockchain ?? blockchain;
     const activeBlockchains = activeBlockchain ? [activeBlockchain as Blockchain] : (availableBlockchains ?? []);
-    const blockchainAssets = getAssets(activeBlockchains, { buyable: true, comingSoon: false }).filter(
-      (a) => a.category === AssetCategory.PUBLIC || a.name === assetOut,
-    );
-    const activeAssets = filterAssets(blockchainAssets, assetFilter);
+    const activeAssets = offeredAssets(activeBlockchains);
 
     setAvailableAssets(activeAssets);
 
@@ -936,6 +937,14 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   }
 
   // misc
+  // The assets the form offers on the blockchains: buyable, public (or the asked one), within the URL's asset filter.
+  function offeredAssets(blockchains: Blockchain[]): Asset[] {
+    const blockchainAssets = getAssets(blockchains, { buyable: true, comingSoon: false }).filter(
+      (a) => a.category === AssetCategory.PUBLIC || a.name === assetOut,
+    );
+    return filterAssets(blockchainAssets, assetFilter);
+  }
+
   function filterAssets(assets: Asset[], filter?: string): Asset[] {
     if (!filter) return assets;
 

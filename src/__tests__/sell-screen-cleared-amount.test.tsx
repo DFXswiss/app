@@ -2040,6 +2040,28 @@ describe('SellScreen', () => {
       expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
     });
 
+    it('never shows the notice when the asset list arrives with the wallet chain on it', async () => {
+      mockNoneOnChain = true;
+      mockNoAssetsLoaded = true;
+      const view = renderWallet();
+      await flushQuote();
+      const shown: boolean[] = [];
+      const observer = new MutationObserver(() =>
+        shown.push(view.container.querySelector('[data-testid="wallet-trade-unavailable"]') !== null),
+      );
+      observer.observe(view.container, { childList: true, subtree: true });
+
+      // The list and the end of loading arrive in one update, as the SDK sets them.
+      mockNoneOnChain = false;
+      mockNoAssetsLoaded = false;
+      view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      await flushQuote();
+      observer.disconnect();
+
+      expect(shown).not.toContain(true);
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    });
+
     it('offers only the wallet chain and shows no address, no address choice and no deposit QR code', async () => {
       const { container } = renderWallet();
       await flushQuote();

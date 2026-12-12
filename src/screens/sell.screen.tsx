@@ -164,9 +164,13 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
 
   const [availableAssets, setAvailableAssets] = useState<Asset[]>();
-  // On the wallet's page, once the DFX API's assets have loaded: none of them is sold on the wallet's chain.
+  // On the wallet's page, once the DFX API's assets have loaded: none of them is sold on the wallet's chain. Read from
+  // the asset context in this render, not from availableAssets, which its effect sets only one commit later.
   const walletChainUnavailable =
-    wallet !== undefined && !assetsLoading && assets.size > 0 && availableAssets?.length === 0;
+    wallet !== undefined &&
+    !assetsLoading &&
+    assets.size > 0 &&
+    offeredAssets([wallet.blockchain as Blockchain]).length === 0;
   const [customAmountError, setCustomAmountError] = useState<CustomAmountError>();
   const [errorMessage, setErrorMessage] = useState<string>();
   const [kycError, setKycError] = useState<TransactionError>();
@@ -262,11 +266,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   useEffect(() => {
     const activeBlockchain = wallet?.blockchain ?? walletBlockchain ?? blockchain;
     const blockchains = activeBlockchain ? [activeBlockchain as Blockchain] : (availableBlockchains ?? []);
-    const blockchainAssets = getAssets(blockchains, { sellable: true, comingSoon: false }).filter(
-      (a) => a.category === AssetCategory.PUBLIC || a.name === assetIn,
-    );
-
-    const activeAssets = filterAssets(blockchainAssets, assetFilter);
+    const activeAssets = offeredAssets(blockchains);
     setAvailableAssets(activeAssets);
 
     const asset = getAsset(activeAssets, assetIn) ?? (activeBlockchain && activeAssets[0]);
@@ -638,6 +638,14 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   }
 
   // misc
+  // The assets the form offers on the blockchains: sellable, public (or the asked one), within the URL's asset filter.
+  function offeredAssets(blockchains: Blockchain[]): Asset[] {
+    const blockchainAssets = getAssets(blockchains, { sellable: true, comingSoon: false }).filter(
+      (a) => a.category === AssetCategory.PUBLIC || a.name === assetIn,
+    );
+    return filterAssets(blockchainAssets, assetFilter);
+  }
+
   function filterAssets(assets: Asset[], filter?: string): Asset[] {
     if (!filter) return assets;
 
