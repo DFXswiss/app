@@ -4,6 +4,20 @@ import type { ImportedWalletEntry } from '@dfx.swiss/wallet';
 const mockSend = jest.fn();
 const mockSubmit = jest.fn();
 const mockOpenImportsWithPassword = jest.fn();
+// The lock hold of a payment (passkey-guard.ts): plain counters, which the Jest setup does not reset.
+const mockHold = { held: 0, taken: 0 };
+jest.mock('../components/home/wallet/passkey-guard', () => ({
+  holdWalletLock: () => {
+    mockHold.held += 1;
+    mockHold.taken += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      mockHold.held -= 1;
+    };
+  },
+}));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     translate: (_ns: string, key: string, params?: Record<string, string | number>) =>
@@ -156,6 +170,8 @@ describe('imported wallets sheet (M-03 part B)', () => {
   beforeEach(() => {
     mockSend.mockReset();
     mockSubmit.mockReset();
+    mockHold.held = 0;
+    mockHold.taken = 0;
   });
 
   it('lists the imports, marks the ones this passkey cannot open, and closes', async () => {
@@ -509,8 +525,11 @@ describe('imported wallets sheet (M-03 part B)', () => {
         amount: 1500,
         feeRate: 'normal',
       });
+      expect(mockHold.held).toBe(0);
       const ok = await confirm(PREPARED);
       if (!ok) throw Object.assign(new Error('no'), { code: 'send-cancelled' });
+      // From the confirmation to its end the payment holds every lock off, as a payment of the passkey wallet does.
+      expect(mockHold.held).toBe(1);
       return { txid: 'c'.repeat(64) };
     });
     await openSavings(imports);
@@ -523,6 +542,8 @@ describe('imported wallets sheet (M-03 part B)', () => {
       fireEvent.click(screen.getByText('Confirm and send'));
     });
     expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
+    // A lock asked for meanwhile applies now.
+    expect(mockHold).toEqual({ held: 0, taken: 1 });
   });
 
   it('cancels at the review without sending, and closes the review after a failure', async () => {
@@ -537,12 +558,16 @@ describe('imported wallets sheet (M-03 part B)', () => {
       fireEvent.click(screen.getAllByText('Cancel')[0]);
     });
     expect(await screen.findByText('The payment was not sent.')).toBeTruthy();
+    // A cancelled review takes no hold.
+    expect(mockHold.taken).toBe(0);
     await reviewPayment();
     await act(async () => {
       fireEvent.click(screen.getByText('Confirm and send'));
     });
     expect(screen.queryByText('Confirm and send')).toBeNull();
     expect(screen.getByRole('alert').textContent).toBe('Something went wrong. Please try again.');
+    // A failed payment ends its hold too.
+    expect(mockHold).toEqual({ held: 0, taken: 1 });
     expect(screen.getByText('Review payment')).toBeTruthy();
   });
 
@@ -595,8 +620,11 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
     fireEvent.click(screen.getByText('Try again'));
     expect(await screen.findByText('Sending…')).toBeTruthy();
+    // The resubmit holds every lock off until it ends: the send and the first resubmit ended theirs.
+    expect(mockHold).toEqual({ held: 1, taken: 3 });
     await act(async () => second.resolve({ txid: 'd'.repeat(64) }));
     expect(screen.getByText(`Sent. Transaction: ${'d'.repeat(64)}`)).toBeTruthy();
+    expect(mockHold.held).toBe(0);
     expect(mockSend).toHaveBeenCalledTimes(1);
   });
 

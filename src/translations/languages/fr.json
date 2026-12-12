@@ -1186,7 +1186,7 @@
     "If you forget your password, DFX cannot open this wallet any more. Keep your recovery words: with them you can add the wallet again.": "Si vous oubliez votre mot de passe, DFX ne pourra plus ouvrir ce wallet. Conservez vos mots de récupération : ils vous permettent d’ajouter le wallet à nouveau.",
     "Your password cannot open this wallet.": "Votre mot de passe ne peut pas ouvrir ce wallet.",
     "Enter your password to open your imported wallets.": "Saisissez votre mot de passe pour ouvrir vos wallets importés.",
-    "Sign in with your passkey again to open your imported wallets.": "Reconnectez-vous avec votre passkey pour ouvrir vos wallets importés.",
+    "Sign in with your passkey again to open your imported wallets.": "Reconnectez-vous avec votre clé d’accès pour ouvrir vos wallets importés.",
     "Add an existing wallet with its recovery words": "Ajouter un wallet existant avec ses mots de récupération",
     "After this, DFX can no longer open these imported wallets: {{names}}. Do you have their recovery words?": "Ensuite, DFX ne pourra plus ouvrir ces wallets importés : {{names}}. Avez-vous leurs mots de récupération ?",
     "Enter the recovery words.": "Saisissez les mots de récupération.",

@@ -18,6 +18,7 @@ import {
   PASSKEY_PASSWORD_UNLOCK,
   passkeyPasswordError,
 } from './passkey-password';
+import { holdWalletLock } from './passkey-guard';
 import { PAYMENT_MISMATCH } from './passkey-send-review';
 import PasskeySheet from './passkey-sheet';
 import {
@@ -837,8 +838,9 @@ function ImportDetail(props: {
       const wallet = opened as OpenedImportedWallet;
       const sender = createWalletClient().importSend(session, wallet);
       let shown: Review | undefined;
-      // Set once the user confirmed: from then on the payment is being sent.
-      const confirmed: { settle?: () => void } = {};
+      // Set once the user confirmed: from then on the payment is being sent, and it holds every lock off until it ends,
+      // as a payment of the passkey wallet does (passkey-guard.ts).
+      const confirmed: { settle?: () => void; release?: () => void } = {};
       try {
         const addresses = await imports.spendableAddresses(wallet);
         // No BIP-84 coins: nothing this app can send from (wallet-api takes 1 to 50 spending addresses).
@@ -860,7 +862,10 @@ function ImportDetail(props: {
                 reviewRef.current = undefined;
                 setReview(undefined);
                 // From the confirmation on, the payment is being sent: no button of the review is left.
-                if (ok) confirmed.settle = sending(shown as Review);
+                if (ok) {
+                  confirmed.release = holdWalletLock();
+                  confirmed.settle = sending(shown as Review);
+                }
                 resolve(ok);
               };
               reviewRef.current = answer;
@@ -873,12 +878,16 @@ function ImportDetail(props: {
         finish({ error: caught }, sender, shown as Review);
       } finally {
         confirmed.settle?.();
+        // A lock asked for meanwhile applies now, after the outcome is recorded.
+        confirmed.release?.();
       }
     });
 
   // Try again after a failure that kept the signed payment: submit() of that payment, never a new send().
   const resubmit = (kept: KeptPayment) =>
     act(async () => {
+      // Like a send, a resubmit runs to its end before a lock ends the session (passkey-guard.ts).
+      const release = holdWalletLock();
       const settle = sending(kept.review);
       try {
         const { prepared, signed, code } = kept.failure;
@@ -891,6 +900,7 @@ function ImportDetail(props: {
         throw caught;
       } finally {
         settle();
+        release();
       }
     });
 
