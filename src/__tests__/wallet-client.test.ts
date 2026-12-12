@@ -17,6 +17,7 @@ const mockPasswordWallet = {
   forgetOnDevice: jest.fn(),
   unlockOnDevice: jest.fn(),
   deviceUnlockUntil: jest.fn(),
+  slotKey: jest.fn(),
 };
 const mockDeviceStore = { deviceStore: true };
 // A plain counter, not a jest.fn: the app's Jest setup resets mock implementations before every test.
@@ -503,12 +504,21 @@ describe('createWalletClient', () => {
       mockPasswordWallet.create.mockResolvedValue(created);
       mockPasswordWallet.unlock.mockResolvedValue(unlocked);
       mockAuth.syncAddresses.mockResolvedValue([]);
+      const passwordKey = { kind: 'passphrase', walletAccountId: locked.accountId, key: {} };
+      mockPasswordWallet.slotKey.mockReturnValue(passwordKey);
       const client = createWalletClient();
 
+      // The password key opens the imported seeds, as the passkey's slot key does after a PRF sign-in.
       await expect(client.createPasswordWallet(locked, 'correct horse battery', true)).resolves.toEqual({
         ...locked,
         keys: created,
         password: mockPasswordWallet,
+        imports: { imported: true },
+      });
+      expect(mockImportsCreated).toHaveBeenLastCalledWith(expect.objectContaining({ bitcoinNetwork: 'regtest' }), {
+        token: 'wallet-token',
+        walletAccountId: locked.accountId,
+        slotKey: passwordKey,
       });
       expect(mockPasswordWallet.create).toHaveBeenCalledWith('correct horse battery');
       expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', created);
@@ -516,6 +526,7 @@ describe('createWalletClient', () => {
         ...locked,
         keys: unlocked,
         password: mockPasswordWallet,
+        imports: { imported: true },
       });
       expect(mockPasswordWallet.unlock).toHaveBeenCalledWith('correct horse battery');
       expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', unlocked);
@@ -678,6 +689,52 @@ describe('createWalletClient', () => {
       });
       expect(mockAuth.seedPasswordAssertion).toHaveBeenCalledWith({ challengeId: 'challenge' });
       expect(() => client.changePassword(session, 'old password 1', 'new password 2')).toThrow(
+        'The wallet is not a password wallet',
+      );
+    });
+
+    it('renews the imported seeds with the password key the password wallet holds, and none without it', () => {
+      const client = createWalletClient();
+      const open: OpenPasskey = { ...locked, keys, password: mockPasswordWallet as never };
+      const passwordKey = { kind: 'passphrase', walletAccountId: locked.accountId, key: {} };
+
+      mockPasswordWallet.slotKey.mockReturnValueOnce(passwordKey);
+      expect(client.renewImports(open)).toEqual({ imported: true });
+      expect(mockImportsCreated).toHaveBeenLastCalledWith(expect.anything(), {
+        token: 'wallet-token',
+        walletAccountId: locked.accountId,
+        slotKey: passwordKey,
+      });
+      // Opened from the device, the password wallet holds no password key; a PRF session has no password wallet.
+      mockPasswordWallet.slotKey.mockReturnValueOnce(undefined);
+      expect(client.renewImports(open)).toBeUndefined();
+      expect(client.renewImports(session)).toBeUndefined();
+    });
+
+    it('brings the password key back with the password on the imports screen and wipes the extra ring', async () => {
+      const client = createWalletClient();
+      const open: OpenPasskey = { ...locked, keys, password: mockPasswordWallet as never };
+      const again = ring();
+      const passwordKey = { kind: 'passphrase', walletAccountId: locked.accountId, key: {} };
+      mockPasswordWallet.unlock.mockResolvedValueOnce(again);
+      mockPasswordWallet.slotKey.mockReturnValueOnce(passwordKey);
+
+      await expect(client.openImportsWithPassword(open, 'correct horse battery')).resolves.toEqual({ imported: true });
+      expect(mockPasswordWallet.unlock).toHaveBeenCalledWith('correct horse battery');
+      expect(again.wipe).toHaveBeenCalledTimes(1);
+      expect(mockImportsCreated).toHaveBeenLastCalledWith(expect.anything(), {
+        token: 'wallet-token',
+        walletAccountId: locked.accountId,
+        slotKey: passwordKey,
+      });
+      // The session keeps its own ring and stays unlocked.
+      expect(keys.wipe).not.toHaveBeenCalled();
+      expect(mockPasswordWallet.lock).not.toHaveBeenCalled();
+
+      const wrong = Object.assign(new Error('unreadable'), { code: 'encrypted-secret-unreadable' });
+      mockPasswordWallet.unlock.mockRejectedValueOnce(wrong);
+      await expect(client.openImportsWithPassword(open, 'wrong password')).rejects.toBe(wrong);
+      await expect(client.openImportsWithPassword(session, 'any')).rejects.toThrow(
         'The wallet is not a password wallet',
       );
     });

@@ -6,13 +6,20 @@ import {
   suggestBip39Words,
   type ImportScriptType,
   type ImportedWalletEntry,
+  type ImportedWallets,
   type OpenedImportedWallet,
 } from '@dfx.swiss/wallet';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import {
+  PASSKEY_PASSWORD_EMPTY,
+  PASSKEY_PASSWORD_LABEL,
+  PASSKEY_PASSWORD_UNLOCK,
+  passkeyPasswordError,
+} from './passkey-password';
 import { PAYMENT_MISMATCH } from './passkey-send-review';
 import PasskeySheet from './passkey-sheet';
-import type { OpenPasskey } from './passkey-session';
+import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
 import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
@@ -100,6 +107,35 @@ export async function importsOnlyThisPasskeyOpens(session: OpenPasskey | undefin
   }
 }
 
+// Puts imported seeds opened with a renewed password key into the open session, so the lock and the sign-out wipe them
+// with it; the ones they replace are wiped. An answer for a session that is no longer open is wiped instead.
+export function attachImports(session: OpenPasskey, next: ImportedWallets | undefined): void {
+  if (!next) return;
+  const current = getOpenPasskey();
+  if (!current || !sameSession(current, session)) {
+    next.wipe();
+    return;
+  }
+  const previous = current.imports;
+  updateOpenPasskey(session, { imports: next });
+  if (previous && previous !== next) previous.wipe();
+}
+
+// The texts that name the factor of the account: a password account never reads that its passkey cannot do something
+// (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
+const LOSS_NOTE = {
+  passkey:
+    'If you lose all your passkeys, DFX cannot open this wallet any more. Keep your recovery words: with them you can add the wallet again.',
+  password:
+    'If you forget your password, DFX cannot open this wallet any more. Keep your recovery words: with them you can add the wallet again.',
+};
+const UNREADABLE = {
+  passkey: 'This passkey cannot open this wallet.',
+  password: 'Your password cannot open this wallet.',
+};
+export const IMPORTS_PASSWORD_INTRO = 'Enter your password to open your imported wallets.';
+export const IMPORTS_SIGN_IN_AGAIN = 'Sign in with your passkey again to open your imported wallets.';
+
 type View = { kind: 'list' } | { kind: 'add' } | { kind: 'open'; id: string };
 
 interface PasskeyImportsSheetProps {
@@ -181,7 +217,17 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
   const small = 'min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm';
 
   let content: JSX.Element;
-  if (!imports?.available) {
+  if (!imports?.available && session.password) {
+    // A password account whose password key is not in memory (opened from the device): it asks for the password.
+    content = <ImportsPassword session={session} t={t} onBusy={setDetailBusy} />;
+  } else if (!imports) {
+    // A session a reload restored keeps no slot key: a new passkey sign-in brings it back.
+    content = (
+      <p role="status" className="text-sm leading-[1.43] text-dfxGray-800">
+        {t(IMPORTS_SIGN_IN_AGAIN)}
+      </p>
+    );
+  } else if (!imports.available) {
     content = (
       <p role="alert" className="text-sm leading-[1.43] text-dfxRedBlue-400">
         {t('This passkey cannot open imported wallets.')}
@@ -242,7 +288,7 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
                 // An import this passkey cannot open can still be removed; removing it needs no key.
                 <div key={entry.id} className={`${row} flex-wrap`}>
                   <span className="min-w-0 flex-1 text-sm text-dfxBlue-400">
-                    {t('This passkey cannot open this wallet.')}
+                    {t(UNREADABLE[session.password ? 'password' : 'passkey'])}
                   </span>
                   {removing === entry.id ? (
                     <div className="w-full text-sm">
@@ -304,6 +350,75 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
 }
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+// The password step of a password account whose password key is not in memory: the password goes straight to the
+// wallet package, which brings the key back into the session's password wallet; it is never stored or sent. The screen
+// then shows the imported wallets of the session.
+function ImportsPassword(props: { session: OpenPasskey; t: Translate; onBusy: (busy: boolean) => void }): JSX.Element {
+  const { session, t, onBusy } = props;
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const submit = async () => {
+    if (!password) {
+      setError(t(PASSKEY_PASSWORD_EMPTY));
+      return;
+    }
+    setBusy(true);
+    onBusy(true);
+    setError(undefined);
+    try {
+      attachImports(session, await createWalletClient().openImportsWithPassword(session, password));
+    } catch (caught) {
+      if (mounted.current) setError(t(passkeyPasswordError(caught) ?? 'Something went wrong. Please try again.'));
+    } finally {
+      onBusy(false);
+      if (mounted.current) setBusy(false);
+    }
+  };
+
+  return (
+    // No form element: a form loads from its URL (wallet client rule); the button submits.
+    <div>
+      <p className="mb-4 text-sm leading-[1.43] text-dfxGray-800">{t(IMPORTS_PASSWORD_INTRO)}</p>
+      <label className="block text-sm font-semibold">
+        {t(PASSKEY_PASSWORD_LABEL)}
+        <input
+          className="mt-1 w-full rounded-[12px] border border-dfxGray-500 bg-white px-3 py-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+          type="password"
+          value={password}
+          autoComplete="current-password"
+          disabled={busy}
+          aria-invalid={error ? true : undefined}
+          onChange={(event) => setPassword(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !busy) void submit();
+          }}
+        />
+      </label>
+      {error && (
+        <p role="alert" className="mt-2 text-sm leading-[1.43] text-dfxRedBlue-400">
+          {error}
+        </p>
+      )}
+      <button
+        className="mt-4 min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800"
+        disabled={busy}
+        onClick={() => void submit()}
+      >
+        {t(PASSKEY_PASSWORD_UNLOCK)}
+      </button>
+    </div>
+  );
+}
 
 type WordCheck = { ok: true; electrumLike: boolean } | { ok: false; code?: string; index?: number };
 
@@ -442,11 +557,7 @@ function AddImport(props: {
       {name && !nameOk && <p className="mt-2 text-sm text-dfxRedBlue-400">{t(MESSAGES['invalid-import-name'])}</p>}
       <div className="mt-4 rounded-[16px] bg-[#eef2f8] p-4 text-sm leading-[1.43] text-dfxGray-800">
         <p>{t('Your words are encrypted on this device. DFX only stores encrypted data and cannot read it.')}</p>
-        <p className="mt-2">
-          {t(
-            'If you lose all your passkeys, DFX cannot open this wallet any more. Keep your recovery words: with them you can add the wallet again.',
-          )}
-        </p>
+        <p className="mt-2">{t(LOSS_NOTE[props.session.password ? 'password' : 'passkey'])}</p>
         <p className="mt-2">{t("To show the balance, the app asks DFX for this wallet's addresses.")}</p>
       </div>
       <div className="mt-5 grid grid-cols-2 gap-2">

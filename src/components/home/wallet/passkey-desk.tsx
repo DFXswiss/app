@@ -107,7 +107,7 @@ import {
 } from './passkey-wallet-routes';
 import PasskeyWalletsSheet from './passkey-wallets-sheet';
 import PasskeyWordsSheet from './passkey-words-sheet';
-import PasskeyImportsSheet, { importsOnlyThisPasskeyOpens } from './passkey-imports-sheet';
+import PasskeyImportsSheet, { attachImports, importsOnlyThisPasskeyOpens } from './passkey-imports-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
@@ -1487,9 +1487,12 @@ export default function PasskeyDesk({
       {sheet === 'password' && (
         <PasskeyPasswordSheet
           returnFocus={sheetOrigin.current}
-          onChange={(currentPassword, newPassword) =>
-            createWalletClient().changePassword(open, currentPassword, newPassword)
-          }
+          onChange={async (currentPassword, newPassword) => {
+            const client = createWalletClient();
+            await client.changePassword(open, currentPassword, newPassword);
+            // The imported seeds are re-wrapped under the new password: the session opens them with the new key.
+            attachImports(open, client.renewImports(open));
+          }}
           loadDeviceUntil={() => createWalletClient().deviceUnlockUntil(open)}
           onForgetDevice={() => createWalletClient().forgetOnDevice(open)}
           onClose={closeSheet}

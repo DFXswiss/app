@@ -3,6 +3,7 @@ import type { ImportedWalletEntry } from '@dfx.swiss/wallet';
 
 const mockSend = jest.fn();
 const mockSubmit = jest.fn();
+const mockOpenImportsWithPassword = jest.fn();
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     translate: (_ns: string, key: string, params?: Record<string, string | number>) =>
@@ -10,7 +11,10 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
-  createWalletClient: () => ({ importSend: () => ({ send: mockSend, submit: mockSubmit }) }),
+  createWalletClient: () => ({
+    importSend: () => ({ send: mockSend, submit: mockSubmit }),
+    openImportsWithPassword: (...args: unknown[]) => mockOpenImportsWithPassword(...args),
+  }),
 }));
 // The package's checks of recovery words and names are tested in DFXswiss/packages; here stand-ins with the same codes.
 jest.mock('@dfx.swiss/wallet', () => ({
@@ -49,10 +53,11 @@ jest.mock('@dfx.swiss/wallet', () => ({
 }));
 
 import PasskeyImportsSheet, {
+  attachImports,
   btcToSats,
   importsOnlyThisPasskeyOpens,
 } from '../components/home/wallet/passkey-imports-sheet';
-import type { OpenPasskey } from '../components/home/wallet/passkey-session';
+import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
 const ABANDON = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
@@ -200,17 +205,146 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByRole('alert').textContent).toBe('This passkey cannot open imported wallets.');
   });
 
-  it('says so for a password wallet, whose passkey has no PRF and so no slot key', () => {
-    // wallet-client opens a locked session without imports; the password then opens the wallet with the same session.
-    const passwordSession: OpenPasskey = {
+  // A password account has the same imported wallets as a PRF account (CONTRIBUTING.md, "Password wallets are equal to
+  // PRF wallets"): its password key opens them, and every text names the password instead of a passkey.
+  function passwordSession(imports?: unknown): OpenPasskey {
+    return {
       token: 't',
       accountId: 'account-1',
       bitcoinNetwork: 'mainnet',
       password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      ...(imports ? { imports: imports as never } : {}),
     };
-    render(<PasskeyImportsSheet session={passwordSession} onClose={jest.fn()} />);
-    expect(screen.getByRole('alert').textContent).toBe('This passkey cannot open imported wallets.');
+  }
+
+  it('shows a password account its imports, opened with its password key, and names the password', async () => {
+    const imports = fakeImports();
+    render(<PasskeyImportsSheet session={passwordSession(imports)} onClose={jest.fn()} />);
+    expect(await screen.findByText('Savings')).toBeTruthy();
+    expect(screen.getByText('Your password cannot open this wallet.')).toBeTruthy();
+    expect(screen.queryByText('This passkey cannot open this wallet.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Add existing wallet'));
+    expect(
+      screen.getByText(
+        'If you forget your password, DFX cannot open this wallet any more. Keep your recovery words: with them you can add the wallet again.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/If you lose all your passkeys/)).not.toBeInTheDocument();
+  });
+
+  it('asks a password account for its password when the key is not in memory, and opens the imports with it', async () => {
+    const open = passwordSession();
+    setOpenPasskey(open);
+    const imports = fakeImports();
+    const answer = later<unknown>();
+    mockOpenImportsWithPassword.mockReturnValueOnce(answer.promise);
+    const onClose = jest.fn();
+    render(<PasskeyImportsSheet session={open} onClose={onClose} />);
+    expect(screen.getByText('Enter your password to open your imported wallets.')).toBeTruthy();
+    expect(screen.queryByText('This passkey cannot open imported wallets.')).not.toBeInTheDocument();
+
+    // Nothing entered: the step says so and sends nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    expect(screen.getByRole('alert').textContent).toBe('Please enter the password.');
+    expect(mockOpenImportsWithPassword).not.toHaveBeenCalled();
+
+    const field = screen.getByLabelText('Password') as HTMLInputElement;
+    expect(field.type).toBe('password');
+    fireEvent.change(field, { target: { value: 'correct horse battery' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(mockOpenImportsWithPassword).toHaveBeenCalledWith(open, 'correct horse battery');
+    // While the password is checked the sheet stays open and takes no second submit.
+    expect(field.disabled).toBe(true);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.click(screen.getAllByText('Close').at(-1) as HTMLElement);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(mockOpenImportsWithPassword).toHaveBeenCalledTimes(1);
+
+    await act(async () => answer.resolve(imports));
+    // The session carries the opened imports from now on, so the lock and the sign-out wipe them.
+    expect(getOpenPasskey()?.imports).toBe(imports);
+    setOpenPasskey(undefined);
+  });
+
+  it('shows the wrong password, a rate limit and any other failure of the password step', async () => {
+    const open = passwordSession();
+    const view = render(<PasskeyImportsSheet session={open} onClose={jest.fn()} />);
+    const field = screen.getByLabelText('Password');
+    fireEvent.change(field, { target: { value: 'wrong password' } });
+
+    mockOpenImportsWithPassword.mockRejectedValueOnce(
+      Object.assign(new Error('unreadable'), { code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    });
+    expect(screen.getByRole('alert').textContent).toBe('This password is not correct.');
+
+    mockOpenImportsWithPassword.mockRejectedValueOnce(Object.assign(new Error('slow'), { statusCode: 429 }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    });
+    expect(screen.getByRole('alert').textContent).toBe('Too many attempts. Please wait a while and try again.');
+
+    mockOpenImportsWithPassword.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    });
+    expect(screen.getByRole('alert').textContent).toBe('Something went wrong. Please try again.');
+
+    // An answer after the screen closed changes nothing on it.
+    const late = later<unknown>();
+    mockOpenImportsWithPassword.mockReturnValueOnce(late.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    view.unmount();
+    await act(async () => late.reject(new Error('late')));
+  });
+
+  it('asks a restored PRF session for a new passkey sign-in instead of refusing', () => {
+    // A reload keeps no slot key: the session comes back without imports and without a password wallet.
+    render(<PasskeyImportsSheet session={{ token: 't', bitcoinNetwork: 'mainnet' }} onClose={jest.fn()} />);
+    expect(screen.getByRole('status').textContent).toBe(
+      'Sign in with your passkey again to open your imported wallets.',
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add existing wallet' })).not.toBeInTheDocument();
+  });
+
+  it('puts renewed imports into the open session, wipes the ones they replace, and wipes a late answer', () => {
+    const previous = { wipe: jest.fn() };
+    const next = { wipe: jest.fn() };
+    const open = { ...passwordSession(previous) };
+    setOpenPasskey(open);
+
+    attachImports(open, undefined);
+    expect(getOpenPasskey()?.imports).toBe(previous);
+
+    attachImports(open, next as never);
+    expect(getOpenPasskey()?.imports).toBe(next);
+    expect(previous.wipe).toHaveBeenCalledTimes(1);
+    expect(next.wipe).not.toHaveBeenCalled();
+
+    // The same object again is kept, not wiped.
+    attachImports(open, next as never);
+    expect(next.wipe).not.toHaveBeenCalled();
+
+    // Without imports before, nothing is wiped.
+    const bare = passwordSession();
+    setOpenPasskey(bare);
+    const first = { wipe: jest.fn() };
+    attachImports(bare, first as never);
+    expect(getOpenPasskey()?.imports).toBe(first);
+
+    // Another session or none open: the answer is wiped and the open session stays as it is.
+    const other = { ...passwordSession(), token: 'other' };
+    const stray = { wipe: jest.fn() };
+    attachImports(other, stray as never);
+    expect(stray.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()?.imports).toBe(first);
+    setOpenPasskey(undefined);
+    const gone = { wipe: jest.fn() };
+    attachImports(bare, gone as never);
+    expect(gone.wipe).toHaveBeenCalledTimes(1);
   });
 
   it('adds a wallet: checks the words, shows the first address, and passes words, passphrase and name', async () => {

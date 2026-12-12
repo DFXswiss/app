@@ -1931,6 +1931,12 @@ passkey sign-in and stays in memory only; keeping it would widen what a copied p
 therefore has no `wallets`, and Settings offers "Manage wallets" again only after "Use another passkey" and a new
 passkey sign-in.
 
+Not kept either: the imported seeds (`imports`, M-03 part B), for the same reason; their key is the passkey's slot key or
+the password key, both in memory only. Settings keeps the row "Imported wallets", and the screen asks for the factor
+instead of refusing: a restored PRF session reads "Sign in with your passkey again to open your imported wallets.", and
+a password session without the password key in memory (a restore, or "Keep the wallet unlocked on this device") asks
+for the password, which brings the key back into the session's password wallet.
+
 What remains: the browser's key and the ciphertext lie in the same IndexedDB entry, and a copy of the browser profile
 holds both; it opens only the inner ciphertext. The words need the reload secret as well, which wallet-api hands out
 only to the live session and erases at sign-out and revocation (wallet-api README, "Reload secret"). Whoever copies

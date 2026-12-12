@@ -1916,6 +1916,36 @@
       "description": "Imported wallets when the passkey gave no key for them"
     },
     {
+      "id": "imports-sign-in-again",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-sign-in-again",
+      "description": "Imported wallets of a session a reload restored: it asks for a new passkey sign-in"
+    },
+    {
+      "id": "imports-password-list",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-imports",
+      "description": "Imported wallets of a password account, opened with its password key"
+    },
+    {
+      "id": "imports-password-add",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-imports-add",
+      "description": "Add form of a password account: the note names the password instead of the passkeys"
+    },
+    {
+      "id": "imports-password-step",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-imports-password",
+      "description": "Imported wallets of a password account opened from this device: it asks for the password"
+    },
+    {
+      "id": "imports-password-wrong",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-imports-wrong",
+      "description": "The password step of the imported wallets after a wrong password"
+    },
+    {
       "id": "imports-unreadable",
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-unreadable",

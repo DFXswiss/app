@@ -36,6 +36,7 @@ import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management'
 type WalletApiAuthResult = Awaited<ReturnType<WalletApiAuth['login']>> | Awaited<ReturnType<WalletApiAuth['register']>>;
 // The slot key (unlocked login of a passkey with PRF) comes with the further wallets' types; the imported seeds use the
 // same key.
+type ImportedWalletsSession = ConstructorParameters<typeof ImportedWallets>[1];
 type WalletApiLogin = Pick<WalletApiAuthResult, 'token' | 'accountId' | 'keys' | 'state'> & { slotKey?: WalletSlotKey };
 
 // GET /v1/wallet/seed: how the account protects its seed (`prf` or `password`) and the stored ciphertext, null until
@@ -133,6 +134,20 @@ export function createWalletClient() {
   const auth = new WalletApiAuth({ api, ceremonies, env, cache });
   const bitcoinNetwork: PasskeyBitcoinNetwork = walletApiBitcoinNetwork(env);
 
+  // The imported seeds of a session (M-03 part B), in memory only. The slot key is the passkey's second PRF output for an
+  // account with PRF, and the password key (`PasswordWallet.slotKey()`, a `passphrase` slot) for a password account:
+  // both open the same feature (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
+  function importedWallets(
+    token: string,
+    walletAccountId: ImportedWalletsSession['walletAccountId'],
+    slotKey: ImportedWalletsSession['slotKey'],
+  ): ImportedWallets {
+    return new ImportedWallets(
+      { api, blockchain: bitcoinBlockchain(bitcoinNetwork), bitcoinNetwork, env },
+      { token, walletAccountId, slotKey },
+    );
+  }
+
   // Only an `unlocked` result opens the wallet: the SDK hands back keys also for a seed mismatch (the account holds
   // addresses of another seed) and for the other states, and those keys are wiped here, never kept. A `locked`
   // session (a passkey without PRF) keeps its token and account: a password account opens with its password.
@@ -152,14 +167,12 @@ export function createWalletClient() {
         api.logout(session.token).catch(() => undefined);
         throw new Error(PASSKEY_SEED_MISMATCH);
       }
-      // A locked session (a passkey without PRF) has no slot key: it holds no imported wallets.
+      // A locked session (a passkey without PRF) has no slot key yet: a password account gets its imported wallets once
+      // its password opens the wallet (openWithPassword).
       return { token: session.token, credentialId, accountId, bitcoinNetwork };
     }
     // Imported seeds (M-03 part B): opened with the slot key of this passkey's second PRF output, in memory only.
-    const imports = new ImportedWallets(
-      { api, blockchain: bitcoinBlockchain(bitcoinNetwork), bitcoinNetwork, env },
-      { token: session.token, walletAccountId: session.accountId, slotKey: session.slotKey },
-    );
+    const imports = importedWallets(session.token, session.accountId, session.slotKey);
     // Further wallets of the account (wallet-api walletManagement), only while the switch is on: off, nothing is
     // built and no request of it is sent. Private keys are encrypted with this passkey's slot key in memory only. The
     // wallets belong to the account wallet-api names; a session without one gets none.
@@ -186,11 +199,16 @@ export function createWalletClient() {
   // The password wallet of a session: its seed is a ciphertext on wallet-api that only this device opens with the
   // password. The package draws, encrypts, stores and opens it; this app only passes the password through.
   function passwordWallet(session: OpenPasskey): PasswordWallet {
-    if (!session.accountId) throw new Error('wallet-api returned no account id');
     return new PasswordWallet(
       { api, bitcoinNetwork, env },
-      { token: session.token, walletAccountId: session.accountId },
+      { token: session.token, walletAccountId: accountIdOf(session) },
     );
+  }
+
+  // The wallet account of a password session; the password wallet and its imported seeds are bound to it.
+  function accountIdOf(session: OpenPasskey): string {
+    if (!session.accountId) throw new Error('wallet-api returned no account id');
+    return session.accountId;
   }
 
   // Registers the addresses of a ring the password wallet opened, as after a PRF login: a stored address of another
@@ -226,11 +244,19 @@ export function createWalletClient() {
     } else {
       await wallet.forgetOnDevice(store).catch(() => undefined);
     }
-    return { ...session, keys, password: wallet };
+    // The password key opens the imported seeds as the passkey's slot key does after a PRF sign-in.
+    return {
+      ...session,
+      keys,
+      password: wallet,
+      imports: importedWallets(session.token, accountIdOf(session), wallet.slotKey()),
+    };
   }
 
   // Opens a password wallet with the data key this device kept (rememberOnDevice), without the password. Runs only
   // after the passkey sign-in of the account; undefined when there is no usable entry (none, ended, another seed).
+  // The device keeps no password key, so the session carries no imported seeds: their screen asks for the password
+  // (openImportsWithPassword).
   async function openFromDevice(session: OpenPasskey): Promise<OpenPasskey | undefined> {
     const wallet = passwordWallet(session);
     const keys = await wallet.unlockOnDevice(passwordDeviceStore());
@@ -281,7 +307,8 @@ export function createWalletClient() {
         wallet.lock();
       }
     },
-    // Re-wraps every passphrase slot of the account under the new password after a passkey step-up.
+    // Re-wraps every passphrase slot of the account under the new password after a passkey step-up. The password wallet
+    // then holds the new password key; the imported seeds of the session need it too (renewImports).
     changePassword: (session: OpenPasskey, currentPassword: string, newPassword: string): Promise<void> => {
       if (!session.password) throw new Error('The wallet is not a password wallet');
       return session.password.changePassword({
@@ -289,6 +316,20 @@ export function createWalletClient() {
         newPassword,
         assert: (options) => auth.seedPasswordAssertion(options),
       });
+    },
+    // The imported seeds of a password session after its password key changed (a password change) or came back (the
+    // password entered on the imports screen after a device unlock); undefined while the key is not in memory.
+    renewImports: (session: OpenPasskey): ImportedWallets | undefined => {
+      const slotKey = session.password?.slotKey();
+      return slotKey ? importedWallets(session.token, accountIdOf(session), slotKey) : undefined;
+    },
+    // A password session opened from the device holds no password key: the password entered on the imports screen
+    // brings it back into the session's password wallet. The ring this opens again is wiped at once; the session keeps
+    // its own. A wrong password fails like the unlock (`slot-auth-failed`).
+    openImportsWithPassword: async (session: OpenPasskey, password: string): Promise<ImportedWallets> => {
+      if (!session.password) throw new Error('The wallet is not a password wallet');
+      (await session.password.unlock(password)).wipe();
+      return importedWallets(session.token, accountIdOf(session), session.password.slotKey());
     },
     // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived.
     syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),

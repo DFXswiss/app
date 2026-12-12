@@ -67,13 +67,15 @@ describe('installHandbookSessionHook', () => {
     const target = {} as Window;
     installHandbookSessionHook(target, 'production');
     expect('__dfxSetOpenPasskey' in target).toBe(false);
+    expect('__dfxGetOpenPasskey' in target).toBe(false);
     expect(() => installHandbookSessionHook(undefined, 'test')).not.toThrow();
   });
 
-  it('installs setOpenPasskey when env is test', () => {
+  it('installs setOpenPasskey and getOpenPasskey when env is test', () => {
     const target = {} as Window;
     installHandbookSessionHook(target, 'test');
     expect(target.__dfxSetOpenPasskey).toBe(setOpenPasskey);
+    expect(target.__dfxGetOpenPasskey).toBe(getOpenPasskey);
   });
 
   it('skips the hook when the bundle is a production build', () => {

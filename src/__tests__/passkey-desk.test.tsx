@@ -26,6 +26,7 @@ const mockClient = {
   exportMnemonic: jest.fn(),
   diagnostics: jest.fn(),
   changePassword: jest.fn(),
+  renewImports: jest.fn(),
   deviceUnlockUntil: jest.fn(),
   forgetOnDevice: jest.fn(),
   passwordWords: jest.fn(),
@@ -2841,6 +2842,8 @@ describe('PasskeyDesk', () => {
       password: { lock } as unknown as NonNullable<OpenPasskey['password']>,
     });
     mockClient.changePassword.mockResolvedValue(undefined);
+    const renewed = { wipe: jest.fn() };
+    mockClient.renewImports.mockReturnValue(renewed);
     const until = new Date('2026-12-15T10:00:00Z');
     mockClient.deviceUnlockUntil.mockResolvedValue(until);
     mockClient.forgetOnDevice.mockResolvedValue(undefined);
@@ -2868,6 +2871,10 @@ describe('PasskeyDesk', () => {
       'correct horse battery',
     );
     expect(within(dialog).getByText('The password was changed.')).toBeInTheDocument();
+    // The imported seeds are re-wrapped under the new password: the session opens them with the new key from now on.
+    expect(mockClient.renewImports).toHaveBeenCalledWith(expect.objectContaining({ token: session.token }));
+    expect(getOpenPasskey()?.imports).toBe(renewed);
+    expect(renewed.wipe).not.toHaveBeenCalled();
     expect(within(dialog).getByText('This device now asks for the password at the next sign-in.')).toBeInTheDocument();
 
     // The button under the form; the header button closes the same way.

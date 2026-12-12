@@ -355,6 +355,30 @@ test.describe('imported wallets (M-03 part B)', () => {
     await shot(page, 'passkey-imports-unavailable.png');
   });
 
+  test('asks a restored session for a new passkey sign-in instead of refusing', async ({ page }) => {
+    await openWallet(page);
+    // A reload keeps no slot key (CONTRIBUTING.md, "Reload of the passkey wallet"): the restored session is the open one
+    // without its imported seeds. The non-production hook sets exactly that, without driving a whole reload.
+    await page.evaluate(() => {
+      type Session = { imports?: { wipe(): void }; slotCredentialId?: string };
+      const hooks = window as unknown as {
+        __dfxGetOpenPasskey?: () => Session | undefined;
+        __dfxSetOpenPasskey?: (next: Session) => void;
+      };
+      const open = hooks.__dfxGetOpenPasskey?.();
+      if (!open) throw new Error('no open session');
+      open.imports?.wipe();
+      hooks.__dfxSetOpenPasskey?.({ ...open, imports: undefined, slotCredentialId: undefined });
+    });
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Imported wallets' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Sign in with your passkey again' })).toHaveText(
+      'Sign in with your passkey again to open your imported wallets.',
+    );
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await shot(page, 'passkey-imports-sign-in-again.png');
+  });
+
   test('lists an import this passkey cannot open, and asks before it is removed', async ({ page }) => {
     await openImports(page, { seeds: [FOREIGN_IMPORT] });
     await expect(page.getByText('This passkey cannot open this wallet.')).toBeVisible();
