@@ -95,11 +95,11 @@ binds in this repository; a change of the rule comes into this section through a
   functions still work. It goes to the next stage only after successful tests and then reports to a person that the
   change is ready for Production. Only a person merges into `main`, and Production is rolled out only after the two
   device approvals.
-- Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
-  files: no code, no fix, no refactoring and no unrelated configuration change. A test or a document that states the
-  value of a switch counts as part of the feature configuration, so it changes in that same pull request. An agent
-  prepares and opens it only after an explicit order of a person; it never decides on its own to switch a feature on
-  or off. An activation changes `stg.json` and `prd.json` together; it is then merged into `develop`, reaches `staging`
+- Switching an existing feature on or off is a pull request of its own that changes exactly the line of that switch in
+  the file of each environment it switches, and nothing else: no code, no fix, no refactoring, no test, no document and
+  no other configuration change (see [Switch pull requests](#switch-pull-requests)). An agent prepares and opens it
+  only after an explicit order of a person; it never decides on its own to switch a feature on or off. An activation
+  changes the line of the switch in `stg.json` and in `prd.json` together; it is then merged into `develop`, reaches `staging`
   through the release pull request, is tested on Staging, and a person merges the release pull request into `main`;
   the feature is on in Production once that commit is rolled out there after the two device approvals.
 - Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
@@ -159,19 +159,45 @@ switch or a value other than `true` or `false` fails the type check of the build
 written twice in one file and an unknown environment name, and checks that `stg.json` equals `prd.json` (`loc.json`
 is excluded). A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of
 `src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example the API address)
-are not feature switches: they stay in the build environment. No unit test pins the value of a switch. The end-to-end
-and visual tests build with `loc.json` and test a feature in the state it has there (for example the service notice on
-`/sell` and `/swap`), so switching a feature on or off in Develop, Staging or Production changes only `dev.json`,
-`stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request. The
-exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
+are not feature switches: they stay in the build environment. No test pins the value of a switch (see
+[Switch pull requests](#switch-pull-requests)). Until the cleanup that section names, some tests still depend on the
+position a switch has in the file their build uses, and a switch pull request may change them only as that section's
+transition allows: the end-to-end and visual tests build with `loc.json` and test a feature in the state it has there
+(for example the service notice on `/sell` and `/swap`), and the full-stack cases on the STG and DEV builds use
+`stg.json` and `dev.json`: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
 with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
 `walletPortfolio` on, `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
 (and wallet-api's `sessionReloadSecret`, on in its `dev` environment), `e2e-stack/specs/passkey-wallets.spec.ts`
 with `dev.json`, where it needs `walletManagement` on and expects a reload to keep the wallet without its further
 wallets (`walletReload` on), `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json`, where it needs
 `walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev` environment), and
-`e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json`, where it needs `walletCustomFee` on (and wallet-api's `customFeeRate`, on in its `dev` environment). A pull request that
-changes `stg.json` or `dev.json` changes those cases with it where the switch matters to them.
+`e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json`, where it needs `walletCustomFee` on (and wallet-api's `customFeeRate`, on in its `dev` environment).
+
+#### Switch pull requests
+
+The line of a switch in the file of an environment is the only place that holds its value there. This applies to every
+per-environment switch of this repository: the feature switches in `src/config/features/` and any comparable on/off
+value per environment.
+
+- Switching a switch on or off in one environment is a pull request that changes exactly that one line and nothing
+  else. Where the workflow switches several files together (an activation changes `stg.json` and `prd.json` together,
+  because Staging equals Production), the pull request changes exactly the line of the switch in each of those files
+  and nothing else. The [Development and release workflow](#development-and-release-workflow) applies to it unchanged:
+  a pull request of its own, only on the explicit order of a person, and the emergency switch-off.
+- Tests do not copy the value of a switch per environment (no value pins). They may check rules that hold whatever the
+  value is: every switch in every file, only `true` or `false`, an unknown environment refused, and dependencies
+  between switches or files (for example `stg.json` equals `prd.json`). Where a value must be guarded, the review
+  guards it, not a copy in a test. A unit test sets the switch it needs itself.
+- End-to-end, visual and full-stack tests that build with the file of an environment set the switch they depend on
+  themselves, or test the behaviour in the state the file has without asserting that environment's position. A switch
+  pull request never needs to change one of them.
+- Documents, READMEs, comments and `.env` examples do not state the position of a switch per environment; they name
+  the switch and refer to the files in `src/config/features/`. Describing what the switch does, and what each of its
+  positions does, is fine. No rule of this repository requires a statement of a position to be kept up to date.
+- Transition: the value pins and position statements that exist today are removed by a separate cleanup pull request.
+  Until it is merged, a switch pull request whose CI would fail on such a test may also change that test, and only that
+  test (no document, comment or other file). A position statement that the switch makes stale is left to the cleanup
+  and is no defect of the switch pull request.
 
 #### The DFX feature configuration model
 
