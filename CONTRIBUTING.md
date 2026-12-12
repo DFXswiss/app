@@ -83,9 +83,9 @@ binds in this repository; a change of the rule comes into this section through a
   Staging.
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
 - Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
-  only Develop, `staging` deploys only Staging, and `main` is the branch of Production. Develop and Staging deploy
-  automatically after the merge, with no manual step and no manual approval between the merge and the rollout.
-  Production is rolled out only after two SSH approvals from two different approver devices; a merge into `main` is
+  only Develop, `staging` deploys only Staging, and `main` is the branch of Production. Today Develop and Staging
+  deploy automatically after the merge, with no manual step and no approval between the merge and the rollout.
+  Planned: a two-key gate for all environments, Develop and Staging included (owner decision 2026-12-12). Production is rolled out only after two SSH approvals from two different approver devices; a merge into `main` is
   not the production rollout (see [Production rollout](#production-rollout)).
 - The release pull requests `develop` -> `staging` and `staging` -> `main` come only from the release automation of
   this repository. No person and no agent opens one by hand (no `gh pr create`, no `github.create_pull_request`, no
@@ -311,8 +311,9 @@ exception first: the job runs, fail-closed and for a few seconds, for every pull
 Release pull requests are merged with a merge commit. An AI agent may merge into `develop` and, under the conditions of
 this file, the release pull request `develop` -> `staging`; only a person merges `staging` -> `main`.
 
-In this repository each push to `develop` or `staging` deploys automatically, with no manual step and no manual
-approval between the merge and the rollout; `staging` deploys Staging with the feature configuration of Production. A
+In this repository each push to `develop` or `staging` deploys automatically today, with no manual step and no
+approval between the merge and the rollout (planned: a two-key gate for all environments, see
+[Production rollout](#production-rollout)); `staging` deploys Staging with the feature configuration of Production. A
 push to `main` deploys nothing (see [Production rollout](#production-rollout)). The check `Release source branch`
 (`.github/workflows/release-source-branch.yml`) also fails a pull request into `main` whose `staging` head carries a
 non-merge commit that is neither on `main` nor on `develop` (a commit made on `staging`, or a squash or rebase merge of
@@ -335,9 +336,12 @@ no check), both without force pushes. Until then, nothing but this rule keeps ot
 
 ### Production rollout
 
-Production is rolled out only after two SSH approvals from two different approver devices. Develop and Staging keep
-deploying automatically from `develop` and `staging`, without any approval. A merge into `main` by a person is not the
-production rollout: it decides which commit a rollout may take, and nothing goes live with the merge.
+Production is rolled out only after two SSH approvals from two different approver devices. A merge into `main` by a
+person is not the production rollout; nothing goes live with the merge.
+
+Today Develop and Staging deploy automatically from `develop` and `staging`, without an approval. Planned: Develop and
+Staging also need two key approvals; a two-key gate for all environments is designed and built in a task of its own
+(owner decision 2026-12-12).
 
 The workflow `PRD CI/CD` (`.github/workflows/prd.yml`) is disabled on GitHub, so a push to `main` starts no deploy;
 its file is unchanged. The deploy by hand ([When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)) is a
