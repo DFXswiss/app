@@ -903,11 +903,13 @@ On 2026-12-12 the owner also decided places that pull request #1920 had left ope
 4. A second exception, for two device-specific functions (owner decision of 2026-12-12): the reload without signing in
    again and "Keep the wallet unlocked" may keep on the device exactly what they keep today, and nothing more. For the
    reload ([Reload of the passkey wallet](#reload-of-the-passkey-wallet), switch `walletReload`): the one entry
-   `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet` (the wallet-api session token, the passkey
-   id, the account id, its end, and for a PRF wallet the words encrypted twice as that section describes) and the end
-   time of that entry in the `localStorage` key `dfx.wallet.reload.v1`. For "Keep the wallet unlocked" of a password
-   wallet: the entries `password-device-unlock` and `password-device-unlock-use` of the account in the same store (the
-   non-extractable data key of the seed with its creation and its end, at most 7 days, and the time of its last use).
+   `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record `ReloadRecord` of
+   `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id, the account id, its
+   end, the mark of a password wallet, and for a PRF wallet the words encrypted twice as that section describes), and
+   the end time of that entry in the `localStorage` key `dfx.wallet.reload.v1`. For "Keep the wallet unlocked" of a
+   password wallet: the entries `password-device-unlock` and `password-device-unlock-use` of the account in the same
+   store, as `@dfx.swiss/wallet` 1.0.0-beta.11 writes them today (the non-extractable data key of the seed with its
+   version, the id of the stored seed, its creation, its end, at most 7 days, and the time of its last use).
    The exception covers no other datum, store or function; a pull request that keeps more for them, keeps it longer or
    in another form, or uses this exception for anything else needs a new decision of the owner.
 5. Whether the device may keep anything else beyond the frontend and the keys is open for the owner's decision, and
