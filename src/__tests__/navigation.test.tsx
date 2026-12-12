@@ -105,6 +105,7 @@ import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-l
 import { MutableRefObject, useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Navigation } from 'src/components/navigation';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { LayoutContextProvider } from 'src/contexts/layout.context';
 import { SessionUserProvider } from 'src/contexts/session-user.context';
 
@@ -548,6 +549,57 @@ describe('Navigation', () => {
 
       it('is not shown without a session', () => {
         mockSession = undefined;
+        mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain('Staff sign-in');
+      });
+    });
+
+    // Switch staffHardwareKey: without it there are neither routes nor entries for the hardware keys.
+    describe('switch staffHardwareKey', () => {
+      const original = FeatureFlags.staffHardwareKey;
+      const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
+
+      afterEach(() => {
+        FeatureFlags.staffHardwareKey = original;
+        mockToken = undefined;
+      });
+
+      it('shows the hardware-key administration to an Admin while the switch is on', () => {
+        FeatureFlags.staffHardwareKey = true;
+        mockSession = { role: 'Admin' };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).toContain('Hardware keys');
+      });
+
+      it('hides the hardware-key administration from an Admin while the switch is off', () => {
+        FeatureFlags.staffHardwareKey = false;
+        mockSession = { role: 'Admin' };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain('Hardware keys');
+        expect(linkLabels()).toContain('Sitemap');
+      });
+
+      it('shows the staff sign-in to a staff account without its proof while the switch is on', () => {
+        FeatureFlags.staffHardwareKey = true;
+        mockSession = { role: 'Account' };
+        mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).toContain('Staff sign-in');
+      });
+
+      it('hides the staff sign-in from a staff account without its proof while the switch is off', () => {
+        FeatureFlags.staffHardwareKey = false;
+        mockSession = { role: 'Account' };
         mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
         renderNavigation({ title: 'Login' });
         openMenu();

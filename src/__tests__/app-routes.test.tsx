@@ -335,6 +335,56 @@ describe('App routes', () => {
     it('serves the staff sign-in screen itself without a second gate', () => {
       expect(gated).not.toContain('hardware-key');
     });
+
+    it('asks only Admin for the proof on the admin page, the one role its guard admits', () => {
+      const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
+      const gate = element.props.children as JSX.Element;
+
+      expect(gate.type).toBe(HardwareKeyGate);
+      expect(gate.props.proofFor).toEqual(['Admin']);
+    });
+
+    // React Router renders sibling routes without a key: the gate of /admin/hardware-keys has the same type as the
+    // sitemap's gate, so only its own key keeps it from taking over that open gate
+    it('gives the gate of /admin/hardware-keys its own identity', () => {
+      const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
+
+      expect((element.props.children as JSX.Element).key).toBe('admin-hardware-keys');
+    });
+  });
+
+  describe('switch staffHardwareKey', () => {
+    const original = FeatureFlags.staffHardwareKey;
+
+    afterEach(() => {
+      FeatureFlags.staffHardwareKey = original;
+    });
+
+    function loadRoute(path: string): unknown {
+      const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => unknown;
+      return loader({ request: new Request(`https://app.example/${path}`), params: {} });
+    }
+
+    const paths = ['hardware-key', 'admin/hardware-keys'];
+
+    it.each(paths)('opens /%s while the switch is on', (path) => {
+      FeatureFlags.staffHardwareKey = true;
+
+      expect(loadRoute(path)).toBeNull();
+    });
+
+    it.each(paths)('answers /%s like an unknown path while the switch is off', (path) => {
+      FeatureFlags.staffHardwareKey = false;
+
+      let thrown: unknown;
+      try {
+        loadRoute(path);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
   });
 
   describe('switch debugQuery', () => {
