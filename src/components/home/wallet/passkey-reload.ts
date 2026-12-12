@@ -1,5 +1,6 @@
 import type { KeyRing, KeyValueStore } from '@dfx.swiss/wallet';
 import { FeatureFlags } from '../../../config/feature-flags';
+import { dropWalletDisplay, isWalletDisplay, type WalletDisplay } from './passkey-offline';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 
 // A page reload, or a new tab of the same browser while no other tab holds the wallet (one open wallet per browser,
@@ -40,6 +41,12 @@ export const RESTORE_CHECK_MS = 8000;
 // The version of the entry. Version 1 (words under the browser's key only) never left a review branch; an entry of
 // another version is removed.
 export const RELOAD_VERSION = 2;
+// The display copy of the offline view (passkey-offline.ts, switch `walletOfflineView`): one entry beside the reload
+// entry, only while that entry exists, for its account only. Written after every successful sync of the session this
+// page kept or restored, never merged; removed with the reload entry (every lock, the end of the entry, a refused or
+// unreadable entry), by a newer session, and at the start of the app while the switch is off.
+export const DISPLAY_NAMESPACE = 'wallet-display-cache';
+export const DISPLAY_ENTRY = 'current';
 
 // The words under the session's reload secret (`innerIv`), and that ciphertext under the browser's key (`key`, `iv`).
 interface SealedWords {
@@ -262,6 +269,9 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
   return enqueue(async () => {
     const device = await loadDevice();
     const { store } = device;
+    // A new session starts without the display copy of the one before (another account, or the same one signed in
+    // again): it gets its own after its first sync, never a merge.
+    await store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
     const record = await recordOf(session, Date.now(), device).catch(() => undefined);
     // A sign-out (or a newer session) came while the secret was fetched: nothing of this session is written, so a page
     // that ends before the queued removal runs leaves no entry behind.
@@ -302,19 +312,25 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
     keptEnd = undefined;
   }
   clearTimeout(endTimer);
+  if (own) dropWalletDisplay();
   if (marker === undefined && token === undefined && ownToken === undefined) return queue;
   return enqueue(async () => {
     const device = await loadDevice();
     const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined)) as
-      { token?: unknown; expiresAt?: unknown } | undefined;
+      { token?: unknown; expiresAt?: unknown; accountId?: unknown } | undefined;
     const storedToken = typeof stored?.token === 'string' ? stored.token : undefined;
     if (token === undefined || storedToken === token) {
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+      await device.store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
       writeMarker(undefined);
-    } else if (cleared && storedToken !== undefined && typeof stored?.expiresAt === 'number') {
-      // The marker cleared above belonged to this page's session, but the store still holds another session's entry
-      // (this session's write never reached it): that entry gets its marker back, so it is not taken for signed out.
-      writeMarker(stored.expiresAt);
+    } else {
+      if (cleared && storedToken !== undefined && typeof stored?.expiresAt === 'number') {
+        // The marker cleared above belonged to this page's session, but the store still holds another session's entry
+        // (this session's write never reached it): that entry gets its marker back, so it is not taken for signed out.
+        writeMarker(stored.expiresAt);
+      }
+      // Another tab's entry stays, and with it only a display copy of its account.
+      await dropDisplayUnlessOf(device.store, storedToken === undefined ? undefined : stored?.accountId);
     }
     // The sign-out on wallet-api is sent, not awaited: the HTTP client has no timeout, and a wallet-api that hangs must
     // not hold the queue, which the next restore and the next keep wait for. The entry is gone already.
@@ -323,15 +339,66 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
   });
 }
 
+// Removes the display copy unless it belongs to `accountId`, the account of a reload entry that stays.
+async function dropDisplayUnlessOf(store: KeyValueStore, accountId: unknown): Promise<void> {
+  const display = await store.get(DISPLAY_NAMESPACE, DISPLAY_ENTRY).catch(() => undefined);
+  if (accountId === undefined || !isWalletDisplay(display) || display.accountId !== accountId) {
+    await store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+  }
+}
+
 // Removes the entry without ending a session: it ended already, or it never opened.
 function dropEntry(): Promise<void> {
   removals += 1;
   keptToken = undefined;
   keptEnd = undefined;
+  dropWalletDisplay();
   return enqueue(async () => {
-    await (await loadDevice()).store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+    const { store } = await loadDevice();
+    await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+    await store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
     writeMarker(undefined);
   });
+}
+
+// Keeps the display copy of `session` beside its reload entry, replacing the one before. Only for the session this page
+// kept or restored while its entry exists, and only while both `walletReload` and `walletOfflineView` are on; a lock
+// while it is written removes what was written.
+export function keepWalletDisplay(session: OpenPasskey, display: WalletDisplay): Promise<void> {
+  if (!FeatureFlags.walletReload || !FeatureFlags.walletOfflineView) return queue;
+  if (session.token !== keptToken || display.accountId !== session.accountId) return queue;
+  return enqueue(async () => {
+    if (keptToken !== session.token || readMarker() === undefined) return;
+    const { store } = await loadDevice();
+    await store.set(DISPLAY_NAMESPACE, DISPLAY_ENTRY, display);
+    if (keptToken !== session.token) await store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+  });
+}
+
+// Whether the last restore ended because wallet-api could not answer (network, 5xx, 408, 429, no answer in time): the
+// entry stayed, and the offline view may show its display copy.
+let restoreUnreachable = false;
+
+export function restoreWasUnreachable(): boolean {
+  return restoreUnreachable;
+}
+
+// The display copy of the kept entry, for the offline view while wallet-api cannot be reached: only while the entry
+// exists, has its marker and has not ended, and only when the copy is of the entry's account.
+export async function restoreWalletDisplay(): Promise<WalletDisplay | undefined> {
+  if (!FeatureFlags.walletReload || !FeatureFlags.walletOfflineView) return undefined;
+  await queue;
+  const end = readMarker();
+  if (end === undefined || !(end > Date.now())) return undefined;
+  try {
+    const { store } = await loadDevice();
+    const entry = await store.get(RELOAD_NAMESPACE, RELOAD_ENTRY);
+    if (!isRecord(entry) || entry.expiresAt <= Date.now()) return undefined;
+    const display = await store.get(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
+    return isWalletDisplay(display) && display.accountId === entry.accountId ? display : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // wallet-api refuses the token: 4xx, except a rate limit (429) or a timeout (408), which only say "not now".
@@ -358,6 +425,7 @@ function answerWithin<T>(answer: Promise<T>, ms: number): Promise<T> {
 // switch `walletReload` is off nothing is restored.
 export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   if (!FeatureFlags.walletReload) return undefined;
+  restoreUnreachable = false;
   await queue;
   const started = removals;
   let client: ReloadClient;
@@ -389,6 +457,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     await answerWithin(client.credentials(session), RESTORE_CHECK_MS);
   } catch (error) {
     if (refused(error)) await dropEntry();
+    else restoreUnreachable = true;
     return undefined;
   }
   if (removals !== started) return undefined;
@@ -403,6 +472,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     inner = await secretKey(await answerWithin(client.reloadSecret(session), RESTORE_CHECK_MS));
   } catch (error) {
     if (refused(error)) await dropEntry();
+    else restoreUnreachable = true;
     return undefined;
   }
   if (removals !== started) return undefined;
@@ -451,6 +521,10 @@ export function installReloadPersistence(): () => void {
   if (end !== undefined) {
     if (!(end > Date.now())) void dropEntry();
     else removeAt(end);
+    // Switch walletOfflineView off: a display copy an earlier build kept goes, the reload entry stays.
+    if (!FeatureFlags.walletOfflineView) {
+      void enqueue(async () => (await loadDevice()).store.delete(DISPLAY_NAMESPACE, DISPLAY_ENTRY));
+    }
   }
   unsubscribe = () => {
     stop();

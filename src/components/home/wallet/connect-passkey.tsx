@@ -6,7 +6,8 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import PasskeyDesk, { type WalletTradeSlot } from './passkey-desk';
+import PasskeyDesk, { PasskeyOfflineDesk, type WalletTradeSlot } from './passkey-desk';
+import { showWalletDisplay, useOnline, useWalletDisplay } from './passkey-offline';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyPassword, {
   PASSKEY_PASSWORD_RATE_LIMITED,
@@ -54,7 +55,13 @@ import {
   walletEnvForHost,
 } from './passkey-host';
 import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
-import { RESTORE_CHECK_MS, reloadRemovals, restoreOpenPasskey } from './passkey-reload';
+import {
+  RESTORE_CHECK_MS,
+  reloadRemovals,
+  restoreOpenPasskey,
+  restoreWalletDisplay,
+  restoreWasUnreachable,
+} from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 import {
@@ -68,6 +75,7 @@ import {
 } from './passkey-guard';
 import {
   getWalletLockReason,
+  lockOpenPasskey,
   setWalletLockReason,
   subscribeWalletLockReason,
   type WalletLockReason,
@@ -218,6 +226,9 @@ export default function ConnectPasskey(
   const [busy, setBusy] = useState(false);
   // The check of the session the last load kept (startRestore) runs: no ceremony the visitor started.
   const [restoring, setRestoring] = useState(false);
+  // Switch walletOfflineView: the display copy a restore found while wallet-api could not be reached (no session open).
+  const restoredDisplay = useWalletDisplay();
+  const online = useOnline();
   const [notice, setNotice] = useState<string>();
   const [view, setView] = useState<SheetView>('idle');
   const [entry, setEntry] = useState<CeremonyEntry>('login');
@@ -663,6 +674,12 @@ export default function ConnectPasskey(
       async (initialSession, step) => {
         const removals = reloadRemovals();
         const restored = await restoreOpenPasskey();
+        // wallet-api could not be reached: the entry stayed, and its display copy shows read-only (offline view) until a
+        // restore opens the wallet, a lock removes the entry, or the visitor signs out.
+        if (!restored && restoreWasUnreachable()) {
+          const display = await restoreWalletDisplay();
+          if (display && reloadRemovals() === removals && !getOpenPasskey()) showWalletDisplay({ display });
+        }
         if (!restored || (!restored.keys && !FeatureFlags.passwordWallet)) return undefined;
         keptSessions.add(restored.token);
         // The password part (seed state, device unlock) asks wallet-api again, and the HTTP client has no timeout: past
@@ -699,6 +716,12 @@ export default function ConnectPasskey(
   useEffect(() => {
     if (FeatureFlags.walletReload && !getOpenPasskey()) startRestore();
   }, []);
+
+  // The offline view of a kept wallet (no session open): back online, the restore runs again.
+  const offlineDisplay = !open && restoredDisplay?.token === undefined ? restoredDisplay?.display : undefined;
+  useEffect(() => {
+    if (online && offlineDisplay && !busyRef.current) startRestore();
+  }, [online]);
 
   function startLogin(): void {
     void run('login', async (initialSession, step) =>
@@ -823,6 +846,21 @@ export default function ConnectPasskey(
           trade={trade}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
+        />
+      </StyledVerticalStack>
+    );
+  }
+
+  // wallet-api could not be reached for the kept wallet: its last synced state, read-only. Sign out removes the entry and
+  // its display copy (lockOpenPasskey), as every lock does.
+  if (offlineDisplay && !busy) {
+    return (
+      <StyledVerticalStack gap={2} center full>
+        <PasskeyOfflineDesk
+          display={offlineDisplay}
+          onHome={() => navigate(WALLET_ROOT)}
+          onRetry={startRestore}
+          onSignOut={() => lockOpenPasskey('signed-out')}
         />
       </StyledVerticalStack>
     );

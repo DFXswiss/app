@@ -1,0 +1,166 @@
+import { useSyncExternalStore } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
+import type { PasskeyBitcoinHistoryRow, PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import type { PortfolioRow } from './passkey-portfolio';
+import type { WalletCurrency } from './passkey-price';
+import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
+
+// Offline view of the passkey wallet (switch `walletOfflineView`, owner decision of 2026-12-12: "auch ohne internet soll
+// der letzte stand angezeigt werden, es muss aber sowas stehen wie: zuletzt synchronisiert am ..."). wallet-api stays
+// the only source of the wallet's data: this is a display copy of the last state the desk showed from wallet-api's
+// answers, read-only, never merged, replaced after every successful sync. Nothing can be changed or sent with it.
+//
+// What a display copy holds, and nothing else: the wallet-api account id it belongs to, the time of the sync, the shown
+// currency and network, the total and its test-value mark, the rows of the asset list (portfolio and registry rows as
+// wallet-api answered them) or the account's own Bitcoin row (balance in sats and its fiat value), and the shown
+// history rows (txid, confirmation, height, time, confirmations, amount, fee, direction) with the mark that wallet-api
+// cut the list. No key, no words, no session token, no address, nothing the user typed.
+//
+// It lives in this tab's memory while the wallet is open, and passkey-reload.ts keeps one copy on the device for the
+// open wallet only, beside the reload entry (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`),
+// while switches `walletReload` and `walletOfflineView` are on; every removal of the reload entry removes it too.
+export const DISPLAY_VERSION = 1;
+
+export interface WalletDisplayHistory {
+  rows: PasskeyBitcoinHistoryRow[];
+  truncated: boolean;
+}
+
+export interface WalletDisplay {
+  v: typeof DISPLAY_VERSION;
+  accountId: string;
+  // When the desk last loaded the wallet from wallet-api (ms since the epoch).
+  syncedAt: number;
+  currency: WalletCurrency;
+  network: PasskeyBitcoinNetwork;
+  total?: number;
+  testValue?: boolean;
+  // The asset list (portfolio on), or the account's own Bitcoin row (portfolio off or no registry).
+  assets?: PortfolioRow[];
+  bitcoin?: { sats: string; fiat?: number };
+  history?: WalletDisplayHistory;
+}
+
+export const LAST_SYNCED = 'Last synchronized on {{date}}';
+export const OFFLINE_HINT = 'You are offline. Sending, receiving and changes need a connection.';
+
+// The history rows as the desk shows them, without anything else wallet-api answered.
+export function displayHistoryRows(rows: PasskeyBitcoinHistoryRow[]): PasskeyBitcoinHistoryRow[] {
+  return rows.map(({ txid, confirmed, height, time, confirmations, netAmount, fee, direction }) => ({
+    txid,
+    confirmed,
+    height,
+    time,
+    confirmations,
+    netAmount,
+    fee,
+    direction,
+  }));
+}
+
+// Structural check of what the device store hands back: an entry of another shape or version is not shown.
+export function isWalletDisplay(value: unknown): value is WalletDisplay {
+  const display = value as Partial<WalletDisplay> | undefined;
+  return Boolean(
+    display &&
+    display.v === DISPLAY_VERSION &&
+    typeof display.accountId === 'string' &&
+    display.accountId !== '' &&
+    typeof display.syncedAt === 'number' &&
+    typeof display.currency === 'string' &&
+    typeof display.network === 'string' &&
+    (display.assets === undefined || Array.isArray(display.assets)) &&
+    (display.history === undefined || Array.isArray(display.history.rows)),
+  );
+}
+
+// "8 Dec 2026, 09:30" in the app's locale.
+export function formatSyncedTime(syncedAt: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(syncedAt));
+}
+
+// wallet-api could not be reached: no HTTP status (network error, no answer), or a gateway that had no answer.
+export function unreachableError(error: unknown): boolean {
+  const status = (error as { statusCode?: unknown } | null)?.statusCode;
+  return typeof status !== 'number' || status === 502 || status === 503 || status === 504;
+}
+
+// The browser's online state, followed through its online and offline events.
+function subscribeOnline(listener: () => void): () => void {
+  window.addEventListener('online', listener);
+  window.addEventListener('offline', listener);
+  return () => {
+    window.removeEventListener('online', listener);
+    window.removeEventListener('offline', listener);
+  };
+}
+
+export function isOnline(): boolean {
+  return navigator.onLine !== false;
+}
+
+export function useOnline(): boolean {
+  return useSyncExternalStore(subscribeOnline, isOnline, isOnline);
+}
+
+// The display copy in this tab's memory: of the open session (`token`), or the one a restore found on the device while
+// wallet-api could not be reached (no token: no session is open).
+export interface ShownDisplay {
+  token?: string;
+  display: WalletDisplay;
+}
+
+let shown: ShownDisplay | undefined;
+const listeners = new Set<() => void>();
+
+function publish(next: ShownDisplay | undefined): void {
+  shown = next;
+  listeners.forEach((listener) => listener());
+}
+
+export function getWalletDisplay(): ShownDisplay | undefined {
+  return shown;
+}
+
+export function subscribeWalletDisplay(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useWalletDisplay(): ShownDisplay | undefined {
+  return useSyncExternalStore(subscribeWalletDisplay, getWalletDisplay, getWalletDisplay);
+}
+
+// The desk's state after a successful sync of the open session; while the switch is off nothing is kept.
+export function showWalletDisplay(next: ShownDisplay): void {
+  if (!FeatureFlags.walletOfflineView) return;
+  publish(next);
+}
+
+// Drops the copy in memory: a lock, a sign-out, another session, the end of the reload entry.
+export function dropWalletDisplay(): void {
+  if (shown !== undefined) publish(undefined);
+}
+
+// A copy of a session that is no longer the open one goes: a lock (no session) and another session (account switch).
+// The copy a restore found while no session is open stays until a session opens or the entry is removed.
+function followOpenPasskey(open: OpenPasskey | undefined): void {
+  if (shown === undefined) return;
+  if (shown.token === undefined ? open !== undefined : open?.token !== shown.token) publish(undefined);
+}
+
+let unsubscribe: (() => void) | undefined;
+
+export function installWalletDisplay(): () => void {
+  if (unsubscribe) return unsubscribe;
+  const stop = subscribeOpenPasskey(() => followOpenPasskey(getOpenPasskey()));
+  unsubscribe = () => {
+    stop();
+    unsubscribe = undefined;
+  };
+  return unsubscribe;
+}
+
+installWalletDisplay();

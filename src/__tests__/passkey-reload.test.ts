@@ -55,6 +55,8 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 
 import { FeatureFlags } from '../config/feature-flags';
 import {
+  DISPLAY_ENTRY,
+  DISPLAY_NAMESPACE,
   RELOAD_ENTRY,
   RELOAD_MARKER,
   RELOAD_MAX_MS,
@@ -64,10 +66,19 @@ import {
   forgetOpenPasskey,
   installReloadPersistence,
   keepOpenPasskey,
+  keepWalletDisplay,
   reloadRemovals,
   restoreOpenPasskey,
+  restoreWalletDisplay,
+  restoreWasUnreachable,
   tokenExpiry,
 } from '../components/home/wallet/passkey-reload';
+import {
+  DISPLAY_VERSION,
+  getWalletDisplay,
+  showWalletDisplay,
+  type WalletDisplay,
+} from '../components/home/wallet/passkey-offline';
 import { setOpenPasskey, updateOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
 const WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
@@ -139,6 +150,7 @@ describe('passkey-reload', () => {
     mockDeviceLoads = 0;
     mockClientLoads = 0;
     FeatureFlags.walletReload = true;
+    FeatureFlags.walletOfflineView = true;
     mockReloadSecret.mockResolvedValue({ secret: SECRET });
     mockCredentials.mockResolvedValue([]);
     mockKeysFromWords.mockImplementation(() => ring());
@@ -1067,6 +1079,207 @@ describe('passkey-reload', () => {
       setOpenPasskey(prfSession(jwt({ exp: Date.now() / 1000 + 120 })));
       await settle(() => stored() !== undefined);
       expect(mockStore.set).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // The display copy of the offline view (switch walletOfflineView): one entry beside the reload entry, for its account
+  // only, replaced on every sync and removed with the reload entry.
+  describe('display copy', () => {
+    const DISPLAY = `${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`;
+
+    function copy(accountId = 'account-1', syncedAt = 1_000): WalletDisplay {
+      return { v: DISPLAY_VERSION, accountId, syncedAt, currency: 'CHF', network: 'regtest', total: 12.5 };
+    }
+
+    function storedDisplay(): WalletDisplay | undefined {
+      return mockStoreData.get(DISPLAY) as WalletDisplay | undefined;
+    }
+
+    async function keptSession(): Promise<OpenPasskey> {
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      return session;
+    }
+
+    it('keeps the copy of the kept session beside its entry and replaces it on the next sync, never merged', async () => {
+      const session = await keptSession();
+      await keepWalletDisplay(session, { ...copy(), history: { rows: [], truncated: true } });
+      expect(storedDisplay()).toMatchObject({ accountId: 'account-1', syncedAt: 1_000 });
+      await keepWalletDisplay(session, copy('account-1', 2_000));
+      expect(storedDisplay()).toEqual(copy('account-1', 2_000));
+      // Nothing of the session is in the copy.
+      expect(JSON.stringify(storedDisplay())).not.toContain(session.token);
+    });
+
+    it('keeps nothing while a switch is off, for a session this page did not keep, or of another account', async () => {
+      const session = await keptSession();
+      FeatureFlags.walletOfflineView = false;
+      await keepWalletDisplay(session, copy());
+      FeatureFlags.walletOfflineView = true;
+      FeatureFlags.walletReload = false;
+      await keepWalletDisplay(session, copy());
+      FeatureFlags.walletReload = true;
+      await keepWalletDisplay(prfSession(jwt({ exp: Date.now() / 1000 + 60 })), copy());
+      await keepWalletDisplay(session, copy('account-2'));
+      expect(storedDisplay()).toBeUndefined();
+    });
+
+    it('keeps nothing when the reload entry could not be kept', async () => {
+      mockReloadSecret.mockRejectedValue(new Error('offline'));
+      const session = await keptSession();
+      expect(stored()).toBeUndefined();
+      await keepWalletDisplay(session, copy());
+      expect(storedDisplay()).toBeUndefined();
+    });
+
+    it('does not write the copy of a session signed out meanwhile, and removes one written during the sign-out', async () => {
+      const session = await keptSession();
+      const queued = keepWalletDisplay(session, copy());
+      const signedOut = forgetOpenPasskey();
+      await Promise.all([queued, signedOut]);
+      expect(storedDisplay()).toBeUndefined();
+
+      const next = await keptSession();
+      mockStore.set.mockImplementationOnce(async (namespace: string, key: string, value: unknown) => {
+        mockStoreData.set(`${namespace}/${key}`, value);
+        void forgetOpenPasskey();
+      });
+      await keepWalletDisplay(next, copy());
+      await forgetOpenPasskey();
+      expect(storedDisplay()).toBeUndefined();
+    });
+
+    it('is removed by every lock, with the copy in memory', async () => {
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      showWalletDisplay({ token: session.token, display: copy() });
+      await forgetOpenPasskey();
+      expect(storedDisplay()).toBeUndefined();
+      expect(getWalletDisplay()).toBeUndefined();
+    });
+
+    it('is removed when a newer session is kept (account switch)', async () => {
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      await keepOpenPasskey({ ...prfSession(jwt({ exp: Date.now() / 1000 + 90 })), accountId: 'account-2' });
+      expect(storedDisplay()).toBeUndefined();
+    });
+
+    it('stays with another tab entry of its account and goes with one of another account', async () => {
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      // Another tab kept a newer session of the same account meanwhile: this page's sign-out leaves its entry and copy.
+      mockStoreData.set(ENTRY, { ...stored(), token: 'other-tab' });
+      await forgetOpenPasskey(session.token);
+      expect(storedDisplay()).toBeDefined();
+      // Of another account: the copy goes.
+      mockStoreData.set(ENTRY, { ...stored(), accountId: 'account-2' });
+      await forgetOpenPasskey('ended-elsewhere');
+      expect(storedDisplay()).toBeUndefined();
+      // No entry left at all: a copy goes as well.
+      mockStoreData.delete(ENTRY);
+      mockStoreData.set(DISPLAY, copy());
+      await forgetOpenPasskey('ended-elsewhere');
+      expect(storedDisplay()).toBeUndefined();
+    });
+
+    it('is removed with an entry that ended or that wallet-api refuses', async () => {
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      mockCredentials.mockRejectedValue({ statusCode: 401 });
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(restoreWasUnreachable()).toBe(false);
+      expect(storedDisplay()).toBeUndefined();
+    });
+
+    it('is removed when the entry ends while the page is open', async () => {
+      const session = prfSession(jwt({ exp: (Date.now() + 1_000) / 1000 }));
+      await keepOpenPasskey(session);
+      await keepWalletDisplay(session, copy());
+      expect(storedDisplay()).toBeDefined();
+      await settle(() => storedDisplay() === undefined);
+      expect(storedDisplay()).toBeUndefined();
+    });
+
+    it('is removed at the start while the switch walletOfflineView is off; the reload entry stays', async () => {
+      installReloadPersistence()();
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      FeatureFlags.walletOfflineView = false;
+      installReloadPersistence();
+      await settle(() => storedDisplay() === undefined);
+      expect(storedDisplay()).toBeUndefined();
+      expect(stored()).toBeDefined();
+    });
+
+    it('is removed with the entry at the start while the switch walletReload is off', async () => {
+      installReloadPersistence()();
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      FeatureFlags.walletReload = false;
+      installReloadPersistence();
+      await settle(() => storedDisplay() === undefined);
+      expect(storedDisplay()).toBeUndefined();
+      installReloadPersistence()();
+      FeatureFlags.walletReload = true;
+      installReloadPersistence();
+    });
+
+    describe('restoreWalletDisplay', () => {
+      it('reads the copy of the kept entry after wallet-api could not be reached', async () => {
+        const session = await keptSession();
+        await keepWalletDisplay(session, copy());
+        mockCredentials.mockRejectedValue(new Error('network'));
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(restoreWasUnreachable()).toBe(true);
+        expect(await restoreWalletDisplay()).toEqual(copy());
+        // The entry and its copy stay for the next load.
+        expect(stored()).toBeDefined();
+      });
+
+      it('counts a reload secret wallet-api could not answer as unreachable, and a restore that opens as not', async () => {
+        await keptSession();
+        mockReloadSecret.mockRejectedValue({ statusCode: 503 });
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(restoreWasUnreachable()).toBe(true);
+        mockReloadSecret.mockResolvedValue({ secret: SECRET });
+        expect(await restoreOpenPasskey()).toBeDefined();
+        expect(restoreWasUnreachable()).toBe(false);
+      });
+
+      it('reads nothing while a switch is off, without a valid marker, entry or copy of its account', async () => {
+        const session = await keptSession();
+        await keepWalletDisplay(session, copy());
+        FeatureFlags.walletOfflineView = false;
+        expect(await restoreWalletDisplay()).toBeUndefined();
+        FeatureFlags.walletOfflineView = true;
+        FeatureFlags.walletReload = false;
+        expect(await restoreWalletDisplay()).toBeUndefined();
+        FeatureFlags.walletReload = true;
+        expect(await restoreWalletDisplay()).toEqual(copy());
+
+        const marker = window.localStorage.getItem(RELOAD_MARKER) as string;
+        window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1));
+        expect(await restoreWalletDisplay()).toBeUndefined();
+        window.localStorage.removeItem(RELOAD_MARKER);
+        expect(await restoreWalletDisplay()).toBeUndefined();
+        window.localStorage.setItem(RELOAD_MARKER, marker);
+
+        mockStoreData.set(DISPLAY, copy('account-2'));
+        expect(await restoreWalletDisplay()).toBeUndefined();
+        mockStoreData.set(DISPLAY, { ...copy(), v: 0 });
+        expect(await restoreWalletDisplay()).toBeUndefined();
+
+        const entry = stored() as Record<string, unknown>;
+        mockStoreData.set(DISPLAY, copy());
+        mockStoreData.set(ENTRY, { ...entry, expiresAt: Date.now() - 1 });
+        expect(await restoreWalletDisplay()).toBeUndefined();
+        mockStoreData.set(ENTRY, { v: 0 });
+        expect(await restoreWalletDisplay()).toBeUndefined();
+        mockStoreData.set(ENTRY, entry);
+        mockStore.get.mockRejectedValueOnce(new Error('store'));
+        expect(await restoreWalletDisplay()).toBeUndefined();
+      });
     });
   });
 });

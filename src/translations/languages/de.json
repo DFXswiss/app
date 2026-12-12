@@ -629,6 +629,8 @@
     "Connecting to your DFX account…": "Verbindung mit Deinem DFX-Konto…",
     "Sending is not available for this wallet yet.": "Senden ist für diese Wallet noch nicht verfügbar.",
     "Data reloaded.": "Daten neu geladen.",
+    "Last synchronized on {{date}}": "Zuletzt synchronisiert am {{date}}",
+    "You are offline. Sending, receiving and changes need a connection.": "Du bist offline. Senden, Empfangen und Änderungen brauchen eine Verbindung.",
     "Passkeys on this account: {{count}}.": "Passkeys auf diesem Konto: {{count}}.",
     "Transaction": "Transaktion",
     "Loading transaction…": "Transaktion wird geladen…",

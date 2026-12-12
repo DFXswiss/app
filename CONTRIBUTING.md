@@ -248,6 +248,15 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart that Staging and Production show; a production build ignores it.
+- `walletOfflineView` (owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized
+  on"): when it is off, the desk keeps no display copy, shows no offline view and behaves as before, and a display copy
+  an earlier build kept (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`) is removed at the start
+  of the app. When it is on, the desk keeps the state it showed after each successful load from wallet-api (in memory,
+  and beside the reload entry of `walletReload` while that switch is on), and while the browser is offline or
+  wallet-api cannot be reached it shows that state read-only with the time of the sync and sends nothing. It has no
+  route and no backend request of its own. `src/__tests__/passkey-offline.test.tsx` (the desk and the copy in memory)
+  and `src/__tests__/passkey-reload.test.ts` (the copy on the device) test both positions,
+  `src/__tests__/connect-passkey.test.tsx` the offline view after a restore.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
