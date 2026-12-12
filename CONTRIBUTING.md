@@ -246,12 +246,13 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart that Staging and Production show; a production build ignores it.
-- `lastPasskeyWarning` (measure M-05): when it is off, the block-passkey sheet is the one without M-05: no warning for
-  the last passkey, no button to the recovery words, no `GET /v1/wallet/credentials` when the sheet opens, and the
-  block sends no `confirmLast`; `src/__tests__/passkey-desk.test.tsx` tests both positions. It is switched on in
-  `stg.json` and `prd.json` no later than wallet-api's switch `lastPasskeyConfirmation`: with that one on and this one
-  off, a block of the last passkey is refused with 409 `LastCredential`, and the sheet then shows the warning and
-  asks again.
+- `lastPasskeyWarning` (measure M-05): when it is off, the block-passkey sheet opens as the one without M-05: no
+  warning for the last passkey, no button to the recovery words, no `GET /v1/wallet/credentials` when the sheet opens,
+  and the block sends no `confirmLast`. It is switched on in `stg.json` and `prd.json` no later than wallet-api's
+  switch `lastPasskeyConfirmation`: with that one on and this one off, a block of the last passkey is refused with 409
+  `LastCredential`, and the sheet then shows the warning with the button to the recovery words, asks again, and the
+  confirmed block sends `confirmLast`. `src/__tests__/passkey-desk.test.tsx` tests both positions, the refusal while
+  the switch is off included.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

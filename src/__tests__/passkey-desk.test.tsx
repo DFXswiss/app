@@ -458,7 +458,8 @@ describe('PasskeyDesk', () => {
     mockClient.syncAddresses.mockResolvedValue(undefined);
     // The tests set the switch of the last-passkey warning themselves instead of reading loc.json; the default is on.
     FeatureFlags.lastPasskeyWarning = true;
-    // The block sheet lists the account's passkeys when it opens; by default wallet-api lists none.
+    // The block sheet lists the account's passkeys when it opens. By default it gets wallet-api's answer for an
+    // account with one active passkey: wallet-api marks that one as the last active passkey.
     mockClient.credentials.mockReset();
     // wallet-api's answer for an account with one active passkey: it marks that one as the last active passkey.
     mockClient.credentials.mockResolvedValue([{ id: 'cred', revokedAt: null, lastActive: true }]);
@@ -3358,6 +3359,32 @@ describe('PasskeyDesk', () => {
       fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
       await click('Block');
       expect(mockClient.revoke).toHaveBeenCalledWith(session, { confirmLast: false });
+      expect(onRevoked).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again with the warning when wallet-api refuses the last passkey while lastPasskeyWarning is off', async () => {
+      // wallet-api's lastPasskeyConfirmation can be on while the app's switch is off: its 409 still shows the warning.
+      FeatureFlags.lastPasskeyWarning = false;
+      const session = { ...open(), receiveIndex: 2 };
+      mockClient.revoke.mockRejectedValueOnce(Object.assign(new Error('last'), { code: 'last-credential' }));
+      const dialog = await openBlockSheet();
+      expect(mockClient.credentials).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block');
+      expect(mockClient.revoke).toHaveBeenLastCalledWith(session, { confirmLast: false });
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(
+        'This is now your only passkey. Read the warning and confirm again.',
+      );
+      expect(within(dialog).getByTestId('passkey-revoke-last')).toHaveTextContent(ONLY_ONE);
+      expect(within(dialog).getByRole('button', { name: 'Show recovery words now' })).toBeInTheDocument();
+      expect(screen.getByLabelText('I understand that this cannot be undone.')).not.toBeChecked();
+      expect(mockClient.forgetOnDevice).not.toHaveBeenCalled();
+
+      mockClient.revoke.mockResolvedValueOnce(undefined);
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block');
+      expect(mockClient.revoke).toHaveBeenLastCalledWith(session, { confirmLast: true });
+      expect(mockClient.credentials).not.toHaveBeenCalled();
       expect(onRevoked).toHaveBeenCalledTimes(1);
     });
 
