@@ -1158,8 +1158,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   shots an error with the code `submit-unknown` or `submit-refused` and a fixed refusal text, but
   no kept payment), or never settles, and never signs. The failed-submit shots do not press Try
   again. Amount shots do not install it. The three custom fee shots (`send-review-custom`, `-applied` and
-  `-refused`, switch `walletCustomFee`) use the same callback: for `{ custom: n }` it confirms a fee of 141 vB × n
-  at n sat/vB (the size of the normal payment), and above 15 sat/vB, the `max` of the `fees` answer, it throws
+  `-refused`, switch `walletCustomFee`) use the same callback: for `{ custom: n }` it confirms a fee of 141 sats × n
+  at n sat/vB, i.e. a fixed size of 141 vB, about twice the size the preset fees imply (about 71 vB), and above
+  15 sat/vB, the `max` of the `fees` answer, it throws
   wallet-api's refusal 422 `FeeRateOutOfRange` in the shape `@dfx.swiss/core` hands over (`userMessage`,
   `retryable: false`, `min`, `max`). A green run of them does not prove wallet-api's bounds, the size of a real
   payment, the fee wallet-api prepares for a custom rate or its refusal. A green run does not prove a real clipboard read,
