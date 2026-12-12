@@ -68,6 +68,7 @@ jest.mock('src/hooks/realunit-compliance.hook', () => ({
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { RealUnitNameCheckBatchDto } from 'src/dto/realunit-compliance.dto';
+import { FeatureFlags } from 'src/config/feature-flags';
 import RealunitComplianceScreen from 'src/screens/realunit-compliance.screen';
 import { formatDate } from 'src/util/compliance-helpers';
 
@@ -101,6 +102,29 @@ async function loadAll(): Promise<void> {
     expect(screen.getByText('Alice Muster')).toBeInTheDocument();
   });
 }
+
+describe('RealunitComplianceScreen customer export switch', () => {
+  const original = FeatureFlags.realunitCustomerExport;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetNameCheckBatch.mockResolvedValue(IDLE_BATCH);
+  });
+
+  afterEach(() => {
+    FeatureFlags.realunitCustomerExport = original;
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('shows the export panel when the switch is %s', async (on, count) => {
+    FeatureFlags.realunitCustomerExport = on;
+    render(<RealunitComplianceScreen />);
+    await waitFor(() => expect(mockGetNameCheckBatch).toHaveBeenCalled());
+    expect(screen.queryAllByRole('button', { name: 'Download CSV' })).toHaveLength(count);
+  });
+});
 
 describe('RealunitComplianceScreen on-demand load and filters', () => {
   beforeEach(() => {

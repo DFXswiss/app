@@ -12,6 +12,7 @@
   "hardwareWallets": false,
   "walletCreateOnError": true,
   "walletReload": false,
+  "realunitCustomerExport": false,
   "walletTradePages": false,
   "walletCustomFee": false,
   "walletBtcAmount": false,

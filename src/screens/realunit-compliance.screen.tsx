@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { ErrorHint } from 'src/components/error-hint';
 import { CustomerExportPanel } from 'src/components/realunit/customer-export-panel';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { RealUnitCustomerListDto, RealUnitNameCheckBatchDto } from 'src/dto/realunit-compliance.dto';
 import { useRealunitGuard } from 'src/hooks/guard.hook';
@@ -252,7 +253,7 @@ export default function RealunitComplianceScreen(): JSX.Element {
         {error && <ErrorHint message={error} />}
       </div>
 
-      <CustomerExportPanel />
+      {FeatureFlags.realunitCustomerExport && <CustomerExportPanel />}
 
       {isLoading && <StyledLoadingSpinner size={SpinnerSize.LG} />}
 

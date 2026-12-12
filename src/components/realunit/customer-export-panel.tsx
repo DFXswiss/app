@@ -13,7 +13,8 @@ export function CustomerExportPanel(): JSX.Element {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>();
 
-  const isValid = !!from && !!to && from <= to;
+  // the API decides on the period; the button waits only for both dates
+  const isComplete = !!from && !!to;
 
   function handleExport(): void {
     setIsLoading(true);
@@ -33,7 +34,6 @@ export function CustomerExportPanel(): JSX.Element {
             type="date"
             className="px-2 py-1 border border-dfxGray-400 rounded bg-white"
             value={from}
-            max={to || undefined}
             onChange={(e) => setFrom(e.target.value)}
           />
         </label>
@@ -43,7 +43,6 @@ export function CustomerExportPanel(): JSX.Element {
             type="date"
             className="px-2 py-1 border border-dfxGray-400 rounded bg-white"
             value={to}
-            min={from || undefined}
             onChange={(e) => setTo(e.target.value)}
           />
         </label>
@@ -51,7 +50,7 @@ export function CustomerExportPanel(): JSX.Element {
           type="button"
           className="px-4 py-1.5 bg-dfxBlue-400 text-white rounded text-sm hover:bg-dfxBlue-800 transition-colors disabled:opacity-50 whitespace-nowrap"
           onClick={handleExport}
-          disabled={!isValid || isLoading}
+          disabled={!isComplete || isLoading}
         >
           {isLoading ? '…' : translate('screens/compliance', 'Download CSV')}
         </button>

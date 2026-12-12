@@ -238,7 +238,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   the clerk's verified name, while the deactivation by the RealUnit role, Marketing and a plain User answers `403` and
   leaves the row and the support log unchanged; `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
-  confirming a payment works, and not that the compliance search, list or screening works.
+  confirming a payment works, and not that the compliance search, list or screening works. The customer export downloads its CSV for Compliance from the real API for a period without
+  customers (`/realunit/compliance downloads the customer export of a period`): a green run proves the route, the
+  role, the staff audit and the column names, not which customers a file holds.
 - **The RealUnit holders list and holder count have no full-stack case with data.**
   `GET /v1/realunit/admin/holders` (RealUnitAdminController) and `GET /v1/realunit/admin/stats/holders`
   (RealUnitStatsController) are mounted but read the RealUnit graph, which the e2e API has no URL for, so they answer
@@ -388,14 +390,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **The RealUnit compliance visual spec answers the customer list, Dilisense actions, dossier, and insider mark itself.**
   `e2e/realunit-compliance.spec.ts` fulfils `GET /v1/realunit/compliance/customers`,
   `GET /v1/realunit/compliance/customers/:id`, `PUT /v1/realunit/compliance/customers/:id/insider`,
-  `GET /v1/realunit/compliance/name-check`,
+  `GET /v1/realunit/compliance/name-check`, `GET /v1/realunit/compliance/customers/export`,
   `POST /v1/realunit/compliance/name-check` and `POST /v1/realunit/compliance/customers/:id/name-check`
   with synthetic fixtures (including `addresses`, name-check results, and `realUnitInsider`). Auth is a synthetic Admin
   JWT plus staff bootstrap GETs. Unmatched `GET /v1/**` calls return `[]` and other unmatched
   `/v1/**` methods return `{}`, so a green visual run does not prove which other staff endpoints the
   screen calls. A green run proves those fixtures render, including the Screen / Screen-all confirm
   dialogs, the insider confirm dialog, a marked-insider dossier, and a running-batch state. It does not prove that the API returns that payload, that login
-  works, that the server filters to RealUnit wallets, or that `PUT …/insider` persists `realUnitInsider`.
+  works, that the server filters to RealUnit wallets, or that `PUT …/insider` persists `realUnitInsider`, nor what the customer export holds.
 - **The Log Validity visual spec answers the app shell itself.**
   `e2e/dashboard-financial-log-validity.spec.ts` uses a synthetic unsigned Admin JWT and fulfils
   `/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,

@@ -25,13 +25,13 @@ describe('CustomerExportPanel', () => {
     render(<CustomerExportPanel />);
   });
 
-  it('needs both days, in order', () => {
+  it('needs both days and leaves their order to the API', () => {
     expect(button()).toBeDisabled();
     period('2026-12-01', '');
     expect(button()).toBeDisabled();
-    period('2026-12-31', '2026-12-01');
+    period('', '2026-12-01');
     expect(button()).toBeDisabled();
-    period('2026-12-01', '2026-12-01');
+    period('2026-12-31', '2026-12-01');
     expect(button()).toBeEnabled();
   });
 
@@ -50,13 +50,18 @@ describe('CustomerExportPanel', () => {
   });
 
   it('shows why the export was refused and clears it on the next try', async () => {
-    mockExport.mockRejectedValueOnce(new Error('Daily limit reached')).mockRejectedValueOnce({});
+    let fail: (reason: unknown) => void = () => undefined;
+    mockExport
+      .mockRejectedValueOnce(new Error('Daily limit reached'))
+      .mockReturnValueOnce(new Promise<void>((_resolve, reject) => (fail = reject)));
     period('2026-12-01', '2026-12-31');
 
     fireEvent.click(button());
     expect(await screen.findByRole('alert')).toHaveTextContent('Daily limit reached');
 
     fireEvent.click(button());
-    expect(await screen.findByText('Unknown error')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fail({});
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unknown error');
   });
 });

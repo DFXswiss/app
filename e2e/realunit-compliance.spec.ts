@@ -485,6 +485,8 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
     await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
     await page.getByLabel('From').fill('2026-12-01');
     await page.getByLabel('Until').fill('2026-12-31');
+    await expect(page.getByRole('button', { name: 'Download CSV' })).toBeEnabled();
+    await expect(page).toHaveScreenshot('realunit-compliance-16-export-period.png', { fullPage: true });
 
     const requested = page.waitForRequest(/customers\/export\?from=2026-12-01&to=2026-12-31$/);
     const download = page.waitForEvent('download');
