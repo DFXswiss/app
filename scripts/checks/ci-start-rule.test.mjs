@@ -361,7 +361,7 @@ export const normalize = (expression) =>
 // comment included, fails the test until the pin is updated here, visibly in the same pull request. The light workflow
 // pr.yml keeps its structural checks instead.
 export const PINNED_WORKFLOW_SHA256 = {
-  'a38-guard.yml': '0ad87badb592c10b56e35e95fa6277e303681c724154600ca9021f505c13301f',
+  'a38-guard.yml': '64746e03a2b2456e5ffe8abbe6062de220659a4b3d31ace4caa1d5d5f3d3d1d6',
   'a38-pr-event.yml': '2442646ed30f14317f0cf1cc742e1023dedd558f9d33a9b8792596607b8f2fac',
   'ci-after-review-1.yml': '3bb4969f94dae15c0e96f7db11bbe737651266f56af8d1ad4a462bf961b99938',
   'heavy-cancel-codeql.yml': '872a24d07fcc413610a59ee5f5fae50297b3695baf02334e94c709c7b4da35f4',
