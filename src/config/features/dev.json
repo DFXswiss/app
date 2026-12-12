@@ -16,5 +16,6 @@
   "walletBtcAmount": true,
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
-  "lastPasskeyWarning": true
+  "lastPasskeyWarning": true,
+  "staffHardwareKey": true
 }
