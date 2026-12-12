@@ -668,6 +668,24 @@
       "description": "Payment submitted"
     },
     {
+      "id": "send-amount-fiat",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-amount-fiat",
+      "description": "Amount with its value in the display currency (switch walletFiatValues)"
+    },
+    {
+      "id": "send-review-fiat",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-review-fiat",
+      "description": "Review with the values of amount and fee (switch walletFiatValues)"
+    },
+    {
+      "id": "send-done-fiat",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-done-fiat",
+      "description": "Payment submitted with the value of the amount (switch walletFiatValues)"
+    },
+    {
       "id": "send-already",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-already",
@@ -995,6 +1013,150 @@
       "id": "tx-no-clipboard",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-no-clipboard",
+      "description": "Clipboard not available"
+    },
+    {
+      "id": "business-history",
+      "source": "src/components/home/wallet/passkey-business-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-history",
+      "description": "Merged history of a linked DFX account (the linked note): a swap as one entry, a pending buy, a failed sell, a returned bank payout of the fiat balance, an unassigned deposit (a returned bank deposit and a received payment behind Show more) and both CoinTracking exports"
+    },
+    {
+      "id": "business-history-chain-only",
+      "source": "src/components/home/wallet/passkey-business-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-chain-only",
+      "description": "Merged history while the DFX account was never linked: the notice, when the link is granted (at the next DFX login, no button) and only the wallet's own chain transactions"
+    },
+    {
+      "id": "business-link-revoked",
+      "source": "src/components/home/wallet/passkey-dfx-link.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-link-revoked",
+      "description": "Merged history after the link of the DFX account was removed: the notice only, no new grant is offered"
+    },
+    {
+      "id": "business-link-revoking",
+      "source": "src/components/home/wallet/passkey-dfx-link.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-link-revoking",
+      "description": "Merged history while the link of the DFX account is being removed: the notice only"
+    },
+    {
+      "id": "business-link-refused",
+      "source": "src/components/home/wallet/passkey-dfx-link.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-link-refused",
+      "description": "Merged history after DFX refused the link of the DFX account: the notice only"
+    },
+    {
+      "id": "business-history-empty",
+      "source": "src/components/home/wallet/passkey-business-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-empty",
+      "description": "Merged history without entries, with the CoinTracking export"
+    },
+    {
+      "id": "business-history-loading",
+      "source": "src/components/home/wallet/passkey-business-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-loading",
+      "description": "Merged history loading"
+    },
+    {
+      "id": "business-history-error",
+      "source": "src/components/home/wallet/passkey-business-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-error",
+      "description": "Merged history could not load"
+    },
+    {
+      "id": "business-export-busy",
+      "source": "src/components/home/wallet/passkey-business-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-export-busy",
+      "description": "CoinTracking export being prepared"
+    },
+    {
+      "id": "business-export-error",
+      "source": "src/components/home/wallet/passkey-business-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-export-error",
+      "description": "CoinTracking export failed"
+    },
+    {
+      "id": "business-detail-swap",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-swap",
+      "description": "Merged swap with fees, rate, times and its chain transactions"
+    },
+    {
+      "id": "business-detail-buy",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-buy",
+      "description": "Pending buy with its bank payment, reference and the DFX status (KYC required)"
+    },
+    {
+      "id": "business-detail-payout-returned",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-payout-returned",
+      "description": "Returned bank payout of the fiat balance: what was paid out, what came back, the DFX order id and its balance movements"
+    },
+    {
+      "id": "business-detail-deposit-returned",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-deposit-returned",
+      "description": "Returned bank deposit: both legs as wallet-api answers them, the deposit and the amount sent back to the sender, with the DFX status and its reason"
+    },
+    {
+      "id": "business-detail-loading",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-loading",
+      "description": "History entry loading"
+    },
+    {
+      "id": "business-detail-error",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-error",
+      "description": "History entry could not load"
+    },
+    {
+      "id": "business-detail-missing",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-missing",
+      "description": "History entry not in this wallet"
+    },
+    {
+      "id": "business-detail-copied",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-copied",
+      "description": "Chain transaction ID copied"
+    },
+    {
+      "id": "business-receipt-busy",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-receipt-busy",
+      "description": "Receipt being prepared"
+    },
+    {
+      "id": "business-receipt-error",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-receipt-error",
+      "description": "Receipt refused: the network dropped the transaction"
+    },
+    {
+      "id": "business-receipt-rate",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-receipt-rate",
+      "description": "Receipt refused: no stored exchange rate"
+    },
+    {
+      "id": "business-receipt-limited",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-receipt-limited",
+      "description": "Receipt refused: too many receipts requested"
+    },
+    {
+      "id": "business-receipt-failed",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-receipt-failed",
+      "description": "Receipt download failed"
+    },
+    {
+      "id": "business-detail-no-clipboard",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-no-clipboard",
       "description": "Clipboard not available"
     },
     {

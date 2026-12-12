@@ -316,6 +316,15 @@ async function installDeskRoutes(page: Page): Promise<void> {
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
       return fulfillJson(route, deskBalanceHistory(request.postData()));
     }
+    // The merged history of wallet-api#96 is off here, as in wallet-api's loc environment: the desk keeps its Bitcoin
+    // history (403 WalletFeatureDisabled, wallet-api's WalletFeatureGuard).
+    if (path.includes('/wallet/history') || path.includes('/wallet/dfx-link')) {
+      return fulfillJson(
+        route,
+        { statusCode: 403, code: 'WalletFeatureDisabled', message: 'This wallet feature is disabled' },
+        403,
+      );
+    }
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);
   });
 }

@@ -2,6 +2,7 @@
   "serviceNotice": true,
   "passwordWallet": true,
   "walletManagement": true,
+  "walletBusinessHistory": true,
   "debugQuery": true,
   "walletInvitation": true,
   "pwaAppShell": true,
@@ -12,8 +13,12 @@
   "walletCreateOnError": true,
   "walletReload": true,
   "walletTradePages": true,
+  "walletFiatValues": true,
   "walletCustomFee": true,
   "walletBtcAmount": true,
   "languageFromAccount": true,
-  "walletBitcoinCancel": true
+  "walletBitcoinCancel": true,
+  "walletPendingInvite": true,
+  "staffHardwareKey": true,
+  "optionalMails": true
 }
