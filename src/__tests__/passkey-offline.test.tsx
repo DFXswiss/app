@@ -75,6 +75,7 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
   keepWalletDisplay: (...args: unknown[]) => mockKeepDisplay(...args),
 }));
 
+import type { WalletPortfolioAsset, WalletRegistryAsset, WalletRegistryNetwork } from '@dfx.swiss/react';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
@@ -84,6 +85,7 @@ import PasskeyDesk, { PasskeyOfflineDesk } from '../components/home/wallet/passk
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import {
   DISPLAY_VERSION,
+  displayAssetRows,
   displayHistoryRows,
   dropWalletDisplay,
   formatSyncedTime,
@@ -153,7 +155,7 @@ describe('passkey-offline', () => {
     expect(isWalletDisplay({ ...display(), history: { rows: {} } })).toBe(false);
   });
 
-  it('keeps of a history row only what the desk shows', () => {
+  it('keeps of a history row only what the history list shows', () => {
     const row = {
       txid: 't1',
       confirmed: true,
@@ -165,17 +167,54 @@ describe('passkey-offline', () => {
       direction: 'incoming' as const,
       address: 'bcrt1qsomething',
     };
-    expect(displayHistoryRows([row])).toEqual([
+    const [kept] = displayHistoryRows([row]);
+    expect(kept).toStrictEqual({ confirmed: true, time: 1, netAmount: 5, direction: 'incoming' });
+  });
+
+  it('keeps of an asset row only what the asset list reads', () => {
+    const holding = {
+      assetId: 'BitcoinRegtest:BTC',
+      source: 'chain',
+      balance: '15000',
+      value: 12,
+      state: 'synced',
+      testValue: true,
+    } as unknown as WalletPortfolioAsset;
+    const asset = {
+      id: 'BitcoinRegtest:BTC',
+      network: 'BitcoinRegtest',
+      family: 'bitcoin',
+      symbol: 'BTC',
+      name: 'Bitcoin',
+      decimals: 8,
+      type: 'native',
+      contractAddress: null,
+      send: true,
+      receive: true,
+      sortOrder: 1,
+    } as unknown as WalletRegistryAsset;
+    const network = {
+      id: 'BitcoinRegtest',
+      name: 'Bitcoin Regtest',
+      family: 'bitcoin',
+      testnet: true,
+    } as unknown as WalletRegistryNetwork;
+    const fiatHolding = { ...holding, assetId: 'fiat:CHF', source: 'fiat', balance: '500' } as WalletPortfolioAsset;
+    const shown = { assetId: 'BitcoinRegtest:BTC', source: 'chain', balance: '15000', value: 12, state: 'synced' };
+    expect(
+      displayAssetRows([
+        { asset, network, holding },
+        { asset, holding },
+        { fiat: 'CHF', holding: fiatHolding },
+      ]),
+    ).toStrictEqual([
       {
-        txid: 't1',
-        confirmed: true,
-        height: 7,
-        time: 1,
-        confirmations: 2,
-        netAmount: 5,
-        fee: 1,
-        direction: 'incoming',
+        asset: { name: 'Bitcoin', network: 'BitcoinRegtest', symbol: 'BTC', decimals: 8 },
+        network: { name: 'Bitcoin Regtest' },
+        holding: shown,
       },
+      { asset: { name: 'Bitcoin', network: 'BitcoinRegtest', symbol: 'BTC', decimals: 8 }, holding: shown },
+      { fiat: 'CHF', holding: { ...shown, assetId: 'fiat:CHF', source: 'fiat', balance: '500' } },
     ]);
   });
 
@@ -461,21 +500,11 @@ describe('PasskeyDesk offline', () => {
       assets: undefined,
       bitcoin: { sats: '15000', fiat: 12 },
       history: {
-        rows: [
-          {
-            txid: 't1',
-            confirmed: true,
-            time: 1764288000,
-            netAmount: 15000,
-            direction: 'incoming',
-            height: undefined,
-            confirmations: undefined,
-            fee: undefined,
-          },
-        ],
+        rows: [{ confirmed: true, time: 1764288000, netAmount: 15000, direction: 'incoming' }],
         truncated: false,
       },
     });
+    expect(Object.keys(kept?.display.history?.rows[0] ?? {})).toEqual(['confirmed', 'time', 'netAmount', 'direction']);
     // The session as it is open now (the desk stored wallet-api's receive index on it).
     expect(mockKeepDisplay).toHaveBeenLastCalledWith(expect.objectContaining({ token: session.token }), kept?.display);
     expect(JSON.stringify(kept?.display)).not.toContain('wallet-token');
@@ -641,7 +670,14 @@ describe('PasskeyDesk offline', () => {
     const kept = getWalletDisplay()?.display as WalletDisplay;
     expect(kept.total).toBe(1200);
     expect(kept.bitcoin).toBeUndefined();
-    expect(kept.assets).toHaveLength(1);
+    // Only what the asset list reads, nothing else of the registry or the portfolio.
+    expect(kept.assets).toStrictEqual([
+      {
+        asset: { name: 'Bitcoin', network: 'BitcoinRegtest', symbol: 'BTC', decimals: 8 },
+        network: { name: 'Bitcoin Regtest' },
+        holding: { assetId: 'BitcoinRegtest:BTC', source: 'chain', balance: '15000', value: 12, state: 'synced' },
+      },
+    ]);
     setOnline(false);
     expect(screen.getByTestId('passkey-offline-desk')).toHaveTextContent('0.00015 BTC');
   });

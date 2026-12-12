@@ -1,6 +1,12 @@
 import type { KeyRing, KeyValueStore } from '@dfx.swiss/wallet';
 import { FeatureFlags } from '../../../config/feature-flags';
-import { dropWalletDisplay, getWalletDisplay, isWalletDisplay, type WalletDisplay } from './passkey-offline';
+import {
+  dropWalletDisplay,
+  getWalletDisplay,
+  isWalletDisplay,
+  unreachableError,
+  type WalletDisplay,
+} from './passkey-offline';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 
 // A page reload, or a new tab of the same browser while no other tab holds the wallet (one open wallet per browser,
@@ -386,8 +392,9 @@ export function keepWalletDisplay(session: OpenPasskey, display: WalletDisplay):
   });
 }
 
-// Whether the last restore ended because wallet-api could not answer (network, 5xx, 408, 429, no answer in time): the
-// entry stayed, and the offline view may show its display copy.
+// Whether the last restore ended because wallet-api could not be reached, as the desk counts it (`unreachableError`:
+// the network, 408, 502, 503, 504, no answer within RESTORE_CHECK_MS): the entry stayed, and the offline view may show
+// its display copy. Another answer that keeps the entry (500, 429) shows the sign-in as before.
 let restoreUnreachable = false;
 
 export function restoreWasUnreachable(): boolean {
@@ -441,11 +448,14 @@ function refused(error: unknown): boolean {
   return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
-// `answer`, or a rejection without a status (wallet-api cannot answer) once `ms` passed without one.
+// `answer`, or a rejection without a status (wallet-api cannot answer, a `TimeoutError`) once `ms` passed without one.
 function answerWithin<T>(answer: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('wallet-api did not answer in time')), ms);
+    timer = setTimeout(
+      () => reject(Object.assign(new Error('wallet-api did not answer in time'), { name: 'TimeoutError' })),
+      ms,
+    );
   });
   return Promise.race([answer, late]).finally(() => clearTimeout(timer));
 }
@@ -491,7 +501,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     await answerWithin(client.credentials(session), RESTORE_CHECK_MS);
   } catch (error) {
     if (refused(error)) await dropEntry();
-    else restoreUnreachable = true;
+    else restoreUnreachable = unreachableError(error);
     return undefined;
   }
   if (removals !== started) return undefined;
@@ -506,7 +516,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     inner = await secretKey(await answerWithin(client.reloadSecret(session), RESTORE_CHECK_MS));
   } catch (error) {
     if (refused(error)) await dropEntry();
-    else restoreUnreachable = true;
+    else restoreUnreachable = unreachableError(error);
     return undefined;
   }
   if (removals !== started) return undefined;

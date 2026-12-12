@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
-import type { PasskeyBitcoinHistoryRow, PasskeyBitcoinNetwork } from './passkey-bitcoin';
-import type { PortfolioRow } from './passkey-portfolio';
+import type { PasskeyBitcoinHistoryRow, PasskeyBitcoinNetwork, ShownHistoryRow } from './passkey-bitcoin';
+import { isFiatHoldingRow, type PortfolioRow, type ShownPortfolioRow } from './passkey-portfolio';
 import type { WalletCurrency } from './passkey-price';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 
@@ -11,18 +11,22 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // answers, read-only, never merged, replaced after every successful sync. Nothing can be changed or sent with it.
 //
 // What a display copy holds, and nothing else: the wallet-api account id it belongs to, the time of the sync, the shown
-// currency and network, the total and its test-value mark, the rows of the asset list (portfolio and registry rows as
-// wallet-api answered them) or the account's own Bitcoin row (balance in sats and its fiat value), and the shown
-// history rows (txid, confirmation, height, time, confirmations, amount, fee, direction) with the mark that wallet-api
-// cut the list. No key, no words, no session token, no address, nothing the user typed.
+// currency and network, the total and its test-value mark, the rows of the asset list as the list reads them (the
+// asset's name, network id, symbol and decimals, the network's name or the fiat currency, and the holding's asset id,
+// source, balance, value and state) or the account's own Bitcoin row (balance in sats and its fiat value), and the
+// shown history rows (confirmation, time, amount, direction) with the mark that wallet-api cut the list. No txid, since
+// the offline view opens no transaction. No key, no words, no session token, no address, nothing the user typed.
 //
 // It lives in this tab's memory while the wallet is open, and passkey-reload.ts keeps one copy on the device for the
 // open wallet only, beside the reload entry (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`),
 // while switches `walletReload` and `walletOfflineView` are on; every removal of the reload entry removes it too.
 export const DISPLAY_VERSION = 1;
 
+// A history row as the list shows it: direction, date from its time, amount and the pending mark.
+export type DisplayHistoryRow = Pick<ShownHistoryRow, 'confirmed' | 'time' | 'netAmount' | 'direction'>;
+
 export interface WalletDisplayHistory {
-  rows: PasskeyBitcoinHistoryRow[];
+  rows: DisplayHistoryRow[];
   truncated: boolean;
 }
 
@@ -36,7 +40,7 @@ export interface WalletDisplay {
   total?: number;
   testValue?: boolean;
   // The asset list (portfolio on), or the account's own Bitcoin row (portfolio off or no registry).
-  assets?: PortfolioRow[];
+  assets?: ShownPortfolioRow[];
   bitcoin?: { sats: string; fiat?: number };
   history?: WalletDisplayHistory;
 }
@@ -44,18 +48,24 @@ export interface WalletDisplay {
 export const LAST_SYNCED = 'Last synchronized on {{date}}';
 export const OFFLINE_HINT = 'You are offline. Sending, receiving and changes need a connection.';
 
-// The history rows as the desk shows them, without anything else wallet-api answered.
-export function displayHistoryRows(rows: PasskeyBitcoinHistoryRow[]): PasskeyBitcoinHistoryRow[] {
-  return rows.map(({ txid, confirmed, height, time, confirmations, netAmount, fee, direction }) => ({
-    txid,
-    confirmed,
-    height,
-    time,
-    confirmations,
-    netAmount,
-    fee,
-    direction,
-  }));
+// The history rows as the list shows them, without anything else wallet-api answered.
+export function displayHistoryRows(rows: PasskeyBitcoinHistoryRow[]): DisplayHistoryRow[] {
+  return rows.map(({ confirmed, time, netAmount, direction }) => ({ confirmed, time, netAmount, direction }));
+}
+
+// The asset rows as the list reads them, without the rest of wallet-api's registry and portfolio records.
+export function displayAssetRows(rows: PortfolioRow[]): ShownPortfolioRow[] {
+  return rows.map((row) => {
+    const { assetId, source, balance, value, state } = row.holding;
+    const holding = { assetId, source, balance, value, state };
+    if (isFiatHoldingRow(row)) return { fiat: row.fiat, holding };
+    const { name, network, symbol, decimals } = row.asset;
+    return {
+      asset: { name, network, symbol, decimals },
+      ...(row.network && { network: { name: row.network.name } }),
+      holding,
+    };
+  });
 }
 
 // Structural check of what the device store hands back: an entry of another shape or version is not shown.

@@ -1412,7 +1412,7 @@ describe('passkey-reload', () => {
       it('reads the copy of the kept entry after wallet-api could not be reached', async () => {
         const session = await keptSession();
         await keepWalletDisplay(session, copy());
-        mockCredentials.mockRejectedValue(new Error('network'));
+        mockCredentials.mockRejectedValue(new TypeError('Failed to fetch'));
         expect(await restoreOpenPasskey()).toBeUndefined();
         expect(restoreWasUnreachable()).toBe(true);
         // With the token of the entry it was read from, so its lock removes only that entry.
@@ -1456,6 +1456,36 @@ describe('passkey-reload', () => {
         mockReloadSecret.mockResolvedValue({ secret: SECRET });
         expect(await restoreOpenPasskey()).toBeDefined();
         expect(restoreWasUnreachable()).toBe(false);
+      });
+
+      // The same test as the desk's (unreachableError): an answer of wallet-api that only says "not now" keeps the entry
+      // but shows the sign-in, not the offline view.
+      it.each([
+        ['a server error', { statusCode: 500 }, false],
+        ['a rate limit', { statusCode: 429 }, false],
+        ['an unknown failure', new Error('unknown'), false],
+        ['a gateway without answer', { statusCode: 502 }, true],
+        ['a timeout', { statusCode: 408 }, true],
+        ['the network', new TypeError('Load failed'), true],
+      ])('counts the token check failing with %s as unreachable like the desk', async (_name, error, unreachable) => {
+        await keptSession();
+        mockCredentials.mockRejectedValue(error);
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(stored()).toBeDefined();
+        expect(restoreWasUnreachable()).toBe(unreachable);
+      });
+
+      it('counts a wallet-api that does not answer in time as unreachable', async () => {
+        await keptSession();
+        mockCredentials.mockReturnValue(new Promise(() => undefined));
+        const realSetTimeout = global.setTimeout;
+        jest
+          .spyOn(global, 'setTimeout')
+          .mockImplementation(((handler: () => void, ms?: number) =>
+            realSetTimeout(handler, ms === RESTORE_CHECK_MS ? 0 : ms)) as typeof setTimeout);
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(stored()).toBeDefined();
+        expect(restoreWasUnreachable()).toBe(true);
       });
 
       it('reads nothing while a switch is off, without a valid marker, entry or copy of its account', async () => {

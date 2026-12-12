@@ -22,6 +22,7 @@ import {
   DISPLAY_VERSION,
   LAST_SYNCED,
   OFFLINE_HINT,
+  displayAssetRows,
   displayHistoryRows,
   formatSyncedTime,
   showWalletDisplay,
@@ -845,7 +846,10 @@ export default function PasskeyDesk({
       network: session.bitcoinNetwork,
       total: (portfolioOn ? portfolioData?.total : chartData?.total) ?? undefined,
       testValue: portfolioOn ? portfolioData?.testValue : chartData?.testValue,
-      assets: listShown && portfolioData && registry?.data ? assetRows(portfolioData, registry.data) : undefined,
+      assets:
+        listShown && portfolioData && registry?.data
+          ? displayAssetRows(assetRows(portfolioData, registry.data))
+          : undefined,
       bitcoin: !listShown && account ? { sats: String(account.balance.total), fiat: chartData?.total } : undefined,
       history: account && {
         rows: displayHistoryRows(account.history),

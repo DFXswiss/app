@@ -5,15 +5,15 @@ import {
   formatFiatHolding,
   isFiatHoldingRow,
   type FiatHoldingCurrency,
-  type PortfolioRow,
+  type ShownPortfolioRow,
 } from './passkey-portfolio';
 import { SYNCING } from './passkey-portfolio-chart';
 import { formatMoney, type WalletCurrency } from './passkey-price';
 
 interface PasskeyAssetListProps {
   // The holdings as `assetRows` reads them (registry assets and fiat balances); undefined while loading or after a
-  // failure.
-  rows?: PortfolioRow[];
+  // failure. Only the fields of `ShownPortfolioRow` are read, so the offline view passes its display copy as it is.
+  rows?: ShownPortfolioRow[];
   failed?: boolean;
   currency: WalletCurrency;
 }

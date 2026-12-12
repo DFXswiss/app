@@ -141,7 +141,25 @@ export interface FiatHoldingRow {
 
 export type PortfolioRow = AssetRow | FiatHoldingRow;
 
-export function isFiatHoldingRow(row: PortfolioRow): row is FiatHoldingRow {
+// What the asset list (passkey-asset-list.tsx) reads of a row, and all the offline display copy keeps of one: the
+// asset's name, network id, symbol and decimals, the network's name, and the holding's asset id, source, balance, value
+// and state.
+export type ShownHolding = Pick<WalletPortfolioAsset, 'assetId' | 'source' | 'balance' | 'value' | 'state'>;
+
+export interface ShownAssetRow {
+  asset: Pick<WalletRegistryAsset, 'name' | 'network' | 'symbol' | 'decimals'>;
+  network?: Pick<WalletRegistryNetwork, 'name'>;
+  holding: ShownHolding;
+}
+
+export interface ShownFiatHoldingRow {
+  fiat: FiatHoldingCurrency;
+  holding: ShownHolding;
+}
+
+export type ShownPortfolioRow = ShownAssetRow | ShownFiatHoldingRow;
+
+export function isFiatHoldingRow(row: ShownPortfolioRow): row is ShownFiatHoldingRow {
   return 'fiat' in row;
 }
 
@@ -172,7 +190,7 @@ export function formatFiatHolding(balance: string, fiat: FiatHoldingCurrency, lo
 }
 
 // "0.0015 BTC": the balance of the smallest unit in the asset's own unit, as wallet-api names it.
-export function formatAssetBalance(balance: string, asset: WalletRegistryAsset): string {
+export function formatAssetBalance(balance: string, asset: Pick<WalletRegistryAsset, 'symbol' | 'decimals'>): string {
   return `${new BigNumber(balance).shiftedBy(-asset.decimals).toFixed()} ${asset.symbol}`;
 }
 

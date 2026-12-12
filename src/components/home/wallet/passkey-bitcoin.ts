@@ -233,13 +233,15 @@ export const HISTORY_TITLES: Record<PasskeyBitcoinHistoryRow['direction'], strin
   self: 'Sent to yourself',
 };
 
+// What the history list reads of a row: its direction, the date of its time, its amount and whether it is confirmed;
+// the txid only to open the row, which the offline view does not offer (its display copy keeps no txid).
+export type ShownHistoryRow = Pick<PasskeyBitcoinHistoryRow, 'confirmed' | 'time' | 'netAmount' | 'direction'> & {
+  txid?: string;
+};
+
 // wallet-api returns the history already merged and capped; this only maps rows to the list layout.
 // wallet-api names no fiat value per row, so the app shows none rather than pricing the row itself.
-export function historyItems(
-  rows: PasskeyBitcoinHistoryRow[],
-  translate: (key: string) => string,
-  locale: string,
-): PasskeyTx[] {
+export function historyItems(rows: ShownHistoryRow[], translate: (key: string) => string, locale: string): PasskeyTx[] {
   return rows.map((row) => ({
     txid: row.txid,
     type: row.direction === 'incoming' ? 'receive' : 'send',
