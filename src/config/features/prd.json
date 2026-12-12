@@ -12,7 +12,7 @@
   "hardwareWallets": false,
   "walletCreateOnError": true,
   "walletReload": false,
-  "walletTradePages": false,
+  "walletTradePages": true,
   "walletFiatValues": false,
   "walletCustomFee": false,
   "walletBtcAmount": false,
