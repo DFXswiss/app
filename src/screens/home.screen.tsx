@@ -294,8 +294,7 @@ function HomeScreenContent(): JSX.Element {
 
       default:
         // A screen that asked to be returned to (for example the guard of /sell) wins over the page's service.
-        const path =
-          loginTarget(redirectPath ?? pageTarget, pathname) ?? (session?.address ? '/account' : undefined);
+        const path = loginTarget(redirectPath ?? pageTarget, pathname) ?? (session?.address ? '/account' : undefined);
         path && navigate(path);
         break;
     }
