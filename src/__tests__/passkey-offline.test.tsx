@@ -64,12 +64,18 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
 }));
+// The receive and send pages stand in as plain panels: their camera and QR code are not what these cases test.
+jest.mock('../components/home/wallet/passkey-transfer', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-transfer'),
+  PasskeySendPanel: () => <div data-testid="send-panel" />,
+  PasskeyReceivePanel: () => <div data-testid="receive-panel" />,
+}));
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-reload'),
   keepWalletDisplay: (...args: unknown[]) => mockKeepDisplay(...args),
 }));
 
-import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { RECEIVE_MISMATCH } from '../components/home/wallet/passkey-bitcoin';
@@ -390,7 +396,16 @@ describe('PasskeyDesk offline', () => {
     mockGetPriceHistory.mockResolvedValue([]);
     mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency)));
     mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
-      Promise.resolve({ currency, period, state: 'synced', testValue: true, points: [{ time: 1, value: 12 }] }),
+      Promise.resolve({
+        currency,
+        period,
+        state: 'synced',
+        syncedAt: '2026-12-07T12:00:00.000Z',
+        pricesSyncedAt: '2026-12-07T12:00:00.000Z',
+        pricesStale: false,
+        testValue: true,
+        points: [{ time: 1, value: 12 }],
+      }),
     );
     mockGetAssets.mockResolvedValue(REGISTRY);
     mockClient.bitcoinSend.mockImplementation(() => ({ receiveAccount: () => mockGetAccount() }));
@@ -415,6 +430,8 @@ describe('PasskeyDesk offline', () => {
   it('keeps what it shows after a sync, without the session token, and replaces it on the next answer', async () => {
     const session = open();
     await renderDesk();
+    // The total comes with the chart answer, after the account answer.
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
     const kept = getWalletDisplay();
     expect(kept?.token).toBe('wallet-token');
     expect(kept?.display).toEqual({
@@ -451,6 +468,7 @@ describe('PasskeyDesk offline', () => {
   it('shows the last synced state read-only when the connection drops, and loads again when it is back', async () => {
     open();
     await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
     const writes = mockKeepDisplay.mock.calls.length;
     const loads = mockGetConfig.mock.calls.length;
     now.mockReturnValue(SYNCED + 60_000);
@@ -479,15 +497,15 @@ describe('PasskeyDesk offline', () => {
     expect(mockGetConfig.mock.calls.length).toBe(loads);
 
     setOnline(true);
-    await act(async () => undefined);
+    await waitFor(() => expect(getWalletDisplay()?.display.syncedAt).toBe(SYNCED + 60_000));
     expect(mockGetConfig.mock.calls.length).toBe(loads + 1);
     expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
-    expect(getWalletDisplay()?.display.syncedAt).toBe(SYNCED + 60_000);
   });
 
   it('shows the offline view on every wallet page', async () => {
     open();
     await renderDesk('/wallet/send');
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
     setOnline(false);
     expect(screen.getByTestId('passkey-offline-desk')).toBeInTheDocument();
   });
@@ -499,12 +517,11 @@ describe('PasskeyDesk offline', () => {
     // A reload of the wallet (back online) that does not reach wallet-api.
     setOnline(false);
     setOnline(true);
-    await act(async () => undefined);
-    expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());
+    await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
 
     mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
     await click('Try again');
-    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument());
     expect(screen.getByText('Received Bitcoin')).toBeInTheDocument();
   });
 
@@ -530,6 +547,7 @@ describe('PasskeyDesk offline', () => {
   it('signs out of the offline view: the wallet locks and the copy goes', async () => {
     open();
     await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
     setOnline(false);
     await click('Sign out');
     expect(getOpenPasskey()).toBeUndefined();
@@ -561,13 +579,13 @@ describe('PasskeyDesk offline', () => {
     mockGetAccount.mockImplementation(() => Promise.resolve(accountAnswer({ historyComplete: false })));
     open();
     await renderDesk();
-    expect(getWalletDisplay()?.display.history?.truncated).toBe(true);
+    await waitFor(() => expect(getWalletDisplay()?.display.history?.truncated).toBe(true));
 
     setOpenPasskey(undefined);
     const { historyComplete: _dropped, ...answer } = accountAnswer();
     mockGetAccount.mockImplementation(() => Promise.resolve(answer));
     open({ token: 'second-token' });
-    await act(async () => undefined);
+    await waitFor(() => expect(getWalletDisplay()?.token).toBe('second-token'));
     expect(getWalletDisplay()?.display.history?.truncated).toBe(false);
   });
 
@@ -588,6 +606,7 @@ describe('PasskeyDesk offline', () => {
     mockGetConfig.mockResolvedValue({ families: { bitcoin: false, evm: true, spark: false } });
     open();
     await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
     expect(getWalletDisplay()?.display).toMatchObject({ bitcoin: undefined, history: undefined, total: undefined });
     setOnline(false);
     await click('Show wallet');
@@ -598,7 +617,7 @@ describe('PasskeyDesk offline', () => {
     FeatureFlags.walletPortfolio = true;
     open();
     await renderDesk();
-    await act(async () => undefined);
+    await waitFor(() => expect(getWalletDisplay()?.display.assets).toHaveLength(1));
     const kept = getWalletDisplay()?.display as WalletDisplay;
     expect(kept.total).toBe(1200);
     expect(kept.bitcoin).toBeUndefined();
@@ -613,7 +632,7 @@ describe('PasskeyDesk offline', () => {
     mockGetAssets.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
     open();
     await renderDesk();
-    await act(async () => undefined);
+    await waitFor(() => expect(getWalletDisplay()?.display.bitcoin?.sats).toBe('15000'));
     const kept = getWalletDisplay()?.display as WalletDisplay;
     expect(kept.total).toBeUndefined();
     expect(kept.assets).toBeUndefined();
