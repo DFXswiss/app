@@ -683,12 +683,15 @@ export default function PasskeyDesk({
   // Switch walletDataCentral: the display currency of the account as wallet-api stores it (GET /v1/wallet/settings, its
   // feature walletSettings), read once per session. Until it answers, and when it cannot (403 WalletFeatureDisabled
   // while wallet-api has the feature off, or any other failure), the desk shows CHF; a choice made meanwhile wins over a
-  // later answer. Off, nothing is asked.
+  // later answer. Another session (another account, the desk is not remounted) starts from CHF again, never with the
+  // currency of the account before, and a choice or a save answer of that account no longer counts. Off, nothing is
+  // asked.
   useEffect(() => {
     const session = getOpenPasskey();
     if (!FeatureFlags.walletDataCentral || !session) return;
     settingsOff.current = false;
-    const choice = currencyChoice.current;
+    setCurrentSymbol('CHF');
+    const choice = ++currencyChoice.current;
     let current = true;
     createWalletClient()
       .walletSettings(session)
@@ -710,7 +713,8 @@ export default function PasskeyDesk({
   // A new display currency. Switch walletDataCentral off: kept on this device as before. On: shown at once and saved on
   // wallet-api (POST /v1/wallet/settings), whose answer is shown if no newer choice came meanwhile. A save that fails
   // keeps the choice for this tab only, as does every choice while wallet-api has walletSettings off: it is display
-  // only, and the next session shows what wallet-api stored.
+  // only, and the next session shows what wallet-api stored. An answer that arrives after its session was replaced or
+  // the desk closed changes nothing.
   function chooseCurrency(symbol: WalletCurrency, session: OpenPasskey): void {
     setCurrentSymbol(symbol);
     if (!FeatureFlags.walletDataCentral) {
@@ -723,12 +727,12 @@ export default function PasskeyDesk({
       .saveWalletSettings(session, symbol)
       .then(
         (settings) => {
-          if (mounted.current && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
+          if (isLive(session) && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
             setCurrentSymbol(settings.currency);
           }
         },
         (error: unknown) => {
-          if (portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
+          if (isLive(session) && portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
         },
       );
   }

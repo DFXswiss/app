@@ -4530,6 +4530,46 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
     expect(mockSaveWalletSettings).toHaveBeenCalledWith({ currency: 'EUR' });
   });
 
+  it('starts another account from CHF and lets no late answer of the account before change it', async () => {
+    const saving = deferred<unknown>();
+    mockGetWalletSettings.mockResolvedValueOnce({ currency: 'EUR' }).mockRejectedValueOnce(new Error('offline'));
+    mockSaveWalletSettings.mockReturnValueOnce(saving.promise);
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('10.50 €'));
+    await click('Settings');
+    await click('USD', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+
+    // Account B takes over the same desk; its settings read fails.
+    await act(async () => {
+      open(ring(), { token: 'account-b' });
+    });
+    expect(mockGetWalletSettings).toHaveBeenLastCalledWith('account-b');
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    // The save of account A answers late: B still shows CHF.
+    await act(async () => saving.resolve({ currency: 'USD' }));
+    expect(totalButton()).toHaveTextContent('12.00 CHF');
+  });
+
+  it('lets a late refusal of the account before not stop the next account from saving', async () => {
+    const saving = deferred<unknown>();
+    mockSaveWalletSettings.mockReturnValueOnce(saving.promise);
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click('EUR', settingsDialog());
+    await act(async () => {
+      open(ring(), { token: 'account-b' });
+    });
+    await act(async () => saving.reject({ code: 'WalletFeatureDisabled' }));
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await click('Settings');
+    await click('USD', settingsDialog());
+    expect(mockSaveWalletSettings).toHaveBeenLastCalledWith({ currency: 'USD' });
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+  });
+
   it('drops a save answer that arrives after the desk closed', async () => {
     const saving = deferred<unknown>();
     mockSaveWalletSettings.mockReturnValue(saving.promise);
