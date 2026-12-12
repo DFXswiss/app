@@ -44,7 +44,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { KeyboardEvent, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
@@ -56,6 +56,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWalletContext } from 'src/contexts/wallet.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useBlockchain } from 'src/hooks/blockchain.hook';
+import { useCountryField } from 'src/hooks/country-field.hook';
 import { useAddressGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
@@ -487,7 +488,12 @@ export default function PaymentRoutesScreen(): JSX.Element {
                 const linkConfig = { ...userPaymentLinksConfig, ...removeNullFields(link.config) };
 
                 return (
-                  <div key={link.id} ref={(el) => paymentLinkRefs.current && (paymentLinkRefs.current[link.id] = el)}>
+                  <div
+                    key={link.id}
+                    ref={(el) => {
+                      paymentLinkRefs.current[link.id] = el;
+                    }}
+                  >
                     <StyledCollapsible
                       full
                       isExpanded={expandedPaymentLinkId ? expandedPaymentLinkId === link.id : undefined}
@@ -918,6 +924,7 @@ function PaymentLinkForm({
   const { rootRef } = useLayoutContext();
   const { paymentRoutes, paymentLinks } = usePaymentRoutesContext();
   const { allowedCountries, translate, translateError } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
   const { createPaymentLink, createPaymentLinkPayment, updatePaymentLink, userPaymentLinksConfig } =
     usePaymentRoutesContext();
 
@@ -1237,10 +1244,7 @@ function PaymentLinkForm({
                 autocomplete="country"
                 label={translate('screens/kyc', 'Country')}
                 placeholder={translate('general/actions', 'Select') + '...'}
-                items={allowedCountries ?? []}
-                labelFunc={(item) => item.name}
-                filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-                matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+                {...countryField}
                 smallLabel
               />
               <StyledInput

@@ -585,6 +585,20 @@ describe('KycScreen address change', () => {
     expect(screen.getByTestId('address.country-match-empty')).toHaveTextContent('false');
   });
 
+  it('names the missing fields when Next is clicked', async () => {
+    await renderStep('AddressChange');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    expect(screen.queryByText('error:required')).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    });
+
+    expect((await screen.findAllByText('error:required', undefined, { timeout: 10000 })).length).toBeGreaterThan(0);
+    expect(screen.getByRole('alert')).toHaveTextContent('Please complete the marked fields.');
+    expect(mockSetAddressChangeData).not.toHaveBeenCalled();
+  });
+
   it('accepts empty and supported files and rejects an unsupported file type', async () => {
     await renderStep('AddressChange');
     const fileRule = mockCreatedRules[mockCreatedRules.length - 1].file.validate;

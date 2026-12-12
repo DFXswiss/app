@@ -342,11 +342,13 @@ test.describe('SEPA + misc e2e', () => {
     await expect(page.getByText('Booking date', { exact: true })).toBeVisible();
     await expect(page.getByText('Account IBAN', { exact: true })).toBeVisible();
     await expect(page.getByText('Remittance info', { exact: true })).toBeVisible();
+    // The button stays enabled and focusable; an empty form shows no hint until the first submit attempt.
     await expect(page.getByRole('button', { name: 'Upload' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Upload' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Upload' })).toBeEnabled();
+    await expect(page.getByText('Please complete the marked fields.', { exact: true })).toHaveCount(0);
   });
 
-  test('/sepa/manual invalid IBAN keeps Upload disabled', async ({ page }) => {
+  test('/sepa/manual invalid IBAN names the reason on Upload and sends nothing', async ({ page }) => {
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/sepa/manual', jwt);
 
@@ -355,8 +357,14 @@ test.describe('SEPA + misc e2e', () => {
       counterpartyIban: 'ALSO-INVALID',
     });
 
-    // Validations.Iban on accountIban + iban — submit must stay disabled.
-    await expect(page.getByRole('button', { name: 'Upload' })).toBeDisabled();
+    // Validations.Iban on accountIban + iban: the click validates and names the reason, no POST /bankTx is made.
+    const uploads: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().includes('/bankTx')) uploads.push(request.url());
+    });
+    await page.getByRole('button', { name: 'Upload' }).click();
+    await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    expect(uploads).toEqual([]);
   });
 
   test('/sepa/manual valid form upload stores bank_tx', async ({ page }) => {

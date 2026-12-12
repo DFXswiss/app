@@ -229,6 +229,7 @@ jest.mock('@dfx.swiss/react-components', () => {
     label,
     items,
     labelFunc,
+    matchFunc,
     disabled,
     forceEnable,
     placeholder,
@@ -248,6 +249,17 @@ jest.mock('@dfx.swiss/react-components', () => {
           'div',
           { 'data-testid': `${name}-search-dropdown` },
           label ? React.createElement('label', null, label) : null,
+          // Mirrors the text input of the real component: a typed or autofilled text selects the one item that
+          // matchFunc accepts, and leaves the value unchanged otherwise.
+          React.createElement('input', {
+            'data-testid': `${name}-search`,
+            autoComplete: 'country',
+            disabled: isDisabled,
+            onChange: (e: any) => {
+              const matches = (items ?? []).filter((item: any) => matchFunc?.(item, e.target.value));
+              if (matches.length === 1) onChange(matches[0]);
+            },
+          }),
           React.createElement(
             'button',
             {
@@ -436,8 +448,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import TransactionScreen from '../screens/transaction.screen';
 
-const COUNTRY_CH = { symbol: 'CH', name: 'Switzerland' };
-const COUNTRY_DE = { symbol: 'DE', name: 'Germany' };
+// GET /v1/country also answers the native name and the ISO alpha-3 code.
+const COUNTRY_CH = { symbol: 'CH', symbol3: 'CHE', name: 'Switzerland', foreignName: 'Schweiz' };
+const COUNTRY_DE = { symbol: 'DE', symbol3: 'DEU', name: 'Germany', foreignName: 'Deutschland' };
 
 const BANK_IBAN_DE = 'DE89370400440532013000';
 const BANK_IBAN_CH = 'CH9300762011623852957';
@@ -523,7 +536,7 @@ async function fillBankCreditorFields(options?: { houseNumber?: string; name?: s
   changeAndBlur('creditorHouseNumber', houseNumber);
   changeAndBlur('creditorZip', '8000');
   changeAndBlur('creditorCity', 'Zurich');
-  selectDropdownOption('creditorCountry', 0);
+  selectDropdownOption('creditorCountry', 1);
 
   await waitFor(() => {
     expect(screen.getByTestId('creditorCountry-trigger')).toHaveTextContent('Switzerland');
@@ -539,10 +552,13 @@ async function fillBankRefundForm(options?: { ibanIndex?: number; houseNumber?: 
   await fillBankCreditorFields(options);
 }
 
-async function waitForSubmitEnabled(label: string | RegExp = /refund/i) {
+// The submit button is always enabled (it validates on click); before submitting, wait until the filled form shows no
+// field error and no hint, and the button is not busy.
+async function waitForCompleteForm(label: string | RegExp = /refund/i) {
   await waitFor(() => {
-    const btn = screen.getByRole('button', { name: label });
-    expect(btn).not.toBeDisabled();
+    expect(screen.queryByText('required')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: label })).toBeEnabled();
   });
 }
 
@@ -772,7 +788,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm({ ibanIndex: 0, houseNumber: '12', name: 'Jane Doe' });
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -801,7 +817,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm({ houseNumber: '' });
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -843,8 +859,8 @@ describe('TransactionRefund onSubmit', () => {
     changeAndBlur('creditorHouseNumber', '3');
     changeAndBlur('creditorZip', '8001');
     changeAndBlur('creditorCity', 'Bern');
-    selectDropdownOption('creditorCountry', 0);
-    await waitForSubmitEnabled('Confirm refund');
+    selectDropdownOption('creditorCountry', 1);
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -879,7 +895,7 @@ describe('TransactionRefund onSubmit', () => {
 
     expect(screen.getByTestId('creditorName')).toBeInTheDocument();
     await fillBankCreditorFields({ name: 'Fallback Name' });
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -905,7 +921,7 @@ describe('TransactionRefund onSubmit', () => {
     expect(screen.queryByTestId('creditorName')).not.toBeInTheDocument();
     expect(screen.queryByTestId('creditorStreet')).not.toBeInTheDocument();
 
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
     });
@@ -935,7 +951,7 @@ describe('TransactionRefund onSubmit', () => {
 
     expect(screen.getByRole('button', { name: 'Request refund' })).toBeInTheDocument();
     changeAndBlur('refundAddress', '0xcrypto2');
-    await waitForSubmitEnabled('Request refund');
+    await waitForCompleteForm('Request refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Request refund' }));
@@ -960,7 +976,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -985,7 +1001,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1023,7 +1039,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     async function submit(expectedText: string) {
       await act(async () => {
@@ -1056,7 +1072,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1076,7 +1092,7 @@ describe('TransactionRefund onSubmit', () => {
     renderRefund();
     await waitForRefundFormLoaded();
     await fillBankRefundForm();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1363,7 +1379,7 @@ describe('TransactionRefund logged-in list path', () => {
     expect(mockGetTransactionRefund).toHaveBeenCalledWith(42);
     expect(mockGetGuestRefund).not.toHaveBeenCalled();
 
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
     });
@@ -1396,7 +1412,7 @@ describe('TransactionRefund guest uid path', () => {
     expect(mockGetTransactionRefund).not.toHaveBeenCalled();
 
     await fillBankCreditorFields();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1430,7 +1446,7 @@ describe('TransactionRefund guest uid path', () => {
     expect(screen.queryByTestId('address-dropdown')).not.toBeInTheDocument();
 
     changeAndBlur('refundAddress', '0xabc');
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1461,7 +1477,7 @@ describe('TransactionRefund guest uid path', () => {
     expect(screen.queryByTestId('iban-dropdown')).not.toBeInTheDocument();
 
     await fillBankCreditorFields();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
@@ -1492,11 +1508,93 @@ describe('TransactionRefund guest uid path', () => {
     mockIsLoggedIn = false;
     await act(async () => resolveRefund?.(makeRefund()));
     await waitForRefundFormLoaded();
-    await waitForSubmitEnabled('Confirm refund');
+    await waitForCompleteForm('Confirm refund');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
 
     expect(mockSetTransactionRefundTarget).not.toHaveBeenCalled();
     expect(mockSetGuestRefund).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalledWith('/tx/T123');
+  });
+});
+
+describe('TransactionRefund country autofill', () => {
+  // A browser fills the country field with the name in its own language: the value is set without focus and only a
+  // change event follows.
+  function autofillCountry(text: string) {
+    fireEvent.change(screen.getByTestId('creditorCountry-search'), { target: { value: text } });
+  }
+
+  async function fillAddressWithoutCountry() {
+    changeAndBlur('iban', BANK_IBAN_DE);
+    changeAndBlur('creditorName', 'Jane Doe');
+    changeAndBlur('creditorStreet', 'Main Street');
+    changeAndBlur('creditorHouseNumber', '12');
+    changeAndBlur('creditorZip', '8000');
+    changeAndBlur('creditorCity', 'Zurich');
+  }
+
+  beforeEach(() => {
+    mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
+    mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined, bankDetails: undefined }));
+  });
+
+  it.each(['Schweiz', 'Suisse', 'Svizzera', ' switzerland ', 'CHE'])(
+    'selects Switzerland for the autofilled text %p and submits the country code',
+    async (text) => {
+      renderRefund();
+      await waitForRefundFormLoaded();
+      await fillAddressWithoutCountry();
+
+      autofillCountry(text);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('creditorCountry-trigger')).toHaveTextContent('Switzerland');
+      });
+      await waitForCompleteForm('Confirm refund');
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
+      });
+
+      await waitFor(() => {
+        expect(mockSetGuestRefund).toHaveBeenCalledWith(
+          'T123',
+          ACTION_SECRET,
+          expect.objectContaining({ creditorData: expect.objectContaining({ country: 'CH' }) }),
+        );
+      });
+    },
+  );
+
+  it('keeps an unknown country empty and names the reason when the enabled button is clicked', async () => {
+    renderRefund();
+    await waitForRefundFormLoaded();
+    await fillAddressWithoutCountry();
+
+    autofillCountry('Schwei');
+
+    // the button stays enabled and focusable; the click validates instead of sending
+    const button = screen.getByRole('button', { name: 'Confirm refund' });
+    expect(button).toBeEnabled();
+    expect(screen.getByTestId('creditorCountry-trigger')).toHaveTextContent('Select...');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('creditorCountry-search-dropdown')).toHaveTextContent('required');
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Please complete the marked fields.');
+    expect(mockSetGuestRefund).not.toHaveBeenCalled();
+
+    // choosing the country removes the hint and sends the refund
+    autofillCountry('Schweiz');
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(mockSetGuestRefund).toHaveBeenCalled());
   });
 });

@@ -47,16 +47,18 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation, useParams } from 'react-router-dom';
 import CoinTracking from 'src/components/cointracking';
+import { SubmitReason } from 'src/components/submit-reason';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { ErrorHint } from '../components/error-hint';
 import { PaymentFailureReasons, PaymentMethodLabels, toPaymentStateLabel } from '../config/labels';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useBlockchain } from '../hooks/blockchain.hook';
+import { useCountryField } from '../hooks/country-field.hook';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
@@ -332,12 +334,13 @@ interface TransactionRefundProps {
 function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JSX.Element {
   const { state } = useLocation();
   const { navigate } = useNavigation();
-  const { translate, allowedCountries } = useSettingsContext();
+  const { translate, translateError, allowedCountries } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
   const { rootRef } = useLayoutContext();
   const { isLoggedIn } = useSessionContext();
   const { getTransactionByUid, getTransactionRefund, setTransactionRefundTarget } = useTransaction();
   const { getRefund, setRefund } = useTransactionGuest();
-  const refetchTimeout = useRef<ReturnType<typeof setTimeout> | undefined>();
+  const refetchTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const [isLoading, setIsLoading] = useState(false);
   const [refundDetails, setRefundDetails] = useState<RefundDetails>();
@@ -351,7 +354,7 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
   const {
     control,
     handleSubmit,
-    formState: { errors, isValid },
+    formState: { errors, isSubmitted },
   } = useForm<FormData>({ mode: 'onTouched', defaultValues: { iban: state?.newIban } });
 
   useEffect(() => {
@@ -531,7 +534,7 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
           </StyledDataTableRow>
         )}
       </StyledDataTable>
-      <Form control={control} rules={rules} errors={errors}>
+      <Form control={control} rules={rules} errors={errors} translate={translateError}>
         <StyledVerticalStack gap={6} full>
           {!refundDetails.refundTarget && !isBuy && (
             <StyledInput
@@ -606,15 +609,13 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
                 autocomplete="country"
                 label={translate('screens/kyc', 'Country')}
                 placeholder={translate('general/actions', 'Select') + '...'}
-                items={allowedCountries ?? []}
-                labelFunc={(item) => item.name}
-                filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-                matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+                {...countryField}
                 smallLabel
               />
             </>
           )}
           {localError && <p className="text-dfxRed-100 text-center">{localError}</p>}
+          <SubmitReason isSubmitted={isSubmitted} errors={errors} />
           <StyledButton
             className="dfx-wallet-danger"
             type="submit"
@@ -624,7 +625,6 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
             )}
             onClick={handleSubmit((data) => onSubmit(data))}
             width={StyledButtonWidth.FULL}
-            disabled={!isValid}
             isLoading={isLoading}
           />
         </StyledVerticalStack>
