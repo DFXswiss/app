@@ -6,10 +6,11 @@ import {
   PAYMENT_REFUSED,
   paymentFailure,
   paymentRefusal,
+  refusalDetail,
   submitFailureCode,
   walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
-import { PASSKEY_GENERIC_ERROR } from '../components/home/wallet/passkey-host';
+import { PASSKEY_ERROR_FALLBACK } from '../components/home/wallet/passkey-error-text';
 
 // A BitcoinSubmitError of the package: its code, and wallet-api's refusal when wallet-api sent one.
 function submitError(code: string, refusal?: unknown): Error {
@@ -31,6 +32,21 @@ describe('passkey submit failure', () => {
     expect(submitFailureCode(null)).toBeUndefined();
     expect(submitFailureCode(undefined)).toBeUndefined();
     expect(submitFailureCode('submit-unknown')).toBeUndefined();
+  });
+
+  it("names the reason of a refused submit by the text of wallet-api's code, never its raw message", () => {
+    const refused = (cause: unknown) => Object.assign(new Error('wallet-api refused the transaction'), { cause });
+    const coded = (code: string, statusCode: number) => Object.assign(new Error(code), { statusCode, code });
+    expect(refusalDetail(refused(coded('PrepareExpired', 410)))).toBe(
+      'This payment has expired. Nothing was sent. Please start it again.',
+    );
+    expect(refusalDetail(refused(coded('TransactionInvalid', 400)))).toBeUndefined();
+    expect(refusalDetail(refused(new Error('PrepareExpired')))).toBeUndefined();
+    expect(refusalDetail(refused(new Error('  ')))).toBeUndefined();
+    expect(refusalDetail(refused('PrepareExpired'))).toBeUndefined();
+    expect(refusalDetail(new Error('no cause'))).toBeUndefined();
+    expect(refusalDetail(null)).toBeUndefined();
+    expect(refusalDetail('refused')).toBeUndefined();
   });
 
   it("reads wallet-api's refusal from a submit error or from a refused request, only with both fields", () => {
@@ -72,7 +88,7 @@ describe('passkey submit failure', () => {
       text: 'Expired.',
       retry: false,
     });
-    // A code outside wallet-api's catalog (for example 401 SessionInvalid): the generic text, no retry.
+    // A code outside wallet-api's catalog (for example 401 SessionInvalid): the refused title, no retry.
     expect(paymentFailure(submitError('submit-refused'))).toEqual({ text: PAYMENT_REFUSED, retry: false });
   });
 
@@ -83,13 +99,13 @@ describe('passkey submit failure', () => {
     });
   });
 
-  it('shows no code: an API answer without a sentence gets the generic text, an error of this device its message', () => {
-    expect(paymentFailure(apiAnswer({ code: 'BadRequest' }))).toEqual({ text: PASSKEY_GENERIC_ERROR, retry: false });
+  it('shows no code: an answer without a sentence gets the text of its code, an error of this device its own text', () => {
+    expect(paymentFailure(apiAnswer({ code: 'BadRequest' }))).toEqual({ text: PASSKEY_ERROR_FALLBACK, retry: false });
     expect(paymentFailure(new Error('Open your passkey wallet first.'))).toEqual({
       text: 'Open your passkey wallet first.',
       retry: false,
     });
-    expect(paymentFailure(null)).toEqual({ text: PASSKEY_GENERIC_ERROR, retry: false });
+    expect(paymentFailure(null)).toEqual({ text: PASSKEY_ERROR_FALLBACK, retry: false });
   });
 
   it("reads the text of a refused request that is no payment from wallet-api's sentence, never its code", () => {
@@ -97,7 +113,7 @@ describe('passkey submit failure', () => {
     expect(walletAnswerText(apiAnswer({ code: 'AccountRateLimited', userMessage: sentence, retryable: true }))).toBe(
       sentence,
     );
-    expect(walletAnswerText(apiAnswer({ code: 'BadRequest' }))).toBe(PASSKEY_GENERIC_ERROR);
+    expect(walletAnswerText(apiAnswer({ code: 'BadRequest' }))).toBe(PASSKEY_ERROR_FALLBACK);
     expect(walletAnswerText(new Error('Open your passkey wallet first.'))).toBe('Open your passkey wallet first.');
   });
 });

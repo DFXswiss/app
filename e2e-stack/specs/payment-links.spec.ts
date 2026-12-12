@@ -140,9 +140,21 @@ async function recordForeignRequests(page: Page): Promise<string[]> {
   return seen;
 }
 
-/** Wait until the app has left a loading spinner (best-effort) and pathname is stable. */
-async function waitForPublicPath(page: Page, expectedPath: string, timeout = 20000): Promise<void> {
-  await page.waitForLoadState('networkidle');
+/**
+ * Wait until the app has left a loading spinner (best-effort) and pathname is stable.
+ *
+ * `pendingQuote`: the page shows a payment with a quote. PaymentLinkProvider then waits for the payment with
+ * GET /v1/lnurlp/wait/<payment> (payment-link.context.tsx, waitPayment), which the API holds open for up to 60 s, so
+ * networkidle cannot come before that hold ends, which uses up a test's default 60 s timeout. Such a page waits for its
+ * load event instead.
+ */
+async function waitForPublicPath(
+  page: Page,
+  expectedPath: string,
+  timeout = 20000,
+  { pendingQuote = false }: { pendingQuote?: boolean } = {},
+): Promise<void> {
+  await page.waitForLoadState(pendingQuote ? 'load' : 'networkidle');
   const spinner = page.locator('[role="status"], .animate-spin').first();
   if ((await spinner.count()) > 0) {
     await spinner.waitFor({ state: 'detached', timeout: 15000 }).catch(() => {
@@ -383,7 +395,7 @@ test.describe('Payment links: EVM payment to the own address of the quote', () =
     const link = await payableLink('pl-p2a', ['OpenCryptoPay', 'PayToAddress']);
 
     await page.goto(`/pl?lightning=${encodeURIComponent(link.lightning)}`);
-    await waitForPublicPath(page, '/pl');
+    await waitForPublicPath(page, '/pl', undefined, { pendingQuote: true });
 
     const details = page.waitForResponse(
       (response) => response.url().includes('/v1/lnurlp/cb/') && response.url().includes('method=Ethereum'),
@@ -1116,7 +1128,7 @@ test.describe('Payment links / routes / invoice', () => {
       (response) => response.url().includes('/paymentLink/payment') && response.request().method() === 'GET',
     );
     await page.goto(`/pl?routeId=${pl.routeId}&externalId=${encodeURIComponent(externalId)}&amount=22&currency=CHF`);
-    await waitForPublicPath(page, '/pl');
+    await waitForPublicPath(page, '/pl', undefined, { pendingQuote: true });
 
     // The answer this case is about, not any refusal: PaymentLinkService.createPayRequest finds the
     // link and its pending payment and builds a quote with the Lightning BTC amount it requires
@@ -1161,7 +1173,7 @@ test.describe('Payment links / routes / invoice', () => {
       (response) => response.url().includes('/lnurlp/') && response.request().method() === 'GET',
     );
     await page.goto(`/pl?lightning=${encodeURIComponent(dto.lnurl)}`);
-    await waitForPublicPath(page, '/pl');
+    await waitForPublicPath(page, '/pl', undefined, { pendingQuote: true });
 
     // GET /lnurlp/:id of a payment link answers with the quote of its pending payment.
     const payResponse = await payRequest;
