@@ -20,11 +20,14 @@ import { credentialBytes } from './passkey-bytes';
 import {
   browserStorage,
   credentialCacheStorageKey,
+  dropLegacyArchives,
   dropLegacyCredentialEntries,
   moveCredentialEntries,
 } from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
+import { forgetWalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
+import { forgetWalletLabels } from './passkey-wallet-labels';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
 // What WalletApiAuth.login() and register() hand back (WalletApiAuthResult). Taking the session fields
@@ -84,9 +87,42 @@ export interface BitcoinSubmitFailure {
 
 // wallet-api sits behind front-api at <api>/v1/wallet/*. The client carries no DFX customer token:
 // WalletApi keeps the wallet session token itself and sends nothing on the public routes.
+// The one DfxHttpClient of the wallet, on the versioned DFX API URL (wallet-api sits below <api>/v1/wallet/).
+function walletHttp() {
+  return new DfxHttpClient({ apiUrl: `${Api.url.replace(/\/$/, '')}/${Api.version}` });
+}
+
 export function createWalletApi(): WalletApi {
-  const http = new DfxHttpClient({ apiUrl: `${Api.url.replace(/\/$/, '')}/${Api.version}` });
-  return new WalletApi(http);
+  return new WalletApi(walletHttp());
+}
+
+// The display currency of the account (wallet-api feature walletSettings): CHF, EUR or USD, CHF until it is changed.
+export interface WalletDataSettings {
+  currency: string;
+}
+
+// One request of a wallet-api route of the switch walletDataCentral, with the wallet session token.
+type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown };
+
+// The wallet-api routes of the switch walletDataCentral (DFXswiss/wallet-api#145) for which the pinned @dfx.swiss/core
+// has no WalletApi method yet; DFXswiss/packages#334 adds `walletSettings`, `saveWalletSettings` and `renameWallet`.
+// Until a release of it is pinned they go through the same DfxHttpClient on the same versioned URL that WalletApi uses,
+// with the wallet session token and only below `wallet/` (a declared deviation of the wallet client rule in the pull
+// request); then they move to those WalletApi methods and this goes away.
+//   GET  wallet/settings              -> { currency }   403 WalletFeatureDisabled, 429 WalletSettingsRateLimited
+//   POST wallet/settings { currency } -> { currency }   400 CurrencyInvalid
+//   POST wallet/wallets/:id/name { name: string | null } -> the wallet   400 WalletNameInvalid, 404 WalletNotFound,
+//        409 WalletNameNotSupported, 403 WalletFeatureDisabled
+export function walletDataRoutes() {
+  const http = walletHttp();
+  const call = <T>(token: string, request: WalletDataRequest): Promise<T> => http.request<T>({ ...request, token });
+  return {
+    settings: (token: string) => call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'GET' }),
+    saveSettings: (token: string, currency: string) =>
+      call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'POST', data: { currency } }),
+    rename: (token: string, id: string, name: string | null) =>
+      call<unknown>(token, { url: `wallet/wallets/${encodeURIComponent(id)}/name`, method: 'POST', data: { name } }),
+  };
 }
 
 // What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,
@@ -120,8 +156,20 @@ export function createWalletClient() {
       credentialCacheStorageKey(cachePrefix, rpId),
     );
   }
-  // Entries the earlier backend-passkey app left under the same key break registration; they go first.
-  dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId));
+  // Switch walletDataCentral (owner decision of 2026-12-12): wallet names and the display currency live on wallet-api,
+  // and the archived copies of the earlier app's passkey entries are not kept. Every wallet screen builds its client
+  // here before it reads anything, so what an earlier build kept on this device is deleted first, not uploaded: the
+  // names of watch-only wallets, the display currency and every `<credential key>.legacy-<timestamp>` copy. Off,
+  // everything stays as it was.
+  const dataCentral = FeatureFlags.walletDataCentral;
+  if (dataCentral) {
+    forgetWalletLabels();
+    forgetWalletCurrency();
+    dropLegacyArchives(browserStorage(), CREDENTIAL_CACHE_PREFIX);
+  }
+  // Entries the earlier backend-passkey app left under the same key break registration; they go first. With the switch
+  // on they are dropped without a copy.
+  dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId), Date.now, !dataCentral);
   const cache = new CredentialCache(undefined, cachePrefix, rpId);
   const ceremonies = new PasskeyCeremonies(env);
   const auth = new WalletApiAuth({ api, ceremonies, env, cache });
@@ -287,6 +335,12 @@ export function createWalletClient() {
     bitcoinSend: (session: OpenPasskey, keys: KeyRing) => new BitcoinSend({ api, keys, token: session.token }),
     // Signs out: wallet-api ends this session, so its token is refused from then on.
     logout: (session: OpenPasskey) => api.logout(session.token),
+    // Switch walletDataCentral: the account's display currency and the names of watch-only wallets on wallet-api.
+    walletSettings: (session: OpenPasskey) => walletDataRoutes().settings(session.token),
+    saveWalletSettings: (session: OpenPasskey, currency: string) =>
+      walletDataRoutes().saveSettings(session.token, currency),
+    renameWallet: (session: OpenPasskey, walletId: string, name: string | null) =>
+      walletDataRoutes().rename(session.token, walletId, name),
     // The balance of one further wallet of the list, as wallet-api answers it for that wallet (`importId`).
     walletAccount: (session: OpenPasskey, walletId: string) => {
       const wallet: WalletSelector = { importId: walletId };
