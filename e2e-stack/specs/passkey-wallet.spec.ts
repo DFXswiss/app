@@ -1463,7 +1463,8 @@ test.describe('Passkey wallet through an invitation link', () => {
 // the sell (the stack seeds EVM deposits only and has no regtest node in the DFX API), and the IBAN added through the
 // API before a reload, so the session loads it. The sell cases need an API whose loc environment sells BitcoinRegtest
 // (DFXswiss/backend#6889). The case of the notices closes regtest BTC for buy and sell through the API's own admin
-// endpoint (which empties its asset cache) and opens it again afterwards; the harness runs serially.
+// endpoint (which empties its asset cache, DFXswiss/backend#6890) and opens it again afterwards; the harness runs
+// serially.
 test.describe('Passkey wallet: own buy and sell pages', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -1547,7 +1548,10 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     return assets.find((asset) => asset.blockchain === 'BitcoinRegtest' && asset.name === 'BTC');
   }
 
-  /** Sets buy and sell of regtest BTC through the API's admin endpoint, which also empties the API's asset cache. */
+  /**
+   * Sets buy and sell of regtest BTC through the API's admin endpoint, which also empties the API's asset cache
+   * (DFXswiss/backend#6890), so the next asset list shows the new flags at once.
+   */
   async function setRegtestBtc(jwt: string, id: number, flags: { buyable: boolean; sellable: boolean }): Promise<void> {
     await apiPut(`asset/${id}`, flags, { jwt });
   }

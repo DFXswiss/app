@@ -1103,7 +1103,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   before it), or that the kept payment survives a reload (it lives in tab memory only, by design). The sell cases
   need an API whose loc environment sells BitcoinRegtest (`sellBlockchains.BitcoinRegtest`, DFXswiss/backend#6889).
   One more case plants a closed chain: an Admin session of the harness sets regtest BTC not buyable and not sellable
-  through `PUT /v1/asset/:id` (the API's own write path, which empties its asset cache), and puts back the stored
+  through `PUT /v1/asset/:id` (the API's own write path, which empties its asset cache, DFXswiss/backend#6890),
+  and puts back the stored
   flags afterwards; the harness runs serially, so no other case sees the closed chain. A green run proves that
   `/wallet/buy` and `/wallet/sell` then show **Buying into this wallet is not available yet.** and **Selling from
   this wallet is not available yet.** instead of a form, also after a reload of the sell page, without a quote and
