@@ -5,6 +5,8 @@ import {
   DESK_UNCONFIRMED,
   SEND_AMOUNT,
   SEND_DESTINATION,
+  SEND_FIAT_VALUE,
+  SEND_PREPARE_FIAT,
   deskOutgoing,
   fulfillJson,
   installLoginRoutes,
@@ -71,6 +73,9 @@ async function openSendAmount(page: Page): Promise<Locator> {
   await expect(amount).toBeVisible();
   return amount;
 }
+
+// SEND_AMOUNT in BTC, as the fiat case types it.
+const SEND_AMOUNT_BTC = '0.0005';
 
 // The amount of the fixture payment in sats (the unit button of walletBtcAmount, on in loc.json, switches from the
 // default BTC), then Continue: the app asks wallet-api to prepare it.
@@ -497,6 +502,37 @@ test.describe('Passkey receive and send states', () => {
     await shot(page, 'passkey-send-done.png');
   });
 
+  // Switch walletFiatValues (as loc.json sets it) with wallet-api's feature fiatValues on: the value of the typed amount in
+  // the display currency (CHF) below the field, and the values of the prepare answer on the review and the sent payment.
+  test('shows the fiat values of the amount, the review and the sent payment', async ({ page }) => {
+    await openLoadedWallet(page, { prepare: true, submit: 'ok', fiat: true });
+    const amount = await openSendAmount(page);
+    // walletBtcAmount as loc.json sets it: the amount is typed in BTC, and the value is asked for its whole sats.
+    await amount.getByLabel('Amount (BTC)').fill(SEND_AMOUNT_BTC);
+    // A regtest wallet: wallet-api marks the values as test values, shown with the hint of the wallet card.
+    const hint = 'Test value at the Bitcoin price';
+    const amountFiat = amount.getByTestId('passkey-amount-fiat');
+    await expect(amountFiat).toHaveText(`≈ CHF ${SEND_FIAT_VALUE}${hint}`);
+    await shot(page, 'passkey-send-amount-fiat.png');
+    // The same sats in the other unit have the same value.
+    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await expect(amount.getByLabel('Amount (sats)')).toHaveValue(String(SEND_AMOUNT));
+    await expect(amountFiat).toHaveText(`≈ CHF ${SEND_FIAT_VALUE}${hint}`);
+    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    await expect(amount.getByLabel('Amount (BTC)')).toHaveValue(SEND_AMOUNT_BTC);
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const review = page.getByTestId('passkey-send-review');
+    await expect(review.getByText(`${SEND_AMOUNT_BTC} BTC`, { exact: true })).toBeVisible();
+    await expect(review.getByTestId('passkey-review-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}`);
+    await expect(review.getByTestId('passkey-review-fee-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.fee}`);
+    await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+    await shot(page, 'passkey-send-review-fiat.png');
+    await review.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByText('Payment sent', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-send-done-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}`);
+    await shot(page, 'passkey-send-done-fiat.png');
+  });
+
   test('shows a payment that was already submitted', async ({ page }) => {
     await openLoadedWallet(page, { prepare: true, submit: 'already' });
     await preparePayment(page);
@@ -746,7 +782,7 @@ const FIAT_NOTES: { state: Exclude<FiatState, 'ok'>; text: string; name: string 
 
 test.describe('Passkey fiat balances', () => {
   test('shows the EUR and CHF balances with their actions', async ({ page }) => {
-    await openLoadedWallet(page, { fiat: fiatBalances('ok') });
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
     const section = region(page, 'Cash balances');
     await expect(section.getByTestId('passkey-fiat-available-CHF')).toHaveText('CHF 80.50');
     const payOut = section.getByRole('button', { name: 'Pay out CHF' });
@@ -759,7 +795,7 @@ test.describe('Passkey fiat balances', () => {
 
   for (const note of FIAT_NOTES) {
     test(`explains the state ${note.state}`, async ({ page }) => {
-      await openLoadedWallet(page, { fiat: fiatBalances(note.state) });
+      await openLoadedWallet(page, { fiatBalances: fiatBalances(note.state) });
       const section = region(page, 'Cash balances');
       await expect(section.getByTestId('passkey-fiat-state')).toHaveText(note.text);
       const payOut = section.getByRole('button', { name: 'Pay out CHF' });
@@ -771,13 +807,13 @@ test.describe('Passkey fiat balances', () => {
   }
 
   test('shows the section while wallet-api has not answered', async ({ page }) => {
-    await openLoadedWallet(page, { fiat: 'hold' });
+    await openLoadedWallet(page, { fiatBalances: 'hold' });
     await expect(region(page, 'Cash balances').getByText('Loading balances…', { exact: true })).toBeVisible();
     await shot(page, 'passkey-fiat-loading.png');
   });
 
   test('shows balances that wallet-api could not answer', async ({ page }) => {
-    await openLoadedWallet(page, { fiat: 'fail' });
+    await openLoadedWallet(page, { fiatBalances: 'fail' });
     await expect(region(page, 'Cash balances').getByRole('alert')).toHaveText('Balances are not available right now.');
     await shot(page, 'passkey-fiat-failed.png');
   });
@@ -785,7 +821,7 @@ test.describe('Passkey fiat balances', () => {
   // The DFX sign-in of an action: the DFX API (every /v1 route outside /v1/wallet/, and /v2) never answers, so the
   // clicked action stays in its pending state.
   test('shows the action whose DFX sign-in runs', async ({ page }) => {
-    await openLoadedWallet(page, { fiat: fiatBalances('ok') });
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
     await page.route('**/v1/**', async (route) => {
       if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
       else await new Promise<void>(() => undefined);
@@ -802,7 +838,7 @@ test.describe('Passkey fiat balances', () => {
 
   // The DFX API refuses the sign-in: the section says so, the wallet stays as it is, the actions can try again.
   test('shows a failed DFX sign-in in the section', async ({ page }) => {
-    await openLoadedWallet(page, { fiat: fiatBalances('ok') });
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
     const refused = { statusCode: 400, code: 'PasskeyInvalid', message: 'DFX sign-in failed.' };
     await page.route('**/v1/**', async (route) => {
       if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();

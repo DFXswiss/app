@@ -402,8 +402,25 @@ export interface DeskRouteOptions {
   slotKey?: boolean;
   // The answer of GET /v1/wallet/fiat: balances, a failure, or no answer at all. Without it wallet-api answers that
   // the fiat balances are switched off, and the desk shows no balance section.
-  fiat?: Record<string, unknown> | 'fail' | 'hold';
+  fiatBalances?: Record<string, unknown> | 'fail' | 'hold';
+  // wallet-api's feature fiatValues is on: GET prices/btc/value answers SEND_FIAT_VALUE and prepare carries
+  // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
+  // wallet-api does while the feature is off.
+  fiat?: boolean;
 }
+
+// Placeholder values in the display currency (CHF by default), not real prices: the amount step shows
+// SEND_FIAT_VALUE, review and confirmation the values of the prepare answer.
+export const SEND_FIAT_VALUE = '108.77';
+export const SEND_PREPARE_FIAT = {
+  chf: { amount: '108.77', fee: '0.32' },
+  eur: { amount: '116.68', fee: '0.34' },
+  usd: { amount: '135.35', fee: '0.40' },
+  sourceTime: '2026-12-11T12:00:00.000Z',
+  stale: false,
+  // The desk pays on BitcoinRegtest: wallet-api marks its values as test values.
+  testValue: true,
+};
 
 // The wallet account of a session with a slot key (DeskRouteOptions.slotKey).
 export const DESK_ACCOUNT_ID = '0b5c6f3e-2b1d-4c58-9d4c-0f4f8f5f7a11';
@@ -440,7 +457,17 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/revoke/begin')) return fulfillJson(route, DESK_CHALLENGE);
     if (method === 'POST' && path.endsWith('/revoke/finish')) return fulfillJson(route, {});
     if (method === 'GET' && path.endsWith('/credentials')) {
-      return fulfillJson(route, [{ credentialId: DESK_SESSION.credentialId }]);
+      // wallet-api's answer for an account with one active passkey: it marks that one as the last active passkey.
+      return fulfillJson(route, [
+        {
+          id: DESK_SESSION.credentialId,
+          backupEligible: true,
+          backedUp: true,
+          revokedAt: null,
+          createdAt: '2026-12-01T00:00:00.000Z',
+          lastActive: true,
+        },
+      ]);
     }
     if (path.endsWith('/addresses')) {
       if (method !== 'GET') return fulfillJson(route, {});
@@ -507,7 +534,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
       const prepared = preparedPayment(request.postData());
       preparedTxid = String(prepared.txid);
-      return fulfillJson(route, prepared);
+      return fulfillJson(route, options.fiat ? { ...prepared, fiat: SEND_PREPARE_FIAT } : prepared);
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/submit') && options.submit) {
       if (options.submit === 'hold') return;
@@ -533,11 +560,28 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       });
     }
     if (method === 'GET' && path.endsWith('/wallet/fiat')) {
-      if (options.fiat === 'hold') return;
-      if (options.fiat === 'fail') {
+      if (options.fiatBalances === 'hold') return;
+      if (options.fiatBalances === 'fail') {
         return fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Internal error' }, 500);
       }
-      return options.fiat ? fulfillJson(route, options.fiat) : fulfillJson(route, FIAT_BALANCES_OFF, 403);
+      return options.fiatBalances
+        ? fulfillJson(route, options.fiatBalances)
+        : fulfillJson(route, FIAT_BALANCES_OFF, 403);
+    }
+    if (method === 'GET' && path.endsWith('/prices/btc/value')) {
+      if (!options.fiat) {
+        const off = { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' };
+        return fulfillJson(route, off, 403);
+      }
+      return fulfillJson(route, {
+        sats: url.searchParams.get('sats'),
+        currency: url.searchParams.get('currency'),
+        value: SEND_FIAT_VALUE,
+        sourceTime: SEND_PREPARE_FIAT.sourceTime,
+        stale: false,
+        // As wallet-api: a test network named in `blockchain` is a test value.
+        testValue: (url.searchParams.get('blockchain') ?? 'Bitcoin') !== 'Bitcoin',
+      });
     }
     if (method === 'GET' && /price/i.test(path)) return fulfillJson(route, deskPriceHistory());
     // The merged history of wallet-api#96 is off here, as in wallet-api's loc environment: the desk keeps its Bitcoin
