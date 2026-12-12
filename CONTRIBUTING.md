@@ -896,6 +896,17 @@ decision, and it follows the same route as any other deferral above: the
 reviewer grants the exception in writing on the pull request. It is never a
 reason to leave the bug unreported.
 
+## Internal content belongs in DFXswiss/intern
+
+Rule of the owner, verbatim:
+
+> interne arbeitspläne, und co, das dokumentieren wir alles im intern repo.
+> die anderen 7 repos sollen nur das beinhalten was wirklich in dieses repo gehört und sollen nur die ist situation abbilden. keine historie, keine "geplant" und so
+
+In English: Internal work plans, roadmaps, audits and similar are documented only in the private repository [DFXswiss/intern](https://github.com/DFXswiss/intern). This repository contains only what belongs to it and describes only the current state: no history, no "planned"/roadmap/TODO content.
+
+This section is the single allowed mention of a private repository in this repository.
+
 ## Local development against STG
 
 Running the app on localhost against the hosted STG API (`npm run start:stg`) is allowed, including the passkey
