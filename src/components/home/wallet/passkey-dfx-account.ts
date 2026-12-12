@@ -23,6 +23,9 @@ export interface PasskeyDfxAccount {
   connect: (keys: KeyRing) => Promise<void>;
   // Ends the DFX session only when it belongs to the passkey wallet.
   disconnect: () => Promise<void>;
+  // The open DFX session is this wallet's own: signed in through the passkey wallet with the DFX login address of
+  // these keys. The wallet's buy and sell pages show their form only then.
+  isOwnSession: (keys: KeyRing) => boolean;
   // The page came through an invitation link that the passkey wallet's own sign-in has not carried yet: the wallet
   // signs in at once, also over an open DFX session of another account (a mail sign-in, a launch), so the DFX
   // account it opens is recorded as that invitation on the server and not only in this browser.
@@ -44,10 +47,14 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
   const invitationCarried = useRef(false);
   const invitationDue = (): boolean => invitation && !invitationCarried.current;
 
+  function isOwnSession(keys: KeyRing): boolean {
+    return isLoggedIn && activeWallet === WalletType.PASSKEY && session?.address === dfxLoginAddress(keys);
+  }
+
   async function connect(keys: KeyRing): Promise<void> {
     const address = dfxLoginAddress(keys);
     const due = invitationDue();
-    if (!due && isLoggedIn && activeWallet === WalletType.PASSKEY && session?.address === address) return;
+    if (!due && isOwnSession(keys)) return;
     // The SDK signs only the DFX login text of this address, as BIP-137 P2WPKH, on this device; the key
     // stays in the ring. The env is the one the ring was opened with (same host mapping as wallet-client).
     const signer = new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname));
@@ -67,5 +74,5 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     await logout();
   }
 
-  return { connect, disconnect, invitationPending: invitationDue() };
+  return { connect, disconnect, isOwnSession, invitationPending: invitationDue() };
 }

@@ -561,7 +561,62 @@ describe('AppHandlingContextProvider', () => {
       });
     });
 
+    describe('the lang link parameter', () => {
+      const switchedOn = FeatureFlags.languageFromAccount;
+
+      afterEach(() => {
+        FeatureFlags.languageFromAccount = switchedOn;
+      });
+
+      it('applies lang to its visit only and neither stores nor restores it while languageFromAccount is on', async () => {
+        FeatureFlags.languageFromAccount = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Partner', lang: 'de' }));
+        window.history.pushState({}, '', '/buy?lang=fr&refcode=url-ref');
+
+        const first = await renderProvider();
+
+        expect(ctx.params).toMatchObject({ lang: 'fr', refcode: 'url-ref' });
+        expect(storedQueryParams()).toEqual({ refcode: 'url-ref' });
+        expect(window.location.search).toBe('');
+
+        first.unmount();
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Partner', lang: 'de' }));
+        window.history.pushState({}, '', '/buy');
+        await renderProvider();
+
+        expect(ctx.params.wallet).toBe('Partner');
+        expect(ctx.params.lang).toBeUndefined();
+        expect(storedQueryParams()).toEqual({ wallet: 'Partner' });
+      });
+
+      it('stores lang and restores it on a later visit while languageFromAccount is off', async () => {
+        FeatureFlags.languageFromAccount = false;
+        window.history.pushState({}, '', '/buy?lang=fr&refcode=url-ref');
+
+        const first = await renderProvider();
+
+        expect(storedQueryParams()).toMatchObject({ lang: 'fr', refcode: 'url-ref' });
+
+        first.unmount();
+        window.history.pushState({}, '', '/buy');
+        await renderProvider();
+
+        expect(ctx.params.lang).toBe('fr');
+      });
+    });
+
     it('consumes a cross-trade marker once, preserves unrelated state and persists the sanitized params', async () => {
+      // the stored lang outlives the marker only while languageFromAccount is off (see the lang link parameter above)
+      const languageFromAccount = FeatureFlags.languageFromAccount;
+      FeatureFlags.languageFromAccount = false;
+      try {
+        await consumesCrossTradeMarker();
+      } finally {
+        FeatureFlags.languageFromAccount = languageFromAccount;
+      }
+    });
+
+    async function consumesCrossTradeMarker() {
       localStorage.setItem(
         QUERY_PARAMS_KEY,
         JSON.stringify({
@@ -628,7 +683,7 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.params[key]).toBeUndefined();
       }
       expect(mockRouterNavigate).not.toHaveBeenCalled();
-    });
+    }
 
     it('does not consume the marker outside a standalone trade entry', async () => {
       localStorage.setItem(
