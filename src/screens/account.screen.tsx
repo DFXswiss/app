@@ -34,7 +34,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { RecommendationsSection } from 'src/components/account/recommendations-section';
 import { KycStatus } from 'src/components/kyc-status';

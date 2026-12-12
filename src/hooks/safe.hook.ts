@@ -103,7 +103,7 @@ export function useSafe(): UseSafeResult {
   // (usePendingHardwareKeyRedirect); until then the Safe stays uninitialised.
   const pendingProof = usePendingHardwareKeySession();
 
-  const currentOrderId = useRef<number>();
+  const currentOrderId = useRef<number | undefined>(undefined);
 
   const [error, setError] = useState<string>();
   const [isInitialized, setIsInitialized] = useState(false);

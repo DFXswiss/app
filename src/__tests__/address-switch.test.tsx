@@ -4,7 +4,7 @@
 // components, the client-error reporter and the app contexts. A rejected switch must not be sent
 // again on its own, and a successful one must be sent exactly once.
 
-import { createContext, ReactNode, useContext, useState } from 'react';
+import { createContext, ReactNode, useContext, useState, type JSX } from 'react';
 
 interface MockSession {
   address?: string;

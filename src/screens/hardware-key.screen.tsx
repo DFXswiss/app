@@ -1,5 +1,5 @@
 import { useAuthContext, useSessionContext } from '@dfx.swiss/react';
-import { useEffect } from 'react';
+import { useEffect, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
 import { HardwareKeyGate } from 'src/components/hardware-key/hardware-key-gate';
 import { REALUNIT_DASHBOARD_ROLES } from 'src/config/realunit-dashboard-roles';

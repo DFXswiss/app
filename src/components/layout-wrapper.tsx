@@ -1,4 +1,4 @@
-import { PropsWithChildren, useRef } from 'react';
+import { PropsWithChildren, useRef, type JSX } from 'react';
 import { LayoutConfigProvider } from '../contexts/layout-config.context';
 import { LayoutContextProvider } from '../contexts/layout.context';
 import { usePendingHardwareKeyRedirect } from '../hooks/pending-hardware-key-redirect.hook';

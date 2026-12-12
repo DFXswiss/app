@@ -30,6 +30,7 @@ jest.mock('src/components/hardware-key/hardware-key-gate', () => ({
 }));
 
 import { render, screen } from '@testing-library/react';
+import type { JSX } from 'react';
 import HardwareKeyScreen, { STAFF_HOME } from 'src/screens/hardware-key.screen';
 import { HARDWARE_KEY_ROLES } from 'src/util/hardware-key-session';
 
