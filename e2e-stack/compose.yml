@@ -217,10 +217,16 @@ services:
       start_period: 5s
 
   # front-api (DFXswiss/front-api), the public HTTP entry of the backends, as in the deployed environments: it
-  # answers its own listed routes (version, the public GET cache, country and language from the API's database),
-  # forwards /v1/wallet and below to wallet-api (through wallet-link) and every other request to the DFX API. The
-  # browser's localhost:3000 forwarder in the tests container and the proxy's port 3000 point here. Built from a
-  # checkout of front-api, or E2E_FRONT_API_IMAGE (scripts/up.sh).
+  # answers its own listed routes (version, the public GET cache, and its database routes), forwards /v1/wallet and
+  # below to wallet-api (through wallet-link) and every other request to the DFX API. The browser's localhost:3000
+  # forwarder in the tests container and the proxy's port 3000 point here. Built from a checkout of front-api, or
+  # E2E_FRONT_API_IMAGE (scripts/up.sh).
+  # Database routes: GET/HEAD /v1/country and /v1/language come from the API's database (response header
+  # `x-front-api: db`), because the feature dbMasterData is on in FEATURE_ENV loc and FRONT_API_DB_ROUTES lists both
+  # paths; a path left out of the list is answered from the cache. front-api reads them as front_api_e2e, a login
+  # with SELECT on country and language only (all front-api needs, front-api's README, Database routes), which
+  # scripts/up.sh creates once the API has built the schema. kyc.spec.ts checks the header and that both bodies equal
+  # the API's own answer.
   front-api:
     image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
     networks:
@@ -231,11 +237,12 @@ services:
       BACKEND_URL: http://api:3000
       WALLET_API_URL: http://wallet-link:3000
       FEATURE_ENV: loc
+      FRONT_API_DB_ROUTES: /v1/country,/v1/language
       SQL_HOST: sql-dfx-api-loc
       SQL_PORT: "5432"
       SQL_DB: dfx
-      SQL_USERNAME: sa
-      SQL_PASSWORD: LocalDev2026
+      SQL_USERNAME: front_api_e2e
+      SQL_PASSWORD: front_api_e2e
       # The deployed default is 10 seconds; the harness reports the API as up within a second of its restart.
       UPSTREAM_CHECK_INTERVAL_MS: "1000"
     depends_on:
@@ -618,7 +625,8 @@ services:
       start_period: 10s
 
   # front-api for the hosted API names, the same image as front-api: stg.api.dfx.swiss and dev.api.dfx.swiss
-  # send /v1/wallet/* to their wallet-api and every other path to the harness's DFX API.
+  # send /v1/wallet/* to their wallet-api and every other path to the harness's DFX API. No FRONT_API_DB_ROUTES:
+  # country and language come from the cache here; the read-only login is the same as front-api's.
   front-api-stg:
     image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
     networks:
@@ -632,8 +640,8 @@ services:
       SQL_HOST: sql-dfx-api-loc
       SQL_PORT: "5432"
       SQL_DB: dfx
-      SQL_USERNAME: sa
-      SQL_PASSWORD: LocalDev2026
+      SQL_USERNAME: front_api_e2e
+      SQL_PASSWORD: front_api_e2e
       UPSTREAM_CHECK_INTERVAL_MS: "1000"
     depends_on:
       api:
