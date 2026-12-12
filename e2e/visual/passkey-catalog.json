@@ -1787,7 +1787,49 @@
       "id": "wallets-input-address",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-address",
-      "description": "Addresses typed in, with a name kept on the device"
+      "description": "Addresses typed in, with a name for the new wallet (stored on wallet-api with walletDataCentral)"
+    },
+    {
+      "id": "wallets-detail-rename",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail-rename",
+      "description": "A watch-only wallet with the name wallet-api lists and its Rename wallet button (walletDataCentral)"
+    },
+    {
+      "id": "wallets-rename",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-rename",
+      "description": "The rename of a watch-only wallet with its current name in the field"
+    },
+    {
+      "id": "wallets-renaming",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-renaming",
+      "description": "The rename while wallet-api stores it: Saving… and Cancel disabled"
+    },
+    {
+      "id": "wallets-rename-disabled",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-rename-disabled",
+      "description": "wallet-api refused the rename: its wallet names are off (WalletFeatureDisabled)"
+    },
+    {
+      "id": "wallets-rename-invalid",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-rename-invalid",
+      "description": "wallet-api refused the new name (WalletNameInvalid)"
+    },
+    {
+      "id": "wallets-rename-secret",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-rename-secret",
+      "description": "A key as the new name, refused on the device before anything is sent"
+    },
+    {
+      "id": "wallets-name-not-saved",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-name-not-saved",
+      "description": "A new wallet added without its name: wallet-api did not store the name (WalletFeatureDisabled)"
     },
     {
       "id": "wallets-input-error",
