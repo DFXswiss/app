@@ -18,5 +18,6 @@
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
   "walletOfflineView": true,
+  "walletPendingInvite": true,
   "staffHardwareKey": true
 }

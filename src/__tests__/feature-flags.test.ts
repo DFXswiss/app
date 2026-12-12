@@ -126,6 +126,7 @@ describe('exactFeatureFlags', () => {
       languageFromAccount: false,
       walletBitcoinCancel: false,
       walletOfflineView: true,
+      walletPendingInvite: true,
       staffHardwareKey: false,
     };
 
@@ -155,6 +156,7 @@ describe('checkedFeatureFlags', () => {
       languageFromAccount: true,
       walletBitcoinCancel: true,
       walletOfflineView: false,
+      walletPendingInvite: false,
       staffHardwareKey: true,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -179,6 +181,7 @@ describe('checkedFeatureFlags', () => {
       languageFromAccount: true,
       walletBitcoinCancel: true,
       walletOfflineView: false,
+      walletPendingInvite: false,
       staffHardwareKey: true,
     });
     expect(flags).not.toBe(config);
