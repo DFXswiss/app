@@ -28,16 +28,11 @@ import {
 import { useBusinessClient } from './passkey-business-history';
 import { fiatKey, readWalletCurrency } from './passkey-price';
 
-export const ENTRY_NOT_FOUND = 'Transaction not found';
-export const ENTRY_NOT_FOUND_BODY = 'This transaction is not in the history of this wallet.';
 export const ENTRY_LOAD_ERROR = 'Could not load the transaction.';
 
+// `other`: the id is no entry of the merged history, or wallet-api has it switched off; the page shows `fallback`.
 type View =
-  | { status: 'loading' }
-  | { status: 'error' }
-  | { status: 'missing' }
-  | { status: 'unavailable' }
-  | { status: 'found'; entry: BusinessDetail };
+  { status: 'loading' } | { status: 'error' } | { status: 'other' } | { status: 'found'; entry: BusinessDetail };
 
 interface Fact {
   label: string;
@@ -52,7 +47,10 @@ const TONES: Record<NonNullable<Fact['tone']>, string> = {
 
 // One entry of the merged history (GET wallet/history/:id): amounts, times, status, fees, rates, the
 // payment method and the chain transactions, as wallet-api answers them, with its PDF receipt.
-// Without the merged history (switch off here or in wallet-api, or no client yet) it shows `fallback`.
+// Without the merged history (switch off here or in wallet-api, or no client yet) it shows `fallback`, and so it does
+// for an id the history does not hold (HistoryEntryNotFound): the route also carries the Bitcoin txid of a payment the
+// home screen opens (Outgoing payments), which is never a history id (a chain transaction there is `c-<network>-<txid>`).
+// The Bitcoin page then finds the payment, or says that the wallet does not know the id. No id is parsed or stored.
 export default function PasskeyBusinessDetail({
   id,
   onBack,
@@ -92,12 +90,7 @@ export default function PasskeyBusinessDetail({
         if (cancelled) return;
         const refusal = businessRefusal(error);
         setView({
-          status:
-            refusal === 'HistoryEntryNotFound'
-              ? 'missing'
-              : refusal === 'WalletFeatureDisabled'
-                ? 'unavailable'
-                : 'error',
+          status: refusal === 'HistoryEntryNotFound' || refusal === 'WalletFeatureDisabled' ? 'other' : 'error',
         });
       });
     return () => {
@@ -138,16 +131,14 @@ export default function PasskeyBusinessDetail({
     }
   }
 
-  if (!available || view.status === 'unavailable') return fallback;
+  if (!available || view.status === 'other') return fallback;
 
   const button =
     'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
   const title =
     view.status === 'found'
       ? t(view.entry.state === 'unassigned' ? 'Unassigned bank deposit' : BUSINESS_TITLES[view.entry.kind])
-      : view.status === 'missing'
-        ? t(ENTRY_NOT_FOUND)
-        : t('Transaction');
+      : t('Transaction');
 
   return (
     <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
@@ -170,14 +161,6 @@ export default function PasskeyBusinessDetail({
           <p role="alert">{t(ENTRY_LOAD_ERROR)}</p>
           <button type="button" className={`${button} -ml-4 underline`} onClick={() => setAttempt((n) => n + 1)}>
             {t('Try again')}
-          </button>
-        </div>
-      )}
-      {view.status === 'missing' && (
-        <div className="py-5">
-          <p className="text-dfxGray-700">{t(ENTRY_NOT_FOUND_BODY)}</p>
-          <button type="button" className={`${button} mt-4 w-full border border-dfxGray-500`} onClick={onBack}>
-            {t('Back to wallet')}
           </button>
         </div>
       )}

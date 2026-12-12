@@ -28,11 +28,7 @@ import {
   type BusinessDetail,
   type BusinessHistoryClient,
 } from '../components/home/wallet/passkey-business';
-import PasskeyBusinessDetail, {
-  ENTRY_LOAD_ERROR,
-  ENTRY_NOT_FOUND,
-  ENTRY_NOT_FOUND_BODY,
-} from '../components/home/wallet/passkey-business-detail';
+import PasskeyBusinessDetail, { ENTRY_LOAD_ERROR } from '../components/home/wallet/passkey-business-detail';
 import { WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 
@@ -124,7 +120,10 @@ describe('PasskeyBusinessDetail', () => {
     localStorage.removeItem(WALLET_CURRENCY_KEY);
   });
 
+  const bitcoinCancel = FeatureFlags.walletBitcoinCancel;
+
   afterEach(() => {
+    FeatureFlags.walletBitcoinCancel = bitcoinCancel;
     cleanup();
     setOpenPasskey(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
@@ -450,22 +449,29 @@ describe('PasskeyBusinessDetail', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
   });
 
-  it('says an unknown entry is not in this wallet and leads back', async () => {
-    mockUseWalletApi.mockReturnValue(
-      client({
-        getHistoryEntry: jest
-          .fn()
-          .mockRejectedValue({ statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' }),
-      }),
-    );
+  it('hands an id the history does not hold (a Bitcoin txid of Outgoing payments) to the Bitcoin transaction page', async () => {
+    // Both switches on, as on dev and loc: the history answers, and the id is no entry of it.
+    FeatureFlags.walletBitcoinCancel = true;
+    const txid = 'f'.repeat(64);
+    const api = client({
+      getHistoryEntry: jest
+        .fn()
+        .mockRejectedValue({ statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' }),
+    });
+    mockUseWalletApi.mockReturnValue(api);
 
-    await show('missing');
+    await show(txid);
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(ENTRY_NOT_FOUND);
-    expect(screen.getByText(ENTRY_NOT_FOUND_BODY)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to wallet' }));
+    expect(api.getHistoryEntry).toHaveBeenCalledWith(txid);
+    expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+  });
+
+  it('leads back from an entry', async () => {
+    mockUseWalletApi.mockReturnValue(client());
+    await show();
     fireEvent.click(screen.getByRole('button', { name: /Back$/ }));
-    expect(onBack).toHaveBeenCalledTimes(2);
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it('drops the answer of an entry it no longer shows, also a failed one', async () => {
@@ -506,6 +512,23 @@ describe('PasskeyBusinessDetail', () => {
     expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'eur', language: 'de' });
     expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-receipt-h1.pdf');
     expect(screen.getByRole('button', { name: 'Download receipt (PDF)' })).toBeEnabled();
+  });
+
+  // CONTRIBUTING.md, "Password wallets are equal to PRF wallets": the entry and its receipt need no key and no login
+  // state beyond the wallet-api session, so a session the password opened gets them alike.
+  it('shows an entry of a password wallet and downloads its receipt as for a PRF wallet', async () => {
+    setOpenPasskey({ token: 'password-token', bitcoinNetwork: 'mainnet', password: { lock: jest.fn() } as never });
+    const file = { data: new Blob(['%PDF']), headers: {} };
+    const api = client({ getHistoryReceipt: jest.fn().mockResolvedValue(file) });
+    mockUseWalletApi.mockReturnValue(api);
+
+    await show();
+    expect(mockUseWalletApi).toHaveBeenCalledWith('password-token');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Download receipt (PDF)' })));
+
+    expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'chf', language: 'de' });
+    expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-receipt-h1.pdf');
   });
 
   it.each([

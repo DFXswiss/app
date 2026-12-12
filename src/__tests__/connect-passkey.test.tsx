@@ -53,17 +53,30 @@ jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
   },
 }));
 
-// The merged-history page shows its fallback (the Bitcoin transaction page) until wallet-api answers it.
+// The merged-history page shows its fallback (the Bitcoin transaction page) until wallet-api answers it. The cases of
+// "the transaction page with the merged history served" use the real page with the history client of mockUseWalletApi.
+let mockRealBusinessDetail = false;
+const mockUseWalletApi = jest.fn();
+jest.mock('@dfx.swiss/react', () => ({
+  ...jest.requireActual('@dfx.swiss/react'),
+  useWalletApi: (token?: string) => mockUseWalletApi(token),
+}));
 jest.mock('../components/home/wallet/passkey-business-detail', () => ({
   __esModule: true,
-  default: ({ id, onBack, fallback }: { id: string; onBack: () => void; fallback: JSX.Element }) => (
-    <div data-testid="business-detail" data-id={id}>
-      <button type="button" onClick={onBack}>
-        business-back
-      </button>
-      {fallback}
-    </div>
-  ),
+  default: (props: { id: string; onBack: () => void; fallback: JSX.Element }) => {
+    if (mockRealBusinessDetail) {
+      const Real = jest.requireActual('../components/home/wallet/passkey-business-detail').default;
+      return <Real {...props} />;
+    }
+    return (
+      <div data-testid="business-detail" data-id={props.id}>
+        <button type="button" onClick={props.onBack}>
+          business-back
+        </button>
+        {props.fallback}
+      </div>
+    );
+  },
 }));
 
 jest.mock('@dfx.swiss/wallet', () => ({
@@ -320,6 +333,86 @@ describe('ConnectPasskey', () => {
       await click('Log in');
       expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
       expect(screen.getByTestId('tx-detail')).not.toHaveTextContent('start-cancel');
+    });
+  });
+
+  // walletBusinessHistory and walletBitcoinCancel on (dev, loc), with wallet-api serving the merged history: the
+  // payment page and Cancel payment of Outgoing payments stay reachable, and a history entry keeps its own page.
+  describe('the transaction page with the merged history served', () => {
+    const TXID = 'a'.repeat(64);
+    const NOT_FOUND = { statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' };
+    const received = {
+      id: `c-bitcoin-${TXID}`,
+      kind: 'receive',
+      state: 'completed',
+      time: '2026-12-01T10:30:00.000Z',
+      legs: [{ assetId: 'bitcoin:BTC', amount: '0.1', direction: 'in' }],
+    };
+    let getHistoryEntry: jest.Mock;
+    let flags: { history: boolean; cancel: boolean };
+
+    beforeEach(() => {
+      flags = { history: FeatureFlags.walletBusinessHistory, cancel: FeatureFlags.walletBitcoinCancel };
+      FeatureFlags.walletBusinessHistory = true;
+      FeatureFlags.walletBitcoinCancel = true;
+      mockRealBusinessDetail = true;
+      getHistoryEntry = jest.fn((id: string) =>
+        id === received.id ? Promise.resolve(received) : Promise.reject(NOT_FOUND),
+      );
+      mockUseWalletApi.mockReturnValue({
+        getHistory: jest.fn(),
+        getHistoryEntry,
+        getHistoryReceipt: jest.fn(),
+        getCoinTrackingExport: jest.fn(),
+      });
+      mockNavigate.mockImplementation((_to: unknown, options?: { replace?: boolean; state?: unknown }) => {
+        if (options?.replace) mockState = options.state ?? null;
+      });
+      setOpenPasskey(session());
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletBusinessHistory = flags.history;
+      FeatureFlags.walletBitcoinCancel = flags.cancel;
+      mockRealBusinessDetail = false;
+      mockPathname = '/login';
+      mockNavigate.mockReset();
+    });
+
+    it('opens the payment page of a Bitcoin txid the history does not hold', async () => {
+      mockParams = { txid: TXID };
+      mockPathname = `/wallet/tx/${TXID}`;
+      renderPasskey();
+      await act(async () => undefined);
+      expect(mockUseWalletApi).toHaveBeenCalledWith('wallet-token');
+      expect(getHistoryEntry).toHaveBeenCalledWith(TXID);
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent(TXID);
+      expect(screen.getByTestId('tx-detail')).not.toHaveTextContent('start-cancel');
+      expect(screen.queryByText('Transaction not found')).not.toBeInTheDocument();
+    });
+
+    it('opens the review of Cancel payment at once and keeps the payment page after the hand-off is gone', async () => {
+      mockParams = { txid: TXID };
+      mockPathname = `/wallet/tx/${TXID}`;
+      mockState = { cancel: true };
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent(`${TXID} start-cancel`);
+      expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${TXID}`, { replace: true, state: null });
+      expect(mockState).toBeNull();
+      // The hand-off left the history entry; the same page stays, without asking the history for the txid.
+      act(() => setOpenPasskey(session()));
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent(`${TXID} start-cancel`);
+      expect(getHistoryEntry).not.toHaveBeenCalled();
+    });
+
+    it('shows a history entry on its own page', async () => {
+      mockParams = { txid: received.id };
+      mockPathname = `/wallet/tx/${received.id}`;
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received');
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     });
   });
 
