@@ -119,6 +119,41 @@ services:
       start_period: 60s
     restart: "no"
 
+  # A third process of the same API image on the same database, with the API switch hardwareKeyLogin off: the position
+  # DEV, STG and PRD run (backend src/config/environments/dev.ts), while the api service runs the loc file, where it is
+  # on. LOC_HARDWARE_KEY_LOGIN=off turns the switch off for this process only; the API honours it in loc only, never
+  # turns the switch on with it, and refuses any other value at its start (backend src/config/service-switches.ts).
+  # specs/hardware-key.spec.ts sends the page's API requests of its switch-off cases here (fixtures/hardware-key-switch-off.ts):
+  # a staff screen without the gate, and the proof the staff sign-in and the admin page ask for with a role token.
+  # SERVICES_URL stays as in env/api.env (no WebAuthn origin; the switch-off cases use the helper path); the PIV test
+  # chain root lets a registration through the stand-in helper pass. CRON_ROLE=api and SQL_SYNCHRONIZE=false as for
+  # api-webauthn. Started by up.sh after the api service is healthy and seeded.
+  api-switch-off:
+    image: ${E2E_API_IMAGE:-dfx-api:e2e}
+    env_file:
+      - env/api.env
+    environment:
+      CRON_ROLE: api
+      SQL_SYNCHRONIZE: "false"
+      LOC_HARDWARE_KEY_LOGIN: "off"
+      LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
+      # as for the api service
+      UV_THREADPOOL_SIZE: "64"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool"
+    networks:
+      - sandbox
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: "no"
+
   frontend:
     # Mirrors the E2E_API_IMAGE pattern on the api service above. Unset, `compose build` tags
     # the local build with the default name below, so `compose up` runs exactly what was just

@@ -96,6 +96,7 @@ interface Claims {
   role?: string;
   account?: number;
   hardwareKeyUser?: number;
+  hardwareKey?: number; // the proven key: set only in a token the hardware-key proof minted
   exp?: number;
 }
 

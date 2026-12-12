@@ -66,6 +66,7 @@ const pendingKey: StaffHardwareKey = {
   name: 'Test Person',
   mail: 'person@example.com',
   fingerprint: 'SHA256:pending',
+  publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPendingKeyOfTheTest',
   serial: 12345678,
   firmware: '5.7.1',
   status: 'Pending' as StaffHardwareKey['status'],
@@ -78,9 +79,10 @@ const mailOnlyKey: StaffHardwareKey = {
   userDataId: 102,
   name: undefined,
   fingerprint: 'SHA256:mailonly',
+  publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMailOnlyKeyOfTheTest',
   serial: undefined,
   firmware: undefined,
-  path: undefined,
+  path: 'Piv' as StaffHardwareKey['path'],
 };
 const activeKey: StaffHardwareKey = {
   ...pendingKey,
@@ -163,11 +165,11 @@ describe('AdminHardwareKeysScreen', () => {
 
     expect(pending.getByRole('columnheader', { name: 'Path' })).toBeInTheDocument();
     expect(active.getByRole('columnheader', { name: 'Path' })).toBeInTheDocument();
-    expect(pending.getByText('Helper (PIV)')).toBeInTheDocument();
-    // a key without a path (an API that does not send it) shows a dash
-    const noPathRow = within(pending.getByText('SHA256:mailonly').closest('tr') as HTMLElement);
     // columns: person, account, code, path
-    expect(noPathRow.getAllByRole('cell')[3]).toHaveTextContent(/^-$/);
+    for (const fingerprint of ['SHA256:pending', 'SHA256:mailonly']) {
+      const row = within(pending.getByText(fingerprint).closest('tr') as HTMLElement);
+      expect(row.getAllByRole('cell')[3]).toHaveTextContent(/^Helper \(PIV\)$/);
+    }
     const webAuthnRow = within(active.getByText('SHA256:active').closest('tr') as HTMLElement);
     expect(webAuthnRow.getByText('Browser (WebAuthn)')).toBeInTheDocument();
     const pivRow = within(active.getByText('SHA256:unused').closest('tr') as HTMLElement);
@@ -210,14 +212,6 @@ describe('AdminHardwareKeysScreen', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(mockAdmin.approveKey).toHaveBeenCalledWith(1);
     expect(within(await section('Active keys')).getByText('SHA256:pending')).toBeInTheDocument();
-  });
-
-  it('names the ssh-keygen check also for a key without a path (an API that knows PIV keys only)', async () => {
-    render(<AdminHardwareKeysScreen />);
-    fireEvent.click(within(await section('Waiting for approval')).getAllByRole('button', { name: 'Approve' })[1]);
-
-    const dialog = screen.getByRole('dialog', { name: 'Approve this YubiKey?' });
-    expect(within(dialog).getByText(/where ssh-keygen -lf shows it/)).toHaveTextContent('SHA256:mailonly');
   });
 
   it('names the one ssh-keygen check for every pending key, whatever its path', async () => {

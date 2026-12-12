@@ -30,14 +30,29 @@
  * new YubiKey signs in by itself. A blocked staff user gets the blocked screen, and a signature the API refuses gets
  * its own screen.
  *
- * The staff sign-in and the admin page ask for the proof in every position of the API's hardwareKeyLogin switch (the
- * API's key administration refuses a session without it). The gate of the other staff areas asks only while the API
- * requires the proof: its case skips while the switch is off, and the pass-through case skips while it is on (the
- * full stack runs with it on). See docs/test-architecture.md.
+ * Which position of the API's hardwareKeyLogin switch runs where: the api service runs the backend's loc file, where
+ * the switch is on, so every case above and the menu and admin cases run with it on; the login there gives a pending
+ * account token. The switch-off cases (describe 'API switch hardwareKeyLogin off') run against api-switch-off, a third
+ * process of the same API on the same database with LOC_HARDWARE_KEY_LOGIN=off (compose.yml), the position DEV, STG
+ * and PRD run: the staff login there gives the role token itself (fixtures/hardware-key-switch-off.ts logs in there and
+ * sends the page's API requests there). With the switch off, a staff screen without proofFor opens without the gate;
+ * the staff sign-in (proofFor: every role of the hardware-key login) registers a first key through the helper and
+ * proves the role token, and the admin page (proofFor: Admin) proves it, because the API's key administration refuses
+ * a session without the proof. No case skips. See docs/test-architecture.md.
  */
 
 import type { Page } from '@playwright/test';
-import { apiGet, expect, gotoWithSession, normPath, openScreen, queryOne, queryRows, test } from './fixtures';
+import {
+  apiGet,
+  authToken,
+  expect,
+  gotoWithSession,
+  normPath,
+  openScreen,
+  queryOne,
+  queryRows,
+  test,
+} from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import {
   createFakeHardwareKey,
@@ -55,6 +70,7 @@ import {
   useWebAuthnApi,
   webAuthnApiUrl,
 } from './fixtures/hardware-key-webauthn';
+import { loginStaffSwitchOff, switchOffStatus, useSwitchOffApi } from './fixtures/hardware-key-switch-off';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -255,7 +271,8 @@ test.describe('Staff hardware-key login', () => {
 
   test('the gate of a staff area signs in with the active key while the API requires the proof', async ({ page }) => {
     const staff = await staffWithKey(page, 81);
-    test.skip(!(await proofRequired(staff.jwt)), 'the API of this stack does not require the hardware-key proof');
+    // the api service runs the loc file, where the switch is on
+    expect(await proofRequired(staff.jwt)).toBe(true);
 
     await gotoWithSession(page, '/compliance', staff.jwt);
 
@@ -1071,20 +1088,93 @@ test.describe('Staff hardware-key login', () => {
     });
   });
 
-  test('a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
-    const { jwt } = await loginStaff(88);
-    test.skip(await proofRequired(jwt), 'the API of this stack requires the proof; the case above covers it');
+  // the position DEV, STG and PRD run: the page talks to api-switch-off, whose login gives the role token itself
+  test.describe('API switch hardwareKeyLogin off', () => {
+    test('a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
+      const { jwt, account } = await loginStaffSwitchOff(88);
+      expect(tokenClaims(jwt)).toEqual(expect.objectContaining({ role: 'Support' }));
+      expect(tokenClaims(jwt).hardwareKeyUser).toBeUndefined();
+      expect(await switchOffStatus(jwt)).toEqual(expect.objectContaining({ required: false, proven: false }));
+      await useSwitchOffApi(page);
+      const challenges: string[] = [];
+      page.on('request', (r) => {
+        if (new URL(r.url()).pathname.includes('/auth/hardwareKey/challenge')) challenges.push(r.url());
+      });
+      const status = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey/status'));
 
-    await openScreen(page, '/support/dashboard', jwt);
+      await openScreen(page, '/support/dashboard', jwt);
 
-    await expect(page.getByRole('heading', { name: 'Your support overview' })).toBeVisible();
-    await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
+      // the gate asked the API, which requires no proof: the screen opens with the unproven role token
+      expect(await (await status).json()).toEqual(expect.objectContaining({ required: false, proven: false }));
+      await expect(page.getByRole('heading', { name: 'Your support overview' })).toBeVisible();
+      await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
+      expect(challenges).toEqual([]);
+      expect(await accountLoginCount(account)).toBe(0);
+    });
+
+    test('/hardware-key registers the first YubiKey through the helper and proves the role token', async ({ page }) => {
+      const { jwt, account } = await loginStaffSwitchOff(47);
+      expect(tokenClaims(jwt)).toEqual(expect.objectContaining({ role: 'Compliance' }));
+      expect(tokenClaims(jwt).hardwareKeyUser).toBeUndefined();
+      expect(await switchOffStatus(jwt)).toEqual(expect.objectContaining({ required: false, proven: false }));
+      expect(await keyCount(account)).toBe(0);
+      const key = createFakeHardwareKey();
+      const helper: FakeHelperState = { key, mode: 'ok', attestation: testChainAttestation(key, 31000000 + account) };
+      const signed = await serveFakeHelper(page, helper);
+      await useSwitchOffApi(page);
+      const verified = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/verify') && r.ok());
+
+      await gotoWithSession(page, '/hardware-key', jwt);
+
+      // the staff sign-in asks for the proof although the API does not require it: registration, then the proof
+      await expectComplianceDashboard(page);
+      expect(signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
+      const stored = await queryOne<{ id: number; status: string; method: string }>(
+        'SELECT id, status, method FROM hardware_key WHERE "userDataId" = $1 AND fingerprint = $2',
+        [account, key.fingerprint],
+      );
+      if (!stored) throw new Error('the registration stored no key');
+      expect(stored.status).toBe('Active');
+      expect(stored.method).toBe('PivSshSignature');
+      await expect.poll(() => loginRecorded(stored.id)).toBe(true);
+      // the proof minted the role token with the proven key, and the page keeps it
+      const { accessToken } = (await (await verified).json()) as { accessToken: string };
+      expect(tokenClaims(accessToken)).toEqual(expect.objectContaining({ role: 'Compliance', hardwareKey: stored.id }));
+      expect(await authToken(page)).toBe(accessToken);
+    });
+
+    test('/admin/hardware-keys makes an Admin prove the role token before the key administration', async ({ page }) => {
+      const { jwt, account } = await loginStaffSwitchOff(48);
+      expect(tokenClaims(jwt)).toEqual(expect.objectContaining({ role: 'Admin' }));
+      expect(tokenClaims(jwt).hardwareKeyUser).toBeUndefined();
+      expect(await switchOffStatus(jwt)).toEqual(expect.objectContaining({ required: false, proven: false }));
+      const key = createFakeHardwareKey();
+      const keyId = await plantHardwareKey(account, key, 'Active');
+      const signed = await serveFakeHelper(page, key);
+      await useSwitchOffApi(page);
+      const verified = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/verify') && r.ok());
+
+      await gotoWithSession(page, '/admin/hardware-keys', jwt);
+
+      // the gate proves by itself through the helper, then the key administration lists the keys
+      await provenByHelper(page);
+      await expect(page.getByRole('heading', { name: 'Active keys' })).toBeVisible();
+      await expect(
+        page.getByRole('region', { name: 'Active keys' }).getByRole('row').filter({ hasText: key.fingerprint }),
+      ).toHaveCount(1);
+      expect(signed).toEqual(['login@api.dfx.swiss']);
+      await expect.poll(() => loginCount(keyId)).toBe(1);
+      const { accessToken } = (await (await verified).json()) as { accessToken: string };
+      expect(tokenClaims(accessToken)).toEqual(expect.objectContaining({ role: 'Admin', hardwareKey: keyId }));
+      expect(await authToken(page)).toBe(accessToken);
+    });
   });
 
   test.describe('menu', () => {
     test('"Staff sign-in" leads a pending staff session from the home page to the proof', async ({ page }) => {
       const staff = await staffWithKey(page, 72);
-      test.skip(tokenClaims(staff.jwt).hardwareKeyUser == null, 'the login of this stack gives no pending token');
+      // the api service runs the loc file, where the switch is on: the login gives a pending account token
+      expect(tokenClaims(staff.jwt).hardwareKeyUser).toEqual(expect.any(Number));
 
       await gotoWithSession(page, '/', staff.jwt);
       await openMenuEntry(page, 'Staff sign-in');

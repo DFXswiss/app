@@ -36,8 +36,6 @@ function pathOf(key: StaffHardwareKey, t: (key: string) => string): string {
       return t('Helper (PIV)');
     case HardwareKeyPath.WEBAUTHN:
       return t('Browser (WebAuthn)');
-    default:
-      return '-';
   }
 }
 

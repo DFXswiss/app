@@ -77,6 +77,9 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   44: 'Compliance',
   45: 'Compliance',
   46: 'Compliance',
+  // the switch-off cases (api-switch-off), next to 88
+  47: 'Compliance',
+  48: 'Admin',
   49: 'Compliance',
 } as const;
 

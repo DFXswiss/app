@@ -2204,9 +2204,24 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   front-api. A green run therefore does not prove the WebAuthn routes behind front-api, nor a WebAuthn origin taken
   from the `api` service's own configuration.
 
-  The staff sign-in and the admin page of `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every
-  position of the API's `hardwareKeyLogin` switch. No registration waits for an approval, and the spec has no
-  approval-wait case. Covered on the staff sign-in:
+  **Which position of the API's `hardwareKeyLogin` switch runs where.** The `api` service runs the backend's `loc`
+  file, where the switch is on; its staff login gives a pending account token. Every case of
+  `e2e-stack/specs/hardware-key.spec.ts` outside its describe "API switch hardwareKeyLogin off" runs in that position.
+  That describe runs against `api-switch-off` (`e2e-stack/compose.yml`), a third process of the same image on the same
+  database with `LOC_HARDWARE_KEY_LOGIN=off`, which the API honours in `loc` only and which turns the switch off for that
+  process: the position DEV, STG and PRD run. Its staff login gives the role token itself, and `useSwitchOffApi`
+  (`specs/fixtures/hardware-key-switch-off.ts`) sends the page's API requests there (`http://localhost:3000`, except
+  `/v1/wallet`). Covered there, each case first checking that the API answers `required: false` for its role token:
+  - the pass-through: a Support role token opens `/support/dashboard` without a screen of the gate, no challenge
+    request and no `hardware_key_login` row;
+  - the staff sign-in (`proofFor`): a Compliance account without a key registers its first YubiKey through the helper
+    (test-chain attestation, `Active`, `PivSshSignature`) and proves the role token; the page keeps the minted token,
+    which carries `hardwareKey` with that key's id, and the compliance dashboard opens;
+  - the admin page (`proofFor: ['Admin']`): an Admin with an active helper key is proven by the gate by itself, one
+    `hardware_key_login` row, and the key administration lists the key.
+
+  No case of the spec skips. No registration waits for an approval, and the spec has no approval-wait case. Covered
+  on the staff sign-in with the switch on:
   - Self-registration through the helper for real. Every `scripts/up.sh` generates a fresh PIV attestation test chain
     in memory (`scripts/piv-test-chain.mjs`, never committed). It passes the root certificate to the API, whose local
     environment alone trusts it, and the f9 certificate and key to the tests. The stand-in's `/attestation` answers a
@@ -2285,12 +2300,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     offering the touch again, and the gate signs in by itself once the helper answers.
 
   The menu entries "Staff sign-in" (pending session) and "Hardware keys" (proven admin) are clicked, not opened by URL.
-  The admin page approves and rejects a Pending key and revokes an active key. The admin
-  role check runs in every position: while the API requires the proof it runs the guided proof first, otherwise the
-  page's role check refuses at once. The gate of another staff area is covered only while the switch is on, the
-  pass-through of a staff area only while it is off. The full stack runs the backend's local environment with the
-  switch on, so a green full-stack run does not prove the pass-through. All of them need an API that serves the
-  hardware-key routes. A green run does not prove:
+  The admin page approves and rejects a Pending key and revokes an active key (switch on). The admin role check for a
+  non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
+  The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of
+  them need an API that serves the hardware-key routes. A green run does not prove:
+  - the switch-off position as the DEV, STG and PRD environment files configure it: `api-switch-off` runs the `loc`
+    file with only this switch turned off, so every other setting of those files is not exercised;
   - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
     of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
   - that a real YubiKey's attestation chains to a Yubico root, or a FIDO attestation of a real YubiKey;

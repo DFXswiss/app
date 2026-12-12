@@ -97,11 +97,11 @@ export interface StaffHardwareKey {
   name?: string;
   mail?: string;
   fingerprint: string;
-  publicKey?: string;
+  publicKey: string;
   serial?: number;
   firmware?: string;
   status: HardwareKeyState;
-  path?: HardwareKeyPath;
+  path: HardwareKeyPath;
   created: string;
   lastUsed?: string;
 }

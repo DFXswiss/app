@@ -315,6 +315,19 @@ if ! wait_for_healthy api-webauthn 540; then
   exit 1
 fi
 
+# The third API process, with the switch hardwareKeyLogin off (compose.yml, api-switch-off): the same reasons and budget.
+log_info "Starting api-switch-off (the API process with the switch hardwareKeyLogin off)..."
+if ! compose up -d --no-deps api-switch-off; then
+  log_error "api-switch-off did not start. Recent logs:"
+  service_logs --tail=200 api-switch-off || true
+  exit 1
+fi
+if ! wait_for_healthy api-switch-off 540; then
+  log_error "api-switch-off failed to become healthy. Recent logs:"
+  service_logs --tail=200 api-switch-off || true
+  exit 1
+fi
+
 # wallet-sync healthcheck budget (compose.yml): start_period 20s + retries 60 * (interval 5s + timeout 5s) =
 # 620s. Healthy means /health `ok`: no job is overdue and electrs's index is within 2 blocks of bitcoind's tip.
 if ! wait_for_healthy wallet-sync 640; then
