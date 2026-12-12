@@ -1,7 +1,8 @@
 import { clearChartCache } from './passkey-chart';
 import { resetUnshownErrorCode } from './passkey-error-text';
+import { dropWalletDisplay, getWalletDisplay } from './passkey-offline';
 import { clearPortfolioCache } from './passkey-portfolio';
-import { forgetOpenPasskey } from './passkey-reload';
+import { forgetOpenPasskey, forgetRestoredEntry } from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey } from './passkey-session';
 
 // Why the wallet of this tab was locked last, for the sentence on the login form: after the idle time
@@ -50,4 +51,16 @@ export function lockOpenPasskey(reason?: WalletLockReason): void {
   // After a take-over by another tab, that tab may keep its own new session for a reload by now: only the entry of
   // this tab's session goes.
   void forgetOpenPasskey(reason === 'other-tab' ? open?.token : undefined);
+}
+
+// Locks the offline view of a kept wallet (switch walletOfflineView: a restore that could not reach wallet-api shows
+// the display copy without an open session): the copy goes from memory, the login form shows `reason`, the reload
+// marker of that entry goes at once, and only the reload entry the copy was read from is removed with its copy and its
+// session ended, so an entry (and a marker) another tab kept meanwhile stays. Without such a view it does nothing.
+export function lockOfflineView(reason: WalletLockReason): void {
+  const shown = getWalletDisplay();
+  if (shown?.entry === undefined) return;
+  dropWalletDisplay();
+  setWalletLockReason(reason);
+  void forgetRestoredEntry(shown.entry, shown.end);
 }
