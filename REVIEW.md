@@ -86,15 +86,17 @@ wallet client rule above.
 
 ## The device never stores wallet data
 
-Every wallet datum lives in the database of wallet-api, as defined under
-[The device never stores wallet data](CONTRIBUTING.md#the-device-never-stores-wallet-data) (owner decision of
-2026-12-12, with the owner's decisions of the same day on the language, invitations, app-shell cache, browser history,
-reload and "Keep the wallet unlocked"). Reject a pull request that stores a new wallet datum on the device
-(`localStorage`, `sessionStorage`, IndexedDB, a cookie, Cache Storage, a service worker or any other store that outlives
-the page), adds another of the places that section leaves open for the owner's decision or names as known violations,
-or widens the exception for the reload and "Keep the wallet unlocked" beyond what that section names. The seed and the
-private keys stay on the device, and so do the entries of the reload and of "Keep the wallet unlocked" that section
-names; that is no defect.
+Every wallet datum lives centrally (wallet-api, or the DFX API for the DFX account), and the device keeps only what a
+function strictly requires, as defined under
+[The device never stores wallet data](CONTRIBUTING.md#the-device-never-stores-wallet-data) (owner decisions of
+2026-12-12; it covers the passkey wallet and its DFX account, not the storage of the app's other screens). Reject a
+pull request that stores a new wallet datum on the device (`localStorage`, `sessionStorage`, IndexedDB, a cookie, Cache
+Storage, a service worker, the URL or history state, or any other store that outlives the page); that lets the wallet
+keep a place not named in item 4 of that section, or keeps more in a named place than it names; that adds a place
+without its reason "required, because …" or whose function could work without it; that lets the offline display cache
+hold more than item 5 allows, survive a lock or logout, or allow a change offline; or that adds another of the places
+item 6 removes. The seed and the private keys stay on the device, and so do the places item 4 names with
+the content it names; that is no defect.
 
 ## What else the review still checks
 
