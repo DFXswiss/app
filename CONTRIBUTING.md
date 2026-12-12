@@ -165,9 +165,10 @@ with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with
 `walletPortfolio` on, `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
 (and wallet-api's `sessionReloadSecret`, on in its `dev` environment), `e2e-stack/specs/passkey-wallets.spec.ts`
 with `dev.json`, where it needs `walletManagement` on and expects a reload to keep the wallet without its further
-wallets (`walletReload` on), and `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json`, where it needs
-`walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev` environment). A pull request that changes
-`stg.json` or `dev.json` changes those cases with it where the switch matters to them.
+wallets (`walletReload` on), `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json`, where it needs
+`walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev` environment), and
+`e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json`, where it needs `walletCustomFee` on (and wallet-api's `customFeeRate`, on in its `dev` environment). A pull request that
+changes `stg.json` or `dev.json` changes those cases with it where the switch matters to them.
 
 #### The DFX feature configuration model
 
@@ -242,6 +243,13 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   wallet-api runs `loc`), the secret is refused with 403 and only a password wallet is kept; a wallet whose seed comes
   from the passkey asks for the passkey after a reload, as before. Point 5 is not met for one request: a DFX logout in
   a browser that kept an entry still ends that session with `POST /v1/wallet/logout` while the switch is off.
+- `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
+  as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
+  on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
+  wallet-api feature `customFeeRate`), and Apply prepares again with `feeRateSatPerVb`. The app checks no bound
+  (wallet-api's 422 `FeeRateOutOfRange` and its sentence decide), and a sell keeps `normal`. Neither position has a
+  route or a request of its own; `src/__tests__/passkey-custom-fee.test.tsx` tests both positions. When the app has it
+  on and wallet-api has `customFeeRate` off, Custom shows no hint and wallet-api takes any rate from 1 to 1000.
 - `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): when it is off,
   neither Outgoing payments on the home screen nor the transaction page shows Cancel payment, also for a row wallet-api
   answers `cancellable`, a link from the home screen opens no review, and no request goes to
@@ -254,7 +262,7 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   chart as well, and without `assetList` it leaves out the asset list and keeps the wallet rows it showed before.
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
-  keeps the balance chart that Staging and Production show; a production build ignores it.
+  keeps the balance chart of a build with the switch off; a production build ignores it.
 - `walletBtcAmount`: when it is off, the amount step of the passkey wallet send flow takes sats only, as before, and
   review and result show sats. When it is on, the amount field has a unit button BTC / sats (BTC first) and review and
   result show the unit the user chose. Either way the app sends wallet-api only the whole sats (or `max`), so the
@@ -1853,6 +1861,44 @@ languages or drop a placeholder of an English key. Run it locally before you
 push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.
 
+## Overlays
+
+An overlay is anything that lies over the page: a dialog, a full-screen list, a
+picker, a sheet, an image viewer. Every overlay keeps these five rules, and a
+reviewer checks each of them for every overlay a pull request adds or changes:
+
+1. **Opaque surface.** Nothing of the page behind shows through the overlay's
+   content or runs into it; a dimmed backdrop around a dialog is fine, a
+   transparent surface is not.
+2. **A visible close or back control** on the overlay itself. The app's header
+   is not enough: the passkey wallet and an embedded widget show none.
+3. **Escape closes it**, and so does a click on its backdrop where it has one.
+   Closing returns to the page with its state intact.
+4. **Checked on a mobile width** (390 px) as well as on the desktop width.
+5. **A screenshot test** in the visual gate (see
+   [Visual regression tests (Playwright)](#visual-regression-tests-playwright))
+   shows it open, on both widths.
+
+`src/components/modal.tsx` (`Modal`) owns rules 1 to 3, so an overlay goes
+through it: its `onClose` is required, it draws the opaque surface (`dialog`:
+a white card on a dimmed backdrop; `fullscreen`: a white page below the header),
+the header row with an optional `title` and the close control, Escape and the
+backdrop click. A `dialog` requires its accessible name (`label`); a
+`fullscreen` overlay is announced as a dialog only with a `label`, otherwise as
+part of the page the header names. A caller brings only its content;
+`closable={false}` keeps the close control visible but inert while an action
+must not be left. `src/__tests__/overlay-contract.test.ts` (unit tests) refuses
+a hand-made overlay (`fixed inset-0`, `createPortal`, `aria-modal`) anywhere
+else in `src/` unless it is listed there with the reason it cannot use `Modal`,
+checks that each listed one still has a dialog role, Escape and a Close control,
+and that every `Modal` has an `onClose` and every dialog a `label`.
+
+The rule comes from the add-bank-account dialog of the wallet's sell page
+(#1905): the `dialog` variant of `Modal` left the surface and the close control
+to each caller, and that caller had neither, so the sell form showed through the
+form and there was no way back. `e2e/wallet-sell-bank-account-dialog.spec.ts`
+pins it open on both widths.
+
 ## Colours come from the Tailwind theme
 
 `tailwind.config.js` sets `theme.colors`, not `theme.extend.colors`, so it
@@ -2104,7 +2150,8 @@ therefore gets its real test in this harness like any other website function
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
 the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
-also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts` and `passkey-wallets.spec.ts`;
+also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts` and
+`passkey-custom-fee.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

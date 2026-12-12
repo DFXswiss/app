@@ -12,7 +12,8 @@
  * source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
  * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
- * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed), more
+ * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed; a
+ * custom fee rate, which needs the DEV build, is passkey-custom-fee.spec.ts), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
  * with Try again, Receive without an address while wallet-api names no receive index, the passkey status and a
  * diagnostic from Settings, the recovery phrase checked against the shown address, the self-custody text of the
@@ -1712,11 +1713,31 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await makeTradeReady(page, address, [{ iban: TEST_COUNTERPARTY_IBAN, label: 'Wallet trade second BA' }]);
     const sell = walletPage(page, 'Sell');
     await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
-    await sell
-      .getByRole('button')
-      .filter({ hasText: /Wallet trade BA|Add or select your IBAN/ })
-      .click();
-    const ibanDialog = page.locator('.dfx-wallet-modal-backdrop');
+    const ibanButton = sell.getByRole('button').filter({ hasText: /Wallet trade BA|Add or select your IBAN/ });
+    const ibanDialog = page.getByRole('dialog', { name: 'Select payment account' });
+    const amountField = sell.getByRole('spinbutton').first();
+    const amountBefore = await amountField.inputValue();
+
+    // The dialog lies opaque over the form (#1905), and each way back returns to the form as it was: the close
+    // control, Escape and a click on the backdrop beside the card.
+    await ibanButton.click();
+    await expect(ibanDialog).toBeVisible();
+    await expect(ibanDialog).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await ibanDialog.getByRole('button', { name: 'Close' }).click();
+    await expect(ibanDialog).toHaveCount(0);
+    await ibanButton.click();
+    await expect(ibanDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(ibanDialog).toHaveCount(0);
+    await ibanButton.click();
+    await expect(ibanDialog).toBeVisible();
+    await page.mouse.click(4, 4);
+    await expect(ibanDialog).toHaveCount(0);
+    await expect(amountField).toHaveValue(amountBefore);
+    await expect(ibanButton).toBeVisible();
+
+    // Two IBANs on the account; the second one is chosen in the dialog.
+    await ibanButton.click();
     await expect(ibanDialog).toBeVisible();
     await ibanDialog.getByText('Wallet trade second BA').click();
     await expect(ibanDialog).toHaveCount(0);
