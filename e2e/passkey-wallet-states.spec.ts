@@ -410,8 +410,21 @@ test.describe('Passkey trade page states', () => {
     await navigateInApp(page, '/wallet/sell');
     const sell = region(page, 'Sell');
     await expect(sell.getByTestId('passkey-trade-dfx')).toBeVisible();
-    await expect(sell.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    const retry = sell.getByRole('button', { name: 'Try again' });
+    await expect(retry).toBeEnabled();
     await shot(page, 'passkey-trade-sell-dfx-error.png');
+    // Enabled, Try again has the wallet accent (src/wallet-design.css).
+    await expect(retry).toHaveCSS('background-color', 'rgb(30, 110, 247)');
+    await expect(retry).toHaveCSS('color', 'rgb(255, 255, 255)');
+    // Disabled while the desk is busy or a payment is being submitted (passkey-desk.tsx), a state no fixture holds
+    // still: the button set disabled as React does, after the shot. It takes its own disabled grey and a dark text,
+    // never white on grey.
+    await retry.evaluate((node) => {
+      (node as HTMLButtonElement).disabled = true;
+    });
+    await expect(retry).toBeDisabled();
+    await expect(retry).toHaveCSS('background-color', 'rgb(214, 219, 226)');
+    await expect(retry).toHaveCSS('color', 'rgb(101, 114, 138)');
   });
 });
 
