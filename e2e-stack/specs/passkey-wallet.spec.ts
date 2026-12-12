@@ -64,7 +64,8 @@ import {
   waitForRow,
 } from './fixtures';
 import type { Page } from '@playwright/test';
-import { apiGet } from './fixtures/api-client';
+import { apiGet, apiPut } from './fixtures/api-client';
+import { loginAs } from './fixtures/auth';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete } from './fixtures/factories';
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
@@ -1460,9 +1461,9 @@ test.describe('Passkey wallet through an invitation link', () => {
 // blockchain address is shown on them. Planted starting state: the KYC level, personal data and deposit limit of the
 // account the wallet's sign-in opened (no public endpoint sets them), an unused BitcoinRegtest deposit address for
 // the sell (the stack seeds EVM deposits only and has no regtest node in the DFX API), and the IBAN added through the
-// API before a reload, so the session loads it. The sell cases ask the API whether it sells regtest BTC (its
-// environment decides): while it does not, they prove the sell page's notice and that the wallet pays nothing, and
-// mark the wallet-paid sell as unproven in the report.
+// API before a reload, so the session loads it. The sell cases need an API whose loc environment sells BitcoinRegtest
+// (DFXswiss/backend#6889). The case of the notices closes regtest BTC for buy and sell through the API's own admin
+// endpoint (which empties its asset cache) and opens it again afterwards; the harness runs serially.
 test.describe('Passkey wallet: own buy and sell pages', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -1526,37 +1527,29 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     return quotes;
   }
 
-  /**
-   * Whether the DFX API sells regtest BTC, the only asset of the wallet's chain. Its environment decides
-   * (`sellBlockchains.BitcoinRegtest` of the API's loc file): while it is off, the API reports the asset not sellable
-   * and refuses every sell on the chain, so the wallet's sell page shows its notice instead of a form.
-   */
-  async function apiSellsRegtestBtc(): Promise<boolean> {
-    const assets = await apiGet<{ blockchain: string; name: string; sellable: boolean }[]>(
+  type RegtestBtcFlags = { id: number; buyable: boolean; sellable: boolean };
+
+  /** The stored flags of regtest BTC, the only asset of the wallet's chain (the API's answer also folds in its
+   *  environment's sell switch, so a restore takes the row, not the answer). */
+  async function storedRegtestBtc(): Promise<RegtestBtcFlags> {
+    const [row] = await queryRows<RegtestBtcFlags>(
+      `SELECT id, buyable, sellable FROM asset WHERE "uniqueName" = 'BitcoinRegtest/BTC'`,
+    );
+    if (!row) throw new Error('The stack has no BitcoinRegtest/BTC asset');
+    return row;
+  }
+
+  /** Regtest BTC as the DFX API reports it. */
+  async function reportedRegtestBtc(): Promise<{ buyable: boolean; sellable: boolean } | undefined> {
+    const assets = await apiGet<{ blockchain: string; name: string; buyable: boolean; sellable: boolean }[]>(
       'asset?blockchains=BitcoinRegtest',
     );
-    return assets.some((asset) => asset.blockchain === 'BitcoinRegtest' && asset.name === 'BTC' && asset.sellable);
+    return assets.find((asset) => asset.blockchain === 'BitcoinRegtest' && asset.name === 'BTC');
   }
 
-  /** The wallet's sell page while the DFX API sells nothing on its chain: the notice, no form, no quote, no address. */
-  async function expectSellUnavailable(page: Page, quotes: unknown[]): Promise<void> {
-    const sell = walletPage(page, 'Sell');
-    await expect(sell.getByTestId('wallet-trade-unavailable')).toHaveText(
-      'Selling from this wallet is not available yet.',
-      { timeout: 60_000 },
-    );
-    await expect(sell.getByTestId('wallet-sell-info')).toHaveCount(0);
-    await expect(sell.getByRole('button', { name: 'Complete transaction in your wallet' })).toHaveCount(0);
-    expect(quotes).toEqual([]);
-    expect(await shownAddresses(page)).toEqual([]);
-  }
-
-  /** Marks in the report that the wallet-paid sell of this case was not proven, because the API sells nothing. */
-  function noteSellUnproven(): void {
-    test.info().annotations.push({
-      type: 'unproven',
-      description: 'The DFX API sells nothing on BitcoinRegtest: only the notice of the sell page was proven.',
-    });
+  /** Sets buy and sell of regtest BTC through the API's admin endpoint, which also empties the API's asset cache. */
+  async function setRegtestBtc(jwt: string, id: number, flags: { buyable: boolean; sellable: boolean }): Promise<void> {
+    await apiPut(`asset/${id}`, flags, { jwt });
   }
 
   test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
@@ -1624,38 +1617,81 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
     await expectDesk(page);
 
-    // Sell: the tile opens the wallet's own page. While the DFX API sells nothing on BitcoinRegtest, the page says so
-    // instead of an empty form; once it sells regtest BTC, the quote names a deposit address the page never shows.
-    const sells = await apiSellsRegtestBtc();
-    const deposit = sells ? await seedRegtestDeposit() : undefined;
+    // Sell: the tile opens the wallet's own page; the quote names a deposit address the page never shows.
+    const deposit = await seedRegtestDeposit();
     const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const sell = walletPage(page, 'Sell');
-    if (sells) {
-      await expect(sell.getByTestId('wallet-sell-info')).toContainText('Your wallet sends', { timeout: 60_000 });
-      await expect
-        .poll(() => sellQuotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 })
-        .toBe(true);
-      expect(await shownAddresses(page)).toEqual([]);
-      await expect(sell.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveCount(
-        0,
-      );
-      await expect(sell.getByRole('button', { name: 'Complete transaction in your wallet' })).toBeVisible();
-    } else {
-      await expectSellUnavailable(page, sellQuotes);
-      noteSellUnproven();
-    }
+    await expect(sell.getByTestId('wallet-sell-info')).toContainText('Your wallet sends', { timeout: 60_000 });
+    await expect
+      .poll(() => sellQuotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 })
+      .toBe(true);
+    expect(await shownAddresses(page)).toEqual([]);
+    await expect(sell.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveCount(0);
+    await expect(sell.getByRole('button', { name: 'Complete transaction in your wallet' })).toBeVisible();
 
-    // A reload keeps the page: after the unlock it signs in on its own and shows the form, or the notice, again.
+    // A reload keeps the page: after the unlock it signs in on its own and shows the form again.
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/);
-    if (sells) await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
-    else await expectSellUnavailable(page, sellQuotes);
+    await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
     expect(await shownAddresses(page)).toEqual([]);
+  });
+
+  test('the buy and sell pages say they are not available while the DFX API trades nothing on the wallet chain', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await setWalletApiReachable(true);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E closed trade wallet');
+    await openReceiveAddress(page);
+
+    // Starting state: the API buys and sells no regtest BTC, the only asset of the wallet's chain.
+    const { jwt } = await loginAs('Admin');
+    const btc = await storedRegtestBtc();
+    await setRegtestBtc(jwt, btc.id, { buyable: false, sellable: false });
+    try {
+      expect(await reportedRegtestBtc()).toMatchObject({ buyable: false, sellable: false });
+      const buyQuotes = recordQuotes(page, '/v1/buy/paymentInfos');
+      const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
+
+      // Buy: the tile signs in and opens the page, which says so instead of an empty form.
+      await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+      const buy = walletPage(page, 'Buy');
+      await expect(buy.getByTestId('wallet-trade-unavailable')).toHaveText(
+        'Buying into this wallet is not available yet.',
+        { timeout: 60_000 },
+      );
+      await expect(buy.getByRole('heading', { name: 'You spend' })).toHaveCount(0);
+      await buy.getByRole('button', { name: 'Back' }).click();
+      await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+      await backToDesk(page, 'Receive');
+
+      // Sell: the same, and also after a reload.
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+      await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+      const notice = () => walletPage(page, 'Sell').getByTestId('wallet-trade-unavailable');
+      await expect(notice()).toHaveText('Selling from this wallet is not available yet.', { timeout: 60_000 });
+      await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Log in' }).click();
+      await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/);
+      await expect(notice()).toHaveText('Selling from this wallet is not available yet.', { timeout: 60_000 });
+
+      expect(buyQuotes).toEqual([]);
+      expect(sellQuotes).toEqual([]);
+      expect(await shownAddresses(page)).toEqual([]);
+    } finally {
+      await setRegtestBtc(jwt, btc.id, { buyable: btc.buyable, sellable: btc.sellable });
+    }
   });
 
   test('a sell on /wallet/sell is paid by the wallet itself to the quoted deposit address', async ({ page }) => {
@@ -1676,15 +1712,6 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
-    // While the DFX API sells nothing on BitcoinRegtest, the funded wallet gets the notice and pays nothing.
-    if (!(await apiSellsRegtestBtc())) {
-      const refused = recordQuotes(page, '/v1/sell/paymentInfos');
-      await makeTradeReady(page, address);
-      await expectSellUnavailable(page, refused);
-      expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
-      noteSellUnproven();
-      return;
-    }
     const deposit = await seedRegtestDeposit();
     const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
     await makeTradeReady(page, address);
@@ -1765,21 +1792,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect.poll(() => signIns, { timeout: 60_000 }).toEqual([address]);
 
     // Two IBANs on the account; the second one is chosen in the dialog the wallet's sell page opens.
-    // While the DFX API sells nothing on BitcoinRegtest, the page after the sign-in is the notice, and nothing is
-    // kept or paid.
-    const secondIban = [{ iban: TEST_COUNTERPARTY_IBAN, label: 'Wallet trade second BA' }];
-    if (!(await apiSellsRegtestBtc())) {
-      const refused = recordQuotes(page, '/v1/sell/paymentInfos');
-      await makeTradeReady(page, address, secondIban);
-      await expectSellUnavailable(page, refused);
-      await expect(walletPage(page, 'Sell').getByTestId('sell-kept-payment')).toHaveCount(0);
-      expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
-      noteSellUnproven();
-      return;
-    }
     const deposit = await seedRegtestDeposit();
     const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
-    await makeTradeReady(page, address, secondIban);
+    await makeTradeReady(page, address, [{ iban: TEST_COUNTERPARTY_IBAN, label: 'Wallet trade second BA' }]);
     const sell = walletPage(page, 'Sell');
     await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
     const ibanButton = sell.getByRole('button').filter({ hasText: /Wallet trade BA|Add or select your IBAN/ });

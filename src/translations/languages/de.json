@@ -1211,7 +1211,7 @@
     "This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.": "Diese Stornierung ist abgelaufen. Es wurde nichts gesendet. Zahlung stornieren bereitet eine neue vor."
   },
   "screens/buy": {
-    "Buying into this wallet is not available yet.": "Kaufen in diese Wallet ist noch nicht verfügbar.",
+    "Buying into this wallet is not available yet.": "Kaufen für diese Wallet ist noch nicht verfügbar.",
     "You spend": "Du zahlst",
     "You get": "Du erhältst",
     "You get about": "Du erhältst ungefähr",
