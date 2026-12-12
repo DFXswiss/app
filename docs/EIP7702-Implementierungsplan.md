@@ -1073,8 +1073,9 @@ test('should complete gasless sell on Sepolia via backend', async () => {
 > A feature of this app is switched on only by a config-only pull request that changes `src/config/features/stg.json`
 > and `src/config/features/prd.json`, after an explicit order of a person; it is merged into `develop`, reaches
 > `staging` through the release pull request and is tested on Staging, and a person merges the release pull request
-> `staging` -> `main`. A canary or percentage rollout and a switch-on at runtime are not allowed. The plan below is
-> kept as it was written.
+> `staging` -> `main`; the feature is on in Production once that commit is rolled out after two SSH approvals from
+> two different approver devices (`CONTRIBUTING.md`, "Production rollout"). A canary or percentage rollout and a
+> switch-on at runtime are not allowed. The plan below is kept as it was written.
 
 ### 10.1 Rollout-Phasen
 

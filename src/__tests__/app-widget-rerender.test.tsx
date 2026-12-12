@@ -45,6 +45,11 @@ jest.mock('../contexts/window.context', () => ({
   useWindowContext: () => ({}),
 }));
 
+jest.mock('../contexts/session-user.context', () => ({
+  SessionUserProvider: ({ children }: any) => children,
+  useSessionUser: () => ({}),
+}));
+
 jest.mock('../contexts/balance.context', () => ({
   BalanceContextProvider: ({ children }: any) => children,
   useBalanceContext: () => ({ getBalances: () => [], readBalances: () => undefined, hasBalance: false }),
@@ -206,6 +211,23 @@ describe('widget session storage through the library entry point (SEC-076)', () 
     expect(localStorage.getItem('dfx.srv.language')).toBe('de');
     expect(localStorage.getItem('host.key')).toBe('host');
     expect(sessionStorage.getItem('host.session')).toBe('host');
+  });
+
+  // The i18next cache key may belong to the host page's own i18next: the widget's start (App, which sets up the
+  // languages when it loads) leaves it alone also while languageFromAccount is on; only the standalone start
+  // removes it (boot-standalone.ts).
+  it("leaves the host page's i18next language cache alone when the widget starts", () => {
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { FeatureFlags } = require('../config/feature-flags');
+      FeatureFlags.languageFromAccount = true;
+      localStorage.setItem('i18nextLng', 'fr');
+
+      require('../App');
+    });
+    render(<MainLib service={Service.CONNECT} />);
+
+    expect(localStorage.getItem('i18nextLng')).toBe('fr');
   });
 
   it('drops the stored session also when the widget has only part of the credentials', () => {

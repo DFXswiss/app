@@ -1,6 +1,6 @@
 name: PR Review Bot
 
-# A heavy suite under the CI start rule (CONTRIBUTING.md, "When CI starts"): it starts only by hand,
+# A heavy suite under the CI start rule (CONTRIBUTING.md, "CI start rule"): it starts only by hand,
 # never on a pull request, push, label or ready for review. Start it on the branch of the pull request:
 # `gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <branch> -f pr_number=<number> -f base_ref=develop`.
 on:
@@ -15,9 +15,11 @@ on:
         required: true
         type: string
 
-# One run per pull request; a newer manual run replaces the older one.
+# One run per branch: a newer run of the same branch cancels the older one, and heavy-cancel-pr-review-bot.yml
+# cancels it without a runner on a push of that branch or when its pull request is closed
+# (CONTRIBUTING.md, "CI start rule").
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.pr_number || github.ref }}
+  group: heavy:pr-review-bot:${{ github.ref_name }}
   cancel-in-progress: true
 
 # Least privilege by default. The job needs pull-requests: write only to post its comment; a

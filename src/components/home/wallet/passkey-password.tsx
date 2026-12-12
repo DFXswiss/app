@@ -2,7 +2,8 @@ import { checkNewPassword, PASSWORD_MIN_LENGTH } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
-import { PASSKEY_GENERIC_ERROR } from './passkey-host';
+import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
+import { passkeyMessage } from './passkey-host';
 import PasskeySheet from './passkey-sheet';
 
 // Screens of a password wallet (wallet-api `passwordWallet`): a passkey without PRF cannot hold the wallet key, so a
@@ -337,7 +338,7 @@ export function PasskeyPasswordSheet({
         setDeviceNote(PASSKEY_PASSWORD_DEVICE_FORGOTTEN);
       })
       .catch(() => {
-        if (mounted.current) setDeviceNote(PASSKEY_GENERIC_ERROR);
+        if (mounted.current) setDeviceNote(PASSKEY_ERROR_FALLBACK);
       })
       .finally(() => {
         forgetting.current = false;
@@ -358,7 +359,7 @@ export function PasskeyPasswordSheet({
         setAttempt((value) => value + 1);
       })
       .catch((caught: unknown) => {
-        if (mounted.current) setError(passkeyPasswordError(caught) ?? PASSKEY_GENERIC_ERROR);
+        if (mounted.current) setError(passkeyPasswordError(caught) ?? passkeyMessage(caught));
       })
       .finally(() => {
         changing.current = false;

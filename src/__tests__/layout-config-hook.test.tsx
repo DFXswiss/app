@@ -7,8 +7,8 @@ jest.mock('../contexts/layout-config.context', () => ({
   useLayoutConfigContext: () => ({ setConfig: mockSetConfig }),
 }));
 
-function Configured({ options }: { options: LayoutConfig }): JSX.Element {
-  useLayoutOptions(options);
+function Configured({ options, enabled }: { options: LayoutConfig; enabled?: boolean }): JSX.Element {
+  useLayoutOptions(options, enabled);
   return <div>content</div>;
 }
 
@@ -56,5 +56,24 @@ describe('useLayoutOptions', () => {
     expect(secondBack).toHaveBeenCalledTimes(1);
     unmount();
     expect(mockSetConfig).toHaveBeenLastCalledWith({});
+  });
+
+  it('neither sets nor clears the layout of the page around a form that is switched off', () => {
+    const { rerender, unmount } = render(<Configured options={{ title: 'Buy', backButton: true }} enabled={false} />);
+    rerender(<Configured options={{ title: 'Done!', backButton: false }} enabled={false} />);
+    unmount();
+    expect(mockSetConfig).not.toHaveBeenCalled();
+  });
+
+  it('clears its layout when switched off and sets it anew when switched on again', () => {
+    const options = { title: 'Sell', textStart: true };
+    const { rerender } = render(<Configured options={options} />);
+    expect(mockSetConfig).toHaveBeenCalledTimes(1);
+    rerender(<Configured options={options} enabled={false} />);
+    expect(mockSetConfig).toHaveBeenCalledTimes(2);
+    expect(mockSetConfig).toHaveBeenLastCalledWith({});
+    rerender(<Configured options={options} enabled />);
+    expect(mockSetConfig).toHaveBeenCalledTimes(3);
+    expect(mockSetConfig).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Sell', textStart: true }));
   });
 });

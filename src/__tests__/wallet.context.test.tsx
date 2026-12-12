@@ -121,6 +121,8 @@ jest.mock('../contexts/app-handling.context', () => ({
   useAppHandlingContext: () => ({
     isInitialized: mockParams.isInitialized,
     params: mockParams.current,
+    // no pending invite (walletPendingInvite): the sign-ins go as before
+    inviteKeyForSignIn: () => Promise.resolve(undefined),
   }),
 }));
 

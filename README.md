@@ -161,7 +161,7 @@ If no credentials are provided during opening, the user will be presented with a
 - DFX Wallet: the passkey wallet of this app (`/wallet`); in the wallet selection it is always offered on
   dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/); opening `/wallet`
   (or one of its subpages) directly needs no flag. The passkey ceremony runs only on a host that the installed
-  `@dfx.swiss/wallet` names as its relying party: the pinned `1.0.0-beta.10` names `app.dfx.swiss`,
+  `@dfx.swiss/wallet` names as its relying party: the pinned `1.0.0-beta.19` names `app.dfx.swiss`,
   `dev-app.dfx.swiss`, `stg-app.dfx.swiss` and `localhost`; on every other host the wallet shows
   "The wallet is not available on this host."
 - Mobile apps
@@ -195,7 +195,11 @@ DFX services supports the following parameters. Note that for the React componen
     replaces it (an empty `invite` changes nothing), and makes the passkey wallet sign in to DFX as soon as it is open,
     also over an open DFX session of another account, until the passkey wallet's own DFX sign-in has carried that
     invitation to the server; a mail sign-in, a launch or another wallet's sign-in leaves it due (feature
-    `walletInvitation`)
+    `walletInvitation`). With the feature `walletPendingInvite` as well, the DFX API keeps the invitation instead
+    (`POST /v1/auth/invite`): the app sends it there at once and keeps only the returned key (`localStorage`
+    `dfx.srv.inviteKey`) and the invite of the current visit in memory; the first sign-in, also a mail sign-in, sends
+    the key as `inviteKey`, the API redeems the invitation and the app deletes the key. The passkey wallet signs in for the invitation while the
+    API reports it as pending (`GET /v1/auth/invite`)
   - Referral code (`refcode`): sign-up referral code
   - Special code (`special-code`): special/promo code; a logged-in user sees the code and adds it to the account only by confirming it (the login itself does not send it)
   - KYC personal data (`account-type`, `first-name`, `last-name`, `street`, `house-number`, `zip`, `city`, `country`, `phone`, `organization-name`, `organization-street`, `organization-house-number`, `organization-zip`, `organization-city`, `organization-country`): pre-fill the KYC personal data form; `account-type` is `Personal`, `Organization` or `SoleProprietorship`, the countries are given by symbol (e.g. `CH`) or name. The data are sent only when the user submits the form

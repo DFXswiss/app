@@ -11,8 +11,16 @@
 # merge; it does not pass), and the failing run of auto-release-pr.yaml, which
 # runs the same script on every push to develop or staging, is the signal.
 # GitHub has no native source-branch restriction; this job is the gate.
-# Do not add a job-level `if:` that skips on the wrong head: a skipped
-# required check counts as passing.
+#
+# CI start rule (CONTRIBUTING.md, "CI start rule"): no run before Review 1, and
+# the release pull requests are its only exception. The job therefore runs only
+# for a release pull request (head develop into staging, or staging into main,
+# from this repository); any other pull request into staging or main gets a
+# skipped job (no runner), and GitHub counts a skipped check as passing. Such a
+# pull request is not allowed (every pull request targets develop) and gets no
+# CI from the gate (ci-after-review-1.yml dispatches only for develop); neither
+# staging nor main requires this check today (CONTRIBUTING.md, "Branches and
+# environments"). The step below keeps its own head check as a second line.
 
 name: Release source branch
 
@@ -33,10 +41,9 @@ on:
 permissions:
   contents: read
 
-# A control workflow of the CI start rule (CONTRIBUTING.md, "When CI starts"): a policy gate, no build
-# or test, so it runs for drafts as well and has no draft gate. A newer event of the same pull request
-# cancels the older run; the newer run checks the same head, so the check of the head is never left
-# cancelled (takes over #1853).
+# A control workflow of the CI start rule: a policy gate, no build or test. A newer event of the same
+# pull request cancels the older run; the newer run checks the same head, so the check of the head is
+# never left cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -44,6 +51,7 @@ concurrency:
 jobs:
   release-source:
     name: Release source branch
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

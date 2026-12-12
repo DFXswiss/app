@@ -167,6 +167,7 @@ test.describe('Support debug query', () => {
   });
 
   test('the endpoint switched off in the API shows "Endpoint disabled"', async ({ page }) => {
+    test.setTimeout(300_000); // two waits of up to 120 s for the process map below
     const { jwt } = await loginAs('Debug');
     const before = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = 'disabledProcess'`);
 

@@ -101,13 +101,14 @@ export async function expectDesk(page: Page): Promise<void> {
 
 /**
  * Creates a new wallet the way a visitor does on a device without a passkey of this site: Log in finds no
- * passkey, the visitor opens a new account, names the wallet and creates it; the browser saves a new passkey,
- * wallet-api registers it and the desk opens.
+ * passkey, the choice asks whether the visitor already has a DFX wallet (M-14 wording), the visitor creates a new
+ * one, names it and confirms; the browser saves a new passkey, wallet-api registers it and the desk opens.
  */
 export async function registerWallet(page: Page, walletName?: string): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have an account?')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Open a new account' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
   if (walletName !== undefined) await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
@@ -118,6 +119,28 @@ export async function registerWallet(page: Page, walletName?: string): Promise<v
 export async function loginWallet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
   await expectDesk(page);
+}
+
+/**
+ * Settings › Use another passkey: ends the open wallet in this browser, also for the next load (the session a reload
+ * would open is removed), and the login form shows.
+ */
+export async function signOutWallet(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Use another passkey' }).click();
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * Counts the passkey sign-ins the page starts from now on: each one asks wallet-api for its challenge
+ * (`authenticate/begin`) before the browser's passkey prompt.
+ */
+export function countPasskeySignIns(page: Page): () => number {
+  let signIns = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/wallet/authenticate/begin')) signIns += 1;
+  });
+  return () => signIns;
 }
 
 /**
@@ -145,6 +168,26 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
 /** A wallet subpage: a region named after its heading. */
 export function walletPage(page: Page, title: string): Locator {
   return page.getByRole('region', { name: title });
+}
+
+/**
+ * Reads the 12 recovery words of the open wallet as a visitor does (Settings › Export recovery phrase, every
+ * warning ticked), closes the dialog and Settings again, and returns them as one mnemonic.
+ */
+export async function recoveryWords(page: Page): Promise<string> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Export recovery phrase' }).click();
+  const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
+  await expect(warnings).toHaveCount(6);
+  for (const box of await warnings.all()) await box.check();
+  await page.getByRole('button', { name: 'Show recovery phrase' }).click();
+  const words = page.getByTestId('passkey-recovery-words').getByRole('listitem');
+  await expect(words).toHaveCount(12, { timeout: 30_000 });
+  const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
+  return mnemonic;
 }
 
 /** Opens Receive from the desk and returns the receive address it shows. */

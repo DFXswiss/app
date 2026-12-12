@@ -12,6 +12,7 @@ module.exports = {
       },
       link: '#f7f7f7',
       dfxBlue: {
+        100: '#EEF2F8', // light tint of the passkey wallet cards
         300: '#5A81BB',
         400: '#124370',
         500: '#0A355C',
@@ -43,6 +44,7 @@ module.exports = {
         1000: '#2D2B47',
       },
       dfxGreen: {
+        50: '#E9F7EF', // light tint behind a green status badge
         100: '#27AE60',
         150: '#229954',
         200: '#1E8449',

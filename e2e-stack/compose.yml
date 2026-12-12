@@ -45,6 +45,8 @@ services:
       # never committed. The API honours it only in its local environment (loc), which this stack runs; dev, stg and
       # prd ignore it. It lets hardware-key.spec.ts run a real self-registration with a stand-in YubiKey.
       LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      # The payment webhook signing key of this run (scripts/up.sh), generated per run and never committed.
+      PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # The sandbox network has no route out, so every lookup of an external host name (an EVM RPC provider, for
       # example, from POST /v1/blockchain/balances or a cron job) fails only after about 5 s (EAI_AGAIN) and holds one
       # thread of Node's libuv pool that long. With the default of 4 threads such lookups also made the lookup of the
@@ -53,13 +55,12 @@ services:
       # from blocking the rest; production resolves host names at once.
       UV_THREADPOOL_SIZE: "64"
       # Overrides DISABLED_PROCESSES of env/api.env as a whole (environment wins over env_file), so it carries the full
-      # list: the processes of env/api.env plus SupportDebug, which opens POST /v1/support/debug for the staff page
-      # /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess setting), and
-      # three for the payment links: PaymentLinkPayment is the request gate of the payment-link routes, Lightning the
+      # list: Scorechain, UserDataRiskStatus, Buy, Sell, SupportDebug, which opens POST /v1/support/debug for the staff
+      # page /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess
+      # setting), and three for the payment links: PaymentLinkPayment is the request gate of the payment-link routes, Lightning the
       # switch of the Lightning method every payment-link quote needs, and PaymentAddressPool the minute job that fills
-      # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy). It
-      # lives here because the agent platform cannot commit env/api.env: that file holds a throwaway test key that its
-      # commit check refuses. Change the list here; env/api.env keeps its older value.
+      # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy).
+      # env/api.env carries the same list; change both together.
       DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
@@ -73,6 +74,79 @@ services:
     healthcheck:
       # Use /version (not /health — /health returns 503 until MonitoringService has state).
       # Image has neither curl nor wget; node is always present.
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: "no"
+
+  # A second process of the same API image on the same database, for the WebAuthn fallback of the staff YubiKey login
+  # only (specs/hardware-key.spec.ts). The API takes the WebAuthn origin from the first entry of SERVICES_URL, which
+  # must be https or http://localhost (backend config.ts, HardwareKeyWebAuthnOrigin), and that entry also builds every
+  # link the API writes (mail login, KYC, transaction status). The api service keeps http://frontend.e2e.test there for
+  # all other specs; this process has http://localhost:3001 first - the page the WebAuthn cases open
+  # (PASSKEY_PAGE_ORIGIN), so its WebAuthn origin is that page and its RP ID `localhost` - and the stack host second,
+  # so redirects to it stay allowed. It trusts the root of this run's FIDO test chain (scripts/fido-test-chain.mjs via
+  # up.sh) as LOC_TEST_WEBAUTHN_ROOT_PEM, honoured only in loc. CRON_ROLE=api: it serves HTTP and runs only the jobs
+  # of an HTTP process (claimed through the cron lease like a deployed API process next to its worker); the api
+  # service (CRON_ROLE=all) keeps running every other job. SQL_SYNCHRONIZE=false: the schema is the api service's.
+  # Started by up.sh after the api service is healthy and seeded.
+  api-webauthn:
+    image: ${E2E_API_IMAGE:-dfx-api:e2e}
+    env_file:
+      - env/api.env
+    environment:
+      CRON_ROLE: api
+      SQL_SYNCHRONIZE: "false"
+      SERVICES_URL: "http://localhost:3001;http://frontend.e2e.test"
+      LOC_TEST_WEBAUTHN_ROOT_PEM: ${E2E_WEBAUTHN_TEST_ROOT_PEM:-}
+      LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
+      # as for the api service
+      UV_THREADPOOL_SIZE: "64"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool"
+    networks:
+      - sandbox
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: "no"
+
+  # A third process of the same API image on the same database, with the API switch hardwareKeyLogin off: the position
+  # DEV, STG and PRD run (backend src/config/environments/dev.ts), while the api service runs the loc file, where it is
+  # on. LOC_HARDWARE_KEY_LOGIN=off turns the switch off for this process only; the API honours it in loc only, never
+  # turns the switch on with it, and refuses any other value at its start (backend src/config/service-switches.ts).
+  # specs/hardware-key.spec.ts sends the page's API requests of its switch-off cases here (fixtures/hardware-key-switch-off.ts):
+  # a staff screen without the gate, and the proof the staff sign-in and the admin page ask for with a role token.
+  # SERVICES_URL stays as in env/api.env (no WebAuthn origin; the switch-off cases use the helper path); the PIV test
+  # chain root lets a registration through the stand-in helper pass. CRON_ROLE=api and SQL_SYNCHRONIZE=false as for
+  # api-webauthn. Started by up.sh after the api service is healthy and seeded.
+  api-switch-off:
+    image: ${E2E_API_IMAGE:-dfx-api:e2e}
+    env_file:
+      - env/api.env
+    environment:
+      CRON_ROLE: api
+      SQL_SYNCHRONIZE: "false"
+      LOC_HARDWARE_KEY_LOGIN: "off"
+      LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
+      # as for the api service
+      UV_THREADPOOL_SIZE: "64"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool"
+    networks:
+      - sandbox
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
       interval: 10s
       timeout: 5s
@@ -354,7 +428,10 @@ services:
   # ---------------------------------------------------------------------------------------------------------
   # The hosted relying parties: the passkey wallet as it runs on stg-app.dfx.swiss and dev-app.dfx.swiss, and a
   # STG or DEV build on http://localhost against the hosted wallet-api (README, "Developing against STG";
-  # specs/passkey-wallet-hosted.spec.ts). Per environment: wallet-api in that environment with its own
+  # specs/passkey-wallet-hosted.spec.ts; the DEV build also for specs/passkey-portfolio.spec.ts,
+  # specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts, specs/passkey-custom-fee.spec.ts,
+  # specs/passkey-fiat-values.spec.ts and specs/passkey-cancel.spec.ts). Per environment: wallet-api in that
+  # environment with its own
   # database, its own front-api, and the app built for that environment. tls-edge answers the
   # hosted names over HTTPS with a certificate of a certificate authority made for this run; the tests trust
   # that authority and map the four names onto tls-edge (images/playwright/entrypoint.sh). Nothing leaves the
@@ -469,6 +546,26 @@ services:
       start_period: 20s
     restart: "no"
 
+  # The link between front-api-dev and wallet-api-dev, as wallet-link is for the loc pair: every request passes
+  # unchanged, and its control port switches the link off for the outage case of passkey-portfolio.spec.ts, which
+  # runs on the DEV build because only wallet-api in DEV has the portfolio switches on.
+  wallet-link-dev:
+    build:
+      context: ./images/wallet-link
+    networks:
+      - sandbox
+    environment:
+      WALLET_LINK_UPSTREAM: http://wallet-api-dev:3000
+    depends_on:
+      wallet-api-dev:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3999/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
   # The sync service of wallet-api-dev: same chain (electrs) and price mock as wallet-sync, its own database.
   wallet-sync-dev:
     image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
@@ -558,11 +655,11 @@ services:
       - sandbox
     environment:
       <<: *front-api-hosted-env
-      WALLET_API_URL: http://wallet-api-dev:3000
+      WALLET_API_URL: http://wallet-link-dev:3000
     depends_on:
       api:
         condition: service_healthy
-      wallet-api-dev:
+      wallet-link-dev:
         condition: service_healthy
     healthcheck: *front-api-hosted-health
     restart: "no"

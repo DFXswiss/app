@@ -2,8 +2,14 @@ let mockWebComponent = false;
 const mockParams: { headless?: string } = {};
 let mockIsEmbedded = true;
 let mockHasCustody = false;
+// The SDK's own user context; the menu's onboarding-fee entry does not read it.
+let mockUser: object | undefined;
+// The SessionUserProvider's own loads of the user (SDK useUser().getUser), settled by the tests.
+// The implementation is set in beforeEach: the Jest setup resets mock implementations before each test.
+const mockFetches: { resolve: (user: object) => void }[] = [];
+const mockGetUser = jest.fn();
 let mockIsLoggedIn = false;
-let mockSession: { role?: string } | undefined;
+let mockSession: { role?: string; address?: string; account?: number; user?: number } | undefined;
 let mockToken: string | undefined;
 const mockLogout = jest.fn();
 const mockNavigate = jest.fn();
@@ -19,7 +25,8 @@ jest.mock('@dfx.swiss/react', () => ({
   UserRole: { ADMIN: 'Admin', COMPLIANCE: 'Compliance', REALUNIT: 'RealUnit', SUPPORT: 'Support', PARTNER: 'Partner' },
   useAuthContext: () => ({ session: mockSession, getAuthToken: () => mockToken }),
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn, logout: mockLogout }),
-  useUserContext: () => ({ hasCustody: mockHasCustody }),
+  useUserContext: () => ({ hasCustody: mockHasCustody, user: mockUser }),
+  useUser: () => ({ getUser: mockGetUser }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -94,11 +101,13 @@ jest.mock('src/components/navigation-link', () => ({
   ),
 }));
 
-import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MutableRefObject, useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Navigation } from 'src/components/navigation';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { LayoutContextProvider } from 'src/contexts/layout.context';
+import { SessionUserProvider } from 'src/contexts/session-user.context';
 
 interface HarnessProps {
   rootRef: MutableRefObject<HTMLDivElement | null>;
@@ -123,21 +132,29 @@ function Harness({ rootRef, ...props }: HarnessProps): JSX.Element {
   );
 }
 
-function renderNavigation({
+// The real SessionUserProvider sits where the app puts it, so the menu sees the user of the current
+// session only, as in the app.
+function navigationTree({
   path = '/buy',
   attachRoot = true,
   ...props
-}: Omit<HarnessProps, 'rootRef'> & { path?: string; attachRoot?: boolean } = {}) {
+}: Omit<HarnessProps, 'rootRef'> & { path?: string; attachRoot?: boolean } = {}): JSX.Element {
   const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
   const harnessRef: MutableRefObject<HTMLDivElement | null> = attachRoot ? rootRef : { current: null };
 
-  return render(
-    <MemoryRouter initialEntries={[path]}>
-      <LayoutContextProvider modalRootRef={{ current: null }} scrollRef={{ current: null }} rootRef={rootRef}>
-        <Harness rootRef={harnessRef} {...props} />
-      </LayoutContextProvider>
-    </MemoryRouter>,
+  return (
+    <SessionUserProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <LayoutContextProvider modalRootRef={{ current: null }} scrollRef={{ current: null }} rootRef={rootRef}>
+          <Harness rootRef={harnessRef} {...props} />
+        </LayoutContextProvider>
+      </MemoryRouter>
+    </SessionUserProvider>
   );
+}
+
+function renderNavigation(options: Parameters<typeof navigationTree>[0] = {}) {
+  return render(navigationTree(options));
 }
 
 function openMenu(): HTMLElement {
@@ -163,6 +180,14 @@ describe('Navigation', () => {
     mockParams.headless = undefined;
     mockIsEmbedded = true;
     mockHasCustody = false;
+    mockUser = undefined;
+    mockFetches.length = 0;
+    mockGetUser.mockReset().mockImplementation(
+      () =>
+        new Promise<object>((resolve) => {
+          mockFetches.push({ resolve });
+        }),
+    );
     mockIsLoggedIn = false;
     mockSession = undefined;
     mockLogout.mockReset().mockResolvedValue(undefined);
@@ -462,7 +487,8 @@ describe('Navigation', () => {
       ['Support', ['Support Dashboard']],
       // RealUnit's own staff do not see the RealUnit dashboard yet (REALUNIT_DASHBOARD_ROLES)
       ['RealUnit', []],
-      ['Partner', ['Onboarding fee']],
+      // The role alone shows no onboarding-fee entry: it follows the API's capability (tested below)
+      ['Partner', []],
       ['User', []],
     ])('shows the staff links for role %s', (role, expected) => {
       mockSession = { role };
@@ -531,16 +557,157 @@ describe('Navigation', () => {
       });
     });
 
-    it('links a Partner to the partner onboarding-fee screen', () => {
-      mockSession = { role: 'Partner' };
-      renderNavigation({ title: 'Login' });
-      openMenu();
+    // Switch staffHardwareKey: without it there are neither routes nor entries for the hardware keys.
+    describe('switch staffHardwareKey', () => {
+      const original = FeatureFlags.staffHardwareKey;
+      const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
 
-      const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Onboarding fee');
-      expect(link).toHaveAttribute('data-url', '/partner/onboarding-fee');
+      afterEach(() => {
+        FeatureFlags.staffHardwareKey = original;
+        mockToken = undefined;
+      });
 
-      fireEvent.click(link as HTMLElement);
-      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      it('shows the hardware-key administration to an Admin while the switch is on', () => {
+        FeatureFlags.staffHardwareKey = true;
+        mockSession = { role: 'Admin' };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).toContain('Hardware keys');
+      });
+
+      it('hides the hardware-key administration from an Admin while the switch is off', () => {
+        FeatureFlags.staffHardwareKey = false;
+        mockSession = { role: 'Admin' };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain('Hardware keys');
+        expect(linkLabels()).toContain('Sitemap');
+      });
+
+      it('shows the staff sign-in to a staff account without its proof while the switch is on', () => {
+        FeatureFlags.staffHardwareKey = true;
+        mockSession = { role: 'Account' };
+        mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).toContain('Staff sign-in');
+      });
+
+      it('hides the staff sign-in from a staff account without its proof while the switch is off', () => {
+        FeatureFlags.staffHardwareKey = false;
+        mockSession = { role: 'Account' };
+        mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain('Staff sign-in');
+      });
+    });
+
+    // The entry follows the API's capability, not the role: an Admin the API grants it sees it, a
+    // Partner the API does not grant it (switch off, older API) does not.
+    describe('onboarding fee link', () => {
+      function onboardingFeeLink(): HTMLElement | undefined {
+        return screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Onboarding fee');
+      }
+
+      const granted = {
+        capabilities: { canManagePartnerOnboardingFee: true, partnerOnboardingFeeAttributesToCaller: true },
+      };
+      const refused = {
+        capabilities: { canManagePartnerOnboardingFee: false, partnerOnboardingFeeAttributesToCaller: false },
+      };
+
+      beforeEach(() => {
+        mockIsLoggedIn = true;
+      });
+
+      // The provider's load of the user for the session with the given number (0 = the first one).
+      async function answer(index: number, user: object): Promise<void> {
+        await act(async () => mockFetches[index].resolve(user));
+      }
+
+      // The API answers the capability for the session that loads the user. After a switch of the
+      // session (another address, another login) the menu waits for the user of the new session.
+      it('drops the entry at once after a switch from a Partner to a User', async () => {
+        mockSession = { role: 'Partner', address: '0xa', account: 1, user: 1 };
+        const view = renderNavigation({ title: 'Login' });
+        openMenu();
+        await answer(0, granted);
+        expect(onboardingFeeLink()).toBeDefined();
+
+        mockSession = { role: 'User', address: '0xb', account: 1, user: 2 };
+        view.rerender(navigationTree({ title: 'Login' }));
+        expect(mockGetUser).toHaveBeenCalledTimes(2);
+        expect(onboardingFeeLink()).toBeUndefined();
+
+        await answer(1, refused);
+        expect(onboardingFeeLink()).toBeUndefined();
+      });
+
+      it('shows the entry after a switch from a User to an Admin only once the Admin answer arrived', async () => {
+        mockSession = { role: 'User', address: '0xb', account: 1, user: 2 };
+        const view = renderNavigation({ title: 'Login' });
+        openMenu();
+
+        // The User's load runs across the switch and answers last.
+        mockSession = { role: 'Admin', address: '0xc', account: 2, user: 3 };
+        view.rerender(navigationTree({ title: 'Login' }));
+        expect(onboardingFeeLink()).toBeUndefined();
+
+        await answer(1, granted);
+        expect(onboardingFeeLink()).toHaveAttribute('data-url', '/partner/onboarding-fee');
+        await answer(0, refused);
+        expect(onboardingFeeLink()).toHaveAttribute('data-url', '/partner/onboarding-fee');
+      });
+
+      it('links to the partner onboarding-fee screen when the API grants the capability', async () => {
+        mockSession = { role: 'Admin' };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+        await answer(0, {
+          capabilities: { canManagePartnerOnboardingFee: true, partnerOnboardingFeeAttributesToCaller: false },
+        });
+
+        const link = onboardingFeeLink();
+        expect(link).toHaveAttribute('data-url', '/partner/onboarding-fee');
+
+        fireEvent.click(link as HTMLElement);
+        expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      });
+
+      it('is hidden when the API reports the capability as not available', async () => {
+        mockSession = { role: 'Partner' };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+        await answer(0, {
+          capabilities: { canManagePartnerOnboardingFee: false, partnerOnboardingFeeAttributesToCaller: true },
+        });
+
+        expect(onboardingFeeLink()).toBeUndefined();
+      });
+
+      it('is hidden when the API answer carries no capability', async () => {
+        mockSession = { role: 'Partner' };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+        await answer(0, { capabilities: {} });
+
+        expect(onboardingFeeLink()).toBeUndefined();
+      });
+
+      it('is hidden while the user of the session is loading, whatever the SDK user holds', () => {
+        mockSession = { role: 'Partner' };
+        mockUser = granted;
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(onboardingFeeLink()).toBeUndefined();
+      });
     });
 
     describe('wallet link', () => {

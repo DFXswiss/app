@@ -67,6 +67,44 @@ describe('Sitemap personal-iban navigation', () => {
     });
   });
 
+  describe('switch staffHardwareKey', () => {
+    const original = FeatureFlags.staffHardwareKey;
+
+    afterEach(() => {
+      FeatureFlags.staffHardwareKey = original;
+    });
+
+    function renderSitemap(): void {
+      render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <SitemapScreen />
+        </MemoryRouter>,
+      );
+    }
+
+    it('lists the hardware-key pages under Admin while the switch is on', () => {
+      FeatureFlags.staffHardwareKey = true;
+      renderSitemap();
+
+      const keys = screen.getByRole('link', { name: 'Hardware keys (/admin/hardware-keys)' });
+      expect(keys).toHaveAttribute('href', '/admin/hardware-keys');
+      expect(keys.closest('div')).toHaveTextContent('Admin');
+      expect(screen.getByRole('link', { name: 'Staff sign-in (/hardware-key)' })).toHaveAttribute(
+        'href',
+        '/hardware-key',
+      );
+    });
+
+    it('leaves the hardware-key pages out while the switch is off', () => {
+      FeatureFlags.staffHardwareKey = false;
+      renderSitemap();
+
+      expect(screen.queryByRole('link', { name: 'Hardware keys (/admin/hardware-keys)' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Staff sign-in (/hardware-key)' })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Sitemap (/sitemap)' })).toBeInTheDocument();
+    });
+  });
+
   it('carries only personal-iban into the Buy link', () => {
     render(
       <MemoryRouter

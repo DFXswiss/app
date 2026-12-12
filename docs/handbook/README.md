@@ -140,6 +140,6 @@ dieses öffentliche Repository.
 
 `.github/workflows/handbook-check.yaml` macht einen Image-Build ohne Push und einen
 Container-Smoke (`/healthz`, Auth-Wand, Stichprobe aus `manifest.json`). Als schwere
-Suite startet er nach der CI-Startregel (CONTRIBUTING.md, „When CI starts“) nur von
+Suite startet er nach der CI-Startregel (CONTRIBUTING.md, „CI start rule“) nur von
 Hand: `gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <Branch>`. Die
 Unit-Tests der Deep-Links laufen in den leichten Checks (`pr.yml`, Lint-Job).

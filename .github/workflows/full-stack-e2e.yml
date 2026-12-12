@@ -56,9 +56,12 @@ permissions:
   # Resolve heads reads whether an override pull request comes from a fork.
   pull-requests: read
 
-# A new run of the same branch and overrides cancels the previous one.
+# One run per app target (the input app, else the input branch): a newer run of the same target cancels the
+# older one, and heavy-cancel-full-stack-e2e.yml cancels it without a runner on a push of that branch or when
+# its pull request is closed (CONTRIBUTING.md, "CI start rule"). Start it with the branch name as `app` so a
+# newer commit cancels it; a run for a pull request number, a tag or a SHA is not cancelled by a push.
 concurrency:
-  group: full-stack-e2e-${{ inputs.branch }}-${{ inputs.app }}-${{ inputs.wallet_api }}-${{ inputs.front_api }}-${{ inputs.backend }}
+  group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}
   cancel-in-progress: true
 
 env:

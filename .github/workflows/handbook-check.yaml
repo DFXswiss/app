@@ -1,5 +1,5 @@
 # Build the handbook image (no push) and run its container smoke tests.
-# A heavy suite under the CI start rule (CONTRIBUTING.md, "When CI starts"): a Docker image build
+# A heavy suite under the CI start rule (CONTRIBUTING.md, "CI start rule"): a Docker image build
 # with a running container, so it starts only by hand, never on a pull request, push, label or ready
 # for review. Start it on the branch to check:
 # `gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <branch>`.
@@ -13,9 +13,11 @@ on:
 permissions:
   contents: read
 
-# One run per branch; a newer manual run replaces the older one.
+# One run per branch: a newer run of the same branch cancels the older one, and heavy-cancel-handbook-check.yml
+# cancels it without a runner on a push of that branch or when its pull request is closed
+# (CONTRIBUTING.md, "CI start rule").
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: heavy:handbook-check:${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
