@@ -593,11 +593,29 @@ describe('Add wallet with content recognition', () => {
     it('keeps the name of a watch-only wallet entered by hand on the device after the password', async () => {
       // A watch-only add never needs the key; the prompt keeps the name of whatever add waits for it.
       const wallets = management();
+      wallets.addAddresses.mockRejectedValueOnce({ code: 'wallet-locked' });
+      await openAdd(wallets, passwordSession);
+      click('Choose type');
+      click(/Watch up to 50 Bitcoin addresses/);
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Watch' } });
+      fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qwatch' } });
+      await act(async () => click('Add wallet'));
+      const next = management();
+      next.addAddresses.mockResolvedValue({ id: 'a-1' });
+      mockPasswordWallets.mockResolvedValueOnce(next);
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      await act(async () => click('Unlock'));
+      expect(next.addAddresses).toHaveBeenCalledWith(['bcrt1qwatch']);
+      expect(JSON.parse(window.localStorage.getItem(WALLET_LABELS_KEY) as string)).toEqual({ 'a-1': 'Watch' });
+    });
+
+    it('stores no name of a descriptor wallet entered by hand after the password', async () => {
+      const wallets = management();
       wallets.addDescriptor.mockRejectedValueOnce({ code: 'wallet-locked' });
       await openAdd(wallets, passwordSession);
       click('Choose type');
       click(/output descriptor/);
-      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Watch' } });
+      expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
       fireEvent.change(screen.getByLabelText('Descriptor'), { target: { value: DESCRIPTOR } });
       await act(async () => click('Add wallet'));
       const next = management();
@@ -606,11 +624,11 @@ describe('Add wallet with content recognition', () => {
       fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
       await act(async () => click('Unlock'));
       expect(next.addDescriptor).toHaveBeenCalledWith(DESCRIPTOR);
-      expect(JSON.parse(window.localStorage.getItem(WALLET_LABELS_KEY) as string)).toEqual({ 'd-1': 'Watch' });
+      expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
     });
 
-    // Opened with the key this device kept, or after a password change: the session's wallets hold no password key, so
-    // the names of keys and recovery words wait for the password instead of being called not readable.
+    // Opened with the key this device kept: the session's wallets hold no password key, so the names of keys and
+    // recovery words wait for the password instead of being called not readable.
     it('asks for the password to show the names of a session whose wallets hold no password key', async () => {
       const wallets = management();
       wallets.list.mockResolvedValue([passkey, lockedKey]);
@@ -761,6 +779,42 @@ describe('Add wallet with content recognition', () => {
     expect(wallets.xpubCandidates).not.toHaveBeenCalled();
     await act(async () => click('Add wallet'));
     expect(wallets[method]).toHaveBeenCalledWith(...args);
+    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
+  });
+
+  // The device never stores wallet data: a descriptor wallet, new in this flow, gets no name on the device. Addresses and
+  // extended public keys keep theirs (the known violation #1930 removes).
+  it('offers no name for a recognised descriptor, but for an extended public key', async () => {
+    const wallets = management();
+    wallets.addDescriptor.mockResolvedValue({ id: 'd-2' });
+    await openAdd(wallets);
+    mockRecognize.mockReturnValueOnce({ kind: 'descriptor', descriptor: DESCRIPTOR, scriptType: 'wpkh' });
+    mockPreview.mockReturnValueOnce({ kind: 'descriptor', watchOnly: true, canSend: false });
+    await handOn('text');
+    expect(screen.getByText('Descriptor')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    await act(async () => click('Add wallet'));
+    expect(wallets.addDescriptor).toHaveBeenCalledWith(DESCRIPTOR);
+    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
+
+    click('Add wallet');
+    mockRecognize.mockReturnValueOnce({ kind: 'xpub', extendedKey: TPUB, scriptType: 'wpkh' });
+    mockPreview.mockReturnValueOnce({ kind: 'xpub', watchOnly: true, canSend: false });
+    await handOn(TPUB);
+    expect(screen.getByLabelText('Name')).toBeInTheDocument();
+  });
+
+  it('offers no name for a descriptor entered under Choose type and stores none', async () => {
+    const wallets = management();
+    wallets.addDescriptor.mockResolvedValue({ id: 'd-3' });
+    await openAdd(wallets);
+    click('Choose type');
+    click(/output descriptor/);
+    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Descriptor')).toHaveFocus();
+    fireEvent.change(screen.getByLabelText('Descriptor'), { target: { value: DESCRIPTOR } });
+    await act(async () => click('Add wallet'));
+    expect(wallets.addDescriptor).toHaveBeenCalledWith(DESCRIPTOR);
     expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
   });
 
@@ -1051,7 +1105,7 @@ describe('Add wallet: choose the type by hand', () => {
       /Watch a whole account/,
       /output descriptor/,
       /Add a private key \(WIF\)/,
-      /12 or 24 recovery words/,
+      /12, 15, 18, 21 or 24 recovery words/,
     ]) {
       expect(screen.getByRole('button', { name: kind })).toBeInTheDocument();
     }
@@ -1253,7 +1307,7 @@ describe('Add wallet: choose the type by hand', () => {
     const wallets = management();
     wallets.addSeed.mockResolvedValue({ id: 'seed-3' });
     await openKinds(wallets);
-    click(/12 or 24 recovery words/);
+    click(/12, 15, 18, 21 or 24 recovery words/);
     const words = screen.getByLabelText('Recovery words');
     expect(words.tagName).toBe('TEXTAREA');
     expect(words).toHaveClass('[-webkit-text-security:disc]');

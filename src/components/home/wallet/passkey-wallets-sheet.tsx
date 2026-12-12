@@ -105,7 +105,7 @@ const ADD_KINDS: { kind: AddKind; title: string; text: string }[] = [
   {
     kind: 'seed',
     title: 'Recovery words',
-    text: 'Add a wallet by its 12 or 24 recovery words. They are encrypted on this device.',
+    text: 'Add a wallet by its 12, 15, 18, 21 or 24 recovery words. They are encrypted on this device.',
   },
 ];
 
@@ -119,6 +119,14 @@ const VALUE_LABELS: Record<AddKind, string> = {
 
 // The kinds whose value is a secret: masked, named (the name is encrypted with it), encrypted on this device.
 const SECRET_KINDS: AddKind[] = ['private-key', 'seed'];
+
+// A descriptor wallet gets no name (CONTRIBUTING.md, the device never stores wallet data): the name of a watch-only
+// wallet would stay on this device (`dfx.wallet.labels.v1`), and the descriptor kind is new, so it adds no such datum.
+// The list shows its kind until wallet-api stores the names (DFXswiss/wallet-api#145, switch `walletNames`). Addresses
+// and extended public keys keep their name on the device as before, the known violation that #1930 removes.
+function takesName(kind: AddKind | WalletImportTarget['kind']): boolean {
+  return kind !== 'descriptor';
+}
 
 // The script types wallet-api answers for an extended public key whose type the key does not tell.
 export const SCRIPT_TYPE_LABELS: Record<XpubCandidate['scriptType'], string> = {
@@ -237,7 +245,7 @@ const MESSAGES: Record<string, string> = {
 };
 
 // A password account adds keys and recovery words with the key of its password. A session that holds none (opened with
-// the key this device kept, or after a password change) asks for the password in place and then goes on with the add.
+// the key this device kept) asks for the password in place and then goes on with the add.
 export const PASSWORD_FOR_KEY = 'Enter the password of this wallet. The key or recovery words are encrypted with it.';
 
 // Such a session cannot read the names of the keys and recovery words of the list either: the list says so and asks
@@ -394,8 +402,8 @@ export default function PasskeyWalletsSheet({
   // A password account encrypts with the key of its password, a PRF account with its passkey (CONTRIBUTING.md, password
   // wallets are equal to PRF wallets): the texts name the factor of the account.
   const byPassword = session.password !== undefined;
-  // A password session whose further wallets hold no password key (opened with the key this device kept, or after a
-  // password change): the names of keys and recovery words wait for the password, they are not "not readable".
+  // A password session whose further wallets hold no password key (opened with the key this device kept): the names of
+  // keys and recovery words wait for the password, they are not "not readable".
   const [withoutKey, setWithoutKey] = useState(byPassword && session.walletsWithoutKey === true);
   const [askPassword, setAskPassword] = useState<PendingPassword>();
   const [passwordBusy, setPasswordBusy] = useState(false);
@@ -604,9 +612,10 @@ export default function PasskeyWalletsSheet({
   // device in plaintext, so a secret is refused as its name before anything is sent; a secret pasted into a watch-only
   // field gets the secret's message, not "not an extended public key".
   // `publicValue` is a value typed into a watch-only field by hand (an extended public key or a descriptor), which must
-  // not be a secret; addresses are checked by the package.
-  async function add(run: AddRun, watchOnly: boolean, publicValue?: string): Promise<void> {
-    const label = name.trim();
+  // not be a secret; addresses are checked by the package. `named` false adds without a name: a descriptor wallet
+  // (takesName).
+  async function add(run: AddRun, watchOnly: boolean, publicValue?: string, named = true): Promise<void> {
+    const label = named ? name.trim() : '';
     if (watchOnly && label !== '' && looksLikePlaintextSecret(label)) {
       setError(NAME_IS_SECRET);
       return;
@@ -930,6 +939,7 @@ export default function PasskeyWalletsSheet({
       const { target, preview } = view;
       const watchOnly = preview.watchOnly;
       const secret = !watchOnly;
+      const named = takesName(target.kind);
       return (
         <div>
           <p className="text-sm text-dfxBlue-400">
@@ -953,14 +963,16 @@ export default function PasskeyWalletsSheet({
               {t('Some coins of this wallet are shown but cannot be sent from here yet.')}
             </p>
           )}
-          {nameField(secret)}
+          {named && nameField(secret)}
           {target.kind === 'seed' && passphraseField()}
           {alert}
           <button
             type="button"
             className={`${primary} mt-5`}
             disabled={busy || (secret && name.trim() === '')}
-            onClick={() => void add((wallets) => addTarget(wallets, target, name, passphrase), watchOnly)}
+            onClick={() =>
+              void add((wallets) => addTarget(wallets, target, name, passphrase), watchOnly, undefined, named)
+            }
           >
             {busy ? t('Adding…') : t('Add wallet')}
           </button>
@@ -973,11 +985,12 @@ export default function PasskeyWalletsSheet({
     if (view.name === 'input') {
       const kind = view.kind;
       const secret = SECRET_KINDS.includes(kind);
+      const named = takesName(kind);
       return (
         <div>
           {secret && <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">{encryptedText}</p>}
-          {nameField(secret)}
-          <label className="mt-4 block text-sm font-semibold">
+          {named && nameField(secret)}
+          <label className={`${named ? 'mt-4 ' : ''}block text-sm font-semibold`}>
             {t(VALUE_LABELS[kind])}
             {kind === 'private-key' ? (
               <input
@@ -1016,6 +1029,7 @@ export default function PasskeyWalletsSheet({
                     (wallets) => addManual(wallets, kind, value, name, passphrase),
                     !secret,
                     kind === 'descriptor' ? value : undefined,
+                    named,
                   )
             }
           >

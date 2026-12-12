@@ -329,7 +329,7 @@ const addedHomeKeys = [
   // Add wallet with content recognition: the shared recipient field, the kinds by hand, the candidates of an extended
   // key, the confirmation and the package's reasons and codes.
   'Watch a wallet by its output descriptor. Watch-only: nothing can be sent.',
-  'Add a wallet by its 12 or 24 recovery words. They are encrypted on this device.',
+  'Add a wallet by its 12, 15, 18, 21 or 24 recovery words. They are encrypted on this device.',
   'Native SegWit (bc1q…)',
   'Taproot (bc1p…)',
   'Nested SegWit (3…)',

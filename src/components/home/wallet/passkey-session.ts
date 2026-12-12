@@ -24,12 +24,13 @@ export interface OpenPasskey {
   // wallet-api says every receive address it may scan is used, so the shown receive address is a reused one.
   receiveAddressReused?: boolean;
   // Further wallets of the account (switch walletManagement), for a PRF and a password session alike. Holds the slot key
-  // of the passkey or of the password in memory only; a lock, a sign-out or a password change wipes it. Absent while
-  // the switch is off.
+  // of the passkey or of the password in memory only; a lock or a sign-out wipes it, and a password change replaces it
+  // with further wallets under the key of the new password. Absent while the switch is off.
   wallets?: WalletManagement;
   // The further wallets of a password session hold no password key: the session was opened with the key this device
-  // kept, or the password was changed. They add watch-only wallets; names of keys and recovery words and adding one wait
-  // until the password is entered (the wallets sheet asks for it and replaces `wallets`).
+  // kept (also when its password was changed since, which keeps no key in such a session). They add watch-only wallets;
+  // names of keys and recovery words and adding one wait until the password is entered (the wallets sheet asks for it
+  // and replaces `wallets`).
   walletsWithoutKey?: boolean;
 }
 

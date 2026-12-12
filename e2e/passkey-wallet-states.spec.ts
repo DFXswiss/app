@@ -1404,7 +1404,7 @@ test.describe('Passkey wallet list', () => {
     await stubCamera(page);
     const add = await openAdd(page);
     await add.getByRole('button', { name: 'Choose type' }).click();
-    await expect(add.getByRole('button', { name: /12 or 24 recovery words/ })).toBeVisible();
+    await expect(add.getByRole('button', { name: /12, 15, 18, 21 or 24 recovery words/ })).toBeVisible();
     await shot(page, 'passkey-wallets-kinds.png');
 
     await add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ }).click();
@@ -1434,7 +1434,7 @@ test.describe('Passkey wallet list', () => {
     await shot(page, 'passkey-wallets-input-private-key.png');
 
     await add.getByRole('button', { name: 'Back' }).click();
-    await add.getByRole('button', { name: /12 or 24 recovery words/ }).click();
+    await add.getByRole('button', { name: /12, 15, 18, 21 or 24 recovery words/ }).click();
     await add.getByLabel('Name').fill('Old wallet');
     await expect(add.getByLabel('Passphrase (optional)')).toBeVisible();
     await shot(page, 'passkey-wallets-input-seed.png');

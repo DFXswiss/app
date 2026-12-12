@@ -1133,7 +1133,7 @@
     "Adding…": "Wird hinzugefügt …",
     "Add wallet": "Wallet hinzufügen",
     "Watch a wallet by its output descriptor. Watch-only: nothing can be sent.": "Eine Wallet über ihren Output-Descriptor ansehen. Nur ansehen: Es kann nichts gesendet werden.",
-    "Add a wallet by its 12 or 24 recovery words. They are encrypted on this device.": "Eine Wallet mit ihren 12 oder 24 Wiederherstellungswörtern hinzufügen. Sie werden auf diesem Gerät verschlüsselt.",
+    "Add a wallet by its 12, 15, 18, 21 or 24 recovery words. They are encrypted on this device.": "Eine Wallet mit ihren 12, 15, 18, 21 oder 24 Wiederherstellungswörtern hinzufügen. Sie werden auf diesem Gerät verschlüsselt.",
     "Native SegWit (bc1q…)": "Native SegWit (bc1q…)",
     "Taproot (bc1p…)": "Taproot (bc1p…)",
     "Nested SegWit (3…)": "Nested SegWit (3…)",

@@ -292,7 +292,7 @@ export function createWalletClient() {
       }
     },
     // The further wallets of a password session with the key of its password, for a session that holds none (opened
-    // with the key this device kept, or after a password change): the package derives the key from the password the
+    // with the key this device kept): the package derives the key from the password the
     // user entered and checks it against the seed's password slot without opening the seed (only GET wallet/seed goes
     // out). A wrong password fails like the unlock (`slot-auth-failed`). The new wallets replace the old ones, which
     // are wiped; the caller puts them into the open session.
@@ -306,21 +306,26 @@ export function createWalletClient() {
     },
     // Re-wraps every passphrase slot of the account under the new password after a passkey step-up.
     // The further wallets hold the old password key: after the change they drop it (`wipe`), so no key or recovery
-    // words are encrypted under the old password. New further wallets without a key take their place in the open session
-    // (`walletsWithoutKey`): the wallets sheet then asks for the new password before it shows the names of keys and
-    // recovery words or adds one (passwordWallets), instead of calling them not readable. When the session is no longer
-    // the open one, the new wallets are wiped as well.
+    // words are encrypted under the old password. The package's password wallet keeps the key of the new password while
+    // it is unlocked (`slotKey()` returns it), so the new further wallets take that key and the wallets sheet shows the
+    // names of keys and recovery words and adds one without asking again. Only a session whose password wallet holds no
+    // key (opened with the key this device kept) gets further wallets without one (`walletsWithoutKey`): the sheet then
+    // asks for the password (passwordWallets) instead of calling them not readable. When the session is no longer the
+    // open one, the new wallets are wiped as well.
     changePassword: async (session: OpenPasskey, currentPassword: string, newPassword: string): Promise<void> => {
-      if (!session.password) throw new Error('The wallet is not a password wallet');
-      await session.password.changePassword({
+      const password = session.password;
+      if (!password) throw new Error('The wallet is not a password wallet');
+      await password.changePassword({
         currentPassword,
         newPassword,
         assert: (options) => auth.seedPasswordAssertion(options),
       });
       if (!session.wallets) return;
       session.wallets.wipe();
-      const { wallets } = walletManagement(session.token, session.accountId, () => undefined);
-      if (wallets && !updateOpenPasskey(session, { wallets, walletsWithoutKey: true })) wallets.wipe();
+      const { wallets } = walletManagement(session.token, session.accountId, () => password.slotKey());
+      if (!wallets) return;
+      const walletsWithoutKey = password.slotKey() === undefined;
+      if (!updateOpenPasskey(session, { wallets, walletsWithoutKey })) wallets.wipe();
     },
     // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived.
     syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),

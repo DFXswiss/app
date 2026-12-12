@@ -844,22 +844,40 @@ describe('createWalletClient', () => {
         setOpenPasskey(undefined);
       });
 
-      it('drops the old password key and puts further wallets without a key into the open session', async () => {
-        setOpenPasskey(open);
+      // The package's password wallet keeps the key of the new password while it is unlocked (`slotKey()` returns it).
+      it('drops the old password key and puts further wallets with the new password key into the open session', async () => {
+        const newKey = { kind: 'passphrase', generation: 'new' };
+        mockPasswordWallet.slotKey.mockReturnValue(newKey);
+        setOpenPasskey({ ...open, walletsWithoutKey: true });
         await createWalletClient().changePassword(open, 'old password 1', 'new password 2');
         expect(wipe).toHaveBeenCalledTimes(1);
         expect(mockManagementCreated).toHaveBeenLastCalledWith(expect.objectContaining({ env: 'stg' }), {
           token: 'wallet-token',
           walletAccountId: 'account-1',
-          slotKey: undefined,
+          slotKey: newKey,
         });
         const now = getOpenPasskey() as OpenPasskey;
         expect(now.wallets).toEqual({ management: true, wipe: mockManagementWipe });
-        expect(now.walletsWithoutKey).toBe(true);
+        // The names show without asking for the password again.
+        expect(now.walletsWithoutKey).toBe(false);
         expect(mockManagementWipe).not.toHaveBeenCalled();
       });
 
+      it('marks the further wallets without a key when the password wallet holds none after the change', async () => {
+        mockPasswordWallet.slotKey.mockReturnValue(undefined);
+        setOpenPasskey(open);
+        await createWalletClient().changePassword(open, 'old password 1', 'new password 2');
+        expect(wipe).toHaveBeenCalledTimes(1);
+        expect(mockManagementCreated).toHaveBeenLastCalledWith(expect.anything(), {
+          token: 'wallet-token',
+          walletAccountId: 'account-1',
+          slotKey: undefined,
+        });
+        expect(getOpenPasskey()?.walletsWithoutKey).toBe(true);
+      });
+
       it('wipes the new further wallets as well when the session is no longer the open one', async () => {
+        mockPasswordWallet.slotKey.mockReturnValue({ kind: 'passphrase' });
         setOpenPasskey({ ...open, token: 'another-token' });
         await createWalletClient().changePassword(open, 'old password 1', 'new password 2');
         expect(wipe).toHaveBeenCalledTimes(1);

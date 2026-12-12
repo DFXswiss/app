@@ -230,8 +230,9 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
   });
 
   // A session whose further wallets hold no password key names the keys of the list after the password, not "not
-  // readable": opened with the key this device kept (a), and after a password change (b).
-  test.describe('the names of a password account whose session holds no password key', () => {
+  // readable": opened with the key this device kept (a). A password change keeps the key of the new password in the
+  // session, so the names show at once, without a prompt (b).
+  test.describe('the names of a password account and the key of its password', () => {
     /** Adds a recognised private key with its name in a session that holds the password key: no prompt. */
     async function addKey(page: Page, walletAccountId: string, name: string) {
       const key = randomRegtestWif();
@@ -296,7 +297,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       expectNotSent(sent, [key.wif, key.privateKeyHex, password, name]);
     });
 
-    test('(b) after a password change: the list asks for the new password, then shows the name', async ({ page }) => {
+    test('(b) after a password change: the list shows the name without asking for the password', async ({ page }) => {
       test.setTimeout(300_000);
       const password = `E2E password ${Date.now()}`;
       const changed = `E2E changed ${Date.now()}`;
@@ -315,7 +316,15 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       await change.getByRole('button', { name: 'Close' }).last().click();
       await expect(change).toBeHidden();
 
-      await namesAfterPassword(page, changed, name);
+      // The session holds the key of the new password: the name shows at once, and the old key is gone.
+      await openWallets(page);
+      const list = page.getByRole('list', { name: 'Wallets' });
+      await expect(walletRow(page, name)).toBeVisible({ timeout: 60_000 });
+      await expect(list).not.toContainText('Enter the password to show its name');
+      await expect(list).not.toContainText('Not readable');
+      await expect(
+        page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Enter password' }),
+      ).toHaveCount(0);
       expectNotSent(sent, [key.wif, key.privateKeyHex, password, changed, name]);
     });
   });
@@ -361,9 +370,11 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     await enter(sheet, descriptor);
     await expect(sheet.getByText('Descriptor', { exact: true })).toBeVisible();
     await expect(sheet.getByText('Watch-only', { exact: true })).toBeVisible();
-    await sheet.getByLabel('Name').fill('Descriptor watch');
+    // No name: the name of a watch-only wallet would stay on the device, and a descriptor wallet adds no such datum
+    // (CONTRIBUTING.md, the device never stores wallet data); the list shows its kind.
+    await expect(sheet.getByLabel('Name')).toHaveCount(0);
     await submitAdd(page);
-    await expect(walletRow(page, 'Descriptor watch')).toContainText('Watch-only');
+    await expect(page.getByRole('list', { name: 'Wallets' })).toContainText('Watch-only');
 
     const [stored] = await waitFor(
       'the descriptor wallet',
@@ -372,6 +383,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     );
     expect(stored.descriptor).toMatch(/^wpkh\(/);
     expect(await walletAddresses(stored.id)).toContain(regtestReceiveAddress(mnemonic, 0));
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
   });
 
   test('an extended public key that does not tell its script type: wallet-api lists them, the chosen one is added', async ({
