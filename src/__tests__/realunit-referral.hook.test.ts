@@ -31,6 +31,25 @@ describe('useRealunitReferral', () => {
     expect(mockCall).toHaveBeenCalledWith({ url: 'realunit/referral/admin/relations', method: 'GET' });
   });
 
+  it('loads one relation with its payment reference from its own endpoint (GET)', async () => {
+    const detail = { id: 7, qualifyingBuyReference: 'REALU-100001' };
+    mockCall.mockResolvedValue(detail);
+    const { result } = renderHook(() => useRealunitReferral());
+
+    await expect(result.current.getRelation(7)).resolves.toEqual(detail);
+
+    expect(mockCall).toHaveBeenCalledTimes(1);
+    expect(mockCall).toHaveBeenCalledWith({ url: 'realunit/referral/admin/relations/7', method: 'GET' });
+  });
+
+  it('passes the API error of a single-relation read on (404 for an unknown relation)', async () => {
+    const notFound = { statusCode: 404, message: 'Relation not found' };
+    mockCall.mockRejectedValue(notFound);
+    const { result } = renderHook(() => useRealunitReferral());
+
+    await expect(result.current.getRelation(404)).rejects.toBe(notFound);
+  });
+
   it('approves a relation with a reason (PUT)', async () => {
     const { result } = renderHook(() => useRealunitReferral());
 
