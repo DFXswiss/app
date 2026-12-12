@@ -227,7 +227,8 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes
   `dfx.srv.deliveredInvite` and a stored `invite` of `dfx.srv.queryParams` at the start and stores no `invite` there.
   The key outlives a reload, a logout and a launch; a sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
-  `inviteKey` and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
+  `inviteKey` (one that starts while the invite of its link is still being handed to the API waits for the key; a
+  failed registration lets it go on) and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
   the invite redeemed), and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
   expired or unknown key is deleted). When it is off, the app sends neither request and keeps the invitation as
   `walletInvitation` describes. `src/__tests__/app-handling-context.test.tsx`, `src/__tests__/wallet-context.test.tsx`,

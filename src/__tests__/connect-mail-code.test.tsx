@@ -107,7 +107,7 @@ jest.mock('../contexts/app-handling.context', () => ({
     redirectPath: '/buy',
     isWidget: mockIsWidget(),
     widgetPersonalIban: undefined,
-    inviteKey: mockInviteKey,
+    inviteKeyForSignIn: () => Promise.resolve(mockInviteKey),
     inviteRedeemed: mockInviteRedeemed,
   }),
 }));

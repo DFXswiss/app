@@ -1841,6 +1841,70 @@ test.describe('Auth area e2e', () => {
     expect(recommendations).toEqual([]);
   });
 
+  // A link with invite, address and signature at once: the launch sign-up starts while the app is still handing the
+  // invite to the DFX API, waits for the key and sends it; the sign-up redeems the invite, and after a logout the next
+  // sign-up carries none.
+  test('a link with invite, address and signature signs up with the key of the invite and redeems it', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const { referrer, walletName } = await createInvitationWallet('invite-one-link-referrer');
+    const visitor = ethers.Wallet.createRandom();
+    const signature = await loginSignature({
+      address: visitor.address,
+      privateKey: visitor.privateKey,
+      mnemonic: visitor.mnemonic.phrase,
+    });
+    const registration = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth/invite';
+    });
+    const signUp = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
+    });
+    await page.goto(
+      `/?invite=${encodeURIComponent(walletName)}&address=${encodeURIComponent(visitor.address)}` +
+        `&signature=${encodeURIComponent(signature)}`,
+    );
+    const registered = await registration;
+    expect(registered.ok(), `POST /v1/auth/invite returned ${registered.status()}`).toBe(true);
+    const { key } = (await registered.json()) as { key: string };
+    const response = await signUp;
+    expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
+    const body = response.request().postDataJSON() as { wallet?: unknown; inviteKey?: unknown };
+    expect(body.inviteKey).toBe(key);
+    expect(body.wallet).toBe(walletName);
+    // the sign-up has redeemed the invite: the device deletes the key
+    await expect.poll(() => storedInviteKey(page), { timeout: 20000 }).toBeNull();
+    expect(await storedInvite(page)).toBeUndefined();
+
+    const user = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [visitor.address],
+      20000,
+    );
+    trackRow('user_data', user.userDataId);
+    await expectWalletInvitation(user.userDataId, referrer.userDataId);
+
+    await page.locator('div.absolute.right-4').click();
+    await page.getByRole('button', { name: 'Logout' }).click();
+    await expect
+      .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')), { timeout: 15000 })
+      .toBeFalsy();
+
+    const second = await launchVisitor(page);
+    expect(second.wallet).toBeUndefined();
+    expect(second.inviteKey).toBeUndefined();
+    trackRow('user_data', second.userDataId);
+    const recommendations = await queryRows<{ id: number }>(
+      `SELECT id FROM recommendation WHERE "recommendedId" = $1`,
+      [second.userDataId],
+    );
+    expect(recommendations).toEqual([]);
+  });
+
   // Before the first sign-in, the key of the pending invite outlives a logout: a session of a launch ends without
   // redeeming an invite it did not carry.
   test('the key of a pending invite outlives a logout before the first sign-in that carries it', async ({ page }) => {

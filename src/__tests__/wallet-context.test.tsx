@@ -98,6 +98,7 @@ jest.mock('../hooks/wallets/metamask.hook', () => ({
 }));
 
 const mockInviteRedeemed = jest.fn();
+const mockInviteKeyForSignIn = jest.fn();
 let mockInviteKey: string | undefined;
 
 jest.mock('../contexts/app-handling.context', () => ({
@@ -105,7 +106,7 @@ jest.mock('../contexts/app-handling.context', () => ({
     isInitialized: mockParamsInitialized,
     params: mockAppParams,
     isWidget: mockIsWidget,
-    inviteKey: mockInviteKey,
+    inviteKeyForSignIn: mockInviteKeyForSignIn,
     inviteRedeemed: mockInviteRedeemed,
   }),
 }));
@@ -163,6 +164,7 @@ function reset(): void {
   mockAppParams = {};
   mockIsWidget = false;
   mockInviteKey = undefined;
+  mockInviteKeyForSignIn.mockImplementation(() => Promise.resolve(mockInviteKey));
   // the device keeps the invite itself unless a test switches walletPendingInvite on
   FeatureFlags.walletInvitation = true;
   FeatureFlags.walletPendingInvite = false;
@@ -690,6 +692,41 @@ describe('WalletContextProvider public API', () => {
       expect(mockAuthenticateWithChallenge.mock.calls[0][9]).toBe(CHALLENGE);
       expect(mockAuthenticateWithChallenge.mock.calls[0][10]).toBe(KEY);
       expect(mockInviteRedeemed).toHaveBeenCalledWith(KEY);
+    });
+
+    // Review 2 of #1933: a launch with invite, address and signature starts its sign-in before the API returned the key
+    it('lets a launch sign-in wait for the key of the invite that is still being registered', async () => {
+      let answerKey: (key: string | undefined) => void = () => undefined;
+      mockInviteKeyForSignIn.mockReturnValue(new Promise<string | undefined>((resolve) => (answerKey = resolve)));
+      mockAppParams = { address: 'address', signature: 'signature', invite: 'Partner' };
+      renderWallet();
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(mockInviteKeyForSignIn).toHaveBeenCalled();
+      expect(mockAuthenticate).not.toHaveBeenCalled();
+      expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+
+      await act(async () => {
+        answerKey(KEY);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(mockAuthenticate).not.toHaveBeenCalled();
+      expect(mockAuthenticateWithChallenge.mock.calls[0][4]).toBe('Partner');
+      expect(mockAuthenticateWithChallenge.mock.calls[0][10]).toBe(KEY);
+      expect(mockInviteRedeemed).toHaveBeenCalledWith(KEY);
+    });
+
+    it('lets a launch sign-in go on without a key when the registration failed', async () => {
+      mockInviteKeyForSignIn.mockResolvedValue(undefined);
+      mockAppParams = { address: 'address', signature: 'signature', invite: 'Partner' };
+      await ready();
+
+      expect(mockAuthenticate.mock.calls[0][4]).toBe('Partner');
+      expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+      expect(mockInviteRedeemed).not.toHaveBeenCalled();
     });
 
     it('keeps the key and the earlier session when the sign-in fails', async () => {

@@ -199,7 +199,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     isInitialized: isParamsInitialized,
     params: appParams,
     isWidget,
-    inviteKey,
+    inviteKeyForSignIn,
     inviteRedeemed,
   } = useAppHandlingContext();
   const { getSignInfo, authenticate: authenticateWithChallenge } = useSignInChallenge();
@@ -417,8 +417,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
 
     // The key of an invite the DFX API keeps (walletPendingInvite): the sign-in sends it, and the API takes the
     // invitation's wallet and redeems the invite. The SDK's sign-in cannot send it, so such a sign-in goes through the
-    // app's own call, as one with a challenge does.
-    const sentInviteKey = isPendingInviteOn() ? inviteKey : undefined;
+    // app's own call, as one with a challenge does. A sign-in that starts while the invite of the link is still being
+    // handed to the API (a link or widget with invite, address and signature) waits for the key.
+    const sentInviteKey = isPendingInviteOn() ? await inviteKeyForSignIn() : undefined;
 
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
@@ -471,16 +472,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       setWallet,
       activeWallet,
     }),
-    [
-      isInitialized,
-      isSessionInitialized,
-      isParamsInitialized,
-      activeWallet,
-      activeBlockchain,
-      api,
-      appParams,
-      inviteKey,
-    ],
+    [isInitialized, isSessionInitialized, isParamsInitialized, activeWallet, activeBlockchain, api, appParams],
   );
 
   return (

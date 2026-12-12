@@ -474,6 +474,9 @@ test.describe('Widget mode — invitation attribute', () => {
     const response = await signUp;
     expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
     expect(response.request().postDataJSON()).toMatchObject({ address: visitor.address, wallet: walletName });
+    // walletPendingInvite (on in loc.json): the sign-up waits for the key of the invite the widget handed to the DFX API
+    // and sends it
+    expect((response.request().postDataJSON() as { inviteKey?: unknown }).inviteKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     const user = await waitForRow<{ userDataId: number }>(
       `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,

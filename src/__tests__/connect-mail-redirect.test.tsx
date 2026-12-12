@@ -55,6 +55,8 @@ jest.mock('../contexts/app-handling.context', () => ({
     redirectPath: mockRedirectPath(),
     isWidget: mockIsWidget(),
     widgetPersonalIban: mockWidgetPersonalIban(),
+    // no pending invite: the mail sign-in stays the SDK's
+    inviteKeyForSignIn: () => Promise.resolve(undefined),
   }),
 }));
 

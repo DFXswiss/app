@@ -849,6 +849,58 @@ describe('AppHandlingContextProvider', () => {
         expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(NEW_KEY);
       });
 
+      // Review 2 of #1933: a sign-in that starts before the DFX API answered the registration waits for its key
+      it('gives a sign-in started before the key answered the key once the registration answers', async () => {
+        let answerRegistration: (answer: { key: string; expires: string }) => void = () => undefined;
+        mockCall.mockReturnValue(new Promise((resolve) => (answerRegistration = resolve)));
+        window.history.pushState({}, '', '/buy?invite=Partner&address=addr&signature=sig');
+
+        await renderProvider();
+        expect(ctx.isInitialized).toBe(true);
+        expect(ctx.inviteKey).toBeUndefined();
+
+        let signInKey: string | undefined = 'not answered';
+        const keyForSignIn = ctx.inviteKeyForSignIn().then((key) => (signInKey = key));
+        await settle();
+        expect(signInKey).toBe('not answered');
+
+        await act(async () => {
+          answerRegistration({ key: KEY, expires: '2026-12-19T00:00:00.000Z' });
+          await keyForSignIn;
+        });
+
+        expect(signInKey).toBe(KEY);
+        expect(ctx.inviteKey).toBe(KEY);
+      });
+
+      it('lets a sign-in go on with the key kept before when the registration fails', async () => {
+        mockCall.mockImplementation(({ method }: { method: string }) =>
+          method === 'POST' ? Promise.reject({ statusCode: 400 }) : Promise.resolve({ status: 'Pending' }),
+        );
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
+        window.history.pushState({}, '', '/buy?invite=Unknown');
+
+        await renderProvider();
+        let signInKey: string | undefined;
+        await act(async () => {
+          signInKey = await ctx.inviteKeyForSignIn();
+        });
+
+        expect(signInKey).toBe(KEY);
+      });
+
+      it('gives a sign-in without a registration the current key at once, and none after it was redeemed', async () => {
+        answer();
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
+
+        await renderProvider();
+        await settle();
+        await expect(ctx.inviteKeyForSignIn()).resolves.toBe(KEY);
+
+        act(() => ctx.inviteRedeemed(KEY));
+        await expect(ctx.inviteKeyForSignIn()).resolves.toBeUndefined();
+      });
+
       it('sends the invite of a widget only once when its parameters are read again', async () => {
         answer();
         const options = { isWidget: true, params: { invite: 'Partner' } };

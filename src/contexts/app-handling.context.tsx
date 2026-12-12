@@ -226,6 +226,11 @@ interface AppHandlingContextInterface {
   invitePending: boolean;
   /** A sign-in that carried `inviteKey` succeeded: the device deletes the key. */
   inviteRedeemed: (key: string) => void;
+  /**
+   * The key a sign-in sends as `inviteKey`: waits for a registration of this visit's invite that still runs, so a
+   * sign-in that starts before the DFX API answered carries the key too; after a failed one, the key kept before.
+   */
+  inviteKeyForSignIn: () => Promise<string | undefined>;
 }
 
 interface AppHandlingContextProps extends PropsWithChildren {
@@ -315,6 +320,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     key: isPendingInviteOn() && !props.params ? readInviteKey() : undefined,
     pending: false,
   }));
+  // the current key at once, for a sign-in that runs before the next render, and the running registration of the invite
+  const inviteKeyRef = useRef(pendingInvite.key);
+  const registration = useRef<Promise<void>>();
 
   const [isInitialized, setIsInitialized] = useState(false);
   const [hasSession, setHasSession] = useState(false);
@@ -511,17 +519,26 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
   // The invite of this visit's link goes to the DFX API at once, which keeps it until the first sign-in and returns its
   // key; the device keeps only that key. A newer link replaces the key of an older one. A failed request keeps nothing.
+  // A sign-in started while the request runs waits for it (inviteKeyForSignIn), so it carries the key.
   function registerInvite(invite: string) {
     if (registeredInvite.current === invite) return;
     registeredInvite.current = invite;
 
-    createPendingInvite(invite)
+    registration.current = createPendingInvite(invite)
       .then(({ key }) => {
         if (!isInviteKey(key)) return;
         if (!props.params) storeInviteKey(key);
+        inviteKeyRef.current = key;
         setPendingInvite({ key, pending: true });
       })
       .catch(() => undefined);
+  }
+
+  // The key a sign-in sends: it waits for a registration of this visit's invite that is still running; a failed one
+  // lets the sign-in go on with the key kept before, if any.
+  async function inviteKeyForSignIn(): Promise<string | undefined> {
+    await registration.current;
+    return inviteKeyRef.current;
   }
 
   // A key kept from an earlier visit counts only while the DFX API reports its invite as pending; a redeemed, expired
@@ -543,6 +560,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
   function forgetInviteKey(key: string) {
     if (!props.params && readInviteKey() === key) removeInviteKey();
+    if (inviteKeyRef.current === key) inviteKeyRef.current = undefined;
     setPendingInvite((current) => (current.key === key ? { pending: false } : current));
   }
 
@@ -797,6 +815,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       inviteKey: pendingInvite.key,
       invitePending: pendingInvite.pending,
       inviteRedeemed,
+      inviteKeyForSignIn,
     }),
     [
       props.isWidget,
