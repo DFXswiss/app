@@ -769,11 +769,12 @@ test.describe('Passkey wallet with wallet-api', () => {
 
   test('the error card of a failed login creates a new wallet once wallet-api is back', async ({ page }) => {
     test.setTimeout(180_000);
-    await installPrfAuthenticator(page);
+    // The visitor the button is for: a device without a passkey of this wallet. A device that already holds one cannot
+    // create a second here, because @dfx.swiss/wallet's register() puts every passkey this browser knows into
+    // excludeCredentials (the authenticator then answers "already registered").
+    const device = await installPrfAuthenticator(page);
     await openWallet(page);
-    await registerWallet(page, 'E2E first wallet');
-    await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    expect(await device.passkeys()).toHaveLength(0);
 
     await whileWalletApiUnreachable(async () => {
       await page.getByRole('button', { name: 'Log in' }).click();
@@ -790,6 +791,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.getByLabel('Wallet name').fill('E2E wallet from the error card');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expectDesk(page);
+    expect(await device.passkeys()).toHaveLength(1);
   });
 
   test('settings: the passkey status and a diagnostic come from wallet-api', async ({ page }) => {
