@@ -355,7 +355,8 @@ services:
   # ---------------------------------------------------------------------------------------------------------
   # The hosted relying parties: the passkey wallet as it runs on stg-app.dfx.swiss and dev-app.dfx.swiss, and a
   # STG or DEV build on http://localhost against the hosted wallet-api (README, "Developing against STG";
-  # specs/passkey-wallet-hosted.spec.ts). Per environment: wallet-api in that environment with its own
+  # specs/passkey-wallet-hosted.spec.ts; the DEV build also for specs/passkey-portfolio.spec.ts,
+  # specs/passkey-reload.spec.ts and specs/passkey-wallets.spec.ts). Per environment: wallet-api in that environment with its own
   # database, its own front-api, and the app built for that environment. tls-edge answers the
   # hosted names over HTTPS with a certificate of a certificate authority made for this run; the tests trust
   # that authority and map the four names onto tls-edge (images/playwright/entrypoint.sh). Nothing leaves the
