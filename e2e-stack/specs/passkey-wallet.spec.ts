@@ -13,7 +13,8 @@
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
  * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
  * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed; a
- * custom fee rate, which needs the DEV build, is passkey-custom-fee.spec.ts), more
+ * custom fee rate and the values in CHF, which need the DEV build, are passkey-custom-fee.spec.ts and
+ * passkey-fiat-values.spec.ts), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
  * with Try again, Receive without an address while wallet-api names no receive index, the passkey status and a
  * diagnostic from Settings, the recovery phrase checked against the shown address, the self-custody text of the
