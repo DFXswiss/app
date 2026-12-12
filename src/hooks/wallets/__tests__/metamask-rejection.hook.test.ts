@@ -17,6 +17,13 @@ jest.mock('../../web3.hook', () => ({
 
 jest.mock('react-device-detect', () => ({ isMobile: false }));
 
+// the real web3, which loads tar through web3-bzz and needs the decoder jsdom does not provide
+jest.mock('web3', () => {
+  const { TextDecoder, TextEncoder } = jest.requireActual('util');
+  Object.assign(global, { TextDecoder, TextEncoder });
+  return jest.requireActual('web3');
+});
+
 import { Asset, AssetType, Blockchain } from '@dfx.swiss/react';
 import { renderHook } from '@testing-library/react';
 import BigNumber from 'bignumber.js';
