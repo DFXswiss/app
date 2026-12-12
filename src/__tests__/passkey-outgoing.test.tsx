@@ -1,0 +1,141 @@
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({ translate: (_namespace: string, text: string) => `«${text}»` }),
+}));
+
+import { fireEvent, render, screen } from '@testing-library/react';
+import PasskeyOutgoing, {
+  CANCEL_PAYMENT,
+  CANCELLING_TITLE,
+  OUTGOING_HEADING,
+  OUTGOING_TITLES,
+  offersCancel,
+  outgoingTitle,
+  shownOutgoing,
+} from '../components/home/wallet/passkey-outgoing';
+import { FeatureFlags } from '../config/feature-flags';
+
+// A payment wallet-api received, as its account answer lists it.
+function payment(txid: string, status: 'queued' | 'broadcast' | 'confirmed' | 'rejected' | 'failed') {
+  return {
+    txid,
+    prepareId: status === 'failed' ? null : `prep-${txid}`,
+    status,
+    amount: 5000,
+    fee: 141,
+    destination: `bcrt1q${'d'.repeat(38)}`,
+    createdAt: '2026-12-08T00:00:00.000Z',
+    broadcastAt: null,
+    confirmedAt: null,
+    blockHeight: null,
+    attempts: 0,
+    reason: null,
+  };
+}
+
+describe('PasskeyOutgoing', () => {
+  it('lists what wallet-api still sends or could not send, and leaves confirmed payments to the history', () => {
+    const queued = payment('q', 'queued');
+    expect(
+      shownOutgoing(queued, [
+        queued,
+        payment('b', 'broadcast'),
+        payment('c', 'confirmed'),
+        payment('r', 'rejected'),
+      ]).map((row) => row.txid),
+    ).toEqual(['q', 'b', 'r']);
+    // The unresolved payment is shown also when the answer has no outgoing list with it.
+    expect(shownOutgoing(queued, []).map((row) => row.txid)).toEqual(['q']);
+    expect(shownOutgoing(undefined, [payment('c', 'confirmed')])).toEqual([]);
+  });
+
+  it("shows each payment with wallet-api's status, its destination and amount, and opens its page", () => {
+    const onOpen = jest.fn();
+    render(
+      <PasskeyOutgoing
+        unresolved={payment('q', 'queued')}
+        outgoing={[payment('b', 'broadcast'), payment('f', 'failed')]}
+        onOpen={onOpen}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: `«${OUTGOING_HEADING}»` })).toBeInTheDocument();
+    const rows = screen.getAllByRole('button');
+    expect(rows.map((row) => row.querySelector('b')?.textContent)).toEqual([
+      '«Being sent»',
+      '«Sent, waiting for confirmation»',
+      '«Could not be sent»',
+    ]);
+    expect(rows[0]).toHaveTextContent('-0.00005 BTC');
+    expect(rows[0]).toHaveTextContent('bcrt1qdddd…dddddddd');
+    fireEvent.click(rows[1]);
+    expect(onOpen).toHaveBeenCalledWith('b');
+  });
+
+  it('renders nothing while wallet-api sends nothing', () => {
+    const { container } = render(<PasskeyOutgoing outgoing={[payment('c', 'confirmed')]} onOpen={jest.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('PasskeyOutgoing with Cancel payment (walletBitcoinCancel)', () => {
+  const flags = FeatureFlags as { walletBitcoinCancel: boolean };
+  const initial = flags.walletBitcoinCancel;
+  afterEach(() => {
+    flags.walletBitcoinCancel = initial;
+  });
+
+  const cancellation = (state: 'pending' | 'cancelled' | 'confirmedFirst' | 'failed') => ({
+    txid: 'r'.repeat(64),
+    state,
+    fee: 392,
+    refund: 99_608,
+    reason: null,
+  });
+
+  it('leaves a replacement out and shows its payment with the state of the cancellation', () => {
+    const replacement = { ...payment('x', 'broadcast'), replacesTxid: 'b' };
+    expect(shownOutgoing(replacement, [replacement, payment('b', 'broadcast')]).map((row) => row.txid)).toEqual(['b']);
+    expect(outgoingTitle({ ...payment('b', 'broadcast'), cancellation: cancellation('pending') })).toBe(
+      CANCELLING_TITLE,
+    );
+    expect(outgoingTitle({ ...payment('b', 'broadcast'), cancellation: cancellation('cancelled') })).toBe('Cancelled');
+    expect(outgoingTitle({ ...payment('b', 'replaced' as never), cancellation: cancellation('cancelled') })).toBe(
+      'Cancelled',
+    );
+    expect(outgoingTitle({ ...payment('b', 'broadcast'), cancellation: cancellation('failed') })).toBe(
+      'Sent, waiting for confirmation',
+    );
+    expect(OUTGOING_TITLES.replaced).toBe('Cancelled');
+  });
+
+  it('offers Cancel payment where wallet-api says the payment can be cancelled, and only with the switch on', () => {
+    flags.walletBitcoinCancel = true;
+    const onOpen = jest.fn();
+    const onCancel = jest.fn();
+    const { rerender } = render(
+      <PasskeyOutgoing
+        outgoing={[{ ...payment('b', 'broadcast'), cancellable: true }, payment('r', 'rejected')]}
+        onOpen={onOpen}
+        onCancel={onCancel}
+      />,
+    );
+    const cancel = screen.getAllByRole('button', { name: `«${CANCEL_PAYMENT}»` });
+    expect(cancel).toHaveLength(1);
+    fireEvent.click(cancel[0]);
+    expect(onCancel).toHaveBeenCalledWith('b');
+    expect(onOpen).not.toHaveBeenCalled();
+
+    flags.walletBitcoinCancel = false;
+    rerender(
+      <PasskeyOutgoing
+        outgoing={[{ ...payment('b', 'broadcast'), cancellable: true }]}
+        onOpen={onOpen}
+        onCancel={onCancel}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: `«${CANCEL_PAYMENT}»` })).not.toBeInTheDocument();
+    expect(offersCancel({ ...payment('b', 'broadcast'), cancellable: true })).toBe(false);
+    flags.walletBitcoinCancel = true;
+    expect(offersCancel({ ...payment('b', 'broadcast'), cancellable: true })).toBe(true);
+    expect(offersCancel(payment('b', 'broadcast'))).toBe(false);
+  });
+});

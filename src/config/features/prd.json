@@ -1,7 +1,26 @@
 {
   "serviceNotice": true,
   "passwordWallet": false,
-  "debugQuery": false,
+  "walletManagement": false,
+  "walletBusinessHistory": false,
+  "debugQuery": true,
   "walletInvitation": false,
-  "pwaAppShell": false
+  "pwaAppShell": false,
+  "ultra": false,
+  "walletPortfolio": true,
+  "walletExit": false,
+  "hardwareWallets": false,
+  "walletCreateOnError": true,
+  "walletReload": false,
+  "walletTradePages": true,
+  "walletFiatValues": false,
+  "walletCustomFee": false,
+  "walletBtcAmount": false,
+  "languageFromAccount": false,
+  "walletBitcoinCancel": false,
+  "lastPasskeyWarning": false,
+  "walletPendingInvite": false,
+  "staffHardwareKey": false,
+  "optionalMails": false,
+  "complianceOrganizationEdit": false
 }

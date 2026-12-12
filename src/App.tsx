@@ -1,7 +1,7 @@
 import { DfxContextProvider, PaymentRoutesContextProvider, SupportChatContextProvider } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Router } from '@remix-run/router';
-import { ComponentType, Suspense, lazy, useRef } from 'react';
+import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
 import { Feature, FeatureFlags } from './config/feature-flags';
@@ -14,6 +14,7 @@ import { OrderUIContextProvider } from './contexts/order-ui.context';
 import PaymentLinkPosContext from './contexts/payment-link-pos.context';
 import { PaymentLinkProvider } from './contexts/payment-link.context';
 import { RealunitContextProvider } from './contexts/realunit.context';
+import { SessionUserProvider } from './contexts/session-user.context';
 import { SettingsContextProvider } from './contexts/settings.context';
 import { WalletContextProvider } from './contexts/wallet.context';
 import { WindowContextProvider } from './contexts/window.context';
@@ -142,6 +143,7 @@ const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
 const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
 const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
+const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
 
 setupLanguages();
 
@@ -217,9 +219,21 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // DFX Ultra. With the switch `ultra` off it answers like an unknown path.
+        path: 'wallet/ultra',
+        loader: () => featureRoute('ultra'),
+        element: <HomeScreen />,
+      },
+      {
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
         element: <HomeScreen />,
+      },
+      {
+        // Ledger, Trezor and BitBox02 accounts of the wallet (switch hardwareWallets).
+        path: 'wallet/hardware',
+        loader: () => featureRoute('hardwareWallets'),
+        element: withSuspense(<HardwareWalletScreen />),
       },
       {
         path: 'connect',
@@ -565,14 +579,20 @@ export const Routes = [
         element: withSuspense(<PartnerOnboardingFeeScreen />),
       },
       {
+        // staff sign-in with a YubiKey (switch staffHardwareKey): while it is off, the path answers like an unknown one
         path: 'hardware-key',
+        loader: () => featureRoute('staffHardwareKey'),
+        // its element is HardwareKeyScreen, not HardwareKeyGate, so React never reuses another route's gate here
         element: withSuspense(<HardwareKeyScreen />),
       },
       {
         path: 'admin/hardware-keys',
-        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet
+        // switch staffHardwareKey: while it is off, the path answers like an unknown one, so no key is registered
+        loader: () => featureRoute('staffHardwareKey'),
+        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet; the
+        // key gives the gate its own identity, so React does not reuse the open gate of the route before (sitemap)
         element: withSuspense(
-          <HardwareKeyGate proofFor={['Admin', 'SuperAdmin']}>
+          <HardwareKeyGate key="admin-hardware-keys" proofFor={['Admin']}>
             <AdminHardwareKeysScreen />
           </HardwareKeyGate>,
         ),
@@ -778,7 +798,7 @@ interface AppProps {
 }
 
 function App({ routerFactory, params }: AppProps) {
-  const routerRef = useRef<Router>();
+  const routerRef = useRef<Router | undefined>(undefined);
   if (!routerRef.current) {
     routerRef.current = routerFactory(Routes);
   }
@@ -794,25 +814,27 @@ function App({ routerFactory, params }: AppProps) {
   return (
     <WindowContextProvider>
       <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
-        <BalanceContextProvider>
-          <OrderUIContextProvider>
-            <AppHandlingContextProvider
-              isWidget={params != null}
-              service={params?.service}
-              closeCallback={params?.onClose}
-              params={params}
-              router={router}
-            >
-              <SettingsContextProvider>
-                <WalletContextProvider router={router}>
-                  <DeletedAddressGate router={router}>
-                    <RouterProvider router={router} />
-                  </DeletedAddressGate>
-                </WalletContextProvider>
-              </SettingsContextProvider>
-            </AppHandlingContextProvider>
-          </OrderUIContextProvider>
-        </BalanceContextProvider>
+        <SessionUserProvider>
+          <BalanceContextProvider>
+            <OrderUIContextProvider>
+              <AppHandlingContextProvider
+                isWidget={params != null}
+                service={params?.service}
+                closeCallback={params?.onClose}
+                params={params}
+                router={router}
+              >
+                <SettingsContextProvider>
+                  <WalletContextProvider router={router}>
+                    <DeletedAddressGate router={router}>
+                      <RouterProvider router={router} />
+                    </DeletedAddressGate>
+                  </WalletContextProvider>
+                </SettingsContextProvider>
+              </AppHandlingContextProvider>
+            </OrderUIContextProvider>
+          </BalanceContextProvider>
+        </SessionUserProvider>
       </DfxContextProvider>
     </WindowContextProvider>
   );
@@ -829,8 +851,9 @@ function withSuspense(WrappedComponent: JSX.Element): JSX.Element {
   return <Suspense fallback={<SuspenseFallback />}>{WrappedComponent}</Suspense>;
 }
 
-// A staff screen: it opens only after the hardware-key proof of a staff session (docs/hardware-key-login.md of
-// the API). Customer sessions pass straight through to the screen and its own role guard.
+// A staff screen behind HardwareKeyGate (its header says when the proof, the status request or the session-expired
+// step comes first; docs/hardware-key-login.md of the API). Customer sessions pass straight through to the screen and
+// its own role guard.
 function withHardwareKey(WrappedComponent: JSX.Element): JSX.Element {
   return withSuspense(<HardwareKeyGate>{WrappedComponent}</HardwareKeyGate>);
 }

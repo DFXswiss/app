@@ -25,13 +25,15 @@ export interface StaffSession {
 
 /**
  * Like loginAs, for a staff role whose login may end in a pending account token, kept pending: the case runs the
- * guided proof itself. Each case uses its own wallet (index), because an account holds at most one pending and one
- * active key.
+ * guided proof itself. Each case uses its own wallet (index), because the keys of an account outlive a case: an
+ * account adds any number of active keys (and holds at most one Pending key, which no registration writes), so each
+ * case starts from the key state of its own account. `apiBase`: the API process that signs the login in (the
+ * switch-off cases log in at api-switch-off, which gives the role token itself); by default the api service.
  */
-export async function loginStaff(walletIndex: HardwareKeyStaffWallet): Promise<StaffSession> {
+export async function loginStaff(walletIndex: HardwareKeyStaffWallet, apiBase?: string): Promise<StaffSession> {
   const role = HARDWARE_KEY_STAFF_WALLETS[walletIndex];
   const wallet = testWallet(walletIndex);
-  await signatureLogin(wallet);
+  await signatureLogin(wallet, apiBase);
   await withDb(async (client) => {
     await client.query('UPDATE "user" SET role = $1 WHERE address = $2', [role, wallet.address]);
     await client.query(
@@ -39,7 +41,7 @@ export async function loginStaff(walletIndex: HardwareKeyStaffWallet): Promise<S
       ['E2E Test Staff', wallet.address],
     );
   });
-  const jwt = await signatureLogin(wallet);
+  const jwt = await signatureLogin(wallet, apiBase);
 
   const claims = tokenClaims(jwt);
   if (claims.role !== role && !(claims.role === 'Account' && claims.hardwareKeyUser != null)) {

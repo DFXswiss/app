@@ -7,7 +7,14 @@ const mockClearLoginSessionStorage = jest.fn();
 const mockInstallChunkErrorHandling = jest.fn();
 const mockReportClientError = jest.fn();
 const mockRenderHardBlockedPage = jest.fn();
+const mockRemoveCachedLanguage = jest.fn();
 let mockStorage: Record<string, string | undefined> = {};
+
+// The standalone start removes the language the i18next detector cached (languageFromAccount); the widget and the
+// library never call it. translations-setup.test.ts tests the function in both positions of the switch.
+jest.mock('../translations', () => ({
+  removeCachedLanguage: (...args: unknown[]) => mockRemoveCachedLanguage(...args),
+}));
 
 jest.mock('react-dom/client', () => ({
   createRoot: (...args: unknown[]) => mockCreateRoot(...args),
@@ -78,6 +85,7 @@ describe('startStandaloneApp', () => {
     mockInstallChunkErrorHandling.mockReset();
     mockReportClientError.mockReset();
     mockRenderHardBlockedPage.mockReset();
+    mockRemoveCachedLanguage.mockReset();
     mockReplaceState.mockReset();
     mockStorage = {};
     Object.defineProperty(window, 'location', {
@@ -96,6 +104,7 @@ describe('startStandaloneApp', () => {
     expect(mockRenderHardBlockedPage).toHaveBeenCalledWith(root);
     expect(mockCreateRoot).not.toHaveBeenCalled();
     expect(mockInstallChunkErrorHandling).not.toHaveBeenCalled();
+    expect(mockRemoveCachedLanguage).not.toHaveBeenCalled();
     expect(mockReportClientError).toHaveBeenCalledWith(expect.any(Error), '/');
   });
 
@@ -117,6 +126,11 @@ describe('startStandaloneApp', () => {
     startStandaloneApp();
 
     expect(mockInstallStorageFallback).toHaveBeenCalledTimes(1);
+    expect(mockRemoveCachedLanguage).toHaveBeenCalledTimes(1);
+    expect(mockRemoveCachedLanguage.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mockInstallStorageFallback.mock.invocationCallOrder[0],
+    );
+    expect(mockRemoveCachedLanguage.mock.invocationCallOrder[0]).toBeLessThan(mockRender.mock.invocationCallOrder[0]);
     expect(mockInstallChunkErrorHandling).toHaveBeenCalledTimes(1);
     expect(mockCreateRoot).toHaveBeenCalledWith(document.getElementById('root'));
     expect(mockRender).toHaveBeenCalledTimes(1);

@@ -2,14 +2,22 @@ import { useEffect, useRef } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeySheet from './passkey-sheet';
 
+export const PASSKEY_ONLY_ONE =
+  'This is your only passkey. After this, nothing opens this wallet in the DFX app. You can then reach your Bitcoin only with your 12 recovery words in another app.';
+export const PASSKEY_SHOW_WORDS_NOW = 'Show recovery words now';
+
 interface PasskeyRevokeSheetProps {
   note?: string;
   acknowledged: boolean;
   busy: boolean;
+  // The passkey to block is the last active one of the wallet: the sheet says what remains afterwards.
+  last: boolean;
   returnFocus?: HTMLElement | null;
   onAcknowledged: (value: boolean) => void;
   onRevoke: () => void;
   onClose: () => void;
+  // Opens the recovery words; left out when this session cannot show them. Blocking never waits for them.
+  onWords?: () => void;
 }
 
 export default function PasskeyRevokeSheet(props: PasskeyRevokeSheetProps): JSX.Element {
@@ -49,6 +57,23 @@ export default function PasskeyRevokeSheet(props: PasskeyRevokeSheetProps): JSX.
       <p className="text-sm leading-[1.43] text-dfxGray-800">
         {t('This passkey will no longer open the wallet. This cannot be undone.')}
       </p>
+      {props.last && (
+        <div
+          data-testid="passkey-revoke-last"
+          className="mt-5 rounded-[16px] border border-dfxRedBlue-400 bg-[#f7ecef] p-4"
+        >
+          <p className="text-sm font-semibold leading-[1.43] text-dfxRedBlue-400">{t(PASSKEY_ONLY_ONE)}</p>
+          {props.onWords && (
+            <button
+              className={`${button} mt-3 w-full border border-dfxGray-500 bg-white`}
+              disabled={props.busy}
+              onClick={props.onWords}
+            >
+              {t(PASSKEY_SHOW_WORDS_NOW)}
+            </button>
+          )}
+        </div>
+      )}
       <p className="mt-5 text-sm leading-[1.43] text-dfxGray-800">{t('You confirm one last time with this passkey.')}</p>
       <label className="mt-5 flex items-start gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3 text-base leading-[1.5]">
         <input
