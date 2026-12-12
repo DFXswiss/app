@@ -55,6 +55,18 @@ function syntheticSwissIban(): string {
   return `CH${checkDigits}${bban}`;
 }
 
+// The option the order page renders for ETH on Ethereum (`${asset.name} (${asset.blockchain})` in
+// src/screens/fiat-balance.screen.tsx), the asset the buy and sell suites of the harness trade. The order of the options
+// follows the API's asset list, which is not stable, so a case chooses its asset by this exact label (not WETH).
+const ETH_ON_ETHEREUM = 'ETH (Ethereum)';
+
+async function chooseAsset(page: Page, label: string): Promise<void> {
+  const asset = page.getByLabel('Asset', { exact: true });
+  const exact = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  await expect(asset.locator('option').filter({ hasText: exact })).toHaveCount(1, { timeout: 15000 });
+  await asset.selectOption({ label });
+}
+
 async function verifiedUser(tag: string) {
   return createUser({ walletIndex: nextWalletIndex(), tag, kycLevel: 50, completePersonalData: true, language: 'EN' });
 }
@@ -90,9 +102,7 @@ test.describe('Fiat balance orders', () => {
     const user = await verifiedUser('fiat-buy-empty');
     await gotoWithSession(page, '/wallet/fiat-balance?action=buy&currency=CHF', user.jwt);
 
-    const asset = page.getByLabel('Asset', { exact: true });
-    await expect(asset.locator('option')).not.toHaveCount(1, { timeout: 15000 });
-    await asset.selectOption({ index: 1 });
+    await chooseAsset(page, ETH_ON_ETHEREUM);
     await page.getByLabel('Amount in CHF').fill('25');
     const keys = idempotencyKeys(page, '/v1/fiatBalance/buy');
     const button = page.getByRole('button', { name: 'Buy', exact: true });
@@ -147,9 +157,9 @@ test.describe('Fiat balance orders', () => {
     const user = await verifiedUser('fiat-sell');
     await gotoWithSession(page, '/wallet/fiat-balance?action=sell&currency=EUR', user.jwt);
 
-    const asset = page.getByLabel('Asset', { exact: true });
-    await expect(asset.locator('option')).not.toHaveCount(1, { timeout: 15000 });
-    await asset.selectOption({ index: 1 });
+    // 0.1 ETH is above the seeded ETH minimum (scripts/up.sh) and a sale the API accepts; 0.1 of an asset in the order
+    // the API happens to list could be a BTC-priced token that a sale without a bank transaction may not reach.
+    await chooseAsset(page, ETH_ON_ETHEREUM);
     await page.getByLabel('Amount of the asset').fill('0.1');
     const answer = page.waitForResponse(
       (response) => response.request().method() === 'PUT' && response.url().endsWith('/v1/fiatBalance/sell'),
