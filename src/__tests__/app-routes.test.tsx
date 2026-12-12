@@ -338,15 +338,11 @@ describe('App routes', () => {
     });
 
     // React Router renders sibling routes without a key: the gate of /admin/hardware-keys has the same type as the
-    // sitemap's gate, so only its own key keeps it from taking over that open gate; the key of the lazy /hardware-key
-    // screen is a safeguard
-    it.each([
-      ['admin/hardware-keys', 'admin-hardware-keys'],
-      ['hardware-key', 'hardware-key'],
-    ])('gives the gate of /%s its own identity (key %s)', (path, key) => {
-      const element = findRoute(Routes as RouteObject[], path).element as JSX.Element;
+    // sitemap's gate, so only its own key keeps it from taking over that open gate
+    it('gives the gate of /admin/hardware-keys its own identity', () => {
+      const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
 
-      expect((element.props.children as JSX.Element).key).toBe(key);
+      expect((element.props.children as JSX.Element).key).toBe('admin-hardware-keys');
     });
   });
 

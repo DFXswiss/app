@@ -1447,7 +1447,8 @@ describe('HardwareKeyGate', () => {
       expect(mockApi.verifyLogin).not.toHaveBeenCalled();
     });
 
-    // a client-side navigation from a gated route without proofFor (the sitemap) to one with it: React reuses the gate
+    // the route keys in App.tsx give /admin/hardware-keys its own gate; should a gate be reused with another proofFor
+    // all the same, its check starts again
     it('checks again and asks for the proof when the same gate gets another proofFor', async () => {
       const token = adminToken();
       const gate = (proofFor?: string[]) => (

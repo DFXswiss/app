@@ -213,8 +213,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const token = getAuthToken();
   const hardwareKeySession = useMemo(() => readHardwareKeySession(token), [token]);
 
-  // The roles of proofFor as one value: React may hand a reused gate the list of another route (a client-side
-  // navigation between two gated routes), and the check starts again for it; a new array of the same roles does not.
+  // The roles of proofFor as one value: should a gate be reused with the list of another route, the check starts again
+  // for it; a new array of the same roles does not.
   const proofForKey = proofFor.join(',');
   const proofRoles = useMemo(() => (proofForKey ? proofForKey.split(',') : []), [proofForKey]);
 
