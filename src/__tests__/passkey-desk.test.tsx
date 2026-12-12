@@ -7,6 +7,8 @@ const mockGetPriceHistory = jest.fn();
 const mockUseWalletApi = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
+const mockGrantHistory = jest.fn();
+let mockNoDfxSession = false;
 let mockInvitationPending = false;
 const mockPasskeySend = jest.fn();
 const mockPasskeyResubmit = jest.fn();
@@ -84,6 +86,8 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
       disconnect: mockDisconnect,
       isOwnSession: (keys: unknown) => mockIsOwnSession(keys),
       invitationPending: mockInvitationPending,
+      // The grant bound to the DFX session of the login; none while the test has no DFX session token.
+      sessionHistoryGrant: () => (mockNoDfxSession ? undefined : mockGrantHistory),
     };
   },
 }));
@@ -540,6 +544,200 @@ describe('PasskeyDesk', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/t1');
   });
 
+  // The history calls of useWalletApi next to the wallet calls of beforeEach.
+  function withBusinessHistory(getHistory: jest.Mock, calls: Record<string, jest.Mock> = {}): void {
+    const wallet = mockUseWalletApi.getMockImplementation() as (token?: string) => object;
+    mockUseWalletApi.mockImplementation((token?: string) => ({
+      ...wallet(token),
+      getHistory,
+      getHistoryEntry: jest.fn(),
+      getHistoryReceipt: jest.fn(),
+      getCoinTrackingExport: jest.fn(),
+      ...calls,
+    }));
+  }
+
+  describe('history grant at the DFX login', () => {
+    const CREDENTIAL = `dfxh_${'C'.repeat(43)}`;
+
+    afterEach(() => {
+      mockNoDfxSession = false;
+    });
+
+    function withLink(state: string) {
+      const getDfxLink = jest.fn().mockResolvedValue({ state });
+      const saveDfxLink = jest.fn().mockResolvedValue({ state: 'active' });
+      const getHistory = jest.fn().mockResolvedValue({ entries: [], nextCursor: null });
+      withBusinessHistory(getHistory, { getDfxLink, saveDfxLink });
+      return { getDfxLink, saveDfxLink, getHistory };
+    }
+
+    it('grants the history once at the DFX login of buy and hands only the credential to wallet-api', async () => {
+      const order: string[] = [];
+      // As the default login: the DFX session is the wallet's own afterwards, so the buy page does not sign in again.
+      mockConnect.mockImplementationOnce(async () => {
+        mockOwnSession = true;
+        order.push('login');
+      });
+      mockGrantHistory.mockImplementationOnce(async () => {
+        order.push('grant');
+        return { credential: CREDENTIAL, revoke: jest.fn() };
+      });
+      const { saveDfxLink } = withLink('none');
+      open();
+      await renderDesk();
+
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+      await waitFor(() => expect(saveDfxLink).toHaveBeenCalledTimes(1));
+
+      expect(order).toEqual(['login', 'grant']);
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(mockGrantHistory).toHaveBeenCalledWith();
+      expect(saveDfxLink).toHaveBeenCalledWith({ credential: CREDENTIAL });
+      expect(pathname()).toBe('/wallet/buy');
+    });
+
+    // CONTRIBUTING.md, "Password wallets are equal to PRF wallets": the grant rides on the DFX login of the open key
+    // ring, which a password wallet opens as a PRF wallet does; it needs no password and no PRF.
+    it('grants the history at the DFX login of a password wallet as of a PRF wallet', async () => {
+      mockGrantHistory.mockResolvedValueOnce({ credential: CREDENTIAL, revoke: jest.fn() });
+      const { saveDfxLink, getHistory } = withLink('none');
+      const session = open(ring(), {
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+      await renderDesk();
+      expect(getHistory).toHaveBeenCalled();
+
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+      await waitFor(() => expect(saveDfxLink).toHaveBeenCalledTimes(1));
+
+      expect(mockConnect).toHaveBeenCalledWith(session.keys);
+      expect(mockGrantHistory).toHaveBeenCalledTimes(1);
+      expect(saveDfxLink).toHaveBeenCalledWith({ credential: CREDENTIAL });
+      expect(pathname()).toBe('/wallet/buy');
+    });
+
+    it('asks for no credential while the link is active, removed or refused', async () => {
+      const { saveDfxLink, getDfxLink, getHistory } = withLink('revoked');
+      open();
+      await renderDesk();
+
+      await click('Send');
+      await click('Bank account', page('Send'));
+      // Every load of the history reads the link once next to its first page, also the reload when the login changes
+      // the session; the one read beyond those is the read of the grant at the login.
+      await waitFor(() => expect(getDfxLink).toHaveBeenCalledTimes(getHistory.mock.calls.length + 1));
+      await waitFor(() => expect(pathname()).toBe('/wallet/sell'));
+
+      expect(mockGrantHistory).not.toHaveBeenCalled();
+      expect(saveDfxLink).not.toHaveBeenCalled();
+      expect(pathname()).toBe('/wallet/sell');
+    });
+
+    it('opens buy and says nothing when the grant fails', async () => {
+      mockGrantHistory.mockRejectedValueOnce(new Error('DFX did not issue the read-only access to your history.'));
+      const { saveDfxLink } = withLink('none');
+      open();
+      await renderDesk();
+
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+      await waitFor(() => expect(mockGrantHistory).toHaveBeenCalledTimes(1));
+
+      expect(saveDfxLink).not.toHaveBeenCalled();
+      expect(pathname()).toBe('/wallet/buy');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('asks for no grant and reads no link for it when the login leaves no DFX session token', async () => {
+      mockNoDfxSession = true;
+      const { saveDfxLink, getDfxLink, getHistory } = withLink('none');
+      open();
+      await renderDesk();
+
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+      await waitFor(() => expect(pathname()).toBe('/wallet/buy'));
+
+      // Only the history loads read the link; no link of the grant runs.
+      expect(getDfxLink).toHaveBeenCalledTimes(getHistory.mock.calls.length);
+      expect(mockGrantHistory).not.toHaveBeenCalled();
+      expect(saveDfxLink).not.toHaveBeenCalled();
+    });
+
+    it('asks for no credential when the DFX login fails', async () => {
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      const { getDfxLink } = withLink('none');
+      open();
+      await renderDesk();
+
+      const historyReads = getDfxLink.mock.calls.length;
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+
+      expect(getDfxLink).toHaveBeenCalledTimes(historyReads);
+      expect(mockGrantHistory).not.toHaveBeenCalled();
+      expect(pathname()).toBe('/wallet/receive');
+    });
+  });
+
+  it('shows the merged business history when it is available and opens an entry by its history id', async () => {
+    withBusinessHistory(
+      jest.fn().mockResolvedValue({
+        entries: [{ id: 'h7', kind: 'buy', state: 'completed', time: '2026-12-01T10:30:00.000Z', legs: [] }],
+        nextCursor: null,
+      }),
+    );
+    open();
+    await renderDesk();
+    mockNavigate.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /Bought/ }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/h7');
+    expect(screen.queryByRole('button', { name: /Received Bitcoin/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the merged business history of a password wallet and opens an entry as for a PRF wallet', async () => {
+    const getHistory = jest.fn().mockResolvedValue({
+      entries: [{ id: 'h7', kind: 'buy', state: 'completed', time: '2026-12-01T10:30:00.000Z', legs: [] }],
+      nextCursor: null,
+    });
+    withBusinessHistory(getHistory);
+    open(ring(), {
+      token: 'password-token',
+      password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+    });
+    await renderDesk();
+    expect(mockUseWalletApi).toHaveBeenCalledWith('password-token');
+    expect(getHistory).toHaveBeenCalled();
+    mockNavigate.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /Bought/ }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/h7');
+    expect(screen.queryByRole('button', { name: /Received Bitcoin/ })).not.toBeInTheDocument();
+  });
+
+  it('loads the merged business history again with «Reload data»', async () => {
+    const getHistory = jest
+      .fn()
+      .mockResolvedValueOnce({
+        entries: [{ id: 'h7', kind: 'buy', state: 'completed', time: '2026-12-01T10:30:00.000Z', legs: [] }],
+        nextCursor: null,
+      })
+      .mockResolvedValue({
+        entries: [{ id: 'h8', kind: 'sell', state: 'completed', time: '2026-12-02T10:30:00.000Z', legs: [] }],
+        nextCursor: null,
+      });
+    withBusinessHistory(getHistory);
+    open();
+    await renderDesk();
+    expect(screen.getByRole('button', { name: /Bought/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload data' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Sold/ })).toBeInTheDocument());
+    expect(getHistory).toHaveBeenCalledTimes(2);
+  });
+
   it('shows the payments wallet-api still sends from its account answer and opens one', async () => {
     const queued = {
       txid: 'q1',
@@ -951,6 +1149,90 @@ describe('PasskeyDesk', () => {
     expect(page('Send')).toBeInTheDocument();
     expect(pathname()).toBe('/wallet/send');
     expect(mockConnect).not.toHaveBeenCalled();
+  });
+
+  describe('switch walletFiatValues', () => {
+    const original = FeatureFlags.walletFiatValues;
+    const getBtcValue = jest.fn();
+    const fiat = { chf: { amount: '0.08', fee: '0.11' }, eur: { amount: '0.09', fee: '0.12' }, stale: false };
+    type FiatPanelProps = SendPanelProps & {
+      fiat?: {
+        currency: string;
+        blockchain?: string;
+        load: (sats: string, currency: string, blockchain?: string) => Promise<{ value: string }>;
+      };
+    };
+
+    // One payment whose prepare answer carries `fiat`; resolves with the review the panel was asked to confirm.
+    async function reviewOfPayment(): Promise<Record<string, unknown>> {
+      mockPasskeySend.mockImplementationOnce(async (input: unknown, check: ReviewCheck) => {
+        const prepared = preparedFor(input);
+        await check({ ...prepared, prepare: { ...prepared.prepare, fiat } }, CHANGE);
+        return { txid: 'declined' };
+      });
+      const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+      let shown: Record<string, unknown> = {};
+      await act(async () => {
+        await send({ destination: PAY, amount: '100', feeRate: 'normal' }, async (review) => {
+          shown = review as Record<string, unknown>;
+          return false;
+        });
+      });
+      return shown;
+    }
+
+    beforeEach(() => {
+      getBtcValue.mockReset().mockResolvedValue({ value: '12.34' });
+      const base = mockUseWalletApi.getMockImplementation() as (token?: string) => Record<string, unknown>;
+      mockUseWalletApi.mockImplementation((token?: string) => ({ ...base(token), getBtcValue }));
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletFiatValues = original;
+    });
+
+    it('on: gives the send page the display currency and the value route, and the review the values of prepare', async () => {
+      FeatureFlags.walletFiatValues = true;
+      localStorage.setItem('dfx.wallet.currency', 'EUR');
+      open();
+      await renderDesk({}, '/wallet/send');
+      const props = mockSendPanel.mock.calls.at(-1)?.[0] as FiatPanelProps;
+      expect(props.fiat?.currency).toBe('EUR');
+      // The blockchain the page names to wallet-api for its other calls (a regtest wallet here).
+      expect(props.fiat?.blockchain).toBe('BitcoinRegtest');
+      await expect(props.fiat?.load('150000', 'eur', 'BitcoinRegtest')).resolves.toEqual({ value: '12.34' });
+      expect(getBtcValue).toHaveBeenCalledWith('150000', 'eur', 'BitcoinRegtest');
+      expect(await reviewOfPayment()).toMatchObject({ amount: '100', fee: '141', fiat });
+    });
+
+    it('on: a password wallet gets the display currency, the value route and the values of prepare as a PRF wallet', async () => {
+      FeatureFlags.walletFiatValues = true;
+      localStorage.setItem('dfx.wallet.currency', 'CHF');
+      open(ring(), {
+        token: 'password-token',
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+      await renderDesk({}, '/wallet/send');
+      expect(mockUseWalletApi).toHaveBeenCalledWith('password-token');
+      const props = mockSendPanel.mock.calls.at(-1)?.[0] as FiatPanelProps;
+      expect(props.fiat?.currency).toBe('CHF');
+      expect(props.fiat?.blockchain).toBe('BitcoinRegtest');
+      await expect(props.fiat?.load('150000', 'chf', 'BitcoinRegtest')).resolves.toEqual({ value: '12.34' });
+      expect(getBtcValue).toHaveBeenCalledWith('150000', 'chf', 'BitcoinRegtest');
+      expect(await reviewOfPayment()).toMatchObject({ amount: '100', fee: '141', fiat });
+    });
+
+    it('off: no fiat for the send page, no request, and the review without the values of prepare', async () => {
+      FeatureFlags.walletFiatValues = false;
+      open();
+      await renderDesk({}, '/wallet/send');
+      const props = mockSendPanel.mock.calls.at(-1)?.[0] as FiatPanelProps;
+      expect(props.fiat).toBeUndefined();
+      const review = await reviewOfPayment();
+      expect(review).toMatchObject({ amount: '100', fee: '141' });
+      expect(review).not.toHaveProperty('fiat');
+      expect(getBtcValue).not.toHaveBeenCalled();
+    });
   });
 
   describe('switch walletTradePages off (Staging, Production)', () => {
