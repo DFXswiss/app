@@ -579,14 +579,20 @@ export const Routes = [
         element: withSuspense(<PartnerOnboardingFeeScreen />),
       },
       {
+        // staff sign-in with a YubiKey (switch staffHardwareKey): while it is off, the path answers like an unknown one
         path: 'hardware-key',
+        loader: () => featureRoute('staffHardwareKey'),
+        // its element is HardwareKeyScreen, not HardwareKeyGate, so React never reuses another route's gate here
         element: withSuspense(<HardwareKeyScreen />),
       },
       {
         path: 'admin/hardware-keys',
-        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet
+        // switch staffHardwareKey: while it is off, the path answers like an unknown one, so no key is registered
+        loader: () => featureRoute('staffHardwareKey'),
+        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet; the
+        // key gives the gate its own identity, so React does not reuse the open gate of the route before (sitemap)
         element: withSuspense(
-          <HardwareKeyGate proofFor={['Admin', 'SuperAdmin']}>
+          <HardwareKeyGate key="admin-hardware-keys" proofFor={['Admin']}>
             <AdminHardwareKeysScreen />
           </HardwareKeyGate>,
         ),
@@ -809,25 +815,25 @@ function App({ routerFactory, params }: AppProps) {
     <WindowContextProvider>
       <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
         <SessionUserProvider>
-        <BalanceContextProvider>
-          <OrderUIContextProvider>
-            <AppHandlingContextProvider
-              isWidget={params != null}
-              service={params?.service}
-              closeCallback={params?.onClose}
-              params={params}
-              router={router}
-            >
-              <SettingsContextProvider>
-                <WalletContextProvider router={router}>
-                  <DeletedAddressGate router={router}>
-                    <RouterProvider router={router} />
-                  </DeletedAddressGate>
-                </WalletContextProvider>
-              </SettingsContextProvider>
-            </AppHandlingContextProvider>
-          </OrderUIContextProvider>
-        </BalanceContextProvider>
+          <BalanceContextProvider>
+            <OrderUIContextProvider>
+              <AppHandlingContextProvider
+                isWidget={params != null}
+                service={params?.service}
+                closeCallback={params?.onClose}
+                params={params}
+                router={router}
+              >
+                <SettingsContextProvider>
+                  <WalletContextProvider router={router}>
+                    <DeletedAddressGate router={router}>
+                      <RouterProvider router={router} />
+                    </DeletedAddressGate>
+                  </WalletContextProvider>
+                </SettingsContextProvider>
+              </AppHandlingContextProvider>
+            </OrderUIContextProvider>
+          </BalanceContextProvider>
         </SessionUserProvider>
       </DfxContextProvider>
     </WindowContextProvider>
@@ -845,8 +851,9 @@ function withSuspense(WrappedComponent: JSX.Element): JSX.Element {
   return <Suspense fallback={<SuspenseFallback />}>{WrappedComponent}</Suspense>;
 }
 
-// A staff screen: it opens only after the hardware-key proof of a staff session (docs/hardware-key-login.md of
-// the API). Customer sessions pass straight through to the screen and its own role guard.
+// A staff screen behind HardwareKeyGate (its header says when the proof, the status request or the session-expired
+// step comes first; docs/hardware-key-login.md of the API). Customer sessions pass straight through to the screen and
+// its own role guard.
 function withHardwareKey(WrappedComponent: JSX.Element): JSX.Element {
   return withSuspense(<HardwareKeyGate>{WrappedComponent}</HardwareKeyGate>);
 }

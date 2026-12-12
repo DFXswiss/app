@@ -228,6 +228,16 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
+- `staffHardwareKey` (staff sign-in with a YubiKey): while it is off, the routes `/hardware-key` and
+  `/admin/hardware-keys` answer 404 like an unknown path (`featureRoute` in `src/App.tsx`), so neither screen mounts
+  and no key is registered, the menu shows neither "Hardware keys" nor "Staff sign-in", the sitemap lists neither page,
+  and `HardwareKeyGate` opens every staff screen at once, without a request to the hardware-key routes or to the local
+  helper and without the gate's wait for the wallet and its session-expired step (also on `/admin/hardware-keys`'s forced proof for Admin, which is
+  unreachable then). `src/__tests__/app-routes.test.tsx`, `src/__tests__/navigation.test.tsx`,
+  `src/__tests__/sitemap-personal-iban.test.tsx` and `src/__tests__/hardware-key-gate.test.tsx` test both positions.
+  On in `dev` and `loc`, so the full-stack and visual cases of the staff sign-in run; off in `stg` and `prd` until a
+  configuration pull request switches it on. While it is off and the API requires the proof, staff requests are
+  refused by the API itself; switch it on before the API enforces the proof in that environment.
 - `walletManagement` (the wallet list and the import of addresses, extended public keys and private keys): when it is
   off, the session builds no `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet
   cannot open and no request goes to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
@@ -1537,8 +1547,10 @@ this service's database.
 ### A38
 
 This repository requires A38 according to the canonical A38 standard in
-[DFXswiss/agent](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38.md)
-at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
+[DFXswiss/agent](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38.md)
+at commit `4893350b5f6317a3f04a7a2607b44e03187acc10`. The guard takes its AI attribution patterns from the Actions
+variable `A38_ATTRIBUTION_PATTERNS` (input `attribution_patterns`); without it every assessed pull request fails
+([attribution patterns](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#attribution-patterns)). Repo job selection:
 `.github/a38.json`. Target-branch applicability and fork workflow approval:
 `.github/pr-guard.json`. Under the [CI start rule](#ci-start-rule) the guard
 runs on a pull request only for its A38 comments (review declaration, local CI
@@ -1551,11 +1563,11 @@ through `pull_request_target`: for those the permission-less
 (`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
 the guard on `workflow_run`; the pinned guard resolves the pull request by its
 head branch and head commit. Everything else, for example a new commit, the
-guard's sweep at minutes 17 and 47 of each hour picks up. The signal follows the open draft DFXswiss/agent#623,
-which the pinned guard documentation does not describe yet. `workflow_approval.workflows` stays a required field
+guard's sweep at minutes 17 and 47 of each hour picks up. The pinned guard documentation describes this signal
+([installation without `pull_request_target`](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#installation-without-pull_request_target)). `workflow_approval.workflows` stays a required field
 there but no longer filters: after a fresh enforce pass the guard approves
 every initial held fork `pull_request` run. `dfx pr guard` is
-[wired in](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
+[wired in](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
 `.github/pr-guard.json` also turns on the held-run drain (`held_run_drain`): on the
 all-open reconcile (`schedule`, or `workflow_dispatch` without a pull request number)
 the guard deletes never-started held fork `pull_request` runs that no open pull request
@@ -1565,10 +1577,15 @@ has. Protection rules and bounds are in the pinned guard documentation.
 This is a **public** repository. GitHub-hosted runners execute PR CI (Jest,
 `build:dev`, `widget:dev`) and, on demand only, the heavy suites (handbook
 smoke, full-stack E2E, visual regression and CodeQL).
-A38 does not replace those GitHub checks. The author report only covers the
-light local jobs in `.github/a38.json` (`npm run lint` and
-`npm run format:md:check`). Do not run Jest, production builds, widget
-builds, handbook Docker, or full-stack E2E locally for A38.
+A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
+sets `"public_ci_on_github": true`, so a pull request needs no author local-CI
+report: the guard records the reason `public repository`, and the required
+GitHub checks of `lifecycle.required_checks` are the Ready gate. The reviews,
+the required checks and a pull request without conflict stay required. An
+author report that is posted anyway only covers the light local jobs in
+`.github/a38.json` (`npm run lint` and `npm run format:md:check`). Do not run
+Jest, production builds, widget builds, handbook Docker, or full-stack E2E
+locally for A38.
 
 A pull request runs PR CI only after the Review 1 comment for its current head
 (see [CI start rule](#ci-start-rule)); a draft also needs the label `ci` when
@@ -1591,7 +1608,7 @@ pull request to draft when its `blocks_merge` is true and it counts at least
 one defect; a newer well-formed second review with `blocks_merge` false clears
 that. The merger
 does not click Approve and run workflows. Do not ask a maintainer to approve
-workflow runs. Post the light A38 report on the current head.
+workflow runs.
 
 ### Test architecture
 
