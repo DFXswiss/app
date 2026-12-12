@@ -38,7 +38,8 @@ services:
         condition: service_healthy
       # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts; the DEV build also for
       # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts,
-      # specs/passkey-custom-fee.spec.ts, specs/passkey-fiat-values.spec.ts and specs/passkey-cancel.spec.ts):
+      # specs/passkey-custom-fee.spec.ts, specs/passkey-fiat-values.spec.ts, specs/passkey-cancel.spec.ts and
+      # specs/passkey-tx-links.spec.ts):
       # tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
       # are healthy only after their wallet-api.
