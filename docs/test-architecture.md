@@ -2233,8 +2233,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   The app's feature switch `staffHardwareKey` (on in `loc.json` and `dev.json`, off in `stg.json` and `prd.json`) is
   tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
   without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key` and
-  `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys" and no "Staff sign-in") and
-  `sitemap-personal-iban.test.tsx` (off: neither page listed). The handbook spec and the full-stack cases build with
+  `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys" and no "Staff sign-in"),
+  `sitemap-personal-iban.test.tsx` (off: neither page listed) and `pending-hardware-key-redirect.hook.test.tsx` (off:
+  a pending staff session is not sent to `/hardware-key`). The handbook spec and the full-stack cases build with
   `loc.json`, where the switch is on, so a green run of them proves nothing about the position Staging and Production
   ship.
 - **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
@@ -2371,8 +2372,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     answer `HardwareKeyWebAuthnUnavailable` (503), the explanation stays past the re-check of that screen without
     offering the touch again, and the gate signs in by itself once the helper answers.
 
-  The menu entries "Staff sign-in" (pending session) and "Hardware keys" (proven admin) are clicked, not opened by URL.
-  The admin page approves and rejects a Pending key and revokes an active key (switch on). The admin role check for a
+  A pending session goes to the staff sign-in by itself (describe "pending session"): from the home page to the
+  staff home, from `/buy` and from `/account` back to that page after the proof, with no `POST /v1/user/change` sent
+  with the pending token. The menu entry "Hardware keys" (proven admin) is clicked, not opened by URL; the entry
+  "Staff sign-in" of a pending session has no full-stack case, since every page sends that session to `/hardware-key`
+  before the menu can be opened (`navigation.test.tsx` covers it). The admin page approves and rejects a Pending key and revokes an active key (switch on). The admin role check for a
   non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
   The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of
   them need an API that serves the hardware-key routes. A green run does not prove:

@@ -34,7 +34,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { RecommendationsSection } from 'src/components/account/recommendations-section';
 import { KycStatus } from 'src/components/kyc-status';
@@ -48,6 +48,7 @@ import { useUserGuard } from 'src/hooks/guard.hook';
 import { useKycHelper } from 'src/hooks/kyc-helper.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { usePendingHardwareKeySession } from 'src/hooks/pending-hardware-key-session.hook';
 import { displayWalletAddress } from 'src/util/lnurl';
 import {
   downloadPdfFromString,
@@ -96,6 +97,8 @@ export default function AccountScreen(): JSX.Element {
   const { canClose, isEmbedded } = useAppHandlingContext();
   const { isInitialized, setWallet } = useWalletContext();
   const { changeAddress } = useUserContext();
+  // a pending staff session switches to no address before its hardware-key proof (no POST /v1/user/change)
+  const pendingProof = usePendingHardwareKeySession();
   const { startStep } = useKycHelper();
   const { rootRef } = useLayoutContext();
   const { call } = useApi();
@@ -158,14 +161,14 @@ export default function AccountScreen(): JSX.Element {
 
   useEffect(() => {
     const nextAddress = selectedAddress?.address;
-    if (nextAddress && user?.activeAddress?.address !== nextAddress && !isUserLoading) {
+    if (nextAddress && user?.activeAddress?.address !== nextAddress && !isUserLoading && !pendingProof) {
       changeAddress(nextAddress)
         .then(() => setWallet())
         .catch(() => {
           // ignore errors
         });
     }
-  }, [selectedAddress, user?.activeAddress, !isUserLoading]);
+  }, [selectedAddress, user?.activeAddress, !isUserLoading, pendingProof]);
 
   async function loadPdfBlockchains(): Promise<void> {
     return call<Blockchain[]>({ url: 'balance/pdf/blockchains', method: 'GET' })

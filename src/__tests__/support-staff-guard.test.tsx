@@ -8,6 +8,13 @@ let mockIsLoggedIn = true;
 let mockIsInitialized = true;
 let mockIsUserLoading = false;
 let mockSession: { role?: string; address?: string } | undefined = { role: 'Admin', address: '0xabc' };
+// the raw token of the session (getAuthToken); undefined unless a case needs its hardware-key claims
+let mockAuthToken: string | undefined;
+
+function jwt(claims: Record<string, unknown>): string {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(claims)}.signature`;
+}
 type MockUser = { kyc: { level: number }; capabilities?: object };
 let mockUser: MockUser | undefined = { kyc: { level: 50 } };
 const mockNavigate = jest.fn();
@@ -28,7 +35,7 @@ jest.mock('@dfx.swiss/react', () => ({
     PARTNER: 'Partner',
   },
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn }),
-  useAuthContext: () => ({ session: mockSession }),
+  useAuthContext: () => ({ session: mockSession, getAuthToken: () => mockAuthToken }),
   useUserContext: () => ({ user: mockUser, isUserLoading: mockIsUserLoading }),
   useUser: () => ({ getUser: mockGetUser }),
 }));
@@ -64,6 +71,7 @@ function resetDefaults(): void {
   mockIsInitialized = true;
   mockIsUserLoading = false;
   mockSession = { role: UserRole.ADMIN, address: '0xabc' };
+  mockAuthToken = undefined;
   mockUser = { kyc: { level: 50 } };
   mockNavigate.mockClear();
   mockFetches.length = 0;
@@ -96,6 +104,29 @@ describe('guard.hook', () => {
       mockSession = { role: UserRole.ADMIN };
       renderHook(() => useAddressGuard());
       expect(mockNavigate).toHaveBeenCalledWith('/connect', { setRedirect: true });
+    });
+
+    it('navigates to /connect for a customer account token without an address', () => {
+      mockSession = { role: UserRole.ACCOUNT };
+      mockAuthToken = jwt({ role: 'Account', account: 7 });
+      renderHook(() => useAddressGuard());
+      expect(mockNavigate).toHaveBeenCalledWith('/connect', { setRedirect: true });
+    });
+
+    // /connect would ask the API for another pending token (POST /v1/user/change) and send it back here, endlessly;
+    // the pending session goes to the staff sign-in instead (usePendingHardwareKeyRedirect)
+    it('does not send a pending staff session (no address before the proof) to /connect', () => {
+      mockSession = { role: UserRole.ACCOUNT };
+      mockAuthToken = jwt({ role: 'Account', account: 7, hardwareKeyUser: 12 });
+      renderHook(() => useAddressGuard());
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('still sends a signed-out visitor with a pending token left over to the redirect path', () => {
+      mockIsLoggedIn = false;
+      mockAuthToken = jwt({ role: 'Account', account: 7, hardwareKeyUser: 12 });
+      renderHook(() => useAddressGuard('/login'));
+      expect(mockNavigate).toHaveBeenCalledWith('/login', { setRedirect: true });
     });
   });
 

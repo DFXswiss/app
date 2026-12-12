@@ -13,6 +13,12 @@ jest.mock('../components/layout', () => ({
   Layout: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 
+// its own behaviour: pending-hardware-key-redirect.hook.test.tsx
+const mockPendingRedirect = jest.fn();
+jest.mock('../hooks/pending-hardware-key-redirect.hook', () => ({
+  usePendingHardwareKeyRedirect: () => mockPendingRedirect(),
+}));
+
 import { LayoutWrapper } from '../components/layout-wrapper';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
@@ -25,6 +31,21 @@ function applyDfxSession(state: DfxSessionState): void {
   mockSessionState.isLoggedIn = state.isLoggedIn;
   mockAuthState.session = state.account === undefined ? undefined : { account: state.account };
 }
+
+describe('LayoutWrapper pending staff session', () => {
+  it('runs the redirect of a pending staff session to the staff sign-in on every page', () => {
+    mockPendingRedirect.mockClear();
+
+    render(
+      <LayoutWrapper>
+        <span>page</span>
+      </LayoutWrapper>,
+    );
+
+    expect(screen.getByText('page')).toBeInTheDocument();
+    expect(mockPendingRedirect).toHaveBeenCalled();
+  });
+});
 
 describe('LayoutWrapper passkey isolation', () => {
   beforeEach(() => {

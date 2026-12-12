@@ -55,6 +55,8 @@ let mockUserAddresses: { address: string; blockchains: string[] }[] = [];
 let mockUser: { accountId?: number; kyc: { level: number } } | undefined;
 let mockIsLoggedIn = false;
 let mockIsUserLoading = false;
+// the raw session token (getAuthToken); undefined unless a case needs its hardware-key claims
+let mockAuthToken: string | undefined;
 const mockAssetsMap = () =>
   new Map([
     ['Ethereum', mockAssets.filter((a) => a.blockchain === 'Ethereum')],
@@ -101,7 +103,7 @@ jest.mock('@dfx.swiss/react', () => ({
     assets: mockAssetsMap(),
     getAssets: mockGetAssets,
   }),
-  useAuthContext: () => ({ session: mockSession, isLoggedIn: mockIsLoggedIn }),
+  useAuthContext: () => ({ session: mockSession, isLoggedIn: mockIsLoggedIn, getAuthToken: () => mockAuthToken }),
   useSessionContext: () => ({ logout: mockLogout }),
   useUserContext: () => ({ userAddresses: mockUserAddresses, user: mockUser, isUserLoading: mockIsUserLoading }),
   useSwap: () => ({ receiveFor: (...args: unknown[]) => mockReceiveFor(...args) }),
@@ -422,6 +424,7 @@ describe('SwapScreen', () => {
     mockHideTarget = true;
     mockWalletBlockchain = 'Ethereum';
     mockIsHandingOff = false;
+    mockAuthToken = undefined;
     mockCanSendTransaction.mockReturnValue(false);
     mockGetBalances.mockResolvedValue([
       { asset: eth, amount: 10 },
@@ -457,6 +460,25 @@ describe('SwapScreen', () => {
       'data-color',
       'blue',
     );
+  });
+
+  // The SDK's receiveFor switches to the receiver address first (POST /v1/user/change) when it is not the active one;
+  // a pending staff session has no active address before its hardware-key proof, so it would mint a token each time.
+  it('requests no quote for a pending staff session', async () => {
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    mockAuthToken = `${encode({ alg: 'HS256' })}.${encode({ role: 'Account', account: 7, hardwareKeyUser: 12 })}.sig`;
+
+    render(<SwapScreen />);
+    await flushQuote();
+
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+  });
+
+  it('requests the quote for a customer session as before', async () => {
+    render(<SwapScreen />);
+    await flushQuote();
+
+    expect(mockReceiveFor).toHaveBeenCalled();
   });
 
   it('does not write exact-price into a spend field cleared while a spend-side quote is in flight', async () => {
