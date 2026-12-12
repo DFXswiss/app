@@ -171,6 +171,8 @@ service notice on `/sell` and `/swap`), and the full-stack cases on the STG and 
 `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json` and depends on `walletReload` (and wallet-api's
 `sessionReloadSecret`), `e2e-stack/specs/passkey-wallets.spec.ts` with `dev.json` and depends on `walletManagement`
 and `walletReload` (it expects a reload to keep the wallet without its further wallets),
+`e2e-stack/specs/passkey-wallets-recognition.spec.ts` with `dev.json` and depends on `walletManagement` and
+`passwordWallet`,
 `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json` and depends on `walletBitcoinCancel` (and wallet-api's
 `bitcoinCancel`), `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
 (and wallet-api's `customFeeRate`), and `e2e-stack/specs/passkey-fiat-values.spec.ts` with `dev.json` and depends on
@@ -274,9 +276,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   On in `dev` and `loc`, so the full-stack and visual cases of the staff sign-in run; off in `stg` and `prd` until a
   configuration pull request switches it on. While it is off and the API requires the proof, staff requests are
   refused by the API itself; switch it on before the API enforces the proof in that environment.
-- `walletManagement` (the wallet list and the import of addresses, extended public keys and private keys): when it is
-  off, the session builds no `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet
-  cannot open and no request goes to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
+- `walletManagement` (the wallet list and Add wallet: addresses, extended public keys, descriptors, private keys and
+  recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no
+  `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
+  to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
   tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it.
 - `walletInvitation`: while it is off, the app reads no `invite` from the URL, the widget attributes or the stored
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
@@ -1065,7 +1068,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.19 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.22 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -2395,7 +2398,7 @@ therefore gets its real test in this harness like any other website function
 the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
-`passkey-custom-fee.spec.ts` and `passkey-fiat-values.spec.ts`;
+`passkey-wallets-recognition.spec.ts`, `passkey-custom-fee.spec.ts` and `passkey-fiat-values.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

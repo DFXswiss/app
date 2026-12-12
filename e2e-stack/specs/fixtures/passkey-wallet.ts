@@ -46,6 +46,18 @@ function base64UrlOfBase64(value: string): string {
  * registration and every login of that passkey.
  */
 export async function installPrfAuthenticator(page: Page): Promise<VirtualPasskeyDevice> {
+  return installAuthenticator(page, true);
+}
+
+/**
+ * The same authenticator without the PRF extension, as a passkey provider that cannot hold the wallet key: the wallet
+ * registers a password account (switch `passwordWallet`) and its seed is protected by the visitor's password.
+ */
+export async function installAuthenticatorWithoutPrf(page: Page): Promise<VirtualPasskeyDevice> {
+  return installAuthenticator(page, false);
+}
+
+async function installAuthenticator(page: Page, hasPrf: boolean): Promise<VirtualPasskeyDevice> {
   const cdp: CDPSession = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -56,7 +68,7 @@ export async function installPrfAuthenticator(page: Page): Promise<VirtualPasske
       hasResidentKey: true,
       hasUserVerification: true,
       isUserVerified: true,
-      hasPrf: true,
+      hasPrf,
       automaticPresenceSimulation: true,
     },
   });
@@ -112,6 +124,31 @@ export async function registerWallet(page: Page, walletName?: string): Promise<v
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
   if (walletName !== undefined) await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expectDesk(page);
+}
+
+/**
+ * Creates a new password wallet the way a visitor with a passkey without PRF does: the same steps as
+ * {@link registerWallet}, then the password step ("Set your wallet password"): the password twice, without keeping
+ * the wallet unlocked on this device (with `keepUnlocked`, keeping it, as the box is set by default), and the desk opens.
+ */
+export async function registerPasswordWallet(
+  page: Page,
+  walletName: string,
+  password: string,
+  keepUnlocked = false,
+): Promise<void> {
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  await page.getByLabel('Wallet name').fill(walletName);
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Confirm password').fill(password);
+  if (keepUnlocked) await page.getByRole('checkbox').check();
+  else await page.getByRole('checkbox').uncheck();
+  await page.getByRole('button', { name: 'Set password' }).click();
   await expectDesk(page);
 }
 

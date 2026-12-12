@@ -106,17 +106,27 @@ describe('open passkey store', () => {
     expect(getOpenPasskey()).toBeUndefined();
   });
 
-  it('updates the receive index only on the same open session', () => {
-    updateOpenPasskey(session, { receiveIndex: 1 });
+  it('updates the receive index only on the same open session and says whether it did', () => {
+    expect(updateOpenPasskey(session, { receiveIndex: 1 })).toBe(false);
     expect(getOpenPasskey()).toBeUndefined();
 
     setOpenPasskey({ ...session, token: 'newer' });
-    updateOpenPasskey(session, { receiveIndex: 2 });
+    expect(updateOpenPasskey(session, { receiveIndex: 2 })).toBe(false);
     expect(getOpenPasskey()?.receiveIndex).toBeUndefined();
 
     setOpenPasskey(session);
-    updateOpenPasskey(session, { receiveIndex: 3 });
+    expect(updateOpenPasskey(session, { receiveIndex: 3 })).toBe(true);
     expect(getOpenPasskey()).toEqual({ ...session, receiveIndex: 3 });
+  });
+
+  // The wallets sheet and a password change put further wallets with or without the password key into the session.
+  it('puts new further wallets and whether they hold the password key into the same open session', () => {
+    const wallets = { wallets: true } as unknown as NonNullable<OpenPasskey['wallets']>;
+    setOpenPasskey(session);
+    expect(updateOpenPasskey(session, { wallets, walletsWithoutKey: true })).toBe(true);
+    expect(getOpenPasskey()).toEqual({ ...session, wallets, walletsWithoutKey: true });
+    expect(updateOpenPasskey(session, { walletsWithoutKey: false })).toBe(true);
+    expect(getOpenPasskey()?.walletsWithoutKey).toBe(false);
   });
 });
 

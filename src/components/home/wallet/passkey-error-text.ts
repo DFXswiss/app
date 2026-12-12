@@ -62,6 +62,19 @@ export const PASSKEY_ERROR_LOGIN_MISMATCH = 'The DFX login request does not matc
 export const PASSKEY_ERROR_PASSWORD_WRONG = 'This password is not correct.';
 export const PASSKEY_ERROR_PASSWORD_TOO_SHORT = 'The password needs at least {{min}} characters.';
 export const PASSKEY_ERROR_PASSWORD_RATE_LIMITED = 'Too many attempts. Please wait a while and try again.';
+// A descriptor brought to Add wallet (DFXswiss/packages#325 and wallet-api's POST wallet/wallets/descriptor): copied
+// incompletely, or a kind the wallet cannot watch. The user can fix the first and choose another wallet for the second.
+export const PASSKEY_ERROR_DESCRIPTOR_CHECKSUM =
+  'The checksum of this descriptor is wrong. Check that it was copied completely.';
+export const PASSKEY_ERROR_DESCRIPTOR_KIND =
+  'This kind of descriptor cannot be added. Multisig wallets are not supported yet.';
+// Recovery words brought to Add wallet (WalletManagement.addSeed, normalizeImportMnemonic of DFXswiss/packages#325):
+// a word that is no BIP-39 word or a wrong checksum, a count the package does not take, Electrum's own words, none.
+export const PASSKEY_ERROR_SEED_INVALID = 'These recovery words are not valid. Check every word and its order.';
+export const PASSKEY_ERROR_SEED_WORD_COUNT = 'Enter 12, 15, 18, 21 or 24 recovery words.';
+export const PASSKEY_ERROR_SEED_ELECTRUM =
+  'These are Electrum recovery words. Only recovery words of a BIP-39 wallet can be added.';
+export const PASSKEY_ERROR_SEED_EMPTY = 'Enter the recovery words.';
 // Cancel payment (feature walletBitcoinCancel): wallet-api's refusals of the cancellation and the device's own check.
 export const PASSKEY_ERROR_CANCEL_NOT_POSSIBLE = 'This payment can no longer be cancelled.';
 export const PASSKEY_ERROR_CANCEL_CONFIRMED = 'This payment is already confirmed and can no longer be cancelled.';
@@ -273,10 +286,13 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WalletNotFound: null,
   WalletPaymentPending: null,
   WalletSeedExists: null,
+  // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
+  DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
+  DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.19 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.0.0-beta.22 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -409,12 +425,12 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'wallet-seed-exists': null,
   'wallet-seed-missing': null,
   'weak-password': null,
-  // ImportMnemonicError of the seed import (M-03, imported-seed/bip39), which the app does not offer yet.
-  'mnemonic-checksum': null,
-  'mnemonic-electrum': null,
-  'mnemonic-empty': null,
-  'mnemonic-unknown-word': null,
-  'mnemonic-word-count': null,
+  // ImportMnemonicError of the recovery words Add wallet adds (WalletManagement.addSeed, imported-seed/bip39).
+  'mnemonic-checksum': PASSKEY_ERROR_SEED_INVALID,
+  'mnemonic-electrum': PASSKEY_ERROR_SEED_ELECTRUM,
+  'mnemonic-empty': PASSKEY_ERROR_SEED_EMPTY,
+  'mnemonic-unknown-word': PASSKEY_ERROR_SEED_INVALID,
+  'mnemonic-word-count': PASSKEY_ERROR_SEED_WORD_COUNT,
   // Added in @dfx.swiss/wallet 1.0.0-beta.10. Hardware wallets, watch-only accounts and external signers are not
   // offered by the passkey wallet; the options codes are mistakes of the caller.
   'async-signer': null,
@@ -439,6 +455,10 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'invalid-signature': PASSKEY_ERROR_NOT_SENT,
   'signature-missing': PASSKEY_ERROR_NOT_SENT,
   'signed-psbt-mismatch': PASSKEY_ERROR_NOT_SENT,
+  // Added in @dfx.swiss/wallet of DFXswiss/packages#325: the device's check of a descriptor (addDescriptor and the
+  // recognition), before anything is sent.
+  'descriptor-checksum': PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
+  'descriptor-not-supported': PASSKEY_ERROR_DESCRIPTOR_KIND,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,

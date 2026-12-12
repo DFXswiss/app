@@ -21,19 +21,15 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
-// The camera stage has its own tests; here it only hands over what it read.
-jest.mock('../components/home/wallet/passkey-qr-scan', () => {
+// The recipient field of Add wallet (Send's camera, Paste and Enter) and the recognition have their own tests
+// (passkey-wallets-add.test.tsx, passkey-recipient-capture.test.tsx); here the field shows only its tiles, so the kinds
+// chosen by hand can be reached.
+jest.mock('../components/home/wallet/passkey-transfer', () => {
   const { createElement } = jest.requireActual('react');
   return {
     __esModule: true,
-    default: ({ onResult, onCancel }: { onResult: (text: string) => void; onCancel: () => void }) =>
-      createElement(
-        'div',
-        null,
-        createElement('button', { onClick: () => onResult('bitcoin:bc1qscanned?amount=0.1') }, 'Read code'),
-        createElement('button', { onClick: () => onResult(' xpub-scanned ') }, 'Read key'),
-        createElement('button', { onClick: onCancel }, 'Leave camera'),
-      ),
+    DangerNotice: ({ title }: { title: string }) => createElement('p', { role: 'alert' }, title),
+    PasskeyRecipientCapture: ({ tiles }: { tiles: unknown }) => createElement('div', null, tiles),
   };
 });
 
@@ -41,15 +37,10 @@ import type { ManagedWallet, WalletManagement } from '../components/home/wallet/
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import { WALLET_LABELS_KEY } from '../components/home/wallet/passkey-wallet-labels';
-import PasskeyWalletsSheet, {
-  addressLines,
-  NAME_IS_SECRET,
-  walletMessage,
-} from '../components/home/wallet/passkey-wallets-sheet';
+import PasskeyWalletsSheet, { addressLines, walletMessage } from '../components/home/wallet/passkey-wallets-sheet';
 
-// A regtest private key (WIF) and twelve recovery words, as a user might paste them into the wrong field.
+// A regtest private key (WIF), as a user might paste it.
 const WIF = 'cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy';
-const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
 type Entry = ManagedWallet['wallet'];
 
@@ -483,169 +474,6 @@ describe('PasskeyWalletsSheet', () => {
     expect(wallets.list).toHaveBeenCalledTimes(1);
   });
 
-  it('adds addresses by typing, pasting and scanning, with a name kept on the device', async () => {
-    const wallets = management();
-    wallets.list.mockResolvedValueOnce([passkey]).mockResolvedValueOnce([passkey, broken]);
-    wallets.addAddresses.mockResolvedValue({ id: 'addr-1' });
-    const readText = jest.fn().mockResolvedValue('  bcrt1qpasted  ');
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
-    const onClose = jest.fn();
-    renderSheet(wallets, onClose);
-    await screen.findByRole('list', { name: 'Wallets' });
-
-    click('Add wallet');
-    expect(screen.getByText('Keys and recovery words never leave this device unencrypted.')).toBeInTheDocument();
-    click('Back');
-    click('Add wallet');
-    click(/Watch up to 50 Bitcoin addresses/);
-    expect(screen.getByRole('heading', { name: 'Add wallet' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add wallet' })).toBeDisabled();
-
-    click('Paste');
-    const field = screen.getByLabelText('Addresses, one per line');
-    await waitFor(() => expect(field).toHaveValue('bcrt1qpasted'));
-    click('Scan QR code');
-    expect(screen.getByRole('heading', { name: 'Scan QR code' })).toBeInTheDocument();
-    click('Leave camera');
-    click('Scan QR code');
-    click('Read code');
-    // The scanned text is handed on as read; the app does not take a payment request apart.
-    expect(screen.getByLabelText('Addresses, one per line')).toHaveValue(
-      'bcrt1qpasted\nbitcoin:bc1qscanned?amount=0.1',
-    );
-    fireEvent.change(screen.getByLabelText('Addresses, one per line'), {
-      target: { value: 'bcrt1qpasted\n\nbc1qscanned  bcrt1qthird' },
-    });
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: '  Shop till  ' } });
-    click('Add wallet');
-
-    expect(wallets.addAddresses).toHaveBeenCalledWith(['bcrt1qpasted', 'bc1qscanned', 'bcrt1qthird']);
-    expect(await screen.findByRole('list', { name: 'Wallets' })).toHaveTextContent('Shop till');
-    expect(JSON.parse(window.localStorage.getItem(WALLET_LABELS_KEY) as string)).toEqual({ 'addr-1': 'Shop till' });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('adds an extended public key from a scan without keeping an empty name', async () => {
-    const wallets = management();
-    wallets.list.mockResolvedValue([passkey]);
-    const adding = deferred<{ id: string }>();
-    wallets.addExtendedKey.mockReturnValue(adding.promise);
-    renderSheet(wallets);
-    await screen.findByRole('list', { name: 'Wallets' });
-    click('Add wallet');
-    click(/Watch a whole account/);
-    click('Scan QR code');
-    click('Read key');
-    expect(screen.getByLabelText('Extended public key')).toHaveValue('xpub-scanned');
-    click('Add wallet');
-    expect(wallets.addExtendedKey).toHaveBeenCalledWith('xpub-scanned');
-    expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled();
-    expect(screen.getByLabelText('Name')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
-    await act(async () => adding.resolve({ id: 'xpub-2' }));
-    expect(await screen.findByRole('list', { name: 'Wallets' })).toBeInTheDocument();
-    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
-  });
-
-  it('refuses a secret in a watch-only field with the package message and keeps the input', async () => {
-    const wallets = management();
-    wallets.list.mockResolvedValue([passkey]);
-    wallets.addExtendedKey.mockRejectedValue({ code: 'extended-private-key' });
-    renderSheet(wallets);
-    await screen.findByRole('list', { name: 'Wallets' });
-    click('Add wallet');
-    click(/Watch a whole account/);
-    fireEvent.change(screen.getByLabelText('Extended public key'), { target: { value: 'xprv-pasted' } });
-    click('Add wallet');
-    expect(await screen.findByRole('alert')).toHaveTextContent('This is a private extended key. It was not sent.');
-    expect(screen.getByLabelText('Extended public key')).toHaveValue('xprv-pasted');
-    click('Back');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('refuses a private key in the extended public key field on the device with the secret message', async () => {
-    const wallets = management();
-    wallets.list.mockResolvedValue([passkey]);
-    renderSheet(wallets);
-    await screen.findByRole('list', { name: 'Wallets' });
-    click('Add wallet');
-    click(/Watch a whole account/);
-    fireEvent.change(screen.getByLabelText('Extended public key'), { target: { value: WIF } });
-    click('Add wallet');
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'This is a secret, not a public key or address. It was not sent. Add it as a private key.',
-    );
-    expect(wallets.addExtendedKey).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['addresses', /Watch up to 50 Bitcoin addresses/, 'Addresses, one per line', 'bcrt1qone'],
-    ['an extended public key', /Watch a whole account/, 'Extended public key', 'tpub-text'],
-  ])('keeps no key or recovery words as the name of %s on the device', async (_kind, choice, label, text) => {
-    const wallets = management();
-    wallets.list.mockResolvedValue([passkey]);
-    renderSheet(wallets);
-    await screen.findByRole('list', { name: 'Wallets' });
-    click('Add wallet');
-    click(choice);
-    fireEvent.change(screen.getByLabelText(label), { target: { value: text } });
-    for (const secret of [MNEMONIC, WIF]) {
-      fireEvent.change(screen.getByLabelText('Name'), { target: { value: secret } });
-      click('Add wallet');
-      expect(screen.getByRole('alert')).toHaveTextContent(NAME_IS_SECRET);
-    }
-    expect(wallets.addAddresses).not.toHaveBeenCalled();
-    expect(wallets.addExtendedKey).not.toHaveBeenCalled();
-    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
-  });
-
-  it('adds a private key with its name inside the encrypted wallet, not on the device', async () => {
-    const wallets = management();
-    wallets.list.mockResolvedValue([passkey]);
-    wallets.addPrivateKey.mockResolvedValue({ id: 'key-3' });
-    renderSheet(wallets);
-    await screen.findByRole('list', { name: 'Wallets' });
-    click('Add wallet');
-    click(/Add a private key \(WIF\)/);
-    expect(
-      screen.getByText('The key is encrypted on this device with your passkey. DFX never sees it.'),
-    ).toBeInTheDocument();
-    const key = screen.getByLabelText('Private key (WIF)');
-    // Masked by style, not a password field a password manager would offer to save.
-    expect(key).toHaveAttribute('type', 'text');
-    expect(key).toHaveClass('[-webkit-text-security:disc]');
-    expect(key).toHaveAttribute('autocomplete', 'off');
-    expect(key).toHaveAttribute('autocapitalize', 'off');
-    expect(key).toHaveAttribute('autocorrect', 'off');
-    expect(key).toHaveAttribute('spellcheck', 'false');
-    expect(key).toHaveAttribute('data-1p-ignore', 'true');
-    expect(key).toHaveAttribute('data-lpignore', 'true');
-    expect(screen.getByLabelText('Name')).toBeRequired();
-    // A private key needs its name; it goes into the ciphertext.
-    fireEvent.change(key, { target: { value: 'cVwif' } });
-    expect(screen.getByRole('button', { name: 'Add wallet' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: '   ' } });
-    expect(screen.getByRole('button', { name: 'Add wallet' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Paper key' } });
-    click('Add wallet');
-    expect(wallets.addPrivateKey).toHaveBeenCalledWith({ wif: 'cVwif', name: 'Paper key' });
-    expect(await screen.findByRole('list', { name: 'Wallets' })).toBeInTheDocument();
-    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
-  });
-
-  it('says when paste is not available', async () => {
-    const wallets = management();
-    wallets.list.mockResolvedValue([passkey]);
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
-    renderSheet(wallets);
-    await screen.findByRole('list', { name: 'Wallets' });
-    click('Add wallet');
-    click(/Add a private key \(WIF\)/);
-    click('Paste');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Paste is not available in this browser.');
-  });
-
   it('keeps the newest list when an older one arrives later', async () => {
     const wallets = management();
     const first = deferred<ManagedWallet[]>();
@@ -660,6 +488,7 @@ describe('PasskeyWalletsSheet', () => {
     renderSheet(wallets);
     // Add while the first list still loads; the reload answers first.
     click('Add wallet');
+    click('Choose type');
     click(/Watch up to 50 Bitcoin addresses/);
     fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone' } });
     click('Add wallet');
@@ -670,11 +499,13 @@ describe('PasskeyWalletsSheet', () => {
 
     // The same for a failed older list after a newer one.
     click('Add wallet');
+    click('Choose type');
     click(/Watch up to 50 Bitcoin addresses/);
     fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qtwo' } });
     click('Add wallet');
     expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
     click('Add wallet');
+    click('Choose type');
     click(/Watch up to 50 Bitcoin addresses/);
     fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qthree' } });
     click('Add wallet');
@@ -695,6 +526,7 @@ describe('PasskeyWalletsSheet', () => {
     await act(async () => undefined);
     // A reload asks for the same balance again before the first answer came.
     click('Add wallet');
+    click('Choose type');
     click(/Watch up to 50 Bitcoin addresses/);
     fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone' } });
     click('Add wallet');
@@ -744,6 +576,7 @@ describe('PasskeyWalletsSheet', () => {
     renderSheet(wallets, onClose);
     await screen.findByRole('list', { name: 'Wallets' });
     click('Add wallet');
+    click('Choose type');
     expect(screen.getByRole('dialog')).toHaveFocus();
     click(/Add a private key \(WIF\)/);
     expect(screen.getByLabelText('Name')).toHaveFocus();
@@ -756,23 +589,6 @@ describe('PasskeyWalletsSheet', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('This passkey cannot encrypt keys on this device.');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('forgets a typed private key when the form is left', async () => {
-    const wallets = management();
-    wallets.list.mockResolvedValue([passkey]);
-    renderSheet(wallets);
-    await screen.findByRole('list', { name: 'Wallets' });
-    click('Add wallet');
-    click(/Add a private key \(WIF\)/);
-    fireEvent.change(screen.getByLabelText('Private key (WIF)'), { target: { value: 'cVwif' } });
-    click('Back');
-    click(/Add a private key \(WIF\)/);
-    expect(screen.getByLabelText('Private key (WIF)')).toHaveValue('');
-    fireEvent.change(screen.getByLabelText('Private key (WIF)'), { target: { value: 'cVwif' } });
-    click('Back');
-    click(/Watch a whole account/);
-    expect(screen.getByLabelText('Extended public key')).toHaveValue('');
   });
 
   describe('a private key never leaves the device unencrypted', () => {
@@ -826,6 +642,7 @@ describe('PasskeyWalletsSheet', () => {
       renderSheet(wallets);
       await screen.findByRole('list', { name: 'Wallets' });
       click('Add wallet');
+      click('Choose type');
       click(/Add a private key \(WIF\)/);
       fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Paper key' } });
       fireEvent.change(screen.getByLabelText('Private key (WIF)'), { target: { value: `  ${WIF}  ` } });
@@ -848,6 +665,7 @@ describe('PasskeyWalletsSheet', () => {
       expectNowhereOutside(WIF);
       // The form is empty again: the key is not left in the page.
       click('Add wallet');
+      click('Choose type');
       click(/Add a private key \(WIF\)/);
       expect(screen.getByLabelText('Private key (WIF)')).toHaveValue('');
       expect(document.body.innerHTML).not.toContain(WIF);
@@ -885,6 +703,7 @@ describe('PasskeyWalletsSheet', () => {
     const view = renderSheet(wallets);
     await screen.findByRole('list', { name: 'Wallets' });
     click('Add wallet');
+    click('Choose type');
     click(/Watch up to 50 Bitcoin addresses/);
     fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone' } });
     click('Add wallet');

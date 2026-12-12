@@ -130,3 +130,50 @@ export function randomRegtestWif(): { wif: string; privateKeyHex: string; addres
   const address = regtestP2wpkhAddress(ethers.utils.computePublicKey(privateKeyHex, true));
   return { wif, privateKeyHex: privateKeyHex.slice(2), address };
 }
+
+// BIP-32 version bytes of a test-network public extended key (`tpub`), the form an output descriptor carries.
+const TPUB = [0x04, 0x35, 0x87, 0xcf];
+
+/** The account key m/84'/1'/0' of `mnemonic` as a `tpub`: an extended public key that does not tell its script type. */
+export function regtestAccountTpub(mnemonic: string): string {
+  const account = ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'`);
+  return withVersion(account.neuter().extendedKey, TPUB);
+}
+
+// The checksum of an output descriptor (BIP-380), computed here independently of the app and of `@dfx.swiss/wallet`.
+const DESCRIPTOR_INPUT =
+  '0123456789()[],\'/*abcdefgh@:$%{}IJKLMNOPQRSTUVWXYZ&+-.;<=>?!^_|~ijklmnopqrstuvwxyzABCDEFGH`#"\\ ';
+const DESCRIPTOR_GENERATOR = [0xf5dee51989n, 0xa9fdca3312n, 0x1bab10e32dn, 0x3706b1677an, 0x644d626ffdn];
+
+function descriptorPolymod(symbols: number[]): bigint {
+  let checksum = 1n;
+  for (const value of symbols) {
+    const top = checksum >> 35n;
+    checksum = ((checksum & 0x7ffffffffn) << 5n) ^ BigInt(value);
+    for (let bit = 0; bit < 5; bit += 1) {
+      if ((top >> BigInt(bit)) & 1n) checksum ^= DESCRIPTOR_GENERATOR[bit];
+    }
+  }
+  return checksum;
+}
+
+/** `descriptor#checksum`: the descriptor with its BIP-380 checksum. */
+export function withDescriptorChecksum(descriptor: string): string {
+  const symbols: number[] = [];
+  let groups: number[] = [];
+  for (const character of descriptor) {
+    const position = DESCRIPTOR_INPUT.indexOf(character);
+    if (position < 0) throw new Error(`${character} cannot be in a descriptor`);
+    symbols.push(position & 31);
+    groups.push(position >> 5);
+    if (groups.length === 3) {
+      symbols.push(groups[0] * 9 + groups[1] * 3 + groups[2]);
+      groups = [];
+    }
+  }
+  if (groups.length === 1) symbols.push(groups[0]);
+  if (groups.length === 2) symbols.push(groups[0] * 3 + groups[1]);
+  const checksum = descriptorPolymod([...symbols, 0, 0, 0, 0, 0, 0, 0, 0]) ^ 1n;
+  const text = Array.from({ length: 8 }, (_, index) => CHARSET[Number((checksum >> (5n * BigInt(7 - index))) & 31n)]);
+  return `${descriptor}#${text.join('')}`;
+}

@@ -23,9 +23,15 @@ export interface OpenPasskey {
   receiveIndex?: number;
   // wallet-api says every receive address it may scan is used, so the shown receive address is a reused one.
   receiveAddressReused?: boolean;
-  // Further wallets of the account (switch walletManagement). Holds this passkey's slot key in memory only; a lock or
-  // sign-out wipes it. Absent while the switch is off.
+  // Further wallets of the account (switch walletManagement), for a PRF and a password session alike. Holds the slot key
+  // of the passkey or of the password in memory only; a lock or a sign-out wipes it, and a password change replaces it
+  // with further wallets under the key of the new password. Absent while the switch is off.
   wallets?: WalletManagement;
+  // The further wallets of a password session hold no password key: the session was opened with the key this device
+  // kept (also when its password was changed since, which keeps no key in such a session). They add watch-only wallets;
+  // names of keys and recovery words and adding one wait until the password is entered (the wallets sheet asks for it
+  // and replaces `wallets`).
+  walletsWithoutKey?: boolean;
 }
 
 export function sameSession(a: OpenPasskey | undefined, b: OpenPasskey): boolean {
@@ -55,13 +61,15 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
   if (dropOutcome) publishDeskSend();
 }
 
-// Applies a change only while the same session is still open, so a late answer never lands on a newer login.
+// Applies a change only while the same session is still open, so a late answer never lands on a newer login. Answers
+// whether it was applied, so a caller can drop what it brought (a key) when it was not.
 export function updateOpenPasskey(
   session: OpenPasskey,
-  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused'>>,
-): void {
-  if (!current || !sameSession(current, session)) return;
+  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused' | 'wallets' | 'walletsWithoutKey'>>,
+): boolean {
+  if (!current || !sameSession(current, session)) return false;
   setOpenPasskey({ ...current, ...patch });
+  return true;
 }
 
 export function subscribeOpenPasskey(listener: () => void): () => void {
