@@ -211,6 +211,7 @@ jest.mock('src/util/compliance-helpers', () => ({
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { UserDataPanel } from 'src/components/compliance/user-data-panel';
+import { FeatureFlags } from 'src/config/feature-flags';
 import type { OrganizationDetail, UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
 
 function detail(overrides: Partial<UserDataDetail> = {}): UserDataDetail {
@@ -855,10 +856,37 @@ describe('UserDataPanel', () => {
     const withOrganization = (overrides: Partial<UserDataDetail> = {}): UserDataDetail =>
       detail({ accountType: 'Organization', organization, ...overrides });
     const editButton = () => screen.queryByRole('button', { name: 'Edit organization data' });
+    const shippedSwitch = FeatureFlags.complianceOrganizationEdit;
 
     beforeEach(() => {
       mockMutateUserData.mockReset();
       mockMutateUserData.mockResolvedValue(undefined);
+      FeatureFlags.complianceOrganizationEdit = true;
+    });
+
+    afterEach(() => {
+      FeatureFlags.complianceOrganizationEdit = shippedSwitch;
+    });
+
+    it.each(['Admin', 'Compliance'])(
+      'shows %s the organization read only, without an entry point or a request, while the switch is off',
+      (role) => {
+        FeatureFlags.complianceOrganizationEdit = false;
+        mockSession = { role };
+        render(<UserDataPanel userData={withOrganization()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
+
+        expect(screen.getByText('DFX AG')).toBeInTheDocument();
+        expect(editButton()).not.toBeInTheDocument();
+        expect(screen.queryByTestId('organization-edit-form')).not.toBeInTheDocument();
+        expect(mockMutateUserData).not.toHaveBeenCalled();
+      },
+    );
+
+    it('offers the entry point to Admin while the switch is on', () => {
+      mockSession = { role: 'Admin' };
+      render(<UserDataPanel userData={withOrganization()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
+
+      expect(editButton()).toBeInTheDocument();
     });
 
     it.each(['Organization', 'SoleProprietorship'])('offers the edit entry point to Admin for a %s account', (type) => {

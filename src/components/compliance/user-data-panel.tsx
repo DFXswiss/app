@@ -6,6 +6,7 @@ import { AccountMergeEditor } from 'src/components/compliance/account-merge-edit
 import { CollapsibleSection } from 'src/components/compliance/collapsible-section';
 import { LimitRequestModal } from 'src/components/compliance/limit-request-modal';
 import { OnboardingFeeEditor } from 'src/components/compliance/onboarding-fee-editor';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { useSessionUser } from 'src/contexts/session-user.context';
 import { ReactivateAccount } from 'src/components/compliance/reactivate-account';
 import { RiskStatusEditor } from 'src/components/compliance/risk-status-editor';
@@ -292,9 +293,11 @@ export function UserDataPanel({
       : undefined;
   const editTarget = editEntryPoint && editEntryPoint.userDataId === editFormUserDataId ? editEntryPoint : undefined;
   // The organization form follows the same rules, for a linked organization of an organization account and
-  // a role that may edit it.
+  // a role that may edit it. While the switch complianceOrganizationEdit is off there is no entry point, so
+  // the form never opens and no request goes to the edit endpoint.
   const organizationFields = editableOrganizationFields(session?.role);
   const organizationEditEntryPoint =
+    FeatureFlags.complianceOrganizationEdit &&
     userDataId !== undefined &&
     rowIsThisAccount &&
     onAccountAccessChanged &&

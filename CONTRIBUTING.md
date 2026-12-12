@@ -232,6 +232,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart that Staging and Production show; a production build ignores it.
+- `complianceOrganizationEdit`: when it is off, the Organization Data section of the compliance dossier stays read
+  only: no "Edit organization data" entry point, the form cannot open and no request goes to
+  `PUT /v1/userData/:id/operatorMutation` with the organization keys; it has no route of its own, and
+  `src/__tests__/user-data-panel.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

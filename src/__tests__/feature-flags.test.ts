@@ -118,6 +118,7 @@ describe('exactFeatureFlags', () => {
       walletExit: false,
       hardwareWallets: false,
       walletCreateOnError: true,
+      complianceOrganizationEdit: true,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -138,6 +139,7 @@ describe('checkedFeatureFlags', () => {
       walletExit: true,
       hardwareWallets: true,
       walletCreateOnError: false,
+      complianceOrganizationEdit: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -153,6 +155,7 @@ describe('checkedFeatureFlags', () => {
       walletExit: true,
       hardwareWallets: true,
       walletCreateOnError: false,
+      complianceOrganizationEdit: false,
     });
     expect(flags).not.toBe(config);
   });
@@ -254,6 +257,7 @@ describe('checkedFeatureFlags', () => {
         walletExit: true,
         hardwareWallets: false,
         walletCreateOnError: true,
+        complianceOrganizationEdit: true,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
     ],
@@ -271,6 +275,7 @@ describe('checkedFeatureFlags', () => {
         walletExit: true,
         hardwareWallets: false,
         walletCreateOnError: true,
+        complianceOrganizationEdit: true,
       },
       'Feature configuration of test does not set pwaAppShell to true or false',
     ],
@@ -288,6 +293,7 @@ describe('checkedFeatureFlags', () => {
         walletExit: true,
         hardwareWallets: null,
         walletCreateOnError: true,
+        complianceOrganizationEdit: true,
       },
       'Feature configuration of test does not set hardwareWallets to true or false',
     ],
@@ -305,6 +311,7 @@ describe('checkedFeatureFlags', () => {
         walletExit: true,
         hardwareWallets: false,
         walletCreateOnError: true,
+        complianceOrganizationEdit: true,
       },
       'Feature configuration of test does not set serviceNotice to true or false',
     ],
@@ -322,6 +329,7 @@ describe('checkedFeatureFlags', () => {
         walletExit: true,
         hardwareWallets: false,
         walletCreateOnError: true,
+        complianceOrganizationEdit: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',

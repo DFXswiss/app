@@ -9,5 +9,6 @@
   "walletPortfolio": true,
   "walletExit": true,
   "hardwareWallets": true,
-  "walletCreateOnError": true
+  "walletCreateOnError": true,
+  "complianceOrganizationEdit": true
 }
