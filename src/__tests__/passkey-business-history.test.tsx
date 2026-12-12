@@ -595,7 +595,6 @@ describe('PasskeyBusinessHistory', () => {
             direction: 'out',
             fiatValue: '',
             pending: false,
-            pendingLabel: 'Completed',
           },
         ],
         truncated: true,

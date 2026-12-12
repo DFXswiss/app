@@ -67,7 +67,8 @@ export function displayHistoryRows(rows: PasskeyBitcoinHistoryRow[]): DisplayHis
   return rows.map(({ confirmed, time, netAmount, direction }) => ({ confirmed, time, netAmount, direction }));
 }
 
-// The rows of the merged history as its list shows them, without the entry id and without empty fields.
+// The rows of the merged history as its list shows them, without the entry id and without empty fields. The pending
+// label only of a pending row: the list shows it nowhere else.
 export function displayBusinessRows(rows: PasskeyTx[]): DisplayBusinessRow[] {
   return rows.map(({ type, title, date, amount, direction, fiatValue, pending, pendingLabel, statusLabel }) => ({
     type,
@@ -77,7 +78,7 @@ export function displayBusinessRows(rows: PasskeyTx[]): DisplayBusinessRow[] {
     direction,
     fiatValue,
     ...(pending !== undefined && { pending }),
-    ...(pendingLabel !== undefined && { pendingLabel }),
+    ...(pending === true && pendingLabel !== undefined && { pendingLabel }),
     ...(statusLabel !== undefined && { statusLabel }),
   }));
 }

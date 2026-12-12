@@ -372,6 +372,9 @@ export default function PasskeyDesk({
   const online = useOnline();
   const [unreachable, setUnreachable] = useState(false);
   const [syncedAt, setSyncedAt] = useState<number>();
+  // From the start of a reload (reloadWallet), which clears what the desk shows, until its load succeeds: the display
+  // copy keeps the last good state meanwhile. A failed reload leaves it set, so that copy stays until the next sync.
+  const [reloading, setReloading] = useState(false);
   const shownDisplay = useWalletDisplay();
   // The history list the home page showed last, as PasskeyBusinessHistory reports it; the display copy keeps that list.
   const [historyShown, setHistoryShown] = useState<ShownHistoryList>();
@@ -566,6 +569,7 @@ export default function PasskeyDesk({
     }
     if (newest() && isLive(session)) {
       setUnreachable(false);
+      setReloading(false);
       setSyncedAt(Date.now());
     }
   }
@@ -610,8 +614,10 @@ export default function PasskeyDesk({
 
   // «Reload data» and the reload after a send start a new source at once: total, fiat row and chart
   // drop the value from before (and its cache) and wait for the fresh answer, not only once discovery
-  // has finished. A failed reload shows the chart as not available instead of the old total.
+  // has finished. A failed reload shows the chart as not available instead of the old total. The display copy is not
+  // rewritten from the cleared values: it waits for the reload's successful load (`reloading`).
   async function reloadWallet(session: OpenPasskey): Promise<void> {
+    setReloading(true);
     // A reload also asks wallet-api again whether the portfolio is on.
     clearPortfolioCache();
     setRegistry(undefined);
@@ -890,12 +896,13 @@ export default function PasskeyDesk({
 
   // After every successful sync, and as its later answers (portfolio, registry, chart) arrive, the display copy is
   // replaced with what the desk shows: in this tab's memory and, beside the reload entry, on the device
-  // (keepWalletDisplay). Nothing is written while the desk is offline, nor while handbook values (balance, assets,
-  // history) stand in for wallet-api's answers.
+  // (keepWalletDisplay). Nothing is written while the desk is offline, between the start of a reload and its successful
+  // load (also not a merged history that failed meanwhile), nor while handbook values (balance, assets, history) stand
+  // in for wallet-api's answers.
   const handbookValues = balance !== undefined || assets !== undefined || history !== undefined;
   useEffect(() => {
     const session = getOpenPasskey();
-    if (!FeatureFlags.walletOfflineView || handbookValues) return;
+    if (!FeatureFlags.walletOfflineView || handbookValues || reloading) return;
     if (!session || syncedAt === undefined || !online || unreachable) return;
     const display = deskDisplay(session, syncedAt);
     showWalletDisplay({ token: session.token, display });
@@ -904,6 +911,7 @@ export default function PasskeyDesk({
     syncedAt,
     online,
     unreachable,
+    reloading,
     account,
     portfolio,
     registry,

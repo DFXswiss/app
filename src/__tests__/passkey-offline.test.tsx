@@ -196,10 +196,17 @@ describe('passkey-offline', () => {
         { ...shown, txid: 'h1', pending: false, pendingLabel: 'Completed', statusLabel: undefined },
         { ...shown, txid: 'h2', pending: false, pendingLabel: 'Failed', statusLabel: 'Failed' },
         { ...shown, txid: 'h3' },
+        { ...shown, txid: 'h4', pending: true, pendingLabel: 'Payout pending' },
+        { ...shown, txid: 'h5', pending: true },
+        { ...shown, txid: 'h6', pendingLabel: 'Completed' },
       ]),
     ).toStrictEqual([
-      { ...shown, pending: false, pendingLabel: 'Completed' },
-      { ...shown, pending: false, pendingLabel: 'Failed', statusLabel: 'Failed' },
+      // The list shows the pending label only under a pending row.
+      { ...shown, pending: false },
+      { ...shown, pending: false, statusLabel: 'Failed' },
+      shown,
+      { ...shown, pending: true, pendingLabel: 'Payout pending' },
+      { ...shown, pending: true },
       shown,
     ]);
   });
@@ -608,6 +615,81 @@ describe('PasskeyDesk offline', () => {
     expect(screen.getByText('Received Bitcoin')).toBeInTheDocument();
   });
 
+  // A reload clears total, rows and chart before it loads again; a reload that cannot reach wallet-api keeps the copy of
+  // the last sync, in memory and on the device, instead of one without them.
+  function rejectWalletApi(): void {
+    const failed = new Error('Failed to fetch');
+    mockGetConfig.mockRejectedValue(failed);
+    mockGetBalanceHistory.mockRejectedValue(failed);
+    mockGetPortfolio.mockRejectedValue(failed);
+    mockGetPortfolioHistory.mockRejectedValue(failed);
+    mockGetAssets.mockRejectedValue(failed);
+  }
+
+  async function reloadUnreachable(copy: WalletDisplay | undefined): Promise<void> {
+    rejectWalletApi();
+    now.mockReturnValue(SYNCED + 60_000);
+    // Back online, the desk reloads the wallet.
+    setOnline(false);
+    setOnline(true);
+    await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
+    expect(getWalletDisplay()?.display).toStrictEqual(copy);
+    expect(mockKeepDisplay).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'wallet-token' }), copy);
+    // Further failed reloads (Try again, back online again) keep it as well.
+    await click('Try again');
+    setOnline(false);
+    setOnline(true);
+    await act(async () => undefined);
+    expect(getWalletDisplay()?.display).toStrictEqual(copy);
+    expect(mockKeepDisplay).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'wallet-token' }), copy);
+  }
+
+  it('keeps the Bitcoin row with its fiat value and the history when a reload cannot reach wallet-api', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+    const copy = getWalletDisplay()?.display;
+    expect(copy).toMatchObject({ total: 12, bitcoin: { sats: '15000', fiat: 12 }, history: { list: 'bitcoin' } });
+    await reloadUnreachable(copy);
+    await click('Show wallet');
+    const desk = screen.getByTestId('passkey-offline-desk');
+    expect(desk).toHaveTextContent('0.00015 BTC');
+    expect(desk).toHaveTextContent('CHF 12.00');
+    expect(within(desk).getByText('Received Bitcoin')).toBeInTheDocument();
+  });
+
+  it('keeps the total and the asset rows when a reload cannot reach wallet-api', async () => {
+    FeatureFlags.walletPortfolio = true;
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.assets).toHaveLength(1));
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(1200));
+    const copy = getWalletDisplay()?.display;
+    expect(copy?.history?.list).toBe('bitcoin');
+    await reloadUnreachable(copy);
+    expect(screen.getByTestId('passkey-offline-desk')).toHaveTextContent('0.00015 BTC');
+  });
+
+  it('writes the copy again once a reload loads, also after a failed one', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+    mockGetConfig.mockRejectedValue({ statusCode: 500, message: 'Internal' });
+    now.mockReturnValue(SYNCED + 60_000);
+    setOnline(false);
+    setOnline(true);
+    await act(async () => undefined);
+    // A refusal keeps the desk, and the copy of the last sync.
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    expect(getWalletDisplay()?.display).toMatchObject({ syncedAt: SYNCED, total: 12 });
+
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    setOnline(false);
+    setOnline(true);
+    await waitFor(() => expect(getWalletDisplay()?.display.syncedAt).toBe(SYNCED + 60_000));
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+  });
+
   it('keeps the desk when wallet-api answers with a refusal', async () => {
     open();
     await renderDesk();
@@ -772,7 +854,6 @@ describe('PasskeyDesk offline', () => {
         direction: 'out',
         fiatValue: '',
         pending: false,
-        pendingLabel: 'Completed',
       },
       {
         type: 'receive',
@@ -849,6 +930,27 @@ describe('PasskeyDesk offline', () => {
       expect(within(desk).queryByText('Received Bitcoin')).not.toBeInTheDocument();
       expect(within(desk).queryByRole('button', { name: /Swapped/ })).not.toBeInTheDocument();
       expect(within(desk).queryByRole('button', { name: /Export/ })).not.toBeInTheDocument();
+    });
+
+    it('keeps the merged rows of the last sync when a reload cannot reach wallet-api', async () => {
+      open();
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.history?.list).toBe('merged'));
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      const copy = kept({ list: 'merged', rows: MERGED_ROWS, truncated: true } as WalletDisplay['history']);
+      expect(getWalletDisplay()?.display).toStrictEqual(copy);
+      rejectWalletApi();
+      getHistory.mockRejectedValue(new Error('Failed to fetch'));
+      const loads = getHistory.mock.calls.length;
+      setOnline(false);
+      setOnline(true);
+      await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
+      // The merged history failed to reload meanwhile; the copy keeps its list of the last sync.
+      await waitFor(() => expect(getHistory.mock.calls.length).toBeGreaterThan(loads));
+      await act(async () => undefined);
+      expect(getWalletDisplay()?.display).toStrictEqual(copy);
+      expect(mockKeepDisplay).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'wallet-token' }), copy);
+      expect(within(screen.getByTestId('passkey-offline-desk')).getByText('Swapped')).toBeInTheDocument();
     });
 
     it('keeps no history while the merged history failed, and shows none offline', async () => {
