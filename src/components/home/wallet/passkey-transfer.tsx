@@ -49,15 +49,34 @@ export type FeeChoice = 'fast' | 'normal' | 'slow';
 export const FEE_CHOICES: FeeChoice[] = ['fast', 'normal', 'slow'];
 const FEE_LABELS: Record<FeeChoice, string> = { fast: 'Fast', normal: 'Normal', slow: 'Slow' };
 
+// A custom fee rate in whole sat/vB (switch walletCustomFee). The app only collects the number; wallet-api checks it
+// against its bounds and refuses one outside them (FeeRateOutOfRange).
+export interface CustomFeeRate {
+  custom: number;
+}
+
+// The fee of a payment: one of wallet-api's rates, or a custom rate.
+export type SendFeeRate = FeeChoice | CustomFeeRate;
+
+export function isCustomFeeRate(rate: SendFeeRate): rate is CustomFeeRate {
+  return typeof rate === 'object';
+}
+
+export function sameFeeRate(a: SendFeeRate, b: SendFeeRate): boolean {
+  return isCustomFeeRate(a) ? isCustomFeeRate(b) && a.custom === b.custom : a === b;
+}
+
 export interface SendFees {
   rates: Record<FeeChoice, number>;
+  // wallet-api's bounds of a custom rate (its feature customFeeRate); absent while that feature is off.
+  custom?: { min: number; max: number };
 }
 
 export interface SendInput {
   destination: string;
   // Whole sats as a decimal string, or 'max'. wallet-api receives only this amount, never the unit below.
   amount: string;
-  feeRate: FeeChoice;
+  feeRate: SendFeeRate;
   // The unit the user typed the amount in (switch walletBtcAmount), so review and result show it in that unit also
   // after the panel mounts again. Only the panel reads it; it is not part of the request to wallet-api.
   unit?: AmountUnit;
@@ -103,12 +122,19 @@ const PASTE_INVALID_HINT = 'Copy a Bitcoin address first, or enter it by hand.';
 const SEND_ALL_NOTE = 'The network fee is taken from the amount.';
 const PREPARE_FAILED = 'The payment could not be prepared';
 const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
+// Under the Custom field while the payment on the review does not have the rate in the field yet (switch
+// walletCustomFee); it describes the disabled Confirm and send.
+export const CUSTOM_APPLY_HINT = 'Apply the fee rate to update the payment.';
 
 const ACTION_TILE =
   'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
 // Shared by the blocked and live camera footers. The fill is the same blue as dfxBlue-800 at 72%.
 const RECEIVE_TILE = `${ACTION_TILE} border border-dfxGray-500 bg-white text-dfxBlue-800 focus-visible:outline-dfxBlue-800`;
+
+// One option of the fee choice on "Check the payment".
+const FEE_OPTION =
+  'grid min-h-[56px] place-content-center gap-1 rounded-[12px] px-2 text-sm font-semibold leading-[1.43] disabled:cursor-not-allowed disabled:text-dfxGray-700';
 
 const SEND_TILES = 'passkey-camera-tools passkey-send-tiles grid shrink-0 grid-cols-4 gap-2 px-4 pb-4 pt-2';
 // The same row with three tiles (Add wallet: Paste, Enter, Choose type).
@@ -1266,7 +1292,19 @@ export function PasskeySendPanel({
   );
   const [amount, setAmount] = useState(() => (progress === undefined ? '' : inputText(progress.input)));
   const [sendMax, setSendMax] = useState(progress?.input.amount === 'max');
-  const [feeRate, setFeeRate] = useState<FeeChoice>(progress?.input.feeRate ?? 'normal');
+  const [feeRate, setFeeRate] = useState<SendFeeRate>(progress?.input.feeRate ?? 'normal');
+  // Switch walletCustomFee: a fourth fee option "Custom" with a field for a whole number of sat/vB. `customOpen` is
+  // the chosen Custom option (its field shows), `customEntry` the digits typed; Apply prepares with them. Off, the
+  // fee choice is the three options of wallet-api's rates.
+  const customFeeOn = FeatureFlags.walletCustomFee;
+  const restoredCustom = progress !== undefined && isCustomFeeRate(progress.input.feeRate);
+  const [customOpen, setCustomOpen] = useState(restoredCustom);
+  const [customEntry, setCustomEntry] = useState(
+    progress !== undefined && isCustomFeeRate(progress.input.feeRate) ? String(progress.input.feeRate.custom) : '',
+  );
+  const customHintId = useId();
+  const applyHintId = useId();
+  const customFieldId = useId();
   const [fees, setFees] = useState<SendFees>();
   const [feesFailed, setFeesFailed] = useState(false);
   const [stage, setStage] = useState<SendStage>(() => {
@@ -1306,7 +1344,7 @@ export function PasskeySendPanel({
   // dropped as well.
   useEffect(() => {
     if (progress?.status === 'done' && progressStatusRef.current === 'submitting') {
-      setFeeRate(progress.input.feeRate);
+      restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setUnit(inputUnit(progress.input));
       setAmount(inputText(progress.input));
@@ -1315,7 +1353,7 @@ export function PasskeySendPanel({
       setSendError(undefined);
       setStage('done');
     } else if (progress?.status === 'failed' && progressStatusRef.current === 'submitting') {
-      setFeeRate(progress.input.feeRate);
+      restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setUnit(inputUnit(progress.input));
       setAmount(inputText(progress.input));
@@ -1444,7 +1482,14 @@ export function PasskeySendPanel({
     return () => observer?.disconnect();
   }, [amount, sendMax, stage, unit]);
 
-  async function prepareSend(choice: FeeChoice, requested: string, keepReview = false): Promise<void> {
+  // The fee of a payment the page shows again (its outcome arrived after a remount): a custom rate opens its option.
+  function restoreFeeRate(rate: SendFeeRate): void {
+    setFeeRate(rate);
+    setCustomOpen(isCustomFeeRate(rate));
+    if (isCustomFeeRate(rate)) setCustomEntry(String(rate.custom));
+  }
+
+  async function prepareSend(choice: SendFeeRate, requested: string, keepReview = false): Promise<void> {
     const generation = ++sendGenerationRef.current;
     confirmedRef.current = false;
     setSendError(undefined);
@@ -1526,13 +1571,33 @@ export function PasskeySendPanel({
     }
   }
 
-  function changeFee(choice: FeeChoice): void {
-    if (choice === feeRate || stage === 'send-failed') return;
+  function changeFee(choice: SendFeeRate): void {
+    if (sameFeeRate(choice, feeRate) || stage === 'send-failed') return;
     const resolve = decideRef.current;
     decideRef.current = undefined;
     resolve?.(false);
     setFeeRate(choice);
     void prepareSend(choice, satsAmount as string, true);
+  }
+
+  // One of wallet-api's rates: closes the Custom option and prepares again when the rate changes.
+  function choosePreset(choice: FeeChoice): void {
+    if (stage === 'send-failed') return;
+    setCustomOpen(false);
+    changeFee(choice);
+  }
+
+  // The Custom option opens its field and prepares nothing until Apply.
+  function chooseCustom(): void {
+    if (stage === 'send-failed') return;
+    setCustomOpen(true);
+  }
+
+  // Apply prepares again with the typed whole number of sat/vB, as a change of the fee does. Its bounds are
+  // wallet-api's: a rate outside them comes back as a refusal with wallet-api's sentence.
+  function applyCustom(): void {
+    if (customEntry === '') return;
+    changeFee({ custom: Number(customEntry) });
   }
 
   // The recipient field has stopped its camera and its paste before it hands the value on; leaving the camera stage
@@ -1674,6 +1739,17 @@ export function PasskeySendPanel({
 
   if (stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed') {
     const busyReview = stage === 'submitting' || refreshingReview;
+    // A refused custom rate keeps the fee choice on the screen, so another rate (or one of wallet-api's) can be
+    // applied without going back: Back and Continue would prepare the refused rate again.
+    const customRetry = customFeeOn && stage === 'review-error' && customOpen && isCustomFeeRate(feeRate);
+    // The open Custom option shows a rate the prepared payment does not have yet (none applied, or the field holds
+    // another number than the applied one): the review still shows the payment of the earlier rate, so it cannot be
+    // confirmed until Apply prepares it with the rate in the field.
+    const customPending =
+      customFeeOn &&
+      stage === 'review' &&
+      customOpen &&
+      !(isCustomFeeRate(feeRate) && customEntry !== '' && feeRate.custom === Number(customEntry));
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.
@@ -1718,41 +1794,127 @@ export function PasskeySendPanel({
             extra={sendError === PAYMENT_REFUSED ? translatedRefusal(submitFailure) : undefined}
           />
         ) : null}
-        {review ? (
+        {review || customRetry ? (
           <>
-            <div className="grid justify-items-center gap-1 pb-2 pt-4 text-center">
-              <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
-                {shownAmount(review.amount)}
-              </p>
-            </div>
+            {review ? (
+              // With the line that asks for Apply the amount takes less room, so the review still fits 1280×720.
+              <div
+                className={`grid justify-items-center gap-1 text-center ${customPending ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}
+              >
+                <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
+                  {shownAmount(review.amount)}
+                </p>
+              </div>
+            ) : null}
             <fieldset disabled={busyReview} className="m-0 min-w-0 border-0 p-0">
               <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">{t('Network fee')}</legend>
-              <div className="passkey-review-speeds grid grid-cols-3 gap-0 rounded-[16px] bg-dfxGray-300 p-1">
-                {FEE_CHOICES.map((choice) => (
+              <div
+                className={`passkey-review-speeds grid ${
+                  customFeeOn ? 'grid-cols-4' : 'grid-cols-3'
+                } gap-0 rounded-[16px] bg-dfxGray-300 p-1`}
+              >
+                {FEE_CHOICES.map((choice) => {
+                  const chosen = !customOpen && feeRate === choice;
+                  return (
+                    <button
+                      key={choice}
+                      type="button"
+                      aria-pressed={chosen}
+                      aria-disabled={stage === 'send-failed' || undefined}
+                      tabIndex={stage === 'send-failed' ? -1 : undefined}
+                      onClick={() => choosePreset(choice)}
+                      className={`${FEE_OPTION} ${stage === 'send-failed' ? 'pointer-events-none ' : ''}${
+                        chosen ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'
+                      }`}
+                    >
+                      <span className="block font-semibold">{t(FEE_LABELS[choice])}</span>
+                      {fees ? (
+                        <small className="block text-sm font-normal leading-[1.43]">
+                          {t('{{rate}} sat/vB', { rate: fees.rates[choice] })}
+                        </small>
+                      ) : null}
+                    </button>
+                  );
+                })}
+                {customFeeOn ? (
                   <button
-                    key={choice}
                     type="button"
-                    aria-pressed={feeRate === choice}
+                    aria-pressed={customOpen}
                     aria-disabled={stage === 'send-failed' || undefined}
                     tabIndex={stage === 'send-failed' ? -1 : undefined}
-                    onClick={() => changeFee(choice)}
-                    className={`grid min-h-[56px] place-content-center gap-1 rounded-[12px] px-2 text-sm font-semibold leading-[1.43] disabled:cursor-not-allowed disabled:text-dfxGray-700 ${
-                      stage === 'send-failed' ? 'pointer-events-none ' : ''
-                    }${feeRate === choice ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'}`}
+                    onClick={chooseCustom}
+                    className={`${FEE_OPTION} ${stage === 'send-failed' ? 'pointer-events-none ' : ''}${
+                      customOpen ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'
+                    }`}
                   >
-                    <span className="block font-semibold">{t(FEE_LABELS[choice])}</span>
-                    {fees ? (
+                    <span className="block font-semibold">{t('Custom')}</span>
+                    {/* The rate of the prepared payment; a refused rate has none and stays only in the field. */}
+                    {isCustomFeeRate(feeRate) && review ? (
                       <small className="block text-sm font-normal leading-[1.43]">
-                        {t('{{rate}} sat/vB', { rate: fees.rates[choice] })}
+                        {t('{{rate}} sat/vB', { rate: feeRate.custom })}
                       </small>
                     ) : null}
                   </button>
-                ))}
+                ) : null}
               </div>
+              {customFeeOn && customOpen && stage !== 'send-failed' ? (
+                // Label and wallet-api's bounds share the first row, field and Apply the second, so the review still
+                // fits a 1280×720 desktop with the field open. No <form>: a wallet file renders no element that loads
+                // from a URL (passkey-wallet-api-only.test.ts), so Enter in the field applies the rate itself.
+                <div className="passkey-custom-fee mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
+                  <label htmlFor={customFieldId} className="text-sm font-semibold leading-[1.43] text-dfxBlue-800">
+                    {t('Fee rate (sat/vB)')}
+                  </label>
+                  {fees?.custom ? (
+                    <p id={customHintId} className="text-right text-sm leading-[1.43] text-dfxGray-800">
+                      {t('{{min}} to {{max}} sat/vB', { min: fees.custom.min, max: fees.custom.max })}
+                    </p>
+                  ) : (
+                    <span aria-hidden="true" />
+                  )}
+                  <input
+                    id={customFieldId}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={customEntry}
+                    aria-describedby={fees?.custom ? customHintId : undefined}
+                    // Digits only, without leading zeros: "012" is the rate 12, as Apply sends it.
+                    onChange={(event) => setCustomEntry(event.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''))}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter') return;
+                      event.preventDefault();
+                      applyCustom();
+                    }}
+                    className="min-h-[48px] w-full min-w-0 rounded-[12px] border border-dfxGray-500 bg-white px-3 text-base font-semibold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+                  />
+                  {/* The colours follow the state: the wallet shell paints every bg-dfxBlue-800 text-white button in
+                      its accent, also a disabled one (wallet-design.css). */}
+                  <button
+                    type="button"
+                    disabled={customEntry === ''}
+                    onClick={applyCustom}
+                    className={`min-h-[48px] rounded-[12px] px-4 text-base font-semibold ${
+                      customEntry === '' ? 'bg-dfxGray-400 text-dfxGray-800' : 'bg-dfxBlue-800 text-white'
+                    }`}
+                  >
+                    {t('Apply')}
+                  </button>
+                  {customPending ? (
+                    <p id={applyHintId} className="col-span-2 text-sm leading-[1.43] text-dfxGray-800">
+                      {t(CUSTOM_APPLY_HINT)}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </fieldset>
             {feesFailed ? (
               <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Fee estimates are not available.')}</p>
             ) : null}
+          </>
+        ) : null}
+        {review ? (
+          <>
             <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
               {rows.map(([label, value]) => (
                 <div
@@ -1784,7 +1946,13 @@ export function PasskeySendPanel({
               </button>
             ) : null
           ) : (
-            <button type="button" className={primary} disabled={busyReview} onClick={() => decide(true)}>
+            <button
+              type="button"
+              className={primary}
+              disabled={busyReview || customPending}
+              aria-describedby={customPending ? applyHintId : undefined}
+              onClick={() => decide(true)}
+            >
               {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}
             </button>
           )}
