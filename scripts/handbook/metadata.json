@@ -75,6 +75,10 @@
     "title": "Wallet-Verkauf: Bankkonto hinzufügen",
     "description": "Auf der Verkaufsseite des Passkey-Wallets (/wallet/sell) öffnet „Add or select your IBAN“ den Dialog „Select payment account“ auf Desktop und Mobil: eine deckende weisse Fläche mit Titel und Schliessen-Knopf über dem abgedunkelten Verkaufsformular, mit den Feldern IBAN und Kontobezeichnung und dem Button zum Hinzufügen des Bankkontos. Auf der Verkaufsseite der App (/sell) öffnet dieselbe Auswahl die Liste der Bankkonten ganzseitig unter dem App-Kopf, ebenfalls mit Schliessen-Knopf, auf Desktop und Mobil."
   },
+  "wallet-trade-unavailable": {
+    "title": "Wallet-Kauf und -Verkauf: nicht verfügbar",
+    "description": "Bietet DFX für die Blockchain des Passkey-Wallets nichts zum Kaufen bzw. Verkaufen an, zeigt die Kaufseite (/wallet/buy) „Buying into this wallet is not available yet.“ und die Verkaufsseite (/wallet/sell) „Selling from this wallet is not available yet.“ statt eines leeren Formulars."
+  },
   "sell-bitcoin": {
     "title": "Bitcoin verkaufen",
     "description": "Sell-Flow für Bitcoin mit BTC-Betrag, CHF-Schätzung, Wechselkurs, synthetischem Auszahlungskonto und Zahlungsinformationen."

@@ -1211,6 +1211,7 @@
     "This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.": "Questo annullamento è scaduto. Non è stato inviato nulla. Annulla pagamento ne prepara uno nuovo."
   },
   "screens/buy": {
+    "Buying into this wallet is not available yet.": "L'acquisto in questo wallet non è ancora disponibile.",
     "You spend": "Si spende",
     "You get": "Si riceve",
     "You get about": "Riceverete circa",
@@ -1245,6 +1246,7 @@
     "Transaction hash": "Hash di transazione",
     "Transaction failed. Click Retry to see the deposit address for manual transfer.": "Transazione fallita. Clicca su Riprova per vedere l'indirizzo di deposito per un trasferimento manuale.",
     "The payment from your wallet failed. Please try again.": "Il pagamento dal tuo wallet non è riuscito. Riprova.",
+    "Selling from this wallet is not available yet.": "La vendita da questo wallet non è ancora disponibile.",
     "Your wallet sends {{amount}} {{asset}} to DFX when you confirm. DFX pays the proceeds out to your IBAN {{iban}} in {{currency}}.": "Il tuo wallet invia {{amount}} {{asset}} a DFX non appena confermi. DFX versa il ricavato sul tuo IBAN {{iban}} in {{currency}}.",
     "Optional - Account Designation": "Opzionale - Designazione del conto",
     "The link you opened suggests this bank account for your payout. Add it only if it is your own account.": "Il link che hai aperto propone questo conto bancario per il tuo pagamento. Aggiungilo solo se è il tuo conto.",

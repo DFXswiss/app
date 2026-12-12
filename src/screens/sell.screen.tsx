@@ -110,6 +110,9 @@ interface ValidatedData extends SellPaymentInfo {
 // deposit address.
 export const WALLET_SELL_FAILED = 'The payment from your wallet failed. Please try again.';
 
+// The text of the wallet's sell page when the DFX API sells no asset of the wallet's chain, instead of an empty form.
+export const WALLET_SELL_UNAVAILABLE = 'Selling from this wallet is not available yet.';
+
 // A signed wallet payment whose submit failed, with the order it pays and its IBAN (see resubmitKept).
 interface KeptSellPayment {
   failure: unknown;
@@ -133,7 +136,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const { bankAccounts, updateAccount } = useBankAccountContext();
   const { blockchain: walletBlockchain, activeWallet, switchBlockchain } = useWalletContext();
   const { getBalances, sendTransaction, resubmitTransaction, canSendTransaction } = useTxHelper();
-  const { assets, getAssets } = useAssetContext();
+  const { assets, assetsLoading, getAssets } = useAssetContext();
   const { getAsset, isSameAsset } = useAsset();
   const { navigate } = useNavigation();
   const {
@@ -161,6 +164,9 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
 
   const [availableAssets, setAvailableAssets] = useState<Asset[]>();
+  // On the wallet's page, once the DFX API's assets have loaded: none of them is sold on the wallet's chain.
+  const walletChainUnavailable =
+    wallet !== undefined && !assetsLoading && assets.size > 0 && availableAssets?.length === 0;
   const [customAmountError, setCustomAmountError] = useState<CustomAmountError>();
   const [errorMessage, setErrorMessage] = useState<string>();
   const [kycError, setKycError] = useState<TransactionError>();
@@ -844,6 +850,10 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
             color={walletDesign ? StyledButtonColor.BLUE : undefined}
           />
         </div>
+      ) : walletChainUnavailable ? (
+        <p role="alert" className="w-full text-left text-dfxBlue-800" data-testid="wallet-trade-unavailable">
+          {translate('screens/sell', WALLET_SELL_UNAVAILABLE)}
+        </p>
       ) : (
         <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
           {availableAssets && sellableCurrencies && bankAccounts && (
