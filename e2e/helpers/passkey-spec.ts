@@ -14,7 +14,7 @@ export type HistoryWindow = {
   __dfxHandbookShared?: ShareData;
   __dfxHandbookPasskeyBalance?: { chf: number; eur: number };
   __dfxHandbookPasskeySend?: (
-    input: { destination: string; amount: string; feeRate: 'fast' | 'normal' | 'slow' },
+    input: { destination: string; amount: string; feeRate: 'fast' | 'normal' | 'slow' | { custom: number } },
     confirm: (review: {
       destination: string;
       amount: number;
@@ -184,11 +184,13 @@ const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false } };
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
 
+// `custom`: the bounds of a custom rate wallet-api answers while its feature customFeeRate is on (1 to 5 × fast).
 const DESK_FEES = {
   blockchain: 'BitcoinRegtest',
   source: 'fallback',
   unit: 'sat/vB',
   rates: { fast: 3, normal: 2, slow: 1 },
+  custom: { min: 1, max: 15 },
 };
 
 // The fiat value wallet-api names for the account's 150 000 sats per currency (the SDK asks in lower
@@ -599,7 +601,22 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
       if (next === 'prepare-error') {
         throw new Error('The network fee rate of this payment is above the current fast rate.');
       }
-      const summary = fees[input.feeRate];
+      // A custom rate (switch walletCustomFee): 141 sats × n, i.e. a fixed size of 141 vB, about twice the size the
+      // preset fees imply (about 71 vB); one above the bounds of DESK_FEES (max 15) is refused with wallet-api's
+      // FeeRateOutOfRange, as @dfx.swiss/core hands it over.
+      const custom = typeof input.feeRate === 'object' ? input.feeRate.custom : undefined;
+      if (custom !== undefined && custom > 15) {
+        throw Object.assign(new Error('FeeRateOutOfRange'), {
+          statusCode: 422,
+          code: 'FeeRateOutOfRange',
+          userMessage: 'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
+          retryable: false,
+          min: 1,
+          max: 15,
+        });
+      }
+      const summary =
+        custom === undefined ? fees[input.feeRate as keyof typeof fees] : { fee: 141 * custom, feeRate: custom };
       const amount = input.amount === 'max' ? 15000 : Number(input.amount);
       const accepted = await confirm({
         destination: input.destination,
@@ -622,7 +639,8 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
           refusal: {
             statusCode: 409,
             code: 'PaymentUnresolved',
-            userMessage: 'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
+            userMessage:
+              'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
             retryable: true,
           },
         });

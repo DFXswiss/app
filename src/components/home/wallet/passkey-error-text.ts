@@ -35,6 +35,10 @@ export const PASSKEY_ERROR_OUTCOME_UNKNOWN =
   'It is not clear whether the payment was sent. Check the history before you send it again.';
 export const PASSKEY_ERROR_CANCELLED = 'The payment was cancelled. Nothing was sent.';
 export const PASSKEY_ERROR_INVOICE_OPEN = 'This invoice is already being paid.';
+// A custom fee rate (switch walletCustomFee) that @dfx.swiss/wallet refuses before wallet-api is asked (not a whole
+// number from 1 to 1000): the words of wallet-api's own refusal of a rate outside its bounds (FeeRateOutOfRange).
+export const PASSKEY_ERROR_FEE_RATE =
+  'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
 
 // Texts other wallet modules already show; repeated here so this module imports nothing of the app (the modules
 // that define them import passkey-host, which imports this one). A test pins each to its constant.
@@ -138,6 +142,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   FeeEstimatesUnavailable: PASSKEY_ERROR_SYNCING,
   FeeExceedsAmount: PASSKEY_ERROR_FEE_EXCEEDS,
   FeeRateChoiceInvalid: null,
+  // wallet-api feature customFeeRate; its answer carries its own sentence (userMessage), which wins.
+  FeeRateOutOfRange: PASSKEY_ERROR_FEE_RATE,
   HistoryLimitInvalid: null,
   HttpError: null,
   InsufficientFunds: PASSKEY_ERROR_FUNDS,
@@ -298,7 +304,7 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'invalid-derivation-path': null,
   'invalid-endpoint': null,
   'invalid-evm-address': null,
-  'invalid-fee-rate': null,
+  'invalid-fee-rate': PASSKEY_ERROR_FEE_RATE,
   'invalid-jwt': PASSKEY_ERROR_SESSION,
   'invalid-message': null,
   'invalid-mnemonic': null,
