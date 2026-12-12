@@ -16,6 +16,7 @@ export const FEATURE_FLAG_NAMES = [
   'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
   'passwordWallet', // passkey wallet: a passkey without PRF opens the wallet with a personal password (wallet-api passwordWallet)
   'walletManagement', // passkey wallet: wallet list and import of addresses, xpubs and private keys (wallet-api walletManagement)
+  'walletBusinessHistory', // passkey wallet: merged business history of wallet-api, its detail page, receipts and CoinTracking
   'debugQuery', // staff page /support/debug: structured queries to POST /v1/support/debug; off means no route and no sitemap entry
   'walletInvitation', // invitation link ?invite=<wallet name>: the DFX sign-in sends that wallet, the passkey wallet signs in at once
   'pwaAppShell', // installable app: service worker for the static app shell, no input zoom on iOS (src/pwa/)
@@ -26,11 +27,14 @@ export const FEATURE_FLAG_NAMES = [
   'walletCreateOnError', // passkey login: "Create a new wallet" on the error card of a failed login; off means only Try again
   'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
+  'walletFiatValues', // passkey wallet send flow: values in the display currency from wallet-api (its feature fiatValues)
   'walletCustomFee', // passkey wallet "Check the payment": a fourth fee option Custom with a sat/vB field (wallet-api customFeeRate)
   'walletBtcAmount', // passkey wallet send: the amount in BTC (default) or sats with a unit switch; off means sats only
   'languageFromAccount', // app language: the visit's lang, else the signed-in DFX account's, else the browser's; nothing stored on the device
   'walletBitcoinCancel', // passkey wallet: Cancel payment of an unconfirmed outgoing payment (wallet-api bitcoinCancel); off means no entry and no request
+  'walletPendingInvite', // with walletInvitation: the DFX API keeps the invite until the first sign-in, the device only its key dfx.srv.inviteKey
   'staffHardwareKey', // staff YubiKey sign-in: /hardware-key, /admin/hardware-keys, their menu and sitemap entries and the gate; off means staff screens open ungated
+  'optionalMails', // Emails section of /settings (GET/PUT /v1/mailPreference) — needs the backend endpoint deployed
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

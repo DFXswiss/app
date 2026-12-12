@@ -128,9 +128,13 @@ describe('config-overrides', () => {
         webassemblyModuleFilename: 'static/wasm/[hash].module.wasm',
       });
       expect(result.module.rules[0].oneOf?.[0].exclude).toEqual([/\.wasm$/]);
-      expect(result.module.rules[result.module.rules.length - 1]).toEqual(
+      expect(result.module.rules[result.module.rules.length - 2]).toEqual(
         expect.objectContaining({ test: /\.wasm$/, include: path.join(ROOT, 'src') }),
       );
+      expect(result.module.rules[result.module.rules.length - 1]).toEqual({
+        test: expect.any(RegExp),
+        parser: { url: false },
+      });
       expect(result.experiments).toEqual({ asyncWebAssembly: true });
       expect(result.ignoreWarnings).toEqual(IGNORED_WARNINGS);
       expect((findPlugin(result, 'MiniCssExtractPlugin') as MiniCssExtractPlugin).options.chunkFilename).toBe(

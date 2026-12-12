@@ -15,6 +15,7 @@ jest.mock('@dfx.swiss/react', () => ({
   PersonalIbanProvider: { FRICK: 'Frick' },
   useAuthContext: () => mockUseAuthContext(),
   useSessionContext: () => ({ isInitialized: true, isLoggedIn: false, availableBlockchains: [] }),
+  useApi: () => ({ call: () => new Promise(() => undefined) }),
 }));
 
 jest.mock('../contexts/balance.context', () => ({
