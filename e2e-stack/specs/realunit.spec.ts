@@ -903,11 +903,10 @@ test.describe('RealUnit area', () => {
     )
       .map((r) => ({ message: decryptPii(r.message), clerk: r.clerk }))
       .filter((r) => r.message?.startsWith('RealUnit customer export 2001-02-01 to 2001-02-28 '));
-    expect(audit.slice(-2).map((r) => r.message)).toEqual([
-      'RealUnit customer export 2001-02-01 to 2001-02-28 requested',
-      'RealUnit customer export 2001-02-01 to 2001-02-28 accepted',
+    expect(audit.slice(-2), 'the support log names the period and the verified name of the clerk').toEqual([
+      { message: 'RealUnit customer export 2001-02-01 to 2001-02-28 requested', clerk: 'E2E Test Staff' },
+      { message: 'RealUnit customer export 2001-02-01 to 2001-02-28 accepted', clerk: 'E2E Test Staff' },
     ]);
-    expect(audit.slice(-2).every((r) => !!r.clerk)).toBe(true);
 
     assertNoErrors(pageErrors, consoleErrors);
   });
