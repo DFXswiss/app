@@ -83,6 +83,20 @@ The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API; thi
 does not widen the wallet's exception above. Spark stays off by configuration until it is rule-conforming; see the
 wallet client rule above.
 
+## The device never stores wallet data
+
+Every wallet datum lives centrally (wallet-api, or the DFX API for the DFX account), and the device keeps only what a
+function strictly requires, as defined under
+[The device never stores wallet data](CONTRIBUTING.md#the-device-never-stores-wallet-data) (owner decisions of
+2026-12-12; it covers the passkey wallet and its DFX account, not the storage of the app's other screens). Reject a
+pull request that stores a new wallet datum on the device (`localStorage`, `sessionStorage`, IndexedDB, a cookie, Cache
+Storage, a service worker, the URL or history state, or any other store that outlives the page); that lets the wallet
+keep a place not named in item 4 of that section, or keeps more in a named place than it names; that adds a place
+without its reason "required, because …" or whose function could work without it; that lets the offline display cache
+hold more than item 5 allows, survive a lock or logout, or allow a change offline; or that adds another of the places
+item 6 removes. The seed and the private keys stay on the device, and so do the places item 4 names with
+the content it names; that is no defect.
+
 ## What else the review still checks
 
 The other duties in CONTRIBUTING.md stay in force: the pull request is
@@ -98,6 +112,14 @@ launch brings and a later launch clears, an amount field that accepts the
 notation the screen shows, a test that settles a request only after it started,
 and a full-stack case that does not end at a paused answer (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+## CI start rule
+
+No CI before Review 1: a pull request whose newest light checks (`Lint and Markdown format`, `Build and test`) on its
+final head did not run and end with `success` must not be merged. They start after the Review 1 comment for that head
+(a draft also needs the label `ci`) or by a person's hand; a skipped run is no evidence, although GitHub counts it as
+passing. Reject a change that lets any workflow take a runner on a pull request before Review 1, outside the release
+pull requests. See [CI start rule](CONTRIBUTING.md#ci-start-rule).
 
 ## Visual baselines
 

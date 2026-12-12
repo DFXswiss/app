@@ -1,22 +1,25 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
 import {
-  ADDRESS_GAP,
   MAX_ADDRESSES,
+  RECEIVE_MISMATCH,
+  amountSats,
+  amountText,
+  answeredReceiveIndex,
   bitcoinAddressHint,
+  browserLanguages,
+  btcText,
+  decimalSeparator,
+  typedSeparator,
+  parseBtc,
+  switchAmountUnit,
   bitcoinBlockchain,
   bitcoinExplorerTxUrl,
   bitcoinLabel,
-  coveredIndex,
-  discoverAccount,
-  discoveryCount,
   formatBtc,
   formatSignedBtc,
   historyItems,
-  needsMoreAddresses,
-  nextReceiveIndex,
   parseSats,
   receiveAddress,
-  receiveAddresses,
   satsFromBtc,
   sendAddresses,
   shortMiddle,
@@ -39,105 +42,193 @@ describe('passkey bitcoin helpers', () => {
     expect(bitcoinLabel('regtest')).toBe('Bitcoin Regtest');
   });
 
-  it('derives receive addresses on account 0 and clamps the count to 1..50', () => {
+  it('derives a receive address on account 0', () => {
     const keys = ring();
     expect(receiveAddress(keys, 3)).toBe('bcrt1qaddr3');
     expect(keys.bitcoinAddress).toHaveBeenLastCalledWith(0, 3);
-    expect(receiveAddresses(keys, 0)).toEqual(['bcrt1qaddr0']);
-    expect(receiveAddresses(keys, 2)).toEqual(['bcrt1qaddr0', 'bcrt1qaddr1']);
-    expect(receiveAddresses(keys, 80)).toHaveLength(MAX_ADDRESSES);
   });
 
-  it('finds the receive index after the highest used address', () => {
-    const addresses = ['a0', 'a1', 'a2', 'a3'];
-    expect(nextReceiveIndex(addresses, [])).toBe(0);
-    expect(
-      nextReceiveIndex(addresses, [
-        { address: 'a0', used: true },
-        { address: 'a1', used: false },
-        { address: 'a2', used: true },
-        { address: 'other', used: true },
-      ]),
-    ).toBe(3);
-  });
-
-  it('asks for more addresses only while the unused tail is shorter than the gap', () => {
-    expect(needsMoreAddresses(ADDRESS_GAP, 0)).toBe(false);
-    expect(needsMoreAddresses(ADDRESS_GAP, 1)).toBe(true);
-    expect(needsMoreAddresses(MAX_ADDRESSES, MAX_ADDRESSES)).toBe(false);
-    expect(discoveryCount(0)).toBe(ADDRESS_GAP);
-    expect(discoveryCount(MAX_ADDRESSES)).toBe(MAX_ADDRESSES);
-  });
-
-  it('grows the request until the gap is reached and keeps a known receive index', async () => {
+  it("accepts wallet-api's receive index only as a whole number below 50 whose address this device derives", () => {
     const keys = ring();
-    const load = jest.fn(async (addresses: string[]) => ({
-      addresses: addresses.map((address, index) => ({ address, used: index < 3 })),
-      id: addresses.length,
-    }));
-    const found = await discoverAccount(keys, 0, load);
-    expect(load.mock.calls.map(([addresses]) => addresses.length)).toEqual([5, 8]);
-    expect(found.receiveIndex).toBe(3);
-    expect(found.addressLimitReached).toBe(false);
-    expect(found.addresses).toHaveLength(8);
-    expect(found.account.id).toBe(8);
-
-    const none = jest.fn(async (addresses: string[]) => ({
-      addresses: addresses.map((a) => ({ address: a, used: false })),
-    }));
-    const kept = await discoverAccount(keys, 2, none);
-    expect(none).toHaveBeenCalledTimes(1);
-    expect(kept.receiveIndex).toBe(2);
-    expect(kept.addressLimitReached).toBe(false);
+    const addresses = [{ address: 'bcrt1qaddr0' }];
+    expect(answeredReceiveIndex(keys, { addresses })).toBeUndefined();
+    expect(answeredReceiveIndex(keys, { addresses, receiveIndex: 0 })).toBe(0);
+    expect(answeredReceiveIndex(keys, { addresses, receiveIndex: 7, receiveAddress: 'bcrt1qaddr7' })).toBe(7);
+    expect(answeredReceiveIndex(keys, { addresses, receiveIndex: MAX_ADDRESSES - 1 })).toBe(MAX_ADDRESSES - 1);
+    for (const receiveIndex of [-1, 1.5, MAX_ADDRESSES, Number.NaN]) {
+      expect(() => answeredReceiveIndex(keys, { addresses, receiveIndex })).toThrow(RECEIVE_MISMATCH);
+    }
+    expect(() => answeredReceiveIndex(keys, { addresses, receiveIndex: 2, receiveAddress: 'bc1qforeign' })).toThrow(
+      RECEIVE_MISMATCH,
+    );
   });
 
-  it('stops at the 50-address limit and keeps the receive index on the last queried address', async () => {
+  it('offers the addresses wallet-api watches and the receive address at the answered index as change', () => {
     const keys = ring();
-    const load = jest.fn(async (addresses: string[]) => ({
-      addresses: addresses.map((a) => ({ address: a, used: true })),
-    }));
-    const found = await discoverAccount(keys, 0, load);
-    // Index 50 is neither queried nor offered to /prepare, so the app never shows it.
-    expect(found.receiveIndex).toBe(MAX_ADDRESSES - 1);
-    expect(found.addressLimitReached).toBe(true);
-    expect(found.addresses).toHaveLength(MAX_ADDRESSES);
-    expect(found.addresses).toContain(receiveAddress(keys, found.receiveIndex));
-    expect(sendAddresses(keys, found.receiveIndex)).toEqual({
-      addresses: found.addresses,
-      changeAddress: `bcrt1qaddr${MAX_ADDRESSES - 1}`,
-    });
-
-    // A later discovery from the clamped index finds the same limit; an unused last address is no reuse.
-    const again = await discoverAccount(keys, found.receiveIndex, load);
-    expect(again).toMatchObject({ receiveIndex: MAX_ADDRESSES - 1, addressLimitReached: true });
-    const lastUnused = jest.fn(async (addresses: string[]) => ({
-      addresses: addresses.map((a, index) => ({ address: a, used: index < MAX_ADDRESSES - 1 })),
-    }));
-    const free = await discoverAccount(keys, 0, lastUnused);
-    expect(free).toMatchObject({ receiveIndex: MAX_ADDRESSES - 1, addressLimitReached: false });
-  });
-
-  it('clamps an index to the last covered address', () => {
-    expect(coveredIndex(0)).toBe(0);
-    expect(coveredIndex(MAX_ADDRESSES - 1)).toBe(MAX_ADDRESSES - 1);
-    expect(coveredIndex(MAX_ADDRESSES)).toBe(MAX_ADDRESSES - 1);
-  });
-
-  it('offers the discovered addresses and the unused receive address as change', () => {
-    const keys = ring();
-    expect(sendAddresses(keys, 2)).toEqual({
-      addresses: receiveAddresses(keys, 7),
+    const watched = Array.from({ length: 60 }, (_, index) => ({ address: `w${index}` }));
+    expect(sendAddresses(keys, { addresses: watched.slice(0, 7) }, 2)).toEqual({
+      addresses: ['w0', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6'],
       changeAddress: 'bcrt1qaddr2',
     });
-    expect(sendAddresses(keys, MAX_ADDRESSES).changeAddress).toBe(`bcrt1qaddr${MAX_ADDRESSES - 1}`);
+    expect(sendAddresses(keys, { addresses: watched }, 49).addresses).toHaveLength(MAX_ADDRESSES);
   });
 
-  it('parses whole positive sats only', () => {
+  it('parses whole sats only; whether an amount can be paid, zero included, is wallet-api answer', () => {
     expect(parseSats(' 1500 ')).toBe('1500');
-    expect(parseSats('0')).toBeUndefined();
+    expect(parseSats('0')).toBe('0');
+    expect(parseSats('007')).toBe('7');
     expect(parseSats('1.5')).toBeUndefined();
     expect(parseSats('-1')).toBeUndefined();
     expect(parseSats('')).toBeUndefined();
+  });
+
+  it("takes the decimal separator from the app's language", () => {
+    expect(decimalSeparator('en-US')).toBe('.');
+    expect(decimalSeparator('de-DE')).toBe(',');
+    expect(decimalSeparator('fr-FR')).toBe(',');
+    expect(decimalSeparator('it-IT')).toBe(',');
+  });
+
+  it('falls back to a point when the language names no decimal separator', () => {
+    const spy = jest
+      .spyOn(Intl.NumberFormat.prototype, 'formatToParts')
+      .mockReturnValue([{ type: 'integer', value: '2' }]);
+    try {
+      expect(decimalSeparator('de-DE')).toBe('.');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['the app language', ['de-DE'], ','],
+    ['a browser language after an English app', ['en-US', 'en-GB', 'de-CH', 'de-DE'], ','],
+    ['French in the browser', ['en-US', 'fr-FR'], ','],
+    ['only point languages', ['en-US', 'en-GB', 'de-CH', 'ja-JP'], '.'],
+    ['no language', [], '.'],
+    ['a tag Intl refuses beside a point language', ['en-US', 'not a tag!'], '.'],
+    ['a tag Intl refuses beside a comma language', ['not a tag!', 'it-IT'], ','],
+  ])('lets the user type a comma for %s', (_label, locales, separator) => {
+    expect(typedSeparator(locales)).toBe(separator);
+  });
+
+  it("reads the browser's languages, else its language, else none", () => {
+    expect(browserLanguages({ languages: ['en-US', 'de-DE'], language: 'en-US' })).toEqual(['en-US', 'de-DE']);
+    expect(browserLanguages({ languages: [], language: 'de-DE' })).toEqual(['de-DE']);
+    expect(browserLanguages({ language: 'fr-FR' })).toEqual(['fr-FR']);
+    expect(browserLanguages({ languages: [], language: '' })).toEqual([]);
+    expect(browserLanguages(null)).toEqual([]);
+    expect(browserLanguages()).toEqual(navigator.languages);
+    // Outside a browser (no navigator) there is no language either.
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: undefined });
+    try {
+      expect(browserLanguages()).toEqual([]);
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', previous as PropertyDescriptor);
+    }
+  });
+
+  it.each([
+    ['1', '100000000'],
+    ['0', '0'],
+    ['0.0015', '150000'],
+    ['0.00000001', '1'],
+    ['.5', '50000000'],
+    ['0.5', '50000000'],
+    ['5.', '500000000'],
+    [' 0.1 ', '10000000'],
+    ['00012.3', '1230000000'],
+    ['0.12345678', '12345678'],
+    ['21000000', '2100000000000000'],
+    ['21000000.00000001', '2100000000000001'],
+    ['123456789012345678901234567890', '12345678901234567890123456789000000000'],
+    ['0.00000000', '0'],
+  ])('reads the BTC text %s as %s sats with a point', (text, sats) => {
+    expect(parseBtc(text)).toBe(sats);
+    expect(parseBtc(text, '.')).toBe(sats);
+    expect(parseBtc(text, ',')).toBe(sats);
+  });
+
+  it.each(['0,0015', '1,5', ',5'])('reads the comma of %s only where the language writes one', (text) => {
+    expect(parseBtc(text, ',')).toBe(parseBtc(text.replace(',', '.')));
+    expect(parseBtc(text, '.')).toBeUndefined();
+    expect(parseBtc(text)).toBeUndefined();
+  });
+
+  it.each([
+    ['nine decimals', '0.123456789'],
+    ['nine decimals with a comma', '0,000000001'],
+    ['nothing', ''],
+    ['blanks', '   '],
+    ['a point alone', '.'],
+    ['a comma alone', ','],
+    ['two points', '1.2.3'],
+    ['a point and a comma', '1.2,3'],
+    ['a thousands separator', '1,000.5'],
+    ['a Swiss thousands separator', "1'000"],
+    ['a blank inside', '1 000'],
+    ['a minus sign', '-1'],
+    ['a plus sign', '+1'],
+    ['an exponent', '1e-8'],
+    ['letters', 'abc'],
+    ['a unit', '0.1 BTC'],
+    ['Infinity', 'Infinity'],
+    ['NaN', 'NaN'],
+    ['a hexadecimal number', '0x10'],
+    ['Arabic-Indic digits', '١'],
+  ])('refuses %s without rounding or truncating', (_label, text) => {
+    expect(parseBtc(text, ',')).toBeUndefined();
+    expect(parseBtc(text, '.')).toBeUndefined();
+  });
+
+  it.each([
+    [150000, '.', '0.0015'],
+    ['1', '.', '0.00000001'],
+    ['0', '.', '0'],
+    ['100000000', '.', '1'],
+    ['2100000000000000', '.', '21000000'],
+    ['12345678901', ',', '123,45678901'],
+    ['50000000', ',', '0,5'],
+    ['000150000', '.', '0.0015'],
+  ])('writes %s sats as exact BTC with %s', (sats, separator, text) => {
+    expect(btcText(sats, separator)).toBe(text);
+  });
+
+  it('writes BTC with a point by default and nothing for what is no whole number of sats', () => {
+    expect(btcText('150000')).toBe('0.0015');
+    expect(btcText('1.5')).toBeUndefined();
+    expect(btcText(-5)).toBeUndefined();
+    expect(btcText('')).toBeUndefined();
+    expect(btcText(1e21)).toBeUndefined();
+  });
+
+  it('reads and writes the amount in the unit the user chose', () => {
+    expect(amountSats('0,0015', 'btc', ',')).toBe('150000');
+    expect(amountSats('0.0015', 'btc')).toBe('150000');
+    expect(amountSats('150000', 'sats')).toBe('150000');
+    expect(amountSats('0.0015', 'sats')).toBeUndefined();
+    expect(amountText('150000', 'btc', ',')).toBe('0,0015');
+    expect(amountText('150000', 'btc')).toBe('0.0015');
+    expect(amountText('150000', 'sats', ',')).toBe('150000');
+  });
+
+  it('converts the text exactly when the unit changes and clears a text that is no amount', () => {
+    expect(switchAmountUnit('150000', 'sats', 'btc')).toBe('0.0015');
+    expect(switchAmountUnit('150000', 'sats', 'btc', ',')).toBe('0,0015');
+    expect(switchAmountUnit('0,0015', 'btc', 'sats', ',')).toBe('150000');
+    expect(switchAmountUnit('0.00000001', 'btc', 'sats')).toBe('1');
+    expect(switchAmountUnit('100000000', 'sats', 'btc')).toBe('1');
+    expect(switchAmountUnit('007', 'sats', 'btc')).toBe('0.00000007');
+    expect(switchAmountUnit('', 'sats', 'btc')).toBe('');
+    expect(switchAmountUnit('', 'btc', 'sats')).toBe('');
+    expect(switchAmountUnit('1.5', 'sats', 'btc')).toBe('');
+    expect(switchAmountUnit('0.123456789', 'btc', 'sats')).toBe('');
+    expect(switchAmountUnit('abc', 'btc', 'btc')).toBe('abc');
+    // An English app on a German device: the typed comma is read, the new text is written with a point.
+    expect(switchAmountUnit('0,0015', 'btc', 'sats', '.', ',')).toBe('150000');
+    expect(switchAmountUnit('150000', 'sats', 'btc', '.', ',')).toBe('0.0015');
+    expect(switchAmountUnit('0,0015', 'btc', 'sats', '.', '.')).toBe('');
   });
 
   it('converts and formats amounts', () => {

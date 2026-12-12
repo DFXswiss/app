@@ -327,37 +327,28 @@ describe('AppHandlingContextProvider', () => {
       expect(mockReadBalances).toHaveBeenCalledWith(undefined);
     });
 
-    it('keeps the launch address and signature for this tab only, out of the address bar', async () => {
+    // SEC-084: a launch signature is used for the launch login only, never kept to sign in again.
+    it('keeps the launch address and signature nowhere and removes them from the address bar', async () => {
       window.history.pushState({}, '', '/sell?address=addr&signature=sig&pubkey=pk&amount-in=0.1');
 
       await renderProvider();
 
-      expect(JSON.parse(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY) as string)).toEqual({
-        address: 'addr',
-        signature: 'sig',
-        pubkey: 'pk',
-      });
+      expect(ctx.params).toMatchObject({ address: 'addr', signature: 'sig', pubkey: 'pk' });
+      expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
       expect(localStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
+      const sessionValues = Array.from({ length: sessionStorage.length }, (_, i) =>
+        sessionStorage.getItem(sessionStorage.key(i) as string),
+      );
+      expect(sessionValues.join('\n')).not.toContain('sig');
       expect(storedQueryParams()).toMatchObject({ amountIn: '0.1' });
       expect(storedQueryParams()).not.toHaveProperty('signature');
       expect(window.location.search).toBe('');
     });
 
-    it('keeps no launch credentials for an address without a signature', async () => {
-      window.history.pushState({}, '', '/sell?address=addr');
+    it('removes the launch credentials an older version kept in this tab', async () => {
+      sessionStorage.setItem(LAUNCH_CREDENTIALS_KEY, JSON.stringify({ address: 'addr', signature: 'sig' }));
 
       await renderProvider();
-
-      expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
-    });
-
-    it('drops the launch credentials on logout', async () => {
-      mockSession = { ...mockSession, isLoggedIn: true };
-      window.history.pushState({}, '', '/sell?address=addr&signature=sig');
-      const result = await renderProvider();
-      expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).not.toBeNull();
-
-      await setLoggedIn(result, false);
 
       expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
     });
@@ -570,7 +561,62 @@ describe('AppHandlingContextProvider', () => {
       });
     });
 
+    describe('the lang link parameter', () => {
+      const switchedOn = FeatureFlags.languageFromAccount;
+
+      afterEach(() => {
+        FeatureFlags.languageFromAccount = switchedOn;
+      });
+
+      it('applies lang to its visit only and neither stores nor restores it while languageFromAccount is on', async () => {
+        FeatureFlags.languageFromAccount = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Partner', lang: 'de' }));
+        window.history.pushState({}, '', '/buy?lang=fr&refcode=url-ref');
+
+        const first = await renderProvider();
+
+        expect(ctx.params).toMatchObject({ lang: 'fr', refcode: 'url-ref' });
+        expect(storedQueryParams()).toEqual({ refcode: 'url-ref' });
+        expect(window.location.search).toBe('');
+
+        first.unmount();
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Partner', lang: 'de' }));
+        window.history.pushState({}, '', '/buy');
+        await renderProvider();
+
+        expect(ctx.params.wallet).toBe('Partner');
+        expect(ctx.params.lang).toBeUndefined();
+        expect(storedQueryParams()).toEqual({ wallet: 'Partner' });
+      });
+
+      it('stores lang and restores it on a later visit while languageFromAccount is off', async () => {
+        FeatureFlags.languageFromAccount = false;
+        window.history.pushState({}, '', '/buy?lang=fr&refcode=url-ref');
+
+        const first = await renderProvider();
+
+        expect(storedQueryParams()).toMatchObject({ lang: 'fr', refcode: 'url-ref' });
+
+        first.unmount();
+        window.history.pushState({}, '', '/buy');
+        await renderProvider();
+
+        expect(ctx.params.lang).toBe('fr');
+      });
+    });
+
     it('consumes a cross-trade marker once, preserves unrelated state and persists the sanitized params', async () => {
+      // the stored lang outlives the marker only while languageFromAccount is off (see the lang link parameter above)
+      const languageFromAccount = FeatureFlags.languageFromAccount;
+      FeatureFlags.languageFromAccount = false;
+      try {
+        await consumesCrossTradeMarker();
+      } finally {
+        FeatureFlags.languageFromAccount = languageFromAccount;
+      }
+    });
+
+    async function consumesCrossTradeMarker() {
       localStorage.setItem(
         QUERY_PARAMS_KEY,
         JSON.stringify({
@@ -637,7 +683,7 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.params[key]).toBeUndefined();
       }
       expect(mockRouterNavigate).not.toHaveBeenCalled();
-    });
+    }
 
     it('does not consume the marker outside a standalone trade entry', async () => {
       localStorage.setItem(
@@ -1037,7 +1083,9 @@ describe('AppHandlingContextProvider', () => {
       expect(storedQueryParams()).toBeUndefined();
     });
 
-    it('keeps no launch credentials from the widget attributes', async () => {
+    it('keeps no launch credentials from the widget attributes and removes those an older version kept', async () => {
+      sessionStorage.setItem(LAUNCH_CREDENTIALS_KEY, JSON.stringify({ address: 'addr', signature: 'sig' }));
+
       await renderProvider({ isWidget: true, params: widgetParams });
 
       expect(ctx.params).toMatchObject({ address: 'addr', signature: 'sig' });

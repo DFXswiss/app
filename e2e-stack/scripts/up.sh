@@ -128,6 +128,14 @@ printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
 # f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests
 # always read the same one from this file.
 node "$STACK_DIR/scripts/piv-test-chain.mjs" >> "$generated_env"
+# A fresh payment webhook signing key for this run, made in memory and never committed: the API signs the webhooks of
+# payment links with it (P-256 PKCS#8 PEM; the API reads newlines as <br>, so the PEM fits on one line).
+node -e "
+const { generateKeyPairSync } = require('crypto');
+const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).trim().replace(/\n/g, '<br>');
+process.stdout.write('E2E_PAYMENT_WEBHOOK_PRIVATE_KEY=' + pem + '\n');
+" >> "$generated_env"
 
 if [[ -z "$frontend_prebuilt" ]]; then
   log_info "Building frontend image..."
@@ -165,10 +173,13 @@ fi
 # The small images of this directory (wallet-link, price mock, wallet-api's database, debug proxy): Compose builds
 # a missing image but never rebuilds an existing one, so a changed link or mock would otherwise keep running the
 # old one. Layer cache makes this a few seconds when nothing changed.
-log_info "Building wallet-link, price-mock, wallet-db and proxy images..."
-compose build wallet-link price-mock wallet-db proxy
+log_info "Building wallet-link, wallet-link-dev, price-mock, wallet-db and proxy images..."
+compose build wallet-link wallet-link-dev price-mock wallet-db proxy
 
-# The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts): the app built for STG and DEV,
+# The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts; the DEV build also for
+# specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts and
+# specs/passkey-custom-fee.spec.ts): the app built
+# for STG and DEV,
 # their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,
 # from this checkout: there is no prebuilt image of them, and a stale one would test old code. They share the
 # dependency layer of `frontend`.
@@ -236,10 +247,11 @@ for service in wallet-api-stg wallet-api-dev; do
   fi
 done
 
-log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link)..."
-if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link; then
+log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev)..."
+if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev; then
   log_error "The stack did not start. Recent logs:"
-  service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link || true
+  service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link \
+    wallet-link-dev || true
   exit 1
 fi
 
@@ -294,11 +306,13 @@ if ! wait_for_healthy wallet-sync 640; then
   exit 1
 fi
 
-if ! wait_for_healthy wallet-link 120; then
-  log_error "wallet-link failed to become healthy. Recent logs:"
-  service_logs --tail=200 wallet-link || true
-  exit 1
-fi
+for service in wallet-link wallet-link-dev; do
+  if ! wait_for_healthy "$service" 120; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
 
 # front-api only now: its first background refresh reads the API (swagger and the public cache), so the API has
 # to be up with its seeded data. The debug proxy sits in front of it.

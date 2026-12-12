@@ -16,8 +16,14 @@ export function RecallDetailsModal({ isOpen, recall, onClose }: RecallDetailsMod
   if (!isOpen || !recall) return <></>;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} variant="dialog">
-      <div className="bg-white rounded-lg shadow-sm p-6 max-w-lg mx-auto w-full">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      variant="dialog"
+      maxWidthClass="max-w-lg"
+      label={translate('screens/compliance', 'Recall')}
+    >
+      <div className="px-6 pb-6">
         <h2 className="text-lg font-semibold text-dfxBlue-800 mb-4 text-left">
           {translate('screens/compliance', 'Recall')}
         </h2>
