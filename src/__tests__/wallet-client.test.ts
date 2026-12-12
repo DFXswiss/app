@@ -395,6 +395,39 @@ describe('createWalletClient', () => {
     );
   });
 
+  it('builds no imported wallets and sends none of their requests while the switch walletSeedImport is off', async () => {
+    const original = FeatureFlags.walletSeedImport;
+    FeatureFlags.walletSeedImport = false;
+    try {
+      const slotKey = { kind: 'passkey-prf', credentialId: 'c2xvdA', walletAccountId: 'account-1', key: {} };
+      mockAuth.login.mockResolvedValue({
+        token: 'login-token',
+        accountId: 'account-1',
+        keys,
+        state: 'unlocked',
+        slotKey,
+      });
+      const client = createWalletClient();
+      const login = await client.login();
+      expect(login.imports).toBeUndefined();
+      expect('imports' in login).toBe(false);
+
+      // A password account neither: not after its password, and not after a password change.
+      const passwordKey = { kind: 'passphrase', walletAccountId: 'account-1', key: {} };
+      mockPasswordWallet.slotKey.mockReturnValue(passwordKey);
+      mockPasswordWallet.unlock.mockResolvedValue({ wipe: jest.fn() });
+      mockPasswordWallet.forgetOnDevice.mockResolvedValue(undefined);
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      const locked: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' };
+      const unlocked = await client.unlockWithPassword(locked, 'correct horse battery', false);
+      expect('imports' in unlocked).toBe(false);
+      expect(client.renewImports({ ...unlocked, password: mockPasswordWallet as never })).toBeUndefined();
+      expect(mockImportsCreated).not.toHaveBeenCalled();
+    } finally {
+      FeatureFlags.walletSeedImport = original;
+    }
+  });
+
   it('leaves the credential id unset when the answer carries an empty or non-string id', async () => {
     mockAuth.login.mockResolvedValue({ token: 'login-token', credentialId: 42, keys, state: 'unlocked' });
     mockAuth.register.mockResolvedValue({ token: 'register-token', credentialId: '', state: 'locked' });

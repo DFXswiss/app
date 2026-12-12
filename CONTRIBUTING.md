@@ -259,6 +259,13 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
   `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
+- `walletSeedImport` (imported BIP39 seeds, M-03 part B, wallet-api `/v1/wallet/imported-seeds`): when it is off, the
+  session builds no `ImportedWallets` (neither after a PRF sign-in nor after the password of a password account), so
+  the passkey settings show no "Imported wallets" row, the sheet cannot open, "Block passkey" checks no imported wallet
+  and shows its sheet as before, and no request goes to wallet-api's imported-seed routes.
+  `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
+  `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack spec `e2e-stack/specs/passkey-imports.spec.ts`
+  runs with `loc.json`, where it is on.
 - `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
   asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
   and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance

@@ -171,8 +171,11 @@ export function createWalletClient() {
       // its password opens the wallet (openWithPassword).
       return { token: session.token, credentialId, accountId, bitcoinNetwork };
     }
-    // Imported seeds (M-03 part B): opened with the slot key of this passkey's second PRF output, in memory only.
-    const imports = importedWallets(session.token, session.accountId, session.slotKey);
+    // Imported seeds (M-03 part B, switch walletSeedImport): opened with the slot key of this passkey's second PRF
+    // output, in memory only. Off, nothing is built and no request of it is sent.
+    const imports = FeatureFlags.walletSeedImport
+      ? importedWallets(session.token, session.accountId, session.slotKey)
+      : undefined;
     // Further wallets of the account (wallet-api walletManagement), only while the switch is on: off, nothing is
     // built and no request of it is sent. Private keys are encrypted with this passkey's slot key in memory only. The
     // wallets belong to the account wallet-api names; a session without one gets none.
@@ -189,7 +192,7 @@ export function createWalletClient() {
       accountId,
       keys: session.keys,
       bitcoinNetwork,
-      imports,
+      ...(imports ? { imports } : {}),
       // A login's slot key is a passkey slot key, which names its passkey (the type also allows a passphrase key).
       slotCredentialId: (session.slotKey as { credentialId?: string } | undefined)?.credentialId,
       ...(wallets ? { wallets } : {}),
@@ -249,7 +252,9 @@ export function createWalletClient() {
       ...session,
       keys,
       password: wallet,
-      imports: importedWallets(session.token, accountIdOf(session), wallet.slotKey()),
+      ...(FeatureFlags.walletSeedImport
+        ? { imports: importedWallets(session.token, accountIdOf(session), wallet.slotKey()) }
+        : {}),
     };
   }
 
@@ -320,7 +325,7 @@ export function createWalletClient() {
     // The imported seeds of a password session after its password key changed (a password change) or came back (the
     // password entered on the imports screen after a device unlock); undefined while the key is not in memory.
     renewImports: (session: OpenPasskey): ImportedWallets | undefined => {
-      const slotKey = session.password?.slotKey();
+      const slotKey = FeatureFlags.walletSeedImport ? session.password?.slotKey() : undefined;
       return slotKey ? importedWallets(session.token, accountIdOf(session), slotKey) : undefined;
     },
     // A password session opened from the device holds no password key: the password entered on the imports screen

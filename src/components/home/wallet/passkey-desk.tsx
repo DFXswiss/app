@@ -72,6 +72,7 @@ import {
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
+  wipeImports,
   withDeskRevocation,
   type OpenPasskey,
 } from './passkey-session';
@@ -853,7 +854,7 @@ export default function PasskeyDesk({
     getOpenPasskey()?.keys?.wipe();
     getOpenPasskey()?.wallets?.wipe();
     getOpenPasskey()?.password?.lock();
-    getOpenPasskey()?.imports?.wipe();
+    wipeImports(getOpenPasskey()?.imports);
     resetUnshownErrorCode();
     clearChartCache();
     clearPortfolioCache();
@@ -1440,6 +1441,12 @@ export default function PasskeyDesk({
           onRevoke={() => {
             // The confirmation itself can revoke the session. Do not open it over an outstanding send.
             if (busyRef.current || getDeskSend()?.operation) return;
+            // Without the switch walletSeedImport the sheet stays as before: no check of imported wallets.
+            if (!FeatureFlags.walletSeedImport) {
+              setRevokeImports([]);
+              openSheet('revoke');
+              return;
+            }
             setRevokeImports('checking');
             openSheet('revoke');
             // An answer for a sheet that was closed or replaced in the meantime is dropped.

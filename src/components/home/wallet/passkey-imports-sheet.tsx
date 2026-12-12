@@ -10,6 +10,7 @@ import {
   type OpenedImportedWallet,
 } from '@dfx.swiss/wallet';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   PASSKEY_PASSWORD_EMPTY,
@@ -19,7 +20,14 @@ import {
 } from './passkey-password';
 import { PAYMENT_MISMATCH } from './passkey-send-review';
 import PasskeySheet from './passkey-sheet';
-import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
+import {
+  getOpenPasskey,
+  keepReplacedImports,
+  sameSession,
+  updateOpenPasskey,
+  wipeImports,
+  type OpenPasskey,
+} from './passkey-session';
 import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
@@ -96,8 +104,9 @@ function canResubmit(failure: BitcoinSubmitFailure): boolean {
 // Undefined when they could not be checked, so the revoke sheet warns in general terms instead of saying nothing: a PRF
 // session a reload restored holds no imports to check. A password session never has a slot of this passkey (its imports
 // open with the password), and a passkey without a second PRF output has none either.
+// Without the switch walletSeedImport the block sheet stays as before: no lookup and no warning about imports.
 export async function importsOnlyThisPasskeyOpens(session: OpenPasskey | undefined): Promise<string[] | undefined> {
-  if (!session || session.password) return [];
+  if (!FeatureFlags.walletSeedImport || !session || session.password) return [];
   const imports = session.imports;
   if (!imports) return undefined;
   if (!imports.available || !session.slotCredentialId) return [];
@@ -126,13 +135,16 @@ export function attachImports(session: OpenPasskey, next: ImportedWallets | unde
   updateOpenPasskey(session, { imports: next });
   if (!previous || previous === next) return;
   const payments = storedPayments.get(previous);
-  if (!payments) {
-    previous.wipe();
+  if (payments) storedPayments.set(next, payments);
+  const inFlight = [...(payments?.values() ?? [])].flatMap((payment) =>
+    payment.kind === 'sending' ? [payment.settled] : [],
+  );
+  if (inFlight.length === 0) {
+    wipeImports(previous);
     return;
   }
-  storedPayments.set(next, payments);
-  const inFlight = [...payments.values()].flatMap((payment) => (payment.kind === 'sending' ? [payment.settled] : []));
-  void Promise.all(inFlight).then(() => previous.wipe());
+  // Until then they go with the new imports: a lock or sign-out meanwhile wipes them at once (wipeImports).
+  void Promise.all(inFlight).then(keepReplacedImports(next, previous));
 }
 
 // The texts that name the factor of the account: a password account never reads that its passkey cannot do something

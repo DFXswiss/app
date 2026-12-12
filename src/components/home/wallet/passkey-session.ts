@@ -49,6 +49,39 @@ declare global {
 let current: OpenPasskey | undefined;
 const listeners = new Set<() => void>();
 
+// Imported seeds that a password change replaced while a payment of theirs was still being sent (attachImports in
+// passkey-imports-sheet.tsx): they stay with the imports that replaced them, so the lock, the sign-out and a dropped
+// session wipe both at once, through wipeImports.
+interface Wipeable {
+  wipe(): void;
+}
+const replacedImports = new WeakMap<object, Set<Wipeable>>();
+
+// Keeps `previous` with `next` until the returned release runs; the release wipes it (once its payment settled).
+export function keepReplacedImports(next: object, previous: Wipeable): () => void {
+  let replaced = replacedImports.get(next);
+  if (!replaced) {
+    replaced = new Set();
+    replacedImports.set(next, replaced);
+  }
+  const own = replaced;
+  own.add(previous);
+  return () => {
+    if (own.delete(previous)) wipeImports(previous);
+  };
+}
+
+// Wipes imported seeds with every set they replaced that is still held.
+export function wipeImports(imports: Wipeable | undefined): void {
+  if (!imports) return;
+  imports.wipe();
+  const replaced = replacedImports.get(imports);
+  if (!replaced) return;
+  replacedImports.delete(imports);
+  for (const previous of replaced) wipeImports(previous);
+  replaced.clear();
+}
+
 export function getOpenPasskey(): OpenPasskey | undefined {
   return current;
 }

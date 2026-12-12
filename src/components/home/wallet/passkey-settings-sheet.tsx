@@ -202,14 +202,17 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
             <Chevron />
           </button>
         )}
-        <button className={row} disabled={props.busy} onClick={props.onImports}>
-          <Icon path={icons.imports} />
-          <span className={text}>
-            {t('Imported wallets')}
-            <small className={sub}>{t('Add an existing wallet with its recovery words')}</small>
-          </span>
-          <Chevron />
-        </button>
+        {/* Switch walletSeedImport: without it there is no entry, and the sheet cannot open. */}
+        {FeatureFlags.walletSeedImport && (
+          <button className={row} disabled={props.busy} onClick={props.onImports}>
+            <Icon path={icons.imports} />
+            <span className={text}>
+              {t('Imported wallets')}
+              <small className={sub}>{t('Add an existing wallet with its recovery words')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
         {props.onUltra && (
           <button className={row} aria-label={t('DFX Ultra')} disabled={props.busy} onClick={props.onUltra}>
             <Icon path={icons.ultra} />

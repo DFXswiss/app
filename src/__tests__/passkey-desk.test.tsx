@@ -3240,6 +3240,31 @@ describe('PasskeyDesk', () => {
     expect(await screen.findByRole('note')).toHaveTextContent('DFX could not check your imported wallets.');
   });
 
+  it('shows no imported wallets and checks none before a block while the switch walletSeedImport is off', async () => {
+    const original = FeatureFlags.walletSeedImport;
+    FeatureFlags.walletSeedImport = false;
+    try {
+      const imports = { available: true, list: jest.fn(), onlySlotOf: jest.fn(), wipe: jest.fn() };
+      open(ring(), { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
+      await renderDesk();
+      await click('Settings');
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).queryByRole('button', { name: /^Imported wallets/ })).not.toBeInTheDocument();
+      expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
+
+      // The block sheet is the one of before: no check, no note about imported wallets.
+      await click('Block passkey');
+      expect(screen.queryByText('Checking imported wallets…')).not.toBeInTheDocument();
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      expect(screen.getByRole('button', { name: 'Block' })).toBeEnabled();
+      expect(imports.onlySlotOf).not.toHaveBeenCalled();
+      expect(imports.list).not.toHaveBeenCalled();
+    } finally {
+      FeatureFlags.walletSeedImport = original;
+    }
+  });
+
   it('wipes the opened imports when the session ends', async () => {
     const imports = { available: false, wipe: jest.fn() };
     open(ring(), { imports: imports as unknown as OpenPasskey['imports'] });

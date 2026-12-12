@@ -124,6 +124,7 @@ describe('exactFeatureFlags', () => {
       walletBtcAmount: true,
       languageFromAccount: false,
       walletBitcoinCancel: false,
+      walletSeedImport: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -150,6 +151,7 @@ describe('checkedFeatureFlags', () => {
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      walletSeedImport: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -171,6 +173,7 @@ describe('checkedFeatureFlags', () => {
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      walletSeedImport: true,
     });
     expect(flags).not.toBe(config);
   });

@@ -52,13 +52,19 @@ jest.mock('@dfx.swiss/wallet', () => ({
   },
 }));
 
+import { FeatureFlags } from '../config/feature-flags';
 import PasskeyImportsSheet, {
   attachImports,
   btcToSats,
   importsOnlyThisPasskeyOpens,
   paymentsOf,
 } from '../components/home/wallet/passkey-imports-sheet';
-import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  getOpenPasskey,
+  setOpenPasskey,
+  wipeImports,
+  type OpenPasskey,
+} from '../components/home/wallet/passkey-session';
 
 const ABANDON = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
@@ -1107,6 +1113,14 @@ describe('helpers', () => {
       }),
     ).toEqual([]);
     expect(onlySlotOf).not.toHaveBeenCalled();
+    // Without the switch walletSeedImport there is nothing to check, also for a restored session.
+    const original = FeatureFlags.walletSeedImport;
+    FeatureFlags.walletSeedImport = false;
+    try {
+      expect(await importsOnlyThisPasskeyOpens({ token: 't', bitcoinNetwork: 'mainnet' })).toEqual([]);
+    } finally {
+      FeatureFlags.walletSeedImport = original;
+    }
   });
 
   it('moves the payments of replaced imports to the new ones and wipes the old ones once no payment is sent', async () => {
@@ -1131,6 +1145,18 @@ describe('helpers', () => {
     await act(async () => settle());
     expect(previousWipe).toHaveBeenCalledTimes(1);
     expect(next.wipe).not.toHaveBeenCalled();
+
+    // A lock while the payment is still sent wipes the replaced imports with the new ones at once.
+    const old = { wipe: jest.fn() };
+    const current = { ...open, imports: old as never };
+    setOpenPasskey(current);
+    paymentsOf(old).set('one', { kind: 'sending', review: {} as never, settled: new Promise<void>(() => undefined) });
+    const renewed = { wipe: jest.fn() };
+    attachImports(current, renewed as never);
+    expect(old.wipe).not.toHaveBeenCalled();
+    wipeImports(getOpenPasskey()?.imports);
+    expect(renewed.wipe).toHaveBeenCalledTimes(1);
+    expect(old.wipe).toHaveBeenCalledTimes(1);
     setOpenPasskey(undefined);
   });
 });
