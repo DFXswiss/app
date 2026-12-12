@@ -3392,6 +3392,22 @@ describe('ConnectPasskey offline after a reload', () => {
         expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
       });
 
+      // A lock removes the entry while the copy is read: neither the copy nor the password step of that entry shows.
+      it('asks for no password when a lock came while the copy was read', async () => {
+        mockUnreachable = false;
+        mockRestore.mockResolvedValue(LOCKED);
+        mockSeedState.mockResolvedValue(STATE);
+        mockUnlockFromDevice.mockRejectedValue(new TypeError('Failed to fetch'));
+        mockRestoreDisplay.mockImplementation(async () => {
+          mockRemovals += 1;
+          return { display: { ...DISPLAY }, entry: 'entry-token', end: 1_765_000_000_000 };
+        });
+        await renderReady();
+        expect(mockRestoreDisplay).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+      });
+
       it('shows the seed mismatch of the device key as before', async () => {
         mockUnreachable = false;
         mockRestore.mockResolvedValue(LOCKED);

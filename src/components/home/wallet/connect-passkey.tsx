@@ -457,7 +457,14 @@ export default function ConnectPasskey(
             endUnlessKept(result);
             return undefined;
           }
-          if (unreachable && offline && (await offline())) return undefined;
+          if (unreachable && offline) {
+            if (await offline()) return undefined;
+            // A lock or the end of the restore check while the kept copy was read ends the login here, as above.
+            if (stale()) {
+              endUnlessKept(result);
+              return undefined;
+            }
+          }
         }
         // Another tab took the wallet over meanwhile: the password is asked there, not here.
         if (!holdsWalletTab()) {
