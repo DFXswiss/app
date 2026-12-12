@@ -1,6 +1,6 @@
 /**
  * Passkey wallet portfolio against the real wallet-api: the total balance chart and the asset list of the desk
- * (switch `walletPortfolio`, on in dev.json and loc.json), end to end. The real frontend, wallet-api with its own
+ * (switch `walletPortfolio`, on in all environments), end to end. The real frontend, wallet-api with its own
  * Postgres, its sync service (job `portfolio`, which pre-computes balances, values and the value history), the asset
  * registry, the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.

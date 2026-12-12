@@ -13,6 +13,7 @@
   "walletCreateOnError": true,
   "walletReload": true,
   "walletTradePages": true,
+  "walletCustomFee": true,
   "walletBtcAmount": true,
   "languageFromAccount": true,
   "walletBitcoinCancel": true

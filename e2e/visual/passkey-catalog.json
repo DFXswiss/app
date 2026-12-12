@@ -1334,6 +1334,24 @@
       "description": "Check the payment (desktop)"
     },
     {
+      "id": "desk-send-review-custom",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-custom",
+      "description": "Review with the Custom fee and its field (switch walletCustomFee) (desktop)"
+    },
+    {
+      "id": "desk-send-review-custom-applied",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-custom-applied",
+      "description": "Review with an applied custom fee rate (switch walletCustomFee) (desktop)"
+    },
+    {
+      "id": "desk-send-review-custom-refused",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-custom-refused",
+      "description": "Review: wallet-api refuses the custom fee rate (switch walletCustomFee) (desktop)"
+    },
+    {
       "id": "desk-send-review-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-error",
@@ -1572,6 +1590,24 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review",
       "description": "Check the payment (phone)"
+    },
+    {
+      "id": "phone-send-review-custom",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-custom",
+      "description": "Review with the Custom fee and its field (switch walletCustomFee) (phone)"
+    },
+    {
+      "id": "phone-send-review-custom-applied",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-custom-applied",
+      "description": "Review with an applied custom fee rate (switch walletCustomFee) (phone)"
+    },
+    {
+      "id": "phone-send-review-custom-refused",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-custom-refused",
+      "description": "Review: wallet-api refuses the custom fee rate (switch walletCustomFee) (phone)"
     },
     {
       "id": "phone-send-review-error",
