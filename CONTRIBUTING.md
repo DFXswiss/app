@@ -244,8 +244,9 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `inviteKey` (one that starts while the invite of its link is still being handed to the API waits for the key; a
   failed registration lets it go on) and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
   the invite redeemed), and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
-  expired or unknown key is deleted). When it is off, the app sends neither request and keeps the invitation as
-  `walletInvitation` describes. `src/__tests__/app-handling-context.test.tsx`, `src/__tests__/wallet-context.test.tsx`,
+  expired or unknown key is deleted). When it is off, the app sends neither request, keeps the invitation as
+  `walletInvitation` describes and removes a `dfx.srv.inviteKey` an earlier start stored (a widget leaves the host
+  page's storage alone). `src/__tests__/app-handling-context.test.tsx`, `src/__tests__/wallet-context.test.tsx`,
   `src/__tests__/connect-mail-code.test.tsx`, `src/__tests__/connect-wrapper.test.tsx` and
   `src/__tests__/safe-storage.test.ts` test both positions.
 - `pwaAppShell`: when it is off, a page registers no service worker and leaves the viewport as it is, and it and the
@@ -1031,8 +1032,8 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, switch `walletPendingInvite`): only the
      random key the DFX API returns for the invitation it keeps until the first sign-in, never the invitation itself.
      Required, because the invitation must be found again from the link to the first sign-in, before any account
-     exists; the device deletes the key after the sign-in, and whether the invitation was redeemed is an answer of the
-     DFX API.
+     exists; the device deletes the key after the sign-in, and at the start while the switch is off, and whether the
+     invitation was redeemed is an answer of the DFX API.
    - The app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and
      `dfx-app-static`, switch `pwaAppShell`): the files of the app's own build only, never an API answer. Required,
      because the web app must start without internet.

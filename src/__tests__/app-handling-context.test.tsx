@@ -386,7 +386,7 @@ describe('AppHandlingContextProvider', () => {
         FeatureFlags.walletPendingInvite = pendingInvite;
       });
 
-      it('sends nothing to the DFX API and keeps the delivery record', async () => {
+      it('sends nothing to the DFX API, keeps the delivery record and removes a stored invite key', async () => {
         FeatureFlags.walletInvitation = true;
         localStorage.setItem(DELIVERED_INVITE_KEY, '["Partner"]');
         localStorage.setItem(INVITE_KEY_KEY, KEY);
@@ -398,6 +398,19 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.inviteKey).toBeUndefined();
         expect(ctx.invitePending).toBe(false);
         expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBe('["Partner"]');
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+      });
+
+      it('removes a stored invite key while walletInvitation is off', async () => {
+        FeatureFlags.walletInvitation = false;
+        FeatureFlags.walletPendingInvite = true;
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
+
+        await renderProvider();
+
+        expect(mockCall).not.toHaveBeenCalled();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
       });
 
       it('reads invite from the URL, stores it and strips it from the address bar while switched on', async () => {

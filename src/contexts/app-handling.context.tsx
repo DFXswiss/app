@@ -417,7 +417,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     if (props.params) return;
 
     // while the DFX API keeps the invite, what earlier versions kept of an invitation on the device is removed
+    // while it does not, a key a former start stored has no function any more and is removed
     if (isPendingInviteOn()) removeStoredInvite();
+    else removeInviteKey();
 
     const storedParams = storeQueryParams.get();
     if (!storedParams) return;
