@@ -563,7 +563,11 @@ test.describe('Auth area e2e', () => {
       completePersonalData: true,
     });
     await openScreen(page, '/buy', user.jwt);
-    const entriesBeforeLink = await page.evaluate(() => window.history.length);
+    // Marks the history entry the customer comes from, so the test can tell it from a later /buy entry.
+    const entriesBeforeLink = await page.evaluate(() => {
+      window.history.replaceState({ ...window.history.state, e2eOrigin: true }, '');
+      return window.history.length;
+    });
 
     // The requested blockchain is one of the session: no wallet page.
     await page.goto('/?mode=onramper&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=250&lang=en');
@@ -572,12 +576,19 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toHaveCount(0);
 
     // The skip replaced the entry of the link: the link added one history entry, not two, and Back returns to the
-    // /buy the customer came from instead of to a page that sends them forward again.
+    // marked /buy entry the customer came from, not to a page that sends them forward to another /buy entry.
     expect(await page.evaluate(() => window.history.length)).toBe(entriesBeforeLink + 1);
     await page.goBack();
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
-    await expect(buySpendAmount(page)).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toHaveCount(0);
+    await expect
+      .poll(
+        () =>
+          page
+            .evaluate(() => (window.history.state as { e2eOrigin?: boolean } | null)?.e2eOrigin === true)
+            .catch(() => false),
+        { timeout: 20000 },
+      )
+      .toBe(true);
+    expect(normPath(new URL(page.url()).pathname)).toBe('/buy');
 
     // Without a blockchain in the link the session's address is enough.
     await page.goto('/?mode=onramper&asset-in=CHF&amount-in=120&lang=en');
