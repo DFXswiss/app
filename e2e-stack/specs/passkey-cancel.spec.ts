@@ -17,7 +17,10 @@
  * (e2e-stack/specs/passkey-tx-links.spec.ts covers the links themselves). With the merged history of the DEV build
  * (`walletBusinessHistory`, wallet-api's `dfxHistory`), a tap on a payment of Outgoing payments opens its Bitcoin page
  * («Sent Bitcoin») under the same opaque id, and once that page is left, the payment's merged history row opens its
- * history entry («Sent»).
+ * history entry («Sent»). That hand-off lives only in the tab's memory: a page reload of /wallet/tx/<historyId> shows
+ * the merged history's entry of that id, not the Bitcoin page, which is accepted behaviour. So the cases reopen a
+ * payment through Outgoing payments to read wallet-api's answer again, and a confirmed payment, which leaves Outgoing
+ * payments, is checked on its merged entry after a reload.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -66,6 +69,19 @@ const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;
 function lastSegment(page: Page): string {
   const path = new URL(page.url()).pathname.replace(/\/$/, '');
   return decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
+}
+
+/**
+ * From the payment's page (Bitcoin page or merged entry, both have Back) to the home screen and back through the
+ * payment's row of Outgoing payments: the hand-off that opens the Bitcoin page with wallet-api's current answer. The
+ * account holds one payment; its cancelling replacement is not listed.
+ */
+async function reopenPayment(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expectDesk(page);
+  const row = page.getByTestId('passkey-outgoing').getByRole('listitem').first().getByRole('button').first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.click();
 }
 
 type Outbox = { txid: string; status: string; replaces_txid: string | null; amount: string; fee: string };
@@ -170,27 +186,33 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     const mempool = await mempoolTxids();
     expect(mempool).toContain(replacement.txid);
     expect(mempool).not.toContain(txid);
-    // The transaction page has no Reload data: it reloaded wallet-api's answer after the submit, and a page reload
-    // reads it again until the sync service has seen the replacement.
+    // The transaction page has no Reload data: it reloaded wallet-api's answer after the submit. The visitor reopens the
+    // payment from the home screen, which reads wallet-api's answer again, until the sync service has seen the
+    // replacement. (A page reload of /wallet/tx/<historyId> would show the merged history's entry of that id, not the
+    // Bitcoin page: the hand-off of Outgoing payments lives only in this tab's memory.)
     await expect(async () => {
-      await page.reload();
+      await reopenPayment(page);
       await expect(page.getByTestId('passkey-cancellation')).toContainText(
         'A cancellation of this payment is being sent. It waits for confirmation.',
         { timeout: 10_000 },
       );
     }).toPass({ timeout: 90_000 });
 
-    // Once a block holds the replacement, the payment is replaced and its page says so with the refund.
+    // Once a block holds the replacement, the payment is replaced: Outgoing payments still lists it («Cancelled»), and
+    // its page says so with the refund.
     await mineBlocks(1);
     await waitFor(
       'the payment to be replaced',
       () => outbox(accountId),
       (rows) => rows[0]?.status === 'replaced' && rows[1]?.status === 'confirmed',
     );
-    await page.reload();
-    await expect(page.getByTestId('passkey-cancellation')).toContainText('This payment was cancelled.', {
-      timeout: 60_000,
-    });
+    await expect(async () => {
+      await reopenPayment(page);
+      await expect(page.getByTestId('passkey-cancellation')).toContainText('This payment was cancelled.', {
+        timeout: 10_000,
+      });
+    }).toPass({ timeout: 90_000 });
+    expect(lastSegment(page)).toMatch(HISTORY_ID);
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
   });
 
@@ -312,12 +334,20 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
       () => outbox(accountId),
       (rows) => rows[0]?.status === 'confirmed',
     );
-    // The page has loaded wallet-api's answer (the Status of the confirmed payment) before nothing is asserted.
-    await page.reload();
-    await expect(page.getByText('Status', { exact: true }).locator('xpath=following-sibling::dd')).toContainText(
-      /^Confirmed/,
-      { timeout: 60_000 },
-    );
+    // A confirmed payment leaves Outgoing payments, so the visitor reaches it through its history entry: a reload of
+    // /wallet/tx/<historyId> shows the merged history's entry of that id («Sent», Completed once the sync service has
+    // read the block), which offers no Cancel payment. The page has loaded wallet-api's answer before nothing is
+    // asserted.
+    const status = page.getByText('Status', { exact: true }).locator('xpath=following-sibling::dd');
+    await expect(async () => {
+      await page.reload();
+      await expect(page.getByRole('heading', { level: 1, name: 'Sent', exact: true })).toBeVisible({ timeout: 10_000 });
+      await expect(status).toHaveText('Completed', { timeout: 10_000 });
+    }).toPass({ timeout: 90_000 });
+    expect(lastSegment(page)).toMatch(HISTORY_ID);
+    await expect(
+      page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
   });
 });
