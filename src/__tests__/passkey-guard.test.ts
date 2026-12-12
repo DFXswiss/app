@@ -390,6 +390,44 @@ describe('passkey wallet guards', () => {
         uninstall();
       });
 
+      // Another tab's restore of the same entry would open the wallet beside this view, and this view's idle lock would
+      // then remove the entry that tab uses: the view holds the tab like an open wallet.
+      it('keeps the claim of the tab while the view shows, and gives it back when the view ends', async () => {
+        const { guard, offline } = loadWithOffline();
+        const uninstall = guard.installWalletGuards();
+        // The restore that found wallet-api unreachable claimed the tab, showed the view and ended.
+        await guard.claimWalletTab();
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
+        guard.releaseWalletTab();
+        expect(guard.holdsWalletTab()).toBe(true);
+        expect(mockTabLocks[0].release).not.toHaveBeenCalled();
+        // Sign out or the idle lock end the view: the tab goes back.
+        offline.dropWalletDisplay();
+        expect(guard.holdsWalletTab()).toBe(false);
+        expect(mockTabLocks[0].release).toHaveBeenCalledTimes(1);
+        uninstall();
+      });
+
+      it("ends the view when another tab takes the wallet over, without touching the entry that tab uses", async () => {
+        const { guard, offline, lock, session: store } = loadWithOffline();
+        const uninstall = guard.installWalletGuards();
+        await guard.claimWalletTab();
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
+        guard.releaseWalletTab();
+        const forget = jest.spyOn(lock, 'lockOfflineView');
+        mockTabLocks[0].lost.forEach((lost) => lost());
+        expect(offline.getWalletDisplay()).toBeUndefined();
+        expect(lock.getWalletLockReason()).toBe('other-tab');
+        expect(guard.holdsWalletTab()).toBe(false);
+        // Its idle lock stops: it can no longer remove the entry the other tab opened.
+        expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+        expect(forget).not.toHaveBeenCalled();
+        expect(store.getOpenPasskey()).toBeUndefined();
+        // No release: the other tab holds the lock now.
+        expect(mockTabLocks[0].release).not.toHaveBeenCalled();
+        uninstall();
+      });
+
       it('stops it when the copy is dropped or the guards are uninstalled', () => {
         const { guard, offline } = loadWithOffline();
         const uninstall = guard.installWalletGuards();

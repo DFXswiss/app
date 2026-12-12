@@ -1,6 +1,6 @@
 import { IdleLock, TabLock } from '@dfx.swiss/wallet';
-import { lockOfflineView, lockOpenPasskey, type WalletLockReason } from './passkey-lock';
-import { getWalletDisplay, subscribeWalletDisplay } from './passkey-offline';
+import { lockOfflineView, lockOpenPasskey, setWalletLockReason, type WalletLockReason } from './passkey-lock';
+import { dropWalletDisplay, getWalletDisplay, subscribeWalletDisplay } from './passkey-offline';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 
@@ -75,6 +75,11 @@ function walletTab(): TabLock {
     tab = new TabLock();
     tab.onLost(() => {
       claimed = false;
+      // The offline view of a kept wallet ends without touching its entry: the other tab uses that entry now.
+      if (restoredView()) {
+        dropWalletDisplay();
+        setWalletLockReason('other-tab');
+      }
       lockWallet('other-tab');
     });
   }
@@ -116,8 +121,16 @@ export function releaseWalletTab(): void {
   releaseUnusedWalletTab();
 }
 
+// The offline view of a kept wallet shows (switch walletOfflineView): a restore found wallet-api unreachable and shows
+// the display copy of the kept entry without an open session.
+function restoredView(): boolean {
+  return getOpenPasskey() === undefined && getWalletDisplay()?.entry !== undefined;
+}
+
+// The offline view of a kept wallet holds the tab like an open wallet: another tab's restore of the same entry shows
+// "Your wallet is open in another tab." instead of opening it beside the view, and its "Use here" ends the view here.
 function releaseUnusedWalletTab(): void {
-  if (ceremonies > 0 || getOpenPasskey() || !claimed) return;
+  if (ceremonies > 0 || getOpenPasskey() || restoredView() || !claimed) return;
   claimed = false;
   walletTab().release();
 }
@@ -138,12 +151,14 @@ export function installWalletGuards(): () => void {
   let idle: IdleLock | undefined;
   let offlineIdle: IdleLock | undefined;
   const syncOffline = (): void => {
-    const restored = getOpenPasskey() === undefined && getWalletDisplay()?.entry !== undefined;
+    const restored = restoredView();
     if (restored && !offlineIdle) {
       offlineIdle = new IdleLock({ delay: WALLET_IDLE_MS, onIdle: () => lockOfflineView('idle') });
     } else if (!restored && offlineIdle) {
       offlineIdle.stop();
       offlineIdle = undefined;
+      // The view ended: its claim of the tab goes back unless a ceremony or an open wallet holds it.
+      releaseUnusedWalletTab();
     }
   };
   const sync = (): void => {
