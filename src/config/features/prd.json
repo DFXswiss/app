@@ -19,6 +19,7 @@
   "languageFromAccount": false,
   "walletBitcoinCancel": false,
   "walletDataCentral": false,
+  "walletOpaqueTxIds": false,
   "lastPasskeyWarning": false,
   "walletPendingInvite": false,
   "staffHardwareKey": false,

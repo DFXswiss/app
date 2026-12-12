@@ -20,7 +20,8 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate:
 let mockParams: { txid?: string } = {};
 // The page the form shows on: /login by default; the wallet-page cases set a /wallet path.
 let mockPathname = '/login';
-// The history state of the page: Cancel payment of the home screen hands `{ cancel: true }` to the transaction page.
+// The history state of the page: Cancel payment of the home screen hands `{ cancel: true }` to the transaction page, a
+// tap on a payment of Outgoing payments `{ payment: true }`.
 let mockState: unknown = null;
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
@@ -32,21 +33,26 @@ jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
   __esModule: true,
   // Like the real page, it reads startCancel once, when it mounts.
   default: function MockTxDetail({
-    txid,
+    id,
     onBack,
+    onUnknown,
     startCancel,
   }: {
-    txid: string;
+    id: string;
     onBack: () => void;
+    onUnknown: () => void;
     startCancel?: boolean;
   }) {
     const started = jest.requireActual('react').useRef(startCancel);
     return (
       <div data-testid="tx-detail">
-        {txid}
+        {id}
         {started.current ? ' start-cancel' : ''}
         <button type="button" onClick={onBack}>
           tx-back
+        </button>
+        <button type="button" onClick={onUnknown}>
+          tx-unknown
         </button>
       </div>
     );
@@ -348,6 +354,16 @@ describe('ConnectPasskey', () => {
       time: '2026-12-01T10:30:00.000Z',
       legs: [{ assetId: 'bitcoin:BTC', amount: '0.1', direction: 'in' }],
     };
+    // wallet-api's opaque historyId of a Bitcoin payment (opaque links): GET /v1/wallet/history/:id resolves it too,
+    // also for a payment that is still in the mempool.
+    const OPAQUE = 'h-AZMALQAAcACAAAAAAKGy_w';
+    const sent = {
+      id: OPAQUE,
+      kind: 'send',
+      state: 'pending',
+      time: '2026-12-01T11:00:00.000Z',
+      legs: [{ assetId: 'bitcoin:BTC', amount: '0.05', direction: 'out' }],
+    };
     let getHistoryEntry: jest.Mock;
     let flags: { history: boolean; cancel: boolean };
 
@@ -356,9 +372,11 @@ describe('ConnectPasskey', () => {
       FeatureFlags.walletBusinessHistory = true;
       FeatureFlags.walletBitcoinCancel = true;
       mockRealBusinessDetail = true;
-      getHistoryEntry = jest.fn((id: string) =>
-        id === received.id ? Promise.resolve(received) : Promise.reject(NOT_FOUND),
-      );
+      getHistoryEntry = jest.fn((id: string) => {
+        if (id === received.id) return Promise.resolve(received);
+        if (id === OPAQUE) return Promise.resolve(sent);
+        return Promise.reject(NOT_FOUND);
+      });
       mockUseWalletApi.mockReturnValue({
         getHistory: jest.fn(),
         getHistoryEntry,
@@ -404,6 +422,56 @@ describe('ConnectPasskey', () => {
       act(() => setOpenPasskey(session()));
       expect(screen.getByTestId('tx-detail')).toHaveTextContent(`${TXID} start-cancel`);
       expect(getHistoryEntry).not.toHaveBeenCalled();
+    });
+
+    it('opens the payment page of an Outgoing payment whose opaque id the history resolves, without asking it', async () => {
+      mockParams = { txid: OPAQUE };
+      mockPathname = `/wallet/tx/${OPAQUE}`;
+      mockState = { payment: true };
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent(OPAQUE);
+      expect(screen.getByTestId('tx-detail')).not.toHaveTextContent('start-cancel');
+      expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${OPAQUE}`, { replace: true, state: null });
+      expect(mockState).toBeNull();
+      // The hand-off left the history entry; the payment page stays, still without the history's entry of the id.
+      act(() => setOpenPasskey(session()));
+      await act(async () => undefined);
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent(OPAQUE);
+      expect(getHistoryEntry).not.toHaveBeenCalled();
+    });
+
+    it('forgets the payment of the hand-off once its page is left, so its history row opens the history entry', async () => {
+      mockParams = { txid: OPAQUE };
+      mockPathname = `/wallet/tx/${OPAQUE}`;
+      mockState = { payment: true };
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent(OPAQUE);
+      // Back on the wallet home: ConnectPasskey stays mounted, the route has no id any more.
+      mockParams = {};
+      mockPathname = '/wallet';
+      act(() => setOpenPasskey(session()));
+      await act(async () => undefined);
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+      // The payment's row of the merged history opens the same id without a hand-off: its history entry.
+      mockParams = { txid: OPAQUE };
+      mockPathname = `/wallet/tx/${OPAQUE}`;
+      act(() => setOpenPasskey(session()));
+      await act(async () => undefined);
+      expect(getHistoryEntry).toHaveBeenCalledWith(OPAQUE);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent');
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+    });
+
+    it('shows the history entry of the same opaque id without the hand-off of Outgoing payments', async () => {
+      mockParams = { txid: OPAQUE };
+      mockPathname = `/wallet/tx/${OPAQUE}`;
+      renderPasskey();
+      await act(async () => undefined);
+      expect(getHistoryEntry).toHaveBeenCalledWith(OPAQUE);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent');
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     });
 
     it('shows a history entry on its own page', async () => {
@@ -551,6 +619,11 @@ describe('ConnectPasskey', () => {
     mockNavigate.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'business-back' }));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+    // A link the Bitcoin page does not open (an old txid link under opaque links) is replaced by the wallet home, so
+    // it leaves no transaction page in the browser history.
+    mockNavigate.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'tx-unknown' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true });
   });
 
   it('shows preparing with Close while the platform check is open', async () => {
