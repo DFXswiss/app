@@ -919,6 +919,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
 4. The places the device keeps, each required for the reason given, with exactly the content named and nothing more
    (a pull request that keeps more, keeps it longer or in another form, or uses a place for another function, is
    rejected):
+
    - The reload without signing in again ([Reload of the passkey wallet](#reload-of-the-passkey-wallet), switch
      `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
      `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,
@@ -961,11 +962,12 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
 5. The wallet works offline with the last state it received from wallet-api, as a display cache only: one entry for
    the open wallet in the IndexedDB store `dfx-wallet`, with exactly what the wallet shows from wallet-api answers and
    the time of that sync; no key, seed, session token or input of the user. Offline it shows that state read-only with
-   a visible line "Zuletzt synchronisiert am <date time>" in every language of the app, and nothing can be changed or
-   sent. wallet-api stays the only source of truth: every successful sync replaces the entry, and it is deleted on
-   logout and lock and whenever the lock rules or the end of the reload entry close the wallet, so a locked wallet
-   shows nothing. It exists only while the wallet is open on this device.
+   a visible line `Zuletzt synchronisiert am <date and time>` in every language of the app, and nothing can be
+   changed or sent. wallet-api stays the only source of truth: every successful sync replaces the entry, and it is
+   deleted on logout and lock and whenever the lock rules or the end of the reload entry close the wallet, so a locked
+   wallet shows nothing. It exists only while the wallet is open on this device.
 6. Not required, so removed from the device:
+
    - the archived copies of the earlier app's passkey entries (`<credential key>.legacy-<timestamp>`): no function
      reads them; the archive is no longer written and the existing copies are deleted;
    - the names of watch-only wallets (`dfx.wallet.labels.v1`) and the display currency (`dfx.wallet.currency`): they
@@ -979,6 +981,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    Each removal, and the display cache of item 5, comes with its pull request and feature switch; until the switch is
    on in an environment, the old place stays there as a known violation, and no pull request adds another one. The pull
    requests:
+
    - archive, names and currency: #1930 (switch `walletDataCentral`), on DFXswiss/wallet-api#145 (switches
      `walletSettings`, `walletNames`) and DFXswiss/packages#334;
    - language: #1927 (switch `languageFromAccount`);
