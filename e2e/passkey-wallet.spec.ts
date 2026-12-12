@@ -51,6 +51,13 @@ test.describe.configure({ mode: 'parallel' });
 
 installPasskeySpecHooks();
 
+// A primary button of the wallet shell: the wallet accent while enabled (src/wallet-design.css), its own
+// `disabled:bg-dfxGray-400 disabled:text-dfxGray-800` while disabled, so a disabled one never looks enabled.
+async function expectPrimaryLook(button: Locator, enabled: boolean): Promise<void> {
+  await expect(button).toHaveCSS('background-color', enabled ? 'rgb(30, 110, 247)' : 'rgb(234, 236, 240)');
+  await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(101, 114, 138)');
+}
+
 // The voluntary self-check (M-22) on the shown words, with one shot per state under `<prefix>-check…`. Zero bytes as
 // the random source make it repeatable: it asks positions 1, 2 and 3, and the choices for position 1 are words 4, 3,
 // 2 and 1 in this order. A first run makes one wrong choice (the end names it), a second run is right at once. Each
@@ -546,6 +553,7 @@ test.describe('Passkey wallet', () => {
       await expect(amount.getByText('bcrt1qw508…7kygt080', { exact: true })).toBeVisible();
       await expect(amount.getByLabel('Amount (sats)')).toHaveValue('');
       await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+      await expectPrimaryLook(amount.getByRole('button', { name: 'Continue', exact: true }), false);
       await expect(amount.getByText(/CHF|≈/)).toHaveCount(0);
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-empty'), amount);
     });
@@ -561,6 +569,7 @@ test.describe('Passkey wallet', () => {
       const input = amount.getByLabel('Amount (sats)');
       await input.fill('15000');
       await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+      await expectPrimaryLook(amount.getByRole('button', { name: 'Continue', exact: true }), true);
       await input.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-amount'), amount);
     });
@@ -883,12 +892,14 @@ test.describe('Passkey wallet', () => {
     const reveal = dialog.getByRole('button', { name: 'Show recovery phrase' });
     await expect(dialog.getByTestId('passkey-recovery-warnings')).toBeVisible();
     await expect(reveal).toBeDisabled();
+    await expectPrimaryLook(reveal, false);
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-desk-recovery-warnings.png', { fullPage: true });
     const boxes = dialog.getByRole('checkbox');
     await expect(boxes).toHaveCount(6);
     for (let index = 0; index < 6; index++) await boxes.nth(index).check();
     await expect(reveal).toBeEnabled();
+    await expectPrimaryLook(reveal, true);
     await expect(page).toHaveScreenshot('passkey-desk-recovery-confirmed.png', { fullPage: true });
     await reveal.click();
     await expect(page.getByTestId('passkey-recovery-reminder')).toBeVisible();

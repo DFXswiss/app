@@ -1186,7 +1186,7 @@ export default function PasskeyDesk({
           type="button"
           disabled={busy || submissionPending}
           onClick={() => startDfx(current, 'page')}
-          className="min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-dfxGray-500"
+          className="min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-dfxGray-500 disabled:text-dfxGray-800"
         >
           {t('Try again')}
         </button>
