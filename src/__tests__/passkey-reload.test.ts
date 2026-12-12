@@ -64,6 +64,7 @@ import {
   RELOAD_VERSION,
   RESTORE_CHECK_MS,
   forgetOpenPasskey,
+  forgetRestoredEntry,
   installReloadPersistence,
   keepOpenPasskey,
   keepWalletDisplay,
@@ -1319,13 +1320,13 @@ describe('passkey-reload', () => {
       const changed = (key: string | null) => window.dispatchEvent(new StorageEvent('storage', { key }));
       installReloadPersistence()();
       installReloadPersistence();
-      showWalletDisplay({ entry: 'entry-token', display: copy() });
+      showWalletDisplay({ entry: 'entry-token', end: 1, display: copy() });
       changed('dfx.srv.language');
       expect(getWalletDisplay()).toBeDefined();
       changed(RELOAD_MARKER);
       expect(getWalletDisplay()).toBeUndefined();
       // localStorage.clear() in another tab names no key.
-      showWalletDisplay({ entry: 'entry-token', display: copy() });
+      showWalletDisplay({ entry: 'entry-token', end: 1, display: copy() });
       changed(null);
       expect(getWalletDisplay()).toBeUndefined();
       // The copy of a session open in this tab stays: its own lock and the tab claim end it.
@@ -1336,10 +1337,63 @@ describe('passkey-reload', () => {
       // Uninstalled, the persistence follows no other tab.
       installReloadPersistence()();
       setOpenPasskey(undefined);
-      showWalletDisplay({ entry: 'entry-token', display: copy() });
+      showWalletDisplay({ entry: 'entry-token', end: 1, display: copy() });
       changed(RELOAD_MARKER);
       expect(getWalletDisplay()).toBeDefined();
       installReloadPersistence();
+    });
+
+    // The lock of the offline view of a kept wallet (lockOfflineView) with the entry and the end restoreWalletDisplay read.
+    describe('forgetRestoredEntry', () => {
+      // The state of a page that loaded with a kept entry and its copy and opened nothing (the offline view): the entry,
+      // the copy and the marker are there, and this page kept no session itself.
+      async function restoredState(): Promise<{ session: OpenPasskey; end: number }> {
+        const session = await keptSession();
+        await keepWalletDisplay(session, copy());
+        const entry = stored() as Record<string, unknown> & { expiresAt: number };
+        const marker = window.localStorage.getItem(RELOAD_MARKER) as string;
+        await forgetOpenPasskey();
+        mockStoreData.set(ENTRY, entry);
+        mockStoreData.set(DISPLAY, copy());
+        window.localStorage.setItem(RELOAD_MARKER, marker);
+        mockLogout.mockClear();
+        return { session, end: entry.expiresAt };
+      }
+
+      it('clears the marker at once, so a reload right after opens nothing, also when the queued removal fails', async () => {
+        const { session, end } = await restoredState();
+        // The queued removal fails: the entry stays in the store.
+        mockStore.delete.mockRejectedValueOnce(new Error('store'));
+        const removal = forgetRestoredEntry(session.token, end);
+        // At once, before the queue runs.
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        await removal;
+        expect(stored()).toBeDefined();
+        // The next load does not open an entry without its marker; it removes it and ends its session.
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(stored()).toBeUndefined();
+        expect(storedDisplay()).toBeUndefined();
+        expect(mockLogout).toHaveBeenCalledWith(session.token);
+      });
+
+      it('removes the entry and its copy and ends its session', async () => {
+        const { session, end } = await restoredState();
+        await forgetRestoredEntry(session.token, end);
+        expect(stored()).toBeUndefined();
+        expect(storedDisplay()).toBeUndefined();
+        expect(mockLogout).toHaveBeenCalledWith(session.token);
+      });
+
+      it("leaves the marker another tab set meanwhile, and that tab's entry", async () => {
+        const { session, end } = await restoredState();
+        // Another tab signed in: its entry and its marker replaced this one.
+        const other = { ...(stored() as Record<string, unknown>), token: 'other-tab', expiresAt: end + 1000 };
+        mockStoreData.set(ENTRY, other);
+        window.localStorage.setItem(RELOAD_MARKER, String(end + 1000));
+        await forgetRestoredEntry(session.token, end);
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(end + 1000));
+        expect(stored()?.token).toBe('other-tab');
+      });
     });
 
     describe('restoreWalletDisplay', () => {
@@ -1350,7 +1404,11 @@ describe('passkey-reload', () => {
         expect(await restoreOpenPasskey()).toBeUndefined();
         expect(restoreWasUnreachable()).toBe(true);
         // With the token of the entry it was read from, so its lock removes only that entry.
-        expect(await restoreWalletDisplay()).toEqual({ display: copy(), entry: session.token });
+        expect(await restoreWalletDisplay()).toEqual({
+          display: copy(),
+          entry: session.token,
+          end: stored()?.expiresAt,
+        });
         // The entry and its copy stay for the next load.
         expect(stored()).toBeDefined();
       });
@@ -1365,8 +1423,11 @@ describe('passkey-reload', () => {
         };
         await keepOpenPasskey(session);
         expect(stored()?.password).toBe(true);
+        // Its copy is not kept on the device at all.
         await keepWalletDisplay(session, copy());
-        expect(storedDisplay()).toBeDefined();
+        expect(storedDisplay()).toBeUndefined();
+        // A copy that is there anyway (an earlier build) is not read either.
+        mockStoreData.set(DISPLAY, copy());
         const passwordWallet = FeatureFlags.passwordWallet;
         for (const on of [true, false]) {
           FeatureFlags.passwordWallet = on;
@@ -1394,7 +1455,11 @@ describe('passkey-reload', () => {
         FeatureFlags.walletReload = false;
         expect(await restoreWalletDisplay()).toBeUndefined();
         FeatureFlags.walletReload = true;
-        expect(await restoreWalletDisplay()).toEqual({ display: copy(), entry: session.token });
+        expect(await restoreWalletDisplay()).toEqual({
+          display: copy(),
+          entry: session.token,
+          end: stored()?.expiresAt,
+        });
 
         const marker = window.localStorage.getItem(RELOAD_MARKER) as string;
         window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1));

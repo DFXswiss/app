@@ -114,10 +114,11 @@ export function useOnline(): boolean {
 
 // The display copy in this tab's memory: of the open session (`token`), or the one a restore found on the device while
 // wallet-api could not be reached (no session is open; `entry` is the token of the reload entry it was read from, kept
-// in memory only, so its lock removes only that entry).
+// in memory only, so its lock removes only that entry, and `end` is when that entry ends, the value of its reload
+// marker, so its lock clears the marker at once).
 export type ShownDisplay =
-  | { token: string; entry?: undefined; display: WalletDisplay }
-  | { token?: undefined; entry: string; display: WalletDisplay };
+  | { token: string; entry?: undefined; end?: undefined; display: WalletDisplay }
+  | { token?: undefined; entry: string; end: number; display: WalletDisplay };
 
 let shown: ShownDisplay | undefined;
 const listeners = new Set<() => void>();

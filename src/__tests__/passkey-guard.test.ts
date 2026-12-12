@@ -363,11 +363,11 @@ describe('passkey wallet guards', () => {
       it('runs the idle lock while the copy shows and locks with the reason idle when it fires', () => {
         const { guard, offline, lock } = loadWithOffline();
         const uninstall = guard.installWalletGuards();
-        offline.showWalletDisplay({ entry: 'entry-token', display });
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
         expect(mockIdleLocks).toHaveLength(1);
         expect(mockIdleLocks[0].options.delay).toBe(guard.WALLET_IDLE_MS);
         // Another copy of the same kind starts no second lock.
-        offline.showWalletDisplay({ entry: 'entry-token', display: { ...display, syncedAt: 2 } });
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display: { ...display, syncedAt: 2 } });
         expect(mockIdleLocks).toHaveLength(1);
 
         mockIdleLocks[0].options.onIdle();
@@ -380,7 +380,7 @@ describe('passkey wallet guards', () => {
       it('stops it when a session opens, and runs none for the copy of an open session', () => {
         const { guard, offline, session: store } = loadWithOffline();
         const uninstall = guard.installWalletGuards();
-        offline.showWalletDisplay({ entry: 'entry-token', display });
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
         store.setOpenPasskey(session());
         expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
         // The session's own idle lock runs; its copy (with its token) starts no second one.
@@ -393,10 +393,10 @@ describe('passkey wallet guards', () => {
       it('stops it when the copy is dropped or the guards are uninstalled', () => {
         const { guard, offline } = loadWithOffline();
         const uninstall = guard.installWalletGuards();
-        offline.showWalletDisplay({ entry: 'entry-token', display });
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
         offline.dropWalletDisplay();
         expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
-        offline.showWalletDisplay({ entry: 'entry-token', display });
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
         uninstall();
         expect(mockIdleLocks[1].stop).toHaveBeenCalledTimes(1);
       });

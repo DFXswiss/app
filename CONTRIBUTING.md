@@ -265,13 +265,13 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   never opens the wallet loads nothing of it. When it is on, the desk keeps the state it showed after each successful
   load from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), and while
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
-  sends nothing; the offline view of a kept wallet locks after the idle time like an open wallet, removes only the
-  entry it was read from, ends when another tab signs out, and a password wallet gets none. It has no route and no
-  backend request of its own. `src/__tests__/passkey-offline.test.tsx` (the desk and the copy in memory) and
-  `src/__tests__/passkey-reload.test.ts` (the copy on the device) test both positions,
-  `src/__tests__/connect-passkey.test.tsx` the offline view after a restore, `src/__tests__/passkey-guard.test.ts` and
-  `src/__tests__/passkey-lock.test.ts` its lock, and `e2e-stack/specs/passkey-offline.spec.ts` and
-  `e2e-stack/specs/passkey-reload.spec.ts` (DEV build) test it on.
+  sends nothing; the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
+  reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet gets none
+  and keeps no copy on the device. It has no route and no backend request of its own.
+  `src/__tests__/passkey-offline.test.tsx` (the desk and the copy in memory) and `src/__tests__/passkey-reload.test.ts`
+  (the copy on the device) test both positions, `src/__tests__/connect-passkey.test.tsx` the offline view after a
+  restore, `src/__tests__/passkey-guard.test.ts` and `src/__tests__/passkey-lock.test.ts` its lock, and
+  `e2e-stack/specs/passkey-offline.spec.ts` and `e2e-stack/specs/passkey-reload.spec.ts` (DEV build) test it on.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
   on, the language is the `lang` link parameter of the current visit when the app offers it, else the language of the
   signed-in DFX account, else the browser's. A choice while signed in updates the account (`PUT /v2/user`) and applies;

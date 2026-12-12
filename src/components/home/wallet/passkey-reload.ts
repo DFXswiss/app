@@ -374,6 +374,9 @@ function dropEntry(): Promise<void> {
 // while it is written removes what was written.
 export function keepWalletDisplay(session: OpenPasskey, display: WalletDisplay): Promise<void> {
   if (!FeatureFlags.walletReload || !FeatureFlags.walletOfflineView) return queue;
+  // A password wallet gets no offline view after a reload (restoreWalletDisplay), so its copy is not kept on the device;
+  // the copy in memory of its open desk stays.
+  if (session.password) return queue;
   if (session.token !== keptToken || display.accountId !== session.accountId) return queue;
   return enqueue(async () => {
     if (keptToken !== session.token || readMarker() === undefined) return;
@@ -396,7 +399,9 @@ export function restoreWasUnreachable(): boolean {
 // has not ended, and only when the copy is of the entry's account. A password wallet gets none: it opens only with its
 // password step or the data key "Keep the wallet unlocked" kept, and both need wallet-api (the seed state, the
 // ciphertext of the seed), so offline its copy would show what a locked wallet must not.
-export async function restoreWalletDisplay(): Promise<{ display: WalletDisplay; entry: string } | undefined> {
+export async function restoreWalletDisplay(): Promise<
+  { display: WalletDisplay; entry: string; end: number } | undefined
+> {
   if (!FeatureFlags.walletReload || !FeatureFlags.walletOfflineView) return undefined;
   await queue;
   const end = readMarker();
@@ -407,11 +412,20 @@ export async function restoreWalletDisplay(): Promise<{ display: WalletDisplay; 
     if (!isRecord(entry) || entry.expiresAt <= Date.now() || entry.password) return undefined;
     const display = await store.get(DISPLAY_NAMESPACE, DISPLAY_ENTRY);
     return isWalletDisplay(display) && display.accountId === entry.accountId
-      ? { display, entry: entry.token }
+      ? { display, entry: entry.token, end: entry.expiresAt }
       : undefined;
   } catch {
     return undefined;
   }
+}
+
+// The lock of the offline view of a kept wallet (lockOfflineView): its reload marker goes at once, not in the queue,
+// while it is still the marker of that entry (`end`), so a reload right after it opens nothing, also when the queued
+// removal never runs (restoreOpenPasskey does not open an entry without its marker); a marker another tab set meanwhile
+// stays. Then that entry, its copy and its session go, as for any lock of one session.
+export function forgetRestoredEntry(token: string, end: number): Promise<void> {
+  if (readMarker() === end) writeMarker(undefined);
+  return forgetOpenPasskey(token);
 }
 
 // A change of the reload marker in another tab of this browser (a sign-out or lock there removes it, a sign-in there

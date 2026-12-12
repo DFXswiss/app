@@ -10,8 +10,10 @@ jest.mock('../components/home/wallet/passkey-portfolio', () => ({
 import { lastUnshownErrorCode, passkeyErrorMessage } from '../components/home/wallet/passkey-error-text';
 
 const mockForgetOpenPasskey = jest.fn();
+const mockForgetRestoredEntry = jest.fn();
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   forgetOpenPasskey: (token?: string) => mockForgetOpenPasskey(token),
+  forgetRestoredEntry: (token: string, end: number) => mockForgetRestoredEntry(token, end),
 }));
 
 import {
@@ -165,17 +167,19 @@ describe('lockOfflineView', () => {
 
   beforeEach(() => {
     mockForgetOpenPasskey.mockClear();
+    mockForgetRestoredEntry.mockClear();
     setOpenPasskey(undefined);
     setWalletLockReason(undefined);
     dropWalletDisplay();
   });
 
-  it('drops the copy, shows the reason and removes only the entry the copy was read from', () => {
-    showWalletDisplay({ entry: 'entry-token', display });
+  it('drops the copy, shows the reason and removes only the entry the copy was read from, with its marker', () => {
+    showWalletDisplay({ entry: 'entry-token', end: 1234, display });
     lockOfflineView('idle');
     expect(getWalletDisplay()).toBeUndefined();
     expect(getWalletLockReason()).toBe('idle');
-    expect(mockForgetOpenPasskey).toHaveBeenCalledWith('entry-token');
+    expect(mockForgetRestoredEntry).toHaveBeenCalledWith('entry-token', 1234);
+    expect(mockForgetOpenPasskey).not.toHaveBeenCalled();
   });
 
   it('does nothing without such a view, also beside the copy of an open session', () => {
@@ -185,6 +189,6 @@ describe('lockOfflineView', () => {
     lockOfflineView('signed-out');
     expect(getWalletDisplay()?.token).toBe('open-token');
     expect(getWalletLockReason()).toBeUndefined();
-    expect(mockForgetOpenPasskey).not.toHaveBeenCalled();
+    expect(mockForgetRestoredEntry).not.toHaveBeenCalled();
   });
 });

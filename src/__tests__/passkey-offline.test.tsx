@@ -231,7 +231,7 @@ describe('passkey-offline', () => {
   });
 
   it('keeps the copy a restore found while no session is open, until one opens', () => {
-    showWalletDisplay({ entry: 'entry-token', display: display() });
+    showWalletDisplay({ entry: 'entry-token', end: 1, display: display() });
     setOpenPasskey(undefined);
     expect(getWalletDisplay()?.display).toEqual(display());
     setOpenPasskey({ token: 't', bitcoinNetwork: 'regtest' });
@@ -245,7 +245,7 @@ describe('passkey-offline', () => {
     const first = installWalletDisplay();
     expect(installWalletDisplay()).toBe(first);
     first();
-    showWalletDisplay({ entry: 'entry-token', display: display() });
+    showWalletDisplay({ entry: 'entry-token', end: 1, display: display() });
     setOpenPasskey({ token: 't', bitcoinNetwork: 'regtest' });
     expect(getWalletDisplay()).toBeDefined();
     installWalletDisplay();
