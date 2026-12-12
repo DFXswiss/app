@@ -881,6 +881,41 @@ The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For
 existing buy and sell flows and the orders of the EUR and CHF balances may use the DFX API (the exception below); swap,
 KYC, and other banking are not part of it.
 
+### The device never stores wallet data
+
+**Every wallet datum lives in the database of wallet-api; the device is only the frontend and the private-key manager,
+never a storage location.** This is binding, decided by the owner on 2026-12-12:
+
+> zwingend alles zentral in die api datenbank, das gerät ist immer nur frontend und nur priv key manager, niemals
+> storage
+
+1. Every wallet datum is stored centrally in the database of wallet-api: balances, history, addresses, the wallet list,
+   wallet names and labels, transaction notes, the settings of the wallet (for example its display currency), and
+   every such datum added later. The passkey wallet (this app and `@dfx.swiss/wallet` as the app uses it) reads it
+   from wallet-api and writes it to wallet-api.
+2. The device is only the frontend (rendering, collecting the user's intent, showing what wallet-api returns) and the
+   manager of the private keys. It stores no wallet datum: not in `localStorage`, `sessionStorage`, IndexedDB, a
+   cookie, Cache Storage or a service worker, and in no other store that outlives the page.
+3. The existing exception stays: the seed and the private keys stay on the device and never leave it; wallet-api holds
+   of them only ciphertexts made on the device, without the key to them (see
+   [Where the logic lives](#where-the-logic-lives)).
+4. Whether the device may keep anything beyond the frontend and the keys is open for the owner's decision, and nobody
+   else decides it. Among these places: the wallet-api session token of a reload and the end time of its entry, the DFX
+   session of the wallet, key material encrypted on the device (the words of a reload, the data key of "Keep the wallet
+   unlocked"), the list of the passkeys of this browser and the archived copies of the earlier app's passkey entries,
+   the stored invitation and the record of delivered invitations, the language of the app, and the app-shell cache of
+   [Installable app](#installable-app). Pull request #1920 lists every such place. Until the owner decides, they stay
+   as they are, and no pull request adds another one.
+5. The wallet data the device stores today are known violations: the names of watch-only wallets
+   (`passkey-wallet-labels.ts`, `localStorage` key `dfx.wallet.labels.v1`) and the display currency of the wallet
+   (`passkey-price.ts`, `localStorage` key `dfx.wallet.currency`). They may stay until wallet-api stores them; a pull
+   request that changes them other than by moving them to wallet-api declares that as a deviation. A pull request that
+   stores a new wallet datum on the device is incomplete: instead, it states in its body what wallet-api must store
+   and which endpoint reads and writes it, as [Where the logic lives](#where-the-logic-lives) asks for logic.
+6. Where another section of this file or a document of wallet-api says that the client keeps a wallet datum on the
+   device (for example the names of watch-only wallets in the wallet-api README, section "Wallets"), this rule comes
+   first and that text is out of date.
+
 ### Wallet client rule
 
 **The passkey wallet talks to wallet-api only.** This is binding and comes before the other sections of this file.
