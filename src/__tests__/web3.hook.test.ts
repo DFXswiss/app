@@ -20,14 +20,7 @@ jest.mock('@dfx.swiss/react', () => ({
   },
 }));
 
-jest.mock('web3', () => {
-  const MockWeb3: any = jest.fn();
-  MockWeb3.utils = jest.requireActual('web3').utils;
-  return MockWeb3;
-});
-
 import { Blockchain } from '@dfx.swiss/react';
-import Web3 from 'web3';
 import { MetaMaskChainInterface, useWeb3 } from '../hooks/web3.hook';
 
 interface ChainCase {
@@ -164,14 +157,6 @@ const chains: ChainCase[] = [
 ];
 
 describe('useWeb3', () => {
-  beforeEach(() => {
-    // constructing Web3 throws, like with a conflicting injected wallet provider; only the static utils are usable
-    // (set per test, because resetMocks clears mock implementations before each test)
-    (Web3 as unknown as jest.Mock).mockImplementation(() => {
-      throw new TypeError("'get' on proxy: property 'on' is a read-only and non-configurable data property");
-    });
-  });
-
   describe.each(chains)('$blockchain', ({ blockchain, chainId, chain }: ChainCase) => {
     it('should map the chain id both ways', () => {
       const { result } = renderHook(() => useWeb3());
@@ -210,12 +195,22 @@ describe('useWeb3', () => {
     });
   });
 
-  it('should not construct Web3 to convert a chain id', () => {
-    const { result } = renderHook(() => useWeb3());
+  it('should not touch the injected wallet to convert a chain id', () => {
+    // a conflicting wallet extension may inject a provider proxy that throws on access
+    Object.defineProperty(window, 'ethereum', {
+      configurable: true,
+      get: () => {
+        throw new TypeError("'get' on proxy: property 'on' is a read-only and non-configurable data property");
+      },
+    });
 
-    expect(result.current.toChainHex(Blockchain.ETHEREUM)).toBe('0x1');
-    expect(Web3).not.toHaveBeenCalled();
-    expect(() => new (Web3 as any)()).toThrow('read-only and non-configurable');
+    try {
+      const { result } = renderHook(() => useWeb3());
+
+      expect(result.current.toChainHex(Blockchain.ETHEREUM)).toBe('0x1');
+    } finally {
+      delete (window as any).ethereum;
+    }
   });
 
   it('should keep the same interface across renders', () => {

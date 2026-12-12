@@ -165,7 +165,6 @@ import { WalletConnectionError as TronConnectionError } from '@tronweb3/tronwall
 import { createRef } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { UserRejectedRequestError } from 'viem';
-import Web3 from 'web3';
 import ConnectMetaMask from '../components/home/wallet/connect-metamask';
 import ConnectPhantom from '../components/home/wallet/connect-phantom';
 import ConnectTronLinkTrx from '../components/home/wallet/connect-tronlink-trx';
@@ -207,7 +206,7 @@ async function expectCancelled() {
 
 async function expectFailed(message: string) {
   expect(await screen.findByText('Connection failed!')).toBeInTheDocument();
-  // web3 appends the data of a failure on new lines, which the default matcher would collapse
+  // the data of a failure is appended on new lines, as web3 did, which the default matcher would collapse
   const normalizer = getDefaultNormalizer({ collapseWhitespace: false, trim: false });
   expect(screen.getByText(message, { normalizer })).toBeInTheDocument();
   await waitFor(() => expect(mockReportClientError).toHaveBeenCalledTimes(1));
@@ -245,15 +244,15 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-describe('MetaMask and other injected EVM wallets (through web3)', () => {
+describe('MetaMask and other injected EVM wallets', () => {
   // How an injected wallet rejects: a plain object, not an Error, carrying the EIP-1193 code and often data.
-  // web3 turns such an object into a new Error with the data appended to the message and drops the code.
+  // The app turns such an object into a new Error with the data appended to the message and without the code, as
+  // web3 did, except for a rejection by the user, which keeps its code.
   function rejection(code: number, message: string, data?: unknown) {
     return data === undefined ? { code, message } : { code, message, data };
   }
 
   let provider: { request: jest.Mock; on: jest.Mock; isMetaMask: boolean };
-  let givenProvider: unknown;
 
   function answer(method: string, handler: () => Promise<unknown>) {
     const previous = provider.request.getMockImplementation();
@@ -278,15 +277,10 @@ describe('MetaMask and other injected EVM wallets (through web3)', () => {
     });
 
     (window as any).ethereum = provider;
-    // its keccak rejects the Uint8Array of jsdom, and the address is checksummed already
-    jest.spyOn(Web3.utils, 'toChecksumAddress').mockImplementation((address: string) => address);
-    givenProvider = (Web3 as any).givenProvider;
-    (Web3 as any).givenProvider = provider;
   });
 
   afterEach(() => {
     delete (window as any).ethereum;
-    (Web3 as any).givenProvider = givenProvider;
   });
 
   it.each([

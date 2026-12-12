@@ -10,7 +10,7 @@
  * SQL factory instead.
  */
 
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
 import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
@@ -141,20 +141,57 @@ async function recordForeignRequests(page: Page): Promise<string[]> {
 }
 
 /**
- * Wait until the app has left a loading spinner (best-effort) and pathname is stable.
- *
- * `pendingQuote`: the page shows a payment with a quote. PaymentLinkProvider then waits for the payment with
- * GET /v1/lnurlp/wait/<payment> (payment-link.context.tsx, waitPayment), which the API holds open for up to 60 s, so
- * networkidle cannot come before that hold ends, which uses up a test's default 60 s timeout. Such a page waits for its
- * load event instead.
+ * The long polls of a pending payment: the API holds each up to 60 s until the payment changes
+ * (`/lnurlp/wait/` of src/contexts/payment-link.context.tsx, `paymentLink/payment/wait` of
+ * src/contexts/payment-link-pos.context.tsx), and the app asks again at once. While a payment is
+ * pending one of them is always open, so `networkidle` never comes before the API ends it.
  */
-async function waitForPublicPath(
-  page: Page,
-  expectedPath: string,
-  timeout = 20000,
-  { pendingQuote = false }: { pendingQuote?: boolean } = {},
-): Promise<void> {
-  await page.waitForLoadState(pendingQuote ? 'load' : 'networkidle');
+const LONG_POLLS = ['/lnurlp/wait/', '/paymentLink/payment/wait'];
+
+interface PageRequests {
+  open: Set<Request>;
+  /** When the last of these requests started or ended. */
+  lastChange: number;
+}
+
+const pageRequests = new WeakMap<Page, PageRequests>();
+
+/** Follows the requests of the page from its first one on, apart from the long polls. */
+function trackRequests(page: Page): void {
+  const requests: PageRequests = { open: new Set(), lastChange: Date.now() };
+  const isLongPoll = (request: Request) => LONG_POLLS.some((path) => request.url().includes(path));
+  page.on('request', (request) => {
+    if (isLongPoll(request)) return;
+    requests.open.add(request);
+    requests.lastChange = Date.now();
+  });
+  const settle = (request: Request) => {
+    if (requests.open.delete(request)) requests.lastChange = Date.now();
+  };
+  page.on('requestfinished', settle);
+  page.on('requestfailed', settle);
+  pageRequests.set(page, requests);
+}
+
+test.beforeEach(({ page }) => trackRequests(page));
+
+/**
+ * `networkidle` without the long polls: the page has loaded, and for 500 ms no other request was
+ * open, started or ended. A page this file did not track waits for `networkidle` itself.
+ */
+async function waitForNetworkQuiet(page: Page): Promise<void> {
+  const requests = pageRequests.get(page);
+  if (!requests) return page.waitForLoadState('networkidle');
+
+  await page.waitForLoadState('load');
+  while (requests.open.size > 0 || Date.now() - requests.lastChange < 500) {
+    await page.waitForTimeout(100);
+  }
+}
+
+/** Wait until the app has left a loading spinner (best-effort) and pathname is stable. */
+async function waitForPublicPath(page: Page, expectedPath: string, timeout = 20000): Promise<void> {
+  await waitForNetworkQuiet(page);
   const spinner = page.locator('[role="status"], .animate-spin').first();
   if ((await spinner.count()) > 0) {
     await spinner.waitFor({ state: 'detached', timeout: 15000 }).catch(() => {
@@ -395,7 +432,7 @@ test.describe('Payment links: EVM payment to the own address of the quote', () =
     const link = await payableLink('pl-p2a', ['OpenCryptoPay', 'PayToAddress']);
 
     await page.goto(`/pl?lightning=${encodeURIComponent(link.lightning)}`);
-    await waitForPublicPath(page, '/pl', undefined, { pendingQuote: true });
+    await waitForPublicPath(page, '/pl');
 
     const details = page.waitForResponse(
       (response) => response.url().includes('/v1/lnurlp/cb/') && response.url().includes('method=Ethereum'),
@@ -1128,7 +1165,7 @@ test.describe('Payment links / routes / invoice', () => {
       (response) => response.url().includes('/paymentLink/payment') && response.request().method() === 'GET',
     );
     await page.goto(`/pl?routeId=${pl.routeId}&externalId=${encodeURIComponent(externalId)}&amount=22&currency=CHF`);
-    await waitForPublicPath(page, '/pl', undefined, { pendingQuote: true });
+    await waitForPublicPath(page, '/pl');
 
     // The answer this case is about, not any refusal: PaymentLinkService.createPayRequest finds the
     // link and its pending payment and builds a quote with the Lightning BTC amount it requires
@@ -1173,7 +1210,7 @@ test.describe('Payment links / routes / invoice', () => {
       (response) => response.url().includes('/lnurlp/') && response.request().method() === 'GET',
     );
     await page.goto(`/pl?lightning=${encodeURIComponent(dto.lnurl)}`);
-    await waitForPublicPath(page, '/pl', undefined, { pendingQuote: true });
+    await waitForPublicPath(page, '/pl');
 
     // GET /lnurlp/:id of a payment link answers with the quote of its pending payment.
     const payResponse = await payRequest;

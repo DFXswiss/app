@@ -1961,7 +1961,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/compliance.spec.ts` covers that.
 - **The wallet rejection unit test answers for the wallets and their SDKs.**
   `src/__tests__/connect-wallet-rejection.test.tsx` renders the real connect components, wallet hooks,
-  `ConnectBase` and `ConnectError` with the real web3 and viem (its mock installs Node's `TextEncoder` and
+  `ConnectBase` and `ConnectError` with the real viem (its mock installs Node's `TextEncoder` and
   `TextDecoder` from `util` on the jsdom global, which has none), but replaces the injected EIP-1193 provider
   with an object that rejects the way an injected wallet does, `@wagmi/core` with functions that throw the real
   viem `UserRejectedRequestError` with a fixed connected account and one WalletConnect connector, the wagmi
@@ -1970,13 +1970,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `AssetType` and `Blockchain` values, translation, styled controls, `SignHint` and the client-error reporter
   are replaced as well; the app's web3 hook has a fixed chain mapping, the Solana and
   Tron hooks are empty, `ethers.encodeBase58` returns a placeholder, device detection and the Tron wallet and
-  in-app detection are fixed, `global.fetch` rejects the WalletConnect wallet list, `console.warn` is silenced,
-  and web3's address checksum, which jsdom's `Uint8Array` breaks, returns the address unchanged. A green run
+  in-app detection are fixed, `global.fetch` rejects the WalletConnect wallet list and `console.warn` is
+  silenced. A green run
   proves that a cancel shaped that way shows and reports nothing and goes back to the wallet selection, and that
   other failures on the same paths are still shown and reported. It does not prove that a real wallet,
   extension or app rejects with exactly that shape or code, that the real reporter sends the report, that the
   wallet list loads, that a real WalletConnect connector or session is used, the chain mapping, the signature
-  encoding, the wallet and mobile detection, the SDK's enum values, that the checksum is computed, that viem
+  encoding, the wallet and mobile detection, the SDK's enum values, that viem
   encodes and decodes with the browser's own `TextEncoder` and `TextDecoder` as it does with Node's, or that a
   real login completes.
 - **The wallet cancel full-stack cases replace the wallet extensions with injected wallets.**
@@ -2079,22 +2079,30 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   something went wrong" and with no client-error report. It does not prove the API's real answers, a real
   wallet connection, or anything beyond how these three screens render.
 - **The MetaMask rejection hook test replaces the injected provider.**
-  `src/hooks/wallets/__tests__/metamask-rejection.hook.test.ts` runs `useMetaMask` against the real web3 with
-  an in-memory EIP-1193 provider (and a legacy `sendAsync` provider) that answers or rejects each method, and
-  replaces web3's address checksum, which jsdom's `Uint8Array` breaks, the app's web3 hook with a fixed chain
-  mapping, device detection, and `@dfx.swiss/react` with copies of its `AssetType` and `Blockchain` values. A green run proves that web3 keeps the EIP-1193 code of a rejection that is not
-  an Error, while other failures keep the message web3 builds for them. It does not prove that a real wallet
-  rejects with that shape, the chain mapping, the SDK's enum values, that the checksum is computed, or that a transaction reaches a
-  chain.
-- **The MetaMask calls hook test replaces web3 and the injected provider.**
-  `src/hooks/wallets/__tests__/metamask-calls.hook.test.ts` runs `useMetaMask` against a hand-written web3
-  object, an in-memory `window.ethereum`, a replaced `timeout`, `window.location`, `navigator.userAgent` and
-  device detection, the app's web3 hook with a placeholder chain mapping, `@dfx.swiss/react` with copies of its
-  `AssetType` and `Blockchain` values, and a `setTimeout` that fires at once
-  so the two-minute status poll ends immediately. A green run proves which web3 and wallet calls the hook makes
-  and how it treats their answers. It does not prove that web3 or a real wallet behaves like those objects, the
-  chain mapping, the SDK's enum values, the real poll timing, the detection of a wallet app by its user agent, or that a page reload
-  happens.
+  `src/hooks/wallets/__tests__/metamask-rejection.hook.test.ts` runs `useMetaMask` with the real
+  `injected-rpc.ts` and viem against an in-memory EIP-1193 provider (and a legacy `sendAsync` provider) that
+  answers or rejects each method, and replaces the app's web3 hook with a fixed chain mapping, device detection,
+  and `@dfx.swiss/react` with copies of its `AssetType` and `Blockchain` values. A green run proves that a
+  rejection by the user keeps its EIP-1193 code although it is not an Error, while other failures keep the
+  message web3 built for them. It does not prove that a real wallet rejects with that shape, the chain mapping,
+  the SDK's enum values, or that a transaction reaches a chain.
+- **The MetaMask calls hook test replaces the injected provider.**
+  `src/hooks/wallets/__tests__/metamask-calls.hook.test.ts` runs `useMetaMask` with the real `injected-rpc.ts`
+  and viem against an in-memory `window.ethereum` with fixed answers (accounts, chain, balance, token calls,
+  signatures and a mined receipt), a replaced `timeout`, `window.location`, `navigator.userAgent` and device
+  detection, the app's web3 hook with a placeholder chain mapping, `@dfx.swiss/react` with copies of its
+  `AssetType` and `Blockchain` values, and a `setTimeout` that fires at once so the two-minute status poll ends
+  immediately. A green run proves which requests the wallet receives, with which parameters, and how the hook
+  treats their answers. It does not prove that a real wallet answers like that object, the chain mapping, the
+  SDK's enum values, the real poll timing, the detection of a wallet app by its user agent, or that a page
+  reload happens.
+- **The injected wallet request test replaces the injected provider.**
+  `src/hooks/wallets/__tests__/injected-rpc.test.ts` runs the requests of `injected-rpc.ts` with the real viem
+  against in-memory EIP-1193 and legacy `sendAsync`/`send` providers with fixed answers and failures, and a
+  `setTimeout` that fires at once so the receipt poll ends immediately. A green run proves the requests and
+  parameters the wallet receives (the ones web3 1.x sent), how results are formatted and how failures are passed
+  on. It does not prove that a real wallet answers like those objects, that a transaction reaches a chain, or the
+  real poll timing.
 - **The Solana wallet hook test replaces the wallet adapters and the Solana hook.**
   `src/hooks/wallets/__tests__/solana-wallets.hook.test.ts` runs `usePhantom` and `useTrustSol` against
   hand-written Phantom and Trust adapter objects that answer or reject `connect`, `signMessage` and
