@@ -114,7 +114,10 @@ export function runScope({ change = () => {}, event = 'pull_request', base = 'de
   return { status: result.status, mode: values.mode, files: values.files, out: result.stdout + result.stderr };
 }
 
-const edit = (file, content = 'changed\n') => (dir) => write(dir, file, content);
+const edit =
+  (file, content = 'changed\n') =>
+  (dir) =>
+    write(dir, file, content);
 const remove = (file) => (dir) => fs.rmSync(path.join(dir, file));
 const both =
   (...changes) =>
@@ -140,22 +143,38 @@ export const CASES = [
     mode: 'changed',
     files: 'src/b.ts',
   },
-  { name: 'tsconfig.json alone runs the whole suite (no longer mode none)', change: edit('tsconfig.json'), mode: 'full' },
+  {
+    name: 'tsconfig.json alone runs the whole suite (no longer mode none)',
+    change: edit('tsconfig.json'),
+    mode: 'full',
+  },
   {
     name: 'tsconfig.json with a source change runs the whole suite',
     change: both(edit('src/a.ts'), edit('tsconfig.json')),
     mode: 'full',
   },
-  { name: 'a file under public/ (read by Jest tests) runs the whole suite', change: edit('public/_headers'), mode: 'full' },
+  {
+    name: 'a file under public/ (read by Jest tests) runs the whole suite',
+    change: edit('public/_headers'),
+    mode: 'full',
+  },
   { name: 'a new file at an unmapped path runs the whole suite', change: edit('new-config.js'), mode: 'full' },
   { name: 'a script under scripts/ runs the whole suite', change: edit('scripts/checks/x.mjs'), mode: 'full' },
-  { name: 'a Markdown file outside the root and docs/ runs the whole suite', change: edit('scripts/README.md'), mode: 'full' },
+  {
+    name: 'a Markdown file outside the root and docs/ runs the whole suite',
+    change: edit('scripts/README.md'),
+    mode: 'full',
+  },
   { name: 'a workflow runs the whole suite', change: edit('.github/workflows/visual.yml'), mode: 'full' },
   { name: 'pr.yml runs the whole suite', change: edit('.github/workflows/pr.yml'), mode: 'full' },
   { name: 'package.json runs the whole suite', change: edit('package.json'), mode: 'full' },
   { name: 'a build script runs the whole suite', change: edit('scripts/build.sh'), mode: 'full' },
   { name: 'src/setupTests.ts runs the whole suite', change: edit('src/setupTests.ts'), mode: 'full' },
-  { name: 'a shared Jest mock under src/__mocks__/ runs the whole suite', change: edit('src/__mocks__/m.ts'), mode: 'full' },
+  {
+    name: 'a shared Jest mock under src/__mocks__/ runs the whole suite',
+    change: edit('src/__mocks__/m.ts'),
+    mode: 'full',
+  },
   { name: 'a deleted source file runs the whole suite', change: remove('src/b.ts'), mode: 'full' },
   { name: 'a renamed source file runs the whole suite', change: rename('src/b.ts', 'src/c.ts'), mode: 'full' },
   {
@@ -173,9 +192,19 @@ export const CASES = [
     mode: 'none',
   },
   { name: 'a deleted docs file alone runs no Jest test', change: remove('docs/guide.md'), mode: 'none' },
-  { name: 'a path that only starts like e2e-stack/ runs the whole suite', change: edit('e2e-stackx/a.ts'), mode: 'full' },
+  {
+    name: 'a path that only starts like e2e-stack/ runs the whole suite',
+    change: edit('e2e-stackx/a.ts'),
+    mode: 'full',
+  },
   { name: 'a push runs the whole suite', change: edit('src/a.ts'), event: 'push', base: '', mode: 'full' },
-  { name: 'a dispatch without base runs the whole suite', change: edit('src/a.ts'), event: 'workflow_dispatch', base: '', mode: 'full' },
+  {
+    name: 'a dispatch without base runs the whole suite',
+    change: edit('src/a.ts'),
+    event: 'workflow_dispatch',
+    base: '',
+    mode: 'full',
+  },
   {
     name: 'a dispatch with base runs the related tests',
     change: edit('src/a.ts'),
@@ -236,8 +265,12 @@ export const MUTATIONS = [
     "if (( rc == 0 )); then\n  echo 'Full run: a changed path contains characters",
     "if false; then\n  echo 'Full run: a changed path contains characters",
   ],
-  ['the rename split of the change list', 'diff_all=$(git diff --no-renames --name-only', 'diff_all=$(git diff -M --name-only'],
-  ["the base main", 'if [[ "$BASE" == \'main\' ]]; then', 'if false; then'],
+  [
+    'the rename split of the change list',
+    'diff_all=$(git diff --no-renames --name-only',
+    'diff_all=$(git diff -M --name-only',
+  ],
+  ['the base main', 'if [[ "$BASE" == \'main\' ]]; then', 'if false; then'],
   ['the events other than a pull request', 'if [[ "$EVENT_NAME" != \'pull_request\' ]]; then', 'if false; then'],
 ];
 
@@ -254,7 +287,8 @@ test('mutation proof: removing or narrowing any rule of the scope makes a case f
 
 // The paths the scope maps to "no Jest test" must stay unread by Jest: a file under src/ or functions/ whose line reads
 // a file (fs, a path join, __dirname, ROOT) and names e2e/, e2e-stack/, docs/ or a Markdown file fails.
-const READ_LINE = /readFileSync|readdirSync|existsSync|statSync|copyFileSync|createReadStream|__dirname|\bROOT\b|path\.join|\bjoin\(/;
+const READ_LINE =
+  /readFileSync|readdirSync|existsSync|statSync|copyFileSync|createReadStream|__dirname|\bROOT\b|path\.join|\bjoin\(/;
 const NO_JEST_NAME = /['"`/](?:e2e|e2e-stack|docs)['"`/]|\.md['"`]/;
 export function readsNoJestPath(text) {
   return text
@@ -271,7 +305,8 @@ test('no file under src/ or functions/ reads a path the scope maps to no Jest te
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
       else if (/\.(?:[cm]?[jt]sx?)$/.test(entry.name)) {
-        for (const hit of readsNoJestPath(fs.readFileSync(full, 'utf8'))) found.push(`${path.relative(root.pathname, full)}:${hit}`);
+        for (const hit of readsNoJestPath(fs.readFileSync(full, 'utf8')))
+          found.push(`${path.relative(root.pathname, full)}:${hit}`);
       }
     }
   };
@@ -286,6 +321,6 @@ test('the scan finds a read of a no-Jest path', () => {
   assert.equal(readsNoJestPath("const t = readFileSync(join(__dirname, '../../e2e-stack/x.json'));").length, 1);
   assert.equal(readsNoJestPath("const t = fs.readFileSync(path.join(ROOT, 'CONTRIBUTING.md'), 'utf8');").length, 1);
   assert.equal(readsNoJestPath("const t = readFileSync(join(ROOT, 'docs', 'a.txt'));").length, 1);
-  assert.equal(readsNoJestPath("// see e2e-stack/specs/auth.spec.ts, read with readFileSync").length, 0);
+  assert.equal(readsNoJestPath('// see e2e-stack/specs/auth.spec.ts, read with readFileSync').length, 0);
   assert.equal(readsNoJestPath("const t = readFileSync(join(__dirname, '../../public/index.html'));").length, 0);
 });

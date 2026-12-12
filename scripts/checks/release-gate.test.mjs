@@ -1,8 +1,8 @@
 // The release gate into main (.github/workflows/release-gate-main.yml; CONTRIBUTING.md, "Test and review protocol"):
-// its script runs here in bash, with the real jq and a stub `gh` that answers from fixtures and records every request.
-// The cases prove what passes and what fails closed; MUTATIONS removes each condition of the script in turn and checks
-// that a case fails, so no condition can go without a test noticing. Its job condition, permissions, triggers and its
-// place in the CI start rule are checked in ci-start-rule.test.mjs.
+// the scripts of its two jobs run here in bash, with the real jq and a stub `gh` that answers from fixtures and records
+// every request. The cases prove what passes and what fails closed; MUTATIONS removes or widens each condition of the
+// scripts in turn and checks that a case fails, so no condition can go without a test noticing. Its job conditions,
+// permissions, triggers, concurrency and its place in the CI start rule are checked in ci-start-rule.test.mjs.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -13,6 +13,7 @@ import { parse } from 'yaml';
 
 const root = new URL('../../', import.meta.url);
 const GATE_YML = fs.readFileSync(new URL('.github/workflows/release-gate-main.yml', root), 'utf8');
+export const resolveScript = (text = GATE_YML) => parse(text).jobs.resolve.steps[0].run;
 export const gateScript = (text = GATE_YML) => parse(text).jobs.evaluate.steps[0].run;
 
 const REPO = 'DFXswiss/app';
@@ -20,7 +21,10 @@ const PR = 1863;
 const HEAD = 'c'.repeat(40);
 const OLD = 'd'.repeat(40);
 const CONTEXT = 'Release gate (main)';
+const CREATED = '2026-12-12T10:00:00Z';
+const EDITED = '2026-12-12T10:05:00Z';
 export const HEAVY = ['full-stack-e2e.yml', 'visual.yml', 'codeql.yml', 'pr-review-bot.yml', 'handbook-check.yaml'];
+const LIST = `repos/${REPO}/pulls?state=open&base=main&per_page=100`;
 
 // The stub: `gh api [-X POST] [-f k=v ...] [--paginate] <path>`. Every request goes to $GH_LOG; a GET answers the file
 // of its path in $GH_FIXTURES (`<key>.fail` answers an error), and a path without a file answers 404.
@@ -49,7 +53,17 @@ const keyOf = (target) => target.replace(/[^A-Za-z0-9]/g, '_');
 
 export const record = (kind, result = 'pass', head = HEAD) =>
   `<!-- A38-RELEASE-RECORD:v1 {"kind":"${kind}","head":"${head}","result":"${result}"} -->`;
-const comment = (login, body, type = 'User') => ({ user: { login, type }, body });
+const comment = (login, body, extra = {}) => ({
+  user: { login, type: 'User' },
+  body,
+  created_at: CREATED,
+  updated_at: CREATED,
+  performed_via_github_app: null,
+  ...extra,
+});
+const bot = (login) => ({ user: { login, type: 'Bot' } });
+const viaApp = { performed_via_github_app: { slug: 'dfx-agent' } };
+const edited = { updated_at: EDITED };
 const run = (id, extra = {}) => ({
   id,
   head_sha: HEAD,
@@ -58,6 +72,7 @@ const run = (id, extra = {}) => ({
   head_repository: { full_name: REPO },
   ...extra,
 });
+const job = (name, conclusion = 'success') => ({ name, conclusion });
 
 // A world in which the gate passes; each case changes one part.
 export function passingWorld() {
@@ -65,19 +80,34 @@ export function passingWorld() {
     list: [{ number: PR, head: { ref: 'staging', repo: { full_name: REPO } } }],
     pull: { state: 'open', base: { ref: 'main' }, head: { ref: 'staging', sha: HEAD, repo: { full_name: REPO } } },
     runs: Object.fromEntries(HEAVY.map((file, index) => [file, [run(100 + index)]])),
-    jobs: { 100: [{ name: `Full-stack E2E (app ${HEAD})`, conclusion: 'success' }] },
+    jobs: {
+      100: [job('Resolve heads'), job('Shard 1'), job(`Full-stack E2E (app ${HEAD})`)],
+      101: [job('Visual shard 1/10'), job('Visual regression')],
+      102: [job('Analyze (actions)'), job('Analyze (javascript-typescript)')],
+      103: [job('review')],
+      104: [job('Build handbook image + container smoke')],
+    },
     comments: [
       comment('alice', `The release review of ${HEAD} found no defect.\n${record('release-review')}`),
       comment('bob', `Cloudflare security review, complete.\n${record('cloudflare-security-review')}`),
       comment('carol', 'Looks fine to me.'),
     ],
-    permissions: { alice: 'write', bob: 'admin', carol: 'read', dave: 'read', erin: 'maintain', ghost: 'none' },
+    permissions: {
+      alice: 'write',
+      bob: 'admin',
+      carol: 'read',
+      erin: 'maintain',
+      frank: 'write',
+      ghost: 'none',
+      'dfx-agent[bot]': 'none',
+    },
+    recorders: '["alice", "bob", "carol", "erin"]',
     fail: [],
   };
 }
 
-// Runs the script in a world; returns the exit status, the statuses it set and the requests it made.
-export function runGate(world, { pr = '', script = gateScript() } = {}) {
+// Runs a script of the gate in a world; returns the exit status, the statuses it set, its requests and its outputs.
+export function runScript(script, world, env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-gate-'));
   const bin = path.join(dir, 'bin');
   const fixtures = path.join(dir, 'fixtures');
@@ -85,34 +115,39 @@ export function runGate(world, { pr = '', script = gateScript() } = {}) {
   fs.mkdirSync(fixtures);
   fs.writeFileSync(path.join(bin, 'gh'), STUB_GH, { mode: 0o755 });
   const put = (target, value) => fs.writeFileSync(path.join(fixtures, keyOf(target)), JSON.stringify(value));
-  put(`repos/${REPO}/pulls?state=open&base=main&per_page=100`, world.list);
+  put(LIST, world.list);
   put(`repos/${REPO}/pulls/${PR}`, world.pull);
   const head = world.pull.head.sha;
   for (const file of HEAVY) {
-    put(`repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&status=success&per_page=100`, {
-      workflow_runs: world.runs[file] ?? [],
-    });
+    put(
+      `repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&status=success&per_page=100`,
+      { workflow_runs: world.runs[file] ?? [] },
+    );
   }
-  for (const [id, jobs] of Object.entries(world.jobs)) put(`repos/${REPO}/actions/runs/${id}/jobs?per_page=100`, { jobs });
+  for (const [id, jobs] of Object.entries(world.jobs)) {
+    put(`repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100`, { total_count: jobs.length, jobs });
+  }
   put(`repos/${REPO}/issues/${PR}/comments?per_page=100`, world.comments);
   for (const [login, permission] of Object.entries(world.permissions)) {
     put(`repos/${REPO}/collaborators/${login}/permission`, { permission, role_name: permission });
   }
   for (const target of world.fail) fs.writeFileSync(path.join(fixtures, `${keyOf(target)}.fail`), '');
   const log = path.join(dir, 'log');
+  const output = path.join(dir, 'output');
   fs.writeFileSync(log, '');
-  const result = spawnSync('bash', ['-c', script], {
-    encoding: 'utf8',
-    env: {
-      PATH: `${bin}:${process.env.PATH}`,
-      HOME: dir,
-      GH_LOG: log,
-      GH_FIXTURES: fixtures,
-      REPO,
-      PR: pr,
-      RUN_URL: 'https://github.com/DFXswiss/app/actions/runs/1',
-    },
-  });
+  fs.writeFileSync(output, '');
+  const vars = {
+    PATH: `${bin}:${process.env.PATH}`,
+    HOME: dir,
+    GH_LOG: log,
+    GH_FIXTURES: fixtures,
+    GITHUB_OUTPUT: output,
+    REPO,
+    RUN_URL: 'https://github.com/DFXswiss/app/actions/runs/1',
+    ...env,
+  };
+  for (const [key, value] of Object.entries(vars)) if (value === undefined) delete vars[key];
+  const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: vars });
   const requests = fs
     .readFileSync(log, 'utf8')
     .split('\n')
@@ -129,9 +164,13 @@ export function runGate(world, { pr = '', script = gateScript() } = {}) {
       );
       return { sha: target.replace(/^repos\/[^/]+\/[^/]+\/statuses\//, ''), ...values };
     });
+  const outputs = fs.readFileSync(output, 'utf8');
   fs.rmSync(dir, { recursive: true, force: true });
-  return { status: result.status, statuses, requests, out: result.stdout + result.stderr };
+  return { status: result.status, statuses, requests, outputs, out: result.stdout + result.stderr };
 }
+
+export const runGate = (world, { number = String(PR), event = 'issue_comment', script = gateScript() } = {}) =>
+  runScript(script, world, { NUMBER: number, EVENT: event, RECORDERS: world.recorders });
 
 const change = (edit) => {
   const world = passingWorld();
@@ -139,57 +178,90 @@ const change = (edit) => {
   return world;
 };
 const withRun = (file, runs) => change((w) => (w.runs[file] = runs));
+const withJobs = (id, jobs) => change((w) => (w.jobs[id] = jobs));
 const withComments = (...comments) => change((w) => (w.comments = comments));
+const withRecorders = (recorders) => change((w) => (w.recorders = recorders));
 const passRecords = [comment('alice', record('release-review')), comment('bob', record('cloudflare-security-review'))];
+const EDITED_TEXT = 'edited record - post a new record comment';
 
-// Each case: its world, the PR input, and what must happen: `final` the last status state on HEAD (or `none` when the
-// script must set no status at all), `exit` the exit status, `missing` a text the failure's description names.
+// Each case of the job evaluate: its world, the number and event, and what must happen: `final` the last status state
+// on HEAD (or `none` when no status may be set), `exit` the exit status, `missing` a text the failure names.
 export const CASES = [
   { name: 'everything recorded on the head passes', world: passingWorld(), final: 'success' },
-  { name: 'the PR input of the release pull request passes', world: passingWorld(), pr: String(PR), final: 'success' },
+  { name: 'it passes on a pull_request event too', world: passingWorld(), event: 'pull_request', final: 'success' },
   ...HEAVY.map((file) => ({
     name: `no run of ${file} fails`,
     world: withRun(file, []),
     final: 'failure',
     missing: file,
   })),
-  { name: 'a heavy run on another head fails', world: withRun('visual.yml', [run(1, { head_sha: OLD })]), final: 'failure' },
-  { name: 'a failed heavy run fails', world: withRun('codeql.yml', [run(2, { conclusion: 'failure' })]), final: 'failure' },
-  { name: 'a heavy run not started by hand fails', world: withRun('handbook-check.yaml', [run(3, { event: 'push' })]), final: 'failure' },
   {
-    name: 'a heavy run of a fork fails',
-    world: withRun('pr-review-bot.yml', [run(4, { head_repository: { full_name: 'someone/app' } })]),
+    name: 'a heavy run on another head fails',
+    world: withRun('visual.yml', [run(101, { head_sha: OLD })]),
     final: 'failure',
   },
   {
+    name: 'a failed heavy run fails',
+    world: withRun('codeql.yml', [run(102, { conclusion: 'failure' })]),
+    final: 'failure',
+  },
+  {
+    name: 'a heavy run not started by hand fails',
+    world: withRun('handbook-check.yaml', [run(104, { event: 'push' })]),
+    final: 'failure',
+  },
+  {
+    name: 'a heavy run of a fork fails',
+    world: withRun('pr-review-bot.yml', [run(103, { head_repository: { full_name: 'someone/app' } })]),
+    final: 'failure',
+  },
+  {
+    name: 'a successful heavy run with a skipped job fails',
+    world: withJobs(101, [job('Visual shard 1/10', 'skipped'), job('Visual regression')]),
+    final: 'failure',
+    missing: 'visual.yml',
+  },
+  {
+    name: 'a successful heavy run with a neutral job fails',
+    world: withJobs(102, [job('Analyze (actions)', 'neutral'), job('Analyze (javascript-typescript)')]),
+    final: 'failure',
+    missing: 'codeql.yml',
+  },
+  {
+    name: 'a heavy run without jobs fails',
+    world: withJobs(104, []),
+    final: 'failure',
+    missing: 'handbook-check.yaml',
+  },
+  {
     name: 'a full-stack run of another app commit fails',
-    world: change((w) => (w.jobs[100] = [{ name: `Full-stack E2E (app ${OLD})`, conclusion: 'success' }])),
+    world: withJobs(100, [job('Resolve heads'), job(`Full-stack E2E (app ${OLD})`)]),
     final: 'failure',
     missing: 'full-stack-e2e.yml',
   },
   {
     name: 'a full-stack run whose summary job failed fails',
-    world: change((w) => (w.jobs[100] = [{ name: `Full-stack E2E (app ${HEAD})`, conclusion: 'failure' }])),
+    world: withJobs(100, [job('Resolve heads'), job(`Full-stack E2E (app ${HEAD})`, 'failure')]),
     final: 'failure',
   },
   {
     name: 'a second successful full-stack run of the head passes',
     world: change((w) => {
       w.runs['full-stack-e2e.yml'] = [run(100), run(200)];
-      w.jobs[100] = [{ name: `Full-stack E2E (app ${OLD})`, conclusion: 'success' }];
-      w.jobs[200] = [{ name: `Full-stack E2E (app ${HEAD})`, conclusion: 'success' }];
+      w.jobs[100] = [job(`Full-stack E2E (app ${OLD})`)];
+      w.jobs[200] = [job('Resolve heads'), job(`Full-stack E2E (app ${HEAD})`)];
     }),
     final: 'success',
   },
   {
     name: 'no release review record fails',
-    world: withComments(comment('bob', record('cloudflare-security-review'))),
+    world: withComments(passRecords[1]),
     final: 'failure',
     missing: 'release-review',
   },
   {
     name: 'no Cloudflare security review record fails',
-    world: withComments(comment('alice', record('release-review'))),
+    world: withComments(passRecords[0]),
     final: 'failure',
     missing: 'cloudflare-security-review',
   },
@@ -213,40 +285,93 @@ export const CASES = [
     missing: 'cloudflare-security-review failed',
   },
   {
-    name: 'a fail record of an account without write access changes nothing',
-    world: withComments(...passRecords, comment('dave', record('release-review', 'fail'))),
+    name: 'a fail record of an account that is no recorder changes nothing',
+    world: withComments(...passRecords, comment('frank', record('release-review', 'fail'))),
     final: 'success',
   },
   {
-    name: 'a record of an account with read access fails',
-    world: withComments(comment('carol', record('release-review')), comment('bob', record('cloudflare-security-review'))),
+    name: 'an edited record of a recorder fails its kind',
+    world: withComments(comment('alice', record('release-review'), edited), passRecords[1]),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'an edited record of anyone fails its kind, whatever passes beside it',
+    world: withComments(...passRecords, comment('mallory', record('cloudflare-security-review'), edited)),
+    final: 'failure',
+    missing: `cloudflare-security-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'a record posted through an App fails its kind',
+    world: withComments(
+      ...passRecords,
+      comment('dfx-agent[bot]', record('release-review'), { ...bot('dfx-agent[bot]'), ...viaApp }),
+    ),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'a user record posted through an App fails its kind',
+    world: withComments(comment('alice', record('release-review'), viaApp), passRecords[1]),
+    final: 'failure',
+    missing: `release-review: ${EDITED_TEXT}`,
+  },
+  {
+    name: 'an edited record for an older head changes nothing',
+    world: withComments(...passRecords, comment('alice', record('release-review', 'pass', OLD), edited)),
+    final: 'success',
+  },
+  {
+    name: 'a record of a bot account without an App fails',
+    world: withComments(comment('erin', record('release-review'), bot('erin')), passRecords[1]),
+    final: 'failure',
+    missing: 'release-review',
+  },
+  {
+    name: 'a record of a recorder with read access fails',
+    world: withComments(comment('carol', record('release-review')), passRecords[1]),
+    final: 'failure',
+    missing: 'release-review',
+  },
+  {
+    name: 'a record of an account with write access that is no recorder fails',
+    world: withComments(comment('frank', record('release-review')), passRecords[1]),
     final: 'failure',
     missing: 'release-review',
   },
   {
     name: 'a record of an account with no access fails',
-    world: withComments(comment('ghost', record('release-review')), comment('bob', record('cloudflare-security-review'))),
-    final: 'failure',
-  },
-  {
-    name: 'records of the platform App pass',
-    world: withComments(
-      comment('dfx-agent[bot]', record('release-review'), 'Bot'),
-      comment('dfx-agent[bot]', record('cloudflare-security-review'), 'Bot'),
-    ),
-    final: 'success',
-  },
-  {
-    name: 'a record of another bot fails',
-    world: withComments(comment('renovate[bot]', record('release-review'), 'Bot'), passRecords[1]),
-    final: 'failure',
-  },
-  {
-    name: 'a record of a user named like the App fails',
     world: change((w) => {
-      w.comments = [comment('dfx-agent[bot]', record('release-review'), 'User'), passRecords[1]];
-      w.permissions['dfx-agent[bot]'] = 'none';
+      w.comments = [comment('ghost', record('release-review')), passRecords[1]];
+      w.recorders = '["ghost", "bob"]';
     }),
+    final: 'failure',
+  },
+  { name: 'recorders as a comma-separated list pass', world: withRecorders(' alice , bob '), final: 'success' },
+  { name: 'recorders compare without case', world: withRecorders('["Alice", "BOB"]'), final: 'success' },
+  { name: 'unset recorders let no record count', world: withRecorders(undefined), final: 'failure' },
+  { name: 'empty recorders let no record count', world: withRecorders(''), final: 'failure' },
+  { name: 'an empty recorder list lets no record count', world: withRecorders('[]'), final: 'failure' },
+  { name: 'malformed recorder JSON lets no record count', world: withRecorders('["alice", "bob"'), final: 'failure' },
+  {
+    name: 'a recorder JSON object lets no record count',
+    world: withRecorders('{"alice": true, "bob": true}'),
+    final: 'failure',
+  },
+  {
+    name: 'a recorder entry that is no string spoils the list',
+    world: withRecorders('["alice", "bob", 7]'),
+    final: 'failure',
+  },
+  {
+    name: 'a recorder entry that is no login spoils the list',
+    world: withRecorders('["alice", "bob", "x y"]'),
+    final: 'failure',
+  },
+  { name: 'an empty entry spoils a comma-separated list', world: withRecorders('alice,,bob'), final: 'failure' },
+  {
+    name: 'a bot entry spoils a comma-separated list',
+    world: withRecorders('alice,bob,dfx-agent[bot]'),
     final: 'failure',
   },
   {
@@ -263,49 +388,32 @@ export const CASES = [
   },
   { name: 'a release pull request without records fails', world: withComments(), final: 'failure' },
   {
-    name: 'no open release pull request sets no status',
-    world: change((w) => (w.list = [])),
-    final: 'none',
-  },
-  {
-    name: 'the list of open pull requests keeps only staging of this repository',
-    world: change(
-      (w) =>
-        (w.list = [
-          { number: 5, head: { ref: 'feature', repo: { full_name: REPO } } },
-          { number: 6, head: { ref: 'staging', repo: { full_name: 'someone/app' } } },
-        ]),
-    ),
-    final: 'none',
+    name: 'a failing gate fails the job on a pull_request event',
+    world: withComments(),
+    event: 'pull_request',
+    final: 'failure',
+    exit: 1,
   },
   {
     name: 'a pull request from another branch gets no status',
     world: change((w) => (w.pull.head.ref = 'feature')),
-    pr: String(PR),
     final: 'none',
   },
   {
     name: 'a pull request into another base gets no status',
     world: change((w) => (w.pull.base.ref = 'staging')),
-    pr: String(PR),
     final: 'none',
   },
-  {
-    name: 'a closed pull request gets no status',
-    world: change((w) => (w.pull.state = 'closed')),
-    pr: String(PR),
-    final: 'none',
-  },
+  { name: 'a closed pull request gets no status', world: change((w) => (w.pull.state = 'closed')), final: 'none' },
   {
     name: 'a pull request from a fork gets no status',
     world: change((w) => (w.pull.head.repo.full_name = 'someone/app')),
-    pr: String(PR),
     final: 'none',
   },
   {
-    name: 'a pull request number that is no number makes no request and fails',
+    name: 'a number that is no pull request number makes no request and fails',
     world: passingWorld(),
-    pr: '0',
+    number: '0',
     final: 'none',
     exit: 1,
     requests: 0,
@@ -313,8 +421,16 @@ export const CASES = [
   {
     name: 'an error while reading a heavy run leaves the status pending and fails',
     world: change((w) =>
-      w.fail.push(`repos/${REPO}/actions/workflows/visual.yml/runs?head_sha=${HEAD}&event=workflow_dispatch&status=success&per_page=100`),
+      w.fail.push(
+        `repos/${REPO}/actions/workflows/visual.yml/runs?head_sha=${HEAD}&event=workflow_dispatch&status=success&per_page=100`,
+      ),
     ),
+    final: 'pending',
+    exit: 1,
+  },
+  {
+    name: 'an error while reading the jobs of a heavy run leaves the status pending and fails',
+    world: change((w) => w.fail.push(`repos/${REPO}/actions/runs/101/jobs?filter=latest&per_page=100`)),
     final: 'pending',
     exit: 1,
   },
@@ -334,7 +450,7 @@ export const CASES = [
 
 // Whether a case holds for a script, with the reason when it does not.
 export function check(c, script) {
-  const got = runGate(c.world, { pr: c.pr ?? '', script });
+  const got = runGate(c.world, { number: c.number ?? String(PR), event: c.event ?? 'issue_comment', script });
   const expectedExit = c.exit ?? 0;
   const problems = [];
   if (got.status !== expectedExit) problems.push(`exit ${got.status}, expected ${expectedExit}`);
@@ -364,54 +480,147 @@ for (const c of CASES) {
   });
 }
 
-test('release gate: the success description and the failure description fit a commit status (140 characters)', () => {
-  const failing = runGate(withComments());
+// The job resolve: the pull request of the event, or else the open release pull request staging -> main of this
+// repository found through the API; a value that is no number fails it.
+export const RESOLVE_CASES = [
+  { name: 'the number of the event', world: passingWorld(), pr: String(PR), numbers: [PR], requests: 0 },
+  { name: 'without a number, the open release pull request', world: passingWorld(), pr: '', numbers: [PR] },
+  {
+    name: 'without a number, only staging of this repository',
+    world: change(
+      (w) =>
+        (w.list = [
+          { number: 5, head: { ref: 'feature', repo: { full_name: REPO } } },
+          { number: 6, head: { ref: 'staging', repo: { full_name: 'someone/app' } } },
+          { number: PR, head: { ref: 'staging', repo: { full_name: REPO } } },
+        ]),
+    ),
+    pr: '',
+    numbers: [PR],
+  },
+  { name: 'nothing open, nothing to judge', world: change((w) => (w.list = [])), pr: '', numbers: [] },
+  { name: 'a value that is no pull request number fails', world: passingWorld(), pr: '0', exit: 1, requests: 0 },
+  { name: 'a value with letters fails', world: passingWorld(), pr: '18a63', exit: 1, requests: 0 },
+  { name: 'an error of the list fails', world: change((w) => w.fail.push(LIST)), pr: '', exit: 1 },
+];
+
+export function checkResolve(c, script = resolveScript()) {
+  const got = runScript(script, c.world, { PR: c.pr });
+  const problems = [];
+  const expectedExit = c.exit ?? 0;
+  if (got.status !== expectedExit) problems.push(`exit ${got.status}, expected ${expectedExit}`);
+  if (c.numbers !== undefined && got.outputs.trim() !== `numbers=${JSON.stringify(c.numbers)}`) {
+    problems.push(`outputs ${JSON.stringify(got.outputs)}, expected numbers=${JSON.stringify(c.numbers)}`);
+  }
+  if (c.requests !== undefined && got.requests.length !== c.requests) {
+    problems.push(`${got.requests.length} requests, expected ${c.requests}`);
+  }
+  if (got.statuses.length > 0) problems.push('resolve set a status');
+  return { ok: problems.length === 0, problems, got };
+}
+
+for (const c of RESOLVE_CASES) {
+  test(`release gate resolve: ${c.name}`, () => {
+    const { ok, problems, got } = checkResolve(c);
+    assert.ok(ok, `${problems.join('; ')}\n${got.out}`);
+  });
+}
+
+test('release gate: the descriptions fit a commit status (140 characters)', () => {
+  const failing = runGate(change((w) => (w.runs = {})));
   for (const status of failing.statuses) assert.ok(status.description.length <= 140, status.description);
   assert.ok(failing.statuses.at(-1).description.startsWith('Missing on this head: '));
 });
 
-test('release gate: it starts no workflow and checks out nothing', () => {
-  const script = gateScript();
-  assert.doesNotMatch(script, /gh\s+workflow\s+run|\/dispatches|gh\s+run\s+rerun|git\s+(clone|checkout|fetch)/);
-  assert.equal(parse(GATE_YML).jobs.evaluate.steps.length, 1);
+test('release gate: it starts no workflow, checks out nothing and reads the recorders only from the variable', () => {
+  for (const script of [resolveScript(), gateScript()]) {
+    assert.doesNotMatch(script, /gh\s+workflow\s+run|\/dispatches|gh\s+run\s+rerun|git\s+(clone|checkout|fetch)/);
+    assert.doesNotMatch(script, /recorders\.(json|txt|ya?ml)|GITHUB_WORKSPACE|\.github\//);
+  }
+  const workflow = parse(GATE_YML);
+  assert.equal(workflow.jobs.evaluate.steps[0].env.RECORDERS, '${{ vars.A38_RELEASE_RECORDERS }}');
+  assert.equal(workflow.jobs.resolve.steps.length, 1);
+  assert.equal(workflow.jobs.evaluate.steps.length, 1);
 });
 
-// Each mutation removes or widens one condition of the script; at least one case must fail on it.
+// Each mutation removes or widens one condition of the job evaluate; at least one case must fail on it.
 export const MUTATIONS = [
-  ...HEAVY.map((file) => [`the heavy suite ${file}`, `heavy='${HEAVY.join(' ')}'`, `heavy='${HEAVY.filter((f) => f !== file).join(' ')}'`]),
-  ['the app commit of the full-stack run', `if [ "$file" = 'full-stack-e2e.yml' ]; then`, 'if false; then'],
+  ...HEAVY.map((file) => [
+    `the heavy suite ${file}`,
+    `heavy='${HEAVY.join(' ')}'`,
+    `heavy='${HEAVY.filter((f) => f !== file).join(' ')}'`,
+  ]),
+  ['the app commit of the full-stack run', `if [ "$file" = 'full-stack-e2e.yml' ] && ! jq`, 'if false && ! jq'],
+  [
+    'the skipped jobs',
+    'all(.jobs[]; .conclusion == "success")',
+    'all(.jobs[]; .conclusion == "success" or .conclusion == "skipped")',
+  ],
+  ['the neutral jobs', 'all(.jobs[]; .conclusion == "success")', 'all(.jobs[]; .conclusion != "failure")'],
+  ['a run without jobs', '(.jobs | length) > 0 and ', ''],
   ['the head of a heavy run', 'select(.head_sha == $head and ', 'select('],
   ['the start by hand of a heavy run', '.event == "workflow_dispatch" and .conclusion', '.conclusion'],
   ['the success of a heavy run', ' and .conclusion == "success" and .head_repository', ' and .head_repository'],
   ['the repository of a heavy run', ' and .head_repository.full_name == $repo) | .id', ') | .id'],
-  ['the success of the full-stack summary job', 'select(.name == $name and .conclusion == "success")', 'select(.name == $name)'],
   ['the release review', "kinds='release-review cloudflare-security-review'", "kinds='cloudflare-security-review'"],
   ['the Cloudflare security review', "kinds='release-review cloudflare-security-review'", "kinds='release-review'"],
-  ['the fail records', 'if [ "$fails" != 0 ]; then', 'if false; then'],
+  ['the edited or App-posted records', 'if [ "$tainted" != 0 ]; then', 'if false; then'],
+  ['the edit time of a record', 'clean: (.updated_at == .created_at and ', 'clean: ('],
+  ['the App of a record', ' and .performed_via_github_app == null)', ')'],
+  ['the fail records', 'elif [ "$fails" != 0 ]; then', 'elif false; then'],
   ['the head of a record', ' and $r.head == $head)', ')'],
   ['the write permission', 'write | maintain | admin)', 'write | maintain | admin | read | none)'],
-  ['the allowlist of bots', `if [ "$login" = 'dfx-agent[bot]' ]; then`, 'if true; then'],
-  ['the trust of a record', '.kind == $kind and (.login as $l | $trusted | any(.[]; . == $l))', '.kind == $kind'],
+  ['the user type of a recorder', `if [ "$type" != 'User' ] || `, 'if '],
+  ['the recorder list', ` || ! jq -e --arg login "$login" 'any(.[]; . == $login)' <<< "$recorders" > /dev/null`, ''],
+  ['the trust of a record', '.clean and (.login as $l | $trusted | any(.[]; . == $l))', '.clean'],
+  ['the logins of a JSON recorder list', 'all(.[]; type == "string" and test($re))', 'all(.[]; type == "string")'],
+  ['the logins of a comma-separated recorder list', 'if all(.[]; test($re)) then', 'if true then'],
+  [
+    'the case of a recorder',
+    'then map(ascii_downcase) else [] end\' <<< "$RECORDERS" 2>',
+    'then . else [] end\' <<< "$RECORDERS" 2>',
+  ],
   ['the state of the pull request', `[ "$state" != 'open' ] || `, ''],
   ['the base of the pull request', `[ "$base_ref" != 'main' ] || `, ''],
   ['the head branch of the pull request', `[ "$head_ref" != 'staging' ] || `, ''],
   ['the head repository of the pull request', ` || [ "$head_repo" != "$REPO" ]`, ''],
-  ['the list filter of the head branch', '.head.ref == "staging" and ', ''],
-  ['the list filter of the head repository', ' and .head.repo.full_name == $repo', ''],
-  ['the pull request number', 'if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then', 'if false; then'],
-  ['the pending status first', `post "$head" pending 'Evaluating the heavy suites and the release records of this head'\n`, ''],
+  ['the pull request number', 'if ! [[ "${NUMBER:-}" =~ ^[1-9][0-9]*$ ]]; then', 'if false; then'],
+  [
+    'the pending status first',
+    `post "$head" pending 'Judging the heavy suites and the release records of this head'\n`,
+    '',
+  ],
   ['the outcome', 'if [ "${#missing[@]}" -eq 0 ]; then', 'if true; then'],
+  ['the failed job on a pull_request event', `if [ "$EVENT" = 'pull_request' ]; then`, 'if false; then'],
   ['the status context', "context='Release gate (main)'", "context='Release gate'"],
   ['the stop on errors', 'set -euo pipefail\n', 'set -uo pipefail\n'],
 ];
 
-test('mutation proof: removing or widening any condition of the release gate makes a case fail', () => {
-  const script = gateScript();
-  const survived = [];
-  for (const [name, from, to] of MUTATIONS) {
-    assert.equal(script.split(from).length, 2, `the mutation "${name}" finds its text exactly once`);
-    const mutated = script.replace(from, to);
-    if (CASES.every((c) => check(c, mutated).ok)) survived.push(name);
-  }
+// And the same for the job resolve.
+export const RESOLVE_MUTATIONS = [
+  ['the number check', 'if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then', 'if false; then'],
+  ['the head branch of the list', '.head.ref == "staging" and ', ''],
+  ['the head repository of the list', ' and .head.repo.full_name == $repo', ''],
+  ['the number of the event', 'if [ -n "${PR:-}" ]; then', 'if false; then'],
+  ['the stop on errors', 'set -euo pipefail\n', 'set -uo pipefail\n'],
+];
+
+const survivors = (script, mutations, holds) =>
+  mutations
+    .filter(([name, from, to]) => {
+      assert.equal(script.split(from).length, 2, `the mutation "${name}" finds its text exactly once`);
+      return holds(script.replace(from, to));
+    })
+    .map(([name]) => name);
+
+test('mutation proof: removing or widening any condition of the job evaluate makes a case fail', () => {
+  const survived = survivors(gateScript(), MUTATIONS, (mutated) => CASES.every((c) => check(c, mutated).ok));
+  assert.deepEqual(survived, [], 'every mutation is caught by a case');
+});
+
+test('mutation proof: removing any condition of the job resolve makes a case fail', () => {
+  const survived = survivors(resolveScript(), RESOLVE_MUTATIONS, (mutated) =>
+    RESOLVE_CASES.every((c) => checkResolve(c, mutated).ok),
+  );
   assert.deepEqual(survived, [], 'every mutation is caught by a case');
 });

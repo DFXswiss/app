@@ -493,8 +493,9 @@ tests the script. A38 does not apply to the release pull requests (`.github/pr-g
 `staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
 `main`. A second open point for an admin, of the [Test and review protocol](#test-and-review-protocol): the required
-checks of `main` `Release gate (main)` (a commit status, never skipped), `Lint and Markdown format` and `Build and
-test`.
+checks of `main` `Release gate (main)` (a commit status, never skipped, source GitHub Actions), `Lint and Markdown
+format` and `Build and test`, a ruleset "Require workflows to pass" with the release gate of the default branch, and
+the repository variable `A38_RELEASE_RECORDERS`.
 
 ### Production rollout
 
@@ -658,7 +659,7 @@ other.
 | `a38-pr-event.yml` (`a38 pr event`)                                                                               | control   | only the release pull requests                                                                                                                                                                                                                                                                                 |
 | `a38-guard.yml` (`dfx pr guard`)                                                                                  | control   | comments with `<!-- A38-REVIEW:v1 -->` or `<!-- DFX-LOCAL-CI:v1 -->` by a non-bot `OWNER`/`MEMBER`/`COLLABORATOR`/`CONTRIBUTOR` or the platform App `dfx-agent[bot]`; completed light runs (dispatched and not cancelled, or successful ones of a release pull request); successful `a38 pr event` runs; sweep |
 | `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                                                                                 |
-| `release-gate-main.yml` (`Release gate (main)`)                                                                   | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a heavy suite started by hand on `staging` that completed, and by hand; sets the commit status `Release gate (main)` (no checkout, seconds)                                           |
+| `release-gate-main.yml` (`Release gate (main)`)                                                                   | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a heavy suite started by hand on `staging` that completed, a sweep every 15 minutes, and by hand; sets the commit status `Release gate (main)` (no checkout, seconds)                 |
 | `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                            |
 | `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                       |
 | `dev.yml`, `stg.yml`, `handbook-deploy.yaml`                                                                      | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                  |
@@ -761,6 +762,8 @@ The runs that are no pull-request runs go on:
   `auto-release-pr.yaml` (under 30 seconds); `prd.yml`, the deploy of `main`, is disabled on GitHub and starts on no
   push (see [Production rollout](#production-rollout));
 - the sweep of `dfx pr guard` twice an hour (`17,47 * * * *`; under 2 minutes per open pull request, limit 45 minutes);
+- the sweep of the release gate every 15 minutes (`4,19,34,49 * * * *`; seconds, it judges only the open release pull
+  request `staging` -> `main`);
 - a push of a branch and a closed pull request start the cancellers, which take no runner.
 
 **Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand)): full-stack E2E (`full-stack-e2e.yml`),
@@ -771,8 +774,9 @@ required check.
 **Control workflows** build and test nothing: `a38-pr-event.yml`, `a38-guard.yml` (serialized per head by design;
 the sweep has its own group), `release-source-branch.yml`, `auto-release-pr.yaml` (one run at a time with
 `cancel-in-progress: false`, so two pushes never open two release pull requests), `release-gate-main.yml` (one
-evaluation at a time in a job-level group with `cancel-in-progress: false` and no workflow-level group, so a skipped run
-of another comment never cancels or holds an evaluation; see [Test and review protocol](#test-and-review-protocol))
+judgement at a time per pull request number in a job-level group with `cancel-in-progress: false` and no workflow-level
+group, so a skipped run of another comment never cancels or holds a judgement, and a run without a number gets a group
+of its own; see [Test and review protocol](#test-and-review-protocol))
 and the gate.
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
@@ -847,15 +851,18 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   on which runs count for a head; or this section or the baseline update names a decision date; or this list omits
   one of these topics;
 - the gate workflow has a workflow-level concurrency group (a skipped run of another comment would enter it);
-- the release gate `release-gate-main.yml` leaves its rule: its job condition is not exactly the release gate condition
-  (the release pull request `staging` -> `main` of this repository, a release record comment on a pull request titled
-  `Release: staging -> main` by the authors the gate accepts, a heavy suite started by hand on `staging` of this
-  repository, or by hand), its `pull_request` is not filtered to `main`, it has a workflow-level concurrency group or
-  its job another group than `release-gate-main` or `cancel-in-progress: true`, its permissions are not exactly
-  `permissions: {}` and on its job `actions`, `contents`, `issues` and `pull-requests` read and `statuses: write`, it
-  does not set exactly the status `Release gate (main)`, or it does not require, and run again on the completion of,
-  every heavy suite but `visual-update.yml`; or another workflow can write commit statuses, or a job of any workflow is
-  named `Release gate (main)`;
+- the release gate `release-gate-main.yml` leaves its rule: the condition of its job `resolve` is not exactly the
+  release gate condition (the release pull request `staging` -> `main` of this repository, a comment that holds a
+  release record or held one before an edit on a pull request titled `Release: staging -> main` by the authors the gate
+  accepts, a heavy suite started by hand on `staging` of this repository, the sweep, or by hand from the default
+  branch), its job `evaluate` runs without a pull request number from `resolve`, its `pull_request` is not filtered to
+  `main`, it has a workflow-level concurrency group, `evaluate` has another group than one per pull request number (and
+  one of its own for a run without a number) or `cancel-in-progress: true`, its permissions are not exactly
+  `permissions: {}`, on `resolve` `pull-requests: read` and on `evaluate` `actions`, `contents`, `issues` and
+  `pull-requests` read and `statuses: write`, it takes its recorders from anything but the repository variable
+  `A38_RELEASE_RECORDERS`, it does not set exactly the status `Release gate (main)`, or it does not require, and run
+  again on the completion of, every heavy suite but `visual-update.yml`; or another workflow can write commit statuses,
+  a workflow sets no top-level permissions, or a job of any workflow is named `Release gate (main)`;
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,
   types, workflows and cron; a new or widened trigger such as `push` of every branch fails), a workflow outside the list
   starts on anything but `workflow_dispatch` or `workflow_call`, or any workflow starts on `status`, `check_suite`,
@@ -1768,6 +1775,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   without the A38 review marker, so it is no Review 1 or Review 2 comment); and the Cloudflare security review of the
   released range. `visual-update.yml` renders baselines and tests nothing, so it is no part of stage 3. A new head needs
   all of it again.
+
 - **Release records.** The release review and the Cloudflare security review are each recorded in a comment on the
   release pull request with one line, `kind` `release-review` or `cloudflare-security-review`, `result` `pass` or
   `fail`, and the full head SHA:
@@ -1776,27 +1784,51 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   <!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-character head SHA>","result":"pass"} -->
   ```
 
-  A record counts only when its poster has write, maintain or admin permission on this repository, or is the platform
-  App `dfx-agent[bot]`; a `fail` record of such a poster blocks the head, whatever passes beside it.
+  A record counts only when all of this holds: its comment was never edited (`updated_at` equals `created_at`) and was
+  not posted through a GitHub App (`performed_via_github_app` is null); its poster is a user account (type `User`)
+  listed in the Actions repository variable `A38_RELEASE_RECORDERS` (a JSON array of logins or a comma-separated list;
+  only an admin sets it, and no file of this repository lists recorders); and that account has write, maintain or admin
+  permission on this repository. An unset, empty or malformed variable (one entry that is no login spoils it) lets no
+  record count. A record comment for the head and a kind that was edited or posted through an App fails that kind
+  ("edited record - post a new record comment"), whoever posted it: post a new comment instead of editing one. A `fail`
+  record of a listed recorder blocks the head, whatever passes beside it.
+
 - **Enforced by** the workflow `release-gate-main.yml`. It sets the commit status `Release gate (main)` on the head of
   the release pull request: `success` only when, for exactly that head, every heavy suite of stage 3 has a successful
-  run started by hand (for the full-stack E2E, its job `Full-stack E2E (app <head>)`), and a release review record and
-  a Cloudflare security review record of a trusted poster pass; `failure` naming what is missing otherwise; `pending`
-  while it evaluates or after an error. It evaluates again when the release pull request gets a new head, when a
-  record comment is posted, edited or deleted, when a heavy suite started by hand on `staging` completes, and by hand
-  (`gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop -f pr=<number>`). It starts no heavy suite
-  itself. The required check of `main` is that status, never a job: a pull request into `main` that is no release pull
-  request never gets the status and stays unmergeable. `scripts/checks/release-gate.test.mjs` runs its script against
-  a stub of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the required
-  checks `Lint and Markdown format` and `Build and test` of `main` beside it; `Build and test` alone would not do, since
-  it is skipped, and so counts as passed, on a pull request into `main` that is no release pull request, while the
-  missing status keeps such a pull request out. Until an admin of the repository makes these three required checks of
-  `main` (see [Branches and environments](#branches-and-environments)), the person who merges checks them on the head.
-- **Limits.** A pull request's own workflow changes take effect before Review 1 (see [The gate](#the-gate)): a workflow
-  that a pull request adds with `statuses: write` could set the status on any commit, so changes to workflow files
-  need a person's review, and `scripts/checks/ci-start-rule.test.mjs` fails every workflow but the release gate that
-  can write commit statuses. A successful run of CodeQL or of the review bot means that the suite ran on the head; their
-  findings (code scanning alerts, the bot's comment) are judged in the release review.
+  run started by hand in which every job succeeded (a skipped job is no evidence, and no heavy suite of this repository
+  has a skip it proves legitimate; for the full-stack E2E also its job `Full-stack E2E (app <head>)`), and a release
+  review record and a Cloudflare security review record count as passed; `failure` naming what is missing otherwise;
+  `pending` while it judges or after an error. On a `pull_request` event a failing gate also fails its job. It judges
+  again when the release pull request gets a new head, when a comment that holds a record, or held one before an edit,
+  is posted, edited or deleted, when a heavy suite started by hand on `staging` completes (its pull request, or else the
+  open release pull request found through the API), every 15 minutes in a sweep that catches every other change, and by
+  hand from the default branch (`gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop -f
+pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at a time per pull request number, for
+  every trigger; a run that judges nothing gets a concurrency group of its own. It starts no heavy suite itself. The
+  required check of `main` is that status, never a job: a pull request into `main` that is no release pull request
+  never gets the status and stays unmergeable. `scripts/checks/release-gate.test.mjs` runs its scripts against a stub
+  of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the required checks
+  `Lint and Markdown format` and `Build and test` of `main` beside it; `Build and test` alone would not do, since it is
+  skipped, and so counts as passed, on a pull request into `main` that is no release pull request, while the missing
+  status keeps such a pull request out. Until an admin of the repository sets the settings below, the person who
+  merges checks all of it on the head.
+- **Forged statuses.** Any account that can push a branch to this repository can add a workflow on that branch (with a
+  `pull_request` or `push` trigger) that posts the status `Release gate (main)` as `success` with the token of GitHub
+  Actions, so with the same source as the gate. `scripts/checks/ci-start-rule.test.mjs` fails every workflow but the
+  gate that can write commit statuses, but it sees only the files of the branch it runs on. Against a forged status the
+  admin settings below require, besides the status with the source GitHub Actions, a ruleset "Require workflows to pass"
+  pinned to `.github/workflows/release-gate-main.yml` on the default branch: that run judges from the reviewed file and
+  fails while the gate fails. Where that ruleset is not available, the gate does not hold against a forged status.
+- **Admin settings of `main`** (an admin of the repository sets them; the A38 standard lists them per repository):
+  the required checks `Release gate (main)` (source GitHub Actions), `Lint and Markdown format` and `Build and test`;
+  a ruleset "Require workflows to pass" with `.github/workflows/release-gate-main.yml` of the default branch; a pull
+  request before every merge, without bypass and without force pushes; and the repository variable
+  `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. After the
+  records and the heavy runs of a head are in, a person re-runs the failed required workflow run of that head; the
+  status itself follows by the triggers above.
+- **Limits.** A successful run of CodeQL or of the review bot means that the suite ran on the head; their findings
+  (code scanning alerts, the bot's comment) are judged in the release review. Changes to workflow files need a
+  person's review (see [The gate](#the-gate)).
 
 ### Test architecture
 

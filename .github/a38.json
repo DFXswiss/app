@@ -161,6 +161,11 @@
     },
     {
       "workflow": ".github/workflows/release-gate-main.yml",
+      "job": "resolve",
+      "reason": "Release gate into main: finds the open release pull request staging -> main through the API for the job evaluate. Checks out nothing; not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/release-gate-main.yml",
       "job": "evaluate",
       "reason": "Release gate into main (stage 3 of the A38 test and review protocol): reads the heavy runs and the release records of the release pull request's head through the API and sets the commit status Release gate (main). Checks out nothing; not a code or test suite."
     },
