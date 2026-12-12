@@ -282,7 +282,15 @@ fi
 # a BTC-in minimum below the wallet sell page's 0.001 BTC default. The asset list is read here before the restart too.
 log_info "Seeding boot-cached master data and restarting the API so it reads it..."
 compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
-UPDATE asset SET sellable = true WHERE "uniqueName" = 'BitcoinRegtest/BTC';
+-- A renamed or missing asset fails the seed loudly instead of leaving the wallet's sell cases without an asset.
+DO $$
+BEGIN
+  UPDATE asset SET sellable = true WHERE "uniqueName" = 'BitcoinRegtest/BTC';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'asset BitcoinRegtest/BTC is missing from the API seed';
+  END IF;
+END
+$$;
 INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
 SELECT 'BitcoinRegtest', 'BTC', 'In', 0.0001, 0
 WHERE NOT EXISTS (

@@ -1090,7 +1090,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e-stack/scripts/up.sh` marks `BitcoinRegtest/BTC` sellable and seeds its BTC-in minimum before the API's second
   boot: the API's seed has it buyable but not sellable, as DEV has (`GET /v1/asset` on dev.api.dfx.swiss), so without
   that the sell page would have no asset to quote. A green run therefore does not prove that a hosted environment sells
-  its regtest BTC; on such an environment the wallet's sell page says that selling is not available (unit tests). Two
+  its regtest BTC. Two
   failures are planted in the browser: the DFX sign-in gets a 503 for its message to sign (`page.route`), first
   at the To bank tile and then on the sell page opened directly by a link inside the app, and the first submission of the signed sell payment switches wallet-api off for front-api
   (`setWalletApiReachable(false)`) the moment the request leaves the page, so front-api answers 503. A

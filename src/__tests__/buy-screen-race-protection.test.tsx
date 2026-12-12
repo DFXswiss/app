@@ -34,12 +34,9 @@ const mockAssets = [
 ];
 const mockAssetsMap = new Map([['Ethereum', mockAssets]]);
 const mockGetAssetsCalls = jest.fn();
-// A chain without a buyable asset (the wallet page's "not available" case) and a still loading asset list.
-let mockNoAssets = false;
-let mockAssetsLoading = false;
 const mockGetAssets = (...args: unknown[]) => {
   mockGetAssetsCalls(...args);
-  return mockNoAssets ? [] : mockAssets;
+  return mockAssets;
 };
 const mockAddressGuard = jest.fn();
 const mockLayoutEnabled = jest.fn();
@@ -103,7 +100,6 @@ jest.mock('@dfx.swiss/react', () => {
     }),
     useAssetContext: () => ({
       assets: mockAssetsMap,
-      assetsLoading: mockAssetsLoading,
       getAssets: mockGetAssets,
     }),
     useAuthContext: () => ({ session: mockSession }),
@@ -413,7 +409,7 @@ jest.mock('../hooks/navigation.hook', () => ({
 
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import BuyScreen, { WALLET_BUY_UNAVAILABLE } from 'src/screens/buy.screen';
+import BuyScreen from 'src/screens/buy.screen';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -1605,37 +1601,9 @@ describe('BuyScreen cleared amount protection', () => {
       mockConfirmFor.mockResolvedValue(undefined);
     });
 
-    afterEach(() => {
-      mockNoAssets = false;
-      mockAssetsLoading = false;
-    });
-
     function renderWallet() {
       return render(<BuyScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
     }
-
-    it('says buying is not available when the wallet chain has no buyable asset, once the asset list has loaded', async () => {
-      mockNoAssets = true;
-      mockAssetsLoading = true;
-      const view = renderWallet();
-      await settle(() => undefined);
-      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
-      mockAssetsLoading = false;
-      view.rerender(<BuyScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
-      await settle(() =>
-        expect(screen.getByTestId('wallet-trade-unavailable')).toHaveTextContent(WALLET_BUY_UNAVAILABLE),
-      );
-      expect(mockReceiveFor).not.toHaveBeenCalled();
-    });
-
-    it('keeps the app buy form for an empty asset list outside the wallet page', async () => {
-      mockNoAssets = true;
-      // The app's own page without an address choice: its asset list stays empty and is not reset by an address.
-      mockUseAppParams.mockReturnValue(baseAppParams());
-      render(<BuyScreen />);
-      await settle(() => undefined);
-      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
-    });
 
     it('offers only the wallet chain and shows no target address and no address choice', async () => {
       const { container } = renderWallet();

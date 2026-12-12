@@ -133,9 +133,6 @@ function quoteRequestSignature(data: QuoteRequestSignatureData): string {
   });
 }
 
-// The wallet's buy page when the DFX API sells no asset of the wallet's chain to buy.
-export const WALLET_BUY_UNAVAILABLE = 'Buying into this wallet is not available yet.';
-
 // `wallet`: the form on the passkey wallet's own page /wallet/buy. The DFX session is the wallet's own (its DFX login
 // address), so the API pays out to that address; the page shows and asks for no blockchain address and leaves the
 // layout and the session guard to the wallet around it.
@@ -148,7 +145,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   const { currencies, receiveFor, confirmFor } = useBuy();
   const { currencies: fiatCurrencies } = useFiatContext();
   const { toSymbol } = useFiat();
-  const { assets, assetsLoading, getAssets } = useAssetContext();
+  const { assets, getAssets } = useAssetContext();
   const { getAsset, isSameAsset } = useAsset();
   const {
     assets: assetFilter,
@@ -185,9 +182,6 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   );
 
   const [availableAssets, setAvailableAssets] = useState<Asset[]>();
-  // On the wallet's page: the asset list has loaded, and the wallet's chain has no asset the DFX API sells to buy.
-  const walletChainUnavailable =
-    wallet !== undefined && !assetsLoading && (assets?.size ?? 0) > 0 && availableAssets?.length === 0;
   // Quote metadata is committed atomically and only remains active for the customer it belongs to.
   // The payment method is included because Buy has no paymentMethod field, while the sent provider
   // must never be inferred from live selector state after a request has started.
@@ -1150,11 +1144,6 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
           navigateOnClose={wallet === undefined}
           onClose={wallet?.onDone}
         />
-      ) : walletChainUnavailable ? (
-        // The DFX API offers nothing of the wallet's chain to buy: no empty form.
-        <p role="alert" className="w-full text-left text-dfxBlue-800" data-testid="wallet-trade-unavailable">
-          {translate('screens/buy', WALLET_BUY_UNAVAILABLE)}
-        </p>
       ) : (
         <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
           <StyledVerticalStack gap={8} full center className="dfx-wallet-trade-stack">
