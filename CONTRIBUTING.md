@@ -1796,7 +1796,9 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   comment instead of editing one. The same comment of anyone else counts for nothing, so no stranger can block a release on this public
   repository. A comment of a listed recorder that names the marker where a record does not parse (no JSON object, an
   unknown kind, a result other than `pass` or `fail`, or a head that is no 40-character SHA) blocks the same way
-  ("malformed record - post a new record comment"); a well-formed record of another head is ignored. Per kind only
+  ("malformed record - post a new record comment"); a well-formed record of another head is ignored. So does a comment
+  of a listed recorder that holds a record together with the A38 review marker `<!-- A38-REVIEW:v1 -->` ("record in a
+  review comment - post a new record comment"): a release record belongs in a comment of its own. Per kind only
   each recorder's newest clean record for the head counts, so a recorder corrects their own record with a newer one.
   The kind fails when any recorder's newest record is `fail`, whatever its age (a block gates passes only, never a
   `fail`), and another recorder's `pass` never overrides it; it passes only when no recorder's newest record is `fail`
@@ -1856,9 +1858,12 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. After the
   records and the heavy runs of a head are in, a person re-runs the failed required workflow run of that head; the
   status itself follows by the triggers above.
-- **Limits.** A successful run of CodeQL or of the review bot means that the suite ran on the head; their findings
-  (code scanning alerts, the bot's comment) are judged in the release review. Changes to workflow files need a
-  person's review (see [The gate](#the-gate)).
+- **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
+  scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
+  them as a comment. A green run of either shows that it ran on the head, not that the head is clean, and the gate
+  cannot tell more. The release review therefore reads their output (the code scanning alerts of the head, the bot's
+  comment on the release pull request) and names it in the release-review record comment; this repository does not
+  change what those suites fail on. Changes to workflow files need a person's review (see [The gate](#the-gate)).
 
 ### Test architecture
 

@@ -211,6 +211,7 @@ const withRecorders = (recorders) => change((w) => (w.recorders = recorders));
 const passRecords = [comment('alice', record('release-review')), comment('bob', record('cloudflare-security-review'))];
 const EDITED_TEXT = 'edited record - post a new record comment';
 const MALFORMED_TEXT = 'malformed record - post a new record comment';
+const REVIEW_TEXT = 'record in a review comment - post a new record comment';
 
 // Each case of the job evaluate: its world, the number and event, and what must happen: `final` the last status state
 // on HEAD (or `none` when no status may be set), `exit` the exit status, `missing` a text the failure names.
@@ -577,6 +578,48 @@ export const CASES = [
     ),
     final: 'failure',
     missing: `release-review: ${MALFORMED_TEXT}`,
+  },
+  // A record in a comment that also holds the A38 review marker is never skipped: of a listed recorder it blocks.
+  {
+    name: 'a record of a recorder in an A38 review comment blocks both kinds',
+    world: withComments(
+      ...passRecords,
+      comment('erin', `<!-- A38-REVIEW:v1 -->\n{"head":"${HEAD}","defects":0}\n${record('release-review')}`),
+    ),
+    final: 'failure',
+    missing: `release-review: ${REVIEW_TEXT}`,
+  },
+  {
+    name: 'an A38 review comment of a recorder without a record blocks nothing',
+    world: withComments(...passRecords, comment('erin', `<!-- A38-REVIEW:v1 -->\n{"head":"${HEAD}","defects":0}`)),
+    final: 'success',
+  },
+  {
+    name: 'a record in an A38 review comment of a stranger blocks nothing',
+    world: withComments(
+      ...passRecords,
+      comment('mallory', `<!-- A38-REVIEW:v1 -->\n${record('release-review', 'fail')}`),
+    ),
+    final: 'success',
+  },
+  {
+    name: 'newer records clear a record in a review comment',
+    world: withComments(
+      comment('alice', `<!-- A38-REVIEW:v1 -->\n${record('release-review')}`),
+      comment('alice', record('release-review')),
+      comment('bob', record('cloudflare-security-review')),
+    ),
+    final: 'success',
+  },
+  {
+    name: 'a record in a review comment newer than an edit names the review comment',
+    world: withComments(
+      ...passRecords,
+      comment('alice', 'x', edited),
+      comment('erin', `<!-- A38-REVIEW:v1 -->\n${record('release-review')}`),
+    ),
+    final: 'failure',
+    missing: `release-review: ${REVIEW_TEXT}`,
   },
   {
     name: 'a malformed record of a stranger blocks nothing',
@@ -1032,13 +1075,21 @@ export const MUTATIONS = [
   ['the block of a malformed record', 'taint="$malformed"', 'taint="$edited"'],
   [
     'the reason of the newest block',
-    'if [ "$malformed" -gt "$edited" ]; then',
-    'if [ "$malformed" -lt "$edited" ]; then',
+    'if [ "$malformed" -gt "$taint" ]; then',
+    'if [ "$malformed" -lt "$taint" ]; then',
   ],
   [
     'the recorder scope of a malformed record',
-    'any(.[]; . == $l))\n  | select((.body',
-    'any(.[]; . == $l) or true)\n  | select((.body',
+    'any(.[]; . == $l))\n  | select((.body // "") | ([scan(',
+    'any(.[]; . == $l) or true)\n  | select((.body // "") | ([scan(',
+  ],
+  ['the block of a record in a review comment', 'taint="$review"', 'taint="$taint"'],
+  ['the reason of a record in a review comment', 'if [ "$review" -gt "$taint" ]; then', 'if false; then'],
+  ['the review marker of a blocking comment', ' and contains("A38-REVIEW:v1")', ''],
+  [
+    'the recorder scope of a record in a review comment',
+    'any(.[]; . == $l))\n  | select((.body // "") | contains(',
+    'any(.[]; . == $l) or true)\n  | select((.body // "") | contains(',
   ],
   ['every mention of the marker', '[scan("A38-RELEASE-RECORD:v1")]', '[]'],
   [
