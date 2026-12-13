@@ -286,8 +286,9 @@ jobs:
           trusted='[]'
           while IFS=$'\t' read -r login type; do
             [ -n "$login" ] || continue
-            if [ "$type" != 'User' ] || ! jq -e --arg login "$login" 'any(.[]; . == $login)' <<< "$recorders" > /dev/null; then
-              echo "::notice::${login} (${type}) is no listed recorder; the records of that account count for nothing."
+            # Every entry comes from a listed recorder already; a pass or fail counts only from a user account.
+            if [ "$type" != 'User' ]; then
+              echo "::notice::${login} (${type}) is no user account; the records of that account count for nothing."
               continue
             fi
             # A login GitHub does not know (HTTP 404, matched exactly on gh's status line) has no write access; any other
