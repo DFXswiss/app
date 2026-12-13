@@ -893,6 +893,25 @@ export const CASES = [
     final: 'none',
   },
   {
+    name: 'a same-repository branch Staging into main fails its pull_request run without a status',
+    world: change((w) => (w.pull.head.ref = 'Staging')),
+    event: 'pull_request',
+    final: 'none',
+    exit: 1,
+  },
+  {
+    name: 'a branch STAGING into main fails its pull_request run without a status',
+    world: change((w) => (w.pull.head.ref = 'STAGING')),
+    event: 'pull_request',
+    final: 'none',
+    exit: 1,
+  },
+  {
+    name: 'a case variant of the release pull request gets no status on a comment and the run ends',
+    world: change((w) => (w.pull.head.ref = 'Staging')),
+    final: 'none',
+  },
+  {
     name: 'a pull request into another base gets no status',
     world: change((w) => (w.pull.base.ref = 'staging')),
     final: 'none',
@@ -1084,6 +1103,41 @@ test('release gate: the run names and the summary job it reads are those of the 
   assert.equal(render(bot['run-name'], { 'inputs.pr_number': String(PR), 'inputs.base_ref': 'main' }), botTitle());
 });
 
+// "Resolve heads" of full-stack-e2e.yml refuses an override of exactly '-', which the run name could not tell from an
+// empty one, before it reads the key or resolves anything.
+test('release gate: the full-stack run refuses an override of exactly "-"', () => {
+  const step = parse(readWorkflowFile('full-stack-e2e.yml')).jobs.heads.steps.find(
+    (s) => s.name === 'Resolve the four commits',
+  );
+  const runHeads = (overrides) =>
+    spawnSync('bash', ['-c', step.run], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        BRANCH: 'staging',
+        APP: '',
+        WALLET_API: '',
+        FRONT_API: '',
+        BACKEND: '',
+        KEY: '',
+        GH_TOKEN: '',
+        ...overrides,
+      },
+    });
+  const REFUSED = "An override of exactly '-' is not allowed";
+  for (const name of ['APP', 'WALLET_API', 'FRONT_API', 'BACKEND']) {
+    const got = runHeads({ [name]: '-' });
+    assert.equal(got.status, 1, name);
+    assert.match(got.stdout, new RegExp(REFUSED), name);
+  }
+  // Without '-' the step goes on to the next check (here the missing key), so the refusal is the override's.
+  for (const value of ['', '--', 'staging', 'a-b']) {
+    const got = runHeads({ APP: value });
+    assert.doesNotMatch(got.stdout, new RegExp(REFUSED), value);
+    assert.match(got.stdout, /E2E_API_CHECKOUT_KEY is not available/, value);
+  }
+});
+
 // Each mutation removes or widens one condition of the job evaluate; at least one case must fail on it.
 export const MUTATIONS = [
   ...HEAVY.map((file) => [
@@ -1191,7 +1245,16 @@ export const MUTATIONS = [
     '',
   ],
   ['the outcome', 'if [ "${#missing[@]}" -eq 0 ]; then', 'if true; then'],
-  ['the failed job on a pull_request event', `if [ "$EVENT" = 'pull_request' ]; then`, 'if false; then'],
+  [
+    'the failed job on a pull_request event',
+    `if [ "$EVENT" = 'pull_request' ]; then\n    exit 1`,
+    'if false; then\n    exit 1',
+  ],
+  [
+    'the failed job of a case variant of the release pull request',
+    `if [ "$EVENT" = 'pull_request' ]; then\n    echo "::error::#\${NUMBER}: a pull request into main`,
+    'if false; then\n    echo "::error::#${NUMBER}: a pull request into main',
+  ],
   ['the status context', "context='Release gate (main)'", "context='Release gate'"],
   ['the stop on errors', 'set -euo pipefail\n', 'set -uo pipefail\n'],
 ];

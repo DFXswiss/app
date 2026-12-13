@@ -52,7 +52,11 @@ const BASE_FILES = {
   'package.json': '{}\n',
   '.github/workflows/visual.yml': 'name: Visual regression\n',
   '.github/workflows/pr.yml': 'name: PR CI\n',
+  'src/__tests__/reads.test.ts': '// reads a file through fs\n',
+  'scripts/checks/jest-fs-tests.txt': '# the tests that read files through fs\n\nsrc/__tests__/reads.test.ts\n',
 };
+// The tests of the fs list of BASE_FILES: every reduced run adds them.
+const FS_TESTS = 'src/__tests__/reads.test.ts';
 
 const git = (cwd, ...args) => {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -64,10 +68,10 @@ const write = (dir, file, content) => {
   fs.writeFileSync(path.join(dir, file), content);
 };
 
-let template;
-// A bare origin with develop and main holding BASE_FILES, made once.
-function origin() {
-  if (template) return template;
+const templates = new Map();
+// A bare origin with develop and main holding the base files (BASE_FILES unless a case names others), made once each.
+function origin(baseFiles = BASE_FILES) {
+  if (templates.has(baseFiles)) return templates.get(baseFiles);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jest-scope-'));
   const bare = path.join(dir, 'origin.git');
   const seed = path.join(dir, 'seed');
@@ -75,18 +79,24 @@ function origin() {
   git(dir, 'init', '--quiet', '-b', 'develop', seed);
   git(seed, 'config', 'user.email', 'test@example.invalid');
   git(seed, 'config', 'user.name', 'test');
-  for (const [file, content] of Object.entries(BASE_FILES)) write(seed, file, content);
+  for (const [file, content] of Object.entries(baseFiles)) write(seed, file, content);
   git(seed, 'add', '-A');
   git(seed, 'commit', '--quiet', '-m', 'base');
   git(seed, 'remote', 'add', 'origin', bare);
   git(seed, 'push', '--quiet', 'origin', 'develop', 'develop:main');
-  template = bare;
+  templates.set(baseFiles, bare);
   return bare;
 }
 
 // Runs the scope script for a feature branch made by `change(dir)` and returns { status, mode, files, out }.
-export function runScope({ change = () => {}, event = 'pull_request', base = 'develop', script = scopeScript() }) {
-  const bare = origin();
+export function runScope({
+  change = () => {},
+  event = 'pull_request',
+  base = 'develop',
+  baseFiles = BASE_FILES,
+  script = scopeScript(),
+}) {
+  const bare = origin(baseFiles);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jest-scope-case-'));
   const work = path.join(dir, 'work');
   git(dir, 'clone', '--quiet', '-b', 'develop', bare, work);
@@ -130,18 +140,62 @@ const rename = (from, to) => (dir) => {
 
 // Each case: the change, the event and base, and the mode (and files) the scope must choose.
 export const CASES = [
-  { name: 'a change under src/ runs its related tests', change: edit('src/a.ts'), mode: 'changed', files: 'src/a.ts' },
+  {
+    name: 'a change under src/ runs its related tests and the tests that read files through fs',
+    change: edit('src/a.ts'),
+    mode: 'changed',
+    files: `src/a.ts ${FS_TESTS}`,
+  },
   {
     name: 'changes under src/ and functions/ run their related tests',
     change: both(edit('src/a.ts'), edit('functions/f.ts')),
     mode: 'changed',
-    files: 'functions/f.ts src/a.ts',
+    files: `functions/f.ts src/a.ts ${FS_TESTS}`,
   },
   {
     name: 'a source change with Markdown, docs and e2e changes runs the related tests of the source',
     change: both(edit('src/b.ts'), edit('README.md'), edit('docs/guide.md'), edit('e2e/buy.spec.ts')),
     mode: 'changed',
-    files: 'src/b.ts',
+    files: `src/b.ts ${FS_TESTS}`,
+  },
+  {
+    name: 'a reduced run takes every test of the fs list',
+    change: edit('src/a.ts'),
+    baseFiles: {
+      ...BASE_FILES,
+      'scripts/checks/jest-fs-tests.txt': '# list\nsrc/__tests__/one.test.ts\n# between\nsrc/x/two.test.tsx\n',
+    },
+    mode: 'changed',
+    files: 'src/a.ts src/__tests__/one.test.ts src/x/two.test.tsx',
+  },
+  {
+    name: 'a missing fs list fails the step',
+    change: edit('src/a.ts'),
+    baseFiles: Object.fromEntries(Object.entries(BASE_FILES).filter(([file]) => !file.endsWith('jest-fs-tests.txt'))),
+    fails: true,
+  },
+  {
+    name: 'an fs list without a test fails the step',
+    change: edit('src/a.ts'),
+    baseFiles: { ...BASE_FILES, 'scripts/checks/jest-fs-tests.txt': '# only a comment\n\n' },
+    fails: true,
+  },
+  {
+    name: 'an fs list with an unsafe path fails the step',
+    change: edit('src/a.ts'),
+    baseFiles: { ...BASE_FILES, 'scripts/checks/jest-fs-tests.txt': 'src/__tests__/a.test.ts;rm -rf /\n' },
+    fails: true,
+  },
+  {
+    name: 'an fs list with a path outside src/ fails the step',
+    change: edit('src/a.ts'),
+    baseFiles: { ...BASE_FILES, 'scripts/checks/jest-fs-tests.txt': 'scripts/checks/x.mjs\n' },
+    fails: true,
+  },
+  {
+    name: 'a change of the fs list itself runs the whole suite',
+    change: edit('scripts/checks/jest-fs-tests.txt', 'src/__tests__/reads.test.ts\n'),
+    mode: 'full',
   },
   {
     name: 'tsconfig.json alone runs the whole suite (no longer mode none)',
@@ -211,14 +265,15 @@ export const CASES = [
     event: 'workflow_dispatch',
     base: 'develop',
     mode: 'changed',
-    files: 'src/a.ts',
+    files: `src/a.ts ${FS_TESTS}`,
   },
   { name: 'a pull request into main runs the whole suite', change: edit('src/a.ts'), base: 'main', mode: 'full' },
 ];
 
 // The outcome of a case, compared with what it expects.
 const outcome = (c, script) => {
-  const got = runScope({ change: c.change, event: c.event, base: c.base, script });
+  const got = runScope({ change: c.change, event: c.event, base: c.base, baseFiles: c.baseFiles, script });
+  if (c.fails) return { got, ok: got.status !== 0 && got.mode === undefined };
   return {
     got,
     ok: got.status === 0 && got.mode === c.mode && (c.files === undefined || got.files === c.files),
@@ -228,7 +283,10 @@ const outcome = (c, script) => {
 for (const c of CASES) {
   test(`scope: ${c.name}`, () => {
     const { got, ok } = outcome(c);
-    assert.ok(ok, `expected mode ${c.mode}${c.files ? ` with ${c.files}` : ''}, got ${JSON.stringify(got)}`);
+    assert.ok(
+      ok,
+      `expected ${c.fails ? 'a failed step' : `mode ${c.mode}${c.files ? ` with ${c.files}` : ''}`}, got ${JSON.stringify(got)}`,
+    );
   });
 }
 
@@ -272,6 +330,10 @@ export const MUTATIONS = [
   ],
   ['the base main', 'if [[ "$BASE" == \'main\' ]]; then', 'if false; then'],
   ['the events other than a pull request', 'if [[ "$EVENT_NAME" != \'pull_request\' ]]; then', 'if false; then'],
+  ['the tests of the fs list', 'finish_scope changed "$files $fs_tests"', 'finish_scope changed "$files"'],
+  ['an fs list without a test', 'if [[ -z "$fs_tests" ]]; then', 'if false; then'],
+  ['the safe paths of the fs list', 'if ! [[ "$fs_test" =~ ^src/[A-Za-z0-9._/-]+$ ]]; then', 'if false; then'],
+  ['the fs list under src/ only', '=~ ^src/[A-Za-z0-9._/-]+$ ]]', '=~ ^[A-Za-z0-9._/-]+$ ]]'],
 ];
 
 test('mutation proof: removing or narrowing any rule of the scope makes a case fail', () => {
@@ -323,4 +385,83 @@ test('the scan finds a read of a no-Jest path', () => {
   assert.equal(readsNoJestPath("const t = readFileSync(join(ROOT, 'docs', 'a.txt'));").length, 1);
   assert.equal(readsNoJestPath('// see e2e-stack/specs/auth.spec.ts, read with readFileSync').length, 0);
   assert.equal(readsNoJestPath("const t = readFileSync(join(__dirname, '../../public/index.html'));").length, 0);
+});
+
+// The tests that read files through fs are not in Jest's module graph, so --findRelatedTests cannot find them for a
+// change of a file they read (a source file below src/ or functions/ among them); the scope step runs every test of
+// scripts/checks/jest-fs-tests.txt with each reduced run. The list must be complete and exact: every file under src/
+// or functions/ that uses fs (an import or require of fs, fs/promises or node:fs, jest.requireActual of it, or a
+// dynamic import) is a test and on the list, and every listed file exists and uses fs.
+const FS_USE =
+  /\bfrom\s+['"](?:node:)?fs(?:\/promises)?['"]|\brequire(?:Actual)?\(\s*['"](?:node:)?fs(?:\/promises)?['"]|\bimport\(\s*['"](?:node:)?fs(?:\/promises)?['"]/;
+export const usesFs = (text) => FS_USE.test(text);
+const isTest = (file) => /(^|\/)__tests__\/|\.test\.[cm]?[jt]sx?$/.test(file);
+export const listedFsTests = (text) =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !line.startsWith('#'));
+export function fsListProblems(files, listText) {
+  const listed = new Set(listedFsTests(listText));
+  const problems = [];
+  for (const { file, text } of files) {
+    if (!usesFs(text)) continue;
+    if (!isTest(file)) problems.push(`${file} uses fs but is no test`);
+    else if (!listed.has(file)) problems.push(`${file} reads files through fs and is not on jest-fs-tests.txt`);
+  }
+  const byName = new Map(files.map(({ file, text }) => [file, text]));
+  for (const file of listed) {
+    if (!byName.has(file)) problems.push(`jest-fs-tests.txt lists ${file}, which does not exist`);
+    else if (!usesFs(byName.get(file))) problems.push(`jest-fs-tests.txt lists ${file}, which uses no fs`);
+  }
+  return problems;
+}
+
+const sourceFiles = () => {
+  const files = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(?:[cm]?[jt]sx?)$/.test(entry.name)) {
+        files.push({ file: path.relative(root.pathname, full), text: fs.readFileSync(full, 'utf8') });
+      }
+    }
+  };
+  for (const dir of ['src', 'functions']) {
+    const full = new URL(`${dir}/`, root).pathname;
+    if (fs.existsSync(full)) walk(full);
+  }
+  return files;
+};
+
+test('every file under src/ or functions/ that reads through fs is a test on jest-fs-tests.txt, and the list is exact', () => {
+  const list = fs.readFileSync(new URL('scripts/checks/jest-fs-tests.txt', root), 'utf8');
+  assert.deepEqual(fsListProblems(sourceFiles(), list), []);
+  assert.ok(listedFsTests(list).length > 0, 'the list names tests');
+});
+
+test('the fs scan finds a test that is not listed, fs outside a test and a stale entry', () => {
+  const read = (file, text) => ({ file, text });
+  assert.deepEqual(
+    fsListProblems(
+      [
+        read('src/__tests__/a.test.ts', "import fs from 'fs';"),
+        read('src/__tests__/b.test.tsx', "const { readFileSync } = require('node:fs');"),
+        read('src/__tests__/c.test.ts', "jest.requireActual('fs')"),
+        read('src/__tests__/d.test.ts', "const fs = await import('fs/promises');"),
+        read('src/util/files.ts', "import { readFileSync } from 'node:fs';"),
+        read('src/__tests__/e.test.ts', "import x from './fs';"),
+      ],
+      '# list\nsrc/__tests__/a.test.ts\nsrc/__tests__/e.test.ts\nsrc/__tests__/gone.test.ts\n',
+    ),
+    [
+      'src/__tests__/b.test.tsx reads files through fs and is not on jest-fs-tests.txt',
+      'src/__tests__/c.test.ts reads files through fs and is not on jest-fs-tests.txt',
+      'src/__tests__/d.test.ts reads files through fs and is not on jest-fs-tests.txt',
+      'src/util/files.ts uses fs but is no test',
+      'jest-fs-tests.txt lists src/__tests__/e.test.ts, which uses no fs',
+      'jest-fs-tests.txt lists src/__tests__/gone.test.ts, which does not exist',
+    ],
+  );
 });

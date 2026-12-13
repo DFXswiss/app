@@ -1751,13 +1751,18 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
 - **Stage 1, feature pull request into `develop`.** After the Review 1 comment of the head the light checks of PR CI
   run (`Lint and Markdown format`, and `Build and test` with `Unit tests`, `Build app` and `Build widget`). `Unit tests`
   runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
-  `--findRelatedTests` on the changed files under `src/` and `functions/`; the whole Jest suite for an empty change
+  `--findRelatedTests` on the changed files under `src/` and `functions/`, together with every test of
+  `scripts/checks/jest-fs-tests.txt` (the tests that read files through fs, for example source files below `src/`,
+  which Jest's module graph does not see; a missing, empty or unsafe list fails the job, and a change of the list runs
+  the whole suite); the whole Jest suite for an empty change
   list, an infrastructure change (package manifests, the CRA and craco overrides, `pr.yml`, the build scripts,
   `src/setupTests.ts`, `src/__mocks__/`), a deleted or renamed source file, an unsafe path name and every changed path
   that no rule maps (for example `tsconfig.json`, `public/`, `scripts/` or a workflow). Only Markdown files at the root,
   `docs/`, `e2e/` and `e2e-stack/`, which no Jest test reads, run no Jest test when nothing under `src/` or
   `functions/` changes. A selector that cannot read the change list fails the job. `scripts/checks/jest-scope.test.mjs`
-  runs that step on real git histories and proves each rule with a mutation. A touched test that is heavy (full-stack
+  runs that step on real git histories and proves each rule with a mutation; it also fails when a file under `src/` or
+  `functions/` uses fs and is no test on that list, or the list names a file that does not exist or uses no fs. A
+  touched test that is heavy (full-stack
   E2E, visual) stays by hand.
 - **Stage 2, release pull request `develop` -> `staging`.** Only its PR CI run, as before.
 - **Stage 3, release pull request `staging` -> `main`.** Before every merge, on exactly its head: the light checks of
@@ -1844,7 +1849,10 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   does not close it either: its job runs only for the release pull requests and is skipped, so counts as passed, on
   every other pull request into `main` (see [Branches and environments](#branches-and-environments)). Closing it needs the
   owner's narrow exception named under [Branches and environments](#branches-and-environments): a fail-closed run of
-  seconds for every pull request into `main`. A second gap: the required run judges at its `pull_request` event (and
+  seconds for every pull request into `main`. The one exception is a branch of this repository named like `staging` in
+  another case (`Staging`): GitHub's job conditions compare case-insensitively, so the gate's jobs run for its pull
+  request into `main`, and the job `evaluate`, which compares case-sensitively, fails that run instead of ending green.
+  A second gap: the required run judges at its `pull_request` event (and
   fails when the head moved since). A change after that run passed - a `fail` record, an edited record of a recorder,
   a deleted record - turns the head red only through the status, which is forgeable as above; the gate starts no
   workflow and so does not re-run the required run. Before merging, the person who merges re-runs the required run of

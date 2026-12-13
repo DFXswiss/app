@@ -26,7 +26,9 @@
 # does not hold against a forged status. Gap: on a pull request into main that is no release pull request every job here
 # is skipped (no runner before Review 1), which a required workflow counts as passed; only the rule that a person merges
 # into main holds such a pull request with a forged status, until the owner allows a fail-closed run for every pull
-# request into main. Second gap: the required run judges at its pull_request event. A change after that run passed (a
+# request into main. The one exception is a same-repository branch named like staging in another case (`Staging`): the
+# job conditions compare case-insensitively, so its jobs run, and the job evaluate, which compares case-sensitively,
+# fails that run instead of ending green. Second gap: the required run judges at its pull_request event. A change after that run passed (a
 # fail record, an edited record of a recorder, a deleted record) turns the head red only through the status, which is
 # forgeable as above; this gate does not re-run that required run (it starts no workflow). Before merging, the person
 # who merges re-runs the required run of the head, or judges the head's records and status themselves.
@@ -210,7 +212,13 @@ jobs:
           head_repo="$(jq -r '.head.repo.full_name // ""' <<< "$pull")"
           head="$(jq -r '.head.sha' <<< "$pull")"
           if [ "$state" != 'open' ] || [ "$base_ref" != 'main' ] || [ "$head_ref" != 'staging' ] || [ "$head_repo" != "$REPO" ]; then
-            echo "::notice::#${NUMBER} is no open release pull request staging -> main of ${REPO}; it gets no status, so it cannot be merged into main."
+            echo "::notice::#${NUMBER} is no open release pull request staging -> main of ${REPO} (compared case-sensitively); it gets no status, so it cannot be merged into main."
+            # The job condition compares case-insensitively, so a same-repository branch `Staging` into main gets here
+            # on its pull_request event: that run, which a ruleset may require, must not end green.
+            if [ "$EVENT" = 'pull_request' ]; then
+              echo "::error::#${NUMBER}: a pull request into main from ${head_repo}:${head_ref} is no release pull request; the release gate fails its run."
+              exit 1
+            fi
             exit 0
           fi
           if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then

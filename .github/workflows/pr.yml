@@ -43,6 +43,8 @@
 # files at the root, `docs/`, `e2e/`, `e2e-stack/`) run no Jest test, when the
 # PR changes nothing under `src/` or `functions/`. No label changes the scope.
 # Lint, Markdown format check, `build:dev`, and `widget:dev` always run in full.
+# A reduced run also runs every test of scripts/checks/jest-fs-tests.txt: the tests that read
+# files through fs, which --findRelatedTests cannot find for a change of a file they read.
 # scripts/checks/jest-scope.test.mjs runs the scope step below on real git
 # histories.
 
@@ -400,9 +402,25 @@ jobs:
             finish_scope none
           fi
 
-          echo 'Reduced run: tests related to the changed files:'
-          echo "$files" | tr ' ' '\n'
-          finish_scope changed "$files"
+          # Tests that read files through fs (for example source files below src/) are not in Jest's module
+          # graph, so --findRelatedTests cannot find them: they run with every reduced run, from the list
+          # scripts/checks/jest-fs-tests.txt, which scripts/checks/jest-scope.test.mjs keeps complete. A list
+          # that cannot be read, is empty or names an unsafe path fails the step (fail closed).
+          fs_tests=$({ grep -Ev '^(#|$)' scripts/checks/jest-fs-tests.txt || [ $? -eq 1 ]; } | tr '\n' ' ' | sed 's/ *$//')
+          if [[ -z "$fs_tests" ]]; then
+            echo '::error::scripts/checks/jest-fs-tests.txt lists no test.'
+            exit 1
+          fi
+          for fs_test in $fs_tests; do
+            if ! [[ "$fs_test" =~ ^src/[A-Za-z0-9._/-]+$ ]]; then
+              echo "::error::scripts/checks/jest-fs-tests.txt names '${fs_test}', no safe path under src/."
+              exit 1
+            fi
+          done
+
+          echo 'Reduced run: tests related to the changed files, and the tests that read files through fs:'
+          echo "$files $fs_tests" | tr ' ' '\n'
+          finish_scope changed "$files $fs_tests"
 
       - name: Use Node.js ${{ env.NODE_VERSION }}
         uses: actions/setup-node@v4

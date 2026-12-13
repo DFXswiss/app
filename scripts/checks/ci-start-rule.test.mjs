@@ -424,7 +424,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': 'b014de146586f147f899d6fc1d1e881e99b130a82224d9ebcc0ee8442ccb3d8f',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'a3d1a7a55b42e23f8e534801a10471bdd49459e1a52c45ffb701d5a482d7abb2',
-  'release-gate-main.yml': 'f3957e60210bb5f415d7e1996a0df7f5ebe2493b940bcea9cd949bdb24c73cdd',
+  'release-gate-main.yml': '4e61cd2ebdaf0689e25d8e343801f4e5029409dfb22ed3dcf34b009cddddaf7e',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -5111,6 +5111,29 @@ test('release gate: its job runs for the release pull request into main, a recor
   editedOut.github.event.action = 'edited';
   editedOut.github.event.changes = { body: { from: RELEASE_RECORD } };
   assert.equal(releaseGateRuns(editedOut), true);
+});
+
+test('release gate: a same-repository branch Staging into main runs its jobs (case-insensitive condition), so evaluate must fail it', () => {
+  // GitHub compares strings case-insensitively: the job condition lets a branch `Staging` (or `STAGING`) into main run
+  // resolve and evaluate. evaluate compares the head branch case-sensitively and fails that pull_request run
+  // (release-gate.test.mjs); the gate script must keep that comparison.
+  for (const head of ['Staging', 'STAGING']) {
+    const context = prContext('pull_request', {
+      action: 'opened',
+      base: 'main',
+      head,
+      draft: false,
+      labels: [],
+      fork: false,
+    });
+    assert.equal(jobRuns(RELEASE_GATE_IF, context), true, head);
+  }
+  const script = parse(readWorkflow(RELEASE_GATE.file)).jobs.evaluate.steps[0].run;
+  assert.ok(script.includes(`[ "$head_ref" != 'staging' ]`), 'evaluate compares the head branch case-sensitively');
+  assert.ok(
+    /if \[ "\$EVENT" = 'pull_request' \]; then\n\s+echo "::error::#\$\{NUMBER\}: a pull request into main/.test(script),
+    'evaluate fails the pull_request run of a pull request into main that is no release pull request',
+  );
 });
 
 test('release gate: a dispatch on another ref than the default branch judges nothing, nor does evaluate run without numbers', () => {

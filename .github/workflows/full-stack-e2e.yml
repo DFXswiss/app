@@ -23,6 +23,7 @@
 # What ran, in a checkable form (the release gates of the four repositories read it; keep both formats stable):
 # - the run name (the API's display_title) names the inputs, `-` for an empty override:
 #   `Full-stack E2E (branch <branch>, app <app|->, wallet-api <wallet_api|->, front-api <front_api|->, backend <backend|->)`;
+#   an override of exactly `-` would read like an empty one, so "Resolve heads" refuses it before it resolves anything;
 # - the summary job's name names the resolved commits:
 #   `Full-stack E2E (branch <branch>, app <40-char sha>, api <sha>, wallet-api <sha>, front-api <sha>)`.
 # The log lines of "Resolve heads" stay as they are.
@@ -106,6 +107,13 @@ jobs:
             develop|staging|main) ;;
             *) echo "::error::branch must be develop, staging or main (got '${BRANCH}')."; exit 1 ;;
           esac
+          # The run name shows `-` for an empty override, so an override of exactly `-` would look like none.
+          for override in "$APP" "$WALLET_API" "$FRONT_API" "$BACKEND"; do
+            if [ "$override" = '-' ]; then
+              echo "::error::An override of exactly '-' is not allowed: the run name shows '-' for an empty override."
+              exit 1
+            fi
+          done
           if [ -z "${KEY:-}" ]; then
             echo '::error::E2E_API_CHECKOUT_KEY is not available to this run, so the private API repository cannot be read and the full stack cannot run.'
             exit 1
