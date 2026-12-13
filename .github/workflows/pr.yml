@@ -26,11 +26,11 @@
 # Heavy suites (full-stack E2E, visual regression, CodeQL, review bot, handbook image) never start
 # here; they start only by hand (workflow_dispatch).
 #
-# Build and test is four jobs that run side by side, each on its own runner (the fourth, Release gate
-# tests, runs scripts/checks/release-gate.test.mjs):
-# Unit tests (Jest), Build app (build:dev) and Build widget (widget:dev). The
-# required check `Build and test` is the summary job after them: it passes
-# only when all three succeeded.
+# Build and test is four jobs that run side by side, each on its own runner:
+# Unit tests (Jest), Build app (build:dev), Build widget (widget:dev) and
+# Release gate tests (scripts/checks/release-gate.test.mjs). The required check
+# `Build and test` is the summary job after them: it passes only when all four
+# succeeded.
 #
 # In Unit tests, a dispatch with the input base (the gate passes the base of the
 # pull request) and a release pull request into staging run only Jest
@@ -209,7 +209,7 @@ jobs:
       - name: Check the Jest test scope
         run: node --test scripts/checks/jest-scope.test.mjs
 
-  # The three parts of Build and test run side by side. Their limit is a guard, not a target.
+  # The four parts of Build and test run side by side. Their limit is a guard, not a target.
   # Measured on 4-vCPU GitHub-hosted runners (runs 48532946977 and 48525661446, both with the whole
   # Jest suite): Unit tests 4m31s (npm ci 1m34s, Jest 2m33s) and 4m29s, Build app 3m4s and 3m9s,
   # Build widget 2m18s and 2m12s. Unit tests is the slowest part, close to the 5-minute line of a

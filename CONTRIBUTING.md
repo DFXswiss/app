@@ -1750,7 +1750,8 @@ This repository follows the A38 test and review protocol of the core repositorie
 Review 1, and heavy suites only by hand. This is this repository's row of it.
 
 - **Stage 1, feature pull request into `develop`.** After the Review 1 comment of the head the light checks of PR CI
-  run (`Lint and Markdown format`, and `Build and test` with `Unit tests`, `Build app` and `Build widget`). `Unit tests`
+  run (`Lint and Markdown format`, and `Build and test` with `Unit tests`, `Build app`, `Build widget` and `Release gate
+  tests`). `Unit tests`
   runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
   `--findRelatedTests` on the changed files under `src/` and `functions/`, together with every test of
   `scripts/checks/jest-fs-tests.txt` (the tests that read files through fs, for example source files below `src/`,
