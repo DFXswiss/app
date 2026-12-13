@@ -1853,9 +1853,13 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   the required checks `Release gate (main)` (source GitHub Actions), `Lint and Markdown format` and `Build and test`;
   a ruleset "Require workflows to pass" with `.github/workflows/release-gate-main.yml` of the default branch; a pull
   request before every merge, without bypass and without force pushes; and the repository variable
-  `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. After the
-  records and the heavy runs of a head are in, a person re-runs the failed required workflow run of that head; the
-  status itself follows by the triggers above.
+  `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. The
+  release automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with
+  `GITHUB_TOKEN` starts a workflow: the first head of a release pull request, and every head the automation pushes, has
+  no `pull_request` run of the gate, neither its own nor the one the ruleset requires, and so nothing to re-run. A
+  person therefore first creates an event on the current head (edits the title or the text of the release pull
+  request, or closes and reopens it), which starts that run; after the heavy runs and the records of the head are in,
+  the person re-runs that run. The status itself follows by the other triggers above (comments, heavy runs, the sweep).
 - **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
   scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
   them as a comment. A green run of either shows that it ran on the head, not that the head is clean, and the gate
