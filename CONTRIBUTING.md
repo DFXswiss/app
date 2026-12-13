@@ -1807,7 +1807,11 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   recorder corrects their own record, or lifts their own block, with a newer clean record; another recorder's record
   never does. The kind passes only when no recorder's newest entry is `fail` or blocked and at least one is `pass`:
   post a new comment instead of editing one. Heavy runs count only when started by hand (`workflow_dispatch`) in this
-  repository: a `pull_request` run at the same commit runs its base's workflow file and never counts. Residuals: a
+  repository: a `pull_request` run at the same commit runs its base's workflow file and never counts. Of the counted
+  runs of a suite at the head only the newest decides (by the start of its latest attempt, then by id): a failed or
+  cancelled newest run fails the suite and no older success counts, and while any counted run, also a re-run, is
+  queued or running the suite fails until it ends. A new successful run, or a successful re-run, replaces a failed
+  one. Residuals: a
   `fail` record deleted by its recorder or by an account with issues write leaves no trace in the API, so any `pass`
   then counts; and an edit within the same second as the comment's creation is invisible (`updated_at` has a
   resolution of one second); the gate cannot see either.

@@ -45,7 +45,10 @@
 #   `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <sha>`), and its summary job
 #   `Full-stack E2E (branch staging, app <sha>, api ...` (`-f branch=staging`, or also `-f app=<sha>`). The review bot
 #   must have reviewed this pull request into main: its run name is `PR Review Bot #<number> into main`
-#   (`-f pr_number=<number> -f base_ref=main`);
+#   (`-f pr_number=<number> -f base_ref=main`). Of the counted runs at that SHA (by hand, this repository, that run
+#   name) only the newest decides, by the start of its latest attempt, then by id: a failed or cancelled newest run
+#   fails the suite, an older success does not count, and while any counted run (also a re-run) is queued or running
+#   the suite fails until it ends; a new successful run, or a successful re-run, at the head replaces a failed one;
 # - a comment on the release pull request records the release review, and one the Cloudflare security review, as passed
 #   for that SHA, each with exactly one line
 #   `<!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-char sha>","result":"pass"} -->`
@@ -257,7 +260,8 @@ jobs:
           judging="$head"
           missing=()
 
-          # 1. Every heavy suite: a successful run started by hand on exactly this head, every job of it succeeded.
+          # 1. Every heavy suite: the newest counted run started by hand on exactly this head succeeded, every job of
+          #    it succeeded, and no counted run at the head is still queued or running.
           #    Where a suite takes inputs, its run name (display_title) must show the inputs stage 3 needs: the
           #    full-stack E2E on branch staging without an override but app = this head, the review bot for this pull
           #    request into main.
@@ -269,25 +273,38 @@ jobs:
               pr-review-bot.yml) titles="$(jq -cn --arg number "$NUMBER" '["PR Review Bot #\($number) into main"]')" ;;
               *) titles='null' ;;
             esac
-            runs="$(gh api "repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&status=success&per_page=100")"
-            ids="$(jq -r --arg head "$head" --arg repo "$REPO" --argjson titles "$titles" '.workflow_runs[] | select(.head_sha == $head and .event == "workflow_dispatch" and .conclusion == "success" and .head_repository.full_name == $repo and ($titles == null or (.display_title as $t | $titles | any(.[]; . == $t)))) | .id' <<< "$runs")"
+            # Every run by hand at this head, whatever its state: a failed, cancelled, queued or running run (also a
+            # re-run of an older one) must stay visible, so no older success can hide it.
+            runs="$(gh api --paginate "repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&per_page=100" | jq -s '[.[].workflow_runs[]]')"
+            # The counted runs: started by hand in this repository on exactly this head, with the run name stage 3 needs.
+            counted="$(jq -c --arg head "$head" --arg repo "$REPO" --argjson titles "$titles" '[.[] | select(.head_sha == $head and .event == "workflow_dispatch" and .head_repository.full_name == $repo and ($titles == null or (.display_title as $t | $titles | any(.[]; . == $t))))]' <<< "$runs")"
+            # A counted run that has not completed (queued, waiting, in progress, also a re-run) fails the suite until it
+            # ends. Otherwise only the newest counted run decides, by the start of its latest attempt (a re-run starts
+            # anew), then by id: it must have succeeded; a failed or cancelled newest run is never passed over.
+            open="$(jq -r '[.[] | select(.status != "completed") | .id] | join(" ")' <<< "$counted")"
+            newest="$(jq -r 'sort_by([(.run_started_at // ""), .id]) | last // empty | [.id, (.conclusion // "none")] | @tsv' <<< "$counted")"
+            id="${newest%%$'\t'*}"
+            conclusion="${newest#*$'\t'}"
             ok=''
-            for id in $ids; do
+            if [ -n "$open" ]; then
+              echo "::notice::${file}: run ${open} at ${head} has not completed; the suite passes only once every run at the head has ended."
+            elif [ -z "$newest" ]; then
+              :
+            elif [ "$conclusion" != 'success' ]; then
+              echo "::notice::${file}: the newest run ${id} at ${head} ended ${conclusion}; an older run does not count."
+            else
               jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100")"
               # A skipped job counts as passed on GitHub; here it is no evidence.
               if ! jq -e '(.jobs | length) > 0 and all(.jobs[]; .conclusion == "success")' <<< "$jobs" > /dev/null; then
                 echo "::notice::${file}: run ${id} has a job that did not succeed (a skipped job is no evidence)."
-                continue
-              fi
               # The full-stack run tested branch staging with the app at this head, not only its harness: its summary
               # job names the branch and every resolved commit.
-              if [ "$file" = 'full-stack-e2e.yml' ] && ! jq -e --arg prefix "Full-stack E2E (branch staging, app ${head}, api " 'any(.jobs[]; .name | startswith($prefix))' <<< "$jobs" > /dev/null; then
+              elif [ "$file" = 'full-stack-e2e.yml' ] && ! jq -e --arg prefix "Full-stack E2E (branch staging, app ${head}, api " 'any(.jobs[]; .name | startswith($prefix))' <<< "$jobs" > /dev/null; then
                 echo "::notice::${file}: run ${id} did not test branch staging with the app at ${head}."
-                continue
+              else
+                ok=1
               fi
-              ok=1
-              break
-            done
+            fi
             if [ -n "$ok" ]; then
               echo "${file}: a successful run by hand on ${head}"
             else

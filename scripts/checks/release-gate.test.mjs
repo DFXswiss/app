@@ -71,6 +71,7 @@ const run = (id, extra = {}) => ({
   id,
   head_sha: HEAD,
   event: 'workflow_dispatch',
+  status: 'completed',
   conclusion: 'success',
   head_repository: { full_name: REPO },
   ...extra,
@@ -132,10 +133,9 @@ function prepareRun(world, env) {
   put(`repos/${REPO}/pulls/${PR}`, world.pull);
   const head = world.pull.head.sha;
   for (const file of HEAVY) {
-    put(
-      `repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&status=success&per_page=100`,
-      { workflow_runs: world.runs[file] ?? [] },
-    );
+    put(`repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&per_page=100`, {
+      workflow_runs: world.runs[file] ?? [],
+    });
   }
   for (const [id, jobs] of Object.entries(world.jobs)) {
     put(`repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100`, { total_count: jobs.length, jobs });
@@ -355,6 +355,79 @@ export const CASES = [
       ];
       w.jobs[100] = [job(stackJob({ app: OLD }))];
       w.jobs[200] = [job('Resolve heads'), job(stackJob())];
+    }),
+    final: 'success',
+  },
+  // Review 1 (wallet-api): only the newest counted run at the head decides, and a counted run that has not completed
+  // fails the suite; no older success hides a failed, cancelled, queued or running newer run.
+  {
+    name: 'a newer failed run at the head fails, whatever an older success says',
+    world: withRun('visual.yml', [run(101), run(201, { conclusion: 'failure' })]),
+    final: 'failure',
+    missing: 'visual.yml',
+  },
+  {
+    name: 'a newer failed run fails also when GitHub lists it first',
+    world: withRun('visual.yml', [run(201, { conclusion: 'failure' }), run(101)]),
+    final: 'failure',
+    missing: 'visual.yml',
+  },
+  {
+    name: 'a cancelled newest run is not dropped: it fails, whatever an older success says',
+    world: withRun('codeql.yml', [run(102), run(202, { conclusion: 'cancelled' })]),
+    final: 'failure',
+    missing: 'codeql.yml',
+  },
+  {
+    name: 'a re-run in progress of a failed run fails, whatever an older success says',
+    world: withRun('handbook-check.yaml', [
+      run(104, { run_started_at: '2026-12-12T09:00:00Z' }),
+      run(204, { status: 'in_progress', conclusion: null, run_attempt: 2, run_started_at: '2026-12-12T11:00:00Z' }),
+    ]),
+    final: 'failure',
+    missing: 'handbook-check.yaml',
+  },
+  {
+    name: 'a queued re-run of an older run fails while the newest run succeeded',
+    world: change((w) => {
+      w.runs['visual.yml'] = [
+        run(101, { status: 'queued', conclusion: null, run_attempt: 2, run_started_at: '2026-12-12T09:00:00Z' }),
+        run(201, { run_started_at: '2026-12-12T10:00:00Z' }),
+      ];
+      w.jobs[201] = w.jobs[101];
+    }),
+    final: 'failure',
+    missing: 'visual.yml',
+  },
+  {
+    name: 'a successful re-run of an older run, started after a newer failed run, counts as the newest',
+    world: withRun('visual.yml', [
+      run(101, { run_attempt: 2, run_started_at: '2026-12-12T11:00:00Z' }),
+      run(201, { conclusion: 'failure', run_started_at: '2026-12-12T10:00:00Z' }),
+    ]),
+    final: 'success',
+  },
+  {
+    name: 'a failed re-run of an older run, started after a newer success, fails',
+    world: change((w) => {
+      w.runs['visual.yml'] = [
+        run(101, { conclusion: 'failure', run_attempt: 2, run_started_at: '2026-12-12T11:00:00Z' }),
+        run(201, { run_started_at: '2026-12-12T10:00:00Z' }),
+      ];
+      w.jobs[201] = w.jobs[101];
+    }),
+    final: 'failure',
+    missing: 'visual.yml',
+  },
+  {
+    name: 'a run with another run name neither counts nor blocks, also when newer, failed or running',
+    world: change((w) => {
+      w.runs['full-stack-e2e.yml'].push(
+        run(200, { display_title: stackTitle({ walletApi: '107' }), conclusion: 'failure' }),
+      );
+      w.runs['pr-review-bot.yml'].push(
+        run(203, { display_title: botTitle(1865), status: 'in_progress', conclusion: null }),
+      );
     }),
     final: 'success',
   },
@@ -967,7 +1040,7 @@ export const CASES = [
     name: 'an error while reading a heavy run sets the status error and fails',
     world: change((w) =>
       w.fail.push(
-        `repos/${REPO}/actions/workflows/visual.yml/runs?head_sha=${HEAD}&event=workflow_dispatch&status=success&per_page=100`,
+        `repos/${REPO}/actions/workflows/visual.yml/runs?head_sha=${HEAD}&event=workflow_dispatch&per_page=100`,
       ),
     ),
     final: 'error',
@@ -1305,8 +1378,12 @@ export const MUTATIONS = [
   ['the neutral jobs', 'all(.jobs[]; .conclusion == "success")', 'all(.jobs[]; .conclusion != "failure")'],
   ['a run without jobs', '(.jobs | length) > 0 and ', ''],
   ['the head of a heavy run', 'select(.head_sha == $head and ', 'select('],
-  ['the start by hand of a heavy run', '.event == "workflow_dispatch" and .conclusion', '.conclusion'],
-  ['the success of a heavy run', ' and .conclusion == "success" and .head_repository', ' and .head_repository'],
+  ['the start by hand of a heavy run', '.event == "workflow_dispatch" and .head_repository', '.head_repository'],
+  ['a counted run that has not completed', 'select(.status != "completed")', 'select(false)'],
+  ['the order of the counted runs', 'sort_by([(.run_started_at // ""), .id]) | last', 'last'],
+  ['only the newest counted run', '| last // empty |', '| first // empty |'],
+  ['the start of the latest attempt', '[(.run_started_at // ""), .id]', '[.id]'],
+  ['the success of the newest heavy run', `elif [ "$conclusion" != 'success' ]; then`, 'elif false; then'],
   ['the repository of a heavy run', ' and .head_repository.full_name == $repo and ($titles', ' and ($titles'],
   ['the release review', "kinds='release-review cloudflare-security-review'", "kinds='cloudflare-security-review'"],
   ['the Cloudflare security review', "kinds='release-review cloudflare-security-review'", "kinds='release-review'"],
