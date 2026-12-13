@@ -1819,8 +1819,12 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   `app <head>`), and its summary job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>,
 front-api <sha>)` names every commit that ran. The review bot counts only for this pull request into `main`: its run
   name is `PR Review Bot #<number> into main`. And a release review record and a Cloudflare security review record
-  count as passed. Otherwise it sets `failure` naming what is missing, and `pending` while it judges or after an error.
-  On a `pull_request` event a failing gate also fails its job, and so does a head that moved since the event. It judges
+  count as passed. Otherwise it sets `failure` naming what is missing, and `error` when a run stops on an error while
+  it judges. Every description is cut to the 140 characters GitHub keeps, and a status is posted only when its state or
+  that text differs from the newest status of the context on the commit, so the sweep never re-posts the same verdict
+  (GitHub keeps at most 1000 statuses per commit). On a `pull_request` event the job never ends green without a passing
+  judgement: it fails when the gate fails, when the head moved since the event, and when the pull request is closed,
+  not into `main` or no release pull request by a case-sensitive comparison. It judges
   again when the release pull request gets a new head, when a comment that holds a record, or held one before an edit,
   is posted, edited or deleted, when a heavy suite started by hand on `staging` completes (its pull request, or else the
   open release pull request found through the API), every 15 minutes in a sweep that catches every other change, and by
@@ -1865,9 +1869,10 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   release automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with
   `GITHUB_TOKEN` starts a workflow: the first head of a release pull request, and every head the automation pushes, has
   no `pull_request` run of the gate, neither its own nor the one the ruleset requires, and so nothing to re-run. A
-  person therefore first creates an event on the current head (edits the title or the text of the release pull
-  request, or closes and reopens it), which starts that run; after the heavy runs and the records of the head are in,
-  the person re-runs that run. The status itself follows by the other triggers above (comments, heavy runs, the sweep).
+  person therefore first closes and reopens the release pull request (or pushes a new commit to `staging` as a
+  person), which starts that run: a workflow that a ruleset requires runs only on `opened`, `synchronize` and
+  `reopened`, so an edit of the title or the text does not start it. After the heavy runs and the records of the head
+  are in, the person re-runs that run. The status itself follows by the other triggers above (comments, heavy runs, the sweep).
 - **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
   scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
   them as a comment. A green run of either shows that it ran on the head, not that the head is clean, and the gate

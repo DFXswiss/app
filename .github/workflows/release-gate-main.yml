@@ -3,7 +3,8 @@
 # Before every merge of the release pull request staging -> main, on exactly its head, every heavy suite of this
 # repository has passed, started by hand, and a release review and a Cloudflare security review are recorded as passed.
 # This workflow judges that and sets the commit status `Release gate (main)` on the head of the release pull request:
-# `success` only when everything holds, `failure` with what is missing otherwise, and `pending` while it judges.
+# `success` only when everything holds, `failure` with what is missing otherwise, and `error` when a run stops on an
+# error while it judges. A status is posted only when its state or its (140-character) text differs from the newest one.
 # It starts no heavy suite itself, checks out nothing and runs no code of the pull request.
 #
 # Fail closed:
@@ -11,8 +12,10 @@
 #   skipped counts as passed on GitHub, a status that was never set does not. A pull request into main that is no
 #   release pull request is never judged and so never gets this status, and stays unmergeable.
 # - A new head of the release pull request has no status until a run judges it, and a run that stops on an error
-#   leaves its `pending`: neither lets the merge through. On a pull_request event the judging job also fails when the
-#   gate fails, so the run that a ruleset "Require workflows to pass" requires is red until the gate passes.
+#   sets `error`: neither lets the merge through. On a pull_request event the judging job never ends green without a
+#   passing judgement: it fails when the gate fails, when the pull request is closed, not into main or no release pull
+#   request (compared case-sensitively), and when its head moved since the event, so the run that a ruleset "Require
+#   workflows to pass" requires is red until the gate passes.
 # - No job of any workflow in this repository is named `Release gate (main)`, and no other workflow file on develop but
 #   the pinned A38 guard (its own A38 status) may write commit statuses (scripts/checks/ci-start-rule.test.mjs).
 #
@@ -179,11 +182,32 @@ jobs:
           kinds='release-review cloudflare-security-review'
           login_re='^[A-Za-z0-9-]{1,39}$'
 
+          # Sets the status, cut to the 140 characters GitHub keeps, unless the newest status of this context on the
+          # commit already has that state and that exact (cut) text: a sweep every 15 minutes must not re-post the same
+          # verdict until the commit reaches GitHub's cap of 1000 statuses.
           post() {
-            local sha=$1 state=$2 description=$3
+            local sha=$1 state=$2 description="${3:0:140}" current wanted
+            current="$(gh api "repos/${REPO}/commits/${sha}/statuses?per_page=100" |
+              jq -c --arg context "$context" '[.[] | select(.context == $context)][0] // {} | {state, description}')"
+            wanted="$(jq -cn --arg state "$state" --arg description "$description" '{state: $state, description: $description}')"
+            if [ "$current" = "$wanted" ]; then
+              echo "${sha}: the status is already ${state} with this text; not posted again."
+              return 0
+            fi
             gh api -X POST "repos/${REPO}/statuses/${sha}" -f state="$state" -f context="$context" \
-              -f description="${description:0:140}" -f target_url="$RUN_URL" > /dev/null
+              -f description="$description" -f target_url="$RUN_URL" > /dev/null
           }
+
+          # A run that stops on an error while it judges a head sets the status error (once; compared like every
+          # status), so no earlier verdict of that head stays as it was.
+          judging=''
+          on_exit() {
+            local code=$?
+            if [ "$code" != 0 ] && [ -n "$judging" ]; then
+              post "$judging" error 'The release gate could not judge this head; see the run' || true
+            fi
+          }
+          trap on_exit EXIT
 
           if ! [[ "${NUMBER:-}" =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::Not a pull request number: '${NUMBER:-}'."
@@ -230,7 +254,7 @@ jobs:
             echo "::error::#${NUMBER}: the head moved from ${PR_HEAD:-<none>} to ${head}; the run of the new head judges it."
             exit 1
           fi
-          post "$head" pending 'Judging the heavy suites and the release records of this head'
+          judging="$head"
           missing=()
 
           # 1. Every heavy suite: a successful run started by hand on exactly this head, every job of it succeeded.
@@ -300,7 +324,7 @@ jobs:
               continue
             fi
             # A login GitHub does not know (HTTP 404, matched exactly on gh's status line) has no write access; any other
-            # error stops the run, so the status stays pending.
+            # error stops the run, which then sets the status error.
             error="$(mktemp)"
             if answer="$(gh api "repos/${REPO}/collaborators/${login}/permission" 2> "$error")"; then
               permission="$(jq -r '.permission' <<< "$answer")"
@@ -347,9 +371,11 @@ jobs:
 
           if [ "${#missing[@]}" -eq 0 ]; then
             post "$head" success 'Every heavy suite, the release review and the Cloudflare security review passed on this head'
+            judging=''
             echo "#${NUMBER} ${head}: the release gate passes."
           else
             post "$head" failure "Missing on this head: ${missing[*]}"
+            judging=''
             echo "#${NUMBER} ${head}: the release gate fails: ${missing[*]}."
             if [ "$EVENT" = 'pull_request' ]; then
               exit 1

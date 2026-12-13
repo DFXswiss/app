@@ -140,6 +140,8 @@ export function runScript(script, world, env = {}) {
   for (const [id, jobs] of Object.entries(world.jobs)) {
     put(`repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100`, { total_count: jobs.length, jobs });
   }
+  // The statuses the commit has already, newest first, as GitHub lists them.
+  put(`repos/${REPO}/commits/${head}/statuses?per_page=100`, world.statuses ?? []);
   // Comment ids grow with their position, as on GitHub: a later comment is a newer one.
   put(
     `repos/${REPO}/issues/${PR}/comments?per_page=100`,
@@ -212,6 +214,9 @@ const passRecords = [comment('alice', record('release-review')), comment('bob', 
 const EDITED_TEXT = 'edited record - post a new record comment';
 const MALFORMED_TEXT = 'malformed record - post a new record comment';
 const REVIEW_TEXT = 'record in a review comment - post a new record comment';
+const SUCCESS_TEXT = 'Every heavy suite, the release review and the Cloudflare security review passed on this head';
+const ERROR_TEXT = 'The release gate could not judge this head; see the run';
+const status = (state, description) => ({ context: CONTEXT, state, description });
 
 // Each case of the job evaluate: its world, the number and event, and what must happen: `final` the last status state
 // on HEAD (or `none` when no status may be set), `exit` the exit status, `missing` a text the failure names.
@@ -551,7 +556,7 @@ export const CASES = [
         'gh: Server Error (HTTP 500): {"message":"upstream answered 404"}',
       ]),
     ),
-    final: 'pending',
+    final: 'error',
     exit: 1,
   },
   // Review 2: a listed recorder's comment that names the marker where a record does not parse blocks both kinds.
@@ -931,31 +936,121 @@ export const CASES = [
     requests: 0,
   },
   {
-    name: 'an error while reading a heavy run leaves the status pending and fails',
+    name: 'an error while reading a heavy run sets the status error and fails',
     world: change((w) =>
       w.fail.push(
         `repos/${REPO}/actions/workflows/visual.yml/runs?head_sha=${HEAD}&event=workflow_dispatch&status=success&per_page=100`,
       ),
     ),
-    final: 'pending',
+    final: 'error',
     exit: 1,
   },
   {
-    name: 'an error while reading the jobs of a heavy run leaves the status pending and fails',
+    name: 'an error while reading the jobs of a heavy run sets the status error and fails',
     world: change((w) => w.fail.push(`repos/${REPO}/actions/runs/101/jobs?filter=latest&per_page=100`)),
-    final: 'pending',
+    final: 'error',
     exit: 1,
   },
   {
-    name: 'an error while reading a permission leaves the status pending and fails',
+    name: 'an error while reading a permission sets the status error and fails',
     world: change((w) => w.fail.push(`repos/${REPO}/collaborators/alice/permission`)),
-    final: 'pending',
+    final: 'error',
     exit: 1,
   },
   {
-    name: 'an error while reading the comments leaves the status pending and fails',
+    name: 'an error while reading the comments sets the status error and fails',
     world: change((w) => w.fail.push(`repos/${REPO}/issues/${PR}/comments?per_page=100`)),
-    final: 'pending',
+    final: 'error',
+    exit: 1,
+  },
+  // A status is posted only when it differs from the newest status of the context on the commit.
+  {
+    name: 'an unchanged verdict is not posted again',
+    world: change((w) => (w.statuses = [status('success', SUCCESS_TEXT)])),
+    final: 'unchanged',
+  },
+  {
+    name: 'an unchanged failure is not posted again',
+    world: change((w) => {
+      w.comments = [];
+      w.statuses = [status('failure', 'Missing on this head: release-review cloudflare-security-review')];
+    }),
+    final: 'unchanged',
+  },
+  {
+    name: 'a description cut to 140 characters that is unchanged is not posted again',
+    world: change((w) => {
+      w.runs = {};
+      w.comments = [];
+      w.statuses = [
+        status(
+          'failure',
+          `Missing on this head: ${HEAVY.join(' ')} release-review cloudflare-security-review`.slice(0, 140),
+        ),
+      ];
+    }),
+    final: 'unchanged',
+  },
+  {
+    name: 'a changed verdict is posted',
+    world: change((w) => (w.statuses = [status('failure', 'Missing on this head: release-review')])),
+    final: 'success',
+  },
+  {
+    name: 'only the newest status of the context counts',
+    world: change(
+      (w) => (w.statuses = [status('failure', 'Missing on this head: x'), status('success', SUCCESS_TEXT)]),
+    ),
+    final: 'success',
+  },
+  {
+    name: 'a status of another context does not count',
+    world: change((w) => (w.statuses = [{ ...status('success', SUCCESS_TEXT), context: 'Build and test' }])),
+    final: 'success',
+  },
+  {
+    name: 'the same text with another state is posted',
+    world: change((w) => (w.statuses = [status('failure', SUCCESS_TEXT)])),
+    final: 'success',
+  },
+  {
+    name: 'an unchanged error is not posted again',
+    world: change((w) => {
+      w.fail.push(`repos/${REPO}/issues/${PR}/comments?per_page=100`);
+      w.statuses = [status('error', ERROR_TEXT)];
+    }),
+    final: 'unchanged',
+    exit: 1,
+  },
+  {
+    name: 'an error replaces an earlier success',
+    world: change((w) => {
+      w.fail.push(`repos/${REPO}/issues/${PR}/comments?per_page=100`);
+      w.statuses = [status('success', SUCCESS_TEXT)];
+    }),
+    final: 'error',
+    exit: 1,
+  },
+  // On a pull_request event the job never ends green without a passing judgement.
+  {
+    name: 'a closed pull request fails its pull_request run without a status',
+    world: change((w) => (w.pull.state = 'closed')),
+    event: 'pull_request',
+    final: 'none',
+    exit: 1,
+  },
+  {
+    name: 'a pull request into staging fails its pull_request run without a status',
+    world: change((w) => (w.pull.base.ref = 'staging')),
+    event: 'pull_request',
+    final: 'none',
+    exit: 1,
+  },
+  {
+    name: 'a pull request from a fork fails its pull_request run without a status',
+    world: change((w) => (w.pull.head.repo.full_name = 'someone/app')),
+    event: 'pull_request',
+    final: 'none',
     exit: 1,
   },
 ];
@@ -973,10 +1068,10 @@ export function check(c, script) {
   if (got.status !== expectedExit) problems.push(`exit ${got.status}, expected ${expectedExit}`);
   const onHead = got.statuses.filter((s) => s.sha === HEAD);
   if (got.statuses.some((s) => s.context !== CONTEXT)) problems.push('a status with another context');
-  if (c.final === 'none') {
+  if (c.final === 'none' || c.final === 'unchanged') {
     if (got.statuses.length > 0) problems.push(`statuses were set: ${JSON.stringify(got.statuses)}`);
   } else {
-    if (onHead[0]?.state !== 'pending') problems.push('the first status of the head is not pending');
+    if (onHead.length !== 1) problems.push(`${onHead.length} statuses on the head, expected exactly one`);
     const last = onHead[onHead.length - 1];
     if (last?.state !== c.final) problems.push(`the last status is ${last?.state}, expected ${c.final}`);
     if (c.missing && !String(last?.description).includes(c.missing)) {
@@ -1047,6 +1142,19 @@ test('release gate: the descriptions fit a commit status (140 characters)', () =
   const failing = runGate(change((w) => (w.runs = {})));
   for (const status of failing.statuses) assert.ok(status.description.length <= 140, status.description);
   assert.ok(failing.statuses.at(-1).description.startsWith('Missing on this head: '));
+});
+
+test('release gate: a description over 140 characters is cut, and the cut text counts as unchanged', () => {
+  const world = change((w) => {
+    w.runs = {};
+    w.comments = [];
+  });
+  const first = runGate(world);
+  const posted = first.statuses.at(-1);
+  assert.equal(posted.state, 'failure');
+  assert.equal(posted.description.length, 140);
+  const again = runGate({ ...world, statuses: [status(posted.state, posted.description)] });
+  assert.deepEqual(again.statuses, []);
 });
 
 test('release gate: it starts no workflow, checks out nothing and reads the recorders only from the variable', () => {
@@ -1240,9 +1348,21 @@ export const MUTATIONS = [
   ['the head repository of the pull request', ` || [ "$head_repo" != "$REPO" ]`, ''],
   ['the pull request number', 'if ! [[ "${NUMBER:-}" =~ ^[1-9][0-9]*$ ]]; then', 'if false; then'],
   [
-    'the pending status first',
-    `post "$head" pending 'Judging the heavy suites and the release records of this head'\n`,
-    '',
+    'the error status of a run that stops while it judges',
+    `post "$judging" error 'The release gate could not judge this head; see the run' || true`,
+    'true',
+  ],
+  ['the comparison with the newest status', 'if [ "$current" = "$wanted" ]; then', 'if false; then'],
+  ['the cut of the compared text', 'description="${3:0:140}" current wanted', 'description="$3" current wanted'],
+  [
+    'only the newest status of the context',
+    "'[.[] | select(.context == $context)][0] // {} | {state, description}'",
+    "'[.[]][0] // {} | {state, description}'",
+  ],
+  [
+    'the end of judging after a failure',
+    `post "$head" failure "Missing on this head: \${missing[*]}"\n  judging=''`,
+    `post "$head" failure "Missing on this head: \${missing[*]}"`,
   ],
   ['the outcome', 'if [ "${#missing[@]}" -eq 0 ]; then', 'if true; then'],
   [
