@@ -559,6 +559,26 @@ export const CASES = [
     missing: `release-review: ${MALFORMED_TEXT}`,
   })),
   {
+    name: 'a marker the parser does not match next to valid records makes the whole comment malformed',
+    world: withComments(
+      comment(
+        'alice',
+        `${record('release-review')}\n<!-- A38-RELEASE-RECORD:v1 { -->\n${record('cloudflare-security-review')}`,
+      ),
+    ),
+    final: 'failure',
+    missing: `release-review: ${MALFORMED_TEXT}`,
+  },
+  {
+    name: 'a marker the parser does not match next to valid records also blocks the records of others before it',
+    world: withComments(
+      ...passRecords,
+      comment('erin', `${record('release-review')}\n<!-- A38-RELEASE-RECORD:v1 { -->`),
+    ),
+    final: 'failure',
+    missing: `release-review: ${MALFORMED_TEXT}`,
+  },
+  {
     name: 'a malformed record of a stranger blocks nothing',
     world: withComments(...passRecords, comment('mallory', '<!-- A38-RELEASE-RECORD:v1 {"kind" -->')),
     final: 'success',
@@ -1021,6 +1041,11 @@ export const MUTATIONS = [
     'any(.[]; . == $l) or true)\n  | select((.body',
   ],
   ['every mention of the marker', '[scan("A38-RELEASE-RECORD:v1")]', '[]'],
+  [
+    'only markers the parser matches',
+    '[scan("A38-RELEASE-RECORD:v1")]',
+    '[scan("<!-- A38-RELEASE-RECORD:v1 \\\\{[^{}]*\\\\} -->")]',
+  ],
   ['the kind of a well-formed record', '(.kind == "release-review" or .kind == "cloudflare-security-review") and ', ''],
   ['the result of a well-formed record', '(.result == "pass" or .result == "fail") and ', ''],
   [
