@@ -212,9 +212,10 @@ jobs:
   # The four parts of Build and test run side by side. Their limit is a guard, not a target.
   # Measured on 4-vCPU GitHub-hosted runners (runs 48532946977 and 48525661446, both with the whole
   # Jest suite): Unit tests 4m31s (npm ci 1m34s, Jest 2m33s) and 4m29s, Build app 3m4s and 3m9s,
-  # Build widget 2m18s and 2m12s. Unit tests is the slowest part, close to the 5-minute line of a
-  # light check. The summary job (1 minute) starts after the slowest part, so Build and test ends
-  # within 8 minutes.
+  # Build widget 2m18s and 2m12s; Release gate tests 59s for its test file in a 4-CPU work VM (5f630dec).
+  # Unit tests is the slowest part, close to the 5-minute line of a light check. The summary job
+  # (1 minute) starts after the slowest part; with the longest part limit (Release gate tests, 8) and
+  # the summary job, Build and test ends within 9 minutes.
   test:
     name: Unit tests
     # CI start rule (CONTRIBUTING.md): the gate of the job lint.

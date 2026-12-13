@@ -756,7 +756,7 @@ request:
 
 The runs that are no pull-request runs go on:
 
-- on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within about 8 minutes, Lint and
+- on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within 9 minutes, Lint and
   Markdown format about 2 minutes), the deploy of `develop` or `staging` (`dev.yml`, `stg.yml`: verify and the two
   builds side by side with 6-minute limits, then a deploy with a 3-minute limit; `handbook-deploy.yaml` on handbook
   changes of `develop`, about 1 to 2 minutes plus a smoke of at most 4 minutes) and, for `develop` and `staging`,
