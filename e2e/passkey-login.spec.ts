@@ -619,6 +619,10 @@ test.describe('Passkey login', () => {
   });
 
   test('changes the password of a password wallet with the passkey step-up', async ({ page }) => {
+    // Six password derivations (Argon2id) in a row: set, the wrong password, the failed step-up and the change with
+    // the current and the new password. On the CI runner, next to the other password tests of its shard, that took
+    // longer than the 60 s of a test; the waits and assertions stay as they are.
+    test.slow();
     await openPasswordAccount(page, 'none');
     await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
     await page.getByLabel('Confirm password').fill('correct horse battery');
@@ -812,6 +816,9 @@ test.describe('Passkey login', () => {
   // opened the wallet from this device asks for the password on the screen instead of refusing. The list answers as
   // wallet-api does; an import with only a slot of another passkey shows how an unreadable entry reads here.
   test('opens the imported wallets of a password account with its password key', async ({ page }) => {
+    // Password derivations (Argon2id) for the set, the wrong and the right password, in the same shard as the
+    // step-up test above: the same time budget as that test.
+    test.slow();
     await openPasswordAccount(page, 'none');
     const foreignAt = '2026-12-07T09:00:00.000Z';
     await page.route('**/v1/wallet/imported-seeds', (route) =>
