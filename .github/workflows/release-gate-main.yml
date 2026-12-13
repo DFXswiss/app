@@ -44,25 +44,21 @@
 # - a comment on the release pull request records the release review, and one the Cloudflare security review, as passed
 #   for that SHA, each with exactly one line
 #   `<!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-char sha>","result":"pass"} -->`
-#   (kind `cloudflare-security-review` for the second). A record counts only when its comment was never edited
-#   (updated_at equals created_at), was not posted through a GitHub App (performed_via_github_app is null), and its
-#   poster is a user (type User) listed in the Actions repository variable A38_RELEASE_RECORDERS (a JSON array of logins
-#   or a comma-separated list; only admins set it) with write, maintain or admin permission on this repository. An unset,
-#   empty or malformed variable lets no record count. Any comment of a listed recorder on the release pull request that
-#   was edited or posted through an App, whatever it says now (the API shows no earlier body, so an edit may have
-#   removed or broken a fail record), blocks the passes of both kinds ("edited record - post a new record comment"): a
-#   pass counts then only when it is newer than the newest such comment, so a newer pass clears the block. The
-#   same comment of anyone else counts for nothing, so no stranger can block a release. A comment of a listed recorder
-#   that names the marker where a record does not parse blocks the same way ("malformed record - post a new record
-#   comment"); a well-formed record of another head is ignored. So does a comment of a listed recorder that holds a
-#   record together with the A38 review marker ("record in a review comment - post a new record comment"). Residuals: a fail record that an account with issues
-#   write deletes leaves no trace in the API, and an edit within the same second as the comment's creation is invisible
-#   (updated_at has a resolution of one second). Per kind only each recorder's newest clean record for that SHA
-#   counts, so a recorder corrects their own record with a newer one. The kind fails when any recorder's newest record
-#   is `fail`, whatever its age (the block gates passes only), and another recorder's pass never overrides it; it
-#   passes only when no recorder's newest record is `fail` and at least one recorder's newest record is `pass` and newer
-#   than the newest blocking comment. A record for another SHA counts for nothing: a new head needs new records and new
-#   heavy runs.
+#   (kind `cloudflare-security-review` for the second). Only comments of users listed in the Actions repository variable
+#   A38_RELEASE_RECORDERS (a JSON array of logins or a comma-separated list; only admins set it) are entries; an unset,
+#   empty or malformed variable lets nothing count, and a comment of anyone else counts for nothing, so no stranger can
+#   block a release. A recorder's comment is a blocked entry for both kinds when it was edited or posted through an App
+#   (the API shows no earlier body, so an edit may have removed or broken a fail record: "edited record - post a new
+#   record comment"), when not every mention of the marker is an exact, well-formed record ("malformed record - post a
+#   new record comment"), or when it holds a record together with the A38 review marker ("record in a review comment -
+#   post a new record comment"). Otherwise each of its well-formed records for that SHA is a pass or fail entry of its
+#   kind; a pass or fail counts only from a user (type User) with write, maintain or admin permission on this
+#   repository. Per kind only each recorder's newest entry counts, so a recorder corrects their own record, or lifts
+#   their own block, with a newer clean record; another recorder's record never does. The kind passes only when no
+#   recorder's newest entry is fail or blocked and at least one is pass. A record for another SHA counts for nothing: a
+#   new head needs new records and new heavy runs. Residuals: a fail record deleted by its recorder or by an account
+#   with issues write leaves no trace in the API, so any pass then counts; and an edit within the same second as the
+#   comment's creation is invisible (updated_at has a resolution of one second).
 #
 # When it judges (the job resolve finds the release pull request; the job evaluate judges each one, one run at a time
 # per pull request number, in a job-level group without cancel-in-progress: a waiting run replaced by a newer one loses
@@ -270,39 +266,23 @@ jobs:
 
           # 2. The release review and the Cloudflare security review, recorded for exactly this head.
           comments="$(gh api --paginate "repos/${REPO}/issues/${NUMBER}/comments?per_page=100" | jq -s 'add // []')"
-          # The newest comment of a listed recorder on this pull request that was edited or posted through an App,
-          # whatever it says now: the API shows no earlier body, so an edit may have removed or broken a fail record.
-          # It blocks both kinds until a newer record of the kind follows (0: none). A stranger's comment blocks nothing.
-          edited="$(jq -r --argjson recorders "$recorders" '[.[] | select(((.user.login // "") | ascii_downcase) as $l | $recorders | any(.[]; . == $l)) | select(.updated_at != .created_at or .performed_via_github_app != null) | .id] | max // 0' <<< "$comments")"
-          # The same for a comment of a listed recorder that names the marker where a record does not parse: every
-          # mention of A38-RELEASE-RECORD:v1 must be a well-formed record (a JSON object with a known kind, a 40-character
-          # head and the result pass or fail). A well-formed record of another head is no taint; it is ignored.
-          malformed="$(jq -r --argjson recorders "$recorders" '[.[] | select(((.user.login // "") | ascii_downcase) as $l | $recorders | any(.[]; . == $l))
-            | select((.body // "") | ([scan("A38-RELEASE-RECORD:v1")] | length) != ([scan("<!-- A38-RELEASE-RECORD:v1 (\\{[^{}]*\\}) -->")[0] | (try fromjson catch null)
-              | select(type == "object" and (.kind == "release-review" or .kind == "cloudflare-security-review") and (.result == "pass" or .result == "fail") and (.head | if type == "string" then test("^[0-9a-f]{40}$") else false end))] | length))
-            | .id] | max // 0' <<< "$comments")"
-          # The same for a comment of a listed recorder that holds a record and the A38 review marker: a release record
-          # belongs in a comment of its own (the release review carries no A38 review marker), so it is not counted
-          # silently either way.
-          review="$(jq -r --argjson recorders "$recorders" '[.[] | select(((.user.login // "") | ascii_downcase) as $l | $recorders | any(.[]; . == $l))
-            | select((.body // "") | contains("A38-RELEASE-RECORD:v1") and contains("A38-REVIEW:v1")) | .id] | max // 0' <<< "$comments")"
-          # The newest blocking comment decides the reason.
-          taint="$edited"
-          reason='edited record - post a new record comment'
-          if [ "$malformed" -gt "$taint" ]; then
-            taint="$malformed"
-            reason='malformed record - post a new record comment'
-          fi
-          if [ "$review" -gt "$taint" ]; then
-            taint="$review"
-            reason='record in a review comment - post a new record comment'
-          fi
-          # Only clean records count: never edited and not posted through an App.
-          records="$(jq -c --arg head "$head" '[.[] | select(.updated_at == .created_at and .performed_via_github_app == null) | {id: .id, login: ((.user.login // "") | ascii_downcase), type: (.user.type // ""), body: (.body // "")} | . as $c
-            | ($c.body | [scan("<!-- A38-RELEASE-RECORD:v1 (\\{[^{}]*\\}) -->")[0]])[]
-            | (try fromjson catch null) as $r
-            | select(($r | type) == "object" and $r.head == $head)
-            | {id: $c.id, login: $c.login, type: $c.type, kind: $r.kind, result: $r.result}]' <<< "$comments")"
+          # The entries of the listed recorders; a comment of anyone else is no entry. A recorder's comment is a
+          # `blocked` entry for both kinds (kind "*") when it was edited or posted through an App (the API shows no
+          # earlier body, so an edit may have removed or broken a fail record), when not every mention of the marker
+          # A38-RELEASE-RECORD:v1 is an exact, well-formed record (a JSON object with a known kind, a 40-character head
+          # and the result pass or fail), or when it holds a record together with the A38 review marker (a release
+          # record belongs in a comment of its own). Otherwise each of its well-formed records for this head is a
+          # pass or fail entry of its kind; a well-formed record of another head is ignored.
+          entries="$(jq -c --argjson recorders "$recorders" --arg head "$head" 'def wellformed: type == "object" and (.kind == "release-review" or .kind == "cloudflare-security-review") and (.result == "pass" or .result == "fail") and (.head | if type == "string" then test("^[0-9a-f]{40}$") else false end);
+            [.[] | ((.user.login // "") | ascii_downcase) as $l | select($recorders | any(.[]; . == $l))
+            | .id as $id | (.user.type // "") as $type | (.body // "") as $b
+            | [$b | scan("<!-- A38-RELEASE-RECORD:v1 (\\{[^{}]*\\}) -->")[0] | (try fromjson catch null) | select(wellformed)] as $records
+            | (if (.updated_at != .created_at or .performed_via_github_app != null) then "edited record - post a new record comment"
+              elif ([$b | scan("A38-RELEASE-RECORD:v1")] | length) != ($records | length) then "malformed record - post a new record comment"
+              elif ($b | contains("A38-RELEASE-RECORD:v1") and contains("A38-REVIEW:v1")) then "record in a review comment - post a new record comment"
+              else null end) as $blocked
+            | if $blocked != null then {id: $id, login: $l, type: $type, kind: "*", result: "blocked", reason: $blocked}
+              else ($records[] | select(.head == $head) | {id: $id, login: $l, type: $type, kind: .kind, result: .result}) end]' <<< "$comments")"
           trusted='[]'
           while IFS=$'\t' read -r login type; do
             [ -n "$login" ] || continue
@@ -326,27 +306,34 @@ jobs:
               write | maintain | admin) trusted="$(jq -c --arg login "$login" '. + [$login]' <<< "$trusted")" ;;
               *) echo "::notice::${login} has no write access (${permission}); the records of that account count for nothing." ;;
             esac
-          done < <(jq -r 'unique_by([.login, .type]) | .[] | [.login, .type] | @tsv' <<< "$records")
+          done < <(jq -r '[.[] | select(.result != "blocked")] | unique_by([.login, .type]) | .[] | [.login, .type] | @tsv' <<< "$entries")
           for kind in $kinds; do
-            # Per trusted recorder only the newest clean record of the kind counts (a recorder corrects their own
-            # record by a newer one). The kind fails when any recorder's newest is fail, whatever its age: the taint
-            # gates passes only, and another recorder's pass never overrides a fail. It passes only with a recorder's
-            # newest pass that is newer than the newest blocking comment.
-            counts="$(jq -r --arg kind "$kind" --argjson trusted "$trusted" --argjson taint "$taint" '[.[] | select(.kind == $kind and (.login as $l | $trusted | any(.[]; . == $l)))] | group_by(.login) | map(max_by(.id)) as $n
-              | "\([$n[] | select(.result == "pass" and .id > $taint)] | length) \([$n[] | select(.result == "fail")] | length)"' <<< "$records")"
-            read -r passes fails <<< "$counts"
-            if [ "$fails" != 0 ]; then
-              echo "::warning::${kind}: recorded as failed for ${head}."
-              missing+=("${kind} failed")
-            elif [ "$passes" = 0 ] && [ "$taint" != 0 ]; then
-              echo "::warning::${kind}: a comment of a listed recorder was edited, posted through an App or holds a malformed record, and no newer record of the kind follows it."
-              missing+=("${kind}: ${reason}")
-            elif [ "$passes" = 0 ]; then
-              echo "::warning::${kind}: no record of a pass by a listed recorder for ${head}."
-              missing+=("$kind")
-            else
-              echo "${kind}: recorded as passed for ${head}"
-            fi
+            # Per listed recorder only the newest entry for the kind counts (a blocked entry counts for both kinds;
+            # within one comment blocked beats fail beats pass): a pass or fail of a trusted recorder, or a block of any
+            # listed recorder. A recorder lifts their own block, or corrects their own record, with a newer clean
+            # record; another recorder's record never does. The kind fails when any recorder's newest entry is fail or
+            # blocked, and passes only when none is and at least one is pass.
+            verdict="$(jq -r --arg kind "$kind" --argjson trusted "$trusted" '[.[] | select((.kind == $kind or .kind == "*") and (.result == "blocked" or (.login as $l | $trusted | any(.[]; . == $l))))]
+              | group_by(.login) | map(max_by([.id, (.result as $r | {"pass": 0, "fail": 1, "blocked": 2}[$r])])) as $n
+              | if any($n[]; .result == "fail") then "fail"
+                elif any($n[]; .result == "blocked") then "blocked\t" + ([$n[] | select(.result == "blocked")] | max_by(.id) | .reason)
+                elif any($n[]; .result == "pass") then "pass"
+                else "missing" end' <<< "$entries")"
+            case "${verdict%%$'\t'*}" in
+              fail)
+                echo "::warning::${kind}: a listed recorder's newest record for ${head} is fail."
+                missing+=("${kind} failed")
+                ;;
+              blocked)
+                echo "::warning::${kind}: a listed recorder's newest entry is a blocked comment (${verdict#*$'\t'}); that recorder lifts it with a newer clean record."
+                missing+=("${kind}: ${verdict#*$'\t'}")
+                ;;
+              pass) echo "${kind}: recorded as passed for ${head}" ;;
+              *)
+                echo "::warning::${kind}: no record of a pass by a listed recorder for ${head}."
+                missing+=("$kind")
+                ;;
+            esac
           done
 
           if [ "${#missing[@]}" -eq 0 ]; then
